@@ -1,0 +1,104 @@
+/**
+ * scripts/local-env.sh (security's checklist): fresh CSPRNG secrets, mode 600, development only, no
+ * overwrite without --force, never through a symlink, and only the path printed. Each case runs the
+ * script from a copy in a throwaway git repo, so no real .env is ever touched.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const SERVER = join(__dirname, '..', '..');
+let root: string;
+let server: string;
+
+const run = (...args: string[]) => spawnSync('bash', [join(server, 'scripts', 'local-env.sh'), ...args], { encoding: 'utf8' });
+const envOf = (text: string) =>
+  Object.fromEntries(text.split('\n').filter((l) => /^[A-Z][A-Z0-9_]*=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+const SECRETS = ['API_TOKEN_SALT', 'ADMIN_JWT_SECRET', 'TRANSFER_TOKEN_SALT', 'JWT_SECRET', 'ENCRYPTION_KEY', 'END_USERS_SECRET'];
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'local-env-'));
+  server = join(root, 'server');
+  mkdirSync(join(server, 'scripts'), { recursive: true });
+  copyFileSync(join(SERVER, 'scripts', 'local-env.sh'), join(server, 'scripts', 'local-env.sh'));
+  copyFileSync(join(SERVER, '.env.example'), join(server, '.env.example'));
+  writeFileSync(join(root, '.gitignore'), '.env\n');
+  execFileSync('git', ['init', '-q', root]);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+it('writes server/.env, mode 600, printing only its path', () => {
+  const out = run('--port', '1340');
+  expect(out.status).toBe(0);
+  expect(out.stdout.trim()).toBe(join(server, '.env'));
+  expect(out.stderr).toBe('');
+  expect(statSync(join(server, '.env')).mode & 0o777).toBe(0o600);
+  const env = envOf(readFileSync(join(server, '.env'), 'utf8'));
+  // No value reaches stdout
+  for (const key of [...SECRETS, 'APP_KEYS']) expect(out.stdout).not.toContain(env[key]);
+});
+
+it('every secret is fresh, long and distinct; no placeholder survives; a second run gives new ones', () => {
+  run();
+  const first = envOf(readFileSync(join(server, '.env'), 'utf8'));
+  const keys = first.APP_KEYS.split(',');
+  expect(keys).toHaveLength(4);
+  const all = [...keys, ...SECRETS.map((k) => first[k])];
+  for (const value of all) expect(value).toMatch(/^[0-9a-f]{64,}$/);
+  expect(new Set(all).size).toBe(all.length);
+  expect(readFileSync(join(server, '.env'), 'utf8')).not.toMatch(/tobemodified/i);
+  expect(run('--force').status).toBe(0);
+  const second = envOf(readFileSync(join(server, '.env'), 'utf8'));
+  for (const key of SECRETS) expect(second[key]).not.toBe(first[key]);
+});
+
+it('development only: AI_FAKE, no Anthropic key, SQLite in the worktree, file emails, loopback, no URLs', () => {
+  run('--port', '1341');
+  const text = readFileSync(join(server, '.env'), 'utf8');
+  const env = envOf(text);
+  expect(env).toMatchObject({
+    NODE_ENV: 'development',
+    HOST: '127.0.0.1',
+    PORT: '1341',
+    AI_FAKE: '1',
+    ANTHROPIC_API_KEY: '',
+    DATABASE_CLIENT: 'sqlite',
+    DATABASE_FILENAME: '.tmp/data.db',
+    EMAIL_PROVIDER: 'file',
+    NOKARU_PUBLIC_URL: '',
+    PUBLIC_URL: '',
+    TRUSTED_ORIGINS: '',
+    DEV_ADMIN_EMAIL: '',
+    DEV_ADMIN_PASSWORD: '',
+  });
+  for (const key of Object.keys(env)) expect(key).not.toMatch(/^(CLOUD_|DATABASE_(HOST|PASSWORD|URL)|EMAIL_SMTP_|RESEND_)/);
+  for (const value of Object.values(env)) expect(value).not.toMatch(/https?:\/\//);
+});
+
+it('refuses to overwrite without --force, leaving the file as it was', () => {
+  writeFileSync(join(server, '.env'), 'MINE=1\n');
+  const out = run();
+  expect(out.status).not.toBe(0);
+  expect(out.stderr).toMatch(/exists: refusing to overwrite/);
+  expect(readFileSync(join(server, '.env'), 'utf8')).toBe('MINE=1\n');
+});
+
+it('never writes through a symlink, even with --force', () => {
+  const elsewhere = join(root, 'elsewhere.env');
+  writeFileSync(elsewhere, 'THEIRS=1\n');
+  symlinkSync(elsewhere, join(server, '.env'));
+  const out = run('--force');
+  expect(out.status).not.toBe(0);
+  expect(out.stderr).toMatch(/symlink/);
+  expect(readFileSync(elsewhere, 'utf8')).toBe('THEIRS=1\n');
+});
+
+it('refuses when .env is not git-ignored, or the port is bad; leaves no temp file', () => {
+  writeFileSync(join(root, '.gitignore'), '');
+  expect(run().stderr).toMatch(/not git-ignored/);
+  expect(existsSync(join(server, '.env'))).toBe(false);
+  writeFileSync(join(root, '.gitignore'), '.env\n');
+  for (const port of ['80', 'x', '70000']) expect(run('--port', port).status).not.toBe(0);
+  expect(execFileSync('ls', ['-a', server], { encoding: 'utf8' })).not.toMatch(/\.env\.local-env\./);
+});
