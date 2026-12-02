@@ -2,7 +2,7 @@
 
 **The question:** Nokaru's daily calorie and protein targets are the numbers a user sees most. How do the formulas in `server/src/shared/targets.ts` compare with the evidence for someone losing weight while starting to lift? What could they do differently, and at what cost?
 
-**What this isn't:** advice for any person. It describes what the app's formula could do. **Any change to the owner's own targets is his decision.** The worked example below is a made-up person, not the owner.
+**What this isn't:** advice for any person. It describes what the app's formula could do. **Any change to the owner's own targets is his decision.** The worked example below uses synthetic example figures.
 
 **The short answer:**
 - **The formula is defensible as it stands.** Mifflin–St Jeor is the best common equation. The protein target (0.8 g per lb of goal weight ≈ 1.76 g/kg of goal weight) sits inside the evidence-based range.
@@ -27,16 +27,16 @@ This builds on the project's private research library (02-weight-loss, 2026-11-2
 | Protein | **0.8 g per lb of goal weight**, rounded to 5; a "protein day" is ≥ 85% of it |
 | Adaptation | from week 4: loss **< 0.25 %/week** over days 8–28 (a least-squares slope, ≥ 4 weigh-ins a week) → an *offer* of −150 kcal or +3,000 steps a day. Faster than 1 %/week → an offer to eat about 200 more. Doctor trigger at min(1.5 %/week, 1.5 kg/week) |
 
-**A made-up example:** a 40-year-old man, 178 cm, 100 kg (220 lb), with a goal of 82 kg (181 lb) and a desk job (inference, from the formula):
+**Synthetic example figures:** a 45-year-old woman (female formula basis), 165 cm, 90 kg (198 lb), with a goal of 75 kg (165 lb) and a typical sedentary-to-light day (inference, from the formula):
 
 | | Value |
 |---|---|
-| MSJ resting energy | 1,918 kcal |
-| Formula expenditure (× 1.2) | 2,301 kcal |
-| **Calorie target** | **1,800 kcal** |
-| Likely true expenditure for a desk worker (× ~1.45) | ~2,780 kcal |
-| **Likely real deficit** | **~980 kcal a day** (roughly 0.9 kg or 2 lb a week at first by the simple 7,700 kcal/kg rule, which overestimates over time) |
-| **Protein target** | **145 g** = 1.76 g/kg of goal weight = 1.45 g/kg of current weight |
+| MSJ resting energy | 1,545 kcal |
+| Formula expenditure (× 1.2) | 1,854 kcal |
+| **Calorie target** | **1,350 kcal** (above her 1,200 floor) |
+| Likely true expenditure for a sedentary-to-light day (× ~1.45) | ~2,240 kcal |
+| **Likely real deficit** | **~890 kcal a day** (roughly 0.8 kg or 1.8 lb a week at first by the simple 7,700 kcal/kg rule, which overestimates over time) |
+| **Protein target** | **130 g** ≈ 1.73 g/kg of goal weight ≈ 1.44 g/kg of current weight |
 
 ## 2. Calories: the evidence
 
@@ -50,7 +50,7 @@ This builds on the project's private research library (02-weight-loss, 2026-11-2
 | Slower loss (about 0.7 vs 1.4 %/week) kept more lean mass in strength-training athletes | peer-reviewed, Garthe 2011 (elite athletes; may not transfer) |
 | Weight responds slowly to a change in intake, and appetite rises about 100 kcal a day per kg lost, so loss slows over time | peer-reviewed, Hall 2011; Polidori 2016 (via the library) |
 
-**What this means** (inference): the ×1.2 start gives a **real deficit near the top of the guideline range** for most desk workers. That's within guidelines, and the week-4 offer exists to correct it. The costs are faster early loss (more often tripping the ">1 %/week" offer) and possibly more hunger. For **small users**, the floor rather than the deficit sets the target.
+**What this means** (inference): the ×1.2 start gives a **real deficit near the top of the guideline range** for most people with a sedentary-to-light day. That's within guidelines, and the week-4 offer exists to correct it. The costs are faster early loss (more often tripping the ">1 %/week" offer) and possibly more hunger. For **small users**, the floor rather than the deficit sets the target.
 
 ## 3. Protein: the evidence
 
@@ -63,7 +63,7 @@ This builds on the project's private research library (02-weight-loss, 2026-11-2
 | In a large deficit with intense exercise, **2.4 g/kg** gained lean mass and lost more fat than 1.2 g/kg | peer-reviewed, Longland 2016 (young men, extreme protocol) |
 | **Per kg of what?** In obesity, g/kg of *current* weight overstates need. Practitioners use goal, ideal or adjusted weight. | expert opinion (the library) |
 
-**What this means** (inference): 0.8 g/lb of goal weight (≈ 1.76 g/kg of goal weight) sits **inside the ISSN range and above Morton's ~1.6 plateau**. It's a sensible default. Higher intakes may protect lean mass a little more in a deficit, at the cost of being harder to hit, especially with 1–2 meals a day.
+**What this means** (inference): 0.8 g/lb of goal weight (≈ 1.76 g/kg of goal weight) sits **inside the ISSN range and above Morton's ~1.6 plateau**. It's a sensible default. Higher intakes may protect lean mass a little more in a deficit, at the cost of being harder to hit, especially with fewer meals a day.
 
 ## 4. Options, with trade-offs
 
@@ -71,20 +71,20 @@ These are options for the owner. Each keeps the floors, the adaptive offers and 
 
 ### Calories
 
-| Option | Example target (made-up man) | For | Against |
+| Option | Example target (synthetic example) | For | Against |
 |---|---|---|---|
-| **A. Keep × 1.2 − 500** (today) | 1,800 | Conservative start; the adaptive target corrects it at week 4; no change needed | The real deficit is ~1,000 kcal at the top of the guideline range; more early ">1 %/week" offers; hungrier start |
-| **B. × 1.4 − 500** | 2,180 | The stated "moderate deficit" is closer to real; gentler start | Slower early loss; for someone truly sedentary, closer to maintenance until week 4 |
-| **C. A percentage deficit: 20–25% of × 1.4** | 2,010–2,150 | Scales with body size, so it's fairer to small and large users | A new rule to explain; still an estimate, corrected at week 4 |
+| **A. Keep × 1.2 − 500** (today) | 1,350 | Conservative start; the adaptive target corrects it at week 4; no change needed | The real deficit is ~900–1,000 kcal, at the top of the guideline range; more early ">1 %/week" offers; hungrier start |
+| **B. × 1.4 − 500** | 1,660 | The stated "moderate deficit" is closer to real; gentler start | Slower early loss; for someone truly sedentary, closer to maintenance until week 4 |
+| **C. A percentage deficit: 20–25% of × 1.4** | 1,620–1,730 | Scales with body size, so it's fairer to small and large users | A new rule to explain; still an estimate, corrected at week 4 |
 
 ### Protein
 
-| Option | Example target (goal 82 kg) | For | Against |
+| Option | Example target (goal 75 kg) | For | Against |
 |---|---|---|---|
-| **A. Keep 0.8 g/lb of goal weight** (today, ≈ 1.76 g/kg goal) | 145 g | Inside the ISSN range, above Morton's plateau; simple | — |
-| **B. 1.6 g/kg of goal weight** | 130 g | Morton's plateau; easier with 1–2 meals | At the edge of "enough"; less lean-mass margin in a deficit |
-| **C. 2.0–2.2 g/kg of goal weight** | 165–180 g | More lean-mass protection in a deficit (ISSN's upper range; Longland) | Harder to reach; small added benefit for a beginner |
-| **D. A user choice within 1.6–2.2 g/kg of goal**, default as A | 130–180 g | Respects preference and appetite | One more setting to explain |
+| **A. Keep 0.8 g/lb of goal weight** (today, ≈ 1.76 g/kg goal) | 130 g | Inside the ISSN range, above Morton's plateau; simple | — |
+| **B. 1.6 g/kg of goal weight** | 120 g | Morton's plateau; easier with fewer meals a day | At the edge of "enough"; less lean-mass margin in a deficit |
+| **C. 2.0–2.2 g/kg of goal weight** | 150–165 g | More lean-mass protection in a deficit (ISSN's upper range; Longland) | Harder to reach; small added benefit for a beginner |
+| **D. A user choice within 1.6–2.2 g/kg of goal**, default as A | 120–165 g | Respects preference and appetite | One more setting to explain |
 
 ### Floors
 
