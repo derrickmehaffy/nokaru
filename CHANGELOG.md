@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **My recipes.** Create and edit your own recipes; Nokaru estimates calories and protein per serving (#375, #382, #392, #399).
 - **Fill what's left today.** On Recipes, pick up to five foods, usuals or recipes and Nokaru sizes the portions to fill today's calories and protein, protein first (#421).
 - **Log again or copy a day.** Log a past meal again today, or copy a whole day (#387).
-- **Quick-log widget.** Log a meal, weigh in, add water or start a workout from the home screen (#395, #439).
+- **Quick-log widget.** Add it to your home screen: Log meal opens the log box ready to type, Weigh in and + Water open Today, and Start workout opens Move (#395, #439).
 - **Plates on plate-loaded machines.** Set up your gym's plates and sled weight; Nokaru shows what to load (#377, #391, #393, #402).
 - **Heart rate on gym sets.** With a heart-rate strap connected to Health Connect, each set and session shows your heart rate (#352, #356, #357, #358).
 - **Estimated one-rep max** line on lift charts (#386).
@@ -27,11 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Today's "Start a workout" row counts your profile's day, not the phone's (#435).
 - New features turn on right after an upgrade, without a restart (#355).
 - A meal or photo meal saved again after losing signal is never duplicated or lost (#394, #401).
+- The plate editor's sled field scrolls and stays above the keyboard at large text, and its setting clears on sign-out (#410).
 - Smaller fixes to Today's next-session line, workout minutes and recipe favourites (#351, #354, #369).
 
 ### Security
 
-- Server hardening, including keeping Health Connect weights private to Claude unless you allow that area (#361, #363, #410, #423).
+- Server hardening, including keeping Health Connect weights private to Claude unless you allow that area (#361, #363, #423).
 
 ## [1.4.0] - 2026-12-01
 
