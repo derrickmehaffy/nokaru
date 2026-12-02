@@ -36,6 +36,7 @@ import { dailySteps } from '../features/health/schema';
 import { myFoods } from '../features/foods/schema';
 import { waterEntries } from '../features/water/schema';
 import { activitySessions } from '../features/activity/schema';
+import { userRecipes } from '../features/recipes/mine/schema';
 import { validateInput } from './inputValidators';
 import { bumpOutbox } from '../state/syncStatus';
 import {
@@ -63,6 +64,7 @@ export const PUSH_ENTITIES: readonly PushEntity[] = [
   'water_entries',
   'my_foods',
   'activity_sessions',
+  'user_recipes',
 ];
 
 export const ENTITY_TABLES = {
@@ -77,6 +79,7 @@ export const ENTITY_TABLES = {
   water_entries: waterEntries,
   my_foods: myFoods,
   activity_sessions: activitySessions,
+  user_recipes: userRecipes,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];
 
@@ -112,6 +115,7 @@ const clashes = (entity: PushEntity, a: Record<string, unknown>, b: Record<strin
 export const UPDATE_ONLY: Partial<Record<PushEntity, readonly string[]>> = {
   meal_entries: ['correction'],
   workout_sessions: ['setHeartRates', 'cardioEnrichment'],
+  user_recipes: ['reestimate'],
 };
 
 /** Fields the server owns after create; never sent in PUT bodies (roadmap §3.4). */
