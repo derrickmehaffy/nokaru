@@ -15,6 +15,7 @@ import { offContact } from '../../../services/off';
  *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import;
  * - `recipeImportPhoto`: this server reads a printed recipe from a photo (recipe-import.md §2:
  *   `mode=recipe`) and keeps a recipe's `source`; announced only with `userRecipes`;
+ * - `recipeImportUrl`: this server imports a recipe from a link (recipe-import.md §5);
  * - `userRecipes`: this server keeps users' own private recipes (user-recipes.md), so the app may
  *   offer "New recipe";
  * - `sessionEffort`: this server stores a session's 0–10 `effort` (session-effort.md), so the app may
@@ -46,6 +47,7 @@ export default {
       gymHrPatch: true,
       userRecipes: true,
       recipeImportPhoto: true,
+      recipeImportUrl: true,
       gymPlates: true,
       receiptPhoto: true,
       gpsDistance: true,

@@ -111,7 +111,16 @@ export interface RecipePhotoInput {
 export interface RecipePhotoEstimator {
   readonly model?: string;
   estimate(input: RecipePhotoInput): Promise<RecipePhotoResult>;
+  /**
+   * A web page's visible text, when it has no recipe data (recipe-import.md §5.6): the same rules,
+   * schema and trim as a photo, the text fenced as data.
+   */
+  readText(input: { text: string; fakeKind?: RecipePhotoInput['fakeKind'] }): Promise<RecipePhotoResult>;
 }
+
+/** The page text's turn: fenced and encoded like every user text, so it can't write outside its tag. */
+export const recipeTextPrompt = (text: string): string =>
+  `This is the visible text of a web page that should contain a recipe. Read it; if it holds no recipe, answer "unknown".\n\n<page>\n${encodeUserText(text)}\n</page>`;
 
 /** The part of the Anthropic client this uses. Tests pass a fake. */
 export interface RecipeClientLike {
@@ -135,27 +144,15 @@ export function createRecipePhotoEstimator(deps: {
   onError?: (info: { name: string; status?: number }) => void;
 }): RecipePhotoEstimator {
   const format = deps.formatFor ? deps.formatFor(ModelRecipeEstimate) : { type: 'json_schema', schema: z.toJSONSchema(ModelRecipeEstimate) };
-  return {
-    model: deps.model,
-    async estimate(input) {
-      if (input.image.mime !== 'image/jpeg' || sniffType(input.image.buffer) !== 'jpeg') {
-        throw new Error('The recipe reader only takes a normalised JPEG (lib/image normalize)');
-      }
+  type Content = Parameters<RecipeClientLike['messages']['parse']>[0]['messages'][0]['content'];
+  const run = async (content: Content): Promise<RecipePhotoResult> => {
       let response: Awaited<ReturnType<RecipeClientLike['messages']['parse']>>;
       try {
         response = await deps.client.messages.parse({
           model: deps.model,
           max_tokens: RECIPE_MAX_TOKENS,
           system: RECIPE_SYSTEM_PROMPT,
-          messages: [
-            {
-              role: 'user',
-              content: [
-                { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: input.image.buffer.toString('base64') } },
-                { type: 'text', text: recipeUserPrompt(input.note) },
-              ],
-            },
-          ],
+          messages: [{ role: 'user', content }],
           output_config: { effort: deps.effort ?? 'low', format },
         });
       } catch (error) {
@@ -171,6 +168,20 @@ export function createRecipePhotoEstimator(deps: {
       const estimate = toRecipe(checked.data);
       if (!estimate) return { status: 'failed', error: 'model_output_invalid', usage };
       return { status: 'ok', estimate, usage };
+  };
+  return {
+    model: deps.model,
+    async estimate(input) {
+      if (input.image.mime !== 'image/jpeg' || sniffType(input.image.buffer) !== 'jpeg') {
+        throw new Error('The recipe reader only takes a normalised JPEG (lib/image normalize)');
+      }
+      return run([
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: input.image.buffer.toString('base64') } },
+        { type: 'text', text: recipeUserPrompt(input.note) },
+      ]);
+    },
+    async readText(input) {
+      return run([{ type: 'text', text: recipeTextPrompt(input.text) }]);
     },
   };
 }
@@ -179,6 +190,9 @@ const ZERO = { inputTokens: 0, outputTokens: 0 };
 
 /** AI_FAKE's recipe answers (§2): `recipe`, `recipe-noperserving` (70 ingredients, 10 cut) and `unknown`. */
 export const fakeRecipePhotoEstimator = (): RecipePhotoEstimator => ({
+  async readText(input) {
+    return this.estimate({ image: undefined as never, fakeKind: input.fakeKind });
+  },
   async estimate(input) {
     const kind = input.fakeKind ?? 'recipe';
     if (kind === 'unknown') return { status: 'ok', estimate: { kind: 'unknown', wanted: 'recipe', reason: 'AI_FAKE: not a recipe.' }, usage: { ...ZERO } };
