@@ -108,7 +108,8 @@ so the address never appears in a request or proxy log.
 
 - **200:** the same answer as §2 (a recipe trimmed to the caps, or `unknown` with `wanted: "recipe"`
   when the page holds no recipe), plus `"site": "example.com"`: the page's host, for the app to prefill
-  `source` ("Imported from example.com"). It's the **plain host, lowercase**, with no port, user name,
+  `source` ("Imported from example.com"). It's the host **of the URL the user sent**, never of a
+  redirect's target, as the **plain host, lowercase**, with no port, user name,
   path or query, and **at most 100 characters**; a longer host answers `site: null`, so "Imported
   from " plus it always fits `source`'s 120.
 - **422 `import_failed`:** **one code for every failure to fetch**, whatever the cause (a refused
@@ -154,6 +155,8 @@ could change.
 - The body is read as a stream and **cut off past 2 MB of decoded bytes** (failure, not truncation).
 - **No cookies, no authorisation, no Referer**; a fixed User-Agent naming Nokaru, without anyone's
   address.
+- **Its own HTTP dispatcher**, used for nothing else: the checked lookup (§5.3), no proxy from the
+  environment (`HTTP_PROXY`, `HTTPS_PROXY`), and no connection kept for another user's import.
 - **Nothing in the page is followed:** no meta refresh, canonical link, frame, script or image.
 
 ### 5.5 Limits
@@ -167,8 +170,9 @@ could change.
 
 ### 5.6 Reading the page
 
-1. **JSON-LD first:** each `<script type="application/ld+json">` block is read with plain JSON
-   parsing only, never a JSON-LD processor (which could fetch `@context`), with caps on each block's
+1. **JSON-LD first:** the page is parsed with a real HTML parser (never regular expressions), within
+   the same 5-second deadline. At most **20** `<script type="application/ld+json">` blocks are read,
+   each with plain JSON parsing only, never a JSON-LD processor (which could fetch `@context`), with caps on each block's
    size (512 KB) and nesting (20). The first `Recipe` object (also inside `@graph`) is read through a
    strict schema: `name`, `recipeIngredient`, `recipeInstructions` (strings or `HowToStep` text),
    `recipeYield`, `prepTime` or `totalTime` (ISO 8601 durations), and `nutrition` (calories and protein
