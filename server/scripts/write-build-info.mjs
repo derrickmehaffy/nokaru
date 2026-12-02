@@ -6,11 +6,13 @@
  * 1. a commit variable of the build environment (Strapi Cloud documents none: the common names
  *    are tried, and the names of any commit-like variables present are logged, never their values);
  * 2. `git rev-parse --short HEAD`;
- * 3. "unknown".
+ * 3. the checkout's `.git` files read directly, for a build image that has the checkout but no git
+ *    binary (HEAD, then the branch's loose ref or `packed-refs`);
+ * 4. "unknown".
  * It never fails the build: every error ends in "unknown" and exit code 0.
  */
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,6 +35,61 @@ export const shortSha = (value) => {
   return /^[0-9a-f]{7,40}$/.test(v) ? v.slice(0, 7) : null;
 };
 
+const HEX40 = /^[0-9a-f]{40}$/;
+
+/** The `.git` directory of the checkout holding `cwd` (a worktree's `gitdir:` file is followed), or null. */
+const findGitDir = (cwd) => {
+  let dir = path.resolve(cwd);
+  for (let i = 0; i < 6; i += 1) {
+    const dotGit = path.join(dir, '.git');
+    try {
+      if (statSync(dotGit).isDirectory()) return dotGit;
+      const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, 'utf8'));
+      if (m) return path.resolve(dir, m[1].trim());
+    } catch {
+      // no .git here
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+};
+
+/** The full SHA HEAD points at, read from the `.git` files without the git binary, or null. */
+export function readGitHead(cwd) {
+  try {
+    const gitDir = findGitDir(cwd);
+    if (!gitDir) return null;
+    const head = readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
+    if (HEX40.test(head)) return head;
+    const ref = /^ref:\s*(refs\/[\w./-]+)$/.exec(head)?.[1];
+    if (!ref || ref.includes('..')) return null;
+    let common = gitDir;
+    try {
+      common = path.resolve(gitDir, readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim());
+    } catch {
+      // not a linked worktree
+    }
+    for (const base of [gitDir, common]) {
+      try {
+        const sha = readFileSync(path.join(base, ref), 'utf8').trim();
+        if (HEX40.test(sha)) return sha;
+      } catch {
+        // not a loose ref
+      }
+    }
+    const packed = readFileSync(path.join(common, 'packed-refs'), 'utf8');
+    for (const line of packed.split('\n')) {
+      const [sha, name] = line.trim().split(' ');
+      if (name === ref && HEX40.test(sha)) return sha;
+    }
+  } catch {
+    // unreadable
+  }
+  return null;
+}
+
 export function resolveCommit(env = process.env, cwd = process.cwd()) {
   for (const name of CANDIDATES) {
     const sha = shortSha(env[name]);
@@ -43,8 +100,10 @@ export function resolveCommit(env = process.env, cwd = process.cwd()) {
     const sha = shortSha(out.toString());
     if (sha) return { commit: sha, source: 'git' };
   } catch {
-    // no git, or not a checkout
+    // no git binary, or not a checkout
   }
+  const fromFiles = shortSha(readGitHead(cwd));
+  if (fromFiles) return { commit: fromFiles, source: 'git files' };
   return { commit: 'unknown', source: 'none' };
 }
 
