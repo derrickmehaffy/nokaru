@@ -65,7 +65,7 @@ Checked 2026-12-02. Labels:
 
 1. **Make the throwaway AVD:** a **Google APIs, API 34+** image, which has Health Connect built in (vendor-doc; inference for emulators):
    `avdmanager create avd -n nokaru-qa-hc -k "system-images;android-34;google_apis;x86_64"`
-2. **Boot it with `app/scripts/emu-start.sh nokaru-qa-hc <port>`.** The machine allows **two emulators at once**, and the script refuses a third. If two are running, stop one of yours, or ask the PM which to stop.
+2. **Boot it with the main checkout's `app/scripts/emu-start.sh nokaru-qa-hc <port>`** (not a worktree's copy, COMMON §5). The machine allows **two emulators at once**, and the script refuses a third. If two are running, stop one of yours, or ask the PM which to stop.
 3. **Unzip the Toolbox into a new, empty directory** (it's untrusted data), record both sha256s, then install both apps through the wrapper:
    `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh install <toolbox>.apk` (and the same for the Nokaru dev build).
 4. **Run A1–A9.**
@@ -83,7 +83,7 @@ Checked 2026-12-02. Labels:
 | A4 | Toolbox session overlaps only 30% | We write ours; both records exist; no link. |
 | A5 | Edit our session's end time | Same record upserted (higher `clientRecordVersion`), no duplicate; re-match runs. |
 | A6 | Delete the workout | Our HC record is deleted. |
-| A7 | With A4's two records, set the order in **Health Connect settings › Data and access › Activity › App priority**, with each app first in turn. Each time, read `aggregate(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)` over the window, from a dev-build debug log (App 1 adds it with #168) | Record whether the total is de-duplicated. **This settles the open question in §1.** |
+| A7 | With A4's two records, set the order in **Health Connect settings › Data and access › Activity › App priority**, with each app first in turn. Each time, read the exercise-duration total over the window: in the **Toolbox**, if it offers aggregates (its docs show only raw reads, so check); otherwise in a **dev-build-only Developer options row** that shows the total on screen, never in logs (App 1's design; it needs App 2's OK on `hc.ts` and a PM slot) | Record whether the total is de-duplicated. **This settles the open question in §1.** |
 | A8 | Revoke `WRITE_EXERCISE` in Health Connect settings › Apps › Nokaru, or with `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell pm revoke app.nokaru android.permission.health.WRITE_EXERCISE`; then finish a session | No write, no crash; the setting shows as off. |
 | A9 | A gym session plus an ad-hoc walk overlapping it | Nokaru never writes two overlapping records of its own. |
 
