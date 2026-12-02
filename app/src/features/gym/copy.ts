@@ -516,6 +516,36 @@ export const copy = {
   'plates.close': 'Close',
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
+
+  // Warm-up (ramp) sets (warmup.ts). Plain words, no claims about injury (PM).
+  // App copy, pending PM confirmation: one warm-up's weight and reps on its target, "45 × 8".
+  'warmups.value': '{weight} × {reps}',
+  // App copy, pending PM confirmation: a warm-up with no weight (a bodyweight pick, or none typed yet).
+  'warmups.value.reps': '{reps} reps',
+  // App copy, pending PM confirmation: the same for one rep.
+  'warmups.value.rep': '{reps} rep',
+  // App copy, pending PM confirmation: the numbers spoken, "Warm-up 1, 45 pounds, 8 reps".
+  'warmups.spoken': 'Warm-up {n}, {weight}, {reps}',
+  // App copy, pending PM confirmation: the same with no weight.
+  'warmups.spoken.reps': 'Warm-up {n}, {reps}',
+  // App copy, pending PM confirmation: a warm-up's tick when there are two ("Leg press Warm-up 2").
+  'warmups.tick': 'Warm-up {n}',
+  // App copy, pending PM confirmation: the hint on the numbers.
+  'warmups.adjust.hint': 'Opens a sheet to change this warm-up',
+  // App copy, pending PM confirmation: the adjust sheet.
+  'warmups.sheet.title': '{machine} · Warm-up {n}',
+  // App copy, pending PM confirmation
+  'warmups.sheet.note': 'Changes this warm-up only. Your working weight stays {weight}.',
+  // App copy, pending PM confirmation
+  'warmups.sheet.weight': 'Weight · {unit}',
+  // App copy, pending PM confirmation
+  'warmups.sheet.reps': 'Reps',
+  // App copy, pending PM confirmation
+  'warmups.sheet.done': 'Done',
+  // App copy, pending PM confirmation: Settings › Gym, the device preference (warmupSetting.ts).
+  'settings.warmups': 'Warm-up sets',
+  // App copy, pending PM confirmation: the switch on (Auto) or off.
+  'settings.warmups.sub': 'Auto: a light set before the first lift and the lifts that use one, and a second when the weight allows. Off: none.',
 } as const;
 
 export type CopyKey = keyof typeof copy;

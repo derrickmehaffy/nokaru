@@ -12,7 +12,6 @@ import { exerciseLoad, selectCardio, type CardioSelection } from '@nokaru/shared
 
 import { equipmentName, isCardioMachine } from '@/features/gyms/equipmentNames';
 import { copy, fmt, type CopyKey } from './copy';
-import { exerciseInfo } from './library';
 import { possibleSlots, slotName, slotOrder, type GymDraft } from './draft';
 
 export type CardioCardKind = 'warmup' | 'finisher';
@@ -83,7 +82,8 @@ export function warmupSetsLine(d: GymDraft): string | null {
   const open = possibleSlots(d);
   const slots = slotOrder(d)
     .filter((slot) => open.includes(slot))
-    .filter((slot) => exerciseInfo(slot)?.warmupSet && d.exercises[slot].sets.some((s) => s.warmup));
+    // The rows decide (syncWarmups): the library's warm-up lifts and the session's first lift.
+    .filter((slot) => d.exercises[slot].sets.some((s) => s.warmup));
   if (slots.length === 0) return null;
   // "About half weight" only for loaded picks; bodyweight, band and assisted get an easy
   // practice set (shared exercise load, #76).
