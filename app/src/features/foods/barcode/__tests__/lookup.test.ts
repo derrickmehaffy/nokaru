@@ -44,10 +44,12 @@ describe('lookupBarcode', () => {
     expect(api).not.toHaveBeenCalled();
   });
 
-  it('asks our own server with the digits only, and reads a found food per serving', async () => {
-    api.mockResolvedValueOnce({ data: BAR });
+  it('asks our own server with the digits in a POST body (never the URL), and reads a found food per serving', async () => {
+    api.mockResolvedValueOnce(BAR);
     const r = await lookupBarcode('4006381333931');
-    expect(api.mock.calls[0][0]).toBe('/api/foods/barcode/4006381333931');
+    expect(api.mock.calls[0][0]).toBe('/api/foods/barcode');
+    expect(api.mock.calls[0][1]).toMatchObject({ method: 'POST' });
+    expect(JSON.parse(api.mock.calls[0][1].body as string)).toEqual({ data: { code: '4006381333931' } });
     expect(r).toEqual({
       kind: 'found',
       food: {
@@ -62,6 +64,13 @@ describe('lookupBarcode', () => {
         sourceUrl: 'https://world.openfoodfacts.org/product/4006381333931',
       },
     });
+  });
+
+  it('names the serving by its grams when OFF prints none, and skips a basis missing a number', () => {
+    const f = scannedFoodOf({ ...BAR, servingSize: null, servingQuantityG: 39 } as never, '4006381333931');
+    expect(f).toMatchObject({ servingSize: '39 g', kcalPerServing: 160 });
+    const g = scannedFoodOf({ ...BAR, perServing: { kcal: null, proteinG: 4 } } as never, '4006381333931');
+    expect(g).toMatchObject({ servingSize: '100 g', kcalPerServing: 400 });
   });
 
   it('uses 100 g when OFF has no serving, and drops bad nutrients', () => {

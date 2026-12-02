@@ -1,10 +1,8 @@
 /**
- * Looking a barcode up (#384 P9, docs/reference/barcode-lookup.md §5.1): only the digits go to
- * Nokaru's own server (`GET /api/foods/barcode/{code}`), which asks Open Food Facts and caches the
- * answer. The phone never calls OFF. Offered only when the server announces `barcodeLookup`.
- *
- * PROVISIONAL: the answer's shape follows the design doc until docs/contracts/foods-barcode.md
- * lands with the server PR.
+ * Looking a barcode up (#384 P9, docs/contracts/foods-barcode.md): only the digits go to Nokaru's
+ * own server, in a POST body (`POST /api/foods/barcode`, so no log holds the code beside an IP),
+ * which asks Open Food Facts and caches the answer. The phone never calls OFF. Offered only when
+ * the server announces `barcodeLookup`.
  */
 import { Nutrients } from '@nokaru/shared';
 import { z } from 'zod';
@@ -13,9 +11,10 @@ import { ApiError, apiFetch } from '@/api/client';
 
 import { isValidGtin } from './gtin';
 
+// Either number may be null (contract §1: a value out of bounds is dropped, never clamped)
 const Numbers = z.object({
-  kcal: z.number().min(0).max(10_000),
-  proteinG: z.number().min(0).max(1_000),
+  kcal: z.number().min(0).max(5_000).nullable().catch(null),
+  proteinG: z.number().min(0).max(500).nullable().catch(null),
   // A malformed or out-of-range value is dropped, not a failed lookup
   nutrients: Nutrients.nullable().optional().catch(null),
 });
@@ -26,6 +25,7 @@ const Found = z.object({
   name: z.string().trim().min(1).max(200),
   brand: z.string().trim().max(100).nullable().optional().catch(null),
   servingSize: z.string().trim().max(100).nullable().optional().catch(null),
+  servingQuantityG: z.number().positive().max(5_000).nullable().optional().catch(null),
   per100g: Numbers.nullable().optional().catch(null),
   perServing: Numbers.nullable().optional().catch(null),
   complete: z.boolean().catch(false),
@@ -60,9 +60,14 @@ export type LookupResult =
 
 const round1 = (n: number) => Math.round((n + Number.EPSILON) * 10) / 10;
 
-/** OFF's serving when it has one with numbers, else 100 g. Null without any numbers. */
+type Basis = { size: string; n: { kcal: number; proteinG: number; nutrients?: z.infer<typeof Numbers>['nutrients'] } };
+const withNumbers = (size: string | null, n: z.infer<typeof Numbers> | null | undefined): Basis | null =>
+  size && n && n.kcal != null && n.proteinG != null ? { size, n: { kcal: n.kcal, proteinG: n.proteinG, nutrients: n.nutrients } } : null;
+
+/** OFF's serving when it has one with both numbers, else 100 g. Null without numbers to log. */
 export function scannedFoodOf(p: z.infer<typeof Found>, code: string): ScannedFood | null {
-  const serving = p.perServing && p.servingSize ? { size: p.servingSize, n: p.perServing } : p.per100g ? { size: '100 g', n: p.per100g } : null;
+  const servingLabel = p.servingSize?.trim() || (p.servingQuantityG ? `${Math.round(p.servingQuantityG * 10) / 10} g` : null);
+  const serving = withNumbers(servingLabel, p.perServing) ?? withNumbers('100 g', p.per100g);
   if (!serving) return null;
   return {
     barcode: code,
@@ -81,7 +86,7 @@ export function scannedFoodOf(p: z.infer<typeof Found>, code: string): ScannedFo
 export async function lookupBarcode(code: string, signal?: AbortSignal): Promise<LookupResult> {
   if (!isValidGtin(code)) return { kind: 'invalid' };
   try {
-    const raw = await apiFetch(`/api/foods/barcode/${code}`, { signal, timeoutMs: 10_000 });
+    const raw = await apiFetch('/api/foods/barcode', { method: 'POST', body: JSON.stringify({ data: { code } }), signal, timeoutMs: 10_000 });
     const parsed = Answer.safeParse(raw);
     if (!parsed.success) return { kind: 'unavailable' };
     const ans = 'data' in parsed.data ? parsed.data.data : parsed.data;
