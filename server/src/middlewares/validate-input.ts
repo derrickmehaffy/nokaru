@@ -53,6 +53,15 @@ const checkBody = (row: Record<string, unknown>) => {
   if (issue) refuse(issue.code, issue.path[0], issue.message);
 };
 const SESSION = 'api::workout-session.workout-session';
+/**
+ * gym-repeats.md §8 (the order): the shared schema reads these, but the type doesn't store them
+ * until the server step. Until then they're checked, then dropped, so an app that sends them gets
+ * the session saved without them, not Strapi's 400 "Invalid key".
+ */
+const SESSION_NOT_YET = ['repeatOf', 'routineId', 'routineName'] as const;
+const dropNotYet = (row: Record<string, unknown>) => {
+  for (const key of SESSION_NOT_YET) delete row[key];
+};
 /** The activity fields its cross-field rules read (activity.md §1). */
 const ACTIVITY_RULE_FIELDS = ['localDate', 'startedAt', 'endedAt', 'movingSeconds', 'pauses', 'source', 'hcRecordId'] as const;
 const isEmpty = (n: unknown) => !n || (typeof n === 'object' && Object.keys(n as object).length === 0);
@@ -379,6 +388,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         checkFoodBarcode(created);
       }
       if (config.uid === USER_RECIPE) plainSource(created);
+      if (config.uid === SESSION) dropNotYet(created);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
@@ -387,6 +397,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
+      if (config.uid === SESSION) dropNotYet(kept);
       // A correction re-estimates: it can't come with numbers of the user's own (meal-finetune.md §C)
       if (config.uid === MEAL && typeof kept.correction === 'string' && ['items', 'calories', 'proteinG'].some((key) => sent.has(key))) {
         refuse('correction_with_numbers', 'correction', 'A correction is sent without items, calories or proteinG');
