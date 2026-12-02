@@ -15,6 +15,10 @@
  * the row live here. A patch with `monthlyCost` always carries `currency` (from the
  * patch, else the row), and clearing `currency` while a cost is set is refused locally.
  * Otherwise two coalesced edits could still reach the server as `currency_required`.
+ *
+ * Plates (gym.md "Plates", 1.5): written only while the server announces app-config `gymPlates`.
+ * An equipment change that drops a plate-loadable family drops its `plates.machines` entry locally
+ * too (the server does the same in that write), and clears `plates` to null once nothing is left.
  */
 import { and, eq, isNotNull, isNull, max, ne, or, sql } from 'drizzle-orm';
 import { MAX_GYMS, PRESETS, type GymInput } from '@nokaru/shared';
@@ -27,9 +31,12 @@ import { useLive } from '@/data/live';
 import { emitEnqueued, enqueueInTx, type OutboxOp } from '@/data/outbox';
 import { outbox } from '@/data/schema';
 import { hasPulled } from '@/data/syncMarks';
+import { serverHasGymPlates } from '@/features/appConfig/appConfig';
 import { loadTrip, saveTrip } from '@/features/gym/gymToday';
+import { gymPlatesOf } from '@/features/gym/plates';
 import { workoutSessions } from '@/features/gym/schema';
 import { useGymChoice } from '@/state/gymChoice';
+import { platesToSave, samePlates } from './plates';
 import { gyms, type EquipmentProfileValue, type GymRow, type PresetId } from './schema';
 
 export { MAX_GYMS };
@@ -133,12 +140,23 @@ export function createGym(
  * Edits a gym. `monthlyCost` always travels with `currency` (the patch's, else the
  * row's); a patch that leaves a cost without a currency is refused before anything is
  * written. `isDefault: true` clears the other gyms like setDefaultGym.
+ *
+ * `plates` is written only with app-config `gymPlates` (refused otherwise: an older server would
+ * strip it, and the row would claim what the server never stored). With the flag, an `equipment`
+ * patch without `plates` drops the machines of families it no longer has, as the server does.
  */
 export function updateGym(db: Db, clientId: string, patch: GymPatch): GymRow {
   const row = mustLive(db, clientId);
   const payload: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) if (v !== undefined) payload[k] = v;
   delete payload.clientId;
+
+  if ('plates' in payload && !serverHasGymPlates()) refuse('This server does not store plates', 'plates');
+  if (serverHasGymPlates() && 'equipment' in payload && !('plates' in payload)) {
+    const stored = gymPlatesOf(row);
+    const next = platesToSave(stored, payload.equipment as EquipmentProfileValue);
+    if (stored && !samePlates(next, stored)) payload.plates = next;
+  }
 
   const cost = 'monthlyCost' in payload ? payload.monthlyCost : row.monthlyCost;
   const currency = 'currency' in payload ? payload.currency : row.currency;
