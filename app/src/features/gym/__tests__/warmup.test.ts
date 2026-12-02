@@ -13,6 +13,9 @@ import { lastWeights, saveSession } from '../data';
 import { createDraft, startNow, toggleSetDone, toSessionInput, upgradeDraft, type GymDraft, type SlotDraft } from '../draft';
 import type { SlotId } from '../library';
 import { personalBests } from '../personalBest';
+import { hintFor } from '../progress';
+import { nextTimeLines } from '../reviewNextTime';
+import type { WorkoutSet } from '../schema';
 import type { PlateSetup } from '../plates';
 import {
   RAMP_MIN_STEPS,
@@ -308,5 +311,89 @@ describe('words', () => {
     const keys = (Object.keys(copy) as CopyKey[]).filter((k) => k.startsWith('warmups.') || k.startsWith('settings.warmups'));
     expect(keys.length).toBeGreaterThan(5);
     for (const k of keys) expect(copy[k]).not.toMatch(/injur|prevent|protect/i);
+  });
+});
+
+describe('progression ignores warm-ups saved at setIndex 0 and 1 (PM)', () => {
+  const set = (setIndex: number, o: Partial<WorkoutSet> = {}): WorkoutSet => ({
+    exerciseId: 'leg-press',
+    setIndex,
+    warmup: false,
+    weight: 100,
+    unit: 'lb',
+    reps: 12,
+    done: true,
+    ...o,
+  });
+  // Working sets at 2 and 3 hit the top of the range (12, 12): the shared hint says add weight.
+  // The warm-ups at 0 and 1 are heavier and short: counted, they'd change the top and the reps.
+  const WORKING = [set(2), set(3)];
+  const WARMUPS = [set(0, { warmup: true, weight: 300, reps: 4 }), set(1, { warmup: true, weight: 250, reps: 3 })];
+  const session = (clientId: string, seq: number, day: string, sets: WorkoutSet[]) => ({
+    clientId,
+    localDate: day,
+    startedAt: `${day}T18:00:00.000Z`,
+    endedAt: `${day}T18:50:00.000Z`,
+    sequenceNo: seq,
+    sets,
+    cardio: [],
+  });
+
+  function outcome(sets: WorkoutSet[]) {
+    const db = createDb('memory');
+    const before = saveSession(db, session('a0000000-0000-4000-8000-000000000001', 1, '2026-11-20', [set(1, { weight: 95 })]));
+    const row = saveSession(db, session('a0000000-0000-4000-8000-000000000002', 2, '2026-11-22', sets));
+    const last = lastWeights(db)['leg-press'];
+    return {
+      top: [last.weight, last.reps],
+      hint: hintFor(last, 'leg-press'),
+      next: nextTimeLines(row, [before, row]).get('leg-press')?.text,
+      pb: [...personalBests([before, row])].flatMap(([id, v]) => [...v].map((x) => `${id}:${x}`)),
+    };
+  }
+
+  it('the app\'s last-session lookup, the shared progressionHint, the next-time hint and PBs: working sets only', () => {
+    const withWarmups = outcome([...WARMUPS, ...WORKING]);
+    expect(withWarmups).toEqual(outcome(WORKING));
+    expect(withWarmups.top).toEqual([100, [12, 12]]);
+    expect(withWarmups.hint).toMatchObject({ type: 'addWeight', nextWeight: 105 });
+    expect(withWarmups.next).toBe('Next time: try 105 lb');
+    // 100 × 12 beats 95 × 10 on the working sets; a 300 lb warm-up is never the best.
+    expect(withWarmups.pb).toEqual(['a0000000-0000-4000-8000-000000000002:leg-press']);
+  });
+});
+
+describe('the warm-up count is frozen once a working set of the lift is done (PM)', () => {
+  it('no weight change or setting moves a row, so the saved setIndex values never shift', () => {
+    let d = auto(withWeight(fresh(), 'leg-press', '100'));
+    expect(warmRows(d, 'leg-press')).toHaveLength(2);
+    // Set 1 done, both warm-ups skipped.
+    d = patch(d, 'leg-press', (x) => ({ ...x, sets: toggleSetDone(x.sets, 2, T) }));
+    const indexes = (x: GymDraft) =>
+      toSessionInput(x, T)
+        .sets.filter((s) => s.exerciseId === 'leg-press')
+        .map((s) => [s.setIndex, s.warmup]);
+    const saved = indexes(d);
+    expect(saved).toEqual([
+      [0, true],
+      [1, true],
+      [2, false],
+    ]);
+    // A lighter weight would drop the ramp, Off would drop both: neither does now.
+    const lighter = auto(withWeight(d, 'leg-press', '30'));
+    expect(lighter.exercises['leg-press'].sets).toBe(d.exercises['leg-press'].sets);
+    expect(indexes(lighter)).toEqual(saved);
+    const off = syncWarmups(d, { mode: 'off' });
+    expect(off.exercises['leg-press'].sets).toBe(d.exercises['leg-press'].sets);
+    expect(indexes(off)).toEqual(saved);
+    // And a lift begun with one warm-up never gains the ramp.
+    let e = auto(withWeight(fresh(), 'leg-press', '30'));
+    e = patch(e, 'leg-press', (x) => ({ ...x, sets: toggleSetDone(x.sets, 1, T) }));
+    e = auto(withWeight(e, 'leg-press', '100'));
+    expect(warmRows(e, 'leg-press')).toHaveLength(1);
+    expect(indexes(e)).toEqual([
+      [0, true],
+      [1, false],
+    ]);
   });
 });

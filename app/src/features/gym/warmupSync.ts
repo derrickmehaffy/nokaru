@@ -3,15 +3,17 @@
  * brought in line with the setting, the lift's weight and the session's first lift. Pure.
  *
  *  - Auto: the lifts the library marks `warmupSet`, plus the session's first lift, always.
- *  - Off: no warm-up rows (a warm-up already ticked done is a logged set and stays).
+ *  - Off: no warm-up rows (a warm-up already ticked done is a logged set and stays; a lift already
+ *    begun keeps its rows, see below).
  *  - Warm-up 2 (the ramp) comes and goes with the lift's weight (warmupPlan).
  *
  * "The first lift" is the first lift actually started: the slot of the earliest set ticked done.
  * Before any set is ticked it is the current exercise (a Start now choice, else the day's order),
  * so a swap keeps it on its slot and Start now on a later lift moves it there.
  *
- * Rows are only ever added to a lift with no working set done (a warm-up never appears after the
- * lift has begun), and a row is only taken away while it is untouched: not ticked, not adjusted.
+ * A lift's warm-up rows are frozen once one of its working sets is done: none added (a warm-up never
+ * appears after the lift has begun) and none taken away, so saved setIndex values never shift.
+ * Before that, a row is only taken away while it is untouched: not ticked, not adjusted.
  */
 import { exerciseInfo, type SlotId } from './library';
 import { activeSlot, parseWeight, possibleSlots, slotOrder, type DraftSet, type GymDraft, type SlotDraft } from './draft';
@@ -42,13 +44,16 @@ const touched = (s: DraftSet) => s.done || s.adjusted === true;
 export function reconcileWarmups(sets: DraftSet[], plan: WarmupPlan[]): DraftSet[] {
   const warm = sets.filter((s) => s.warmup);
   const work = sets.filter((s) => !s.warmup);
-  const begun = work.some((s) => s.done);
+  // Frozen once a working set of the lift is done (PM): no row added or taken away, whatever the
+  // weight or the setting, so the saved setIndex of every set never shifts (the server keeps a
+  // set's doneAt and heart rate by exerciseId + setIndex).
+  if (work.some((s) => s.done)) return sets;
   const out: DraftSet[] = [];
   for (const step of [1, 2] as const) {
     const have = warm.filter((s) => stepOf(s) === step);
     const wanted = plan.find((p) => p.step === step);
     if (wanted && have.length === 0) {
-      if (!begun) out.push({ setIndex: 0, warmup: true, ...(step === 2 ? { step: 2 as const } : {}), reps: wanted.reps, done: false });
+      out.push({ setIndex: 0, warmup: true, ...(step === 2 ? { step: 2 as const } : {}), reps: wanted.reps, done: false });
       continue;
     }
     // One row per step; a second of the same step is kept only once it is logged.
