@@ -14,6 +14,7 @@ const updated = '2026-12-02';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>2 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    {/* HELD for 1.6: recipe import from a photo (recipe-import.md v1; server #456; app PR to come). Not import from a link (v2). */}
     {/* This policy describes the app and server as of v1.5.0 (2026-12-02): gym heart rate (#352, #356, #357), receipt photos (#396, #398), My recipes (#382, #392), voice logging (#390). */}
 
     <section class="short" aria-labelledby="short">
@@ -57,7 +58,7 @@ const updated = '2026-12-02';
       <li><strong>Profile:</strong> height, birth date, formula basis, your usual day (how active you are), start and goal weight, your calorie, protein and step targets, units, time zone and app preferences. Your height, birth date, formula basis and weights work out your targets; your usual day is kept for context only and does not change them. The <em>formula basis</em> (male, female or average) only picks the constant in the calorie formula and the minimum calorie target; it is not a record of your sex or gender, and, like the rest of your profile, it is never sent to Anthropic.</li>
       <li><strong>Food:</strong> each meal's description, its items with their amounts, calories and protein, any correction you type ("whole milk, not skim"), the names of items you removed (so a re-estimate doesn't bring them back), and, for a meal from a label, the label's numbers. A meal from a receipt is marked as one. Also your saved meals (<em>My usuals</em>, with how often and when you last logged each), leftovers (offered for 3 days, then deleted), recipe favourites and recipes you marked not for you.</li>
       <li><strong>My foods:</strong> each food's name, serving size, calories and protein per serving, and the label's other nutrients (fat, carbs, sugar, fibre, sodium) when it came from a label.</li>
-      <li><strong>My recipes:</strong> recipes you write yourself: the title, a short summary, ingredients with amounts, steps, servings, prep time, tags, and calories and protein per serving (estimated, or your own numbers). They're private to you: never public, never cached, and not available to the Claude connector.</li>
+      <li><strong>My recipes:</strong> recipes you write yourself: the title, a short summary, ingredients with amounts, steps, servings, prep time, tags, and calories and protein per serving (estimated, or your own numbers), and where it came from, a note you can edit (such as "Imported from a photo"). They're private to you: never public, never cached, and not available to the Claude connector.</li>
       <li><strong>Meal photos:</strong> for a meal logged from a photo, a 512 px thumbnail, so you can see what the meal was; a receipt photo keeps none (details in <a href="#photos">Meal, label and receipt photos</a>).</li>
       <li><strong>Water:</strong> each drink's amount and when you logged it, and your daily water goal.</li>
       <li><strong>Body and activity:</strong> weigh-ins, gym workouts and the sets you log (with when each set was ticked done, and when each cardio block started), steps per day (read from Health Connect, if you connect it), days off, and weekly check-ins.</li>
@@ -86,7 +87,7 @@ const updated = '2026-12-02';
     <ul>
       <li><strong>Typed meals:</strong> the server sends the meal text you wrote, and whether it was a restaurant portion.</li>
       <li><strong>Corrections:</strong> when you correct a meal, the server sends the meal text, its current items and your correction.</li>
-      <li><strong>Photos:</strong> the photo you take or pick (a plate, a nutrition label or an order receipt), and any note you add (see below).</li>
+      <li><strong>Photos:</strong> the photo you take or pick (a plate, a nutrition label, an order receipt or a printed recipe), and any note you add (see below).</li>
       <li><strong>Your own recipes:</strong> when you save one without calories, or tap <em>Estimate again</em>, the server sends its title, ingredients and number of servings, never its steps.</li>
       <li>It never sends your name, email, profile or other entries.</li>
       <li>Library recipes, saved meals, My foods and label numbers are exact and need no estimate.</li>
@@ -100,13 +101,14 @@ const updated = '2026-12-02';
 
     <h3 id="photos">Meal, label and receipt photos</h3>
     <p>
-      You can photograph a plate to estimate a meal, a nutrition label to read its numbers, or an
-      order receipt to estimate what you ordered. You review the result before it's saved.
+      You can photograph a plate to estimate a meal, a nutrition label to read its numbers, an
+      order receipt to estimate what you ordered, or a printed recipe to import it. You review the result before it's saved.
     </p>
     <ul>
       <li><strong>The camera</strong> is used only when you tap to take a photo. You can also pick one photo with Android's photo picker, which gives the app only the photo you choose; the app never browses your gallery.</li>
       <li><strong>Your phone shrinks the photo</strong> before uploading it. <strong>Before it goes anywhere else</strong>, the server re-encodes it with all metadata removed: EXIF, GPS location, XMP, IPTC and colour profiles.</li>
       <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. In the app, only you can see it. It's kept out of the server's admin, isn't shared with the Claude connector, and is sent with "never cache". A label photo keeps no image at all, and neither does a photo that shows no food.</li>
+      <li><strong>A recipe photo</strong> is sent to Anthropic to read the recipe, then discarded: nothing of it is kept, on your phone or on the server. Nothing about the recipe is saved until you tap Save; then it's saved as one of your own recipes, like one you typed.</li>
       <li><strong>A receipt photo is sent to Anthropic to be read, and isn't kept on Nokaru's server,</strong> not even as a thumbnail. It's used only to read the ordered items and estimate them. Card numbers, loyalty or member numbers, phone numbers, addresses, order numbers and names are ignored: Anthropic is told to leave them out, and the server also removes any long run of digits or masked card number from the answer before you see it. Neither the receipt nor its text is logged. Only the items, the numbers and the restaurant's name are saved: the items and numbers you reviewed, the restaurant's name in the meal's description, and a mark that it came from a receipt.</li>
       <li>Deleting a meal removes its thumbnail; deleting your account removes all of them.</li>
     </ul>
