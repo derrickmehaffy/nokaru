@@ -44,6 +44,12 @@ export const workoutSessions = sqliteTable(
      * gym's documentId (refs.ts backfillRefs). Pulls never touch it.
      */
     gymClientId: text('gymClientId'),
+    /**
+     * The user's 0–10 "how hard overall?" (session-effort.md, 1.6; the gym review prompt writes it,
+     * App 1). Sent and requested only while the server announces `sessionEffort` (sync.ts
+     * FLAGGED_FIELDS); null: not rated.
+     */
+    effort: integer('effort'),
   },
   (t) => [
     index('workout_sessions_sequenceNo_idx').on(t.sequenceNo),
