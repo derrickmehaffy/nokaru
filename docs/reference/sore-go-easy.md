@@ -93,7 +93,7 @@ These are training display choices, not medical advice.
 **Proposal:**
 - **Lighter sets:** `WorkoutSet` gains an optional **`eased: boolean`**, additive.
   - **Omitted on PUT keeps it,** like `doneAt` and `hr`, so an older app's edit doesn't erase it.
-  - **Older apps** strip it, so they see a normal working set. On an old app the next hint may hold; that's acceptable, since the owner uses the current app (inference).
+  - **Older apps keep it** (omit-keeps, per #490: a field an app doesn't know is preserved on write, not stripped), but don't read it, so they treat the set as a normal working set. On an old app the next hint may hold; that's acceptable, since the owner uses the current app (inference).
 - **Skipping because sore** (owner choice, §7 Q3): either **(a)** add `sore` to `SkipReason` on the server, behind the `easedSets` flag (only the server validates it, so this is safe), or **(b)** reuse the existing `energy` reason, with no schema change. **(a)** is recommended now that the compatibility concern is gone: it keeps sore skips countable. Either way it applies only once the app writes `slots`.
 - **Capability flag:** app-config `easedSets: true`. Without it, the app hides "Lighter today" and offers only Skip, because an older server would drop `eased`.
 - **Shared change:** `progressionHint`'s `working()` and the "last time" lookup also exclude `eased`. Fixture tests:
