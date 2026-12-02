@@ -350,6 +350,23 @@ describe('POST /api/meal-entries/photo', () => {
     expect(await photoRows().count({ where: { mealEntry: saved.documentId } })).toBe(1);
   });
 
+  it.each(['meal', 'label'])('mode=%s: an estimate billed but no meal saved → the retry is saved unestimated, billed once, never 409 (sync.md)', async (mode) => {
+    process.env.IN_FLIGHT_WAIT_MS = '300';
+    try {
+      const data = entry();
+      await usageRows().create({ data: { owner: await userId(A.documentId), clientId: data.clientId, month: thisMonth(), localDate: todayUtc(), inputTokens: 900, outputTokens: 120, costUsd: 0.002, model: 'x' } });
+      const calls = fake.calls.length;
+      const before = await usageRows().count();
+      const res = await createWithPhoto(A.token, data, mode);
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ clientId: data.clientId, estimateStatus: 'failed', estimateError: 'model' });
+      expect(fake.calls.length).toBe(calls);
+      expect(await usageRows().count()).toBe(before);
+    } finally {
+      delete process.env.IN_FLIGHT_WAIT_MS;
+    }
+  });
+
   it("another user's clientId → 409 too, and nothing of theirs changes", async () => {
     const data = entry();
     await createWithPhoto(A.token, data);
