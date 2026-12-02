@@ -51,6 +51,8 @@ export const UID_AREA: Partial<Record<PerUserUid, Area>> = {
   'api::activity-session.activity-session': 'gym',
   // user-recipes.md §5: the meals area; no connector tool reads them in 1.5
   'api::user-recipe.user-recipe': 'meals',
+  // sleep.md §2: Health Connect data; no connector tool reads it in 1.6
+  'api::sleep-night.sleep-night': 'health_connect',
 };
 
 export type Areas = Partial<Record<Area, Level>>;

@@ -14,6 +14,8 @@ export const LIVE_KEYS = {
   'api::check-in.check-in': 'weekOf',
   // activity.md §1: one live import per Health Connect record (per owner; another user may hold it)
   'api::activity-session.activity-session': 'hcRecordId',
+  // sleep.md §1: one night per wake-up date (the day-offs rule)
+  'api::sleep-night.sleep-night': 'localDate',
 } as const;
 
 type KeyedUid = keyof typeof LIVE_KEYS;
