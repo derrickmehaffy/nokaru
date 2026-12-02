@@ -169,9 +169,9 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
 | Tool | Input | Does | Annotations |
 |---|---|---|---|
 | `workout_status` | `{}` | what's now and what's next, from the projection | read-only |
-| `log_set` | `{ clientId, reps, weight?, unit?, confirm? }` | appends `set_done` for the projection's current set. A missing `weight` is the planned weight, and a missing `unit` is the user's | `destructiveHint: false`, `idempotentHint: true` |
-| `do_later` | `{ clientId }` | appends `do_later`: "Moved leg press to later." | `destructiveHint: false`, `idempotentHint: true` |
-| `undo_last` | `{ clientId }` | appends `undo` for this grant's last `set_done` (§8) | `destructiveHint: false`, `idempotentHint: true` |
+| `log_set` | `{ clientId, reps, weight?, unit?, confirm? }` | appends `set_done` for the projection's current set. A missing `weight` is the planned weight, and a missing `unit` is the user's | `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true` |
+| `do_later` | `{ clientId }` | appends `do_later`: "Moved leg press to later." | `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true` |
+| `undo_last` | `{ clientId }` | appends `undo` for this grant's last `set_done` (§8) | `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true` |
 
 - **There's no `sessionId` and no exercise argument.** A command goes only to the open live session's
   projected set (Security on #517). "Not this exercise" is done in the app.
@@ -183,9 +183,11 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
     - the weight is a tenfold slip of the plan, such as 9 for 90.
   - Its `say` reads the values back ("90 pounds, not 9?"). Calling again with `confirm: true` logs
     it.
-- **Repeats:** the same `clientId` answers the first result. A `log_set` with the same reps and
-  weight as this grant's last command, within 60 seconds, answers that command as well, because a
-  voice client may retry with a fresh id.
+- **Repeats:** the same `clientId` answers the first result. A voice client may also retry with a
+  fresh id, so a `log_set` with the same reps and weight as this grant's last `set_done`, within
+  60 seconds, **writes nothing and answers `needs_confirmation`**: "You logged 8 at 60 pounds a
+  moment ago. Log another set?" Calling again with `confirm: true` logs it. So a retry never
+  doubles a set, and a real second set with the same numbers is never swallowed (QA 3 on #517).
 - **Every answer** has `say`, one or two sentences in the user's units with no tables, built from
   **server templates**, plus structured fields: `{ say, status, current, next, pendingOnPhone }`.
   For example:
@@ -239,6 +241,10 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   - **50 pending** per session;
   - **none without an open, fresh snapshot**: "You're not in a workout…", which still counts.
 
+  Every attempt that passes the area check counts, as in M7, **including a `needs_confirmation`
+  answer**: it writes nothing, but it's an attempt, so a confirmed set counts twice. 150 a day leaves
+  room for that (a long session is about 30 sets).
+
   Each answer is a sayable error, never a value: "That's the limit for now. Log the rest in the
   app."
 - **The audit:** every command writes an `mcp-audit` row: grant, tool, `live_command` and its
@@ -270,7 +276,7 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
     fresh;
   - the 3-hour staleness;
   - the tools: the projection with commands pending, idempotent `clientId`, the 60-second repeat
-    rule, `needs_confirmation` and `confirm`, and `undo_last` under every one of its conditions;
+    rule asking for confirmation (never merging), `needs_confirmation` and `confirm`, and `undo_last` under every one of its conditions;
   - every cap, including "no open session" and 50 pending;
   - a token for the main connector refused at the gym connector, and the reverse;
   - `gym: write` absent from every existing grant, and both types readable only on the new wording;
