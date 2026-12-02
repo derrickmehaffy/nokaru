@@ -405,3 +405,28 @@ describe('distanceSource (activity.md §1a)', () => {
     }
   });
 });
+
+describe('effort before the server has it (shared schemas first, session-effort.md)', () => {
+  it('an activity or gym session sent with effort is saved as before, without it; a PUT with it changes nothing else', async () => {
+    const res = await create({ effort: 7 });
+    expect(res.status).toBe(201);
+    expect(res.body.data).not.toHaveProperty('effort');
+    const edit = await put(res.body.data.documentId, { effort: 5, notes: 'Windy' });
+    expect(edit.status).toBe(200);
+    expect(edit.body.data).toMatchObject({ notes: 'Windy' });
+    expect(edit.body.data).not.toHaveProperty('effort');
+    const gym = await request().post(session.path).set(as(A.token)).send({ data: { ...session.input(), effort: 8 } });
+    expect(gym.status).toBe(201);
+    expect(gym.body.data).not.toHaveProperty('effort');
+    // A gym session's PUT drops it too (QA 3 on #436)
+    const gymEdit = await put(gym.body.data.documentId, { effort: 6, notes: 'Leg day' }, A, session.path);
+    expect(gymEdit.status).toBe(200);
+    expect(gymEdit.body.data).toMatchObject({ notes: 'Leg day' });
+    expect(gymEdit.body.data).not.toHaveProperty('effort');
+    expect(await getStrapi().db.query('api::workout-session.workout-session').findOne({ where: { documentId: gym.body.data.documentId } })).not.toHaveProperty('effort');
+  });
+
+  it('an out-of-range effort is still 400, as the shared schema says', async () => {
+    expect((await create({ effort: 11 })).status).toBe(400);
+  });
+});

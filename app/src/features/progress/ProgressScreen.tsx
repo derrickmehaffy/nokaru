@@ -27,6 +27,7 @@ import { Staircase } from './Staircase';
 import { staircase } from './staircase';
 import { StepsProgress } from './StepsProgress';
 import { ActiveProgress } from '@/features/activity/ActiveProgress';
+import { ConsistencyCard } from '@/features/history/ConsistencyCard';
 import { WaterProgress } from './WaterProgress';
 import { WeightChart } from './WeightChart';
 import {
@@ -213,6 +214,7 @@ export function ProgressScreen() {
   );
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
+  const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} />;
   const liftsEl = <LiftChart db={db} units={units} />;
   // Nutrition details (owner request): calories and protein by day, week and month
   const nutritionEl = (
@@ -281,6 +283,7 @@ export function ProgressScreen() {
             </View>
             <View style={styles.column}>
               {chart}
+              {consistencyEl}
               {nutritionEl}
               {waterEl}
               {stepsEl}
@@ -293,6 +296,7 @@ export function ProgressScreen() {
           <>
             {hero}
             {chart}
+            {consistencyEl}
             {stairsEl}
             {nutritionEl}
             {waterEl}
