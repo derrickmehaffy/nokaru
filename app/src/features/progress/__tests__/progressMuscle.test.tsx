@@ -1,0 +1,192 @@
+/**
+ * Progress › "This week's sets" (P5, design 2026-12-02-p5-progress-sets §2): once in each layout;
+ * the cover shows the top 6 and Show all (zeros included), unfolded shows all; tapping a bar lists
+ * the exercises behind it; "What's typical?" holds the range; hidden in a week with no working
+ * sets; copy with no targets.
+ */
+import { Stack } from 'expo-router';
+import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { lbToKg, type Profile } from '@nokaru/shared';
+
+import HistoryDayRoute from '@/app/history/[date]';
+import HistoryRoute from '@/app/history/index';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { resetSyncRuntime } from '@/data/sync';
+import { dailySteps } from '@/features/health/schema';
+import { resetWaterSettingsForTests } from '@/features/water/settings';
+import { ProgressScreen } from '@/features/progress/ProgressScreen';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { workoutSessions } from '@/features/gym/schema';
+import { muscleCopy } from '@/features/progress/MuscleSets';
+import { WIDE_BREAKPOINT } from '@/ui/navItems';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+const mockDims = {
+  value: { width: 360, height: 840, scale: 2, fontScale: 1 },
+  listeners: new Set<() => void>(),
+};
+function setDims(patch: Partial<typeof mockDims.value>) {
+  mockDims.value = { ...mockDims.value, ...patch };
+  mockDims.listeners.forEach((l) => l());
+}
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
+
+const TZ = 'America/Los_Angeles';
+const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00-08:00`);
+
+// The fictional sample user (constraints.md), started at 220.4 lb on Nov 21.
+const PROFILE: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-28T12:00:00.000Z',
+  heightCm: 178,
+  birthDate: '1990-03-10',
+  formulaBasis: 'male',
+  activityLevel: 'sedentary',
+  startWeightKg: lbToKg(225),
+  goalWeightKg: lbToKg(182),
+  startDate: '2026-07-01',
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: TZ,
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+
+async function renderProgress() {
+  await renderRouter(
+    { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
+    { initialUrl: '/' },
+  );
+  await screen.findByTestId('progress');
+}
+const addDays = (date: string, n: number) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+const TODAY = '2026-11-28';
+let n = 0;
+/** `value` steps on the day `ago` days before today, as Health Connect stores them. */
+const walk = (value: number, ago: number) =>
+  db.insert(dailySteps).values({ clientId: `a1000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, updatedAt: 'x', localDate: addDays(TODAY, -ago), steps: value, source: 'health_connect' as never }).run();
+async function layoutBars() {
+  await fireEvent(screen.getByTestId('steps-progress-chart'), 'layout', { nativeEvent: { layout: { width: 296, height: 150 } } });
+}
+
+beforeEach(() => {
+  setClock(() => at('08:00'));
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  useProfile.setState({ profile: PROFILE });
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  setDims({ width: 360, fontScale: 1 });
+  resetWaterSettingsForTests();
+});
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+});
+
+
+const set = (exerciseId: string, i = 0) => ({ exerciseId, swapId: null, setIndex: i, warmup: false, weight: 50, unit: 'kg', reps: 10, done: true, doneAt: null, hr: null });
+let s = 0;
+/** A finished gym session on `localDate` with 2 done sets of each exercise. */
+function gymDay(localDate: string, ids: string[]) {
+  db.insert(workoutSessions)
+    .values({ clientId: `c0000000-0000-4000-8000-${String(++s).padStart(12, '0')}`, updatedAt: 'x', localDate, startedAt: `${localDate}T17:00:00.000Z`, endedAt: `${localDate}T18:00:00.000Z`, sequenceNo: s, planWeek: 2, sets: ids.flatMap((id) => [set(id), set(id, 1)]), cardio: [] } as never)
+    .run();
+}
+const PLAN = ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press'];
+const bars = () => screen.queryAllByTestId(/^muscle-bar-/).map((b) => b.props.testID.replace('muscle-bar-', ''));
+
+describe("Progress › This week's sets", () => {
+  it('hidden in a week with no working sets (last week does not count)', async () => {
+    gymDay('2026-11-20', PLAN);
+    await renderProgress();
+    expect(screen.queryByTestId('muscle-sets')).toBeNull();
+  });
+
+  it('on the cover: once, the top 6 high to low, then Show all with the rest (zeros included)', async () => {
+    gymDay('2026-11-23', PLAN); // Monday of this week (today is Sat 2026-11-28)
+    gymDay('2026-11-25', PLAN);
+    await renderProgress();
+    expect(screen.getAllByTestId('muscle-sets')).toHaveLength(1);
+    expect(bars()).toEqual(['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps']);
+    expect(screen.getByTestId('muscle-bar-back').props.accessibilityLabel).toBe('Back, 8 sets. Shows the exercises');
+    await fireEvent.press(screen.getByTestId('muscle-sets-all'));
+    expect(bars()).toEqual(['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'inner_thighs']);
+    expect(screen.getByTestId('muscle-bar-glutes').props.accessibilityLabel).toBe('Glutes, 2 sets. Shows the exercises');
+  });
+
+  it('unfolded: once, every group', async () => {
+    gymDay('2026-11-23', ['chest-press']);
+    setDims({ width: WIDE_BREAKPOINT + 100 });
+    await renderProgress();
+    expect(screen.getAllByTestId('muscle-sets')).toHaveLength(1);
+    expect(bars()).toHaveLength(10);
+    expect(screen.queryByTestId('muscle-sets-all')).toBeNull();
+    expect(screen.getByTestId('muscle-bar-quads').props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  it('tapping a bar lists the exercises behind it, a secondary one at ½ per set', async () => {
+    gymDay('2026-11-23', ['chest-press', 'shoulder-press']);
+    await renderProgress();
+    await fireEvent.press(screen.getByTestId('muscle-bar-chest'));
+    expect(screen.getByTestId('muscle-exercises-chest')).toHaveTextContent(/Chest press 2 · .+ 1 \(½ per set\)/);
+    expect(screen.getByTestId('muscle-bar-chest').props.accessibilityState).toMatchObject({ expanded: true });
+  });
+
+  it("What's typical? opens the info sheet: the 10-or-more range lives only there", async () => {
+    gymDay('2026-11-23', ['chest-press']);
+    await renderProgress();
+    expect(screen.queryByText(/10 or more/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('muscle-sets-typical'));
+    expect(await screen.findByText(/10 or more sets a week per muscle/)).toBeOnTheScreen();
+  });
+
+  it('copy: no target, goal, minimum or judgement words; the range once', () => {
+    const all = JSON.stringify(muscleCopy).toLowerCase();
+    expect(all).not.toMatch(/target|goal|minimum|behind|too few|too low|deficit|\bred\b|green|should/);
+    expect(all.match(/10 or more/g)).toHaveLength(1);
+  });
+});
