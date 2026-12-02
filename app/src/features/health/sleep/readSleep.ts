@@ -3,8 +3,9 @@
  *
  * - **Only when** the account owns the connection (canReadSteps), Sleep from your watch is on, the
  *   server keeps sleep nights (`sleepNights`), and READ_SLEEP is still granted.
- * - **Which nights:** the first read takes the last 30 wake-up dates; each later read the last 3 (a
- *   late sync can rewrite a night, and a value may go down).
+ * - **Which nights:** the first read takes the last 30 wake-up dates; each later read the last 14.
+ *   A late sync can rewrite a night (a value may go down), and a watch that hasn't synced for days
+ *   brings its nights in late: QA 2 on #453. Unchanged nights write nothing, so re-reading is cheap.
  * - **Each night** is worked out by the pure rules in nights.ts and saved by saveNight (one row per
  *   date; unchanged nights write nothing). Health Connect's aggregate names the night's app only
  *   when more than one app wrote sleep that night.
@@ -23,7 +24,7 @@ import { saveNight } from './data';
 import { inWindow, nightFor, readSpan, type HcSleepSession } from './nights';
 
 export const FIRST_READ_NIGHTS = 30;
-export const REREAD_NIGHTS = 3;
+export const REREAD_NIGHTS = 14;
 const DAY_MS = 86_400_000;
 
 const minusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) - n * DAY_MS).toISOString().slice(0, 10);

@@ -38,6 +38,9 @@ import { OfferCard } from '@/features/checkin/cards/OfferCard';
 import { StepsCard } from '@/features/checkin/cards/StepsCard';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
+import { sleepNights } from '@/features/health/sleep/schema';
+import { reviewWeekDates } from '@/features/checkin/water';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { deviceTimeZone } from '@/setup/profile';
 import { useLogDraft } from '@/state/draft';
@@ -1273,5 +1276,86 @@ describe('review fixes', () => {
       await press('Another');
     }
     expect([...seen].sort()).toEqual([checkinCopy['ifthen.example.logging'], checkinCopy['ifthen.example.protein']].sort());
+  });
+});
+
+describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () => {
+  const review = () => reviewWeekDates(SAM.startDate, MONDAY);
+  /** A night on each of the review week's first `count` dates, 7 h 05 m asleep from 23:00 UTC. */
+  function nights(count: number, staged = true) {
+    review()
+      .slice(0, count)
+      .forEach((d, i) => {
+        const start = new Date(Date.parse(`${d}T00:00:00Z`) - 3_600_000).toISOString();
+        db.insert(sleepNights)
+          .values({ clientId: `s${i}`, documentId: `sn${i}`, updatedAt: NOW_ISO, deletedAt: null, localDate: d, minutesAsleep: 425, minutesInBed: 450, sleepStart: start, staged, source: 'health_connect', timeZone: 'UTC' })
+          .run();
+      });
+  }
+  beforeEach(() => useAppConfig.setState({ sleepNights: true }));
+  afterEach(() => resetAppConfig());
+
+  it('on the cover: once, after the stats, with the line and one spoken label for the week', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    nights(5);
+    await openSheet();
+    expect(screen.getAllByTestId('card-sleep')).toHaveLength(1);
+    expect(at('card-sleep')).toBeGreaterThan(at('card-stats'));
+    expect(screen.getByTestId('checkin-sleep-line')).toHaveTextContent('This week: avg 7 h 05 m asleep · 5 of 7 nights recorded · bedtime within ±45 min on 5 nights');
+    expect(screen.getByTestId('checkin-sleep-spark').props.accessibilityLabel).toMatch(/^Sleep each night this week: \w{3} 7 h 05 m, .*not recorded$/);
+  });
+
+  it('unfolded: once, in the right column', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    nights(5);
+    setDims({ width: 752, fontScale: 1 });
+    await openSheet();
+    expect(screen.getAllByTestId('card-sleep')).toHaveLength(1);
+    expect(within(screen.getByTestId('checkin-col-right')).getByTestId('card-sleep')).toBeOnTheScreen();
+  });
+
+  it('"in bed" when a night was unstaged; the info note names where it came from', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    nights(4, false);
+    await openSheet();
+    expect(screen.getByTestId('checkin-sleep-line')).toHaveTextContent(/avg 7 h 05 m in bed · 4 of 7/);
+    await fireEvent.press(screen.getByTestId('checkin-sleep-about'));
+    expect(screen.getByTestId('checkin-sleep-info')).toHaveTextContent(/your watch via Health Connect.*Many adults aim for 7 hours or more/);
+  });
+
+  it('hidden with fewer than 4 nights, or without the server flag', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    nights(3);
+    await openSheet();
+    expect(screen.queryByTestId('card-sleep')).toBeNull();
+  });
+
+  it('hidden on a server without sleepNights', async () => {
+    useAppConfig.setState({ sleepNights: false });
+    seedWeeks({ kgPerWeek: 0.5 });
+    nights(7);
+    await openSheet();
+    expect(screen.queryByTestId('card-sleep')).toBeNull();
+  });
+
+  it('the check-in that is saved and sent never carries sleep (Security on P7)', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    nights(7);
+    await openSheet();
+    expect(screen.getByTestId('card-sleep')).toBeOnTheScreen();
+    await press('Done');
+    const row = thisWeek();
+    expect(row?.completedAt).not.toBeNull();
+    expect(JSON.stringify(row?.stats ?? {})).not.toMatch(/sleep/i);
+    expect(weekOps().length).toBeGreaterThan(0);
+    for (const o of weekOps()) expect(JSON.stringify(o.payload)).not.toMatch(/sleep|asleep|bedtime/i);
+  });
+
+  it('copy: plain numbers, no score, colour, target or "debt" (Brief 2 §7)', () => {
+    const sleepCopy = Object.entries(checkinCopy).filter(([k]) => k.startsWith('checkin.sleep.')).map(([, v]) => v.toLowerCase());
+    expect(sleepCopy.length).toBeGreaterThan(0);
+    for (const v of sleepCopy) expect(v).not.toMatch(/score|debt|deprivation|insomnia|apnea|disorder|good|bad|poor|great|\bred\b|green|goal|target/);
+    // The 7-hour line appears once, as information
+    expect(sleepCopy.filter((v) => v.includes('7 hours'))).toHaveLength(1);
   });
 });

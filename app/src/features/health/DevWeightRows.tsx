@@ -48,7 +48,7 @@ export function DevWeightRows() {
         testID="dev-insert-sleep"
         icon="bedtime"
         title="Insert sample nights"
-        sub="Three nights, 23:00 to 06:30, into this emulator's Health Connect"
+        sub="Two weeks of nights, 23:00 to 06:30, into this emulator's Health Connect"
         onPress={() => {
           insertSampleSleep(now())
             .then((n) => setNote(`${n} sample nights written to Health Connect. Turn on Sleep from your watch, then Sync.`))
