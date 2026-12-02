@@ -90,7 +90,7 @@ it('off, not granted, an older server, or another account: nothing is read', asy
   expect(spans).toEqual([]);
 });
 
-it('first read: 30 nights; then the last 3; one row per night, the totals only', async () => {
+it('first read: 30 nights; then the last 14; one row per night, the totals only', async () => {
   sessions = [night('2026-12-02'), night('2026-11-10', 400), night('2026-11-01')]; // 11-01 is outside 30 nights
   expect(await read()).toEqual({ written: 2 });
   expect(spans[0]).toEqual(['2026-11-01T00:00:00.000Z', '2026-12-03T18:00:00.000Z']);
@@ -99,9 +99,18 @@ it('first read: 30 nights; then the last 3; one row per night, the totals only',
     ['2026-12-02', 450, 450, true, 'health_connect', TZ],
   ]);
   expect(readHealthState()).toMatchObject({ lastSleepReadAt: NOW.toISOString(), sleepOrigins: [WATCH] });
-  // Later reads: the last 3 nights only
+  // Later reads: the last 14 nights
   await read();
-  expect(spans[1]).toEqual(['2026-11-28T00:00:00.000Z', '2026-12-03T18:00:00.000Z']);
+  expect(spans[1]).toEqual(['2026-11-17T00:00:00.000Z', '2026-12-03T18:00:00.000Z']);
+});
+
+it('a backlog that reaches Health Connect after a read is picked up later, up to 14 nights back (QA 2 on #453)', async () => {
+  sessions = [night('2026-12-02')];
+  await read(); // the first read
+  // A watch that hadn't synced for days brings in older nights afterwards
+  sessions = [night('2026-12-02'), night('2026-11-25'), night('2026-11-19'), night('2026-11-18')];
+  expect(await read()).toEqual({ written: 2 }); // 11-25 and 11-19; 11-18 is past the 14 nights
+  expect(nightsBetween(db, '2026-11-01', '2026-12-31').map((r) => r.localDate)).toEqual(['2026-11-19', '2026-11-25', '2026-12-02']);
 });
 
 it('a re-read that differs updates the night (down too); unchanged writes nothing', async () => {
