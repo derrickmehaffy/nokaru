@@ -7,6 +7,7 @@ import type { LookupAddress } from 'node:dns';
 import { request } from 'undici';
 
 import { PAGE_LIMITS, recipeFromJsonLd, readPage } from '../../src/lib/recipe-page';
+import { toRecipe } from '../../src/services/estimator/recipe-photo';
 import { FETCH_LIMITS, ImportFailed, checkUrl, checkedLookup, fetchPage, importDispatcher, isPublicAddress, siteOf, type Hop, type HopFn } from '../../src/lib/safe-fetch';
 
 const OWN = new Set(['nokaru.app', 'api.nokaru.app', 'app.strapiapp.com']);
@@ -256,6 +257,13 @@ describe('§5.6: reading the page', () => {
       recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories, proteinContent: '45 g' } })]);
     }
     expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('a printed number out of range drops only perServing; the rest of the recipe is still read (QA 2 nit, #464)', () => {
+    for (const calories of ['5,001 kcal', '1.200,5 kcal', '123,456 kcal', '0']) {
+      const ld = recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories, proteinContent: '45 g' } })]);
+      expect(ld && toRecipe(ld)).toMatchObject({ kind: 'recipe', title: 'Chili', servings: 4, perServing: null });
+    }
   });
 
   it('per serving only when the page states both', () => {
