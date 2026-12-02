@@ -148,6 +148,9 @@ it('off by default: the Body card offers it, and the setup sheet says where phot
   await render();
   await fireEvent.press(await screen.findByTestId('body-photos-entry'));
   const sheet = await screen.findByTestId('body-photos-setup-panel');
+  // At screen level, not inside the Body card (the #469 lesson)
+  const inside = (node: { parent: unknown } | null, root: unknown): boolean => (node ? node === root || inside(node.parent as { parent: unknown } | null, root) : false);
+  expect(inside(sheet as never, screen.getByTestId('body-card'))).toBe(false);
   for (const line of photoCopy.setupLines) expect(screen.getByText(line)).toBeTruthy();
   expect(photoCopy.setupLines.join(' ')).toMatch(/only on this phone/);
   expect(photoCopy.setupLines.join(' ')).toMatch(/not backed up/);

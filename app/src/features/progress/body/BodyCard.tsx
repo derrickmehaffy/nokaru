@@ -43,6 +43,7 @@ export const bodyCopy = {
   ],
   reading: '{site}, reading {n} ({unit})',
   third: 'Those two are more than 1 cm apart. Add a third?',
+  second: 'Add a second {site} reading to save it.',
   trackMore: 'Also measure',
   armSide: 'Which arm? Keep the same one each time.',
   left: 'Left',
@@ -51,7 +52,7 @@ export const bodyCopy = {
   cancel: 'Cancel',
   invalid: 'Check the numbers: each is between {lo} and {hi} {unit}.',
   latest: '{site}: {value} {unit}',
-  spoken: '{site}: {count} measurements, latest {value} {unit}, first {first} {unit}',
+  spoken: '{site}: {count} {measurements}, latest {value} {unit}, first {first} {unit}',
 } as const;
 
 export const SITE_LABEL: Record<BodyField, string> = { waistCm: 'Waist', hipsCm: 'Hips', chestCm: 'Chest', armCm: 'Upper arm', thighCm: 'Thigh' };
@@ -64,15 +65,18 @@ const parse = (s: string) => {
 };
 const minusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
-export function BodyCard({ db, today, units }: { db: Db; today: string; units: Units }) {
+/**
+ * The card only: "Measure" asks the screen to open MeasureSheet, which ProgressScreen renders last
+ * in the screen, so it covers the screen and not just this card (QA 2 on #469).
+ */
+export function BodyCard({ db, today, units, onMeasure, onPhotosSetup }: { db: Db; today: string; units: Units; onMeasure: () => void; onPhotosSetup: () => void }) {
   const announced = useAppConfig((s) => s.bodyMeasurements);
   if (!announced) return null;
-  return <Body db={db} today={today} units={units} />;
+  return <Body db={db} today={today} units={units} onMeasure={onMeasure} onPhotosSetup={onPhotosSetup} />;
 }
 
-function Body({ db, today, units }: { db: Db; today: string; units: Units }) {
+function Body({ db, today, units, onMeasure, onPhotosSetup }: { db: Db; today: string; units: Units; onMeasure: () => void; onPhotosSetup: () => void }) {
   const { t } = useTheme();
-  const [measuring, setMeasuring] = useState(false);
   const rows = useLive(() => measurementsBetween(db, minusDays(today, TREND_DAYS), today), [db, today], ['body_measurements']);
   const sites = BODY_FIELDS.filter((k) => k === 'waistCm' || rows.some((r) => r[k] != null));
   return (
@@ -81,62 +85,59 @@ function Body({ db, today, units }: { db: Db; today: string; units: Units }) {
         <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted, flex: 1 }]}>
           {bodyCopy.title}
         </Text>
-        <Button variant="secondary" icon="straighten" title={bodyCopy.measure} onPress={() => setMeasuring(true)} />
+        <Button variant="secondary" icon="straighten" title={bodyCopy.measure} onPress={onMeasure} />
       </View>
       {rows.length === 0 ? <Text style={[caption, { color: t.muted }]}>{bodyCopy.empty}</Text> : sites.map((k) => <SiteTrend key={k} site={k} rows={rows} units={units} />)}
-      <PhotosEntry db={db} />
-      {measuring ? <MeasureSheet db={db} today={today} units={units} rows={rows} onClose={() => setMeasuring(false)} /> : null}
+      <PhotosEntry db={db} onSetup={onPhotosSetup} />
     </View>
   );
 }
 
 /**
- * Progress photos (P10 PR B, design §4): off until turned on here, after a sheet that says in
- * plain words where they're kept. Hidden where the build has no photo module.
+ * Progress photos (P10 PR B, design §4): off until turned on, after a sheet that says in plain words
+ * where they're kept. The sheet is PhotosSetupSheet, which ProgressScreen renders at screen level.
+ * Hidden where the build has no photo module.
  */
-function PhotosEntry({ db }: { db: Db }) {
+function PhotosEntry({ db, onSetup }: { db: Db; onSetup: () => void }) {
   const { t } = useTheme();
   const router = useRouter();
-  const [setup, setSetup] = useState(false);
   const [on, setOn] = useState(photosOn);
-  // Turned off on the photos screen, or by a sign-out: read again on coming back
+  // Turned on in the setup sheet, off on the photos screen, or by a sign-out: read again on focus
   useFocusEffect(useCallback(() => setOn(photosOn()), []));
   const photos = useLive(() => (on ? (db.select({ n: count() }).from(bodyPhotos).get()?.n ?? 0) : 0), [db, on], ['body_photos']);
   if (!photosSupported()) return null;
   const title = on && photos > 0 ? pfmt(photoCopy.entryOn, { count: photos }) : photoCopy.entry;
   return (
-    <>
-      <Pressable
-        testID="body-photos-entry"
-        accessibilityRole="button"
-        onPress={() => (on ? router.push('/body-photos') : setSetup(true))}
-        style={[styles.entry, { backgroundColor: t.surface2 }]}
-      >
-        <Text style={[body, { color: t.text, flex: 1 }]}>{title}</Text>
-        <Icon name="chevron_right" color={t.muted} />
-      </Pressable>
-      {setup ? (
-        <AdaptiveSheet open onClose={() => setSetup(false)} cover="bottom" inner="pane" title={photoCopy.setupTitle} testID="body-photos-setup">
-          <View style={{ gap: 10 }}>
-            {photoCopy.setupLines.map((line) => (
-              <Text key={line} style={[body, { color: t.text }]}>
-                {line}
-              </Text>
-            ))}
-            <Button
-              title={photoCopy.turnOn}
-              onPress={() => {
-                setPhotosOn(true);
-                setOn(true);
-                setSetup(false);
-                router.push('/body-photos');
-              }}
-            />
-            <Button variant="plain" title={photoCopy.notNow} onPress={() => setSetup(false)} />
-          </View>
-        </AdaptiveSheet>
-      ) : null}
-    </>
+    <Pressable testID="body-photos-entry" accessibilityRole="button" onPress={() => (on ? router.push('/body-photos') : onSetup())} style={[styles.entry, { backgroundColor: t.surface2 }]}>
+      <Text style={[body, { color: t.text, flex: 1 }]}>{title}</Text>
+      <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
+  );
+}
+
+/** The opt-in sheet for progress photos, at screen level (ProgressScreen). */
+export function PhotosSetupSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useTheme();
+  const router = useRouter();
+  return (
+    <AdaptiveSheet open onClose={onClose} cover="bottom" inner="side" title={photoCopy.setupTitle} testID="body-photos-setup">
+      <View style={{ gap: 10 }}>
+        {photoCopy.setupLines.map((line) => (
+          <Text key={line} style={[body, { color: t.text }]}>
+            {line}
+          </Text>
+        ))}
+        <Button
+          title={photoCopy.turnOn}
+          onPress={() => {
+            setPhotosOn(true);
+            onClose();
+            router.push('/body-photos');
+          }}
+        />
+        <Button variant="plain" title={photoCopy.notNow} onPress={onClose} />
+      </View>
+    </AdaptiveSheet>
   );
 }
 
@@ -153,7 +154,7 @@ function SiteTrend({ site, rows, units }: { site: BodyField; rows: readonly Body
     <View
       testID={`body-trend-${site}`}
       accessible
-      accessibilityLabel={fmt(bodyCopy.spoken, { site: SITE_LABEL[site], count: vals.length, value: shown(vals[vals.length - 1], units), first: shown(vals[0], units), unit })}
+      accessibilityLabel={fmt(bodyCopy.spoken, { site: SITE_LABEL[site], count: vals.length, measurements: vals.length === 1 ? 'measurement' : 'measurements', value: shown(vals[vals.length - 1], units), first: shown(vals[0], units), unit })}
       style={{ gap: 4 }}
     >
       <Text style={[body, { color: t.text }]}>{fmt(bodyCopy.latest, { site: SITE_LABEL[site], value: shown(vals[vals.length - 1], units), unit })}</Text>
@@ -168,8 +169,10 @@ function SiteTrend({ site, rows, units }: { site: BodyField; rows: readonly Body
   );
 }
 
-function MeasureSheet({ db, today, units, rows, onClose }: { db: Db; today: string; units: Units; rows: readonly BodyMeasurementRow[]; onClose: () => void }) {
+/** The Measure sheet, rendered by ProgressScreen at screen level (cover: a bottom sheet; wide: a side sheet). */
+export function MeasureSheet({ db, today, units, onClose }: { db: Db; today: string; units: Units; onClose: () => void }) {
   const { t } = useTheme();
+  const [rows] = useState(() => measurementsBetween(db, minusDays(today, TREND_DAYS), today));
   const unit = unitOf(units);
   const [sites, setSites] = useState<BodyField[]>(() => BODY_FIELDS.filter((k) => k === 'waistCm' || rows.some((r) => r[k] != null)));
   const [readings, setReadings] = useState<Record<string, string[]>>({});
@@ -177,17 +180,21 @@ function MeasureSheet({ db, today, units, rows, onClose }: { db: Db; today: stri
   const [side, setSide] = useState<'left' | 'right' | null>(knownSide);
   const [error, setError] = useState(false);
 
-  const valuesOf = (k: BodyField) => (readings[k] ?? []).map(parse).filter((v): v is number => v !== null);
+  const parsed = (k: BodyField, n: number) => (readings[k] ?? []).slice(0, n).map(parse).filter((v): v is number => v !== null);
   const wantsThird = (k: BodyField) => {
-    const [a, b] = valuesOf(k);
+    const [a, b] = parsed(k, 2);
     return a !== undefined && b !== undefined && needsThird(toCm(a, units), toCm(b, units));
   };
+  // Only the fields on screen count: a third reading hidden again (the two now agree) is left out
+  const valuesOf = (k: BodyField) => parsed(k, wantsThird(k) ? 3 : 2);
   const ready = sites.filter((k) => valuesOf(k).length >= 2);
-  const canSave = ready.length > 0 && (!ready.includes('armCm') || side !== null);
+  // A site with one reading is never dropped silently: Save waits for its second
+  const waiting = sites.filter((k) => (readings[k] ?? []).some((r) => r.trim() !== '') && valuesOf(k).length < 2);
+  const canSave = ready.length > 0 && waiting.length === 0 && (!ready.includes('armCm') || side !== null);
   const set = (k: BodyField, i: number, v: string) => setReadings((r) => ({ ...r, [k]: Object.assign([...(r[k] ?? ['', '', ''])], { [i]: v.replace(/[^0-9.,]/g, '').slice(0, 6) }) }));
 
   const save = () => {
-    const values = Object.fromEntries(ready.map((k) => [k, toCm(averageOf(valuesOf(k).slice(0, 3)), units)]));
+    const values = Object.fromEntries(ready.map((k) => [k, toCm(averageOf(valuesOf(k)), units)]));
     try {
       saveMeasurement(db, { localDate: today, measuredAt: new Date(now()).toISOString(), values, armSide: ready.includes('armCm') ? side : undefined });
       onClose();
@@ -197,7 +204,7 @@ function MeasureSheet({ db, today, units, rows, onClose }: { db: Db; today: stri
   };
 
   return (
-    <AdaptiveSheet open onClose={onClose} cover="bottom" inner="pane" title={bodyCopy.measure} testID="body-measure-sheet">
+    <AdaptiveSheet open onClose={onClose} cover="bottom" inner="side" title={bodyCopy.measure} testID="body-measure-sheet">
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
         <View testID="body-how" style={{ gap: 6 }}>
           {bodyCopy.how.map((line) => (
@@ -225,6 +232,7 @@ function MeasureSheet({ db, today, units, rows, onClose }: { db: Db; today: stri
               ))}
             </View>
             {wantsThird(k) ? <Text style={[caption, { color: t.muted }]}>{bodyCopy.third}</Text> : null}
+            {waiting.includes(k) ? <Text style={[caption, { color: t.text }]}>{fmt(bodyCopy.second, { site: SITE_LABEL[k] })}</Text> : null}
             {k === 'armCm' && !knownSide ? (
               <View accessibilityRole="radiogroup" accessibilityLabel={bodyCopy.armSide} style={{ gap: 6 }}>
                 <Text style={[caption, { color: t.text }]}>{bodyCopy.armSide}</Text>

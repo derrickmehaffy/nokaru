@@ -122,6 +122,25 @@ it('reconcile: a row whose file is gone is dropped; a file with no row is delete
   expect(cam.remove).toHaveBeenCalledWith(`${'f'.repeat(32)}.jpg`);
 });
 
+it('S2: a photo is drawn only from its name in our folder; paths, other schemes and look-alikes are refused', () => {
+  for (const bad of [
+    '../x.jpg',
+    `../${'a'.repeat(32)}.jpg`,
+    `${'a'.repeat(32)}.jpg/../../x`,
+    `/data/no_backup/body/${'a'.repeat(32)}.jpg`,
+    `file:///data/no_backup/body/${'a'.repeat(32)}.jpg`,
+    'https://example.test/a.jpg',
+    'content://media/external/images/1',
+    'data:image/jpeg;base64,AAAA',
+    `${'A'.repeat(32)}.jpg`,
+    `${'a'.repeat(31)}.jpg`,
+    `${'a'.repeat(32)}.png`,
+    '',
+  ])
+    expect([bad, photoUri(bad)]).toEqual([bad, null]);
+  expect(photoUri(`${'0f'.repeat(16)}.jpg`)).toBe(`file:///data/no_backup/body/${'0f'.repeat(16)}.jpg`);
+});
+
 it('local only: body_photos is never a synced table', () => {
   expect(Object.keys(ENTITY_FIELDS)).not.toContain('body_photos');
   expect(db.select().from(bodyPhotos).all()).toEqual([]);
