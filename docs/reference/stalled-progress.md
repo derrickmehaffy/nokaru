@@ -26,6 +26,7 @@ Checked 2026-12-02. Labels:
 | Sets | Week 1: 1 plus 1 optional. Weeks 2+: 2 plus 1 optional (none for the shoulder press). A lighter week removes one set and the optional one |
 | Excluded | Warm-ups and eased sets (sore days, docs/contracts/eased-sets.md) never count |
 | Swaps | Each exercise has swaps with their own history |
+| Other load types | **Assisted** moves: progress means **less help**, so "the same weight" is the same help (`reduceAssist`, `unassisted`). **Bodyweight and band** moves: no weight is ever suggested, only reps to 12 (`repsTo12`) and then "make it harder" (`harder`). |
 | **Missing** | Any idea of **how long** a hold has lasted |
 
 ## 2. The evidence
@@ -65,7 +66,7 @@ Checked 2026-12-02. Labels:
 | Option | Rule | For | Against |
 |---|---|---|---|
 | **A1. No detection** (today) | Hold forever | Simple | A user stuck for weeks gets no help |
-| **A2. 4 normal sessions without a rep gain at the same weight** (recommended) | "Rep gain" means the total reps at the top weight beat the best of the earlier sessions in the run. Eased, sore and lighter-week sessions are skipped, not counted. | About 1.5 weeks at 3 sessions a week; less jumpy than StrongLifts' 3 | Needs the last few sessions, not only the last one |
+| **A2. 4 normal sessions without a rep gain at the same load** (recommended) | **"Rep gain" is per set:** the reps on any working set at the top load beat that set's best in the earlier sessions of the run. Comparing set by set, rather than total reps, means an extra or missing set doesn't count as a gain or a loss (QA 3). "The same load" is the same weight, or the **same help** on an assisted move. On **bodyweight and band** moves, a stall is 4 sessions without a rep gain while under 12. Eased sessions (sore days) are skipped. **A lighter week isn't stored on a session today**, so either record it on the session or let lighter-week sessions count (they rarely gain reps, so they'd push towards a stall). | About 1.5 weeks at 3 sessions a week; less jumpy than StrongLifts' 3 | Needs the last few sessions, not only the last one; the lighter-week gap needs a decision |
 | **A3. 3 sessions** (StrongLifts) | as A2, with 3 | Matches a known app | A normal bad day plus two holds already counts |
 
 ### B. What to offer after a stall
@@ -77,7 +78,7 @@ Shown once per stall as a small card under the hint. The user picks one or dismi
 | **B1. Keep going** (always offered) | "Stalls are normal. Same weight; any extra rep counts." | Deficit evidence; plateaus are common | — |
 | **B2. One more rep** | "Aim for one more rep on your last set than last time." | Adding reps ≈ adding load (Plotkin) | Small |
 | **B3. Add the optional set** (weeks 2+, where the plan has one) | "Add the optional 3rd set for the next 2 weeks." | More volume, more gains (Pelland) | Longer sessions; not for the shoulder press |
-| **B4. Reset 10% and build back** | "Drop 10% and work back up." | StrongLifts' rule; the deload consensus | No trial shows a reset beats continuing; it feels like a step back |
+| **B4. Reset 10% and build back** | "Drop 10% and work back up." On an **assisted** move, 10% **more help**. **Not offered for bodyweight or band moves**, which have no weight; they get B2 and B5 only. | StrongLifts' rule; the deload consensus | No trial shows a reset beats continuing; it feels like a step back |
 | **B5. Try the swap** | "Try [swap] for a few weeks." The swap catalogue exists. | Planned variation may help (Kassiano 2022); others found no difference (Kassiano 2025) | A new move's weights start over |
 
 **Recommended set:** B1 always, plus B2 and B3, plus B4 and B5 under "More options". It's calm, and nothing is automatic.
@@ -92,7 +93,7 @@ Shown once per stall as a small card under the hint. The user picks one or dismi
 
 | Piece | Owner | Size |
 |---|---|---|
-| `stallOf(history)` in shared gym rules: the A2 rule over `normalSessions`, with fixture tests (eased, lighter week, swap history, units, assisted moves where less help counts as a gain) | Build: Server (shared) | **S** |
+| `stallOf(history)` in shared gym rules: the A2 rule over `normalSessions`, compared set by set, with fixture tests (eased, lighter week, swap history, units, assisted moves where less help counts as a gain, bodyweight and band moves) | Build: Server (shared) | **S** |
 | A `stall` field on the hint response, plus the chosen option per exercise (B3's 2 weeks, B4's reset target) in the plan state | Build: Server | **S** |
 | The card and choice sheet on the gym day; copy; 48 dp targets; the cover screen | App 1 | **S–M** |
 | Claude connector: the stall shows in `get_gym` reads (read only) | Build: Server | **S** |
@@ -101,6 +102,7 @@ Shown once per stall as a small card under the hint. The user picks one or dismi
 - **Permissions and Health Connect:** none.
 - **Privacy:** none new.
 - **Older apps:** they ignore the new field and keep today's hint (inference).
+- **Security's build notes** (on #519): the per-exercise choice is a closed enum or a bounded number; the stall is worked out read-only under `gym: read`, with neutral wording; stop signs stay as they are.
 
 ## 5. Open questions for the PM, then the owner
 
