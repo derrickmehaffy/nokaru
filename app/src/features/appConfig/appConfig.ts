@@ -28,7 +28,7 @@ export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
  * read and lose `minVersionCode`.
  */
 const AppConfigSchema = z
-  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional() })
+  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), gpsDistance: z.unknown().optional() })
   .passthrough();
 
 /**
@@ -53,6 +53,8 @@ interface AppConfigState {
   gymHrPatch: boolean;
   /** The server stores the gym `plates` field (gym.md, "Plates"): only then the app shows plate math. */
   gymPlates: boolean;
+  /** The server stores a workout's `distanceSource` (activity.md §1a: `gpsDistance`): only then GPS distance is offered. */
+  gpsDistance: boolean;
   fetchedAt: number | null;
   /**
    * The installed versionCode when the cache was written. After an upgrade it differs, and the
@@ -66,7 +68,7 @@ interface AppConfigState {
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; gpsDistance?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
@@ -75,12 +77,13 @@ function load(): AppConfigState {
       activities: cache.activities === true,
       gymHrPatch: cache.gymHrPatch === true,
       gymPlates: cache.gymPlates === true,
+      gpsDistance: cache.gpsDistance === true,
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
       cachedFor: Number.isInteger(cache.cachedFor) ? (cache.cachedFor as number) : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, gpsDistance: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
   }
 }
 
@@ -97,6 +100,8 @@ export const serverHasGymHrPatch = (): boolean => useAppConfig.getState().gymHrP
 
 /** Whether the server stores gym plate data (app-config `gymPlates: true`), as last read. */
 export const serverHasGymPlates = (): boolean => useAppConfig.getState().gymPlates;
+/** Whether the server stores a workout's distance source (app-config `gpsDistance: true`), as last read. */
+export const serverHasGpsDistance = (): boolean => useAppConfig.getState().gpsDistance;
 
 const shouldFetch = (last: number | null, at: number) => last == null || at - last >= REFETCH_MS || at < last;
 
@@ -148,11 +153,12 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
       const activities = body.activities === true;
       const gymHrPatch = body.gymHrPatch === true;
       const gymPlates = body.gymPlates === true;
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, fetchedAt: t, cachedFor: installed });
+      const gpsDistance = body.gpsDistance === true;
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, gpsDistance, fetchedAt: t, cachedFor: installed });
       try {
         Storage.setItemSync(
           APP_CONFIG_KEY,
-          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, fetchedAt: t, cachedFor: installed }),
+          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, gpsDistance, fetchedAt: t, cachedFor: installed }),
         );
       } catch {
         // cache only
@@ -183,5 +189,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, gpsDistance: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
 }
