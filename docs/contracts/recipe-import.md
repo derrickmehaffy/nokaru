@@ -53,7 +53,8 @@ The same endpoint, upload rules, size limits, metadata stripping and auth as `me
 | `perServing` | `{ kcal: 1–5,000, proteinG: 0–500 }` **only when the recipe prints it**, else null. The model never estimates here; the app then offers the recipe estimator as usual (user-recipes.md §3) |
 | `truncated` | how many ingredients and steps were cut to fit the caps; 0 when none |
 
-- **The same caps as `user-recipe`**, so the answer saves as it is. The server trims: it cuts
+- **The same caps as `user-recipe`**, so the answer saves as it is, except that a null `servings`
+  is asked for first (above). The server trims: it cuts
   ingredients past 60 and steps past 40 (counted in `truncated`), cuts each text to its length, and
   drops tags outside the set. A required field missing or out of range makes the answer unreadable.
 - **Text is plain:** trimmed, control, bidirectional-override, zero-width, soft-hyphen and tag
