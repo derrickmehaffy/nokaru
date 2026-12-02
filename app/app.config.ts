@@ -195,6 +195,9 @@ const config: ExpoConfig = {
     './plugins/withNetworkSecurity',
     // Launcher app shortcuts (long-press the icon): Log food, Log weight, Start workout
     './plugins/withAppShortcuts',
+    // The "Nokaru: quick log" home and cover-screen widget (react-native-android-widget, with our
+    // receiver from modules/nokaru-widget-link). No permission.
+    './plugins/withQuickLogWidget',
     [
       'expo-splash-screen',
       {
