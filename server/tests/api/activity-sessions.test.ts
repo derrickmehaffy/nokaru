@@ -406,27 +406,29 @@ describe('distanceSource (activity.md §1a)', () => {
   });
 });
 
-describe('effort before the server has it (shared schemas first, session-effort.md)', () => {
-  it('an activity or gym session sent with effort is saved as before, without it; a PUT with it changes nothing else', async () => {
+describe('effort (session-effort.md)', () => {
+  const gymCreate = (data: Record<string, unknown> = {}) => request().post(session.path).set(as(A.token)).send({ data: { ...session.input(), ...data } });
+
+  it('stored and returned on activity and gym sessions; out of range is 400', async () => {
     const res = await create({ effort: 7 });
     expect(res.status).toBe(201);
-    expect(res.body.data).not.toHaveProperty('effort');
-    const edit = await put(res.body.data.documentId, { effort: 5, notes: 'Windy' });
-    expect(edit.status).toBe(200);
-    expect(edit.body.data).toMatchObject({ notes: 'Windy' });
-    expect(edit.body.data).not.toHaveProperty('effort');
-    const gym = await request().post(session.path).set(as(A.token)).send({ data: { ...session.input(), effort: 8 } });
+    expect(res.body.data.effort).toBe(7);
+    const gym = await gymCreate({ effort: 0 });
     expect(gym.status).toBe(201);
-    expect(gym.body.data).not.toHaveProperty('effort');
-    // A gym session's PUT drops it too (QA 3 on #436)
-    const gymEdit = await put(gym.body.data.documentId, { effort: 6, notes: 'Leg day' }, A, session.path);
-    expect(gymEdit.status).toBe(200);
-    expect(gymEdit.body.data).toMatchObject({ notes: 'Leg day' });
-    expect(gymEdit.body.data).not.toHaveProperty('effort');
-    expect(await getStrapi().db.query('api::workout-session.workout-session').findOne({ where: { documentId: gym.body.data.documentId } })).not.toHaveProperty('effort');
+    expect(gym.body.data.effort).toBe(0);
+    for (const effort of [11, -1, 5.5]) {
+      expect((await create({ effort })).status).toBe(400);
+      expect((await gymCreate({ effort })).status).toBe(400);
+    }
   });
 
-  it('an out-of-range effort is still 400, as the shared schema says', async () => {
-    expect((await create({ effort: 11 })).status).toBe(400);
+  it('a PUT that omits it keeps it; null clears it; feel never becomes it', async () => {
+    const id = (await create({ effort: 6, feel: 'hard' })).body.data.documentId as string;
+    expect((await put(id, { notes: 'Windy', feel: 'ok' })).body.data).toMatchObject({ effort: 6, feel: 'ok' });
+    expect((await put(id, { effort: null })).body.data.effort).toBeNull();
+    const unrated = (await create({ feel: 'hard' })).body.data;
+    expect(unrated.effort ?? null).toBeNull();
+    const gymId = (await gymCreate({ effort: 8 })).body.data.documentId as string;
+    expect((await put(gymId, { notes: 'Leg day' }, A, session.path)).body.data.effort).toBe(8);
   });
 });
