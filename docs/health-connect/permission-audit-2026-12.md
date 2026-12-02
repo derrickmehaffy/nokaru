@@ -47,8 +47,8 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
    - The spec (§11, corrected 2026-11-29) says Samsung Health writes exercise calories as `TotalCaloriesBurnedRecord`, not Active, and planned to read `READ_TOTAL_CALORIES_BURNED` within each session's window.
    - `main` declares only `READ_ACTIVE_CALORIES_BURNED`. So **Samsung-recorded workouts show no calories** (inference from the spec plus the manifest).
    - #168 also falls back to Total for linked sessions.
-   - **Decision:** add `READ_TOTAL_CALORIES_BURNED`, labelled "total, includes resting", per #168. Or accept the blank and drop the spec line.
-2. **Three privacy PRs** (#447 weight, #454 sleep, #414 GPS location) are open for features **already on main**. COMMON §3 and the health-copy checklist (#491) say a privacy line must be **live before** the build that collects the data ships. **These must merge before the 1.6 release.**
+   - **Decided (PM, 2026-12-02):** add `READ_TOTAL_CALORIES_BURNED` in **1.7**, with #168's work (App 2), as a **fallback only when no active calories exist**, labelled "total, includes resting". The spec line stays. It needs a privacy-page line and a declaration update, like any new type.
+2. **Three privacy PRs** (#447 weight, #454 sleep, #414 GPS location) are open for features **already on main**. COMMON §3 and the health-copy checklist (#491) say a privacy line must be **live before** the build that collects the data ships. **Planned (PM):** the 1.6 privacy set (#414, #447, #454, #459, #470, #476) merges one at a time at the 1.6 cut.
 3. **The privacy page's "No access to your … location" line** (the Permissions section) becomes wrong with 1.6's GPS distance. #414 should update it; worth checking in its review.
 4. **#493 is clean:** release reads only, background and writes pinned out by tests. Its privacy PR (#494) is held and must merge with or before the release that ships the hint.
 
@@ -60,7 +60,7 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
   - justify each type in §1, using its line;
   - remove nothing (all are in use).
 - [ ] **For 1.6:** add `READ_WEIGHT` and `READ_SLEEP`, after #447 and #454 are live.
-- [ ] **For 1.7:** add `READ_RESTING_HEART_RATE` and `READ_HEART_RATE_VARIABILITY` (P11), after #494 is live. Add `READ_TOTAL_CALORIES_BURNED` if §4.1 is accepted. Add `WRITE_EXERCISE` only when P4 ships.
+- [ ] **For 1.7:** add `READ_RESTING_HEART_RATE` and `READ_HEART_RATE_VARIABILITY` (P11), after #494 is live. Add `READ_TOTAL_CALORIES_BURNED` (the fallback decided in §4.1), after its privacy line is live. Add `WRITE_EXERCISE` only when P4 ships.
 - [ ] **Data safety form:**
   - health and fitness info is collected (synced to Nokaru's server), not shared, and not used for ads;
   - resting HR and HRV stay on the device, so they aren't "collected";
