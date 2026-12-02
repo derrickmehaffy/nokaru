@@ -43,12 +43,21 @@ const assertArea = (uid: string, reader: Reader) => {
 };
 
 /**
- * Health Connect numbers on a row (activity.md §2, §6): `enrichment` on an activity session, on a
+ * Health Connect numbers on a row (activity.md §1a, §2, §6): `enrichment` and a Health Connect
+ * `distanceM` (with its `distanceSource`) on an activity session, `enrichment` on a
  * gym session and each of its cardio blocks, and each gym set's `hr`. Without the `health_connect`
  * area they are null: the field is filtered, not the row. Applied here on every read, so no tool can forget it.
  */
 const ENRICHED: Record<string, (row: Record<string, unknown>) => Record<string, unknown>> = {
-  'api::activity-session.activity-session': (row) => ('enrichment' in row ? { ...row, enrichment: null } : row),
+  // An activity: its enrichment, and a distance read from Health Connect (activity.md §1a, security on
+  // #383). A read that selects distanceM without distanceSource can't tell, so its distance is null
+  'api::activity-session.activity-session': (row) => {
+    const out: Record<string, unknown> = { ...row };
+    if ('enrichment' in out) out.enrichment = null;
+    if ('distanceM' in out && (!('distanceSource' in out) || out.distanceSource === 'health_connect')) out.distanceM = null;
+    if (out.distanceSource === 'health_connect') out.distanceSource = null;
+    return out;
+  },
   // A gym session: its own enrichment, each cardio block's, and each set's heart rate
   'api::workout-session.workout-session': (row) => {
     const out: Record<string, unknown> = { ...row };
@@ -63,11 +72,15 @@ const redact = <T extends Record<string, unknown>>(uid: string, reader: Reader, 
 
 /**
  * Health Connect rows are left out unless the grant has the `health_connect` area (SEC-031), for
- * every type whose `source` can be `health_connect`: applied here, so no tool can forget it, and it
- * composes with the type's own area (req. 7).
+ * every type whose `source` can be `health_connect`, and for weights any row with an `externalId`
+ * (SEC-069): applied here, so no tool can forget it, and it composes with the type's own area (req. 7).
  */
 const healthConnect = (strapi: Core.Strapi, uid: string, reader: Reader): Where => {
   if (allows(reader.areas, 'health_connect', 'read')) return {};
+  // SEC-069: an imported weigh-in the user edited becomes `source: manual` but keeps its Health
+  // Connect record id, so for weights any `externalId` marks Health Connect data too. Weights only:
+  // a Nokaru-timed workout matched to Health Connect carries an id and stays the user's own.
+  if (uid === 'api::weight-entry.weight-entry') return { $and: [{ source: { $ne: 'health_connect' } }, { externalId: { $null: true } }] };
   const source = (strapi.contentType(uid as never) as unknown as { attributes?: Record<string, unknown> } | undefined)?.attributes?.source as { enum?: string[] } | undefined;
   return source?.enum?.includes('health_connect') ? { source: { $ne: 'health_connect' } } : {};
 };

@@ -2,9 +2,10 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../../lib/owner-lock';
-import { MAX_ACTIVITY_SESSIONS_PER_DAY, MAX_WATER_ENTRIES_PER_DAY } from '../../shared/schemas';
+import { MAX_ACTIVITY_SESSIONS_PER_DAY, MAX_USER_RECIPES, MAX_WATER_ENTRIES_PER_DAY } from '../../shared/schemas';
 
-type DailyCap = { uid: string; max: number; code: string; message: string };
+/** `total`: count every live row of the owner, not those of one `localDate` (user-recipes.md §2). */
+type DailyCap = { uid: string; max: number; code: string; message: string; total?: boolean };
 
 type Context = { uid: string; action: string; params: { documentId?: string; data?: Record<string, unknown> } };
 type JoinTable = { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } };
@@ -37,20 +38,20 @@ export const dailyCapMiddleware =
         ? ((await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId: set }, select: ['id'] })) as { id: number } | null)
         : null;
       ownerId = user?.id ?? null;
-      day = data.localDate;
+      day = cap.total ? '*' : data.localDate;
     } else {
       self = context.params.documentId;
-      if (!self || (!('localDate' in data) && !('deletedAt' in data))) return next();
+      if (!self || ((cap.total || !('localDate' in data)) && !('deletedAt' in data))) return next();
       const row = (await strapi.db.query(UID).findOne({
         where: { documentId: self },
-        select: ['localDate', 'deletedAt'],
+        select: cap.total ? ['deletedAt'] : ['localDate', 'deletedAt'],
         populate: { owner: { select: ['id'] } },
       })) as { localDate: string; deletedAt: string | null; owner?: { id: number } | null } | null;
       if (!row) return next();
       const willBeLive = !present('deletedAt' in data ? data.deletedAt : row.deletedAt);
-      day = 'localDate' in data ? data.localDate : row.localDate;
+      day = cap.total ? '*' : 'localDate' in data ? data.localDate : row.localDate;
       // Only a row that becomes live, or moves day while live, adds one to a day
-      if (!willBeLive || (!present(row.deletedAt) && day === row.localDate)) return next();
+      if (!willBeLive || (!present(row.deletedAt) && day === (cap.total ? '*' : row.localDate))) return next();
       ownerId = row.owner?.id ?? null;
     }
     if (ownerId === null || typeof day !== 'string') return next();
@@ -71,15 +72,15 @@ export const dailyCapMiddleware =
           .connection(meta.tableName)
           .transacting(trx)
           .whereIn('id', (q) => q.select(joinTable.joinColumn.name).from(joinTable.name).where(joinTable.inverseJoinColumn.name, owner))
-          .whereNull('deleted_at')
-          .where('local_date', day);
+          .whereNull('deleted_at');
+        if (!cap.total) live = live.where('local_date', day);
         if (self) live = live.whereNot('document_id', self);
         const row = (await live.count({ live: '*' }).first()) as { live: number | string } | undefined;
         if (Number(row?.live ?? 0) >= cap.max) {
           const message = cap.message;
           throw new errors.ValidationError(message, {
             code: cap.code,
-            issues: [{ path: ['localDate'], message, code: 'custom' }],
+            issues: [{ path: cap.total ? [] : ['localDate'], message, code: 'custom' }],
           });
         }
         return next();
@@ -104,4 +105,13 @@ export const activityCapMiddleware = dailyCapMiddleware({
   max: MAX_ACTIVITY_SESSIONS_PER_DAY,
   code: 'too_many_activity_sessions',
   message: `At most ${MAX_ACTIVITY_SESSIONS_PER_DAY} activity sessions a day`,
+});
+
+/** User recipes: at most {@link MAX_USER_RECIPES} live per owner (user-recipes.md §2). */
+export const userRecipeCapMiddleware = dailyCapMiddleware({
+  uid: 'api::user-recipe.user-recipe',
+  max: MAX_USER_RECIPES,
+  code: 'too_many_user_recipes',
+  message: `At most ${MAX_USER_RECIPES} recipes`,
+  total: true,
 });

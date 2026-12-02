@@ -5,6 +5,7 @@ import {
   ActivitySession,
   ActivitySessionInput,
   CardioBlock,
+  DISTANCE_SOURCES,
   MAX_ACTIVITY_PAUSES,
   MAX_ACTIVITY_SESSIONS_PER_DAY,
   SetHeartRate,
@@ -149,5 +150,41 @@ describe('heart-rate summaries (activity.md §2)', () => {
     expect(WorkoutSessionInput.parse(session)).not.toHaveProperty('enrichment');
     expect(WorkoutSessionInput.parse({ ...session, enrichment }).enrichment).toEqual(enrichment);
     expect(WorkoutSessionInput.parse({ ...session, enrichment: null }).enrichment).toBeNull();
+  });
+});
+
+describe('distanceSource (activity.md §1a, v1.6)', () => {
+  it('gps, health_connect or typed; null or absent; nothing else', () => {
+    expect(DISTANCE_SOURCES).toEqual(['gps', 'health_connect', 'typed']);
+    for (const distanceSource of DISTANCE_SOURCES) expect(ActivitySessionInput.safeParse({ ...activity, distanceM: 1200, distanceSource }).success).toBe(true);
+    expect(ActivitySessionInput.safeParse({ ...activity, distanceM: 1200, distanceSource: null }).success).toBe(true);
+    expect(ActivitySessionInput.safeParse({ ...activity, distanceM: 1200 }).success).toBe(true);
+    for (const distanceSource of ['GPS', 'strava', '', 1, true]) expect(ActivitySessionInput.safeParse({ ...activity, distanceM: 1200, distanceSource }).success).toBe(false);
+  });
+
+  it('a pulled row with it parses; one from an older server without it too', () => {
+    const row = { ...activity, distanceM: 1200, documentId: 'd1', updatedAt: '2026-11-28T15:00:00.000Z', deletedAt: null };
+    expect(ActivitySession.parse({ ...row, distanceSource: 'gps' }).distanceSource).toBe('gps');
+    expect(ActivitySession.parse(row).distanceSource).toBeUndefined();
+  });
+});
+
+describe('effort (session-effort.md, v1.6)', () => {
+  it('a whole number 0–10, null or absent, on activity and gym sessions; nothing else', () => {
+    const gym = { clientId: '6f1d3c4e-2b7a-4c1d-9e8f-0a1b2c3d4e5f', localDate: '2026-11-28', startedAt: '2026-11-28T08:00:00.000Z', endedAt: null, sequenceNo: 1, planWeek: 1 };
+    for (const effort of [0, 5, 10, null, undefined]) {
+      expect(ActivitySessionInput.safeParse({ ...activity, effort }).success).toBe(true);
+      expect(WorkoutSessionInput.safeParse({ ...gym, effort }).success).toBe(true);
+    }
+    for (const effort of [-1, 11, 5.5, '7', true]) {
+      expect(ActivitySessionInput.safeParse({ ...activity, effort }).success).toBe(false);
+      expect(WorkoutSessionInput.safeParse({ ...gym, effort }).success).toBe(false);
+    }
+  });
+
+  it('pulled rows parse with it and without it (an older server)', () => {
+    const row = { ...activity, documentId: 'd1', updatedAt: '2026-11-28T15:00:00.000Z', deletedAt: null };
+    expect(ActivitySession.parse({ ...row, effort: 7 }).effort).toBe(7);
+    expect(ActivitySession.parse(row).effort).toBeUndefined();
   });
 });

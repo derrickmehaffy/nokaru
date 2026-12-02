@@ -1,5 +1,7 @@
 import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/config';
 import { connectorUrl } from '../../../lib/connector-url';
+import { offFakeOn } from '../../../lib/off-fake';
+import { offContact } from '../../../services/off';
 
 /**
  * GET /api/app-config: what every app build reads, signed in or not. The same for everyone, so
@@ -10,7 +12,20 @@ import { connectorUrl } from '../../../lib/connector-url';
  * - `myFoods`: this server takes "My foods" and label nutrients (my-foods.md §6), so the app may
  *   send `food` and `nutrients`;
  * - `activities`: this server takes activity sessions and the gym-session `enrichment`, `startedAt`
- *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import.
+ *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import;
+ * - `userRecipes`: this server keeps users' own private recipes (user-recipes.md), so the app may
+ *   offer "New recipe";
+ * - `gpsDistance`: this server stores an activity's `distanceSource` (activity.md §1a), so the app
+ *   may send it with `distanceM`;
+ * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
+ *   offer plate math;
+ * - `receiptPhoto`: this server reads order receipts (photo.md "Receipt photos": `mode=receipt`,
+ *   `allowReceipt`, `photoKind`), so the app may offer the Receipt toggle;
+ * - `barcodeLookup`: this server looks foods up by barcode at Open Food Facts (foods-barcode.md), so
+ *   the app may show the barcode button. Only while NOKARU_OFF_CONTACT (or, locally, OFF_FAKE) is set;
+ *   absent otherwise;
+ * - `gymHrPatch`: this server takes the heart-rate patches on a gym session (activity.md §2,
+ *   `setHeartRates` and `cardioEnrichment`), so the app sends those instead of whole arrays.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -20,6 +35,12 @@ export default {
       minVersionCode: typeof min === 'number' ? min : null,
       myFoods: true,
       activities: true,
+      gymHrPatch: true,
+      userRecipes: true,
+      gymPlates: true,
+      receiptPhoto: true,
+      gpsDistance: true,
+      ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },

@@ -17,6 +17,7 @@ import {
 import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
+import { useAuth } from '@/auth/state';
 import { now } from '@/data/clock';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
 import { installWorkoutNotification } from '@/features/activity/notificationWatcher';
@@ -26,6 +27,7 @@ import { installGymHeartRate } from '@/features/gym/hrRereads';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
+import { installWidgetSync } from '@/features/widget/store';
 // Registers the gyms feature's first-pull step with core sync (side effect).
 import '@/features/gyms/syncHooks';
 import { DevServerFrame } from '@/features/settings/ui';
@@ -99,6 +101,17 @@ export default function RootLayout() {
   const ready = fontsDone && hydrated && ((dbReady && caughtUp) || dbError != null);
   // Only used once migrations have run (the gate renders after `ready`).
   const accountGuard = useMemo(() => createAccountGuard(getAppDb()), []);
+
+  // The quick-log widget follows the auth status: actions when signed in with a profile, else
+  // "Open Nokaru to get started" (features/widget/store.ts).
+  useEffect(
+    () =>
+      installWidgetSync(
+        (listener) => useAuth.subscribe((s, prev) => s.status !== prev.status && listener(s.status)),
+        useAuth.getState().status,
+      ),
+    [],
+  );
 
   // The ad-hoc workout's ongoing notification follows the app to the background from any screen.
   useEffect(() => installWorkoutNotification(), []);

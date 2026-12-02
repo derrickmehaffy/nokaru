@@ -4,6 +4,7 @@ import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-r
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
+import { useAuthGateCovered } from '@/auth/gate';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
@@ -37,6 +38,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { leftoverChipTitle, logLeftover, undoLeftover } from '@/features/leftovers/logic';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { parseWidgetAction } from '@/features/widget/links';
 import { BannerSlot, pickBanner } from './BannerSlot';
 import { FailedOpsSheet } from './FailedOpsSheet';
 import { Hero } from './Hero';
@@ -72,10 +74,35 @@ export function TodayScreen() {
   // The focused composer stays above the keyboard (edge to edge: the window no longer resizes)
   const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
   // The "Log food" app shortcut opens nokaru:///?focus=log: focus the box, nothing more
-  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'log';
+  const params = useLocalSearchParams<{ focus?: string; action?: string }>();
+  const shortcutFocus = params.focus === 'log';
+  // The widget's "Log meal" (nokaru://today?action=meal, app/today.tsx): the same focus, nothing
+  // more. Only `action` is read (no prefilled text), and it's cleared once handled. Water and weight
+  // are their screens' owners' (features/widget/links.ts).
+  const widgetMeal = parseWidgetAction(params) === 'meal';
+  // Both are one-shot: once LogBox has focused (onFocusHandled), the mount focus and the request
+  // are reset, so a later remount (fold/unfold swaps the layout, a tab switch back) never refocuses.
+  const [focusOnMount, setFocusOnMount] = useState(shortcutFocus || widgetMeal);
+  // One focus request per arrival of the action (adjusted while rendering, not in an effect)
+  const [mealFocus, setMealFocus] = useState(0);
+  const [mealSeen, setMealSeen] = useState(false);
+  if (widgetMeal !== mealSeen) {
+    setMealSeen(widgetMeal);
+    if (widgetMeal) setMealFocus((n) => n + 1);
+  }
+  const focusHandled = () => {
+    setFocusOnMount(false);
+    setMealFocus(0);
+  };
+  useEffect(() => {
+    if (widgetMeal) router.setParams({ action: undefined });
+  }, [widgetMeal, router]);
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   // Re-read on focus: a session opened or saved on Move shows here on return.
   const focused = useIsFocused();
+  // A cold start mounts Today under the auth gate's cover (status loading until /api/me answers):
+  // the link's focus waits until Today is the focused screen and actually on show.
+  const gateCovered = useAuthGateCovered();
   useNetworkWatcher();
   const offline = useNetwork((s) => s.online === false);
   const expired = useSession((s) => s.expired);
@@ -316,7 +343,15 @@ export function TodayScreen() {
     />
   );
   const logEl = (
-    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={shortcutFocus} />
+    <LogBox
+      tz={tz}
+      onSend={send}
+      chips={<QuickChips chips={quickChips} />}
+      autoFocus={focusOnMount}
+      focusRequest={mealFocus}
+      focusReady={focused && !gateCovered}
+      onFocusHandled={focusHandled}
+    />
   );
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;

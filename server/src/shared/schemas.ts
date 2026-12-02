@@ -128,6 +128,12 @@ export const MealItems = z.array(MealItem).max(MAX_ITEMS);
 
 /** Where a meal's numbers came from. `photo`: estimated from a meal photo; `label`: a nutrition label. */
 export const MealSource = z.enum(['ai', 'recipe', 'saved', 'manual', 'photo', 'label']);
+/**
+ * What a `source: "photo"` meal was read from, when it wasn't the plate (v1.5). A new value goes here,
+ * never in `MealSource`: shipped apps parse `MealSource` strictly (photo.md, "Receipt photos").
+ */
+export const PhotoKind = z.enum(['receipt']);
+export type PhotoKind = z.infer<typeof PhotoKind>;
 
 /**
  * A nutrition label as read (or corrected by the user), and how many servings were eaten. The
@@ -158,6 +164,8 @@ export const MealEntryInput = z.object({
   servings: z.number().positive().default(1),
   restaurantPortion: z.boolean().optional(),
   label: Nullable(LabelValues),
+  /** v1.5, additive: a photo meal read from the order receipt (photo.md); only with `source: "photo"`. */
+  photoKind: Nullable(PhotoKind),
 });
 export type MealEntryInput = z.input<typeof MealEntryInput>;
 
@@ -194,11 +202,43 @@ export const MealEntry = MealEntryInput.extend({
 });
 export type MealEntry = z.infer<typeof MealEntry>;
 
-/** What the photo endpoints are asked to read. `auto`: the model decides. */
-export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale']);
+/**
+ * What the photo endpoints are asked to read. `auto`: the model decides. `receipt` (v1.5, photo.md
+ * "Receipt photos"): the order receipt; `auto` answers `receipt` only with `allowReceipt=1`.
+ */
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt']);
 export type PhotoMode = z.infer<typeof PhotoMode>;
 export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
+
+/**
+ * The largest plain amount kept before each nutrition unit (security on #396): a food amount, never
+ * an identifier. `12345 kcal` and `2300 mg` stay; `4567 oz` or a 16-digit run before `g` don't.
+ */
+const UNIT_DIGITS: Record<string, number> = { kcal: 5, cal: 5, calories: 5, mg: 5, g: 4, ml: 4, oz: 3, lb: 2, lbs: 2, kg: 2 };
+const UNIT_AFTER = /^\s?(kcal|cal|calories|mg|g|ml|oz|lbs|lb|kg)\b/i;
+
+/**
+ * Removes identifiers a receipt prints (photo.md, "Receipt photos"): any run of 4 or more digits,
+ * where a single space, dash, dot or slash inside counts (a card, phone, loyalty, order or
+ * transaction number, `555.123.4567`, a date `12/01/2026`),
+ * and the mask before one (`****1234`, `•••• 1234`, `XXXX1234`, `x1234`). Shorter numbers (`#9`,
+ * `8 in`, `2 ×`) stay, and so does a plain amount before a nutrition unit, within that unit's
+ * digits ({@link UNIT_DIGITS}: `1000 kcal`, `1200 mg`), with at most one decimal and nothing
+ * inside it. Applied by the server to every text a receipt answer carries.
+ */
+export function stripIdentifiers(text: string): string {
+  return text
+    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ ./-]?\d){3,}(?![ ./-]?\d)/gi, (run: string, at: number, all: string) => {
+      const amount = /^(\d+)(?:\.\d)?$/.exec(run);
+      const unit = UNIT_AFTER.exec(all.slice(at + run.length));
+      return amount && unit && amount[1].length <= UNIT_DIGITS[unit[1].toLowerCase()] ? run : '';
+    })
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([,.;:)])/g, '$1')
+    .replace(/\(\s*\)/g, '')
+    .trim();
+}
 
 /** Bounds a scale reading must meet: a weight the weight log can store. */
 const WEIGHT_KG_MIN = 20;
@@ -254,7 +294,24 @@ export const PhotoEstimate = z.discriminatedUnion('kind', [
     confidence: Confidence,
     notes: PhotoNotes,
   }),
-  z.object({ kind: z.literal('unknown'), reason: z.string().max(500) }),
+  z.object({
+    kind: z.literal('receipt'),
+    /** The restaurant's name as printed, or null (≤ 80, identifiers stripped). */
+    place: z.string().max(80).nullable(),
+    items: MealItems.min(1),
+    calories: z.int().min(0),
+    proteinG: z.number().min(0),
+    confidence: Confidence,
+    notes: PhotoNotes,
+    /** For display only: the likely range of the total (no calibration factor on a receipt). */
+    range: z.object({ low: z.int().min(0), high: z.int().min(0) }).optional(),
+  }),
+  z.object({
+    kind: z.literal('unknown'),
+    reason: z.string().max(500),
+    /** v1.5: what the request asked for (`receipt`), so the app can say "That doesn't look like a receipt". */
+    wanted: z.literal('receipt').optional(),
+  }),
 ]);
 export type PhotoEstimate = z.infer<typeof PhotoEstimate>;
 
@@ -299,6 +356,25 @@ export const MAX_SAVED_MEALS = 200;
 /** At most this many live foods per user ("My foods", my-foods.md §2). */
 export const MAX_MY_FOODS = 300;
 
+/**
+ * Whether `code` is a GTIN (foods-barcode.md §1): 8, 12, 13 or 14 digits whose last digit is the
+ * GS1 check digit (weights 3 and 1 alternating from the right, before the check digit).
+ */
+export function isValidGtin(code: string): boolean {
+  if (!/^(\d{8}|\d{12,14})$/.test(code)) return false;
+  const digits = [...code].map(Number);
+  const check = digits.pop()!;
+  const sum = digits.reverse().reduce((total, d, i) => total + d * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+/** A GTIN as a GTIN-14, left-padded with zeros: one product, one key, however it was scanned. */
+export const toGtin14 = (code: string): string => code.padStart(14, '0');
+export const Gtin = z.string().refine(isValidGtin, 'A GTIN: 8, 12, 13 or 14 digits with a valid check digit');
+
+/** Where a food's numbers came from, beside its barcode (foods-barcode.md §4). */
+export const FOOD_DATA_SOURCES = ['openfoodfacts'] as const;
+export const FoodDataSource = z.enum(FOOD_DATA_SOURCES);
+
 /** A food of the user's own, per serving (my-foods.md §2). Nutrients only with `source: "label"`. */
 export const MyFoodInput = z
   .object({
@@ -310,6 +386,10 @@ export const MyFoodInput = z
     proteinPerServing: z.number().min(0).max(500),
     nutrients: Nullable(Nutrients),
     source: z.enum(['label', 'manual']),
+    /** v1.6 (foods-barcode.md §4): the scanned GTIN, only with `source: "label"`. */
+    barcode: Nullable(Gtin),
+    /** v1.6: `openfoodfacts`, only with a `barcode`. */
+    dataSource: Nullable(FoodDataSource),
   });
 export type MyFoodInput = z.infer<typeof MyFoodInput>;
 
@@ -319,6 +399,39 @@ export const MyFood = MyFoodInput.extend({
   useCount: z.number().int().min(0).nullish(),
 });
 export type MyFood = z.infer<typeof MyFood>;
+
+/**
+ * `POST /api/foods/barcode`'s body (foods-barcode.md §1): the digits only. `.strict()`: another key is
+ * 400 `invalid_barcode`, unlike per-user inputs, whose unknown keys are dropped (QA on #404).
+ */
+export const BarcodeLookupInput = z.object({ code: Gtin }).strict();
+
+const per = (kcalMax: number, proteinMax: number) =>
+  z.object({
+    kcal: z.number().min(0).max(kcalMax).nullable(),
+    proteinG: z.number().min(0).max(proteinMax).nullable(),
+    nutrients: Nutrients,
+  });
+
+/** A barcode lookup's answer (foods-barcode.md §1): a product from Open Food Facts, or not found. */
+export const BarcodeLookupResult = z.discriminatedUnion('found', [
+  z.object({
+    found: z.literal(true),
+    barcode: Gtin,
+    name: z.string().min(1).max(200),
+    brand: z.string().max(100).nullable(),
+    servingSize: z.string().min(1).max(100).nullable(),
+    servingQuantityG: z.number().positive().max(5_000).nullable(),
+    per100g: per(900, 100),
+    perServing: per(5_000, 500).nullable(),
+    complete: z.boolean(),
+    // The product page on OFF's fixed host, never another scheme or host (security on #407)
+    source: z.object({ name: z.literal('Open Food Facts'), licence: z.literal('ODbL'), url: z.string().regex(/^https:\/\/world\.openfoodfacts\.org\/product\/\d{8,14}$/) }),
+    fetchedOn: LocalDate,
+  }),
+  z.object({ found: z.literal(false), barcode: Gtin }),
+]);
+export type BarcodeLookupResult = z.infer<typeof BarcodeLookupResult>;
 
 /** At most this many live leftovers that haven't expired, per owner (meal-finetune.md §G). */
 export const MAX_LEFTOVERS = 20;
@@ -350,6 +463,57 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
+
+/** No sleep night is dated before this (sleep.md §1). */
+export const SLEEP_EARLIEST = '2010-01-01';
+const SleepMinutes = z.int().min(0).max(1_440);
+
+/**
+ * One night's sleep (docs/contracts/sleep.md, v1.6): the totals of the main sleep block read from
+ * Health Connect, dated by the wake-up `localDate` (the window 18:00 the day before to 18:00 on it,
+ * in `timeZone`). One live row per owner and `localDate`. Health data. The rules across fields are
+ * {@link sleepIssues}, checked on the row as it will be stored.
+ */
+export const SleepNightInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  /** Time asleep: the stages LIGHT + DEEP + REM + SLEEPING when `staged`, else the block's span. */
+  minutesAsleep: SleepMinutes,
+  /** The main block's span; at least `minutesAsleep`. */
+  minutesInBed: Nullable(SleepMinutes),
+  /** The main block's start. */
+  sleepStart: Nullable(IsoDateTime),
+  staged: z.boolean(),
+  source: z.enum(['health_connect']),
+  timeZone: IanaTimeZone,
+});
+export type SleepNightInput = z.input<typeof SleepNightInput>;
+
+export const SleepNight = SleepNightInput.extend(Synced);
+export type SleepNight = z.infer<typeof SleepNight>;
+
+/**
+ * The cross-field rules of a sleep night (sleep.md §1), on the row as it will be stored. Each issue's
+ * `code` is the 400's `error.details.code`. Messages name the field, never the value. Empty when fine.
+ */
+export function sleepIssues(
+  row: { localDate?: unknown; minutesAsleep?: unknown; minutesInBed?: unknown; sleepStart?: unknown },
+  now = Date.now(),
+): Array<{ path: string[]; message: string; code: 'sleep_in_bed_below_asleep' | 'sleep_start_out_of_range' | 'sleep_date_out_of_range' }> {
+  const out: ReturnType<typeof sleepIssues> = [];
+  if (typeof row.minutesInBed === 'number' && typeof row.minutesAsleep === 'number' && row.minutesInBed < row.minutesAsleep) {
+    out.push({ path: ['minutesInBed'], message: 'At least minutesAsleep', code: 'sleep_in_bed_below_asleep' });
+  }
+  const day = typeof row.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.localDate) ? Date.parse(`${row.localDate}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && ((row.localDate as string) < SLEEP_EARLIEST || day > now + 86_400_000)) {
+    out.push({ path: ['localDate'], message: `From ${SLEEP_EARLIEST} to a day from now`, code: 'sleep_date_out_of_range' });
+  }
+  const start = typeof row.sleepStart === 'string' || row.sleepStart instanceof Date ? new Date(row.sleepStart).getTime() : NaN;
+  if (Number.isFinite(day) && Number.isFinite(start) && Math.abs(start - day) > 86_400_000) {
+    out.push({ path: ['sleepStart'], message: 'Within a day of localDate', code: 'sleep_start_out_of_range' });
+  }
+  return out;
+}
 
 /** A JSON value whose serialised size is bounded, for fields the server stores without reading. */
 const BoundedJson = <T extends z.ZodType>(schema: T, maxChars: number) =>
@@ -488,6 +652,20 @@ export const ACTIVITY_EARLIEST = '2010-01-01T00:00:00Z';
 export const ActivityPause = z.object({ from: IsoDateTime, to: IsoDateTime });
 
 /**
+ * A session's effort (session-effort.md, v1.6): the user's own 0–10 rating of the whole session
+ * (Foster's CR-10), on gym and activity sessions alike. Null or absent: not rated.
+ */
+export const SessionEffort = z.int().min(0).max(10);
+
+/**
+ * Where an activity's `distanceM` came from (activity.md §1a, v1.6): the phone's GPS while tracking,
+ * Health Connect, or typed. Null or absent: unknown (apps ≤ 1.5, and rows from before 1.6).
+ */
+export const DISTANCE_SOURCES = ['gps', 'health_connect', 'typed'] as const;
+export const DistanceSource = z.enum(DISTANCE_SOURCES);
+export type DistanceSource = z.infer<typeof DistanceSource>;
+
+/**
  * A workout outside the 12-week plan (docs/contracts/activity.md §1): timed in Nokaru or imported
  * from Health Connect. The rules across fields are {@link activityIssues}, checked on the row as it
  * will be stored (an update merges with the stored row first).
@@ -501,7 +679,11 @@ export const ActivitySessionInput = z.object({
   movingSeconds: z.int().min(0).max(MAX_ACTIVITY_SECONDS),
   pauses: z.array(ActivityPause).max(MAX_ACTIVITY_PAUSES).default([]),
   distanceM: Nullable(z.number().positive().max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
+  /** v1.6 (activity.md §1a): sent only with a distance, and only when the server announces `gpsDistance`. */
+  distanceSource: Nullable(DistanceSource),
   feel: Nullable(z.enum(['easy', 'ok', 'hard'])),
+  /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. Never derived from `feel`. */
+  effort: Nullable(SessionEffort),
   notes: Nullable(z.string().trim().max(500)),
   source: z.enum(['nokaru', 'health_connect']),
   hcRecordId: Nullable(z.string().trim().min(1).max(128)),
@@ -737,6 +919,8 @@ export const WorkoutSessionInput = z.object({
   somethingHurt: Nullable(SomethingHurt),
   /** v1.4.0, additive: the whole session's Health Connect numbers (activity.md §2); health data. */
   enrichment: Nullable(ActivityEnrichment),
+  /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. */
+  effort: Nullable(SessionEffort),
 });
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
@@ -773,6 +957,46 @@ export type WeeklyHours = z.infer<typeof WeeklyHours>;
 /** How the member gets in. The method only: never a code, barcode or membership number. */
 export const CheckInMethod = z.enum(['app', 'card', 'key-fob', 'code', 'front-desk', 'other']);
 
+/** The plate-loaded machine families (gym.md "Plates"): the `EquipmentProfile` keys a sled or carriage can carry plates on. */
+export const PLATE_FAMILIES = ['leg-press', 'chest-press', 'seated-row', 'shoulder-press', 'lat-pulldown', 'leg-curl'] as const;
+export type PlateFamily = (typeof PLATE_FAMILIES)[number];
+const multipleOf = (step: number) => (n: number) => Math.abs(Math.round(n / step) * step - n) < 1e-9;
+
+/** One plate-loaded machine: its empty sled or carriage weight. */
+const MachineBase = z.object({ base: z.number().min(0).max(500).refine(multipleOf(0.5), 'A multiple of 0.5') }).strict();
+
+/**
+ * A gym's plates and plate-loaded machines (gym.md "Plates", v1.5): every number in `unit`. Strict at
+ * every level, so no other key (`__proto__` and `constructor` included) is ever stored.
+ */
+export const GymPlates = z
+  .object({
+    unit: z.enum(['lb', 'kg']),
+    /** Plate sizes on hand (pairs assumed), each > 0, ≤ 100, a multiple of 0.25; at most 12, unique. */
+    available: z
+      .array(z.number().positive().max(100).refine(multipleOf(0.25), 'A multiple of 0.25'))
+      .max(12)
+      .refine((a) => new Set(a).size === a.length, 'Each size once'),
+    /** The empty sled or carriage weight of each plate-loaded machine: 0–500, a multiple of 0.5; 0 = unknown or none. */
+    machines: z
+      .object({
+        'leg-press': MachineBase,
+        'chest-press': MachineBase,
+        'seated-row': MachineBase,
+        'shoulder-press': MachineBase,
+        'lat-pulldown': MachineBase,
+        'leg-curl': MachineBase,
+      })
+      .partial()
+      .strict()
+      .default({}),
+  })
+  .strict();
+export type GymPlates = z.infer<typeof GymPlates>;
+
+/** `available`, as the server stores it: high to low. */
+export const sortedPlates = (available: readonly number[]): number[] => [...available].sort((a, b) => b - a);
+
 /**
  * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
  * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
@@ -793,6 +1017,8 @@ export const GymInput = z.object({
   preset: Nullable(z.enum(PRESET_IDS as [string, ...string[]])),
   isDefault: z.boolean().default(false),
   notes: Nullable(z.string().trim().max(500)),
+  /** v1.5, additive: plates and plate-loaded machines (gym.md "Plates"); a PUT without it leaves it as is. */
+  plates: Nullable(GymPlates),
 });
 export type GymInput = z.input<typeof GymInput>;
 
@@ -800,6 +1026,67 @@ export const Gym = GymInput.extend(Synced);
 export type Gym = z.infer<typeof Gym>;
 
 export const RecipeTag = z.enum(['breakfast', 'lunch', 'dinner', 'snack', 'quick', 'meal-prep', 'protein-powder']);
+
+/** At most this many live user recipes per owner (user-recipes.md §2: 400 `too_many_user_recipes`). */
+export const MAX_USER_RECIPES = 200;
+/** The caps of a user recipe (user-recipes.md §2). */
+export const USER_RECIPE_LIMITS = {
+  title: 120,
+  summary: 500,
+  ingredients: 60,
+  ingredientQty: 40,
+  ingredientName: 120,
+  steps: 40,
+  step: 1_000,
+  servings: 50,
+  prepMinutes: 1_440,
+  tags: 7,
+  caloriesPerServing: 5_000,
+  proteinPerServing: 500,
+} as const;
+const L = USER_RECIPE_LIMITS;
+const twoDecimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
+
+/** One ingredient line: an amount (may be empty, "to taste") and a name. */
+export const UserRecipeIngredient = z.object({
+  qty: z.string().trim().max(L.ingredientQty),
+  name: z.string().trim().min(1).max(L.ingredientName),
+});
+
+/**
+ * A user's own private recipe (user-recipes.md §2), what the app sends. Unknown keys are dropped, as
+ * on every per-user input; the values are strict. `estimate` is the server's and isn't sent;
+ * `reestimate` is a write-only flag on a `PUT`, handled by the server.
+ */
+export const UserRecipeInput = z.object({
+  clientId: ClientId,
+  title: z.string().trim().min(1).max(L.title),
+  summary: Nullable(z.string().trim().max(L.summary)),
+  ingredients: z.array(UserRecipeIngredient).min(1).max(L.ingredients),
+  steps: z.array(z.string().trim().min(1).max(L.step)).max(L.steps).default([]),
+  servings: z.number().positive().max(L.servings).refine(twoDecimals, 'At most 2 decimals'),
+  prepMinutes: z.int().min(0).max(L.prepMinutes),
+  tags: z
+    .array(RecipeTag)
+    .max(L.tags)
+    .refine((t) => new Set(t).size === t.length, 'Each tag once')
+    .default([]),
+  caloriesPerServing: Nullable(z.int().min(1).max(L.caloriesPerServing)),
+  proteinPerServing: Nullable(
+    z
+      .number()
+      .min(0)
+      .max(L.proteinPerServing)
+      .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal')
+  ),
+});
+export type UserRecipeInput = z.input<typeof UserRecipeInput>;
+
+/** The last estimate of a user recipe's numbers (server-owned). */
+export const UserRecipeEstimate = z.object({ status: z.enum(['done', 'low', 'failed']), at: IsoDateTime });
+
+export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional() });
+export type UserRecipe = z.infer<typeof UserRecipe>;
 
 export const Recipe = z.object({
   documentId: DocumentId,

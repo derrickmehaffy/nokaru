@@ -34,13 +34,23 @@ const devClientOptions = (config: ExpoConfig) => {
 };
 
 describe('SEC-018: blocked permissions', () => {
-  it('label photos: the camera, never the microphone or the media library', () => {
+  it('label photos: the camera, never the media library', () => {
     const config = loadConfig();
     const blocked = config.android?.blockedPermissions ?? [];
-    expect(blocked).toContain('android.permission.RECORD_AUDIO');
     expect(blocked).not.toContain('android.permission.CAMERA');
-    const picker = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-image-picker');
-    expect(Array.isArray(picker) ? picker[1] : undefined).toEqual({ microphonePermission: false });
+    expect(blocked).toEqual(expect.arrayContaining(['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE']));
+  });
+
+  it('voice logging (#384 P12): RECORD_AUDIO and nothing more, never a microphone service', () => {
+    const config = loadConfig();
+    // The app's own permissions, pinned: a new one is a security review
+    expect(config.android?.permissions).toEqual(['android.permission.SCHEDULE_EXACT_ALARM', 'android.permission.RECORD_AUDIO']);
+    const blocked = config.android?.blockedPermissions ?? [];
+    expect(blocked).not.toContain('android.permission.RECORD_AUDIO');
+    expect(blocked).toEqual(expect.arrayContaining(['android.permission.FOREGROUND_SERVICE_MICROPHONE', 'android.permission.FOREGROUND_SERVICE']));
+    // The picker must not block the microphone (its `microphonePermission: false` removes RECORD_AUDIO)
+    const picker = config.plugins?.find((p) => p === 'expo-image-picker' || (Array.isArray(p) && p[0] === 'expo-image-picker'));
+    expect(Array.isArray(picker) ? (picker[1] as { microphonePermission?: unknown }).microphonePermission : undefined).not.toBe(false);
   });
 
   it('blocks the unused Expo default permissions', () => {
@@ -105,9 +115,9 @@ describe('SEC-018: blocked permissions', () => {
 });
 
 describe('on-time rest alerts: exact alarms', () => {
-  it('declares SCHEDULE_EXACT_ALARM as the one permitted addition', () => {
+  it('declares SCHEDULE_EXACT_ALARM (with voice logging\'s RECORD_AUDIO, the only additions)', () => {
     const config = loadConfig();
-    expect(config.android?.permissions).toEqual(['android.permission.SCHEDULE_EXACT_ALARM']);
+    expect(config.android?.permissions).toContain('android.permission.SCHEDULE_EXACT_ALARM');
     expect((config.android?.blockedPermissions ?? []).some((b) => b.endsWith('.SCHEDULE_EXACT_ALARM'))).toBe(false);
   });
 

@@ -18,8 +18,11 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { fitOf, fitText, shownRecipes, TAG_CHIPS, type Left, type RecipeTag } from './logic';
+import { isMine } from './mine/data';
+import { useMyRecipes, useMyRecipesOn } from './mine/use';
 import { useFavoriteIds, useHiddenIds } from './prefs';
 import { refreshRecipes, useRecipes } from './store';
+import { FILL_COPY } from './fill/copy';
 
 /** What is left today: the day's targets less what is logged. Null without a profile basis. */
 export function useLeftToday(): Left | null {
@@ -68,7 +71,11 @@ export function RecipesScreen() {
 function RecipeLibrary() {
   const { t } = useTheme();
   const router = useRouter();
-  const { recipes, loading, failed, fetchedAt } = useRecipes();
+  const { recipes: library, loading, failed, fetchedAt } = useRecipes();
+  // Your own recipes beside the library (user-recipes.md), when the server has them
+  const mine = useMyRecipes();
+  const mineOn = useMyRecipesOn();
+  const recipes = mine.length > 0 ? [...library, ...mine] : library;
   const left = useLeftToday();
   const favorites = useFavoriteIds();
   const hidden = useHiddenIds();
@@ -87,16 +94,22 @@ function RecipeLibrary() {
     });
   // "Not for me" recipes are left out (Settings brings them back)
   const visible = hidden.length > 0 ? recipes.filter((r) => !hidden.includes(r.documentId)) : recipes;
-  const shown = shownRecipes(visible, { tags, fitsToday, left });
+  // A recipe of yours without numbers yet neither fits nor is over (§4): out of Fits today
+  const shown = shownRecipes(fitsToday ? visible.filter((r) => !isMine(r) || r.mine.numbers) : visible, { tags, fitsToday, left });
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      {mineOn ? <Button variant="secondary" icon="add" title="New recipe" onPress={() => router.push('/recipe/new' as Href)} /> : null}
       {left ? (
         <Text testID="recipes-left" style={[caption, { color: t.muted }]}>
           {left.calories > 0
             ? `${groupThousands(left.calories)} kcal and ${Math.max(0, Math.round(left.proteinG))} g protein left today`
             : `Today's calories are used up${left.proteinG > 0 ? ` · ${Math.round(left.proteinG)} g protein left` : ''}`}
         </Text>
+      ) : null}
+      {/* Pick foods, and Nokaru sizes them to what's left (protein first): only with calories left */}
+      {left && left.calories > 0 ? (
+        <Button variant="secondary" title={FILL_COPY.entry} onPress={() => router.push('/fill' as Href)} />
       ) : null}
 
       <View style={styles.chips}>
@@ -132,14 +145,18 @@ function RecipeLibrary() {
             </Text>
           ) : null}
           {shown.map((r) => {
-            const fit = left ? fitText(fitOf(r, left)) : null;
+            const own = isMine(r) ? r.mine : null;
+            const known = !own || own.numbers;
+            const fit = left && known ? fitText(fitOf(r, left)) : null;
             const fav = favorites.includes(r.documentId);
-            const numbers = `${r.prepMinutes} min · ${groupThousands(r.caloriesPerServing)} kcal · ${Math.round(r.proteinPerServing)} g protein`;
+            const numbers = known
+              ? `${r.prepMinutes} min · ${groupThousands(r.caloriesPerServing)} kcal · ${Math.round(r.proteinPerServing)} g protein`
+              : `${r.prepMinutes} min · ${own?.synced ? 'Add calories' : 'Calories when online'}`;
             return (
               <Pressable
                 key={r.documentId}
                 accessibilityRole="button"
-                accessibilityLabel={`${r.title}${fav ? ', favorite' : ''}, ${numbers} a serving${fit ? `, ${fit}` : ''}`}
+                accessibilityLabel={`${r.title}${own ? ', your recipe' : ''}${fav ? ', favorite' : ''}, ${numbers}${known ? ' a serving' : ''}${fit ? `, ${fit}` : ''}`}
                 onPress={() => router.push(`/recipe/${r.documentId}` as Href)}
                 style={styles.row}
               >
@@ -147,6 +164,7 @@ function RecipeLibrary() {
                   <Text numberOfLines={2} style={[styles.title, { color: t.text }]}>
                     {r.title}
                   </Text>
+                  {own ? <Text style={[caption, { color: t.accent }]}>Your recipe</Text> : null}
                   <Text style={[caption, { color: t.muted }]}>{numbers}</Text>
                   {fit ? <Text style={[caption, { color: t.text }]}>{fit}</Text> : null}
                 </View>

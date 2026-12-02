@@ -53,6 +53,19 @@ describe('the fake estimators', () => {
     // Every canned answer is a valid PhotoEstimate
     for (const answer of Object.values(FAKE_PHOTO)) expect(PhotoEstimate.safeParse(answer).success).toBe(true);
     expect(await fakeEstimator().estimate({ description: 'anything', servings: 1, restaurantPortion: false })).toMatchObject({ status: 'done', usage: { inputTokens: 0, outputTokens: 0 } });
+    // QA seeds: the marker makes a text estimate fail, as a model error would
+    expect(await fakeEstimator().estimate({ description: 'eggs [fake:fail]', servings: 1, restaurantPortion: false })).toMatchObject({ status: 'failed', items: [], error: 'model' });
+  });
+
+  it('receipts: mode receipt answers the canned receipt; auto needs allowReceipt; another kind in receipt mode is unknown with wanted', async () => {
+    const photo = fakePhotoEstimator();
+    expect(await photo.estimate({ image, mode: 'receipt' })).toMatchObject({ estimate: { kind: 'receipt' } });
+    expect(await photo.estimate({ image, mode: 'auto', fakeKind: 'receipt' })).toMatchObject({ estimate: { kind: 'unknown' } });
+    expect(await photo.estimate({ image, mode: 'auto', fakeKind: 'receipt', allowReceipt: true })).toMatchObject({ estimate: { kind: 'receipt' } });
+    expect(await photo.estimate({ image, mode: 'receipt', fakeKind: 'meal' })).toMatchObject({ estimate: { kind: 'unknown', wanted: 'receipt' } });
+    expect(await photo.estimate({ image, mode: 'receipt', fakeKind: 'unknown' })).toMatchObject({ estimate: { kind: 'unknown', wanted: 'receipt' } });
+    expect(await photo.estimate({ image, mode: 'meal', fakeKind: 'unknown' })).toMatchObject({ estimate: { kind: 'unknown' } });
+    expect(JSON.stringify(await photo.estimate({ image, mode: 'meal', fakeKind: 'unknown' }))).not.toContain('wanted');
   });
 
   it('construct no network client', () => {

@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.nokaru'
+version = '1.0.0'
+
+android {
+  namespace "app.nokaru.barcode"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // ZXing core only (Apache-2.0, pure Java, no network or camera code), pinned exactly: security's
+  // conditions for #384 P9. Never zxing-android-embedded (its own camera and Activity).
+  implementation 'com.google.zxing:core:3.5.3'
+}

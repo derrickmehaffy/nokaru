@@ -39,6 +39,7 @@ Shared schemas in `@nokaru/shared`:
 | `pauses` | array of `{ from, to }`, ISO with offset | at most **100** stored pauses (an open pause on the device isn't sent until it ends; the app stops offering Pause at 100). Each has `from` **strictly before** `to` (a zero-length pause is invalid, and the app drops them before sending), inside `[startedAt, endedAt]`, **in order and not overlapping** (each `from` at or after the previous `to`). Defaults to `[]`, and a `PUT` replaces it whole |
 | `distanceM` | number above 0, at most 1,000,000, at most 1 decimal, or null | typed by the user, or taken from Health Connect. **Always metres**; the app converts for display |
 | `feel` | `easy`, `ok`, `hard`, or null | how it felt |
+| `effort` | integer 0–10, or null/absent | v1.6: the user's "how hard overall?" rating ([`session-effort.md`](session-effort.md)). A `PUT` that omits it keeps it; `feel` is never turned into it |
 | `notes` | string, at most 500 after trimming, or null | the user's own note |
 | `source` | `nokaru` or `health_connect` | `nokaru` for one timed or typed in the app. `health_connect` for an import that matched no Nokaru entry |
 | `hcRecordId` | string, 1–128, or null | the Health Connect record id. **Required when `source` is `health_connect`**. Set on a `nokaru` row when an import merges into it |
@@ -82,6 +83,44 @@ Shared schemas in `@nokaru/shared`:
   - `hc_record_id` for the dedupe;
   - the unique `client_id`;
   - the owner link.
+
+## 1a. `distanceSource`: where the distance came from (v1.6, GPS)
+
+Status: **draft** (v1.6, GPS distance; owner-approved). Build: App 2's design, §6. Additive, and
+announced by a flag.
+
+| Field | Type | Rules |
+|---|---|---|
+| `distanceSource` | `gps`, `health_connect`, `typed`, or null/absent | describes `distanceM`: measured by the phone's GPS while tracking, read from Health Connect, or typed by the user |
+
+- **Only with a distance:** a non-null `distanceSource` needs a non-null `distanceM`, on the row as it
+  will be stored (400 `distance_source_without_distance`).
+- **Never required:** apps 1.4 and 1.5 send `distanceM` without it, and must keep saving. A
+  `distanceM` without a source reads as unknown (null). Rows from before 1.6 stay null.
+- **A `PUT` that changes `distanceM` without `distanceSource`** sets it to null (unknown), because
+  the old source no longer describes the new number. That's how an older app's edit stays honest. A
+  `PUT` that doesn't touch `distanceM` leaves it as it is. `distanceM: null` clears both.
+- **No pace field:** pace is derived on display from `distanceM` and `movingSeconds`.
+- **No coordinates, ever:** no route, track or location is sent or stored. GPS is used on the phone
+  to measure the distance, and only the number reaches the server.
+- **No splits in v1.**
+- **Announced:** `GET /api/app-config` answers **`gpsDistance: true`** on a server that has this.
+  Without it, the app sends no `distanceSource` (it still sends `distanceM`), and an older server
+  would drop the key anyway.
+- **The connector:** `list_workouts` activities gain `distanceSource` (§6, gym area). A
+  `health_connect` source is Health Connect data, so without the `health_connect` area both it and
+  the distance (`distanceKm`) read null: the fields are filtered, like `enrichment` (security on
+  #383). `gps` and `typed` show as they are.
+- **Design review:**
+  1. **What the server can't tell apart:** a distance an older app edited and one it kept. The
+     server handles it: a changed `distanceM` without a source reads as unknown.
+  2. **Older apps:** they never send the field and keep saving; their edits of the distance reset
+     it to unknown; their parsers drop it on pull.
+  3. **Offline:** it's part of the session row; the outbox as usual.
+  4. **Abuse:** a closed enum, nothing free-form.
+  5. **Privacy:** no location or coordinates are stored, and a `health_connect` source is gated on
+     the connector. The privacy page (Site, 1.6) says GPS is used on the phone to measure the
+     distance and that no location is stored or sent.
 
 ## 2. `enrichment` (activity sessions and cardio blocks)
 
@@ -161,6 +200,10 @@ the same on an activity session and on a gym session's cardio block.
   - **Not with the arrays:** sending them together with `sets` or `cardio` is **400**
     `heart_rate_patch_with_arrays`.
   - **The answer** is the full stored session, so the app refreshes its copy from it.
+  - **Announced:** `GET /api/app-config` answers **`gymHrPatch: true`** on a server that takes
+    the patches. The app reads it like `activities` (only a literal `true` counts). Without it (an
+    older server), the app falls back to sending whole `sets` and `cardio`, so heart rate never
+    becomes a failed op.
   - **One update at a time:** every update that touches a session's `sets` or `cardio` (whole
     arrays or patches) runs under that session's lock, in one transaction with the write. That's
     the per-process lock plus a Postgres advisory lock (`lib/owner-lock.ts`). So a patch's read of
@@ -235,7 +278,8 @@ list in the app PR, and the privacy page and Health Connect's rationale screen n
 
 ## 5. Sync
 
-`GET /api/app-config` answers **`activities: true`** once the server has the type. When it's
+`GET /api/app-config` answers **`activities: true`** once the server has the type (and
+**`gymHrPatch: true`** once it takes the heart-rate patches, §2). When it's
 absent, or anything but a literal `true`, the feature is off, and the app reads it exactly like
 `myFoods`: the app offers Start a workout and import only when it's `true`.
 

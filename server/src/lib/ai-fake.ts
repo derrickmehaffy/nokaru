@@ -26,8 +26,8 @@ const publiclyServed = (env: Env): boolean => {
   }
 };
 
-/** Why AI_FAKE may not run here, or null. */
-const refusal = (env: Env): string | null => {
+/** Why a fake (AI_FAKE, OFF_FAKE) may not run here, or null. */
+export const fakeRefusal = (env: Env): string | null => {
   if (env.NODE_ENV === 'production') return 'NODE_ENV=production';
   if ((env.CLOUD_APP_URL ?? '').trim() !== '') return 'Strapi Cloud';
   if (publiclyServed(env)) return 'a public https address';
@@ -42,12 +42,12 @@ const refusal = (env: Env): string | null => {
  */
 export function assertAiFakeAllowed(env: Env = process.env): void {
   if (!aiFakeRequested(env)) return;
-  const why = refusal(env);
+  const why = fakeRefusal(env);
   if (why) throw new Error(`AI_FAKE is set: the fake estimators are refused here (${why}). Unset AI_FAKE.`);
 }
 
 /** Whether the fake estimators are on in this process (requested, and allowed: startup checked). */
-export const aiFakeOn = (env: Env = process.env): boolean => aiFakeRequested(env) && refusal(env) === null;
+export const aiFakeOn = (env: Env = process.env): boolean => aiFakeRequested(env) && fakeRefusal(env) === null;
 
 /** Installs the fake text and photo estimators (bootstrap), with a warning. Never a network client. */
 export function installAiFake(strapi: Core.Strapi): void {

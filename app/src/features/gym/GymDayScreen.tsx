@@ -49,6 +49,7 @@ import { GymsToastView } from '@/features/gyms/GymsList';
 import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
@@ -98,6 +99,8 @@ import { useRestAlerts } from './restAlerts';
 import { exerciseInfo, rirFor, SLOT_EXERCISES, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
+import { gymPlatesOf, plateSetupFor } from './plates';
+import { PlatesSheet } from './PlatesSheet';
 import {
   formatClock,
   formatWeight,
@@ -530,6 +533,16 @@ function GymDay({
     [db, draft.gymClientId, sessionsVersion, pickerOpen, focused, gymEdits],
   );
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
+  // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
+  const gymPlatesOn = useAppConfig((s) => s.gymPlates);
+  const gymPlates = useMemo(() => (gymPlatesOn ? gymPlatesOf(gym) : null), [gymPlatesOn, gym]);
+  const [platesFor, setPlatesFor] = useState<SlotId | null>(null);
+  const platesButton = useRef<ComponentRef<typeof View>>(null);
+  const platesSetupOf = (slot: SlotId) => {
+    const x = draft.exercises[slot];
+    const id = x.exercise ?? SLOT_EXERCISES.find((s) => s.slot === slot)?.id;
+    return id ? plateSetupFor(gymPlates, id, x.unit) : null;
+  };
   const gymHours = useHoursChipText(gym);
   const gymChipText = gym
     ? chipWords(gym, gymHours, '')
@@ -1110,6 +1123,8 @@ function GymDay({
         titleRef={cardTitle}
         cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         onBusyLater={() => laterAndMove(cardEx.slot)}
+        onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
+        platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
         holdIncrease={draft.holdIncrease === true}
@@ -1368,6 +1383,27 @@ function GymDay({
           onSkip={() => swapSkip(swapFor)}
           onLater={() => swapLater(swapFor)}
           returnFocusRef={moreButton}
+        />
+      ) : null}
+      {platesFor && platesSetupOf(platesFor) ? (
+        <PlatesSheet
+          machine={slotName(draft, platesFor)}
+          total={parseWeight(draft.exercises[platesFor].weightText)}
+          setup={platesSetupOf(platesFor)!}
+          onClose={() => setPlatesFor(null)}
+          onUse={(weight) => {
+            patchExercise(platesFor, (x) => ({ ...x, weightText: formatWeight(weight) }));
+            setPlatesFor(null);
+          }}
+          onEditPlates={
+            gym && onOpenGymEquipment
+              ? () => {
+                  setPlatesFor(null);
+                  onOpenGymEquipment(gym.clientId);
+                }
+              : undefined
+          }
+          returnFocusRef={platesButton}
         />
       ) : null}
       <GymsToastView />
@@ -2180,6 +2216,9 @@ export function hintIcon(hint: string): string {
 
 const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, height: ev.nativeEvent.layout.height });
 
+/** The Plates button's target: its words (18 dp tall) plus this make at least 48 × 48 dp, with no padding. */
+export const PLATES_HIT_SLOP = { top: 15, bottom: 15, left: 12, right: 12 };
+
 function MachineCard({
   index,
   week,
@@ -2204,7 +2243,13 @@ function MachineCard({
   titleRef,
   onBusyLater,
   cardWidth,
+  onOpenPlates,
+  platesRef,
 }: {
+  /** Plate math applies (app-config `gymPlates`, the gym's `plates`, a plate-loaded machine): "Plates" beside the weight label. */
+  onOpenPlates?: () => void;
+  /** The Plates button, for the screen reader's focus to come back to. */
+  platesRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The card's inner width (the cover's column, or the right pane): whether the name fits beside Busy and ⋯. */
   cardWidth: number;
   /** The current exercise (Start now, else the day's order): its title says so to screen readers. */
@@ -2299,6 +2344,16 @@ function MachineCard({
   const [setupPick, setSetupPick] = useState<{ variant: string; open: boolean } | null>(null);
   const setupOpen = setupPick?.variant === variantId ? setupPick.open : false;
   const setupWords = setupOpen ? copy['lift.howTo.expanded'] : seen ? copy['lift.howTo.collapsed'] : copy['lift.howTo.collapsed.first'];
+
+  const weightLabel = (
+    <Text
+      testID={`weight-label-${e.id}`}
+      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) })}
+      style={[label, { color: t.muted }, onOpenPlates ? null : stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
+    >
+      {fmt('lift.weight', { unit: draft.unit })}
+    </Text>
+  );
 
   return (
     <Card dense testID={testID ?? `machine-${e.id}`} onLayout={(ev) => onCardLayout?.(e.id, ev.nativeEvent.layout.y)}>
@@ -2416,13 +2471,35 @@ function MachineCard({
 
       {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
       <View testID={`weight-row-${e.id}`} onLayout={(ev) => onRowLayout?.(e.id, 'weight', boxOf(ev))} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        <Text
-          testID={`weight-label-${e.id}`}
-          accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) })}
-          style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
-        >
-          {fmt('lift.weight', { unit: draft.unit })}
-        </Text>
+        {onOpenPlates ? (
+          // Plates (1.5): under the label beside the stepper (two label lines stay shorter than the
+          // 56 dp field), or after it on the label's own line at large text, so Set 1 doesn't move.
+          <View
+            testID={`weight-label-slot-${e.id}`}
+            style={[
+              stacked ? { width: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 } : { flex: 1, minWidth: 48 },
+            ]}
+          >
+            {weightLabel}
+            <Pressable
+              ref={platesRef}
+              testID={`plates-${e.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={fmt('plates.button.a11y', { machine: name })}
+              accessibilityHint={copy['plates.button.a11y.hint']}
+              onPress={onOpenPlates}
+              // No padding or min height: the target is the hit slop, so the row keeps its height.
+              hitSlop={PLATES_HIT_SLOP}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              <Text numberOfLines={1} style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>
+                {copy['plates.button']}
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          weightLabel
+        )}
         <Stepper
           compact
           minusLabel={`${name} weight down ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
