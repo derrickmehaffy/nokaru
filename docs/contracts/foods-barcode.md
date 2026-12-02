@@ -7,7 +7,7 @@ asks Nokaru's server and the server asks Open Food Facts (OFF). Additive, and an
 
 ## 1. The lookup: `POST /api/foods/barcode`
 
-Bearer token, role **Member** (Pending and anonymous are 403/401 as on every member route). Answers
+Bearer token, role **Member** (anonymous and Pending are 403, as on every member route). Answers
 `Cache-Control: private, no-store`. Body: `{ "data": { "code": "0016000275287" } }`.
 
 - **A POST, not a GET** (security on #404): the code stays out of the URL, so the request log and the
