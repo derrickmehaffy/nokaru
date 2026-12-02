@@ -515,6 +515,72 @@ export function sleepIssues(
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Body measurements (docs/contracts/body-measurements.md §1, P10). Health data: never logged.
+
+/** The sites, each a `<site>Cm` field. */
+export const BODY_SITES = ['waist', 'hips', 'chest', 'arm', 'thigh'] as const;
+export type BodySite = (typeof BODY_SITES)[number];
+export const BODY_CM = { min: 20, max: 250 } as const;
+export const BODY_EARLIEST = '2010-01-01';
+
+/** At most 1 decimal: refused, never rounded (the app averages and rounds before sending). */
+const BodyCm = z.number().min(BODY_CM.min).max(BODY_CM.max).refine((n) => oneDecimal(n), { message: 'At most 1 decimal' });
+
+/**
+ * A body measurement as the client sends it. One live row per owner and `localDate`. The rules
+ * across fields (at least one site, `armSide` only with `armCm`, the date ranges) are
+ * {@link bodyIssues}, checked on the row as it will be stored.
+ */
+export const BodyMeasurementInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  measuredAt: IsoDateTime,
+  waistCm: Nullable(BodyCm),
+  hipsCm: Nullable(BodyCm),
+  chestCm: Nullable(BodyCm),
+  armCm: Nullable(BodyCm),
+  thighCm: Nullable(BodyCm),
+  armSide: Nullable(z.enum(['left', 'right'])),
+});
+export type BodyMeasurementInput = z.input<typeof BodyMeasurementInput>;
+
+export const BodyMeasurement = BodyMeasurementInput.extend(Synced);
+export type BodyMeasurement = z.infer<typeof BodyMeasurement>;
+
+export type BodyIssueCode = 'body_measurement_empty' | 'body_arm_side_without_arm' | 'body_date_out_of_range' | 'body_measured_at_out_of_range';
+
+/**
+ * The cross-field rules of a body measurement (body-measurements.md §1), on the row as it will be
+ * stored. Each issue's `code` is the 400's `error.details.code`. Messages name the field, never the
+ * value. Empty when fine.
+ */
+export function bodyIssues(
+  row: { localDate?: unknown; measuredAt?: unknown; waistCm?: unknown; hipsCm?: unknown; chestCm?: unknown; armCm?: unknown; thighCm?: unknown; armSide?: unknown },
+  now = Date.now(),
+): Array<{ path: string[]; message: string; code: BodyIssueCode }> {
+  const out: ReturnType<typeof bodyIssues> = [];
+  const cm = (site: BodySite) => row[`${site}Cm`];
+  if (BODY_SITES.every((site) => cm(site) === null || cm(site) === undefined)) {
+    out.push({ path: ['waistCm'], message: 'At least one measurement', code: 'body_measurement_empty' });
+  }
+  if (row.armSide !== null && row.armSide !== undefined && (row.armCm === null || row.armCm === undefined)) {
+    out.push({ path: ['armSide'], message: 'Only with armCm', code: 'body_arm_side_without_arm' });
+  }
+  const day = typeof row.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.localDate) ? Date.parse(`${row.localDate}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && ((row.localDate as string) < BODY_EARLIEST || day > now + 86_400_000)) {
+    out.push({ path: ['localDate'], message: `From ${BODY_EARLIEST} to a day from now`, code: 'body_date_out_of_range' });
+  }
+  // Within a day of measuredAt's UTC date, the same looseness as an activity's localDate: a 9 pm
+  // reading in UTC-8 is the next UTC day, a 7 am one in UTC+14 the day before
+  const at = typeof row.measuredAt === 'string' || row.measuredAt instanceof Date ? new Date(row.measuredAt).getTime() : NaN;
+  const utcDay = Number.isFinite(at) ? Date.parse(`${new Date(at).toISOString().slice(0, 10)}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && Number.isFinite(utcDay) && Math.abs(utcDay - day) > 86_400_000) {
+    out.push({ path: ['measuredAt'], message: 'Within a day of localDate', code: 'body_measured_at_out_of_range' });
+  }
+  return out;
+}
+
 /** A JSON value whose serialised size is bounded, for fields the server stores without reading. */
 const BoundedJson = <T extends z.ZodType>(schema: T, maxChars: number) =>
   schema.refine((v) => JSON.stringify(v).length <= maxChars, { message: `At most ${maxChars} characters as JSON` });

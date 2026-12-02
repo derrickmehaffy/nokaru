@@ -28,6 +28,7 @@ import { staircase } from './staircase';
 import { StepsProgress } from './StepsProgress';
 import { ActiveProgress } from '@/features/activity/ActiveProgress';
 import { BodyCard } from './body/BodyCard';
+import { MuscleSets } from './MuscleSets';
 import { EffortWeeks } from '@/features/activity/EffortWeeks';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
 import { HeldWeighIns } from '@/features/health/HeldWeighIns';
@@ -243,6 +244,8 @@ export function ProgressScreen() {
   const effortEl = <EffortWeeks db={db} today={today} />;
   // P10: Body, next to Weight (once in each layout; progressBody.test pins it)
   const bodyEl = <BodyCard db={db} today={today} units={units} />;
+  // P5: this week's sets per muscle (once in each layout; progressMuscle.test pins it)
+  const musclesEl = <MuscleSets db={db} today={today} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -299,6 +302,7 @@ export function ProgressScreen() {
               {stepsEl}
               {activeEl}
               {effortEl}
+              {musclesEl}
               {liftsEl}
               {historyEl}
             </View>
@@ -315,6 +319,7 @@ export function ProgressScreen() {
             {stepsEl}
             {activeEl}
             {effortEl}
+            {musclesEl}
             {liftsEl}
             {historyEl}
             <HeldWeighIns />
