@@ -9,7 +9,7 @@ import { getOwned } from '../../src/lib/owned';
 import { BodyMeasurement } from '../../src/shared/schemas';
 import { TYPES, uuid } from '../helpers/fixtures';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
-import { as, createUser } from '../helpers/users';
+import { as, createUser, shareWithApps } from '../helpers/users';
 
 const body = TYPES.find((t) => t.name === 'body-measurement')!;
 const PATH = body.path;
@@ -129,6 +129,26 @@ describe('the body area on the connector (body-measurements.md §3)', () => {
     expect(HEALTH_AREAS).toContain('body');
     expect(legacyAreas(true)).not.toHaveProperty('body');
     expect(CONSENT_AREAS.map((a) => a.key)).not.toContain('body');
+  });
+
+  it('an Advanced PATCH can’t raise body: no consent offers it, so no ceiling has it (QA 3)', async () => {
+    const GRANT = 'plugin::end-users-mcp.mcp-grant';
+    const made = await createUser({ role: 'Member' });
+    await shareWithApps(made.documentId);
+    const user = (await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: made.documentId }, select: ['id'] })) as { id: number };
+    // The widest ceiling a consent can set: every area the consent screen offers, at its highest
+    const ceiling = Object.fromEntries(CONSENT_AREAS.map((a) => [a.key, a.highest]));
+    const areas = Object.fromEntries(CONSENT_AREAS.map((a) => [a.key, 'none']));
+    const grant = (await getStrapi().db.query(GRANT).create({
+      data: { user: user.id, clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', clientHost: 'claude.ai', scope: 'nokaru.read', includeHealthConnect: false, areas, ceiling },
+    })) as { id: number; documentId: string };
+    const patch = (data: Record<string, unknown>) => request().patch(`/api/me/connected-apps/${grant.documentId}`).set(as(made.token)).send({ data });
+    const raise = await patch({ areas: { body: 'read' }, healthConnectDisclosureShown: true });
+    expect(raise.status).toBe(400);
+    expect(raise.body.error.details.code).toBe('reconsent_required');
+    expect((await patch({ areas: { body: 'write' } })).body.error.details.code).toBe('invalid_areas');
+    for (const preset of ['read_only', 'read_write_all']) expect((await patch({ preset })).body.areas?.body ?? 'none').toBe('none');
+    expect((await getStrapi().db.query(GRANT).findOne({ where: { id: grant.id } })).areas.body ?? 'none').toBe('none');
   });
 
   it('both presets leave body at none, even under a ceiling that has it', () => {
