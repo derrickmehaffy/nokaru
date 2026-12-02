@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync 
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { parseXmltree, parseXml, extract, compare, report, fgsTypes, protectionLevel, findTool, KINDS, DEFAULT_ALLOWLIST } from './manifest-check.mjs';
+import { parseXmltree, parseXml, extract, compare, beyond, report, fgsTypes, protectionLevel, findTool, KINDS, DEFAULT_ALLOWLIST } from './manifest-check.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./manifest-check.mjs', import.meta.url));
 const NS = 'http://schemas.android.com/apk/res/android:';
@@ -207,6 +207,45 @@ describe('compare and report', () => {
   });
 });
 
+describe('beyond', () => {
+  it('lists allow-list entries the trusted list lacks, in every kind', () => {
+    const trusted = structuredClone(EXPECTED);
+    assert.deepEqual(beyond(EXPECTED, trusted), []);
+    const narrower = { ...EXPECTED, permissions: EXPECTED.permissions.slice(1) };
+    assert.deepEqual(beyond(narrower, trusted), [], 'a narrower list (an older hotfix) is fine');
+    const wider = structuredClone(EXPECTED);
+    wider.permissions.push('android.permission.READ_CONTACTS');
+    wider.foregroundServices.push('service x.Y: camera');
+    assert.deepEqual(beyond(wider, trusted), [
+      { kind: 'permissions', entry: 'android.permission.READ_CONTACTS' },
+      { kind: 'foregroundServices', entry: 'service x.Y: camera' },
+    ]);
+    assert.equal(beyond(EXPECTED, {}).length, 10, 'a trusted list missing a kind allows nothing of it');
+  });
+
+  it('fails a loosened entry: exact match, so a dropped guard or marker is a new entry', () => {
+    const loosen = (kind, from, to) => {
+      const l = structuredClone(EXPECTED);
+      l[kind] = l[kind].map((e) => (e === from ? to : e));
+      return beyond(l, EXPECTED);
+    };
+    const job = 'service androidx.work.impl.background.systemjob.SystemJobService';
+    assert.deepEqual(loosen('exported', `${job} permission=android.permission.BIND_JOB_SERVICE`, job), [{ kind: 'exported', entry: job }]);
+    assert.deepEqual(loosen('permissions', 'android.permission.READ_EXTERNAL_STORAGE maxSdkVersion=32', 'android.permission.READ_EXTERNAL_STORAGE'), [
+      { kind: 'permissions', entry: 'android.permission.READ_EXTERNAL_STORAGE' },
+    ]);
+    assert.deepEqual(loosen('permissions', 'android.permission.ACCESS_FINE_LOCATION (sdk-23)', 'android.permission.ACCESS_FINE_LOCATION'), [
+      { kind: 'permissions', entry: 'android.permission.ACCESS_FINE_LOCATION' },
+    ]);
+    assert.deepEqual(loosen('foregroundServices', 'service app.nokaru.gps.TrackService: dataSync|location', 'service app.nokaru.gps.TrackService: camera|dataSync|location'), [
+      { kind: 'foregroundServices', entry: 'service app.nokaru.gps.TrackService: camera|dataSync|location' },
+    ]);
+    assert.deepEqual(loosen('declaredPermissions', EXPECTED.declaredPermissions[0], '${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION protectionLevel=normal'), [
+      { kind: 'declaredPermissions', entry: '${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION protectionLevel=normal' },
+    ]);
+  });
+});
+
 describe('findTool', () => {
   let dir;
   before(() => {
@@ -313,11 +352,69 @@ describe('the CLI', () => {
     writeFileSync(bad, JSON.stringify({ permissions: [] }));
     r = cli([apk, '--allowlist', bad], { AAPT2: join(dir, 'aapt2') });
     assert.equal(r.status, 2, r.out);
-    assert.match(r.out, /the allow-list has no "declaredPermissions" list/);
+    assert.match(r.out, /the allow-list \S*bad\.json has no "declaredPermissions" list/);
     writeFileSync(bad, '{not json');
     r = cli([apk, '--allowlist', bad], { AAPT2: join(dir, 'aapt2') });
     assert.equal(r.status, 2, r.out);
     assert.match(r.out, /could not read the allow-list/);
+  });
+});
+
+describe('the CLI with --within (the release workflow: the release ref inside main)', () => {
+  let dir;
+  let apk;
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), 'manifest-within-'));
+    apk = join(dir, 'app.apk');
+    writeFileSync(apk, 'x');
+    writeFileSync(join(dir, 'xmltree.txt'), XMLTREE);
+    // Answers only for the APK itself, so a list file mistaken for the APK fails
+    writeFileSync(join(dir, 'aapt2'), `#!/bin/sh\n[ "$5" = "${apk}" ] || exit 9\n/bin/cat "${join(dir, 'xmltree.txt')}"\n`);
+    chmodSync(join(dir, 'aapt2'), 0o755);
+    writeFileSync(join(dir, 'release.json'), JSON.stringify(EXPECTED));
+    const main = structuredClone(EXPECTED);
+    main.permissions.push('android.permission.ACCESS_FINE_LOCATION'); // main has moved on (1.6)
+    writeFileSync(join(dir, 'main.json'), JSON.stringify(main));
+    const wider = structuredClone(EXPECTED);
+    wider.permissions.push('android.permission.READ_CONTACTS');
+    writeFileSync(join(dir, 'wider.json'), JSON.stringify(wider));
+    writeFileSync(join(dir, 'wider-apk.txt'), '');
+  });
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const cli = (args) => {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { PATH: '', HOME: dir, AAPT2: join(dir, 'aapt2') } });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+
+  it("passes a release list inside main's, even when main has more (an older hotfix)", () => {
+    const r = cli([apk, '--allowlist', join(dir, 'release.json'), '--within', join(dir, 'main.json')]);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /manifest-check: ok/);
+  });
+
+  it('fails a release list that allows more than main, before reading the APK', () => {
+    const r = cli([apk, '--allowlist', join(dir, 'wider.json'), '--within', join(dir, 'main.json')]);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /the allow-list \S*wider\.json goes beyond the trusted one \S*main\.json:\n {2}permissions: android\.permission\.READ_CONTACTS/);
+    assert.match(r.out, /only allow what the reviewed list on main allows/);
+  });
+
+  it('fails closed on a missing or malformed trusted list, or --within without a file', () => {
+    let r = cli([apk, '--allowlist', join(dir, 'release.json'), '--within', join(dir, 'nope.json')]);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /could not read the trusted allow-list/);
+    writeFileSync(join(dir, 'broken.json'), JSON.stringify({ permissions: [] }));
+    r = cli([apk, '--allowlist', join(dir, 'release.json'), '--within', join(dir, 'broken.json')]);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /trusted allow-list \S*broken\.json has no "declaredPermissions" list/);
+    r = cli([apk, '--allowlist', join(dir, 'release.json'), '--within']);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /--within needs a file/);
+  });
+
+  it("doesn't take the --within file for the APK", () => {
+    const r = cli(['--within', join(dir, 'main.json'), '--allowlist', join(dir, 'release.json'), apk]);
+    assert.equal(r.status, 0, r.out);
   });
 });
 
