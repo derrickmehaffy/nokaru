@@ -53,7 +53,13 @@ Checked 2026-12-02. Labels:
   - A Nokaru dev build with `WRITE_EXERCISE` and the #168 code.
   - A stand-in "other app" writer.
 - **The writer:** Google's **Health Connect Toolbox** writes any record type under its own package, so its records have a different data origin (vendor-doc; the origin use is inference).
-  - **It's an APK** from Google's official link (`goo.gle/health-connect-toolbox`, a ZIP, installed with adb). COMMON §7's download rule covers only public images and data, so installing it needs the PM's or owner's OK first.
+  - **Approved by the owner (2026-12-02, through the PM), for the QA emulator only, never his phone.** It's an APK, outside COMMON §7's standing download OK, so these conditions apply (security on #492):
+    - download only from the official link (`goo.gle/health-connect-toolbox`, a ZIP, installed with adb);
+    - record the APK's **sha256** in the QA notes;
+    - install it only on a **throwaway QA AVD** (for example emulator-5560), never on the shared Fold AVDs;
+    - **uninstall it after the run;**
+    - **never commit it** to the repo or use it in CI.
+  - **When:** QA 1 runs plan A **after #492 merges** and the #168 code is in a dev build.
   - **Without it:** unit-test the matching with `FakeHealthConnectClient`, and skip A2 and A3 on the device.
 
 | # | Steps | Expected |
@@ -90,7 +96,7 @@ A short checklist, like [sources.md › Checking a source on a phone](sources.md
 
 ## 5. Open questions
 
-1. **Install the Health Connect Toolbox** on the QA emulator? It's an APK from Google's official link, so it needs an explicit OK.
+1. ~~Install the Health Connect Toolbox?~~ **Approved by the owner** (2026-12-02), on a throwaway QA AVD only, with the §3A conditions.
 2. **If Samsung keeps stale copies (B3):** delay by default, or keep the immediate write and accept the occasional duplicate?
 
 ## Sources (read 2026-12-02)
