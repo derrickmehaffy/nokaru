@@ -28,10 +28,11 @@ import { activeConnectedAt, connectSteps } from '../connect';
 import { setHcForTests } from '../hc';
 import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
 import { sleepNights } from '../sleep/schema';
-
-const NIGHT = { clientId: 'n1', documentId: 'sn1', updatedAt: '2026-11-28T12:00:00.000Z', deletedAt: null, source: 'health_connect' as const, localDate: '2026-11-28', minutesAsleep: 420, minutesInBed: 450, sleepStart: '2026-11-28T05:00:00.000Z', staged: true, timeZone: 'UTC' };
 import { readSteps, readStepsBeforeSync } from '../readSteps';
 import { dailySteps } from '../schema';
+
+/** A synced sleep night (P7): every wipe path must clear it. */
+const NIGHT = { clientId: 'n1', documentId: 'sn1', updatedAt: '2026-11-28T12:00:00.000Z', deletedAt: null, source: 'health_connect' as const, localDate: '2026-11-28', minutesAsleep: 420, minutesInBed: 450, sleepStart: '2026-11-28T05:00:00.000Z', staged: true, timeZone: 'UTC' };
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
