@@ -182,7 +182,9 @@ function collect(rows: WorkoutSessionRow[], refOf?: (s: WorkoutSessionRow) => st
           previousTop: null,
           ref,
         };
-      } else if (found.previousTop === null && s.sequenceNo < found.sequenceNo && (!refOf || ref === found.ref)) {
+      } else if (found.previousTop === null && s.sequenceNo <= found.sequenceNo && (!refOf || ref === found.ref)) {
+        // Rows are newest first (sequenceNo, then startedAt): a row after `found` with the same
+        // number is an earlier session sharing it (a repeat, "Do this again"), so it counts too.
         found.previousTop = { weight: top.weight, unit: top.unit };
       }
     }

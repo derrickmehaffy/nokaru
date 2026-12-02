@@ -12,7 +12,16 @@ const SERVER = join(__dirname, '..', '..');
 let root: string;
 let server: string;
 
-const run = (...args: string[]) => spawnSync('bash', [join(server, 'scripts', 'local-env.sh'), ...args], { encoding: 'utf8' });
+const run = (...args: string[]) => spawnSync('bash', [join(server, 'scripts', 'local-env.sh'), ...args], { encoding: 'utf8', env: runEnv });
+/** The environment the script runs with; a test may put a stub `openssl` first on PATH. */
+let runEnv: NodeJS.ProcessEnv = process.env;
+/** Every secret the script asks for comes back as this hex (for checks that must not trip on a secret). */
+const forceSecret = (hex: string) => {
+  const bin = join(root, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'openssl'), `#!/bin/sh\necho ${hex}\n`, { mode: 0o755 });
+  runEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
+};
 const envOf = (text: string) =>
   Object.fromEntries(text.split('\n').filter((l) => /^[A-Z][A-Z0-9_]*=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 const SECRETS = ['API_TOKEN_SALT', 'ADMIN_JWT_SECRET', 'TRANSFER_TOKEN_SALT', 'JWT_SECRET', 'ENCRYPTION_KEY', 'END_USERS_SECRET'];
@@ -26,7 +35,10 @@ beforeEach(() => {
   writeFileSync(join(root, '.gitignore'), '.env\n');
   execFileSync('git', ['init', '-q', root]);
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  runEnv = process.env;
+});
 
 it('writes server/.env, mode 600, printing only its path', () => {
   const out = run('--port', '1340');
@@ -138,14 +150,22 @@ describe('the guards for a future .env.example (QA 3 on #405)', () => {
     expect(existsSync(join(server, '.env'))).toBe(false);
   });
 
-  it('a key it owns, or one it drops, written with spaces or export: replaced once, or dropped', () => {
+  it.each([
+    ['fresh secrets', null],
+    // A random hex secret holds "9999" about 1% of the time: the check is on the example's value, not a substring
+    ['secrets that contain 9999', `9999${'ab'.repeat(30)}`],
+  ])('a key it owns, or one it drops, written with spaces or export: replaced once, or dropped (%s)', (_n, secret) => {
+    if (secret) forceSecret(secret);
     withExample(['PORT = 9999', 'export ANTHROPIC_API_KEY = sk-ant-not-a-real-key', ' CLOUD_APP_URL = x', 'export DATABASE_PASSWORD=x'].join('\n'));
     expect(run('--port', '1345').status).toBe(0);
     const text = readFileSync(join(server, '.env'), 'utf8');
     expect(text.match(/^PORT\b.*$/gm)).toEqual(['PORT=1345']);
     expect(text.match(/ANTHROPIC_API_KEY.*$/gm)).toEqual(['ANTHROPIC_API_KEY=']);
     const settings = text.split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n');
-    expect(settings).not.toMatch(/CLOUD_APP_URL|DATABASE_PASSWORD|sk-ant|9999/);
+    expect(settings).not.toMatch(/CLOUD_APP_URL|DATABASE_PASSWORD|sk-ant/);
+    // The example's `PORT = 9999` left no line set to it, under any key
+    expect(settings).not.toMatch(/=\s*9999\s*$/m);
+    if (secret) expect(Object.values(envOf(text))).toContain(secret);
   });
 
   it('an Anthropic key in the example never survives: the script always writes its own, empty', () => {

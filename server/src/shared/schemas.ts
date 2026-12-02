@@ -963,6 +963,20 @@ export const SomethingHurt = z
 export type SomethingHurt = z.infer<typeof SomethingHurt>;
 
 /**
+ * gym-repeats.md §1: a routine's name as stored on a session, 1-60 characters after trimming, with
+ * no control characters, bidi overrides or line separators (the same set the connector strips).
+ */
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+export const ROUTINE_NAME_MAX = 60;
+export const RoutineName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ROUTINE_NAME_MAX)
+  .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
+
+/**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
  * as a whole.
