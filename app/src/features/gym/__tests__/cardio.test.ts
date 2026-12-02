@@ -148,13 +148,13 @@ describe('cardioFor', () => {
 describe('warmupSetsLine: the warm-up names the lifts that have a warm-up set here', () => {
   it('big-box: leg press and seated row', () => {
     expect(warmupSetsLine(draftAt(PRESETS['big-box']))).toBe(
-      'Then one light set (about half weight) before leg press and seated row.',
+      'Then a light warm-up set before leg press and seated row; heavier lifts get a second.',
     );
   });
 
   it('hotel: the dumbbell versions', () => {
     expect(warmupSetsLine(draftAt(PRESETS.hotel))).toBe(
-      'Then one light set (about half weight) before goblet squat to a bench and one-arm dumbbell row.',
+      'Then a light warm-up set before goblet squat to a bench and one-arm dumbbell row; heavier lifts get a second.',
     );
   });
 
@@ -174,7 +174,7 @@ describe('warmupSetsLine: the warm-up names the lifts that have a warm-up set he
     const d = draftAt(PRESETS['big-box']);
     const mixed = { ...d, exercises: { ...d.exercises, 'leg-press': { ...d.exercises['leg-press'], exercise: 'box-squat-bw' } } };
     expect(warmupSetsLine(mixed)).toBe(
-      'Then one light set (about half weight) before seated row. Then one easy practice set before bodyweight box squat.',
+      'Then a light warm-up set before seated row; heavier lifts get a second. Then one easy practice set before bodyweight box squat.',
     );
   });
 

@@ -58,7 +58,8 @@ export const copy = {
   'warmup.body.move': '5 min {move}. Easy means you could chat in full sentences, or breathe comfortably.',
   'warmup.start': 'Start 5:00',
   // I1: {lifts} names this session's picks that have a warm-up set (joined with warmup.sets.and).
-  'warmup.sets': 'Then one light set (about half weight) before {lifts}.',
+  // PM-approved (warm-up ramp): one or two warm-ups by the weight.
+  'warmup.sets': 'Then a light warm-up set before {lifts}; heavier lifts get a second.',
   // added (I1)
   'warmup.sets.and': '{a} and {b}',
   // Bodyweight, band and assisted picks: no "half weight" (copy deck, PM 2026-11-29).
@@ -401,7 +402,7 @@ export const copy = {
   // App copy, PM-approved: (4a) the plan preview. Move's secondary button beside Start
   // (not while a session is open, nor before the readiness check is cleared).
   'move.seePlan': 'See the plan',
-  // App copy, pending PM confirmation: Move's nudge when the answers that hold increases are
+  // App copy, PM-approved: Move's nudge when the answers that hold increases are
   // 14 or more days old, its spoken label, and the line after a recheck that lifts the hold.
   'move.recheck': 'Recheck how you feel',
   'move.recheck.a11y': 'Recheck how you feel. Takes the quick readiness check again.',
@@ -516,6 +517,62 @@ export const copy = {
   'plates.close': 'Close',
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
+
+  // "Do this again" (P14 phase 1): a saved session's review, the gym day's header, Move's Resume.
+  // App copy, PM-approved
+  'repeat.button': 'Do this again',
+  // App copy, PM-approved
+  'repeat.button.a11y.hint': 'Starts a gym session with these exercises',
+  // App copy, PM-approved: the one-line choice's title
+  'repeat.sheet.title': 'Starting weights',
+  // App copy, PM-approved: the default
+  'repeat.fill.next': 'Suggest next',
+  // App copy, PM-approved
+  'repeat.fill.next.a11y.hint': 'Each lift starts at its usual suggestion',
+  // App copy, PM-approved
+  'repeat.fill.same': 'Same as last time',
+  // App copy, PM-approved
+  'repeat.fill.same.a11y.hint': "Each lift starts at this session's weight",
+  // App copy, PM-approved
+  'repeat.cancel': 'Cancel',
+  // App copy, PM-approved: instead of the button while another gym session is open
+  'repeat.blocked': 'Finish or discard your current session first.',
+  // App copy, PM-approved: the gym day's header for a repeat ({date} as "Dec 1")
+  'gym.header.repeat': 'Repeat · Session {n} · {date}',
+  // App copy, PM-approved: the same above 1.3× text, without the date (one line on the cover)
+  'gym.header.repeat.short': 'Repeat · Session {n}',
+  // App copy, PM-approved: Move's Resume while a repeat is open
+  'move.resume.repeat': 'Resume repeat of session {n}',
+
+  // Warm-up (ramp) sets (warmup.ts). Plain words, no claims about injury (PM).
+  // App copy, PM-approved: one warm-up's weight and reps on its target, "45 × 8".
+  'warmups.value': '{weight} × {reps}',
+  // App copy, PM-approved: a warm-up with no weight (a bodyweight pick, or none typed yet).
+  'warmups.value.reps': '{reps} reps',
+  // App copy, PM-approved: the same for one rep.
+  'warmups.value.rep': '{reps} rep',
+  // App copy, PM-approved: the numbers spoken, "Warm-up 1, 45 pounds, 8 reps".
+  'warmups.spoken': 'Warm-up {n}, {weight}, {reps}',
+  // App copy, PM-approved: the same with no weight.
+  'warmups.spoken.reps': 'Warm-up {n}, {reps}',
+  // App copy, PM-approved: a warm-up's tick when there are two ("Leg press Warm-up 2").
+  'warmups.tick': 'Warm-up {n}',
+  // App copy, PM-approved: the hint on the numbers.
+  'warmups.adjust.hint': 'Opens a sheet to change this warm-up',
+  // App copy, PM-approved: the adjust sheet.
+  'warmups.sheet.title': '{machine} · Warm-up {n}',
+  // App copy, PM-approved
+  'warmups.sheet.note': 'Changes this warm-up only. Your working weight stays {weight}.',
+  // App copy, PM-approved
+  'warmups.sheet.weight': 'Weight · {unit}',
+  // App copy, PM-approved
+  'warmups.sheet.reps': 'Reps',
+  // App copy, PM-approved
+  'warmups.sheet.done': 'Done',
+  // App copy, PM-approved: Settings › Gym, the device preference (warmupSetting.ts).
+  'settings.warmups': 'Warm-up sets',
+  // App copy, PM-approved: the switch on (Auto) or off.
+  'settings.warmups.sub': 'Auto: a light set before the first lift and the lifts that use one, and a second when the weight allows. Off: none.',
 } as const;
 
 export type CopyKey = keyof typeof copy;

@@ -229,7 +229,8 @@ describe.each([
     await openDay();
     const pad = listPadding();
     expect(pad).toBe(restDockEstimate(fontScale, BOTTOM_INSET) + 48);
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    // Set 1: a working set's 90 s rest (a warm-up's is shorter, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     expect(listPadding()).toBe(pad);
     const expand = screen.getByTestId('rest-expand');
     // One row at 1×: the words share the line with the buttons; at large text they take their own.
@@ -268,7 +269,8 @@ describe.each([
 
   it("a second tap where the row's words were closes the full bar and never lands on +30 s (QA)", async () => {
     await openDay();
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    // Set 1: a working set's 90 s rest (a warm-up's is shorter, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await fireEvent.press(screen.getByTestId('rest-expand'));
     // The full bar grows up from the bottom: its buttons on top, the time and words at the bottom,
     // where the one row's words were.

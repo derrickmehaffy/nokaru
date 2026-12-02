@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
 import { plainText } from '../services/off';
 
 /** The shared contract schema of each per-user type's input. */
@@ -14,6 +14,7 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::saved-meal.saved-meal': SavedMealInput,
   'api::day-off.day-off': DayOffInput,
   'api::sleep-night.sleep-night': SleepNightInput,
+  'api::body-measurement.body-measurement': BodyMeasurementInput,
   'api::workout-session.workout-session': WorkoutSessionInput,
   'api::gym.gym': GymInput,
   'api::check-in.check-in': CheckInInput,
@@ -43,7 +44,22 @@ const checkSleep = (row: Record<string, unknown>) => {
   const [issue] = sleepIssues(row);
   if (issue) refuse(issue.code, issue.path[0], issue.message);
 };
+const BODY = 'api::body-measurement.body-measurement';
+/** The body fields its cross-field rules read (body-measurements.md §1). */
+const BODY_RULE_FIELDS = ['localDate', 'measuredAt', 'waistCm', 'hipsCm', 'chestCm', 'armCm', 'thighCm', 'armSide'] as const;
+/** body-measurements.md §1: the first rule a measurement breaks, as its 400. Messages name the field only. */
+const checkBody = (row: Record<string, unknown>) => {
+  const [issue] = bodyIssues(row);
+  if (issue) refuse(issue.code, issue.path[0], issue.message);
+};
 const SESSION = 'api::workout-session.workout-session';
+/** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
+const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
+/** gym-repeats.md §1: the first rule a session's repeat fields break, as its 400. Messages name the field only. */
+const checkSessionRepeat = (row: Record<string, unknown>) => {
+  const [issue] = sessionRepeatIssues(row);
+  if (issue) refuse(issue.code, issue.path[0], issue.message);
+};
 /** The activity fields its cross-field rules read (activity.md §1). */
 const ACTIVITY_RULE_FIELDS = ['localDate', 'startedAt', 'endedAt', 'movingSeconds', 'pauses', 'source', 'hcRecordId'] as const;
 const isEmpty = (n: unknown) => !n || (typeof n === 'object' && Object.keys(n as object).length === 0);
@@ -361,6 +377,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       }
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
       if (config.uid === SLEEP) checkSleep(created);
+      if (config.uid === BODY) checkBody(created);
+      if (config.uid === SESSION) checkSessionRepeat(created);
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
@@ -423,10 +441,22 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const stored = await ownRow(ctx, [...SLEEP_RULE_FIELDS]);
         if (stored) checkSleep({ ...stored, ...kept });
       }
+      // body-measurements.md §1: the rules across fields, on the row as it will be stored, so a PUT
+      // can't clear the last site or leave armSide without armCm
+      if (config.uid === BODY && BODY_RULE_FIELDS.some((key) => sent.has(key))) {
+        const stored = await ownRow(ctx, [...BODY_RULE_FIELDS]);
+        if (stored) checkBody({ ...stored, ...kept });
+      }
       // activity.md §1: the rules across fields, on the row as it will be stored
       if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
         if (stored) failIssues(activityIssues({ ...stored, ...kept }));
+      }
+      // gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored. A PUT
+      // that omits them keeps them (and doesn't reach this check)
+      if (config.uid === SESSION && SESSION_REPEAT_FIELDS.some((key) => key !== 'clientId' && sent.has(key))) {
+        const stored = await ownRow(ctx, [...SESSION_REPEAT_FIELDS]);
+        if (stored) checkSessionRepeat({ ...stored, ...kept, clientId: stored.clientId });
       }
       if (config.uid === ACTIVITY && (sent.has('distanceM') || sent.has('distanceSource'))) {
         return lockedRow(ctx, 'distance', async () => {

@@ -738,13 +738,13 @@ export async function sleepAggregateOrigins(startIso: string, endIso: string): P
 // ── Developer sample nights (__DEV__ only, like the sample weigh-ins) ───────────────────────────
 
 const SLEEP_WRITE = { accessType: 'write', recordType: 'SleepSession' } as const;
-/** Three sample nights ending on the last three mornings: staged, staged, unstaged. */
-export const SAMPLE_SLEEP_NIGHTS = 3;
+/** Sample nights ending on the last 14 mornings: staged, except the newest (unstaged). */
+export const SAMPLE_SLEEP_NIGHTS = 14;
 
 /**
- * Writes three sample nights into this emulator's Health Connect (asking for the debug-only
- * WRITE_SLEEP first): 23:00 → 06:30 local, the first two with LIGHT/DEEP/REM/AWAKE stages, the last
- * without. Needs a dev prebuild with NOKARU_HC_DEV_WRITE=1. Returns how many were written.
+ * Writes 14 sample nights (two weeks, so the check-in's review week always has its 4) into this
+ * emulator's Health Connect (asking for the debug-only
+ * WRITE_SLEEP first): 23:00 → 06:30 local, each with LIGHT/DEEP/REM/AWAKE stages except the newest. Needs a dev prebuild with NOKARU_HC_DEV_WRITE=1. Returns how many were written.
  */
 export async function insertSampleSleep(nowMs: number): Promise<number> {
   devOnly();

@@ -15,12 +15,17 @@ import { offContact } from '../../../services/off';
  *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import;
  * - `recipeImportPhoto`: this server reads a printed recipe from a photo (recipe-import.md §2:
  *   `mode=recipe`) and keeps a recipe's `source`; announced only with `userRecipes`;
+ * - `recipeImportUrl`: this server imports a recipe from a link (recipe-import.md §5);
  * - `userRecipes`: this server keeps users' own private recipes (user-recipes.md), so the app may
  *   offer "New recipe";
  * - `sessionEffort`: this server stores a session's 0–10 `effort` (session-effort.md), so the app may
  *   ask "how hard was it overall?";
  * - `sleepNights`: this server keeps a night's sleep totals from Health Connect (sleep.md), so the app
  *   may offer sleep;
+ * - `bodyMeasurements`: this server keeps body measurements (body-measurements.md), so the app may
+ *   offer the Body card;
+ * - `gymRepeats`: workout sessions take `repeatOf`, `routineId` and `routineName` (gym-repeats.md), so
+ *   the app may send them;
  * - `gpsDistance`: this server stores an activity's `distanceSource` (activity.md §1a), so the app
  *   may send it with `distanceM`;
  * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
@@ -44,11 +49,14 @@ export default {
       gymHrPatch: true,
       userRecipes: true,
       recipeImportPhoto: true,
+      recipeImportUrl: true,
       gymPlates: true,
       receiptPhoto: true,
       gpsDistance: true,
       sessionEffort: true,
       sleepNights: true,
+      bodyMeasurements: true,
+      gymRepeats: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };

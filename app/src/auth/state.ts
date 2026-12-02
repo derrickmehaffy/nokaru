@@ -21,6 +21,7 @@ import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
 import { clearReminders } from '../features/reminders/notify';
 import { resetWidgetForSignOut } from '../features/widget/store';
+import { clearBodyPhotosForced, clearPhotosRemovedNotice } from '../features/progress/body/photos/files';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -217,6 +218,7 @@ function newGeneration(): void {
 /** After a token was stored by a sign-in: re-arm the 401 handler, then route by /api/me (fresh flight). */
 export async function afterSignIn(): Promise<AuthStatus> {
   newGeneration();
+  clearPhotosRemovedNotice();
   resetUnauthorized();
   useSession.getState().setExpired(false);
   useAuth.setState({ notice: null, lockout: null });
@@ -259,6 +261,11 @@ export async function discardOtherAccountData(): Promise<AuthStatus> {
  */
 export async function clearLocalSession(notice: AuthNotice = null): Promise<void> {
   newGeneration();
+  // Progress photos (PM's final rule with Security, #475): every sign-out but one deletes them. A
+  // chosen one already has (auth/client.ts signOut, after the warning). A forced one (a 401, which
+  // can't tell expiry from a revoke; a reset password; a failed local check) deletes them here, and
+  // the sign-in screen says so. Only "two-step now required" keeps them: the same person returns.
+  if (notice !== 'twoFactorRequired') clearBodyPhotosForced();
   // The reminders are this account's: nothing fires for a signed-out phone. Here, so every way of
   // signing out clears them: the Sign out button, and a forced one (401: expired or revoked session)
   clearReminders();
@@ -278,7 +285,10 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   });
 }
 
-/** A 401: the token is invalid or expired. Sign in again; the outbox is kept. */
+/**
+ * A 401: the token is invalid or expired. Sign in again; the outbox is kept. Progress photos go
+ * (clearLocalSession): a 401 can't tell an expired session from a revoked one (a lost phone).
+ */
 export async function expireSession(): Promise<void> {
   useSession.getState().setExpired(true);
   await clearLocalSession();

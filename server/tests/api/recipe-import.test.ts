@@ -31,6 +31,9 @@ const reader: RecipePhotoEstimator = {
     if (during) await during();
     return next();
   },
+  async readText() {
+    return next();
+  },
 };
 const service = () => getStrapi().service('api::estimator.estimator') as unknown as { useRecipe(r: RecipePhotoEstimator): void };
 const usageRows = () => getStrapi().db.query(USAGE);

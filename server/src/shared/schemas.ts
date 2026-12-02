@@ -515,6 +515,72 @@ export function sleepIssues(
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Body measurements (docs/contracts/body-measurements.md §1, P10). Health data: never logged.
+
+/** The sites, each a `<site>Cm` field. */
+export const BODY_SITES = ['waist', 'hips', 'chest', 'arm', 'thigh'] as const;
+export type BodySite = (typeof BODY_SITES)[number];
+export const BODY_CM = { min: 20, max: 250 } as const;
+export const BODY_EARLIEST = '2010-01-01';
+
+/** At most 1 decimal: refused, never rounded (the app averages and rounds before sending). */
+const BodyCm = z.number().min(BODY_CM.min).max(BODY_CM.max).refine((n) => oneDecimal(n), { message: 'At most 1 decimal' });
+
+/**
+ * A body measurement as the client sends it. One live row per owner and `localDate`. The rules
+ * across fields (at least one site, `armSide` only with `armCm`, the date ranges) are
+ * {@link bodyIssues}, checked on the row as it will be stored.
+ */
+export const BodyMeasurementInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  measuredAt: IsoDateTime,
+  waistCm: Nullable(BodyCm),
+  hipsCm: Nullable(BodyCm),
+  chestCm: Nullable(BodyCm),
+  armCm: Nullable(BodyCm),
+  thighCm: Nullable(BodyCm),
+  armSide: Nullable(z.enum(['left', 'right'])),
+});
+export type BodyMeasurementInput = z.input<typeof BodyMeasurementInput>;
+
+export const BodyMeasurement = BodyMeasurementInput.extend(Synced);
+export type BodyMeasurement = z.infer<typeof BodyMeasurement>;
+
+export type BodyIssueCode = 'body_measurement_empty' | 'body_arm_side_without_arm' | 'body_date_out_of_range' | 'body_measured_at_out_of_range';
+
+/**
+ * The cross-field rules of a body measurement (body-measurements.md §1), on the row as it will be
+ * stored. Each issue's `code` is the 400's `error.details.code`. Messages name the field, never the
+ * value. Empty when fine.
+ */
+export function bodyIssues(
+  row: { localDate?: unknown; measuredAt?: unknown; waistCm?: unknown; hipsCm?: unknown; chestCm?: unknown; armCm?: unknown; thighCm?: unknown; armSide?: unknown },
+  now = Date.now(),
+): Array<{ path: string[]; message: string; code: BodyIssueCode }> {
+  const out: ReturnType<typeof bodyIssues> = [];
+  const cm = (site: BodySite) => row[`${site}Cm`];
+  if (BODY_SITES.every((site) => cm(site) === null || cm(site) === undefined)) {
+    out.push({ path: ['waistCm'], message: 'At least one measurement', code: 'body_measurement_empty' });
+  }
+  if (row.armSide !== null && row.armSide !== undefined && (row.armCm === null || row.armCm === undefined)) {
+    out.push({ path: ['armSide'], message: 'Only with armCm', code: 'body_arm_side_without_arm' });
+  }
+  const day = typeof row.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.localDate) ? Date.parse(`${row.localDate}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && ((row.localDate as string) < BODY_EARLIEST || day > now + 86_400_000)) {
+    out.push({ path: ['localDate'], message: `From ${BODY_EARLIEST} to a day from now`, code: 'body_date_out_of_range' });
+  }
+  // Within a day of measuredAt's UTC date, the same looseness as an activity's localDate: a 9 pm
+  // reading in UTC-8 is the next UTC day, a 7 am one in UTC+14 the day before
+  const at = typeof row.measuredAt === 'string' || row.measuredAt instanceof Date ? new Date(row.measuredAt).getTime() : NaN;
+  const utcDay = Number.isFinite(at) ? Date.parse(`${new Date(at).toISOString().slice(0, 10)}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && Number.isFinite(utcDay) && Math.abs(utcDay - day) > 86_400_000) {
+    out.push({ path: ['measuredAt'], message: 'Within a day of localDate', code: 'body_measured_at_out_of_range' });
+  }
+  return out;
+}
+
 /** A JSON value whose serialised size is bounded, for fields the server stores without reading. */
 const BoundedJson = <T extends z.ZodType>(schema: T, maxChars: number) =>
   schema.refine((v) => JSON.stringify(v).length <= maxChars, { message: `At most ${maxChars} characters as JSON` });
@@ -897,6 +963,20 @@ export const SomethingHurt = z
 export type SomethingHurt = z.infer<typeof SomethingHurt>;
 
 /**
+ * gym-repeats.md §1: a routine's name as stored on a session, 1-60 characters after trimming, with
+ * no control characters, bidi overrides or line separators (the same set the connector strips).
+ */
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+export const ROUTINE_NAME_MAX = 60;
+export const RoutineName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ROUTINE_NAME_MAX)
+  .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
+
+/**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
  * as a whole.
@@ -921,7 +1001,38 @@ export const WorkoutSessionInput = z.object({
   enrichment: Nullable(ActivityEnrichment),
   /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. */
   effort: Nullable(SessionEffort),
+  /** P14 phase 2 (gym-repeats.md §1): the clientId of the session this repeats; never looked up on write. */
+  repeatOf: Nullable(ClientId),
+  /** P14 phase 2: the saved routine's clientId, with a snapshot of its name; set together. */
+  routineId: Nullable(ClientId),
+  routineName: Nullable(RoutineName),
 });
+
+export type SessionRepeatIssueCode = 'routine_name_mismatch' | 'repeat_and_routine' | 'repeat_of_self';
+
+/**
+ * gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored (a create's
+ * input, or a PUT merged onto the stored row). Messages name the field, never the value.
+ */
+export function sessionRepeatIssues(row: {
+  clientId?: unknown;
+  repeatOf?: unknown;
+  routineId?: unknown;
+  routineName?: unknown;
+}): Array<{ path: string[]; message: string; code: SessionRepeatIssueCode }> {
+  const out: ReturnType<typeof sessionRepeatIssues> = [];
+  const set = (v: unknown) => v !== null && v !== undefined;
+  if (set(row.routineId) !== set(row.routineName)) {
+    out.push({ path: [set(row.routineId) ? 'routineName' : 'routineId'], message: 'routineId and routineName come together', code: 'routine_name_mismatch' });
+  }
+  if (set(row.repeatOf) && set(row.routineId)) {
+    out.push({ path: ['repeatOf'], message: 'A repeat or a routine session, not both', code: 'repeat_and_routine' });
+  }
+  if (set(row.repeatOf) && row.repeatOf === row.clientId) {
+    out.push({ path: ['repeatOf'], message: 'Not the session itself', code: 'repeat_of_self' });
+  }
+  return out;
+}
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
 export const WorkoutSession = WorkoutSessionInput.extend(Synced);
@@ -1115,6 +1226,17 @@ export const RecipePhotoEstimate = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('unknown'), wanted: z.literal('recipe'), reason: z.string().max(500).optional() }),
 ]);
 export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
+
+/** `POST /api/recipes/import`'s body (recipe-import.md §5.1): the address only. */
+export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();
+
+/**
+ * The answer to a link import (recipe-import.md §5.1): the same as a recipe photo's, plus `site`, the host
+ * of the URL the user sent (plain, lowercase, at most 100 characters), or null when it's longer.
+ */
+const Site = { site: z.string().min(1).max(100).regex(/^[a-z0-9.-]+$/).nullable() };
+export const RecipeImportResult = z.discriminatedUnion('kind', [RecipePhotoEstimate.options[0].extend(Site), RecipePhotoEstimate.options[1].extend(Site)]);
+export type RecipeImportResult = z.infer<typeof RecipeImportResult>;
 
 export const Recipe = z.object({
   documentId: DocumentId,

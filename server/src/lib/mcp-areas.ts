@@ -26,11 +26,14 @@ export const AREAS = {
   // "My foods" (my-foods.md §2): no connector tool reads them yet, so no grant has them; when one
   // does, it needs its own consent (security, on #273)
   foods: 'read',
+  // body-measurements.md §3: health-sensitive, read only; no tool reads it and the consent screen
+  // doesn't offer it until one does, so no grant has it yet
+  body: 'read',
 } as const satisfies Record<string, Level>;
 export type Area = keyof typeof AREAS;
 
 /** Health-sensitive areas: `none` by default, never in a preset, raised one at a time. */
-export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports'];
+export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body'];
 
 /**
  * The area of every per-user type. A type with no entry is `none` for every grant (an unmapped type
@@ -53,6 +56,8 @@ export const UID_AREA: Partial<Record<PerUserUid, Area>> = {
   'api::user-recipe.user-recipe': 'meals',
   // sleep.md §2: Health Connect data; no connector tool reads it in 1.6
   'api::sleep-night.sleep-night': 'health_connect',
+  // body-measurements.md §3: its own area, so a grant without `body` reads no row
+  'api::body-measurement.body-measurement': 'body',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
@@ -76,9 +81,9 @@ const isLevel = (value: unknown): value is Level => typeof value === 'string' &&
  * Areas the read-only consent wording never named ("food log, calories and protein, weight and
  * trend, gym sessions, steps and targets", copy.ts `consent.read`), so a legacy grant never covers
  * them: they need a fresh per-area consent. Water (added in v1.3.0), check-ins (security) and My
- * foods (security, on #273).
+ * foods (security, on #273), and body measurements (body-measurements.md §3).
  */
-export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods'];
+export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body'];
 
 /**
  * The legacy grant (from before areas, or consented on the read-only screen): every non-health
