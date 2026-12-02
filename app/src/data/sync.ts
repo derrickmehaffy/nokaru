@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasGymPlates, serverHasMyFoods } from '@/features/appConfig/appConfig';
+import { serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -136,9 +136,13 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
  * value (pickColumns takes only the keys a row has). Turning a flag on changes `fields[]`, so the
  * next pull reads every row again (resetCursorIfFieldsChanged).
  *  - gym `plates`: app-config `gymPlates` (gym.md "Plates").
+ *  - meal `photoKind`: app-config `receiptPhoto` (photo.md, "Receipt photos"). Accepted (QA 1): a
+ *    receipt meal saved with the flag on but sent after it went off (a server switch or downgrade
+ *    in between) is created without `photoKind`: kept as a photo meal, only the mark is lost.
  */
 const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => boolean>>>> = {
   gyms: { plates: serverHasGymPlates },
+  meal_entries: { photoKind: serverHasReceiptPhoto },
 };
 const flaggedOff = (entity: EntityName, key: string): boolean => {
   const on = FLAGGED_FIELDS[entity]?.[key];
