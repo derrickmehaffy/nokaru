@@ -10,6 +10,9 @@
 # Steps, in order (it stops at the first failure):
 #   1. git fetch origin main, then merge origin/main into the branch. A conflict aborts the merge
 #      and fails: resolve it yourself. Never rebases, never pushes.
+#   1b. Shell scripts: `shellcheck -S warning` on the .sh files the branch changed, as the
+#      release-tools job does (it isn't required: #405 merged with warnings only it caught). When
+#      it isn't installed, this is skipped and the summary says so. SHELLCHECK overrides the command.
 #   2. App, when the branch touches app/ or server/src/shared/ (the app imports @nokaru/shared):
 #      typecheck, lint, and Jest on the related tests (the whole app suite if none are found).
 #   3. Server, when it touches server/: typecheck (app, tests and admin, as `npm run typecheck`),
@@ -42,7 +45,7 @@ for arg in "$@"; do
   case "$arg" in
     --full) full=1 ;;
     --no-merge) merge=0 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) echo "ready-for-qa: unknown option $arg (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -100,6 +103,21 @@ fi
 changed=$(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD)
 app_files=$(printf '%s\n' "$changed" | grep -E '^(app/|server/src/shared/)' || true)
 server_files=$(printf '%s\n' "$changed" | grep -E '^server/' || true)
+
+# 1b. Shell scripts, before the slow steps: the .sh files the branch changed (and still has), as
+# release-tools checks them
+step "Shell scripts"
+shellcheck_cmd="${SHELLCHECK:-shellcheck}"
+mapfile -t sh_files < <(printf '%s\n' "$changed" | grep -E '\.sh$' | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done || true)
+if [ "${#sh_files[@]}" -eq 0 ]; then
+  note "shellcheck: skipped (no .sh files changed)"
+elif ! command -v "$shellcheck_cmd" >/dev/null 2>&1; then
+  echo "ready-for-qa: shellcheck isn't installed, so ${#sh_files[@]} changed .sh file(s) went unchecked here; release-tools checks them in CI (install: apt install shellcheck)" >&2
+  note "shellcheck: NOT RUN, not installed (${#sh_files[@]} .sh file(s) changed)"
+else
+  "$shellcheck_cmd" -S warning -- "${sh_files[@]}" || finish fail "shellcheck -S warning on ${#sh_files[@]} changed .sh file(s)"
+  note "shellcheck: ok (${#sh_files[@]} file(s))"
+fi
 
 # jest_exec <app|server> <timeout> <jest args…>: one Jest run with the resource limits. The server
 # goes through `npm test`, whose `pretest` builds the plugins first.
@@ -219,6 +237,7 @@ step "Repo hygiene"
 node --test .github/scripts/tracked-files.test.mjs >/dev/null || finish fail "tracked-files tests"
 node .github/scripts/tracked-files.mjs || finish fail "repo hygiene (tracked symlinks or node_modules)"
 note "hygiene: ok"
+
 
 # 5. Mergeable with main
 step "Mergeable with main"
