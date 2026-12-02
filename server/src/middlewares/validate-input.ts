@@ -4,7 +4,8 @@ import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues } from '../shared/schemas';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { plainText } from '../services/off';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -25,6 +26,13 @@ const INPUTS: Record<string, z.ZodObject> = {
 
 const MY_FOOD = 'api::my-food.my-food';
 const USER_RECIPE = 'api::user-recipe.user-recipe';
+/**
+ * recipe-import.md §1: a recipe's `source` is plain text, like an imported answer's text (security on
+ * #455): control, bidi, zero-width and tag characters removed, spaces collapsed, cut to 120; empty is null.
+ */
+const plainSource = (data: Record<string, unknown>) => {
+  if (typeof data.source === 'string') data.source = plainText(data.source, USER_RECIPE_LIMITS.source);
+};
 const GYM_UID = 'api::gym.gym';
 const ACTIVITY = 'api::activity-session.activity-session';
 const SLEEP = 'api::sleep-night.sleep-night';
@@ -363,6 +371,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         if (created.nutrients && created.source !== 'label') refuse('nutrients_not_from_label', 'nutrients', 'Nutrients only on a label food');
         checkFoodBarcode(created);
       }
+      if (config.uid === USER_RECIPE) plainSource(created);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
@@ -447,6 +456,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (hasItems && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {
         Object.assign(kept, totalsOf(kept.items as Array<{ calories: number; proteinG: number }>));
       }
+      if (config.uid === USER_RECIPE) plainSource(kept);
       body.data = kept;
     }
     await next();

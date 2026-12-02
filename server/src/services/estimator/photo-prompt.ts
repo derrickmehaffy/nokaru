@@ -58,7 +58,7 @@ const MODE_LINE: Record<PhotoMode, string> = {
   label: 'This photo should show a nutrition facts label. Read the label; if it shows no label, answer "unknown".',
   scale: 'This photo should show a bathroom scale display. Read the weight; if it shows no scale display, answer "unknown".',
   receipt: 'This photo should show an order receipt. Read the items ordered and estimate them; if it shows no receipt, answer "unknown".',
-  // Not reachable yet: the endpoint refuses mode=recipe until the recipe-import server PR
+  // Never used: mode=recipe has its own reader (services/estimator/recipe-photo.ts)
   recipe: 'This photo should show a printed recipe. If it shows no recipe, answer "unknown".',
 };
 

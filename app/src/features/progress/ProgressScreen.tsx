@@ -27,6 +27,7 @@ import { Staircase } from './Staircase';
 import { staircase } from './staircase';
 import { StepsProgress } from './StepsProgress';
 import { ActiveProgress } from '@/features/activity/ActiveProgress';
+import { EffortWeeks } from '@/features/activity/EffortWeeks';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
 import { HeldWeighIns } from '@/features/health/HeldWeighIns';
 import { healthCopy } from '@/features/health/copy';
@@ -238,6 +239,7 @@ export function ProgressScreen() {
   const waterEl = <WaterProgress db={db} today={today} start={start} unit={unitFor(units)} />;
   const stepsEl = <StepsProgress db={db} today={today} start={start} target={profile?.stepsTarget ?? null} />;
   const activeEl = <ActiveProgress db={db} today={today} start={start} />;
+  const effortEl = <EffortWeeks db={db} today={today} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -292,6 +294,7 @@ export function ProgressScreen() {
               {waterEl}
               {stepsEl}
               {activeEl}
+              {effortEl}
               {liftsEl}
               {historyEl}
             </View>
@@ -306,6 +309,7 @@ export function ProgressScreen() {
             {waterEl}
             {stepsEl}
             {activeEl}
+            {effortEl}
             {liftsEl}
             {historyEl}
             <HeldWeighIns />

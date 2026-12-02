@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a0f8103c-adda-4234-8d92-e6669ff689e1",
+  "id": "e62070c7-6822-48b0-a3df-be44d2df46b5",
   "prevId": "9b84eec9-aea3-4c90-a0e6-2947db8e309e",
   "tables": {
     "day_offs": {
@@ -790,6 +790,13 @@
         "gymClientId": {
           "name": "gymClientId",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "effort": {
+          "name": "effort",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -1616,6 +1623,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "effort": {
+          "name": "effort",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -1736,13 +1750,6 @@
         "proteinPerServing": {
           "name": "proteinPerServing",
           "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
