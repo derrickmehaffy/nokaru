@@ -44,8 +44,8 @@ Checked 2026-12-01. Labels: **vendor**, **review**, **research**, **community**,
 | `HeartRateRecord` | the session curve; per-set peak and rest drop if dense | **yes** (community); density **unverified** | The main signal. Read it over the session window from the chosen origin (best-practices §2). |
 | `ExerciseSessionRecord` | the session window, type and title | **reported** (third-party readers) | Only for workouts Zepp recorded. The exercise-type mapping is unverified. |
 | `ActiveCaloriesBurnedRecord` / `TotalCaloriesBurnedRecord` | session calories, shown labelled and never in the target (best-practices §4) | calories **yes** (community); which kind and how finely is **unverified** | Strength calories from wrist heart rate are rough estimates. Show them as an estimate. |
-| `RestingHeartRateRecord` | a daily baseline for the recovery hint ([briefs/03](briefs/03-recovery-hint.md)) | **unverified**: Zepp shows resting HR in its app | Check it in Health Connect › Vitals. |
-| `HeartRateVariabilityRmssdRecord` | an overnight recovery signal ([briefs/03](briefs/03-recovery-hint.md)), not per set | **unverified**: Zepp shows HRV in its app | HRV during lifting is noisy and isn't a useful per-set metric (inference). |
+| `RestingHeartRateRecord` | a daily baseline for the recovery hint ([briefs/03](briefs/03-recovery-hint.md)) | **yes**, per Google's per-partner list (vendor-doc, checked 2026-12-01; [brief 03](briefs/03-recovery-hint.md#1-user-value-and-who-gets-it)) | Check it in Health Connect › Vitals. |
+| `HeartRateVariabilityRmssdRecord` | an overnight recovery signal ([briefs/03](briefs/03-recovery-hint.md)), not per set | **no**: listed as not shared (vendor-doc, checked 2026-12-01; [brief 03](briefs/03-recovery-hint.md#1-user-value-and-who-gets-it)) | HRV during lifting is noisy and isn't a useful per-set metric (inference). |
 | `ExerciseSegment` (sets) | per-set times, if a writer records them | **unlikely** from Zepp | Nokaru has its own set times ([briefs/04](briefs/04-strength-segments.md) proposes `doneAt`). |
 
 ## 4. Recovery heart rate in resistance training (training notes, not medical)

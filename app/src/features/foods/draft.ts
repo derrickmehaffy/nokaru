@@ -19,6 +19,8 @@ export interface FoodDraft {
   source: FoodSource;
   /** As typed; only kept for a label food. */
   nutrients: Record<NutrientKey, string>;
+  /** A food started from a barcode scan (foods-barcode.md §4): not shown, sent with a label food only. */
+  barcode?: string;
 }
 
 /** The form's labels and units, in the label's own order. */

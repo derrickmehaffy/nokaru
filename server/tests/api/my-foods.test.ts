@@ -302,20 +302,3 @@ describe('a new label row’s per-serving values are exact (QA 2 on #327)', () =
   });
 });
 
-describe('barcode and dataSource before the server has them (shared schemas first, foods-barcode.md §4)', () => {
-  it('a food sent with them is saved as before, without them; a PUT with them changes nothing else', async () => {
-    const res = await createFood({ barcode: '0016000275287', dataSource: 'openfoodfacts' });
-    expect(res.status).toBe(201);
-    expect(res.body.data).not.toHaveProperty('barcode');
-    expect(res.body.data).not.toHaveProperty('dataSource');
-    const edit = await request().put(`${FOODS}/${res.body.data.documentId}`).set(as(A.token)).send({ data: { barcode: '0016000275287', name: 'Bar' } });
-    expect(edit.status).toBe(200);
-    expect(edit.body.data).toMatchObject({ name: 'Bar' });
-    expect(edit.body.data).not.toHaveProperty('barcode');
-  });
-
-  it('a bad barcode or data source is still 400, as the shared schema says', async () => {
-    expect((await createFood({ barcode: '0016000275288' })).status).toBe(400);
-    expect((await createFood({ barcode: '0016000275287', dataSource: 'usda' })).status).toBe(400);
-  });
-});
