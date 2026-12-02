@@ -74,6 +74,8 @@ export function dailyTargets(p: Profile, asOf: string): DailyTargets | null {
       weightKg: p.startWeightKg,
       activityLevel: p.activityLevel,
       goalWeightKg: p.goalWeightKg,
+      // Version 1 until the user accepts the update (targets-v2.md §2): never a silent change
+      targetsVersion: p.targetsVersion,
     },
     asOf,
   );
