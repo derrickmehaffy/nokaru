@@ -32,8 +32,7 @@
 #   SMOKE_DISPLAY_ID    the cover display for screenshots (default: the one on port 1)
 #   ANDROID_HOME        the Android SDK, for aapt2 (default ~/Android/Sdk)
 #
-# Exit codes: 0 every check passed (SKIP lines name what could not be judged); 1 a check failed
-# (see summary.txt); 2 the run couldn't start.
+# Exit codes: 0 every check passed; 1 a check failed (see summary.txt); 2 the run couldn't start.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -113,10 +112,9 @@ trap 'rm -rf "${work:?}"' EXIT
 
 fails=0
 step=0
-check() { # check <name> <ok:0|1|skip> <detail>
+check() { # check <name> <ok:0|1> <detail>
   local verdict=PASS
-  if [ "$2" = skip ]; then verdict=SKIP
-  elif [ "$2" != 1 ]; then verdict=FAIL; fails=$((fails + 1)); fi
+  [ "$2" = 1 ] || { verdict=FAIL; fails=$((fails + 1)); }
   printf '%-4s %-28s %s\n' "$verdict" "$1" "$3" | tee -a "$summary"
 }
 
@@ -252,7 +250,6 @@ profile_day() { # Today's header ("Wednesday, Dec 2", the profile's day) -> "Dec
   wait_for id today 15 >/dev/null || return 1
   sed -nE 's/.* text="[A-Z][a-z]+day, ([A-Z][a-z]{2} [0-9]{1,2})".*/\1/p' "$work/ui.xml" | head -1
 }
-device_day() { A shell "date '+%b %-d'" 2>/dev/null | tr -d '\r' || true; } # "Dec 1" (quoted for the device's shell)
 eaten_today() { # History's row for the profile's today: "Wed, Dec 2. 3,050 so far. …" -> 3050; no row yet -> 0
   local day
   day="$(profile_day)" || return 1
@@ -491,15 +488,9 @@ fi
 
 # --- 6. Today counts it, and History lists it ---
 workouts_after="$(workouts_today || true)"
-pday="$(profile_day || true)"
-dday="$(device_day || true)"
-if [ -n "$pday" ] && [ "$pday" != "$dday" ]; then
-  # Today's count is by the device's date (#354) and the walk is filed on the profile's: can't compare
-  check "workout counted" skip "the device's date ($dday) isn't the profile's ($pday); Today counts by the device's"
-else
-  check "workout counted" "$([ -n "$workouts_before" ] && [ "${workouts_after:-0}" -eq $((workouts_before + 1)) ] && echo 1 || echo 0)" \
-    "Today: ${workouts_before:-?} → ${workouts_after:-?} workouts"
-fi
+# Today's row counts the profile's day (#435), as the walk is filed: always exactly one more
+check "workout counted" "$([ -n "$workouts_before" ] && [ "${workouts_after:-0}" -eq $((workouts_before + 1)) ] && echo 1 || echo 0)" \
+  "Today: ${workouts_before:-?} → ${workouts_after:-?} workouts"
 goto /history
 if wait_for id history 15 >/dev/null; then
   sleep 2
