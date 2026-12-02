@@ -57,6 +57,15 @@ describe('no position outside the service', () => {
   });
 });
 
+describe('the location request', () => {
+  it('asks for high accuracy on API 31+ (a BALANCED fused request never turns GPS on), 3 s and 2 m', () => {
+    const service = read(path.join(KOTLIN, 'WorkoutLocationService.kt'));
+    expect(service).toContain('LocationRequest.QUALITY_HIGH_ACCURACY');
+    expect(service).toMatch(/INTERVAL_MS = 3_000L/);
+    expect(service).toMatch(/MIN_DISTANCE_M = 2f/);
+  });
+});
+
 describe('no third-party location or map SDK (§10)', () => {
   it('the module’s Gradle dependencies are unchanged: androidx.core and junit only', () => {
     const gradle = read(path.join(MODULE, 'android/build.gradle'));

@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
@@ -76,7 +77,18 @@ class WorkoutLocationService : Service() {
     }
     val l = LocationListener { loc -> onLocation(loc) }
     try {
-      lm.requestLocationUpdates(provider, INTERVAL_MS, MIN_DISTANCE_M, l, Looper.getMainLooper())
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // High accuracy, or FUSED stays on Wi-Fi and cell (BALANCED is the legacy call's default) and
+        // never turns GPS on: a run's distance needs GPS fixes (seen on the emulator)
+        val request = LocationRequest.Builder(INTERVAL_MS)
+          .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+          .setMinUpdateDistanceMeters(MIN_DISTANCE_M)
+          .build()
+        lm.requestLocationUpdates(provider, request, ContextCompat.getMainExecutor(this), l)
+      } else {
+        // GPS_PROVIDER is GPS already
+        lm.requestLocationUpdates(provider, INTERVAL_MS, MIN_DISTANCE_M, l, Looper.getMainLooper())
+      }
       manager = lm
       listener = l
     } catch (_: SecurityException) {
