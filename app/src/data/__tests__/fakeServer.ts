@@ -142,6 +142,8 @@ const NATURAL_KEYS: Record<string, string> = {
   'daily-steps': 'localDate',
   // activity.md §1: one live row per owner and hcRecordId, on POST and on PUT
   'activity-sessions': 'hcRecordId',
+  // sleep.md §1: one live night per owner and localDate
+  'sleep-nights': 'localDate',
 };
 
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
