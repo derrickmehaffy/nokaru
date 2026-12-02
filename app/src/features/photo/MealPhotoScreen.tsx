@@ -297,7 +297,10 @@ export function MealPhotoScreen() {
             <Button title="Take a photo" onPress={() => void take('camera')} />
             <Button variant="secondary" title="Choose a photo" onPress={() => void take('library')} />
             {photoKind === 'receipt' ? (
-              <Text style={[caption, { color: t.muted }]}>{offline ? RECEIPT_COPY.offline : RECEIPT_COPY.hint}</Text>
+              // Offline: said once, by the message after a tap, or here before one
+              stage.message === RECEIPT_COPY.offline ? null : (
+                <Text style={[caption, { color: t.muted }]}>{offline ? RECEIPT_COPY.offline : RECEIPT_COPY.hint}</Text>
+              )
             ) : offline ? (
               <Text style={[caption, { color: t.muted }]}>
                 You&apos;re offline. The photo is saved now and estimated when you&apos;re back online, with no review.

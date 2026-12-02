@@ -167,6 +167,17 @@ it('says when the photo is not a receipt, and reads the same photo as food on re
   expect(append.mock.calls.filter(([k]) => k === 'mode').map(([, v]) => v)).toEqual(['receipt', 'meal']);
 });
 
+it('a meal answer to a receipt read is "not a receipt" too, even with items (QA 2 on #398)', async () => {
+  useAppConfig.setState({ receiptPhoto: true });
+  await open();
+  await fireEvent.press(screen.getByRole('radio', { name: 'Receipt' }));
+  api.mockResolvedValueOnce({ data: { kind: 'meal', items: RECEIPT.items, calories: 740, proteinG: 36, confidence: 'medium', notes: null } });
+  await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
+  expect(await screen.findByTestId('meal-photo-message')).toHaveTextContent(RECEIPT_COPY.notReceipt);
+  expect(screen.queryByTestId('photo-total')).toBeNull();
+  expect(screen.getByRole('button', { name: RECEIPT_COPY.tryAsFood })).toBeOnTheScreen();
+});
+
 it('offline, a receipt is not read or queued: nothing of it is kept', async () => {
   useAppConfig.setState({ receiptPhoto: true });
   useNetwork.setState({ online: false });
@@ -174,6 +185,8 @@ it('offline, a receipt is not read or queued: nothing of it is kept', async () =
   await fireEvent.press(screen.getByRole('radio', { name: 'Receipt' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
   expect(await screen.findByTestId('meal-photo-message')).toHaveTextContent(RECEIPT_COPY.offline);
+  // Said once: the hint under the buttons doesn't repeat it (QA 2's nit on #398)
+  expect(screen.getAllByText(RECEIPT_COPY.offline)).toHaveLength(1);
   expect(api).not.toHaveBeenCalled();
   // Typed entry instead (photo.md): Today, with the log box focused
   expect(screen.getByRole('button', { name: RECEIPT_COPY.typeInstead })).toBeOnTheScreen();

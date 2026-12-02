@@ -136,6 +136,23 @@ describe('refreshAppConfig', () => {
     expect(loaded).toEqual([true, false, false, false, false, false, false, false]);
   });
 
+  it('receiptPhoto: read back from the cache only when literally true, and reset clears it (QA 2 on #398)', () => {
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, receiptPhoto: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().receiptPhoto);
+        mod.resetAppConfig();
+        loaded.push(mod.useAppConfig.getState().receiptPhoto);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false, false, false, false, false]);
+  });
+
   it('gymPlates: read back from the cache on start, and reset clears it', () => {
     const loaded: boolean[] = [];
     for (const cached of [true, 'true', undefined]) {
