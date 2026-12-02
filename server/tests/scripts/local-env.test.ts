@@ -157,9 +157,10 @@ describe('the guards for a future .env.example (QA 3 on #405)', () => {
   });
 
   it('Cloud, remote database, SMTP and Resend keys are dropped even when uncommented', () => {
-    withExample(['CLOUD_APP_URL=x', 'DATABASE_PASSWORD=x', 'DATABASE_HOST=x', 'DATABASE_URL=x', 'EMAIL_SMTP_PASS=x', 'RESEND_API_KEY=x'].join('\n'));
+    // NOKARU_OFF_CONTACT too (security on #433): a real contact never lands in a local .env
+    withExample(['CLOUD_APP_URL=x', 'DATABASE_PASSWORD=x', 'DATABASE_HOST=x', 'DATABASE_URL=x', 'EMAIL_SMTP_PASS=x', 'RESEND_API_KEY=x', 'NOKARU_OFF_CONTACT=ops@example.org'].join('\n'));
     expect(run().status).toBe(0);
     const env = envOf(readFileSync(join(server, '.env'), 'utf8'));
-    for (const key of ['CLOUD_APP_URL', 'DATABASE_PASSWORD', 'DATABASE_HOST', 'DATABASE_URL', 'EMAIL_SMTP_PASS', 'RESEND_API_KEY']) expect(env).not.toHaveProperty(key);
+    for (const key of ['CLOUD_APP_URL', 'DATABASE_PASSWORD', 'DATABASE_HOST', 'DATABASE_URL', 'EMAIL_SMTP_PASS', 'RESEND_API_KEY', 'NOKARU_OFF_CONTACT']) expect(env).not.toHaveProperty(key);
   });
 });

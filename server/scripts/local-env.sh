@@ -71,7 +71,7 @@ declare -A set_to=(
 # Never written, even if a later .env.example adds them uncommented
 # A key as dotenv reads it: leading spaces, an optional `export`, spaces around `=` (QA 3 on #405)
 KEY_AT='^[[:space:]]*(export[[:space:]]+)?'
-drop="${KEY_AT}(CLOUD_[A-Z_]*|DATABASE_(HOST|PORT|NAME|USERNAME|PASSWORD|SSL|URL)|EMAIL_SMTP_[A-Z_]*|RESEND_API_KEY)[[:space:]]*="
+drop="${KEY_AT}(CLOUD_[A-Z_]*|DATABASE_(HOST|PORT|NAME|USERNAME|PASSWORD|SSL|URL)|EMAIL_SMTP_[A-Z_]*|RESEND_API_KEY|NOKARU_OFF_CONTACT)[[:space:]]*="
 
 umask 077
 tmp="$(mktemp "$server/.env.local-env.XXXXXX")"
