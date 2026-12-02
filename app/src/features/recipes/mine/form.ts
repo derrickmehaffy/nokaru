@@ -127,9 +127,12 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
  * Re-sending estimated numbers would mark them as typed by the user (§3) and block a later
  * "Estimate again" from ever replacing them; only a change the user made goes up.
  */
-export function editPatch(draft: MyRecipeDraft, row: Pick<UserRecipeRow, 'caloriesPerServing' | 'proteinPerServing'>): Partial<MyRecipeDraft> {
-  const { caloriesPerServing, proteinPerServing, ...rest } = draft;
+export function editPatch(draft: MyRecipeDraft, row: Pick<UserRecipeRow, 'caloriesPerServing' | 'proteinPerServing' | 'source'>): Partial<MyRecipeDraft> {
+  const { caloriesPerServing, proteinPerServing, source, ...rest } = draft;
   const changed = caloriesPerServing !== row.caloriesPerServing || proteinPerServing !== row.proteinPerServing;
-  return changed ? { ...rest, caloriesPerServing, proteinPerServing } : rest;
+  // Source only when the user changed it: a PUT without it keeps the server's (recipe-import.md
+  // §1), so one set on another device isn't cleared before this phone has pulled it
+  const withSource = (source ?? null) !== (row.source ?? null) ? { source } : {};
+  return changed ? { ...rest, caloriesPerServing, proteinPerServing, ...withSource } : { ...rest, ...withSource };
 }
 
