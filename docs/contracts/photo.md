@@ -388,8 +388,10 @@ A receipt carries card digits, a loyalty or member number, the address, the time
 - **The server strips anyway.** In `place`, every item's `name` and `portion`, and `notes`, it
   removes any run of 4 or more digits (a space, dash, dot or slash inside counts, as in
   `1234 5678`, `555.123.4567` or `12/01/2026`) and masked card patterns (`****1234`, `xx1234`). It
-  does this before any length cap. Shorter numbers, such as `#9` or `8 in`, stay, and so does an
-  amount with a nutrition unit (`1000 kcal`, `1200 mg`). It also strips the `reason` of an `unknown`
+  does this before any length cap. Shorter numbers, such as `#9` or `8 in`, stay, and so does a
+  plain amount before a nutrition unit (`1000 kcal`, `1200 mg`): at most one decimal, nothing
+  inside it, and no more digits than a food amount has for that unit (5 for kcal and mg, 4 for g and
+  ml, 3 for oz, 2 for lb and kg). A unit word never shields an identifier (security on #396). It also strips the `reason` of an `unknown`
   answered in receipt or auto mode.
 - **Never logged:** none of the receipt's text or the answer, and validation messages name the
   field, never the value.
