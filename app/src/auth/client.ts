@@ -33,7 +33,7 @@ import { userAgent } from '../api/userAgent';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { clearHealthConnection } from '../features/health/healthState';
-import { clearBodyPhotos, clearBodyPhotosForced } from '../features/progress/body/photos/files';
+import { clearBodyPhotos } from '../features/progress/body/photos/files';
 import { afterSignIn, clearLocalSession, type AuthNotice, type AuthStatus } from './state';
 import { challengeCookieOf, clearChallenge, setChallenge } from './twoStepChallenge';
 
@@ -386,7 +386,7 @@ export async function signOut(notice: AuthNotice = null): Promise<void> {
   // after the warning with the count (Settings, Sessions, "Can't reach the server", the switch
   // sheet). The one forced sign-out with a notice here, two-step now required (a 403), keeps them:
   // the same person signs back in. A 401 (auth/state.ts expireSession) and a reset password delete
-  // them.
+  // them (auth/state.ts clearLocalSession).
   if (notice == null) clearBodyPhotos();
   // (The reminders are cleared by clearLocalSession below, as on every sign-out, forced ones too)
   try {
@@ -415,7 +415,6 @@ export async function requestReset(email: string): Promise<void> {
 /** Set a new password. The server signs out every session, so this device signs in again. */
 export async function resetPassword(token: string, newPassword: string): Promise<void> {
   await post('/reset-password', { token, newPassword });
-  // Every session ends with it, as a revoke does: progress photos go too (PM ruling on #475)
-  clearBodyPhotosForced();
+  // Every session ends with it, as a revoke does: progress photos go too (clearLocalSession)
   await clearLocalSession('passwordChanged');
 }

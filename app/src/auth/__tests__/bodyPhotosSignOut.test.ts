@@ -17,7 +17,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { AUTH_TOKEN_KEY, resetUnauthorized } from '@/api/client';
 import { createAccountGuard, USER_ID_KEY } from '@/auth/accountGuard';
 import { resetPassword, signOut } from '@/auth/client';
-import { expireSession } from '@/auth/state';
+import { clearLocalSession, expireSession } from '@/auth/state';
 import { createDb, type Db } from '@/data/db';
 import { PHOTOS_ON_KEY, PHOTOS_REMOVED_KEY, setPhotosOn } from '@/features/progress/body/photos/files';
 import { bodyPhotos } from '@/features/progress/body/photos/schema';
@@ -57,10 +57,14 @@ beforeEach(() => {
   (globalThis as { fetch: unknown }).fetch = jest.fn(async () => new Response(null, { status: 204 }));
 });
 
-it('the Sign out button deletes the photos and turns them off', async () => {
+it('the Sign out button deletes the photos and turns them off, with no "removed" notice (it warned first)', async () => {
+  mockNames.push(`${'a'.repeat(32)}.jpg`);
+  Storage.removeItemSync(PHOTOS_REMOVED_KEY);
   await signOut();
-  expect(clear).toHaveBeenCalledTimes(1);
+  expect(clear).toHaveBeenCalled();
+  expect(mockNames).toEqual([]);
   expect(Storage.getItemSync(PHOTOS_ON_KEY)).toBeNull();
+  expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBeNull();
 });
 
 describe('forced sign-outs', () => {
@@ -89,6 +93,17 @@ describe('forced sign-outs', () => {
     await resetPassword('reset-token', 'a-new-long-password');
     expect(clear).toHaveBeenCalledTimes(1);
     expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBe('1');
+  });
+
+  it('a failed local account check (fail closed) deletes them too: every forced sign-out but two-step', async () => {
+    await clearLocalSession('guardError');
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBe('1');
+  });
+
+  it('two-step required through clearLocalSession too (account delete needing two-step) keeps them', async () => {
+    await clearLocalSession('twoFactorRequired');
+    expect(clear).not.toHaveBeenCalled();
   });
 
   it('a 401 with no photos on the phone leaves no notice', async () => {
