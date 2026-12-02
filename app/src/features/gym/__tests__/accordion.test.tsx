@@ -241,7 +241,8 @@ describe('A. accordion: one exercise open, the others one row each', () => {
     expect(screen.getByTestId('row-weight-leg-press')).toHaveTextContent('90 lb');
     // The working set done, the warm-up set not: "1 of 1 · 90 lb", without a check.
     await expand('leg-press');
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    // Set 1: at 90 lb leg press has two warm-ups (45 × 8 → 65 × 4, warm-up ramp), rows 0 and 1.
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-2'));
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
     expect(openSlots()).toEqual(['leg-press']);
     await expand('chest-press');
@@ -342,7 +343,8 @@ describe('D. compact rest bar', () => {
 describe('countdown re-render fix', () => {
   it('the tick re-renders the rest bar only, never the gym day, its rows or the open card', async () => {
     await openDay();
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    // Set 1: a working set's 90 s rest (a warm-up's is shorter, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await advance(300);
     const before = mockDims.calls;
     await advance(5_000);

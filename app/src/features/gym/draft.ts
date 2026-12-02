@@ -24,7 +24,9 @@ import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
-import { defaultReps, formatWeight, MAX_WEIGHT, warmupWeight } from './plan';
+import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
+import type { PlateSetup } from './plates';
+import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
 import { startWeightText } from './progress';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 
@@ -40,6 +42,20 @@ export interface DraftSet {
    * drafts from before it. For per-set heart rate from Health Connect later (spec §6).
    */
   doneAt?: number;
+  /**
+   * A warm-up row only: which warm-up it is. 2 is the ramp (warmup.ts); absent is warm-up 1 (and
+   * every warm-up row in drafts from before the ramp).
+   */
+  step?: 2;
+  /**
+   * A warm-up row only: its own weight, in the lift's unit. Kept once it is adjusted in the warm-up
+   * sheet (`adjusted`) or ticked done (what was lifted); absent, the row shows and saves the
+   * suggestion worked out from the lift's weight (warmupPlan). Working sets never have one: they
+   * keep the lift's weight.
+   */
+  weight?: number;
+  /** A warm-up row only: changed in the warm-up sheet, so it keeps its own weight and reps. */
+  adjusted?: true;
 }
 
 /**
@@ -323,7 +339,8 @@ function freshSets(slot: SlotId, planWeek: number, working?: number): DraftSet[]
   const main = exerciseInfo(slot)!;
   const requiredSets = working ?? setsFor({ planWeek, exercise: slot, lighterWeek: false }).requiredSets;
   const sets: DraftSet[] = [];
-  if (main.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: defaultReps(main), done: false });
+  // Warm-up 1 (warmup.ts); the ramp and the first lift's warm-up are added by syncWarmups.
+  if (main.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
   for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: defaultReps(main), done: false });
   return sets;
 }
@@ -690,18 +707,28 @@ export function doneSetCount(draft: GymDraft): number {
  * the gym's clientId; null for none) and never the equipment snapshot. A done set carries
  * `doneAt` and a timed cardio block `startedAt`, ISO with the device's offset; absent otherwise.
  */
-export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput {
+export function toSessionInput(
+  draft: GymDraft,
+  now: number,
+  /** The lift's plate setup, for a warm-up with no weight of its own (the suggestion snaps to the plates). */
+  platesOf?: (slot: SlotId) => PlateSetup | null,
+): SessionDraftInput {
   const sets: WorkoutSet[] = [];
   for (const slot of possibleSlots(draft)) {
     const d = draft.exercises[slot];
     const weight = parseWeight(d.weightText);
+    // Two warm-ups take positions 0 and 1, so the working sets move up one: every set of an
+    // exercise keeps its own setIndex (the server matches doneAt and heart rate by it).
+    const warmups = d.sets.filter((s) => s.warmup).length;
+    const shift = Math.max(0, warmups - 1);
+    let w = 0;
     for (const s of d.sets) {
       sets.push({
         exerciseId: slot,
         ...(d.exercise && d.exercise !== slot ? { swapId: d.exercise } : {}),
-        setIndex: s.setIndex,
+        setIndex: s.warmup ? w++ : s.setIndex + shift,
         warmup: s.warmup,
-        weight: s.warmup ? warmupWeight(weight, d.unit) : weight,
+        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, platesOf?.(slot) ?? null) : weight,
         unit: d.unit,
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
@@ -730,6 +757,15 @@ export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput 
     cardio,
     gymId: draft.gymClientId,
   };
+}
+
+/**
+ * A warm-up row's weight: its own (adjusted, or what was lifted when ticked), else the suggestion
+ * from the lift's weight (a draft from before the ramp has none: it is worked out here).
+ */
+export function warmupSetWeight(s: DraftSet, working: number, unit: WeightUnit, plates: PlateSetup | null = null): number {
+  if (typeof s.weight === 'number' && Number.isFinite(s.weight)) return Math.max(0, Math.min(MAX_WEIGHT, s.weight));
+  return suggestedWarmupWeight(s.step === 2 ? 2 : 1, working, unit, plates);
 }
 
 export const PLANNED_MINUTES = { warmup: WARMUP_MINUTES, finisher: FINISHER_MINUTES } as const;

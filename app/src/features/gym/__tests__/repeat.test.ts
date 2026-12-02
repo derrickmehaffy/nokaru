@@ -33,6 +33,7 @@ import {
 import { initDraft } from '../GymDayScreen';
 import { draftOpen } from '../preview';
 import { resetReadinessCache, setReadiness } from '../readiness';
+import { syncWarmups } from '../warmupSync';
 import { buildRepeatDraft, canRepeat, repeatHeader, repeatHref, repeatRequestOf } from '../repeat';
 import { sessionById } from '../reviewData';
 import type { SlotId } from '../library';
@@ -149,6 +150,17 @@ describe('building the repeat draft', () => {
     // Those counts are the slots' required sets in the gym day
     expect(slotSets(d, 'leg-press' as SlotId).requiredSets).toBe(3);
     expect(slotSets(d, 'seated-row' as SlotId).requiredSets).toBe(1);
+  });
+
+  it("warm-ups by the #466 rule: the repeat's first lift (its order) gets one too, Off removes the untouched ones", () => {
+    const d = syncWarmups(build({ last: { 'db-bench': { weight: 30, unit: 'lb', reps: [10], sequenceNo: 7, sets: [], previousTop: null } } }), { mode: 'auto' });
+    // Chest press (as db-bench) comes first in this repeat: it has no library warm-up, but is the first lift
+    expect(warmups(d, 'chest-press')).toBeGreaterThanOrEqual(1);
+    expect(warmups(d, 'leg-press')).toBeGreaterThanOrEqual(1);
+    const off = syncWarmups(build(), { mode: 'off' });
+    for (const slot of ['chest-press', 'leg-press', 'seated-row']) expect(warmups(off, slot)).toBe(0);
+    // Working-set counts are untouched by the warm-up rule
+    expect(working(d, 'leg-press')).toBe(3);
   });
 
   it('a swap is repeated as the exercise actually done when today’s gym can do it', () => {
