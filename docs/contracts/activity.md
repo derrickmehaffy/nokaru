@@ -107,8 +107,9 @@ announced by a flag.
   Without it, the app sends no `distanceSource` (it still sends `distanceM`), and an older server
   would drop the key anyway.
 - **The connector:** `list_workouts` activities gain `distanceSource` (§6, gym area). A
-  `health_connect` source is Health Connect data, so without the `health_connect` area it reads
-  null: the field is filtered, like `enrichment`. `gps` and `typed` show as they are.
+  `health_connect` source is Health Connect data, so without the `health_connect` area both it and
+  the distance (`distanceKm`) read null: the fields are filtered, like `enrichment` (security on
+  #383). `gps` and `typed` show as they are.
 - **Design review:**
   1. **What the server can't tell apart:** a distance an older app edited and one it kept. The
      server handles it: a changed `distanceM` without a source reads as unknown.

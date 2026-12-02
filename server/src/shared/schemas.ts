@@ -212,14 +212,28 @@ export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
 
 /**
+ * The largest plain amount kept before each nutrition unit (security on #396): a food amount, never
+ * an identifier. `12345 kcal` and `2300 mg` stay; `4567 oz` or a 16-digit run before `g` don't.
+ */
+const UNIT_DIGITS: Record<string, number> = { kcal: 5, cal: 5, calories: 5, mg: 5, g: 4, ml: 4, oz: 3, lb: 2, lbs: 2, kg: 2 };
+const UNIT_AFTER = /^\s?(kcal|cal|calories|mg|g|ml|oz|lbs|lb|kg)\b/i;
+
+/**
  * Removes identifiers a receipt prints (photo.md, "Receipt photos"): any run of 4 or more digits,
- * where single spaces or dashes inside count (a card, phone, loyalty, order or transaction number),
+ * where a single space, dash, dot or slash inside counts (a card, phone, loyalty, order or
+ * transaction number, `555.123.4567`, a date `12/01/2026`),
  * and the mask before one (`****1234`, `•••• 1234`, `XXXX1234`, `x1234`). Shorter numbers (`#9`,
- * `8 in`, `2 ×`) stay. Applied by the server to every text a receipt answer carries.
+ * `8 in`, `2 ×`) stay, and so does a plain amount before a nutrition unit, within that unit's
+ * digits ({@link UNIT_DIGITS}: `1000 kcal`, `1200 mg`), with at most one decimal and nothing
+ * inside it. Applied by the server to every text a receipt answer carries.
  */
 export function stripIdentifiers(text: string): string {
   return text
-    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ -]?\d){3,}/g, '')
+    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ ./-]?\d){3,}(?![ ./-]?\d)/gi, (run: string, at: number, all: string) => {
+      const amount = /^(\d+)(?:\.\d)?$/.exec(run);
+      const unit = UNIT_AFTER.exec(all.slice(at + run.length));
+      return amount && unit && amount[1].length <= UNIT_DIGITS[unit[1].toLowerCase()] ? run : '';
+    })
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;:)])/g, '$1')
     .replace(/\(\s*\)/g, '')
@@ -386,7 +400,10 @@ export const MyFood = MyFoodInput.extend({
 });
 export type MyFood = z.infer<typeof MyFood>;
 
-/** `POST /api/foods/barcode`'s body (foods-barcode.md §1): the digits only. */
+/**
+ * `POST /api/foods/barcode`'s body (foods-barcode.md §1): the digits only. `.strict()`: another key is
+ * 400 `invalid_barcode`, unlike per-user inputs, whose unknown keys are dropped (QA on #404).
+ */
 export const BarcodeLookupInput = z.object({ code: Gtin }).strict();
 
 const per = (kcalMax: number, proteinMax: number) =>
@@ -400,7 +417,7 @@ const per = (kcalMax: number, proteinMax: number) =>
 export const BarcodeLookupResult = z.discriminatedUnion('found', [
   z.object({
     found: z.literal(true),
-    barcode: z.string(),
+    barcode: Gtin,
     name: z.string().min(1).max(200),
     brand: z.string().max(100).nullable(),
     servingSize: z.string().min(1).max(100).nullable(),
@@ -408,10 +425,11 @@ export const BarcodeLookupResult = z.discriminatedUnion('found', [
     per100g: per(900, 100),
     perServing: per(5_000, 500).nullable(),
     complete: z.boolean(),
-    source: z.object({ name: z.literal('Open Food Facts'), licence: z.literal('ODbL'), url: z.string().url() }),
+    // The product page on OFF's fixed host, never another scheme or host (security on #407)
+    source: z.object({ name: z.literal('Open Food Facts'), licence: z.literal('ODbL'), url: z.string().regex(/^https:\/\/world\.openfoodfacts\.org\/product\/\d{8,14}$/) }),
     fetchedOn: LocalDate,
   }),
-  z.object({ found: z.literal(false), barcode: z.string() }),
+  z.object({ found: z.literal(false), barcode: Gtin }),
 ]);
 export type BarcodeLookupResult = z.infer<typeof BarcodeLookupResult>;
 

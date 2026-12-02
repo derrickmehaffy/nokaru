@@ -7,6 +7,7 @@ import { onPulled } from '@/data/sync';
 import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
 import { MoveSummary } from '@/features/gym';
 import { notifySessionsChanged } from '@/features/gym/data';
+import { useWidgetStartLink } from '@/features/widget/startLink';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
@@ -14,7 +15,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
  * Move tab: the next gym session (Start or Resume) and the last sessions. Start opens
  * the gym day route (app/gym/day.tsx), which runs the readiness check first if needed; "See the
  * plan" opens the plan preview (app/gym/plan.tsx); from week 5 the bonus walk card opens
- * app/gym/walk.tsx.
+ * app/gym/walk.tsx. The widget's "Start workout" (nokaru://move?action=start) opens this tab, or
+ * the gym day to resume a session in progress; it never starts one (features/widget/startLink.ts).
  */
 export default function Move() {
   const { t } = useTheme();
@@ -28,6 +30,7 @@ export default function Move() {
     () => onPulled((entity) => (entity === 'workout_sessions' || entity === 'gyms') && notifySessionsChanged()),
     [],
   );
+  useWidgetStartLink(db, focused);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>

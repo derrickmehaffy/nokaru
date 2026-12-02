@@ -11,6 +11,8 @@
  *   clears them too, so a signed-out phone never nudges.
  * - the check-in's automatic steps change marker per week (features/checkin/stepsTarget.ts, kv
  *   `checkin.stepsAuto`): the next account's own baseline or raise must not be skipped.
+ * - the quick-log widget's token (features/widget/token.ts): rotated, and the widget redrawn signed
+ *   out. Sign-out does it too (auth/state.ts clearLocalSession).
  * Device-level keys (notification asks, the sample-steps dev record handled by wipeLocal) stay.
  */
 import { clearActivityAccountState } from '../features/activity/accountState';
@@ -18,6 +20,7 @@ import { clearGymAccountState } from '../features/gym/accountState';
 import { clearStepsAutoMarks } from '../features/checkin/stepsTarget';
 import { clearHealthConnection } from '../features/health/healthState';
 import { clearReminders } from '../features/reminders/notify';
+import { resetWidgetForSignOut } from '../features/widget/store';
 
 export function clearAccountDeviceState(): void {
   clearGymAccountState();
@@ -25,4 +28,5 @@ export function clearAccountDeviceState(): void {
   clearHealthConnection();
   clearReminders();
   clearStepsAutoMarks();
+  resetWidgetForSignOut();
 }

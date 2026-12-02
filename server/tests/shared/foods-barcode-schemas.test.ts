@@ -60,6 +60,7 @@ describe('BarcodeLookupResult', () => {
 
   it('not found parses', () => {
     expect(BarcodeLookupResult.parse({ found: false, barcode: '0016000275287' })).toEqual({ found: false, barcode: '0016000275287' });
+    expect(BarcodeLookupResult.safeParse({ found: false, barcode: 'x' }).success).toBe(false);
   });
 
   it.each([
@@ -68,6 +69,10 @@ describe('BarcodeLookupResult', () => {
     ['another source', { source: { ...found.source, name: 'USDA' } }],
     ['a time instead of a day', { fetchedOn: '2026-12-01T12:00:00Z' }],
     ['an empty name', { name: '' }],
+    ['a barcode that isn’t a GTIN', { barcode: '0016000275288' }],
+    ['a source on another scheme', { source: { ...found.source, url: 'javascript:alert(1)' } }],
+    ['a source on another host', { source: { ...found.source, url: 'https://evil.example/product/0016000275287' } }],
+    ['a source path that isn’t a product', { source: { ...found.source, url: 'https://world.openfoodfacts.org/product/0016000275287/../x' } }],
   ])('%s is refused', (_n, over) => {
     expect(BarcodeLookupResult.safeParse({ ...found, ...over }).success).toBe(false);
   });

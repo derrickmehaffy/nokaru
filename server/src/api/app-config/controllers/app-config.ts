@@ -15,8 +15,12 @@ import { offContact } from '../../../services/off';
  *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import;
  * - `userRecipes`: this server keeps users' own private recipes (user-recipes.md), so the app may
  *   offer "New recipe";
+ * - `gpsDistance`: this server stores an activity's `distanceSource` (activity.md §1a), so the app
+ *   may send it with `distanceM`;
  * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
  *   offer plate math;
+ * - `receiptPhoto`: this server reads order receipts (photo.md "Receipt photos": `mode=receipt`,
+ *   `allowReceipt`, `photoKind`), so the app may offer the Receipt toggle;
  * - `barcodeLookup`: this server looks foods up by barcode at Open Food Facts (foods-barcode.md), so
  *   the app may show the barcode button. Only while NOKARU_OFF_CONTACT (or, locally, OFF_FAKE) is set;
  *   absent otherwise;
@@ -34,6 +38,8 @@ export default {
       gymHrPatch: true,
       userRecipes: true,
       gymPlates: true,
+      receiptPhoto: true,
+      gpsDistance: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };

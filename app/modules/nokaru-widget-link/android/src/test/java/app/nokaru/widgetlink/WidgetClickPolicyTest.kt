@@ -1,0 +1,52 @@
+package app.nokaru.widgetlink
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WidgetClickPolicyTest {
+  @Test
+  fun aCurrentTapOpensTrustedWithoutRedraw() {
+    assertEquals(WidgetClickPolicy.Plan(open = true, trusted = true, redraw = false), WidgetClickPolicy.plan(false, false))
+  }
+
+  @Test
+  fun theFirstTapAfterPlacingOrResizingStillOpensTheApp() {
+    // The size was corrected from the tap's bounds: open (untrusted) and redraw, never swallow.
+    assertEquals(WidgetClickPolicy.Plan(open = true, trusted = false, redraw = true), WidgetClickPolicy.plan(true, false))
+  }
+
+  @Test
+  fun aTapOnOverlaysForAnOlderSizeStillOpensTheApp() {
+    assertEquals(WidgetClickPolicy.Plan(open = true, trusted = false, redraw = true), WidgetClickPolicy.plan(false, true))
+    assertEquals(WidgetClickPolicy.Plan(open = true, trusted = false, redraw = true), WidgetClickPolicy.plan(true, true))
+  }
+
+  @Test
+  fun everyCaseOpensTheApp() {
+    for (c in listOf(true, false)) for (o in listOf(true, false)) assertTrue(WidgetClickPolicy.plan(c, o).open)
+  }
+
+  @Test
+  fun linksAreTheWhitelistOnly() {
+    assertEquals(
+      mapOf(
+        "meal" to "nokaru://today?action=meal",
+        "water" to "nokaru://today?action=water",
+        "weight" to "nokaru://today?action=weight",
+        "start" to "nokaru://move?action=start",
+      ),
+      WidgetLinks.LINKS,
+    )
+  }
+
+  @Test
+  fun tokenShape() {
+    assertTrue(WidgetLinks.isToken("ab".repeat(32)))
+    assertFalse(WidgetLinks.isToken(null))
+    assertFalse(WidgetLinks.isToken("ab".repeat(31)))
+    assertFalse(WidgetLinks.isToken("AB".repeat(32)))
+    assertFalse(WidgetLinks.isToken("ab".repeat(32) + "0"))
+  }
+}
