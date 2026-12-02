@@ -26,7 +26,7 @@ Numbers here describe populations and methods, not any user.
 |---|---|
 | Smoothing | an EMA with **α = 0.1** per weigh-in: `trend = prev + 0.1 × (weight − prev)` (`emaTrend`) |
 | Start | the first 3 weigh-ins are a running mean, then the EMA takes over |
-| Several weigh-ins in a day | **the later `measuredAt` wins** (rule A1, `weighInsSince` and `emaTrend`) |
+| Several weigh-ins in a day | **the later `measuredAt` wins** (rule A1): `emaTrend` keeps the later entry in its input order, and its callers pass weigh-ins sorted by `measuredAt` (`weighInsSince`; `trendNow` in `readWeights.ts`, which judges imported scale readings) |
 | Gaps | **skipped**: a gap is one step, with no decay and no interpolation |
 | Window | Today and the check-in use the last **90 days** of weigh-ins; Progress "All" uses everything since the start |
 | Rate (check-in) | a least-squares slope of raw weigh-ins over days 8–28, needing ≥ 4 weigh-ins a week (spec §10) |
@@ -95,17 +95,17 @@ Numbers here describe populations and methods, not any user.
 | Piece | Owner | Size |
 |---|---|---|
 | `emaTrend` (B2) and the one-per-day rule (A2, with "manual beats import") in shared code, with tests: gaps, several per day, manual vs import | Build: Server (shared) | **S** |
-| `weighInsSince` uses the same one-per-day rule as `emaTrend` | App 2 | **S** |
+| `weighInsSince` and `readWeights.ts`'s `trendNow` (the trend that imported weigh-ins are checked against) use the same one-per-day rule as `emaTrend` | App 2 | **S** |
 | The check-in rate (least squares) uses the same one-per-day rule | App 2 | **S** |
 | Copy: an info sheet line such as "Nokaru uses your first weigh-in each day; morning readings vary least" (per the health copy guide, #491) | App 2 | **S** |
 
 **No data change:** every weigh-in is still stored; only the trend's choice per day changes. **Older apps** compute their own trend with the old rule, so the two may differ by a little on multi-weigh-in days; nothing else is affected.
 
-## 6. Open questions for the PM or the owner
+## 6. Decisions (PM, 2026-12-02)
 
-1. **The same-day rule:** A2, first of the day with manual beating imports (recommended)?
-2. **Gaps:** B2, a time-aware α (recommended)?
-3. **A copy line** saying which weigh-in counts?
+1. **The same-day rule: A2.** The first weigh-in of the day counts, and a manual entry beats imports.
+2. **Gaps: B2.** A time-aware α.
+3. **A copy line** saying which weigh-in counts: yes.
 
 ## Sources (read 2026-12-02)
 
@@ -122,5 +122,5 @@ Numbers here describe populations and methods, not any user.
 | peer-reviewed | Kreitzman SN et al. 1992 (glycogen and water; PMID 1615908); Heer M et al. 2000 (sodium; PMID 10751219); Kanellakis S et al. 2023 (menstrual cycle; PMID 37395124) |
 | peer-reviewed | Steinberg DM et al. *Obesity* 2013 (PMID 23512320) |
 | review | Cleveland Clinic, "When is the best time to weigh yourself" (2023): https://health.clevelandclinic.org/when-is-the-best-time-to-weigh-yourself |
-| internal | `server/src/shared/trend.ts` (`emaTrend`), `app/src/data/queries.ts` (`weighInsSince`, `WEIGH_IN_WINDOW_DAYS`), `app/src/features/progress/chart.ts` (`weekChangeKg`), the design spec §8.4 and §10 |
+| internal | `server/src/shared/trend.ts` (`emaTrend`), `app/src/data/queries.ts` (`weighInsSince`, `WEIGH_IN_WINDOW_DAYS`), `app/src/features/health/readWeights.ts` (`trendNow`), `app/src/features/progress/chart.ts` (`weekChangeKg`), the design spec §8.4 and §10 |
 | not collected | Withings blog (403); the NEJM full text (403); Libra documentation (forum posts only) |
