@@ -288,7 +288,25 @@ export function PlateSizesSheet({
   );
 }
 
+/** "Check your sled weights": the one-time note after the plates' unit was switched (PM ruling). */
+export function CheckSledNote() {
+  const { t } = useTheme();
+  return (
+    <View
+      testID="plates-check-sled"
+      accessible
+      accessibilityRole="alert"
+      accessibilityLabel={gymsCopy['plates.checkSled']}
+      style={[styles.note, { backgroundColor: t.surface }]}
+    >
+      <Icon name="info" color={t.accent} />
+      <Text style={[body, { color: t.text, flex: 1, fontFamily: fonts.body500 }]}>{gymsCopy['plates.checkSled']}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  note: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radii.lg, paddingHorizontal: 18, paddingVertical: 12, minHeight: 48 },
   machine: { paddingLeft: 56, paddingRight: 18, paddingBottom: 12, gap: 8 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   sled: { gap: 8 },

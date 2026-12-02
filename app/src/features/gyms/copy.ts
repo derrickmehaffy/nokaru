@@ -179,7 +179,7 @@ export const gymsCopy = {
   'gyms.checkIn.reminder.sub': 'Shows how you check in on gym days',
   // added (J review): the plan preview's name for an exercise this app doesn't know (never its id)
   'gyms.preview.otherExercise': 'Another exercise',
-  // App copy, pending PM confirmation
+  // App copy, PM-approved (2026-12-01)
   // added (1.5 plate editor, plates spec §5): the Plate-loaded switch and the sled stepper under a
   // plate-loadable family, the "Plates you have" row and its checklist sheet, and the gym day plate
   // sheet's link to this gym's equipment (unit mismatch).
@@ -207,6 +207,8 @@ export const gymsCopy = {
   'plates.done': 'Done',
   'plates.editLink': 'Change plate sizes',
   'plates.editLink.a11y': "Change plate sizes in your gym's equipment",
+  // the equipment screen's one-time note after the plates' unit was switched (sleds were converted)
+  'plates.checkSled': 'Check your sled weights',
 } as const;
 
 export type GymsCopyKey = keyof typeof gymsCopy;

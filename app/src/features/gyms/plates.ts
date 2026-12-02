@@ -10,6 +10,7 @@
  *
  * The editor works on a `GymPlates | null` draft; `platesToSave` turns it into what's written.
  */
+import Storage from 'expo-sqlite/kv-store';
 import { GymPlates, PLATE_FAMILIES, sortedPlates, type PlateFamily, type WeightUnit } from '@nokaru/shared';
 
 import { DEFAULT_PLATES } from '@/features/gym/plates';
@@ -84,8 +85,10 @@ export function toggleSize(plates: GymPlates | null, size: number, unit: WeightU
 const LB_PER_KG = 2.2046226218;
 
 /**
- * The plates' unit. The sizes start over at the new unit's defaults (a 45 lb plate isn't a kg
- * size); each sled weight is converted and snapped, so a 90 lb sled reads 41 kg, not 90 kg.
+ * The plates' unit (PM ruling): the sizes start over at the new unit's defaults (a 45 lb plate isn't
+ * a kg size); each sled weight is converted once, rounded to 0.5 in the new unit, so a 90 lb sled
+ * reads 41 kg (40.82 → 41). The next open of the gym's equipment screen says "Check your sled
+ * weights" (checkSledNote).
  */
 export function setPlateUnit(plates: GymPlates | null, unit: WeightUnit): GymPlates {
   if (!plates) return newPlates(unit);
@@ -131,4 +134,58 @@ export function samePlates(a: GymPlates | null | undefined, b: GymPlates | null 
   const fams = new Set([...Object.keys(a.machines), ...Object.keys(b.machines)]) as Set<PlateFamily>;
   for (const f of fams) if (a.machines[f]?.base !== b.machines[f]?.base) return false;
   return true;
+}
+
+// --- "Check your sled weights" (PM ruling) ----------------------------------------------------
+
+/** The kv key: a JSON list of gym clientIds owed the note. Device-only, never synced. */
+export const CHECK_SLED_KEY = 'gym.plates.checkSled';
+
+function readCheckSled(): string[] {
+  try {
+    const raw = Storage.getItemSync(CHECK_SLED_KEY);
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCheckSled(list: string[]): void {
+  try {
+    if (list.length === 0) Storage.removeItemSync(CHECK_SLED_KEY);
+    else Storage.setItemSync(CHECK_SLED_KEY, JSON.stringify(list));
+  } catch {
+    // device-only nicety: a failed write just means no note
+  }
+}
+
+/** Whether a save switched the plates' unit on a gym with plate-loaded machines (their sleds were converted). */
+export function switchedUnitWithSleds(stored: GymPlates | null, next: GymPlates | null): boolean {
+  return !!stored && !!next && stored.unit !== next.unit && Object.keys(next.machines).length > 0;
+}
+
+/** Owes this gym the note on the next open of its equipment screen. */
+export function markCheckSled(clientId: string): void {
+  const list = readCheckSled();
+  if (!list.includes(clientId)) writeCheckSled([...list, clientId]);
+}
+
+/** Whether the note is owed, and if so it's taken (dismissed on view: it shows on this open only). */
+export function takeCheckSled(clientId: string): boolean {
+  const list = readCheckSled();
+  if (!list.includes(clientId)) return false;
+  writeCheckSled(list.filter((id) => id !== clientId));
+  return true;
+}
+
+/** Whether any sled weight differs between two drafts (an edit dismisses the note). */
+export function sledsChanged(a: GymPlates | null, b: GymPlates | null): boolean {
+  const fams = new Set([...Object.keys(a?.machines ?? {}), ...Object.keys(b?.machines ?? {})]) as Set<PlateFamily>;
+  for (const f of fams) {
+    const x = a?.machines[f]?.base;
+    const y = b?.machines[f]?.base;
+    if (x !== undefined && y !== undefined && x !== y) return true;
+  }
+  return false;
 }

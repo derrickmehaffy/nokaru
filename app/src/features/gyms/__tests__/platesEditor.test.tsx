@@ -28,6 +28,7 @@ import { BANDS_TIP_KEY } from '@/features/gyms/bandsTip';
 import { createGym, updateGym } from '@/features/gyms/data';
 import { FAMILY_LABELS, removeFamily } from '@/features/gyms/equipment';
 import {
+  CHECK_SLED_KEY,
   DEFAULT_PLATES,
   MAX_PLATE_SIZES,
   newPlates,
@@ -111,6 +112,7 @@ beforeEach(() => {
   setDbChangeSource(memoryChangeSource(db));
   db.insert(syncState).values({ entity: 'gyms', pulledAt: '2026-12-01T11:00:00.000Z' }).run();
   Storage.removeItemSync(BANDS_TIP_KEY);
+  Storage.removeItemSync(CHECK_SLED_KEY);
   useEquipmentDraft.getState().reset();
   resetAppConfig();
   useAppConfig.setState({ gymPlates: true });
@@ -328,10 +330,101 @@ describe('Plates you have', () => {
     expect(sizeBox('100 pounds').props.accessibilityState).toMatchObject({ disabled: false });
   });
 
-  it('a unit switch converts the sled weights and snaps them', () => {
-    const kg = setPlateUnit(LEG_PRESS_90, 'kg');
-    expect(kg).toEqual({ unit: 'kg', available: [...DEFAULT_PLATES.kg], machines: { 'leg-press': { base: 41 } } });
+  it('a unit switch converts each sled once, rounded to 0.5 in the new unit, and resets the sizes', () => {
+    // lb → kg: 90 lb = 40.82 kg → 41; 100 lb = 45.36 → 45.5; 0 stays 0 (unknown)
+    const kg = setPlateUnit({ ...LEG_PRESS_90, machines: { 'leg-press': { base: 90 }, 'chest-press': { base: 100 }, 'seated-row': { base: 0 } } }, 'kg');
+    expect(kg).toEqual({
+      unit: 'kg',
+      available: [...DEFAULT_PLATES.kg],
+      machines: { 'leg-press': { base: 41 }, 'chest-press': { base: 45.5 }, 'seated-row': { base: 0 } },
+    });
     expect(GymPlates.safeParse(kg).success).toBe(true);
+    // kg → lb: 41 kg = 90.39 lb → 90.5; 20 kg = 44.09 → 44
+    const lb = setPlateUnit({ unit: 'kg', available: [25, 20], machines: { 'leg-press': { base: 41 }, 'chest-press': { base: 20 } } }, 'lb');
+    expect(lb).toEqual({ unit: 'lb', available: [...DEFAULT_PLATES.lb], machines: { 'leg-press': { base: 90.5 }, 'chest-press': { base: 44 } } });
+    // The same unit changes nothing
+    expect(setPlateUnit(LEG_PRESS_90, 'lb')).toBe(LEG_PRESS_90);
+  });
+});
+
+describe('"Check your sled weights" after a unit switch (PM ruling)', () => {
+  const note = () => screen.queryByTestId('plates-check-sled');
+  const switchToKg = async () => {
+    await openSizes();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Kilograms' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+  };
+  /** Back on the detail after Save: the Equipment row opens the screen again. */
+  const reopen = async (g: GymRow) => {
+    expect(await screen.findByTestId(`gym-detail-${g.clientId}`)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: /^Equipment, / }));
+    expect(await screen.findByTestId(`gym-equipment-${g.clientId}`)).toBeOnTheScreen();
+  };
+
+  it('shows once on the next open, then never again; device-only (no outbox op for it)', async () => {
+    const g = addGym(LEG_PRESS_90);
+    await openEditor(g);
+    expect(note()).toBeNull();
+    await switchToKg();
+    // Not on the screen where the switch happened
+    expect(note()).toBeNull();
+    await save();
+    expect(GymPlates.parse(row(g.clientId).plates)).toEqual({ unit: 'kg', available: [...DEFAULT_PLATES.kg], machines: { 'leg-press': { base: 41 } } });
+    expect(opsFor(g.clientId)).toHaveLength(1);
+    expect(Storage.getItemSync(CHECK_SLED_KEY)).toBe(JSON.stringify([g.clientId]));
+    await reopen(g);
+    expect(within(note()!).getByText('Check your sled weights')).toBeOnTheScreen();
+    expect(note()!.props.accessibilityLabel).toBe('Check your sled weights');
+    // Dismissed on view
+    expect(Storage.getItemSync(CHECK_SLED_KEY)).toBeNull();
+    await save();
+    await reopen(g);
+    expect(note()).toBeNull();
+    expect(opsFor(g.clientId)).toHaveLength(1);
+  });
+
+  it('editing a sled weight hides it', async () => {
+    const g = addGym(LEG_PRESS_90);
+    await openEditor(g);
+    await switchToKg();
+    await save();
+    await reopen(g);
+    expect(note()).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Heavier, Empty weight (sled)' }));
+    expect(sled().props.value).toBe('41.5');
+    expect(note()).toBeNull();
+  });
+
+  it('no note without a unit switch', async () => {
+    const g = addGym(LEG_PRESS_90);
+    await openEditor(g);
+    await fireEvent.press(screen.getByRole('button', { name: 'Heavier, Empty weight (sled)' }));
+    await openSizes();
+    await fireEvent.press(sizeBox('35 pounds'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    await save();
+    expect(opsFor(g.clientId)).toHaveLength(1);
+    expect(Storage.getItemSync(CHECK_SLED_KEY)).toBeNull();
+    await reopen(g);
+    expect(note()).toBeNull();
+  });
+
+  it('no note for a unit switch with no plate-loaded machine (no sled to check)', async () => {
+    const g = addGym({ unit: 'lb', available: [45, 25], machines: {} });
+    await openEditor(g);
+    await switchToKg();
+    await save();
+    expect(Storage.getItemSync(CHECK_SLED_KEY)).toBeNull();
+    await reopen(g);
+    expect(note()).toBeNull();
+  });
+
+  it('flag off: never shown, even when owed', async () => {
+    const g = addGym(LEG_PRESS_90);
+    Storage.setItemSync(CHECK_SLED_KEY, JSON.stringify([g.clientId]));
+    useAppConfig.setState({ gymPlates: false });
+    await openEditor(g);
+    expect(note()).toBeNull();
   });
 });
 

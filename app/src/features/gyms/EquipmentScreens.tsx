@@ -34,8 +34,8 @@ import { EquipmentEditor, usePresetSwitch, type EquipmentValue } from './Equipme
 import { GymsToastView } from './GymsList';
 import { useGymsNotice } from './notice';
 import { gymPlatesOf } from '@/features/gym/plates';
-import { platesToSave, samePlates, unitOfProfile } from './plates';
-import { PlateSizesSheet, type PlatesEdit } from './PlatesEditor';
+import { markCheckSled, platesToSave, samePlates, sledsChanged, switchedUnitWithSleds, takeCheckSled, unitOfProfile } from './plates';
+import { CheckSledNote, PlateSizesSheet, type PlatesEdit } from './PlatesEditor';
 import { PlanPreview, SlotOptionsSheet } from './PlanPreview';
 import { canonicalEqual } from './summary';
 import { SaveFailed } from './editors/shared';
@@ -57,6 +57,14 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
   const profileUnits = useProfile((s) => s.profile?.units);
   const [sizesOpen, setSizesOpen] = useState(false);
   const sizesRow = useRef<ComponentRef<typeof View>>(null);
+  // "Check your sled weights": owed after a unit switch was saved; shown on this open only (taken
+  // from the kv on view), and hidden once a sled weight is edited.
+  const [checkSled, setCheckSled] = useState(false);
+  const gymId = gym?.clientId ?? null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once per open from the device-only kv
+    if (platesOn && gymId && takeCheckSled(gymId)) setCheckSled(true);
+  }, [platesOn, gymId]);
 
   // Start the edit from the stored profile once per gym; leaving the editor drops it.
   const ready = gym !== null && draft.clientId === gym.clientId;
@@ -77,7 +85,10 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
   const platesEdit: PlatesEdit | undefined = platesOn
     ? {
         value: draft.plates,
-        onChange: draft.setPlates,
+        onChange: (next) => {
+          if (sledsChanged(draft.plates, next)) setCheckSled(false);
+          draft.setPlates(next);
+        },
         defaultUnit: unitOfProfile(profileUnits),
         onOpenSizes: () => setSizesOpen(true),
       }
@@ -97,6 +108,7 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
           equipment: value.equipment,
           ...(platesChanged ? { plates: nextPlates } : {}),
         });
+        if (platesChanged && switchedUnitWithSleds(stored, nextPlates)) markCheckSled(gym.clientId);
       } catch {
         setFailed(true);
         return;
@@ -130,6 +142,7 @@ export function GymEquipmentScreen({ clientId, embedded }: { clientId: string | 
           wide={wide}
           left={
             <>
+              {platesEdit && checkSled ? <CheckSledNote /> : null}
               {/* "I'm not sure" keeps the gym as it is, so it's offered only before any edit. */}
               <EquipmentEditor
                 value={value}
