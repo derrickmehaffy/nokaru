@@ -47,6 +47,7 @@ describe('the form’s rules', () => {
         tags: ['dinner', 'meal-prep'],
         caloriesPerServing: null,
         proteinPerServing: null,
+        source: null,
       },
     });
     // And what it makes passes the outbox (the server's) rules
@@ -62,8 +63,20 @@ describe('the form’s rules', () => {
   it('an edit never re-sends estimated numbers as typed ones; a changed number goes up (QA 1)', () => {
     const d = recipeDraft(fields({ calories: '520', protein: '41' }));
     if (!('draft' in d)) throw new Error('draft');
-    expect(editPatch(d.draft, { caloriesPerServing: 520, proteinPerServing: 41 })).not.toHaveProperty('caloriesPerServing');
-    expect(editPatch(d.draft, { caloriesPerServing: 500, proteinPerServing: 41 })).toMatchObject({ caloriesPerServing: 520, proteinPerServing: 41 });
+    expect(editPatch(d.draft, { caloriesPerServing: 520, proteinPerServing: 41, source: null })).not.toHaveProperty('caloriesPerServing');
+    expect(editPatch(d.draft, { caloriesPerServing: 500, proteinPerServing: 41, source: null })).toMatchObject({ caloriesPerServing: 520, proteinPerServing: 41 });
+  });
+
+  it('an edit sends source only when the user changed it, so one this phone hasn’t pulled yet stays (recipe-import.md §1)', () => {
+    const same = recipeDraft(fields({ source: '' }));
+    if (!('draft' in same)) throw new Error('draft');
+    expect(editPatch(same.draft, { caloriesPerServing: null, proteinPerServing: null, source: null })).not.toHaveProperty('source');
+    const typed = recipeDraft(fields({ source: '  Grandma’s card ' }));
+    if (!('draft' in typed)) throw new Error('draft');
+    expect(editPatch(typed.draft, { caloriesPerServing: null, proteinPerServing: null, source: 'Imported from a photo' })).toMatchObject({ source: 'Grandma’s card' });
+    expect(editPatch(typed.draft, { caloriesPerServing: null, proteinPerServing: null, source: 'Grandma’s card' })).not.toHaveProperty('source');
+    // Cleared by the user: null goes up, and the server clears it
+    expect(editPatch(same.draft, { caloriesPerServing: null, proteinPerServing: null, source: 'Imported from a photo' })).toEqual(expect.objectContaining({ source: null }));
   });
 
   it('servings are checked as stored: 0.001 rounds to 0 and says so, not "Give it a name" (QA 1)', () => {
@@ -191,7 +204,7 @@ describe('writes', () => {
 });
 
 describe('how a recipe of yours looks to the library code', () => {
-  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null };
+  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null, source: null };
 
   it('before it syncs it has a local id; without numbers it never shows under Fits today', () => {
     const r = toRecipe(row);
