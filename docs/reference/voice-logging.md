@@ -75,7 +75,16 @@ Labels: vendor-doc for each app's help pages; Claude's voice-tools launch from r
 
 These apply to any voice route (inference, from the findings above).
 
-1. **Know where the user is.** A read tool such as `get_current_set` returns the active session, the current exercise, the set number and the last values: "Leg press, set 2 of 2; last time 10 at 90 lb". "Done, 10 at 90" then needs no exercise name.
+**Where they landed:** Build: Server's P1 contract (#520, `docs/contracts/mcp-live-gym.md`, open at the time of writing) takes them up as follows:
+- the tools are on a **separate connector, "Nokaru gym"** (`/api/fitness/gym/mcp`), with its own grant, holding only `gym`;
+- the current-set read is **`workout_status`**, and undo is **`undo_last`**;
+- `gym: write` is a **new consent level**, so no existing grant widens;
+- confirmation answers count against a **separate live cap of 150 a day per grant** (300 per user), not the general 50;
+- a repeat of the same values within a minute **asks "Log another set?"** instead of merging.
+
+The contract is the source of truth; the list below is the original research.
+
+1. **Know where the user is.** A read tool (`workout_status` in #520) returns the active session, the current exercise, the set number and the last values: "Leg press, set 2 of 2; last time 10 at 90 lb". "Done, 10 at 90" then needs no exercise name.
 2. **One small write:** `log_set { clientId, reps, weight?, unit?, exercise? }`.
    - It writes **only to the open, live session** (Security), so it takes no session id.
    - It defaults to the **current exercise** and the **user's unit**.
@@ -86,10 +95,10 @@ These apply to any voice route (inference, from the findings above).
    - reps outside 1–30;
    - "19" vs "90".
 4. **A spoken answer.** Every result carries a one-sentence `say` field with the unit: "Logged leg press set 2: 10 at 90 pounds. Next, chest press." Voice clients read it as it is.
-5. **Repeat-safe.** The same values for the same set within about a minute return the existing set instead of a second one. Voice retries and double hearings happen in noise.
-6. **Undo the last set, by voice.** A narrow `undo_last_set` covers only a set Claude logged in this session, within about 10 minutes. Today undo is in the app only, so this is a write-contract change. Security accepts it under the `undo_last` conditions from Build: Server's parity review, and it goes through the P1 contract. No deletes by voice.
+5. **Repeat-safe.** Voice retries and double hearings happen in noise. A repeat of the same values within about a minute should ask "Log another set?" rather than merge, because two real sets can have the same numbers (QA 3; #520 does this).
+6. **Undo the last set, by voice.** A narrow undo (`undo_last` in #520) covers only a set Claude logged in this session, within about 10 minutes. Today undo is in the app only, so this is a write-contract change. Security accepts it under the `undo_last` conditions from Build: Server's parity review, and it goes through the P1 contract. No deletes by voice.
 7. **Fast.** Keep the tool's server time well under ~300 ms. It sits inside a turn that already takes about a second.
-8. **The daily caps:** 50 writes a day per grant covers a session of about 16–20 sets plus meals. Check the numbers if voice logging becomes the main way to log.
+8. **The daily caps:** a confirmation call counts as an attempt, so a confirmed set counts twice. #520 gives live logging its own cap (150 a day per grant), separate from the general 50.
 
 ## 5. Privacy and safety notes
 
@@ -108,7 +117,7 @@ These apply to any voice route (inference, from the findings above).
 The owner runs it on his own phone; sessions never touch it.
 
 **Before starting:**
-- P1's `log_set` and `get_current_set` are live, and the Nokaru connector in Claude has **gym: write**.
+- P1's tools (`workout_status`, `log_set`, `undo_last`) are live. The **"Nokaru gym" connector** is added in Claude (Settings › Connectors, on the web) and allowed **gym: write** on its consent screen.
 - The earbuds are paired and connected.
 - A gym session is **open in Nokaru**, because `log_set` writes only to the live session.
 - Keep a stopwatch, or count seconds, from the **end of what you say** to the **start of Claude's answer**.
@@ -121,7 +130,7 @@ The owner runs it on his own phone; sessions never touch it.
 | 4 | **Lock the phone** (side button) with voice mode still on. Next set: **"Done, 10 at 90."** | Voice keeps going, and the set is logged | Did it keep listening? Did the tool run while locked? |
 | 5 | Phone in a pocket or bag. Speak normally into the earbuds for the next set | It hears you through the earbuds | Whether it heard you without the phone near your mouth |
 | 6 | At the gym with background noise, log about 5 sets. If hands-free keeps cutting in, switch to push-to-talk | Each set logged once, with the right numbers | How many were misheard, logged twice or missed; which mode worked |
-| 7 | If `undo_last_set` is live: **"Undo that."** | The last set is removed | Did it work? |
+| 7 | **"Undo that."** (`undo_last`) | The last set is removed | Did it work? |
 | 8 | Afterwards, open Nokaru › Settings › Claude access | Every change is listed, with no duplicates | Any duplicates or surprises |
 
 **Pass:** steps 1, 2, 4 and 6 work, with about 2 seconds or less per turn. Claude voice is then the way to log sets.
@@ -147,5 +156,5 @@ Send the notes to the PM.
 | vendor-doc | Pipecat MCPClient, https://docs.pipecat.ai/api-reference/server/utilities/mcp/mcp · LiveKit Agents MCP, https://docs.livekit.io/agents/logic/tools/mcp/ |
 | vendor-doc | Android: RoleManager, https://developer.android.com/reference/android/app/role/RoleManager · foreground service types, https://developer.android.com/develop/background-work/services/fgs/service-types · background-start rules, https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start · Picovoice FAQ, https://picovoice.ai/docs/faq/general/ |
 | review / vendor-doc | Turn times: Voice AI & Voice Agents guide, https://voiceaiandvoiceagents.com/ (June 2026) · NVIDIA, https://perspectives.nvidia.com/nemotron-speech/task/faq/what-end-to-end-latency-should-i-target-for-a-conversational-voice-agent-to-feel/ · ElevenLabs, https://elevenlabs.io/blog/voice-agent-latency-optimization |
-| internal | docs/mcp-connect.md (the connector and its tools), docs/contracts/mcp-write.md (§4 the write tools and annotations, §5 caps, §6 undo) |
+| internal | docs/mcp-connect.md (the connector and its tools), #520 `docs/contracts/mcp-live-gym.md` (the P1 contract), docs/contracts/mcp-write.md (§4 the write tools and annotations, §5 caps, §6 undo) |
 | not collected | Claude's connectors FAQ (404); ChatGPT's dollar prices (didn't render); Picovoice pricing (no content); Claude per-token prices |
