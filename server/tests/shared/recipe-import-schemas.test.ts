@@ -1,5 +1,5 @@
 /** Recipe import's shared schemas (docs/contracts/recipe-import.md §1–§2). */
-import { PhotoMode, RecipePhotoEstimate, USER_RECIPE_LIMITS, UserRecipe, UserRecipeInput } from '../../src/shared/schemas';
+import { PhotoMode, RecipeImportInput, RecipeImportResult, RecipePhotoEstimate, USER_RECIPE_LIMITS, UserRecipe, UserRecipeInput } from '../../src/shared/schemas';
 
 const recipe = {
   kind: 'recipe',
@@ -61,5 +61,20 @@ describe('source on a user recipe', () => {
     const row = { ...mine, steps: [], tags: [], documentId: 'd1', updatedAt: '2026-12-02T10:00:00.000Z', deletedAt: null };
     expect(UserRecipe.parse({ ...row, source: 'Grandma' }).source).toBe('Grandma');
     expect(UserRecipe.parse(row).source).toBeUndefined();
+  });
+});
+
+describe('RecipeImportInput and RecipeImportResult (§5.1)', () => {
+  it('the url only, at most 2,048; no other key', () => {
+    expect(RecipeImportInput.safeParse({ url: 'https://example.com/r/1' }).success).toBe(true);
+    for (const body of [{ url: '' }, { url: 'x'.repeat(2_049) }, { url: 'https://example.com', other: 1 }, {}]) expect(RecipeImportInput.safeParse(body).success).toBe(false);
+  });
+
+  it('a recipe or unknown, each with site: a plain lowercase host up to 100, or null', () => {
+    expect(RecipeImportResult.safeParse({ ...recipe, site: 'example.com' }).success).toBe(true);
+    expect(RecipeImportResult.safeParse({ ...recipe, site: null }).success).toBe(true);
+    expect(RecipeImportResult.safeParse({ kind: 'unknown', wanted: 'recipe', site: 'example.com' }).success).toBe(true);
+    for (const site of ['Example.com', 'example.com:443', 'example.com/path', 'x'.repeat(101)]) expect(RecipeImportResult.safeParse({ ...recipe, site }).success).toBe(false);
+    expect(RecipeImportResult.safeParse(recipe).success).toBe(false);
   });
 });
