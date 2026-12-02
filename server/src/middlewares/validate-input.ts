@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
 import { plainText } from '../services/off';
 
 /** The shared contract schema of each per-user type's input. */
@@ -53,14 +53,12 @@ const checkBody = (row: Record<string, unknown>) => {
   if (issue) refuse(issue.code, issue.path[0], issue.message);
 };
 const SESSION = 'api::workout-session.workout-session';
-/**
- * gym-repeats.md §8 (the order): the shared schema reads these, but the type doesn't store them
- * until the server step. Until then they're checked, then dropped, so an app that sends them gets
- * the session saved without them, not Strapi's 400 "Invalid key".
- */
-const SESSION_NOT_YET = ['repeatOf', 'routineId', 'routineName'] as const;
-const dropNotYet = (row: Record<string, unknown>) => {
-  for (const key of SESSION_NOT_YET) delete row[key];
+/** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
+const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
+/** gym-repeats.md §1: the first rule a session's repeat fields break, as its 400. Messages name the field only. */
+const checkSessionRepeat = (row: Record<string, unknown>) => {
+  const [issue] = sessionRepeatIssues(row);
+  if (issue) refuse(issue.code, issue.path[0], issue.message);
 };
 /** The activity fields its cross-field rules read (activity.md §1). */
 const ACTIVITY_RULE_FIELDS = ['localDate', 'startedAt', 'endedAt', 'movingSeconds', 'pauses', 'source', 'hcRecordId'] as const;
@@ -380,6 +378,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
       if (config.uid === SLEEP) checkSleep(created);
       if (config.uid === BODY) checkBody(created);
+      if (config.uid === SESSION) checkSessionRepeat(created);
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
@@ -388,7 +387,6 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         checkFoodBarcode(created);
       }
       if (config.uid === USER_RECIPE) plainSource(created);
-      if (config.uid === SESSION) dropNotYet(created);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
@@ -397,7 +395,6 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
-      if (config.uid === SESSION) dropNotYet(kept);
       // A correction re-estimates: it can't come with numbers of the user's own (meal-finetune.md §C)
       if (config.uid === MEAL && typeof kept.correction === 'string' && ['items', 'calories', 'proteinG'].some((key) => sent.has(key))) {
         refuse('correction_with_numbers', 'correction', 'A correction is sent without items, calories or proteinG');
@@ -454,6 +451,12 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
         if (stored) failIssues(activityIssues({ ...stored, ...kept }));
+      }
+      // gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored. A PUT
+      // that omits them keeps them (and doesn't reach this check)
+      if (config.uid === SESSION && SESSION_REPEAT_FIELDS.some((key) => key !== 'clientId' && sent.has(key))) {
+        const stored = await ownRow(ctx, [...SESSION_REPEAT_FIELDS]);
+        if (stored) checkSessionRepeat({ ...stored, ...kept, clientId: stored.clientId });
       }
       if (config.uid === ACTIVITY && (sent.has('distanceM') || sent.has('distanceSource'))) {
         return lockedRow(ctx, 'distance', async () => {
