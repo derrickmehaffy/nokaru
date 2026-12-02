@@ -80,7 +80,7 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, userRecipes: false, fetchedAt: NOW, cachedFor: 2 });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, fetchedAt: NOW, cachedFor: 2 });
   });
 
   it('gymHrPatch only when the server says exactly true (activity.md §2; QA 2 on #357)', async () => {
@@ -91,6 +91,39 @@ describe('refreshAppConfig', () => {
     answer = { status: 200, body: { minVersionCode: 10200, gymHrPatch: 'true' } };
     await refreshAppConfig({ force: true });
     expect(useAppConfig.getState().gymHrPatch).toBe(false);
+  });
+
+  it('gymPlates only when the server says exactly true (gym.md, "Plates")', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, gymPlates: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().gymPlates).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ gymPlates: true });
+    for (const odd of ['true', 1, null, { on: true }]) {
+      answer = { status: 200, body: { minVersionCode: 10200, gymPlates: odd } };
+      await refreshAppConfig({ force: true });
+      expect(useAppConfig.getState()).toMatchObject({ minVersionCode: 10200, gymPlates: false });
+    }
+    // An older server that doesn't send it
+    answer = { status: 200, body: { minVersionCode: 10200 } };
+    await refreshAppConfig({ force: true });
+    expect(useAppConfig.getState().gymPlates).toBe(false);
+  });
+
+  it('gymPlates: read back from the cache on start, and reset clears it', () => {
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, gymPlates: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().gymPlates);
+        mod.resetAppConfig();
+        loaded.push(mod.useAppConfig.getState().gymPlates);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false, false, false]);
   });
 
   it('userRecipes only when the server says exactly true (user-recipes.md §7; QA 1)', async () => {
