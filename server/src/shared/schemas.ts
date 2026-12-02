@@ -1284,7 +1284,7 @@ export const BirthDate = LocalDate.superRefine((value, ctx) => {
 const ProfileBase = z.object({
   heightCm: z.number().min(100).max(250),
   birthDate: BirthDate,
-  /** Context only: the starting target always uses ×1.2 (spec §10). */
+  /** Context only: the starting target uses a fixed factor by `targetsVersion` (targets-v2.md), never this. */
   activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active']),
   goalWeightKg: WeightKg,
   startWeightKg: WeightKg,
@@ -1314,6 +1314,12 @@ const ProfileBase = z.object({
    */
   medicationMode: z.boolean().optional(),
   medicationStartDate: Nullable(LocalDate),
+  /**
+   * The starting-targets formula (targets-v2.md): the literals 1 or 2, or null (= 1). Left out of a
+   * PUT: unchanged. The app sends it only when a change carries it, and only with the
+   * `targetsVersion` flag.
+   */
+  targetsVersion: Nullable(z.union([z.literal(1), z.literal(2)])),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */
