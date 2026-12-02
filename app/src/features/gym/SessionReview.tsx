@@ -28,6 +28,7 @@ import { hasNumbers } from './heartRate';
 import { rereadGymNumbers } from './hrRereads';
 import { buildReview, clockLabel, reviewCopy, rfmt, setHrText, totalsLine, type ReviewItem } from './review';
 import { PbBadge } from './PbBadge';
+import { useRepeatAction } from './RepeatAction';
 import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
@@ -50,6 +51,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
+  const repeat = useRepeatAction(db, row);
   // Heart rate (design goal 6): asked for the first time here if a workout summary hasn't yet, then
   // this session read at once (the band may have synced since)
   const finished = !!row?.endedAt;
@@ -111,6 +113,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           />
         ))}
 
+        {repeat.button}
         {onDone ? (
           <>
             <WillSyncLine db={db} clientId={clientId} />
@@ -118,6 +121,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           </>
         ) : null}
       </ScrollView>
+      {repeat.sheet}
     </View>
   );
 }

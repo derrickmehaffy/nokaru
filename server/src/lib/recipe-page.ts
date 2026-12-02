@@ -8,7 +8,10 @@ import type { ModelRecipeEstimate } from '../services/estimator/recipe-photo';
  * expressions over the markup. It keeps the JSON-LD blocks (at most 20, each at most 512 KB) and the
  * visible text (at most 20,000 characters); nothing in the page is followed.
  */
-export const PAGE_LIMITS = { blocks: 20, blockBytes: 512 * 1024, depth: 20, textChars: 20_000 } as const;
+export const PAGE_LIMITS = { blocks: 20, blockBytes: 512 * 1024, depth: 20, textChars: 20_000, lines: 200, lineChars: 500 } as const;
+
+/** A JSON-LD line (an ingredient or a step) cut short before any pattern reads it (security on #464). */
+const line = (value: string) => value.trim().slice(0, PAGE_LIMITS.lineChars);
 
 const HIDDEN_TAGS = new Set(['script', 'style', 'noscript', 'template', 'head', 'svg', 'iframe', 'object']);
 
@@ -127,9 +130,10 @@ const firstNumber = (value: unknown): number | null => {
 
 /** "300 g chicken breast" as { qty: "300 g", name: "chicken breast" }; no leading amount leaves qty empty. */
 const QTY = /^((?:\d+(?:[.,/]\d+)?|[¼½¾⅓⅔⅛])(?:\s*(?:-|to)\s*\d+(?:[.,/]\d+)?)?\s*(?:g|kg|mg|ml|l|oz|lb|lbs|cups?|tbsp|tsp|tablespoons?|teaspoons?|cloves?|cans?|pinch(?:es)?|slices?|pieces?)?\.?)\s+(.+)$/i;
-const ingredient = (line: string) => {
-  const m = QTY.exec(line.trim());
-  return m ? { qty: m[1], name: m[2] } : { qty: '', name: line };
+const ingredient = (raw: string) => {
+  const text = line(raw);
+  const m = QTY.exec(text);
+  return m ? { qty: m[1], name: m[2] } : { qty: '', name: text };
 };
 
 const stepsOf = (instructions: z.infer<typeof LdRecipe>['recipeInstructions']): string[] => {
@@ -171,8 +175,9 @@ export function recipeFromJsonLd(blocks: string[]): ModelRecipeEstimate | null {
       title: r.name ?? '',
       servings: firstNumber(r.recipeYield),
       prepMinutes: durationMinutes(r.totalTime) ?? durationMinutes(r.prepTime),
-      ingredients: (r.recipeIngredient ?? []).map(ingredient),
-      steps: stepsOf(r.recipeInstructions),
+      // At most 200 lines of at most 500 characters each before the trim (toRecipe) applies its own limits
+      ingredients: (r.recipeIngredient ?? []).slice(0, PAGE_LIMITS.lines).map(ingredient),
+      steps: stepsOf(r.recipeInstructions).slice(0, PAGE_LIMITS.lines).map(line),
       tags: [],
       // Per serving only when the page states both (a missing protein isn't 0)
       perServing: kcal !== null && protein !== null ? { kcal, proteinG: protein } : null,
