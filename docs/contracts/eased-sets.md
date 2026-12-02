@@ -23,13 +23,13 @@ training display choices, not medical advice; pain stays on the existing "Someth
   both.
 - **No other field changes.** The lighter weight is just the set's `weight`; the server stores no
   percentage and no "intended" weight.
-- **Skipping because sore** uses the existing slot outcome `skipped` with reason **`energy`**. **No new
-  `SkipReason` value in v1** (the PM's ruling): it's valid today and needs no schema change.
-  - **A later option:** a dedicated reason such as `sore`. Older apps don't read or validate `slots`
-    when they pull (QA 3 on #489), so a new value looks safe for them. It would still need:
-    - its own small contract change;
-    - a capability flag, so the app doesn't send it to an older server, whose `SkipReason` would
-      refuse it.
+- **Skipping because sore** is the slot outcome `skipped` with a new `SkipReason`, **`sore`** (the PM's
+  ruling after Research's corrected brief).
+  - **Older apps** never read or validate `slots` when they pull, so the new value is safe for them.
+  - **An older server** would refuse it, because its `SkipReason` doesn't know `sore`. The app sends
+    it only when the server announces `easedSets` (§6). Without the flag, "Sore today" offers no
+    skip of its own; the existing skip flow is unchanged.
+  - **No `SwapReason` change.**
 
 ## 2. Writes: omit keeps
 
@@ -88,14 +88,16 @@ the lighter weight, and the step back up is never read as a jump that triggers a
 
 ## 6. Compatibility
 
-- **Announced:** `GET /api/app-config` answers **`easedSets: true`** on a server with §2's omit-keeps.
-  It's a literal `true` (COMMON §3).
-- **Additive:** one optional key inside `sets`. Export and deletion include it with the session.
+- **Announced:** `GET /api/app-config` answers **`easedSets: true`** on a server with §2's omit-keeps
+  and the `sore` skip reason. It's a literal `true` (COMMON §3).
+- **Additive:** one optional key inside `sets`, and one new `SkipReason` value. Export and deletion
+  include both with the session.
 
 ## 7. The tests
 
 - **Shared:**
   - `eased` parses as an optional boolean;
+  - `sore` is a valid skip reason, and not a swap reason;
   - `progressionHint` with fixtures:
     - a lighter session followed by a normal one;
     - lighter right after a weight increase;
@@ -110,6 +112,7 @@ the lighter weight, and the step back up is never read as a jump that triggers a
   - `false` clears it;
   - the connector's `eased` on each set;
   - `get_next_session`'s hint ignores an eased session;
+  - a session with a `sore` skip is stored;
   - `easedSets: true`.
 
 ## 8. Order
@@ -117,14 +120,17 @@ the lighter weight, and the step back up is never read as a jump that triggers a
 1. This contract, with QA 3 and Security.
 2. **Shared:**
    - `eased` on `WorkoutSet`, and clearing it on a warm-up;
+   - `sore` in `SkipReason`;
    - `LoggedSet.eased`, with `progressionHint`'s working sets excluding it;
    - a shared "last normal sets" helper for "last time".
 
    The server stores `eased` as soon as the shared schema has it, because `sets` is JSON. So the
    shared PR also adds the server's omit-keeps, to keep older apps from clearing it.
 3. **The server:** the connector's `eased` and `get_next_session`, the flag, and the tests in §7.
-4. **The app** (App 1), against step 3: the "Sore today" sheet, the set list, the review copy, and
-   records and e1RM.
+4. **The app** (App 1), against step 3:
+   - the "Sore today" sheet, the set list, the review copy, and records and e1RM;
+   - **"Skip it today" writes the slot outcome itself:** `{ outcome: "skipped", reason: "sore" }` in
+     the session's `slots`. Today's app doesn't write `slots`, so this is new app work (QA 3 on #490).
 
 ## 9. Design review
 
@@ -136,6 +142,6 @@ the lighter weight, and the step back up is never read as a jump that triggers a
 3. **Offline:** a boolean inside the session's sets, written with the session; nothing waits on the
    server.
 4. **Abuse:** one boolean per set, under the existing caps of 60 sets per session.
-5. **Privacy:** no new health data. Soreness isn't stored as a body state, only as "this set was
+5. **Privacy:** no new health data. A `sore` skip sits in `slots`, which isn't on the connector. Soreness isn't stored as a body state, only as "this set was
    eased". Pain stays in `SomethingHurt`, which is health data and not on the connector. Eased sets
    are part of the workout log under the `gym` area. Nothing is logged.

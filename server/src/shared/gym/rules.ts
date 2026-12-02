@@ -87,6 +87,8 @@ export interface LoggedSet {
   reps: number | null;
   done: boolean;
   warmup: boolean;
+  /** eased-sets.md: a lighter set on a sore day; left out of progression like a warm-up. */
+  eased?: boolean;
 }
 
 export type ProgressionHint =
@@ -105,7 +107,18 @@ export type ProgressionHint =
   /** Bodyweight or band: 12 on every set, so make the move a little harder. */
   | { type: 'harder'; copyKey: 'hint.harder' };
 
-const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup);
+/** The completed working sets: not warm-ups, and not eased (eased-sets.md §3). */
+const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup && s.eased !== true);
+
+/**
+ * eased-sets.md §3: an exercise's past sessions (newest first, each that session's sets for it)
+ * with at least one completed working set that isn't eased. The first is "last time" and gives
+ * `lastSessionSets`; the second gives `previousTopWeight`. A session whose working sets were all
+ * eased is skipped, so the next suggestion comes from the last normal session.
+ */
+export function normalSessions<T extends LoggedSet>(history: ReadonlyArray<ReadonlyArray<T>>): T[][] {
+  return history.filter((sets) => working([...sets]).length > 0).map((sets) => [...sets]);
+}
 
 /**
  * The hardest completed working set's weight (A7): the heaviest for a loaded move, the least help
