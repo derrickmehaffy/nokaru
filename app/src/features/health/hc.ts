@@ -783,3 +783,149 @@ export async function deleteSampleSleep(): Promise<void> {
   if (!(await usable())) return;
   await deleteRecordsByUuids('SleepSession', [], Array.from({ length: SAMPLE_SLEEP_NIGHTS }, (_, i) => `${SAMPLE_SLEEP_PREFIX}${i}`));
 }
+
+// ── Resting heart rate and HRV (P11, docs/superpowers/specs/2026-12-02-p11-recovery-hint-design.md) ──
+
+const RHR_READ = { accessType: 'read', recordType: 'RestingHeartRate' } as const;
+const HRV_READ = { accessType: 'read', recordType: 'HeartRateVariabilityRmssd' } as const;
+type Perm = { recordType?: string; accessType?: string };
+const holds = (list: readonly unknown[], want: Perm) => list.some((p) => (p as Perm).recordType === want.recordType && (p as Perm).accessType === want.accessType);
+
+/** Which of the two reads Nokaru holds. Both false when Health Connect is missing or the check fails. */
+export async function recoveryPermissions(): Promise<{ restingHr: boolean; hrv: boolean }> {
+  if (fake?.recoveryPermissions) return fake.recoveryPermissions();
+  try {
+    if (!(await usable())) return { restingHr: false, hrv: false };
+    const granted = await getGrantedPermissions();
+    return { restingHr: holds(granted, RHR_READ), hrv: holds(granted, HRV_READ) };
+  } catch {
+    return { restingHr: false, hrv: false };
+  }
+}
+
+/**
+ * Health Connect's sheet for both reads (asked when the user turns on the recovery hint). Each is
+ * its own toggle there, and either alone is enough (brief 03 §2).
+ */
+export async function requestRecoveryPermissions(): Promise<{ restingHr: boolean; hrv: boolean }> {
+  if (fake?.requestRecoveryPermissions) return fake.requestRecoveryPermissions();
+  try {
+    if (!(await usable())) return { restingHr: false, hrv: false };
+    const granted = await requestPermission([RHR_READ, HRV_READ]);
+    return { restingHr: holds(granted, RHR_READ), hrv: holds(granted, HRV_READ) };
+  } catch {
+    return { restingHr: false, hrv: false };
+  }
+}
+
+/** One resting heart rate or HRV reading as the recovery reader needs it. */
+export interface HcVital {
+  id: string;
+  origin: string;
+  /** When it was taken (ISO). */
+  time: string;
+  offsetSeconds: number | null;
+  /** bpm for resting heart rate; RMSSD in ms for HRV. */
+  value: number;
+  devSample?: true;
+}
+
+/** At most this many readings of one type in one read (35 nights with spot checks fit easily). */
+export const MAX_VITAL_READS = 1000;
+/** The clientRecordId prefix of the developer sample readings (insertSampleRecovery). */
+export const SAMPLE_RECOVERY_PREFIX = 'nokaru-dev-sample-recovery-';
+
+type RawVital = {
+  time?: string;
+  zoneOffset?: { totalSeconds?: number } | null;
+  beatsPerMinute?: number;
+  heartRateVariabilityMillis?: number;
+  metadata?: { id?: string; dataOrigin?: string; clientRecordId?: string };
+};
+
+/**
+ * A reading in Health Connect's own range (resting HR 1–300 bpm, RMSSD 1–200 ms), or null
+ * (skipped): not a Health Connect id, no origin, no valid time.
+ */
+function vitalOf(r: RawVital, kind: 'restingHr' | 'hrv'): HcVital | null {
+  const id = r.metadata?.id;
+  const origin = r.metadata?.dataOrigin;
+  if (!isHcId(id) || typeof origin !== 'string' || origin === '' || !isTime(r.time)) return null;
+  const value = kind === 'restingHr' ? r.beatsPerMinute : r.heartRateVariabilityMillis;
+  const [lo, hi] = kind === 'restingHr' ? [1, 300] : [1, 200];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < lo || value > hi) return null;
+  const v: HcVital = { id, origin, time: r.time, offsetSeconds: offsetOf(r.zoneOffset), value };
+  // Only a __DEV__ build ever marks one (a release bundle has __DEV__ false)
+  if (__DEV__ && typeof r.metadata?.clientRecordId === 'string' && r.metadata.clientRecordId.startsWith(SAMPLE_RECOVERY_PREFIX)) v.devSample = true;
+  return v;
+}
+
+async function vitals(recordType: 'RestingHeartRate' | 'HeartRateVariabilityRmssd', kind: 'restingHr' | 'hrv', startIso: string, endIso: string): Promise<HcVital[]> {
+  if (!(await usable())) return [];
+  const out: HcVital[] = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await readRecords(recordType, {
+      timeRangeFilter: { operator: 'between', startTime: startIso, endTime: endIso },
+      ascendingOrder: true,
+      pageSize: PAGE_SIZE,
+      ...(pageToken ? { pageToken } : {}),
+    });
+    for (const r of res.records) {
+      const v = vitalOf(r as RawVital, kind);
+      if (v) out.push(v);
+      if (out.length >= MAX_VITAL_READS) return out;
+    }
+    pageToken = res.pageToken || undefined;
+  } while (pageToken);
+  return out;
+}
+
+/** Resting heart rate readings in [startIso, endIso], every app, oldest first. A native error is rethrown. */
+export async function restingHrReadings(startIso: string, endIso: string): Promise<HcVital[]> {
+  if (fake?.restingHrReadings) return fake.restingHrReadings(startIso, endIso);
+  return vitals('RestingHeartRate', 'restingHr', startIso, endIso);
+}
+
+/** HRV (RMSSD) readings in [startIso, endIso], every app, oldest first. A native error is rethrown. */
+export async function hrvReadings(startIso: string, endIso: string): Promise<HcVital[]> {
+  if (fake?.hrvReadings) return fake.hrvReadings(startIso, endIso);
+  return vitals('HeartRateVariabilityRmssd', 'hrv', startIso, endIso);
+}
+
+// ── Developer sample readings (__DEV__ only, like the sample nights) ────────────────────────────
+
+const RHR_WRITE = { accessType: 'write', recordType: 'RestingHeartRate' } as const;
+/** Sample mornings: 20 steady ones, then 2 raised (so the hint shows on an emulator). */
+export const SAMPLE_RECOVERY_BPM = [...Array.from({ length: 20 }, (_, i) => 54 + (i % 3)), 62, 63] as const;
+
+/**
+ * Writes the sample resting heart rates (one at 06:30 local on each of the last 22 mornings) into
+ * this emulator's Health Connect, asking for the debug-only WRITE_RESTING_HEART_RATE first. Needs a
+ * dev prebuild with NOKARU_HC_DEV_WRITE=1. Returns how many were written.
+ */
+export async function insertSampleRecovery(nowMs: number): Promise<number> {
+  devOnly();
+  if (!(await usable())) return 0;
+  const granted = await requestPermission([RHR_WRITE]);
+  if (!holds(granted, RHR_WRITE)) throw new Error('Allow writing resting heart rate in Health Connect first (a dev build with NOKARU_HC_DEV_WRITE=1).');
+  const day = 86_400_000;
+  const at = new Date(nowMs);
+  at.setHours(6, 30, 0, 0);
+  if (at.getTime() > nowMs) at.setTime(at.getTime() - day);
+  const n = SAMPLE_RECOVERY_BPM.length;
+  const records = SAMPLE_RECOVERY_BPM.map((bpm, i) => ({
+    recordType: 'RestingHeartRate' as const,
+    time: new Date(at.getTime() - (n - 1 - i) * day).toISOString(),
+    beatsPerMinute: bpm,
+    metadata: { clientRecordId: `${SAMPLE_RECOVERY_PREFIX}${i}` },
+  }));
+  return (await insertRecords(records as never)).length;
+}
+
+/** Deletes the sample readings from Health Connect, by the clientRecordIds insertSampleRecovery set. */
+export async function deleteSampleRecovery(): Promise<void> {
+  devOnly();
+  if (!(await usable())) return;
+  await deleteRecordsByUuids('RestingHeartRate', [], SAMPLE_RECOVERY_BPM.map((_, i) => `${SAMPLE_RECOVERY_PREFIX}${i}`));
+}
