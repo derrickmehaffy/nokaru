@@ -9,6 +9,8 @@ import { createAccountGuard, USER_ID_KEY } from '@/auth/accountGuard';
 import { createDb } from '@/data/db';
 import { activitySessions } from '../schema';
 import { importHistoryOn, importOn, setImportHistory, setImportOn } from '../import';
+import { clearActivityAccountState } from '../accountState';
+import { gpsPreferred, setGpsModule, setGpsPreferred } from '../gps/tracking';
 
 
 const row = (clientId: string, extra: Partial<typeof activitySessions.$inferInsert> = {}) => ({
@@ -44,4 +46,14 @@ it('a different account on the same server: workouts, tombstones and the import 
   expect(db.select().from(activitySessions).all()).toEqual([]);
   expect(importOn()).toBe(false);
   expect(importHistoryOn()).toBe(false);
+});
+
+it('an account wipe stops GPS and drops its saved total, and forgets the per-type GPS switches (Security §10)', () => {
+  const stop = jest.fn();
+  setGpsModule({ startWorkoutLocation: jest.fn(), stopWorkoutLocation: stop, workoutDistance: jest.fn(), locationPermission: () => 'precise', addListener: jest.fn() } as never);
+  setGpsPreferred('run', true);
+  clearActivityAccountState();
+  expect(stop).toHaveBeenCalledWith(false); // false: the total file goes too
+  expect(gpsPreferred('run')).toBe(false);
+  setGpsModule(null);
 });
