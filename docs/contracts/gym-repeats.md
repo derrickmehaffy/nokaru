@@ -64,6 +64,9 @@ plan".
   - **A source deleted and purged** after 90 days still leaves a valid repeat.
   - **No write ever tells the caller** whether a `clientId` exists, whether their own or anyone
     else's.
+- **The app sends `repeatOf` only for a source that is one of the same owner's `workout-sessions`
+  rows** (saved locally, synced or still in the outbox). The server can't enforce this under the
+  rule above; the app keeps to it, and the read below never trusts it.
 - **Every read resolves it among the owner's own sessions only.** That includes tombstoned ones,
   through the owner's reader (`lib/owned.ts`), never a lookup across users.
   - **Found:** the label is "Repeat of session N", where N is the source's `sequenceNo`.
