@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { defaultSlot } from '@nokaru/shared';
 
@@ -58,19 +59,25 @@ export function FillScreen() {
   const left = useLeftToday();
   const candidates = useCandidates();
   const [picked, setPicked] = useState<string[]>([]);
-  const [sized, setSized] = useState<Candidate[] | null>(null);
+  // The picks and what was left when they were sized: frozen, so logging them doesn't re-size
+  // against the new "left" (QA 2 on #421)
+  const [sized, setSized] = useState<{ picks: Candidate[]; left: { calories: number; proteinG: number } } | null>(null);
 
   return (
     <View testID="fill" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title={FILL_COPY.title} back />
-      {sized && left ? (
-        <Result picks={sized} left={left} onChange={() => setSized(null)} />
+      {sized ? (
+        <Result picks={sized.picks} left={sized.left} onChange={() => setSized(null)} />
       ) : (
         <PickList
           candidates={candidates}
           picked={picked}
           onToggle={(key) => setPicked((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : cur.length >= MAX_PICKS ? cur : [...cur, key]))}
-          onSize={() => setSized(picked.map((k) => candidates.find((c) => c.key === k)).filter((c): c is Candidate => c != null))}
+          onSize={() => {
+            if (!left) return;
+            const picks = picked.map((k) => candidates.find((c) => c.key === k)).filter((c): c is Candidate => c != null);
+            setSized({ picks, left: { ...left } });
+          }}
           disabled={!left}
         />
       )}
@@ -179,6 +186,10 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { toast, show: showToast, undo } = useUndoToast();
+  const router = useRouter();
+  // One log per sizing: after Log all, the button is done until Undo (QA 2 on #421: a second tap
+  // logged the same meal twice)
+  const [logged, setLogged] = useState<string | null>(null);
 
   const total = totalsOf(picks, servings);
   const room = Math.max(0, left.calories);
@@ -196,6 +207,7 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
     });
 
   const logAll = async () => {
+    if (logged) return;
     setBusy(true);
     setError(null);
     try {
@@ -211,7 +223,9 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
         },
         { slot, tz, at: now() },
       );
+      setLogged(id);
       showToast(`${FILL_COPY.logged} · ${SLOT_LABEL[slot]}`, () => {
+        setLogged(null);
         deleteMeal(db, id).catch((e: unknown) => console.warn('fill: undo failed', e instanceof Error ? e.message : e));
       });
       AccessibilityInfo.announceForAccessibility(`${FILL_COPY.logged} to ${SLOT_LABEL[slot]}`);
@@ -227,7 +241,7 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
       <ScrollView contentContainerStyle={styles.content}>
         <View testID="fill-summary" accessibilityLiveRegion="polite" style={[styles.card, { backgroundColor: t.surface }]}>
           <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
-            {FILL_COPY.fills(groupThousands(total.kcal), groupThousands(room), String(total.proteinG), String(Math.max(0, Math.round(left.proteinG))))}
+            {FILL_COPY.fills(groupThousands(total.kcal), groupThousands(room), String(total.proteinG), Math.max(0, Math.round(left.proteinG)))}
           </Text>
           {over > 0 ? <Text style={[caption, { color: t.text }]}>{FILL_COPY.over(groupThousands(over))}</Text> : null}
           {left.proteinG <= 0 ? <Text style={[caption, { color: t.muted }]}>{FILL_COPY.proteinDone}</Text> : null}
@@ -301,7 +315,14 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
             {error}
           </Text>
         ) : null}
-        <Button title={FILL_COPY.logAll} busy={busy} disabled={busy || toLog.length === 0} onPress={() => void logAll()} />
+        {logged ? (
+          <>
+            <Button title={FILL_COPY.logged} disabled onPress={() => undefined} />
+            <Button variant="secondary" title={FILL_COPY.done} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+          </>
+        ) : (
+          <Button title={FILL_COPY.logAll} busy={busy} disabled={busy || toLog.length === 0} onPress={() => void logAll()} />
+        )}
       </View>
       <UndoToast toast={toast} onUndo={undo} />
     </View>

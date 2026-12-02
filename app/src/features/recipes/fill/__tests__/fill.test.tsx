@@ -135,6 +135,34 @@ it('sizes the picks protein first within what’s left, then logs one exact meal
   await waitFor(() => expect(meals()).toHaveLength(0));
 });
 
+it('logs once per sizing: the summary stays put, Log all is done until Undo (QA 2 on #421)', async () => {
+  await eaten(1400, 110); // 600 kcal and 40 g left
+  await renderRouter(routes, { initialUrl: '/' });
+  await pickAndSize([/^Greek yogurt/, /^Turkey chili/]);
+  const summaryText = () => String(within(screen.getByTestId('fill-summary')).getByText(/^Fills /).props.children);
+  const was = summaryText();
+  await fireEvent.press(screen.getByRole('button', { name: FILL_COPY.logAll }));
+  await waitFor(() => expect(meals()).toHaveLength(1));
+  // Sized against the day as it was: logging doesn't re-size against the new "left"
+  expect(summaryText()).toBe(was);
+  expect(screen.queryByText(/^Over by/)).toBeNull();
+  expect(screen.queryByRole('button', { name: FILL_COPY.logAll })).toBeNull();
+  expect(screen.getByRole('button', { name: FILL_COPY.logged })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: FILL_COPY.logged }));
+  expect(meals()).toHaveLength(1);
+  expect(screen.getByRole('button', { name: FILL_COPY.done })).toBeOnTheScreen();
+
+  // Undo: the meal goes, and Log all is back for this sizing
+  await fireEvent.press(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(meals()).toHaveLength(0));
+  expect(await screen.findByRole('button', { name: FILL_COPY.logAll })).toBeEnabled();
+});
+
+it('protein past its target reads as what\u2019s left, not "66.5 of 40" (QA 2\u2019s nit)', () => {
+  expect(FILL_COPY.fills('598', '600', '66.5', 40)).toBe('Fills 598 of 600 kcal · 66.5 g protein (40 left)');
+  expect(FILL_COPY.fills('598', '600', '30', 40)).toBe('Fills 598 of 600 kcal · 30 of 40 g protein');
+});
+
 it('a pick with no room shows at 0, "No room today"; stepping it up says how far over (the PM)', async () => {
   await eaten(1850, 100); // 150 kcal left
   await renderRouter(routes, { initialUrl: '/' });

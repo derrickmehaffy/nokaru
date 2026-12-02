@@ -16,12 +16,15 @@ export const FILL_COPY = {
   proteinDone: "Protein's done for today",
   noProteinPicks: 'None of these has protein',
   over: (kcal: string) => `Over by ${kcal} kcal`,
-  fills: (kcal: string, kcalLeft: string, p: string, pLeft: string) => `Fills ${kcal} of ${kcalLeft} kcal · ${p} of ${pLeft} g protein`,
+  // Past its target, protein reads "66.5 g protein (40 left)" (QA 2's nit on #421)
+  fills: (kcal: string, kcalLeft: string, p: string, pLeft: number) =>
+    `Fills ${kcal} of ${kcalLeft} kcal · ${Number(p) > pLeft ? `${p} g protein (${pLeft} left)` : `${p} of ${pLeft} g protein`}`,
   fewer: (name: string) => `Fewer ${name}`,
   more: (name: string) => `More ${name}`,
   meal: 'Meal',
   logAll: 'Log all',
   change: 'Change the picks',
   logged: 'Logged',
+  done: 'Done',
   couldntLog: "Couldn't log that. Try again.",
 } as const;
