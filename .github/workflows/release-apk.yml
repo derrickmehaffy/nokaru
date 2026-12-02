@@ -226,7 +226,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           path: .gate-tools
-          sparse-checkout: app/scripts
+          sparse-checkout: |
+            app/scripts
+            scripts/release
           persist-credentials: false
 
       - name: The gate scripts are there
@@ -241,6 +243,18 @@ jobs:
             fi
           done
           echo "Gate scripts from ${WORKFLOW_SHA:-unknown}"
+
+      # Security's release condition (#424): the merged manifest's permissions, declared permissions,
+      # exported components and foreground-service types must match the allow-list, both ways. The
+      # checker comes from the workflow's commit (like the gate scripts); the allow-list from the
+      # RELEASE ref, because it is the list reviewed with the code being shipped (a hotfix from an
+      # older tag keeps its own). Signing doesn't change the manifest, so the unsigned APK is the
+      # one to read. aapt2: the runner SDK's newest build-tools. A failure here means sign never runs.
+      - name: Manifest matches the allow-list
+        working-directory: .
+        run: |
+          node .gate-tools/scripts/release/manifest-check.mjs "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" \
+            --allowlist scripts/release/manifest-allowlist.json
 
       - name: Enable KVM for the emulator
         working-directory: .
