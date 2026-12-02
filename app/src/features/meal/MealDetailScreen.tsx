@@ -21,6 +21,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { isFromReceipt, RECEIPT_COPY } from '@/features/photo/receipt';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
@@ -570,7 +571,10 @@ function MealEditor({
               </View>
             ) : status ? (
               <View accessibilityLiveRegion="polite" style={[styles.badge, { backgroundColor: t.surfaceHi }]}>
-                <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>{status}</Text>
+                {/* A settled receipt meal says where it came from; any other state ("Re-estimating…") wins */}
+                <Text style={[caption, { color: t.text, fontFamily: fonts.body600 }]}>
+                  {status === 'Estimate' && isFromReceipt(meal) ? RECEIPT_COPY.fromReceipt : status}
+                </Text>
               </View>
             ) : null}
           </View>
