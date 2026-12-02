@@ -18,7 +18,7 @@ export const photoCopy = {
   deleteOne: 'Delete photo',
   deleteAll: 'Delete all',
   deleteAllTitle: 'Delete all progress photos?',
-  deleteAllBody: 'This deletes {count} photos from this phone. It can’t be undone.',
+  deleteAllBody: 'This deletes {count} {photos} from this phone. It can’t be undone.',
   cancel: 'Cancel',
   close: 'Close',
   turnOff: 'Turn off progress photos',
@@ -39,7 +39,13 @@ export const photoCopy = {
   compareEmpty: 'Take at least two {pose} photos on different days to compare.',
   from: 'From',
   to: 'To',
-  signOutWarning: 'Signing out deletes your {count} progress photos from this phone.',
+  signOutWarning: 'Signing out deletes your {count} progress {photos} from this phone.',
+  signOutAnyway: 'Sign out and delete them',
+  switchWarning: 'Either way, the {count} progress {photos} on this phone {are} deleted.',
 } as const;
 
-export const pfmt = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
+/** Fills `{name}`s; `{photos}` and `{are}` follow `count` (1 photo is, 2 photos are). */
+export const pfmt = (s: string, vars: Record<string, string | number>) => {
+  const all: Record<string, string | number> = { photos: vars.count === 1 ? 'photo' : 'photos', are: vars.count === 1 ? 'is' : 'are', ...vars };
+  return s.replace(/\{(\w+)\}/g, (_, k: string) => String(all[k]));
+};
