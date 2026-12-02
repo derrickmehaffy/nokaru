@@ -5,7 +5,7 @@
  */
 import Storage from 'expo-sqlite/kv-store';
 import { sql } from 'drizzle-orm';
-import { PRESETS, SLOTS, weekOf } from '@nokaru/shared';
+import { PRESETS, SLOTS, setsFor, weekOf } from '@nokaru/shared';
 
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
@@ -15,6 +15,7 @@ import type { GymRow } from '@/features/gyms/schema';
 import { startLinkTarget } from '@/features/widget/startLink';
 import { lastWeights, nextSequenceNo, saveSession, type LastWeight, type SessionDraftInput } from '../data';
 import {
+  changeGym,
   createRepeatDraft,
   DRAFT_KEY,
   isOpenDraft,
@@ -398,6 +399,50 @@ describe('an open repeat draft (Move, Today, the widget)', () => {
     expect(broken.repeat).toBeUndefined();
     const orphan = upgradeDraft({ ...JSON.parse(JSON.stringify(d)), repeatOf: undefined })!;
     expect(orphan.repeat).toBeUndefined();
+  });
+
+  it("requiredSetLeft: a repeat with more working sets than the plan week keeps the slot current until its last set (QA M13)", () => {
+    const d = build();
+    const slot = 'leg-press' as SlotId;
+    const week = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: false }).requiredSets;
+    // The precondition that tells slotSets from setsFor: the repeat asks for more than the week does
+    expect(slotSets(d, slot).requiredSets).toBe(3);
+    expect(week).toBeLessThan(3);
+    const tick = (draft: GymDraft, n: number): GymDraft => {
+      const row = draft.exercises[slot];
+      // Warm-ups and the first n working sets done
+      const sets = row.sets.map((x) => ({ ...x, done: x.warmup || x.setIndex <= n }));
+      return { ...draft, exercises: { ...draft.exercises, [slot]: { ...row, sets } } };
+    };
+    for (let n = 0; n < 3; n++) expect([n, requiredSetLeft(tick(d, n), slot)]).toEqual([n, true]);
+    expect(requiredSetLeft(tick(d, 3), slot)).toBe(false);
+  });
+
+  describe('changeGym on a repeat (before the first set)', () => {
+    const otherGym = { clientId: 'g-other', equipment: PRESETS['big-box'] } as unknown as GymRow;
+    // That gym's own last-used picks differ from the repeat's (and name every slot)
+    const lastUsedThere = Object.fromEntries(SLOTS.map((x) => [x, x])) as Record<SlotId, string | null>;
+
+    it('keeps a slot the repeated session skipped out of the session (QA M9)', () => {
+      const d = build();
+      expect(d.exercises['lat-pulldown' as SlotId].skippedForSession).toBe(true);
+      const moved = changeGym(d, { gym: otherGym, lastUsed: lastUsedThere, last: {} });
+      expect(moved.gymClientId).toBe('g-other');
+      for (const slot of ['lat-pulldown', 'seated-leg-curl', 'shoulder-press'] as SlotId[]) {
+        expect([slot, moved.exercises[slot]]).toEqual([slot, expect.objectContaining({ exercise: null, sets: [], skippedForSession: true })]);
+      }
+    });
+
+    it("keeps the repeated session's pick where the new gym can do it, not that gym's last-used (QA M14)", () => {
+      const d = build();
+      const moved = changeGym(d, { gym: otherGym, lastUsed: lastUsedThere, last: {} });
+      // The repeat did the dumbbell bench and the cable row; the gym's last-used says the machines
+      expect(moved.exercises['chest-press' as SlotId].exercise).toBe('db-bench');
+      expect(moved.exercises['seated-row' as SlotId].exercise).toBe('cable-row');
+      expect(moved.exercises['leg-press' as SlotId].exercise).toBe('leg-press');
+      // And the repeat's set counts stay
+      expect(working(moved, 'chest-press')).toBe(2);
+    });
   });
 
   it("requiredSetLeft follows the repeat's own counts", () => {
