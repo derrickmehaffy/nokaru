@@ -21,10 +21,11 @@ export type { RecoveryHint } from './rules';
 export { recoveryHintFor } from './rules';
 
 export const recoveryCopy = {
+  // Short for the 360 dp cover (App 1 on #493); the sheet says the rest
   line: {
-    restingHr: 'Your overnight heart rate is above your usual. Fine to train; the lighter option is there if you want it.',
-    hrv: 'Your overnight HRV is below your usual. Fine to train; the lighter option is there if you want it.',
-    both: 'Your overnight heart rate and HRV are off your usual. Fine to train; the lighter option is there if you want it.',
+    restingHr: 'Overnight heart rate above your usual. Lighter is an option.',
+    hrv: 'Overnight HRV below your usual. Lighter is an option.',
+    both: 'Overnight numbers off your usual. Lighter is an option.',
   },
   lighter: 'Go lighter today',
   why: 'Why?',

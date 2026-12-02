@@ -80,6 +80,12 @@ describe('HRV (when an app writes it)', () => {
     expect(recoveryHintFor(hrv([...base, 40, 41, 39, 40, 42, 40, 38]), TODAY, opts)).toEqual({ show: true, signal: 'hrv', nights: 'sustained', origin: OURA });
   });
 
+  it('a near-constant source needs about a 10% drop (the 0.1 ln floor), not any tiny one', () => {
+    const flat = Array.from({ length: 30 }, () => 50);
+    expect(recoveryHintFor(hrv([...flat, 48, 48, 48, 48, 48, 48, 48]), TODAY, opts)).toEqual({ show: false, why: 'usual' });
+    expect(recoveryHintFor(hrv([...flat, 44, 44, 44, 44, 44, 44, 44]), TODAY, opts)).toMatchObject({ show: true, signal: 'hrv' });
+  });
+
   it('needs at least 3 nights in the 7 and 14 usual nights', () => {
     expect(recoveryHintFor(hrv([...base, null, null, null, null, null, 38, 38]), TODAY, opts)).toEqual({ show: false, why: 'learning' });
     expect(recoveryHintFor(hrv([...base.slice(0, 13), 40, 40, 40, 40, 40, 40, 40]), TODAY, opts)).toEqual({ show: false, why: 'learning' });
@@ -118,8 +124,9 @@ describe('nights and apps', () => {
     expect(pickOrigin([], ZEPP)).toBeNull();
   });
 
-  it('learnedNights counts the nights from the current app (Settings: "N of 14")', () => {
-    expect(learnedNights(steady([55, 55, 55]), TODAY)).toBe(33);
+  it('learnedNights counts the usual nights the rule uses (not the last 3), from the current app (Settings: "N of 14")', () => {
+    expect(learnedNights(steady([55, 55, 55]), TODAY)).toBe(30);
+    expect(learnedNights(resting([...Array.from({ length: 13 }, () => 55), 55, 55, 55]), TODAY)).toBe(13);
     expect(learnedNights([], TODAY)).toBe(0);
   });
 });

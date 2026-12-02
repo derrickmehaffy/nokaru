@@ -60,6 +60,10 @@ it('the sheet names the app and says it is a hint, not medical advice', async ()
   expect(screen.getByText('It’s a hint about training, not medical advice.')).toBeOnTheScreen();
 });
 
+it('the gym-day line fits the 360 dp cover: at most 60 characters (App 1 on #493)', () => {
+  for (const line of Object.values(recoveryCopy.line)) expect(line.length).toBeLessThanOrEqual(60);
+});
+
 it('words only: no score, readiness, colour, diagnosis or alarm words, and no numbers', () => {
   const all = JSON.stringify(recoveryCopy).toLowerCase();
   expect(all).not.toMatch(/score|readiness|illness|infection|overtrain|abnormal|risk|sick|warning|danger|\bred\b|amber|green|bpm|ms\b|\d/);

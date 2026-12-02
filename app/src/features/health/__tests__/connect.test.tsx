@@ -465,6 +465,17 @@ describe('Recovery hint (P11)', () => {
     expect(await screen.findByText('Learning your usual: 0 of 14 nights.')).toBeOnTheScreen();
   });
 
+  it('turning it back on reads the whole 35 nights again', async () => {
+    connected();
+    setRecoveryState({ on: false, lastReadAt: '2026-12-01T15:00:00.000Z' });
+    recoveryFake({ restingHr: true, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Recovery hint' }));
+    await waitFor(() => expect(readRecoveryState().on).toBe(true));
+    // Cleared by the switch; a read since may have set it again, never to the old value
+    expect(readRecoveryState().lastReadAt).not.toBe('2026-12-01T15:00:00.000Z');
+  });
+
   it('denied: stays off, says so, with a way to Health Connect and no re-ask', async () => {
     connected();
     const asked = recoveryFake({ restingHr: false, hrv: false });

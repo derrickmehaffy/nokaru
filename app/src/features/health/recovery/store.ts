@@ -2,7 +2,8 @@
  * The recovery hint's nights and switch (P11, design §1 and §4), on this device only: kv-store
  * `health.recovery`, never synced, never sent, never logged. Small (at most KEEP_NIGHTS nights of two
  * numbers), rebuilt from Health Connect after a reinstall. Cleared with the Health Connect connection
- * (clearHealthConnection), so sign-out and every account wipe forget it.
+ * (clearHealthConnection), so sign-out and every account wipe forget it, and on every forced
+ * sign-out but two-step, like progress photos (auth/state.ts clearLocalSession; PM on #493).
  */
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';

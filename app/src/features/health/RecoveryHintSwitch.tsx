@@ -75,7 +75,8 @@ export function RecoveryHintSwitch() {
         setDenied(true);
         return;
       }
-      setRecoveryState({ on: true, granted: true, onSince: new Date(now()).toISOString() });
+      // Turned (back) on: read the whole 35 nights again
+      setRecoveryState({ on: true, granted: true, onSince: new Date(now()).toISOString(), lastReadAt: null });
       await syncNow(db);
     } finally {
       setBusy(false);
