@@ -124,7 +124,7 @@ so the address never appears in a request or proxy log.
 
 **The host is normalised before any check reads it.** The URL is parsed the WHATWG way (so the
 host is lowercase and an international name is punycode), then **every** trailing dot is stripped.
-A host with an empty label after that (`a..example.com`, `localhost..`) is refused. So
+A host with an empty label after that (`a..example.com`) is refused; `localhost..` becomes `localhost`, which the rules below refuse. So
 `nokaru.app.`, `API.NOKARU.APP..` and `localhost.` meet the same rules as `nokaru.app` and
 `localhost`, and the answer's `site` uses the normalised host.
 

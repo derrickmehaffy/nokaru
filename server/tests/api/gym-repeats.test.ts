@@ -132,6 +132,17 @@ describe('the connector (§5)', () => {
     expect(JSON.stringify(out)).not.toContain(other.clientId);
   });
 
+  it('a repeat resolves to its own source, not to whichever of the user’s sessions comes first (the clientId filter, QA 3 on #486)', async () => {
+    const u = await seedUser('Wren Sample');
+    // An older session first, so a read without the clientId filter would find it instead
+    await create({ localDate: day(1), sequenceNo: 1, planWeek: 1 }, u);
+    const source = (await create({ localDate: day(2), sequenceNo: 2, planWeek: 1 }, u)).body.data;
+    await create({ localDate: day(3), sequenceNo: 2, planWeek: 1, repeatOf: source.clientId }, u);
+    const { raw } = await issueGrant(u, AREAS, 'nokaru.read');
+    const out = okOf(await callTool(raw, 'list_workouts', { from: day(1), to: day(10) })) as { sessions: Array<{ date: string; kind: string; repeatOfSession: number | null }> };
+    expect(out.sessions.find((s) => s.date === day(3))).toMatchObject({ kind: 'repeat', repeatOfSession: 2 });
+  });
+
   it('get_next_session counts plan sessions only: a repeat or routine never moves it; a plan session does', async () => {
     const u = await seedUser('Uma Sample');
     const { raw } = await issueGrant(u, AREAS, 'nokaru.read');
