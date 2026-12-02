@@ -136,3 +136,40 @@ describe('ready-for-qa shellcheck step', () => {
     assert.match(r.out, /ready-for-qa: PASS .*shellcheck: NOT RUN, not installed \(1 \.sh file\(s\) changed\)/);
   });
 });
+
+describe('ready-for-qa changed-file list (git diff -z)', () => {
+  it('shellchecks a non-ASCII file name, which git would otherwise quote and the step would skip', () => {
+    const r = run(fixture({ branch: { 'tools/café.sh': WARN_CD } }));
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /tools\/café\.sh/);
+    assert.match(r.out, /SC2164/);
+    const ok = run(fixture({ branch: { 'tools/naïve.sh': CLEAN } }));
+    assert.equal(ok.status, 0, ok.out);
+    assert.match(ok.out, /shellcheck: ok \(1 file\(s\)\)/);
+  });
+
+  it('handles names git quotes even with core.quotePath off (a double quote, a backslash)', () => {
+    const r = run(fixture({ branch: { 'tools/we"ird.sh': WARN_CD, 'tools/back\\slash.sh': CLEAN } }));
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /we"ird\.sh/);
+    assert.match(r.out, /shellcheck -S warning on 2 changed \.sh file\(s\)/);
+  });
+
+  it('sends a non-ASCII app file to the app step too (it reaches the node_modules check)', () => {
+    const r = run(fixture({ branch: { 'app/src/é.ts': 'export const x = 1;\n' } }));
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /app\/node_modules missing/);
+  });
+
+  it('fails closed when git diff fails, instead of checking nothing and passing', () => {
+    const work = fixture({ branch: { 'tools/a.sh': WARN_CD } });
+    const bin = mkdtempSync(join(base, 'gitwrap-'));
+    const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\nif [ "$1" = diff ] && [ "$2" = -z ]; then exit 3; fi\nexec ${JSON.stringify(realGit)} "$@"\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    const r = run(work, { PATH: `${bin}:${fakeBin}:${process.env.PATH}` });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /ready-for-qa: FAIL .*git diff against origin\/main failed/);
+  });
+});
+

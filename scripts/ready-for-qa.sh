@@ -100,7 +100,11 @@ else
   note "main: not merged (--no-merge)"
 fi
 
-changed=$(git diff --name-only "$(git merge-base origin/main HEAD)" HEAD)
+# -z: names exactly as stored. Without it git quotes unusual names ("caf\303\251.sh"), and every
+# step below would miss them. One name per line after this is safe: hygiene (step 4) refuses names
+# with control characters, newlines included.
+base=$(git merge-base origin/main HEAD) || finish fail "no merge base with origin/main"
+changed=$(git diff -z --name-only "$base" HEAD | tr '\0' '\n') || finish fail "git diff against origin/main failed"
 app_files=$(printf '%s\n' "$changed" | grep -E '^(app/|server/src/shared/)' || true)
 server_files=$(printf '%s\n' "$changed" | grep -E '^server/' || true)
 
@@ -237,7 +241,6 @@ step "Repo hygiene"
 node --test .github/scripts/tracked-files.test.mjs >/dev/null || finish fail "tracked-files tests"
 node .github/scripts/tracked-files.mjs || finish fail "repo hygiene (tracked symlinks or node_modules)"
 note "hygiene: ok"
-
 
 # 5. Mergeable with main
 step "Mergeable with main"
