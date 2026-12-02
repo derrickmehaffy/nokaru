@@ -14,7 +14,7 @@ import { sessionKind } from '@nokaru/shared';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
-import { fmt } from './copy';
+import { copy, fmt } from './copy';
 import { nextSequenceNo } from './data';
 import { createRepeatDraft, doneSlotsOf, isOpenDraft, loadDraft, type GymDraft, type RepeatFill } from './draft';
 import { newId } from './ids';
@@ -114,12 +114,11 @@ export function repeatSourceOf(db: Db, row: Pick<WorkoutSessionRow, 'repeatOf' |
 
 /**
  * A saved session's title when it is a repeat, as the gym day's header named it: "Repeat ·
- * Session 7 · Dec 1" from its source (`source`, repeatSourceOf), or "Repeat · Session 12" with its own
- * number when the source isn't on this phone. Null for a plan or routine session (their usual title).
+ * Session 7 · Dec 1" from its source (`source`, repeatSourceOf), or just "Repeat" when the source
+ * isn't on this phone (gym-repeats.md §3; never the row's own number, which is the plan's). Null for
+ * a plan or routine session (their usual title).
  */
-export function savedRepeatTitle(row: Pick<WorkoutSessionRow, 'repeatOf' | 'routineId' | 'sequenceNo'>, source: RepeatSourceRef | null): string | null {
+export function savedRepeatTitle(row: Pick<WorkoutSessionRow, 'repeatOf' | 'routineId'>, source: RepeatSourceRef | null): string | null {
   if (sessionKind(row) !== 'repeat') return null;
-  return source
-    ? fmt('gym.header.repeat', { n: source.sequenceNo, date: shortDate(source.localDate) })
-    : fmt('gym.header.repeat.short', { n: row.sequenceNo });
+  return source ? fmt('gym.header.repeat', { n: source.sequenceNo, date: shortDate(source.localDate) }) : copy['gym.saved.repeat.unknown'];
 }

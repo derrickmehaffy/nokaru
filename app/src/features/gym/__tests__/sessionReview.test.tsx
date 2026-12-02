@@ -217,12 +217,12 @@ describe('a repeat (P14 phase 2, gym-repeats.md): its title names the repeated s
     expect(screen.queryByText(/Session 4 · Week 2/)).toBeNull();
   });
 
-  it('with its source not on this phone (another device, deleted): "Repeat · Session 4", its own number', async () => {
+  it('with its source not on this phone (another device, deleted): just "Repeat" (gym-repeats.md §3)', async () => {
     repeat('b1000000-0000-4000-8000-00000000abcd');
     await renderRouter(routes, { initialUrl: `/history/session/${R}` });
     await screen.findByTestId('session-review');
-    expect(screen.getByText(/Repeat · Session 4$/)).toBeTruthy();
-    expect(screen.queryByText(/Week 2/)).toBeNull();
+    expect(screen.getByText(/· Repeat$/)).toBeTruthy();
+    expect(screen.queryByText(/Session 4|Week 2/)).toBeNull();
   });
 
   it('a plan session keeps "Session 4 · Week 2"', async () => {

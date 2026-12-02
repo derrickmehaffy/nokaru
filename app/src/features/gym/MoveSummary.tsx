@@ -65,7 +65,8 @@ const walkMinutes = (s: WorkoutSessionRow): number | null =>
 
 /**
  * The Recent sessions row for a session or a bonus walk. A repeat (gym-repeats.md) reads "Repeat ·
- * Session 7 · Dec 2 · 12 sets": its source's number (`source`, else its own), and its own day.
+ * Session 7 · Dec 2 · 12 sets": its source's number and its own day; "Repeat · Dec 2 · 12 sets"
+ * when the source isn't on this phone (§3: no number).
  */
 export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null = null): string {
   const min = walkMinutes(s);
@@ -74,7 +75,7 @@ export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null =
     return fmt(walk ? 'move.recent.walk' : 'move.recent.finisher', { date: shortDate(s.localDate), min });
   }
   const vars = { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') };
-  if (sessionKind(s) === 'repeat') return fmt('move.recent.repeat', { ...vars, n: source?.sequenceNo ?? s.sequenceNo });
+  if (sessionKind(s) === 'repeat') return source ? fmt('move.recent.repeat', { ...vars, n: source.sequenceNo }) : fmt('move.recent.repeat.unknown', vars);
   return fmt('move.recent.row', vars);
 }
 

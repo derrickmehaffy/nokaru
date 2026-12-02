@@ -334,7 +334,7 @@ describe('migrations (append-only)', () => {
     const before = h.db.all<Record<string, unknown>>(sql`select * from workout_sessions`);
     h.upgrade();
     const after = h.db.all<Record<string, unknown>>(sql`select * from workout_sessions`);
-    expect(after).toEqual(before.map((r) => ({ ...r, enrichment: null, effort: null })));
+    expect(after).toEqual(before.map(laterSessionColumns));
   });
 
   it('upgrading a 0015 database to 0016 keeps every meal and session, and starts with no activities', () => {

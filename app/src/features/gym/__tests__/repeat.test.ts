@@ -614,11 +614,11 @@ describe('a saved repeat\'s title (gym-repeats.md, phase 2)', () => {
     expect(recentRow(row, src)).toBe('Repeat · Session 7 · Dec 2 · 1 set');
   });
 
-  it('a source not on this phone, or deleted: "Repeat · Session {its own number}"', () => {
+  it('a source not on this phone, or deleted: just "Repeat", never its own number (gym-repeats.md §3)', () => {
     const row = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(91), localDate: '2026-12-02', repeatOf: UUID(77) }));
     expect(repeatSourceOf(db, row)).toBeNull();
-    expect(savedRepeatTitle(row, null)).toBe('Repeat · Session 9');
-    expect(recentRow(row, null)).toBe('Repeat · Session 9 · Dec 2 · 1 set');
+    expect(savedRepeatTitle(row, null)).toBe('Repeat');
+    expect(recentRow(row, null)).toBe('Repeat · Dec 2 · 1 set');
     const again = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(92), repeatOf: UUID(7) }));
     db.run(sql`update workout_sessions set deletedAt = ${'2026-12-02T00:00:00.000Z'} where clientId = ${UUID(7)}`);
     expect(repeatSourceOf(db, again)).toBeNull();
