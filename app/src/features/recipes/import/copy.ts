@@ -13,6 +13,7 @@ export const IMPORT_COPY = {
   denied: 'The camera is off for Nokaru · choose a photo instead',
   pickFailed: "Couldn't open that photo · try another",
   failed: "Couldn't read that photo · try again or type the recipe",
+  tooManyImports: "That's today's 20 recipe imports · type the recipe or import tomorrow",
   unavailable: "Your server can't read recipe photos yet.",
   sourcePhoto: 'Imported from a photo',
   banner: 'Imported from a photo · check everything before saving',

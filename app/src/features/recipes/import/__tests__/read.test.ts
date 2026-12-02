@@ -109,6 +109,8 @@ describe('readRecipePhoto', () => {
     expect(await readRecipePhoto(JPEG)).toEqual({ ok: false, message: IMPORT_COPY.offline, offline: true });
     api.mockRejectedValueOnce(new ApiError('server', { status: 429, body: { error: { details: { code: 'daily_limit' } } } }));
     expect(await readRecipePhoto(JPEG)).toEqual({ ok: false, message: "Today's estimates are used up · type the recipe instead" });
+    api.mockRejectedValueOnce(new ApiError('server', { status: 429, body: { error: { details: { code: 'too_many_imports' } } } }));
+    expect(await readRecipePhoto(JPEG)).toEqual({ ok: false, message: IMPORT_COPY.tooManyImports });
     api.mockRejectedValueOnce(new Error('boom'));
     expect(await readRecipePhoto(JPEG)).toEqual({ ok: false, message: IMPORT_COPY.failed });
   });

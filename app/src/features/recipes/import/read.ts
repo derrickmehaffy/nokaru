@@ -1,5 +1,5 @@
 /**
- * Recipe import from a photo (recipe import design, contract B): the photo is resized on the phone
+ * Recipe import from a photo (docs/contracts/recipe-import.md §2, #451): the photo is resized on the phone
  * and read by `POST /api/estimate/photo` with `mode=recipe`. That call stores nothing and counts as
  * one estimate; what it reads only fills New recipe, which the user checks and saves.
  *
@@ -83,10 +83,12 @@ function recipeForm(jpeg: Uint8Array): FormData {
   return form;
 }
 
-/** Why a read failed, in the import's words (limits as for meals: one read is one estimate). */
+/** Why a read failed, in the import's words (limits as for meals: one read is one estimate, plus the import cap). */
 export function importMessage(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.kind === 'offline') return IMPORT_COPY.offline;
+    // The import cap (recipe-import.md §2: 20 a day), apart from the estimate limits
+    if (e.code === 'too_many_imports') return IMPORT_COPY.tooManyImports;
     if (e.code === 'daily_limit' || e.code === 'budget' || e.code === 'user_budget' || e.code === 'in_flight' || e.status === 413 || e.status === 415 || e.code?.startsWith('image_'))
       return mealPhotoMessage(e).replace('type the meal', 'type the recipe');
   }
