@@ -28,6 +28,8 @@ import { staircase } from './staircase';
 import { StepsProgress } from './StepsProgress';
 import { ActiveProgress } from '@/features/activity/ActiveProgress';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
+import { HeldWeighIns } from '@/features/health/HeldWeighIns';
+import { healthCopy } from '@/features/health/copy';
 import { WaterProgress } from './WaterProgress';
 import { WeightChart } from './WeightChart';
 import {
@@ -251,7 +253,7 @@ export function ProgressScreen() {
             key={w.clientId}
             testID="weigh-in"
             accessible
-            accessibilityLabel={`${shortDate(w.localDate)}: ${value}${queued ? ', not synced yet' : ''}`}
+            accessibilityLabel={`${shortDate(w.localDate)}: ${value}${w.source === 'health_connect' ? `, ${healthCopy['health.weight.via']}` : ''}${queued ? ', not synced yet' : ''}`}
             style={styles.row}
           >
             <View style={{ flex: 1, gap: 2 }}>
@@ -262,6 +264,7 @@ export function ProgressScreen() {
                   <Text style={[caption, { color: t.muted }]}>Not synced yet</Text>
                 </View>
               ) : null}
+              {w.source === 'health_connect' ? <Text style={[caption, { color: t.muted }]}>{healthCopy['health.weight.via']}</Text> : null}
             </View>
             <Text style={[styles.rowValue, { color: t.text }]}>{value}</Text>
           </View>
@@ -279,6 +282,7 @@ export function ProgressScreen() {
             <View style={styles.column}>
               {hero}
               {stairsEl}
+              <HeldWeighIns />
               {list}
             </View>
             <View style={styles.column}>
@@ -304,6 +308,7 @@ export function ProgressScreen() {
             {activeEl}
             {liftsEl}
             {historyEl}
+            <HeldWeighIns />
             {list}
           </>
         )}
