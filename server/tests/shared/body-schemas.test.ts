@@ -77,10 +77,23 @@ describe('bodyIssues', () => {
     expect(codes({ localDate: '2026-12-03', measuredAt: '2026-12-03T08:00:00Z' })).toEqual(['body_date_out_of_range']);
   });
 
-  it('measuredAt within a day of localDate', () => {
+  it('measuredAt within a day of localDate, by measuredAt’s UTC date (as an activity’s startedAt)', () => {
     expect(codes({ measuredAt: '2026-11-30T01:00:00Z' })).toEqual([]);
+    expect(codes({ measuredAt: '2026-12-02T23:59:00Z' })).toEqual([]);
     expect(codes({ measuredAt: '2026-11-29T23:00:00Z' })).toEqual(['body_measured_at_out_of_range']);
-    expect(codes({ measuredAt: '2026-12-02T01:00:00Z' })).toEqual(['body_measured_at_out_of_range']);
+    expect(codes({ measuredAt: '2026-12-03T00:00:00Z' })).toEqual(['body_measured_at_out_of_range']);
+  });
+
+  it('an evening west of UTC and a morning east of it are the same day (QA 3)', () => {
+    // 9 pm in Los Angeles is 05:00 UTC the next day; 7 am in Kiritimati is 17:00 UTC the day before
+    expect(codes({ localDate: '2026-12-01', measuredAt: '2026-12-01T21:00:00-08:00' })).toEqual([]);
+    expect(codes({ localDate: '2026-12-01', measuredAt: '2026-12-01T07:00:00+14:00' })).toEqual([]);
+    expect(codes({ localDate: '2026-12-01', measuredAt: '2026-11-28T21:00:00-08:00' })).toEqual(['body_measured_at_out_of_range']);
+  });
+
+  it('a localDate more than a day after now is out of range (the upper bound, fixed now)', () => {
+    expect(codes({ localDate: '2026-12-02', measuredAt: '2026-12-02T08:00:00Z' })).toEqual([]);
+    expect(codes({ localDate: '2026-12-05', measuredAt: '2026-12-05T08:00:00Z' })).toEqual(['body_date_out_of_range']);
   });
 
   it('messages name the field, never the value', () => {
