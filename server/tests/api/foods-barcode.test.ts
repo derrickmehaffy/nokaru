@@ -42,6 +42,9 @@ afterAll(async () => {
   await teardownStrapi();
 });
 beforeEach(async () => {
+  // A background refresh started by the previous test finishes before anything is reset, so it
+  // can't call OFF or write the cache during this one (QA 3 on #416: a Postgres-only flake)
+  await service().settled();
   calls.length = 0;
   next = () => ({ kind: 'found', raw: fixture });
   await getStrapi().db.query(CACHE).deleteMany({});
@@ -170,7 +173,9 @@ describe('the cache (§2)', () => {
     next = () => ({ kind: 'unavailable' });
     expect((await lookup(CHEERIOS)).body.found).toBe(true);
     await service().settled();
+    // Still stale, so this lookup starts another refresh: wait for it too
     expect((await lookup(CHEERIOS)).body.name).toBe('Cheerios');
+    await service().settled();
   });
 });
 
