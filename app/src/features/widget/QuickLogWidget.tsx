@@ -5,8 +5,10 @@
  * React Compiler is off for this file ('use no memo'), as the library requires.
  *
  *   2 × 1 (minimum)        Log meal · + Water
+ *   3 × 1                  Log meal · + Water · Start workout
  *   4 × 1 (default), 4 × 2 Log meal · Weigh in · + Water · Start workout
  *   2 × 2                  the four, two by two
+ * Buttons in a row are equal width, and every label stays on one line.
  *   signed out / no profile: "Open Nokaru to get started", which opens the app
  *
  * Each action is a deep link handled by the receiver (modules/nokaru-widget-link, QuickLog.kt):
@@ -28,8 +30,13 @@ export const WIDGET_CLICK_ACTION = 'NOKARU_OPEN';
 /** What the widget store says the widget may show. */
 export type WidgetMode = 'ready' | 'signedOut';
 
-/** Below this width (dp) only two actions fit at 48 dp or more with their labels. */
-export const FOUR_ACROSS_MIN_WIDTH = 220;
+/**
+ * From these widths (dp) three, then four, actions fit on one line each at 48 dp or more. Cover
+ * cells are about 80 dp wide: the launcher reports about 156 dp at 2 × 1, 242 at 3 × 1 and 327 at
+ * 4 × 1 on the folded Fold (device check, #395).
+ */
+export const THREE_ACROSS_MIN_WIDTH = 200;
+export const FOUR_ACROSS_MIN_WIDTH = 290;
 /** From this height (dp) a narrow widget has room for a second row. */
 export const TWO_ROWS_MIN_HEIGHT = 150;
 /** Outer padding and the gap around each action (dp). */
@@ -39,6 +46,7 @@ const GAP = 3;
 /** The rows of actions for a widget of `width` × `height` dp. */
 export function quickLogRows(width: number, height: number): WidgetAction[][] {
   if (width >= FOUR_ACROSS_MIN_WIDTH) return [['meal', 'weight', 'water', 'start']];
+  if (width >= THREE_ACROSS_MIN_WIDTH) return [['meal', 'water', 'start']];
   if (height >= TWO_ROWS_MIN_HEIGHT) {
     return [
       ['meal', 'water'],
@@ -91,7 +99,9 @@ function ActionButton({ action, p, token }: { action: WidgetAction; p: Palette; 
       clickActionData={token ? { action, token } : { action }}
       accessibilityLabel={A11Y[action]}
       style={{
+        // Width 0 plus flex 1: equal shares of the row, whatever the label lengths
         flex: 1,
+        width: 0,
         height: 'match_parent',
         margin: GAP,
         paddingHorizontal: 4,
@@ -105,7 +115,8 @@ function ActionButton({ action, p, token }: { action: WidgetAction; p: Palette; 
       <SvgWidget svg={icon(action, p.accent)} style={{ width: 22, height: 22 }} />
       <TextWidget
         text={LABEL[action]}
-        maxLines={2}
+        // One line: the size shrinks to fit (never "+" / "Water")
+        maxLines={1}
         truncate="END"
         style={{
           marginTop: 4,

@@ -38,8 +38,14 @@ const clickables = (n: WidgetTree) => walk(n).filter((x) => props(x).clickAction
 const texts = (n: WidgetTree) => walk(n).map((x) => props(x).text).filter(Boolean);
 
 const TOKEN = 'ab'.repeat(32);
-// Cover-screen cells are about 72 × 84 dp (spec §1); the launcher's sizes include its padding.
-const COVER = { '2x1': [144, 84], '4x1': [288, 84], '4x2': [288, 168], '2x2': [144, 168] } as const;
+// What the Pixel launcher reported on the folded Fold's cover (device check, #395).
+const COVER = {
+  '2x1': [156, 84],
+  '3x1': [242, 84],
+  '4x1': [327, 84],
+  '4x2': [327, 168],
+  '2x2': [156, 168],
+} as const;
 
 function draw(size: keyof typeof COVER, mode: 'ready' | 'signedOut' = 'ready', theme: 'light' | 'dark' = 'dark') {
   const [width, height] = COVER[size];
@@ -51,6 +57,37 @@ describe('the actions at each size', () => {
     const tree = draw('2x1');
     expect(clickables(tree).map((c) => props(c).clickActionData?.action)).toEqual(['meal', 'water']);
     expect(texts(tree)).toEqual(['Log meal', '+ Water']);
+  });
+
+  it('3 × 1: Log meal · + Water · Start workout (no Weigh in)', () => {
+    const tree = draw('3x1');
+    expect(clickables(tree).map((c) => props(c).clickActionData?.action)).toEqual(['meal', 'water', 'start']);
+    expect(texts(tree)).toEqual(['Log meal', '+ Water', 'Start workout']);
+    expect(clickables(tree).map((c) => props(c).accessibilityLabel)).toEqual([
+      'Log a meal in Nokaru',
+      'Add water in Nokaru',
+      'Start a workout in Nokaru',
+    ]);
+  });
+
+  it('the narrowest 3 × 1 and 4 × 1 still give 48 dp each', () => {
+    for (const w of [200, 290]) {
+      const rows = quickLogRows(w, 84);
+      expect(actionCellSize(w, 84, rows).w).toBeGreaterThanOrEqual(48);
+    }
+    expect(quickLogRows(199, 84)).toEqual([['meal', 'water']]);
+    expect(quickLogRows(289, 84)).toEqual([['meal', 'water', 'start']]);
+  });
+
+  it('buttons in a row are equal width (width 0, weight 1) and labels stay on one line', () => {
+    for (const size of ['2x1', '3x1', '4x1'] as const) {
+      const tree = draw(size);
+      for (const c of clickables(tree)) {
+        expect(c.props).toMatchObject({ width: 0, weight: 1 });
+        const label = walk(c).find((x) => x.type === 'TextWidget')!;
+        expect(label.props).toMatchObject({ maxLines: 1, adjustsFontSizeToFit: true });
+      }
+    }
   });
 
   it('4 × 1 (default): Log meal · Weigh in · + Water · Start workout', () => {
@@ -92,7 +129,7 @@ describe('the actions at each size', () => {
   });
 
   it('without a token the actions still open the app (untrusted): no token key at all', () => {
-    const tree = buildWidgetTree(renderQuickLog({ mode: 'ready', width: 288, height: 84, token: null }).dark);
+    const tree = buildWidgetTree(renderQuickLog({ mode: 'ready', width: 327, height: 84, token: null }).dark);
     for (const c of clickables(tree)) expect(props(c).clickActionData).toEqual({ action: props(c).clickActionData?.action });
   });
 

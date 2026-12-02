@@ -30,6 +30,9 @@ const WIDGET = {
   maxResizeWidth: '420dp',
   maxResizeHeight: '220dp',
   resizeMode: 'horizontal|vertical',
+  // The widget picker's preview: a static picture of the 4 × 1 layout in the dark theme (a device
+  // screenshot, cropped; redo it if the layout changes). Copied to res/drawable by the library.
+  previewImage: './assets/widget-quicklog-preview.png',
   // No periodic update: the widget changes only when the app redraws it (sign-in, sign-out).
   updatePeriodMillis: 0,
 };

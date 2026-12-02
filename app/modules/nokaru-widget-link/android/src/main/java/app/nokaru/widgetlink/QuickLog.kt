@@ -10,21 +10,30 @@ import com.reactnativeandroidwidget.RNWidgetProvider
  * name "QuickLog"; plugins/withQuickLogWidget.js points the manifest's receiver here). Not exported:
  * only the system and this app's own PendingIntents reach it.
  *
- * A tap with the widget's action ([WidgetLinks.CLICK_ACTION]) opens the app here, at once (an
- * activity can only be started from a widget tap while the tap is being delivered), with the token
- * as an intent extra. The library's own size check runs first and may swallow the tap, as it does
- * for its own actions. Everything else (updates, resizes, OPEN_APP) is the library's.
+ * A tap with the widget's action ([WidgetLinks.CLICK_ACTION]), or the signed-out face's OPEN_APP,
+ * always opens the app here, at once (an activity can only be started from a widget tap while the
+ * tap is being delivered). The library's size checks run first: a stale tap still opens the app,
+ * untrusted, and the widget is redrawn ([WidgetClickPolicy]); the library alone would swallow it.
+ * Everything else (updates, resizes) is the library's.
  */
 class QuickLog : RNWidgetProvider() {
   override fun onReceive(context: Context, intent: Intent) {
+    val clickAction = intent.getStringExtra("clickAction")
     val click = intent.action == context.packageName + ".WIDGET_CLICK" &&
-      intent.getStringExtra("clickAction") == WidgetLinks.CLICK_ACTION
+      (clickAction == WidgetLinks.CLICK_ACTION || clickAction == WidgetLinks.OPEN_APP)
     if (!click) {
       super.onReceive(context, intent)
       return
     }
     val widgetId = intent.getIntExtra("widgetId", -1)
-    if (NokaruClickGate.consumeStaleTap(context, javaClass.simpleName, widgetId, intent)) return
-    WidgetLinks.open(context, intent.getBundleExtra("clickActionData"))
+    // correctSize first: it records the measured size, as the library does.
+    val corrected = NokaruClickGate.correctSize(context, widgetId, intent)
+    val outdated = !corrected && NokaruClickGate.isOutdated(context, widgetId, intent)
+    val plan = WidgetClickPolicy.plan(corrected, outdated)
+    if (plan.open) {
+      if (clickAction == WidgetLinks.OPEN_APP) WidgetLinks.openApp(context)
+      else WidgetLinks.open(context, intent.getBundleExtra("clickActionData"), plan.trusted)
+    }
+    if (plan.redraw) NokaruClickGate.requestRedraw(context, javaClass.simpleName, widgetId)
   }
 }

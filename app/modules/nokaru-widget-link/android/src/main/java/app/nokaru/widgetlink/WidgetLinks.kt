@@ -15,6 +15,8 @@ import android.os.SystemClock
 object WidgetLinks {
   /** The widget's custom click action (src/features/widget/QuickLogWidget.tsx WIDGET_CLICK_ACTION). */
   const val CLICK_ACTION = "NOKARU_OPEN"
+  /** The library's "open the app" action (the signed-out face): handled here too, see QuickLog. */
+  const val OPEN_APP = "OPEN_APP"
 
   /** Intent extras on the activity intent: never part of the nokaru:// URI. */
   const val EXTRA_TOKEN = "app.nokaru.widget.TOKEN"
@@ -29,8 +31,14 @@ object WidgetLinks {
 
   private val TOKEN = Regex("^[0-9a-f]{64}$")
 
-  /** The activity intent for a tap, or null when the payload names no known action. */
-  fun buildIntent(context: Context, data: Bundle?, now: Long): Intent? {
+  /** Whether [value] has the token's shape (64 lowercase hex characters). */
+  fun isToken(value: String?): Boolean = value != null && TOKEN.matches(value)
+
+  /**
+   * The activity intent for a tap, or null when the payload names no known action. [trusted]
+   * false: no token extra (the tap only opens the screen).
+   */
+  fun buildIntent(context: Context, data: Bundle?, now: Long, trusted: Boolean = true): Intent? {
     val action = data?.get("action") as? String ?: return null
     val uri = LINKS[action] ?: return null
     // Our own launcher activity, explicitly: no other app can answer it.
@@ -39,7 +47,7 @@ object WidgetLinks {
       .setComponent(component)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val token = data.get("token") as? String
-    if (token != null && TOKEN.matches(token)) {
+    if (trusted && isToken(token)) {
       intent.putExtra(EXTRA_TOKEN, token)
       intent.putExtra(EXTRA_ISSUED_AT, now)
     }
@@ -47,12 +55,22 @@ object WidgetLinks {
   }
 
   /** Opens the app for a tap. Every failure is swallowed: a tap never crashes the receiver. */
-  fun open(context: Context, data: Bundle?) {
+  fun open(context: Context, data: Bundle?, trusted: Boolean = true) {
     try {
-      val intent = buildIntent(context, data, SystemClock.elapsedRealtime()) ?: return
+      val intent = buildIntent(context, data, SystemClock.elapsedRealtime(), trusted) ?: return
       context.startActivity(intent)
     } catch (_: RuntimeException) {
       // No activity to open (being updated, disabled): nothing happens.
+    }
+  }
+
+  /** Opens the app on its launch screen, as the library's OPEN_APP does. Never throws. */
+  fun openApp(context: Context) {
+    try {
+      val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+      context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: RuntimeException) {
+      // No activity to open: nothing happens.
     }
   }
 
@@ -64,7 +82,7 @@ object WidgetLinks {
     if (intent == null) return null
     if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
     val token = intent.getStringExtra(EXTRA_TOKEN) ?: return null
-    if (!TOKEN.matches(token)) return null
+    if (!isToken(token)) return null
     val issuedAt = intent.getLongExtra(EXTRA_ISSUED_AT, -1L)
     val age = now - issuedAt
     if (issuedAt < 0 || age < 0) return null
