@@ -67,7 +67,7 @@ const T = '2026-11-28T12:00:00.000Z';
 const laterSessionColumns = (r: unknown) => ({ ...(r as object), enrichment: null });
 /** Columns later migrations add to gyms, as an upgraded row holds them (0018). */
 const laterGymColumns = (r: unknown) => ({ ...(r as object), plates: null });
-/** Columns later migrations add to meal_entries, as an upgraded row holds them (0015, 0019). */
+/** Columns later migrations add to meal_entries, as an upgraded row holds them (0015, 0020). */
 const laterMealColumns = (r: unknown) => ({ ...(r as object), hasPhoto: 0, estimateAdjustment: null, photoKind: null });
 const SESSION_ID = 'b0000000-0000-4000-8000-000000000001';
 
@@ -90,7 +90,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0019 in order, 0019_receipt_photo_kind last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0020 in order, 0020_receipt_photo_kind last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -112,9 +112,10 @@ describe('migrations (append-only)', () => {
       '0016_activity_sessions',
       '0017_session_enrichment',
       '0018_gym_plates',
-      '0019_receipt_photo_kind',
+      '0019_user_recipes',
+      '0020_receipt_photo_kind',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -123,7 +124,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_receipt_photo_kind.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -221,12 +222,19 @@ describe('migrations (append-only)', () => {
     ]);
   });
 
-  it('0019 only adds the nullable receipt mark to meal_entries', () => {
-    expect(statements('0019_receipt_photo_kind.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `photoKind` text;']);
+  it('the user_recipes migration only creates its table and the documentId index', () => {
+    expect(statements('0019_user_recipes.sql').map((st) => st.split('(')[0].trim())).toEqual([
+      'CREATE TABLE `user_recipes`',
+      'CREATE UNIQUE INDEX `user_recipes_documentId_unique` ON `user_recipes`',
+    ]);
   });
 
-  it('upgrading a 0018 database to 0019 keeps every meal, none of them from a receipt', () => {
-    const h = memoryDbUpTo('0018_gym_plates');
+  it('0020 only adds the nullable receipt mark to meal_entries', () => {
+    expect(statements('0020_receipt_photo_kind.sql')).toEqual(['ALTER TABLE `meal_entries` ADD `photoKind` text;']);
+  });
+
+  it('upgrading a 0019 database to 0020 keeps every meal, none of them from a receipt', () => {
+    const h = memoryDbUpTo('0019_user_recipes');
     h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, calories, proteinG, source, hasPhoto)
       values ('a8000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-12-02', 'lunch', 'Sub', 640, 31, 'photo', 1)`);
     const before = h.db.all<Record<string, unknown>>(sql`select * from meal_entries`);

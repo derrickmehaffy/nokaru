@@ -20,7 +20,8 @@ import m0015 from './0015_meal_photo_fields.sql';
 import m0016 from './0016_activity_sessions.sql';
 import m0017 from './0017_session_enrichment.sql';
 import m0018 from './0018_gym_plates.sql';
-import m0019 from './0019_receipt_photo_kind.sql';
+import m0019 from './0019_user_recipes.sql';
+import m0020 from './0020_receipt_photo_kind.sql';
 
   export default {
     journal,
@@ -44,7 +45,8 @@ m0015,
 m0016,
 m0017,
 m0018,
-m0019
+m0019,
+m0020
     }
   }
   
