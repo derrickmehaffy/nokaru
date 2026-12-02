@@ -74,8 +74,9 @@ export function finisherCard(s: CardioSelection): { title: string; lines: string
 }
 
 /**
- * "Then one light set … before {lifts}." for the slots done this session that have a
- * warm-up set, in the day's order, named as this session's picks (a swap reads as the swap).
+ * "Then a light warm-up set before {lifts}; …" for the slots done this session that have
+ * warm-up rows (the library's warm-up lifts and the first lift, syncWarmups), in the day's order,
+ * named as this session's picks (a swap reads as the swap).
  * Null when none.
  */
 export function warmupSetsLine(d: GymDraft): string | null {
