@@ -155,6 +155,13 @@
       "when": 1796177998890,
       "tag": "0021_activity_distance_source",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1796199873434,
+      "tag": "0022_sleep_nights",
+      "breakpoints": true
     }
   ]
 }

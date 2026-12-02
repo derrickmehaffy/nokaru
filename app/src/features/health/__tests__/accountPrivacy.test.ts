@@ -134,8 +134,10 @@ describe('Health Connect belongs to the account that connected', () => {
   it('(a) A connected, signs out; B signs in: nothing is read or uploaded for B until B connects', async () => {
     const guard = createAccountGuard(db);
     await accountAConnectsAndSyncs(guard);
+    // Sleep from your watch was on (P7): its pinned app, apps seen and last read go with the rest
+    setHealthState({ sleepOn: true, sleepOrigin: 'com.example.watch', sleepOrigins: ['com.example.watch'], lastSleepReadAt: '2026-12-02T15:00:00.000Z' });
     await signOut();
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [] });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [], sleepOn: false, sleepOrigin: null, sleepOrigins: [], lastSleepReadAt: null });
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
     await accountBSignsIn(guard);
     await bStaysNotConnectedUntilConnecting();
@@ -156,7 +158,7 @@ describe('Health Connect belongs to the account that connected', () => {
     await accountAConnectsAndSyncs(guard);
     wipeLocal(db);
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [] });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [], sleepOn: false, sleepOrigin: null, sleepOrigins: [], lastSleepReadAt: null });
     expect(db.select().from(dailySteps).all()).toEqual([]);
   });
 

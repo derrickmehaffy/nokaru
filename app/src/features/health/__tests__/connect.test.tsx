@@ -244,7 +244,7 @@ describe('connect Health Connect', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Skip for now. You can type entries yourself.' }));
     expect(await screen.findByRole('button', { name: 'Health Connect, Not connected' })).toBeOnTheScreen();
     expect(hc.calls).not.toContain('requestStepsPermission');
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [] });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [], sleepOn: false, sleepOrigin: null, sleepOrigins: [], lastSleepReadAt: null });
     expect(listOps(mockDb)).toEqual([]);
   });
 });

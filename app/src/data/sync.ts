@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasUserRecipes } from '@/features/appConfig/appConfig';
+import { serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -69,6 +69,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   my_foods: 'my-foods',
   activity_sessions: 'activity-sessions',
   user_recipes: 'user-recipes',
+  sleep_nights: 'sleep-nights',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -86,6 +87,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'my_foods',
   'activity_sessions',
   'user_recipes',
+  'sleep_nights',
   'check_ins',
 ];
 /**
@@ -103,9 +105,11 @@ export { AHEAD_OF_SERVER } from './ahead';
  * but answers 404 anyway.
  *  - `user_recipes`: app-config `userRecipes` (user-recipes.md §7; QA 2: a 1.4 server got a 404
  *    pull on every sync).
+ *  - `sleep_nights`: app-config `sleepNights` (sleep.md §5).
  */
 const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   user_recipes: serverHasUserRecipes,
+  sleep_nights: serverHasSleepNights,
 };
 /** The server doesn't announce this entity: no request for it now. */
 export const entityOff = (entity: EntityName): boolean => {
@@ -467,6 +471,8 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'week
   daily_steps: 'localDate',
   // One live row per Health Connect record (docs/contracts/activity.md §1); merges: activityClash
   activity_sessions: 'hcRecordId',
+  // One live row per night (sleep.md §1): a 409 already_exists is adopted; the next re-read updates it
+  sleep_nights: 'localDate',
 };
 
 type Row = Record<string, unknown>;

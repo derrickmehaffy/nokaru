@@ -28,7 +28,7 @@ export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
  * read and lose `minVersionCode`.
  */
 const AppConfigSchema = z
-  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional() })
+  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional(), sleepNights: z.unknown().optional() })
   .passthrough();
 
 /**
@@ -61,6 +61,8 @@ interface AppConfigState {
   barcodeLookup: boolean;
   /** The server stores a workout's `distanceSource` (activity.md §1a: `gpsDistance`): only then GPS distance is offered. */
   gpsDistance: boolean;
+  /** The server keeps sleep nights (sleep.md §5: `sleepNights`): only then Sleep from your watch is offered and sleep syncs. */
+  sleepNights: boolean;
   fetchedAt: number | null;
   /**
    * The installed versionCode when the cache was written. After an upgrade it differs, and the
@@ -74,7 +76,7 @@ interface AppConfigState {
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; sleepNights?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
@@ -87,12 +89,13 @@ function load(): AppConfigState {
       receiptPhoto: cache.receiptPhoto === true,
       barcodeLookup: cache.barcodeLookup === true,
       gpsDistance: cache.gpsDistance === true,
+      sleepNights: cache.sleepNights === true,
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
       cachedFor: Number.isInteger(cache.cachedFor) ? (cache.cachedFor as number) : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sleepNights: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
   }
 }
 
@@ -119,6 +122,8 @@ export const serverHasReceiptPhoto = (): boolean => useAppConfig.getState().rece
 export const serverHasBarcodeLookup = (): boolean => useAppConfig.getState().barcodeLookup;
 /** Whether the server stores a workout's distance source (app-config `gpsDistance: true`), as last read. */
 export const serverHasGpsDistance = (): boolean => useAppConfig.getState().gpsDistance;
+/** Whether the server keeps sleep nights (app-config `sleepNights: true`), as last read. */
+export const serverHasSleepNights = (): boolean => useAppConfig.getState().sleepNights;
 
 const shouldFetch = (last: number | null, at: number) => last == null || at - last >= REFETCH_MS || at < last;
 
@@ -174,11 +179,12 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
       const receiptPhoto = body.receiptPhoto === true;
       const barcodeLookup = body.barcodeLookup === true;
       const gpsDistance = body.gpsDistance === true;
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, fetchedAt: t, cachedFor: installed });
+      const sleepNights = body.sleepNights === true;
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sleepNights, fetchedAt: t, cachedFor: installed });
       try {
         Storage.setItemSync(
           APP_CONFIG_KEY,
-          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, fetchedAt: t, cachedFor: installed }),
+          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sleepNights, fetchedAt: t, cachedFor: installed }),
         );
       } catch {
         // cache only
@@ -209,5 +215,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sleepNights: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
 }
