@@ -17,6 +17,7 @@ import {
   needsUpdate,
   refreshAppConfig,
   resetAppConfig,
+  serverHasRecipeImportPhoto,
   showUpdatePrompt,
   SNOOZE_MS,
   useAppConfig,
@@ -80,7 +81,7 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, fetchedAt: NOW, cachedFor: 2 });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, fetchedAt: NOW, cachedFor: 2 });
   });
 
   it('gymHrPatch only when the server says exactly true (activity.md §2; QA 2 on #357)', async () => {
@@ -221,6 +222,41 @@ describe('refreshAppConfig', () => {
       });
     }
     expect(loaded).toEqual([true, false, false, false]);
+  });
+
+  it('recipeImportPhoto only when the server says exactly true, and counts only with userRecipes (recipe import design)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, recipeImportPhoto: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().recipeImportPhoto).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ recipeImportPhoto: true });
+    // Without My recipes there's nothing to import into
+    expect(serverHasRecipeImportPhoto()).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, userRecipes: true, recipeImportPhoto: true } };
+    await refreshAppConfig({ force: true });
+    expect(serverHasRecipeImportPhoto()).toBe(true);
+    for (const odd of ['true', 1, null, { photo: true }]) {
+      answer = { status: 200, body: { minVersionCode: 10200, userRecipes: true, recipeImportPhoto: odd } };
+      await refreshAppConfig({ force: true });
+      expect(useAppConfig.getState().recipeImportPhoto).toBe(false);
+      expect(serverHasRecipeImportPhoto()).toBe(false);
+    }
+  });
+
+  it('recipeImportPhoto: read back from the cache only when literally true, and reset clears it', () => {
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, recipeImportPhoto: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().recipeImportPhoto);
+        mod.resetAppConfig();
+        loaded.push(mod.useAppConfig.getState().recipeImportPhoto);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false, false, false, false, false]);
   });
 
   it('barcodeLookup only when the server says exactly true (foods-barcode.md §5)', async () => {
