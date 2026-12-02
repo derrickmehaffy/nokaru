@@ -652,6 +652,12 @@ export const ACTIVITY_EARLIEST = '2010-01-01T00:00:00Z';
 export const ActivityPause = z.object({ from: IsoDateTime, to: IsoDateTime });
 
 /**
+ * A session's effort (session-effort.md, v1.6): the user's own 0–10 rating of the whole session
+ * (Foster's CR-10), on gym and activity sessions alike. Null or absent: not rated.
+ */
+export const SessionEffort = z.int().min(0).max(10);
+
+/**
  * Where an activity's `distanceM` came from (activity.md §1a, v1.6): the phone's GPS while tracking,
  * Health Connect, or typed. Null or absent: unknown (apps ≤ 1.5, and rows from before 1.6).
  */
@@ -676,6 +682,8 @@ export const ActivitySessionInput = z.object({
   /** v1.6 (activity.md §1a): sent only with a distance, and only when the server announces `gpsDistance`. */
   distanceSource: Nullable(DistanceSource),
   feel: Nullable(z.enum(['easy', 'ok', 'hard'])),
+  /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. Never derived from `feel`. */
+  effort: Nullable(SessionEffort),
   notes: Nullable(z.string().trim().max(500)),
   source: z.enum(['nokaru', 'health_connect']),
   hcRecordId: Nullable(z.string().trim().min(1).max(128)),
@@ -911,6 +919,8 @@ export const WorkoutSessionInput = z.object({
   somethingHurt: Nullable(SomethingHurt),
   /** v1.4.0, additive: the whole session's Health Connect numbers (activity.md §2); health data. */
   enrichment: Nullable(ActivityEnrichment),
+  /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. */
+  effort: Nullable(SessionEffort),
 });
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
