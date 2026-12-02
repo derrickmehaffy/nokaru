@@ -49,6 +49,8 @@ export interface PendingWeighIn {
   time: string;
   offsetSeconds: number | null;
   kg: number;
+  /** The day it's saved on, worked out by the read that held it (QA 2 on #446); older entries lack it. */
+  localDate?: string;
 }
 
 export const WEIGHT_PENDING_CAP = 10;
@@ -65,7 +67,8 @@ function readPending(v: unknown): PendingWeighIn[] {
         Number.isFinite(Date.parse(p.time)) &&
         typeof p.kg === 'number' &&
         Number.isFinite(p.kg) &&
-        (p.offsetSeconds === null || (typeof p.offsetSeconds === 'number' && Number.isFinite(p.offsetSeconds))),
+        (p.offsetSeconds === null || (typeof p.offsetSeconds === 'number' && Number.isFinite(p.offsetSeconds))) &&
+        (p.localDate === undefined || (typeof p.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.localDate))),
     )
     .slice(-WEIGHT_PENDING_CAP);
 }

@@ -87,7 +87,8 @@ export interface WeightRowLite {
 }
 
 export type WeightAction =
-  | { kind: 'create'; w: HcWeight }
+  /** `localDate`: the day the held reading was given when it was held (Yes saves it on that day). */
+  | { kind: 'create'; w: HcWeight; localDate?: string }
   | { kind: 'update'; clientId: string; w: HcWeight }
   | { kind: 'delete'; clientId: string }
   /** Far from the trend: held for "Is this you?" on this device, not saved until Yes. */
@@ -144,8 +145,14 @@ export function planWeights(a: {
     }
     if (a.rejected?.has(w.id)) continue;
     if (liveTwin(a.rows, w.id, Date.parse(w.time), kg)) continue;
-    if (a.held?.has(w.id)) continue;
-    out.push(isOdd(kg, a.trendKg ?? null) ? { kind: 'hold', w } : { kind: 'create', w });
+    const odd = isOdd(kg, a.trendKg ?? null);
+    // Held already: an update refreshes the held copy (QA 2 on #446); one no longer far from the
+    // trend is imported like any other and leaves the held list
+    if (a.held?.has(w.id)) {
+      out.push(...(odd ? [{ kind: 'hold' as const, w }] : [{ kind: 'unhold' as const, id: w.id }, { kind: 'create' as const, w }]));
+      continue;
+    }
+    out.push(odd ? { kind: 'hold', w } : { kind: 'create', w });
   }
   for (const id of deleted) {
     if (a.held?.has(id)) out.push({ kind: 'unhold', id });
@@ -170,19 +177,26 @@ function rowsHere(db: Db): WeightRowLite[] {
     .all();
 }
 
-/** Updates the held list for hold and unhold actions: newest WEIGHT_PENDING_CAP, by time. */
-function applyHolds(actions: readonly WeightAction[]): void {
+/**
+ * Updates the held list for hold and unhold actions: a hold replaces any held copy of the same record
+ * (an update refreshes it), each with the day this read gives it; newest WEIGHT_PENDING_CAP, by time.
+ */
+function applyHolds(actions: readonly WeightAction[], tz: string): void {
   const holds = actions.filter((a): a is Extract<WeightAction, { kind: 'hold' }> => a.kind === 'hold');
   const unholds = new Set(actions.filter((a): a is Extract<WeightAction, { kind: 'unhold' }> => a.kind === 'unhold').map((a) => a.id));
   if (!holds.length && !unholds.size) return;
-  const next = [...readHealthState().weightPending.filter((p) => !unholds.has(p.id)), ...holds.map(({ w }): PendingWeighIn => ({ id: w.id, time: w.time, offsetSeconds: w.offsetSeconds, kg: w.kg }))]
+  const replaced = new Set(holds.map((h) => h.w.id));
+  const next = [
+    ...readHealthState().weightPending.filter((p) => !unholds.has(p.id) && !replaced.has(p.id)),
+    ...holds.map(({ w }): PendingWeighIn => ({ id: w.id, time: w.time, offsetSeconds: w.offsetSeconds, kg: w.kg, localDate: localDateOfWeight(w, tz) })),
+  ]
     .sort((x, y) => Date.parse(x.time) - Date.parse(y.time))
     .slice(-WEIGHT_PENDING_CAP);
   setHealthState({ weightPending: next });
 }
 
 async function apply(db: Db, actions: readonly WeightAction[], tz: string): Promise<number> {
-  applyHolds(actions);
+  applyHolds(actions, tz);
   let n = 0;
   for (const a of actions) {
     if (a.kind === 'hold' || a.kind === 'unhold') continue;
@@ -190,7 +204,8 @@ async function apply(db: Db, actions: readonly WeightAction[], tz: string): Prom
       if (a.kind === 'delete') {
         await enqueue(db, { entity: 'weight_entries', clientId: a.clientId, op: 'delete' });
       } else {
-        const fields = { measuredAt: new Date(Date.parse(a.w.time)).toISOString(), localDate: localDateOfWeight(a.w, tz), weightKg: round3(a.w.kg) };
+        const localDate = a.kind === 'create' && a.localDate ? a.localDate : localDateOfWeight(a.w, tz);
+        const fields = { measuredAt: new Date(Date.parse(a.w.time)).toISOString(), localDate, weightKg: round3(a.w.kg) };
         if (a.kind === 'create') {
           await enqueue(db, { entity: 'weight_entries', clientId: newClientId(), op: 'create', payload: { ...fields, source: 'health_connect', externalId: a.w.id } });
         } else {
@@ -302,7 +317,8 @@ export async function confirmHeldWeighIn(db: Db, id: string, tz: string): Promis
   setHealthState({ weightPending: readHealthState().weightPending.filter((x) => x.id !== id) });
   // Belt and braces (Security on #446): only a Health Connect id and a possible weight are ever saved
   if (!p || !isHcId(p.id) || !Number.isFinite(p.kg) || !(round3(p.kg) > KG_MIN && round3(p.kg) < KG_MAX) || !Number.isFinite(Date.parse(p.time))) return;
-  await apply(db, [{ kind: 'create', w: { id: p.id, origin: '', time: p.time, offsetSeconds: p.offsetSeconds, kg: p.kg, automatic: true } }], tz);
+  // The day the read gave it when it was held (QA 2 on #446); `tz` only for entries held before that
+  await apply(db, [{ kind: 'create', w: { id: p.id, origin: '', time: p.time, offsetSeconds: p.offsetSeconds, kg: p.kg, automatic: true }, localDate: p.localDate }], tz);
 }
 
 /** "Is this you?" No: it's dropped, and that record is never held or imported again. */
