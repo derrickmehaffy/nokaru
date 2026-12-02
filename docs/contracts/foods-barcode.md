@@ -146,6 +146,10 @@ A scanned food is saved as the user's own My food with **`source: "label"`** (de
   the endpoint answers 503 `lookup_unavailable`. Set, it must be **one email address** (no spaces,
   commas or line breaks, so nothing can be injected into the User-Agent): checked at boot, and the
   server refuses to start with anything else.
+- **`OFF_FAKE=1`** (local runs and device tests only): a fixed set of test products in place of OFF,
+  with no outside call, announced without a contact. The codes are in `server/.env.example` (GS1's
+  in-store `20` prefix, so none is a real product). Refused at startup like `AI_FAKE`: under
+  `NODE_ENV=production`, on Strapi Cloud, or behind a public https address.
 - **Older apps** (≤ 1.5): no button; their pull parsers drop `barcode` and `dataSource`; their edits
   keep them (§4).
 - **Older servers:** drop both fields as unknown keys, and don't announce the flag.

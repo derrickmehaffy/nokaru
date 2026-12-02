@@ -67,6 +67,14 @@
       ],
       "required": true
     },
+    "barcode": {
+      "type": "string",
+      "maxLength": 14
+    },
+    "dataSource": {
+      "type": "enumeration",
+      "enum": ["openfoodfacts"]
+    },
     "lastUsedAt": {
       "type": "datetime"
     },
