@@ -205,6 +205,23 @@ describe('a recipe of yours', () => {
     expect(db.select().from(mealEntries).all()[0]).toMatchObject({ recipe: 'ur1', source: 'recipe', calories: 520, proteinG: 41 });
   });
 
+  it('not synced yet: the star is off and pressing it stores nothing (QA 2: the canStar mutant)', async () => {
+    db.insert(userRecipes).values(row('c1', { caloriesPerServing: 520, proteinPerServing: 41 })).run();
+    await renderRouter(routes, { initialUrl: '/recipe/local:c1' });
+    const star = await screen.findByRole('switch', { name: 'Favorite' });
+    expect(star.props.accessibilityState).toMatchObject({ disabled: true, checked: false });
+    await fireEvent.press(star);
+    expect(useProfile.getState().profile?.favoriteRecipes ?? []).toEqual([]);
+    expect(screen.queryByText('I made this')).toBeNull();
+  });
+
+  it('no steps: no empty Steps card (QA 2)', async () => {
+    db.insert(userRecipes).values(row('c1', { documentId: 'ur1', steps: [], caloriesPerServing: 520, proteinPerServing: 41 })).run();
+    await renderRouter(routes, { initialUrl: '/recipe/ur1' });
+    expect(await screen.findByText('Your recipe')).toBeOnTheScreen();
+    expect(screen.queryByText('Steps')).toBeNull();
+  });
+
   it('synced, but the estimate failed: add calories or estimate again; no I made this', async () => {
     db.insert(userRecipes).values(row('c1', { documentId: 'ur1', estimate: { status: 'failed', at: '2026-11-28T15:00:00.000Z' } })).run();
     await renderRouter(routes, { initialUrl: '/recipe/ur1' });

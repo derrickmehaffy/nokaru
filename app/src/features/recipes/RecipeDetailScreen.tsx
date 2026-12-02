@@ -138,7 +138,8 @@ function Detail({ recipe }: { recipe: Recipe }) {
             accessibilityState={{ checked: favorite, disabled: !canStar }}
             disabled={!canStar}
             onPress={star}
-            style={styles.headerBtn}
+            // Disabled looks it: your recipe can be a favorite once it has synced (QA 2)
+            style={[styles.headerBtn, !canStar && styles.disabled]}
           >
             <Icon name="star" filled={favorite} color={favorite ? t.accent : t.muted} />
           </Pressable>
@@ -197,17 +198,20 @@ function Detail({ recipe }: { recipe: Recipe }) {
           ))}
         </View>
 
-        <View style={[styles.card, { backgroundColor: t.surface }]}>
-          <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
-            Steps
-          </Text>
-          {recipe.steps.map((step, n) => (
-            <View key={n} style={styles.step}>
-              <Text style={[label, styles.stepN, { color: t.accent, fontFamily: fonts.body600 }]}>{n + 1}</Text>
-              <Text style={[body, { color: t.text, flex: 1 }]}>{step}</Text>
-            </View>
-          ))}
-        </View>
+        {/* Steps are optional on your own recipes: no empty card (QA 2) */}
+        {recipe.steps.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: t.surface }]}>
+            <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+              Steps
+            </Text>
+            {recipe.steps.map((step, n) => (
+              <View key={n} style={styles.step}>
+                <Text style={[label, styles.stepN, { color: t.accent, fontFamily: fonts.body600 }]}>{n + 1}</Text>
+                <Text style={[body, { color: t.text, flex: 1 }]}>{step}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
 
         {own ? (
           <View style={{ gap: 8 }}>
@@ -336,6 +340,7 @@ const styles = StyleSheet.create({
   stepN: { width: 20 },
   footer: { paddingHorizontal: 16, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
   headerBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  disabled: { opacity: 0.4 },
   hide: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, alignSelf: 'center', paddingHorizontal: 8 },
   slots: { flexDirection: 'row', gap: 4 },
   slot: { flex: 1, minHeight: 48, borderRadius: radii.full, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
