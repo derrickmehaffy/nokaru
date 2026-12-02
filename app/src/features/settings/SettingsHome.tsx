@@ -30,6 +30,7 @@ import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
 import { OnePageRow } from './OnePageRow';
+import { WarmupSetsRow } from './WarmupSetsRow';
 import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
@@ -239,6 +240,7 @@ export function SettingsHome() {
         />
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
         <OnePageRow />
+        <WarmupSetsRow />
         <CheckInReminderRow />
       </Section>
 

@@ -505,7 +505,11 @@ describe('review fixes: logged sets are never lost', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('40');
     await fireEvent.press(screen.getByTestId('finish-save'));
     const chest = listSessions(db, 1)[0].sets.filter((x) => x.exerciseId === 'chest-press');
-    expect(chest.every((x) => x.swapId === 'db-bench' && x.weight === 40)).toBe(true);
+    expect(chest.every((x) => x.swapId === 'db-bench')).toBe(true);
+    // Its working sets keep the lift's weight; its warm-ups (the first lift's, warm-up ramp) have
+    // their own: 50% and 75% of 40 lb (30 is two 5 lb steps above 20, so the ramp applies).
+    expect(chest.filter((x) => !x.warmup).every((x) => x.weight === 40)).toBe(true);
+    expect(chest.filter((x) => x.warmup).map((x) => x.weight)).toEqual([20, 30]);
     expect(chest.some((x) => x.done)).toBe(true);
   });
 
