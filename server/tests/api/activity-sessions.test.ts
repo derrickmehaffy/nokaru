@@ -339,3 +339,19 @@ describe('heart-rate patches (activity.md §2, after #352)', () => {
     }
   });
 });
+
+describe('distanceSource before the server has it (shared schemas first, activity.md §1a)', () => {
+  it('a session sent with distanceSource is saved as before, without it; a PUT with it changes nothing else', async () => {
+    const res = await create({ distanceM: 1200, distanceSource: 'gps' });
+    expect(res.status).toBe(201);
+    expect(res.body.data).not.toHaveProperty('distanceSource');
+    const edit = await put(res.body.data.documentId, { distanceSource: 'typed', notes: 'Windy' });
+    expect(edit.status).toBe(200);
+    expect(edit.body.data).toMatchObject({ notes: 'Windy', distanceM: 1200 });
+    expect(edit.body.data).not.toHaveProperty('distanceSource');
+  });
+
+  it('an unknown value is still 400, as the shared schema says', async () => {
+    expect((await create({ distanceM: 1200, distanceSource: 'strava' })).status).toBe(400);
+  });
+});
