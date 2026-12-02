@@ -5,14 +5,16 @@ and the data-sources note are Site's. The design and its sources are in
 [`docs/reference/barcode-lookup.md`](../reference/barcode-lookup.md) (#385): option B, where the phone
 asks Nokaru's server and the server asks Open Food Facts (OFF). Additive, and announced by a flag (§5).
 
-## 1. The lookup: `GET /api/foods/barcode/{code}`
+## 1. The lookup: `POST /api/foods/barcode`
 
 Bearer token, role **Member** (Pending and anonymous are 403/401 as on every member route). Answers
-`Cache-Control: private, no-store`.
+`Cache-Control: private, no-store`. Body: `{ "data": { "code": "0016000275287" } }`.
 
-**`{code}`:** 8, 12, 13 or 14 digits with a valid GTIN check digit. Anything else is
-**400 `invalid_barcode`**, before any limit is counted or any lookup made. The app sends only the
-digits it decoded on the phone; no image ever leaves it.
+- **A POST, not a GET** (security on #404): the code stays out of the URL, so the request log and the
+  proxy's access log, which record paths beside the client IP, never hold a barcode.
+- **`code`:** a string of 8, 12, 13 or 14 digits with a valid GTIN check digit. Anything else, or any
+  other key, is **400 `invalid_barcode`**, before any limit is counted or any lookup made. The app
+  sends only the digits it decoded on the phone; no image ever leaves it.
 
 **200, found:**
 
@@ -28,7 +30,7 @@ digits it decoded on the phone; no image ever leaves it.
   "perServing": { "kcal": 140, "proteinG": 3, "nutrients": { "fatG": 2.5, "carbsG": 29, "sodiumMg": 180 } },
   "complete": true,
   "source": { "name": "Open Food Facts", "licence": "ODbL", "url": "https://world.openfoodfacts.org/product/0016000275287" },
-  "fetchedAt": "2026-12-01T12:00:00Z"
+  "fetchedOn": "2026-12-01"
 }
 ```
 
@@ -42,16 +44,18 @@ digits it decoded on the phone; no image ever leaves it.
 | `per100g` | `{ kcal, proteinG, nutrients }`; `kcal` 0–900 and `proteinG` 0–100, either may be null; `nutrients` as my-foods' `Nutrients` (its keys and bounds), only the keys OFF has |
 | `perServing` | the same shape per serving within my-foods' per-serving bounds (`kcal` 0–5,000, `proteinG` 0–500), or **null** when OFF has no serving values |
 | `complete` | false when OFF marks the nutrition facts incomplete, or a value had to be dropped (below) |
-| `source` | always these three values; `url` is the product's OFF page |
-| `fetchedAt` | when the server read it from OFF |
+| `source` | always these three values; `url` is built from the validated digits (the OFF product page), never taken from OFF's answer |
+| `fetchedOn` | the UTC **day** the server read it from OFF: a day, not a time, so it can't show when someone scanned (security on #404) |
 
 - **Units:** kcal from OFF's `energy-kcal`; when only kJ is given, kcal = kJ ÷ 4.184, rounded. Sodium
   is converted from OFF's grams to mg. Salt is never turned into sodium: without a sodium value,
   `sodiumMg` is absent.
 - **Out of bounds:** a value outside its bound is dropped (absent, or null for kcal and protein) and
   `complete` is false. A value is never clamped.
-- **Text** is stored and answered as plain text: trimmed, control characters removed, cut to its
-  length. The app renders it as text, never markup.
+- **Text** is stored and answered as plain text: trimmed, with control, bidirectional-override and
+  zero-width characters removed, then cut to its length. The app renders it as text, never markup.
+- **OFF's answer is parsed strictly:** a body that isn't the expected shape is unreadable (503
+  below), never passed through.
 - **No photos** in v1 (image licences and packaging rights, reference §1).
 
 **200, not found:** `{ "found": false, "barcode": "…" }`, also for a product without a name. The app
@@ -74,16 +78,18 @@ admin editing.
 
 | Field | Rules |
 |---|---|
-| `barcode` | unique |
+| `barcode` | unique, the code as a **GTIN-14** (left-padded with zeros), so one product has one row whether it was scanned as 8, 12, 13 or 14 digits |
 | `payload` | the §1 answer's product fields only, never the whole OFF record; null for a miss |
-| `fetchedAt` | when OFF was read |
+| `fetchedAt` | when OFF was read (server-only; the answer carries only its day) |
 | `notFoundUntil` | for a miss: 24 hours after the read |
 
 - **No owner and no user id.** Nothing in it links a product to a person, and no log line names a
   barcode with a user.
 - **Fresh:** a hit younger than **30 days** answers without calling OFF. **Stale:** an older hit
   answers at once, and the server refreshes it in the background, one refresh per barcode at a time.
-  **A miss** is remembered until `notFoundUntil`.
+  **A miss** (OFF says the product doesn't exist) is remembered until `notFoundUntil`.
+- **Errors are never cached:** an OFF 429, 503, 5xx, timeout or unreadable answer leaves the cache
+  as it was.
 - **Unmodified:** nothing a user edits is ever written to it, so it stays a plain subset of OFF
   (reference §2). A user's food made from a scan is their own `my-foods` row (§4).
 
@@ -94,7 +100,8 @@ admin editing.
   Over either: **429 `too_many_lookups`**.
 - **Server-wide toward OFF:** **12 reads a minute** (OFF allows 15 per IP), shared by every instance.
   When it's spent, a miss answers **503 `lookup_unavailable`** rather than waiting; a cache hit
-  still answers.
+  still answers. A stale entry's background refresh spends from the same budget, and is skipped
+  when it's spent.
 - **Each call to OFF:**
   - only `https://world.openfoodfacts.org`, a fixed host, with the validated digits in the path and
     no redirect followed;
@@ -129,7 +136,9 @@ A scanned food is saved as the user's own My food with **`source: "label"`** (de
   field.
 - **`NOKARU_OFF_CONTACT`** comes from the server's environment, never the repository (COMMON §7).
   Self-hosters set their own address; the default server's address is the owner's decision. Unset,
-  the endpoint answers 503 `lookup_unavailable`.
+  the endpoint answers 503 `lookup_unavailable`. Set, it must be **one email address** (no spaces,
+  commas or line breaks, so nothing can be injected into the User-Agent): checked at boot, and the
+  server refuses to start with anything else.
 - **Older apps** (≤ 1.5): no button; their pull parsers drop `barcode` and `dataSource`; their edits
   keep them (§4).
 - **Older servers:** drop both fields as unknown keys, and don't announce the flag.
@@ -147,7 +156,8 @@ A scanned food is saved as the user's own My food with **`source: "label"`** (de
    below OFF's limit; a fixed host, validated digits, no redirects, a timeout and a size cap; no
    search; text bounded and plain.
 5. **Privacy:** only the digits leave the phone. OFF sees the server's IP and contact, never a user.
-   The cache has no user link, and nothing logs a barcode with a user. The privacy page (Site, 1.6)
+   The code travels in a POST body, so no request or proxy log records it beside an IP. The cache
+   has no user link, and nothing logs a barcode with a user. The answer's date is a day. The privacy page (Site, 1.6)
    says what's sent where; the data-sources note carries the ODbL notice and the cache statement
    (reference §5.7).
 
