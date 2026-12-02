@@ -20,6 +20,7 @@ import { clearProfile, setProfile } from '../state/profile';
 import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
 import { clearReminders } from '../features/reminders/notify';
+import { resetWidgetForSignOut } from '../features/widget/store';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -261,6 +262,10 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   // The reminders are this account's: nothing fires for a signed-out phone. Here, so every way of
   // signing out clears them: the Sign out button, and a forced one (401: expired or revoked session)
   clearReminders();
+  // The quick-log widget: a new token (no tap drawn for this session is trusted again) and the
+  // signed-out face at once. Here, so every sign-out does it: the button, a 401, account delete
+  // and a server switch (both end in this call).
+  resetWidgetForSignOut();
   useSession.getState().setRole(null);
   await withSyncStopped(async () => {
     await deleteToken();
