@@ -270,3 +270,15 @@ describe('the estimator (user-recipes.md §3)', () => {
     expect((await getStrapi().db.query(UID).findOne({ where: { documentId: id } })).caloriesPerServing).toBe(520);
   });
 });
+
+describe('source before the server has it (shared schemas first, recipe-import.md §1)', () => {
+  it('a recipe sent with source saves as before, without it; a PUT with it changes nothing else', async () => {
+    const res = await create({ source: 'Imported from a photo' });
+    expect(res.status).toBe(201);
+    expect(res.body.data).not.toHaveProperty('source');
+    const edit = await put(res.body.data.documentId, { source: 'Grandma', title: 'Bowl' });
+    expect(edit.status).toBe(200);
+    expect(edit.body.data).toMatchObject({ title: 'Bowl' });
+    expect(edit.body.data).not.toHaveProperty('source');
+  });
+});
