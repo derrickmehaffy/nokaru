@@ -47,8 +47,8 @@ declare -A set_to=(
   [NODE_ENV]=development
   [HOST]=127.0.0.1
   [PORT]="$port"
-  [NOKARU_PUBLIC_URL]=
-  [PUBLIC_URL]=
+  [NOKARU_PUBLIC_URL]=""
+  [PUBLIC_URL]=""
   [APP_KEYS]="$(secret),$(secret),$(secret),$(secret)"
   [API_TOKEN_SALT]="$(secret)"
   [ADMIN_JWT_SECRET]="$(secret)"
@@ -56,15 +56,15 @@ declare -A set_to=(
   [JWT_SECRET]="$(secret)"
   [ENCRYPTION_KEY]="$(secret)"
   [END_USERS_SECRET]="$(secret)$(secret)"
-  [TRUSTED_ORIGINS]=
-  [DEV_ADMIN_EMAIL]=
-  [DEV_ADMIN_PASSWORD]=
+  [TRUSTED_ORIGINS]=""
+  [DEV_ADMIN_EMAIL]=""
+  [DEV_ADMIN_PASSWORD]=""
   [DATABASE_CLIENT]=sqlite
   [DATABASE_FILENAME]=.tmp/data.db
   [EMAIL_PROVIDER]=file
-  [ANTHROPIC_API_KEY]=
+  [ANTHROPIC_API_KEY]=""
   [AI_FAKE]=1
-  [ANDROID_CERT_SHA256]=
+  [ANDROID_CERT_SHA256]=""
 )
 # Never written, even if a later .env.example adds them uncommented
 drop='^(CLOUD_[A-Z_]*|DATABASE_(HOST|PORT|NAME|USERNAME|PASSWORD|SSL|URL)|EMAIL_SMTP_[A-Z_]*|RESEND_API_KEY)='
