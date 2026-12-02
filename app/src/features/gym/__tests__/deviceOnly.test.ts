@@ -18,6 +18,7 @@ import { BANDS_TIP_KEY, dismissBandsTip } from '@/features/gyms/bandsTip';
 import { CHECK_IN_REMINDER_KEY, checkInReminderOn, resetCheckInReminderCache, setCheckInReminder } from '@/features/gyms/checkInReminder';
 import { createGym, updateGym } from '@/features/gyms/data';
 import { FIRST_GYM_ASKED_KEY, markFirstGymAsked } from '@/features/gyms/firstRun';
+import { CHECK_SLED_KEY, markCheckSled } from '@/features/gyms/plates';
 import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useSession } from '@/state/session';
@@ -137,6 +138,7 @@ function writeDeviceOnlyState(): { draft: GymDraft } {
   useGymChoice.getState().set(gym.clientId, '2026-11-29');
   useGymPickerReturn.getState().start('move');
   Storage.setItemSync(GYM_HR_AT_KEY, '1796150000000'); // the heart-rate read throttle (B3)
+  markCheckSled(gym.clientId); // "Check your sled weights" (#402)
   for (const k of KEPT_KEYS) Storage.setItemSync(k, k === 'gym.restNotifId' ? 'notif-1' : '1');
 
   // A rated walk (week 5), then its pain answer.
@@ -222,9 +224,9 @@ describe('device-only gym state', () => {
     for (const r of server.requests) expect(r.path).toMatch(allowed);
   });
 
-  it('clearGymAccountState removes the trip, the draft, the bands-tip, first-run and setup-seen flags, and keeps the check-in reminder preference', () => {
+  it('clearGymAccountState removes the trip, the draft, the bands-tip, first-run and setup-seen flags, the check-sled list, and keeps the check-in reminder preference', () => {
     writeDeviceOnlyState();
-    const cleared = [TRIP_KEY, DRAFT_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, READINESS_KEY, GYM_HR_AT_KEY];
+    const cleared = [TRIP_KEY, DRAFT_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, READINESS_KEY, GYM_HR_AT_KEY, CHECK_SLED_KEY];
     for (const k of cleared) expect(Storage.getItemSync(k)).not.toBeNull();
     expect(JSON.parse(Storage.getItemSync(READINESS_KEY)!)).toMatchObject({ tier: 'caution', notes: { joint: true } });
     expect(useGymPickerReturn.getState().host).toBe('move');
