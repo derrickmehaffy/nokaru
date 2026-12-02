@@ -46,6 +46,7 @@ describe('local database', () => {
         'rekey_map',
         'saved_meals',
         'sync_state',
+        'user_recipes',
         'water_entries',
         'weight_entries',
         'workout_sessions',
