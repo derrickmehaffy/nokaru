@@ -43,7 +43,7 @@ import { body, label, title } from '@/theme/type';
 import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
-import { loadDraft } from './draft';
+import { isOpenDraft, loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
@@ -178,7 +178,7 @@ export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
     const d = loadDraft();
     const n = nextSequenceNo(db);
     const all = listGyms(db);
-    const open = d !== null && d.sequenceNo >= n;
+    const open = isOpenDraft(d, n);
     return {
       next: n,
       draft: d,
@@ -189,7 +189,7 @@ export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/gymTick/choice are refresh keys
   }, [db, version, refreshKey, gymTick, choiceId, choiceDate, today]);
-  const resuming = draft !== null && draft.sequenceNo >= next;
+  const resuming = isOpenDraft(draft, next);
   const hours = useHoursChipText(gym);
   let chipText: string;
   if (resuming) chipText = gym ? chipWords(gym, hours, '') : (sessionGymLabel ?? gymsCopy['gyms.none.label']);
@@ -222,7 +222,7 @@ export function MoveSummary({
   const { t } = useTheme();
   const readiness = useReadiness();
   const today = useProfileToday();
-  const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
+  const { next, draft, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
   const recent = useMemo(
     () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
@@ -323,7 +323,13 @@ export function MoveSummary({
         <GymButton
           testID="move-start"
           primary
-          label={resuming ? fmt('move.resume', { n: next }) : copy['move.start']}
+          label={
+            resuming
+              ? draft?.repeat
+                ? fmt('move.resume.repeat', { n: draft.repeat.sequenceNo })
+                : fmt('move.resume', { n: next })
+              : copy['move.start']
+          }
           onPress={onStart}
         />
         {/* The plan before Start (4a); Start stays one tap. Not while a session is open: Resume
