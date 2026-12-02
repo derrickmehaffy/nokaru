@@ -4,6 +4,7 @@
  * heart-rate patch, as older apps push), and cleared with false.
  */
 import { TYPES } from '../helpers/fixtures';
+import { callTool, issueGrant, okOf, rpc, seedUser } from '../helpers/mcp';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
 
@@ -67,4 +68,38 @@ it('a session with a sore skip is stored', async () => {
   const res = await request().post(session.path).set(as(token)).send({ data: { ...session.input(), slots: [{ exerciseId: 'leg-press', outcome: 'skipped', reason: 'sore' }] } });
   expect(res.status).toBe(201);
   expect(res.body.data.slots).toEqual([expect.objectContaining({ outcome: 'skipped', reason: 'sore' })]);
+});
+
+describe('the connector (eased-sets.md §5)', () => {
+  const day = (n: number) => `2026-07-${String(n).padStart(2, '0')}`;
+  const lp = (setIndex: number, weight: number, reps: number, extra: Record<string, unknown> = {}) => set(setIndex, { weight, reps, ...extra });
+
+  it('list_workouts shows eased on each set; the description says "lighter set" only', async () => {
+    const u = await seedUser('Xan Sample');
+    await request().post(session.path).set(as(u.token)).send({ data: { ...session.input(), localDate: day(1), sets: [lp(0, 35, 10, { eased: true }), lp(1, 50, 10)] } });
+    const { raw } = await issueGrant(u, { gym: 'read' }, 'nokaru.read');
+    const out = okOf(await callTool(raw, 'list_workouts', { from: day(1), to: day(1) })) as { sessions: Array<{ exercises: Array<{ sets: Array<{ weight: number; eased: boolean }> }> }> };
+    expect(out.sessions[0].exercises[0].sets.map((x) => [x.weight, x.eased])).toEqual([[35, true], [50, false]]);
+    // Security on #490: "lighter set" only; never sore, soreness, injury or recovery
+    const tools = (await rpc(raw, 'tools/list')).result.tools as Array<{ name: string; description: string; outputSchema?: unknown }>;
+    const listing = tools.find((t) => t.name === 'list_workouts')!;
+    expect(listing.description).toContain('lighter set');
+    const words = `${listing.description} ${JSON.stringify(listing.outputSchema ?? {})}`.replace(/recoveryDrop/g, '');
+    expect(words).not.toMatch(/\bsore|injur|recover/i);
+  });
+
+  it('get_next_session’s hint comes from the last normal session, never the eased one', async () => {
+    const u = await seedUser('Yan Sample');
+    const post = (n: number, seq: number, sets: unknown[]) => request().post(session.path).set(as(u.token)).send({ data: { ...session.input(), localDate: day(n), startedAt: `${day(n)}T17:00:00.000Z`, sequenceNo: seq, planWeek: 1, sets, cardio: [] } });
+    // Normal 50 x 12 on both sets, then an all-eased day at 35 x 8
+    expect((await post(2, 1, [lp(0, 50, 12), lp(1, 50, 12)])).status).toBe(201);
+    expect((await post(3, 2, [lp(0, 35, 8, { eased: true }), lp(1, 35, 8, { eased: true })])).status).toBe(201);
+    const { raw } = await issueGrant(u, { gym: 'read' }, 'nokaru.read');
+    const next = okOf(await callTool(raw, 'get_next_session', {})) as { exercises: Array<{ slot: string; hint: { type: string; nextWeight?: number } | null }> };
+    expect(next.exercises.find((e) => e.slot === 'leg-press')?.hint).toMatchObject({ type: 'addWeight', nextWeight: 52.5 });
+  });
+});
+
+it('the flag: easedSets: true', async () => {
+  expect((await request().get('/api/app-config')).body.easedSets).toBe(true);
 });
