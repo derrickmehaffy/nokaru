@@ -23,14 +23,16 @@ const mockFacing: string[] = [];
 jest.mock('../../../../modules/nokaru-body-camera', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
-  const Camera = React.forwardRef((props: { facing?: string; onCameraError?: (e: unknown) => void }, ref) => {
+  function StandInCamera({ facing, onCameraError }: { facing?: string; onCameraError?: (e: unknown) => void }, ref: React.Ref<unknown>) {
     React.useImperativeHandle(ref, () => ({ takePhoto: async () => mockShot }));
     React.useEffect(() => {
-      mockFacing.push(props.facing ?? 'back');
-      if (props.facing === 'front') props.onCameraError?.({ nativeEvent: { error: 'no_camera' } });
-    }, [props.facing]);
+      mockFacing.push(facing ?? 'back');
+      if (facing === 'front') onCameraError?.({ nativeEvent: { error: 'no_camera' } });
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- once per lens change, as the native view reports
+    }, [facing]);
     return <View testID="camera-view" />;
-  });
+  }
+  const Camera = React.forwardRef(StandInCamera);
   return {
     __esModule: true,
     default: { photosUri: () => 'file:///nb/body', keep: jest.fn(), remove: jest.fn(), names: () => [], clear: jest.fn() },
