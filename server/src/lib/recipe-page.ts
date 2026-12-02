@@ -105,11 +105,27 @@ export function durationMinutes(value: string | undefined): number | null {
   return d * 1_440 + h * 60 + min;
 }
 
+/**
+ * The first number in a JSON-LD value such as "1,200 calories", "12,5 g" or "450". Thousands
+ * separators (`1,200`, `1 200`, `1.200,5`) are dropped and a comma before 1–2 final digits is a
+ * decimal point. A number that stays ambiguous (`1.200`: 1.2 or 1200?) is null, so it isn't shown as
+ * printed and the estimator fills it in (QA 2, #464).
+ */
 const firstNumber = (value: unknown): number | null => {
   const text = Array.isArray(value) ? value[0] : value;
-  if (typeof text === 'number') return text;
-  const m = typeof text === 'string' ? /(\d+(?:\.\d+)?)/.exec(text) : null;
-  return m ? Number(m[1]) : null;
+  if (typeof text === 'number') return Number.isFinite(text) ? text : null;
+  if (typeof text !== 'string') return null;
+  // A nutrition value is short: only its first 100 characters are read, and the token is bounded,
+  // so a long run of digits or separators can't make the patterns below quadratic
+  const m = /\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,6}(?![\d.,])|\d[\d.,]{0,30}/.exec(text.slice(0, 100));
+  if (!m) return null;
+  const token = m[0].replace(/[ \u00a0\u202f]/g, '').replace(/[.,]+$/, '');
+  let plain: string | null = null;
+  if (/^\d+(?:\.\d+)?$/.test(token) && !/^\d{1,3}\.\d{3}$/.test(token)) plain = token;
+  else if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(token)) plain = token.replace(/,/g, '');
+  else if (/^\d+,\d{1,2}$/.test(token)) plain = token.replace(',', '.');
+  else if (/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(token)) plain = token.replace(/\./g, '').replace(',', '.');
+  return plain === null ? null : Number(plain);
 };
 
 /** "300 g chicken breast" as { qty: "300 g", name: "chicken breast" }; no leading amount leaves qty empty. */

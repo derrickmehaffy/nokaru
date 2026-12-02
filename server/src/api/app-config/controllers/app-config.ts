@@ -22,6 +22,8 @@ import { offContact } from '../../../services/off';
  *   ask "how hard was it overall?";
  * - `sleepNights`: this server keeps a night's sleep totals from Health Connect (sleep.md), so the app
  *   may offer sleep;
+ * - `bodyMeasurements`: this server keeps body measurements (body-measurements.md), so the app may
+ *   offer the Body card;
  * - `gpsDistance`: this server stores an activity's `distanceSource` (activity.md §1a), so the app
  *   may send it with `distanceM`;
  * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
@@ -51,6 +53,7 @@ export default {
       gpsDistance: true,
       sessionEffort: true,
       sleepNights: true,
+      bodyMeasurements: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };

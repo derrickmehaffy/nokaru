@@ -4,7 +4,7 @@
  * cover.
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { renderRouter, screen } from 'expo-router/testing-library';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -15,7 +15,6 @@ import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { resetSyncRuntime } from '@/data/sync';
-import { dailySteps } from '@/features/health/schema';
 import { resetWaterSettingsForTests } from '@/features/water/settings';
 import { ProgressScreen } from '@/features/progress/ProgressScreen';
 import { useNetwork } from '@/state/network';
@@ -95,18 +94,6 @@ async function renderProgress() {
     { initialUrl: '/' },
   );
   await screen.findByTestId('progress');
-}
-const addDays = (date: string, n: number) => {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-};
-const TODAY = '2026-11-28';
-let n = 0;
-/** `value` steps on the day `ago` days before today, as Health Connect stores them. */
-const walk = (value: number, ago: number) =>
-  db.insert(dailySteps).values({ clientId: `a1000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, updatedAt: 'x', localDate: addDays(TODAY, -ago), steps: value, source: 'health_connect' as never }).run();
-async function layoutBars() {
-  await fireEvent(screen.getByTestId('steps-progress-chart'), 'layout', { nativeEvent: { layout: { width: 296, height: 150 } } });
 }
 
 beforeEach(() => {

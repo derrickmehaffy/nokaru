@@ -26,7 +26,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type WeightUnit } from '@nokaru/shared';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -85,7 +85,9 @@ import {
   type CardioTimer,
   type GymDraft,
   type RestState,
+  type DraftSet,
   type SlotDraft,
+  warmupSetWeight,
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
@@ -129,6 +131,10 @@ import { useProfileToday } from './profileDate';
 import { markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { useOnePage } from './onePage';
+import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
+import { useWarmupMode } from './warmupSetting';
+import { syncWarmups } from './warmupSync';
+import { WarmupSheet } from './WarmupSheet';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -555,6 +561,23 @@ function GymDay({
   const warmupSets = warmupSetsLine(draft);
   const warmupLines = [cardioLine('warmup', cardio.warmup), ...(warmupSets ? [warmupSets] : [])];
 
+  // Warm-up sets (warm-up ramp): each lift's warm-up rows follow the setting, its weight (the ramp
+  // comes and goes) and the session's first lift, after every edit (syncWarmups returns the same
+  // draft when nothing changes, so this settles at once).
+  const warmMode = useWarmupMode();
+  useEffect(() => {
+    if (saved) return;
+    const next = syncWarmups(draftRef.current, { mode: warmMode, platesOf: platesSetupOf });
+    if (next !== draftRef.current) update(() => next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- platesSetupOf follows draft and gymPlates
+  }, [draft, warmMode, gymPlates, saved, update]);
+  // A warm-up's weight as shown and saved: its own, else the suggestion (plates included).
+  const warmupWeightOf = (slot: SlotId, s: DraftSet) =>
+    warmupSetWeight(s, parseWeight(draft.exercises[slot].weightText), draft.exercises[slot].unit, platesSetupOf(slot));
+  // The warm-up sheet: which lift's which warm-up (by its step, so the row is found again after edits).
+  const [warmupFor, setWarmupFor] = useState<{ slot: SlotId; step: 1 | 2 } | null>(null);
+  const warmupButton = useRef<ComponentRef<typeof View>>(null);
+
   // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
   useEffect(() => {
     if (!focused) return;
@@ -582,8 +605,8 @@ function GymDay({
   const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
-    (nextLabel: string, after: { afterSlot: SlotId; afterIndex: number }) => {
-      const rest = newRest(Date.now(), nextLabel, undefined, after);
+    (nextLabel: string, after: { afterSlot: SlotId; afterIndex: number }, seconds?: number) => {
+      const rest = newRest(Date.now(), nextLabel, seconds, after);
       update((d) => ({ ...d, rest }));
       restStarted(rest);
     },
@@ -675,7 +698,19 @@ function GymDay({
     const cur = draftRef.current.exercises[e.slot].sets[setIdx];
     const nowDone = !cur.done;
     const at = clockNow();
-    patchExercise(e.slot, (x) => ({ ...x, sets: toggleSetDone(x.sets, setIdx, at) }));
+    // A warm-up keeps what was lifted once ticked; unticked (and never adjusted), it follows the
+    // lift's weight again.
+    const lifted = cur.warmup ? warmupWeightOf(e.slot, cur) : null;
+    patchExercise(e.slot, (x) => ({
+      ...x,
+      sets: toggleSetDone(x.sets, setIdx, at).map((s, i) => {
+        if (i !== setIdx || !s.warmup) return s;
+        if (nowDone) return { ...s, weight: lifted! };
+        if (s.adjusted) return s;
+        const { weight: _w, ...rest } = s;
+        return rest;
+      }),
+    }));
     if (nowDone) {
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
@@ -685,7 +720,9 @@ function GymDay({
       pendingReveal.current = nextIdx === null ? null : { exId: e.id, row: String(nextIdx) };
       // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
       const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
-      startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after);
+      // A warm-up's rest is shorter: 45 s after warm-up 1, 60 s after the ramp (warmup.ts).
+      const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : undefined;
+      startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after, seconds);
     }
   };
 
@@ -722,7 +759,7 @@ function GymDay({
     const d = draftRef.current;
     const n = Date.now();
     try {
-      saveSession(db, toSessionInput(d, n));
+      saveSession(db, toSessionInput(d, n, platesSetupOf));
     } catch {
       // Keep the draft; nothing is lost. The values on screen are clamped, so this is rare.
       Alert.alert(copy['lift.saveFailed']);
@@ -1147,6 +1184,12 @@ function GymDay({
           }))
         }
         onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
+        warmupWeights={draft.exercises[cardEx.slot].sets.map((s) => (s.warmup ? warmupWeightOf(cardEx.slot, s) : 0))}
+        onAdjustWarmup={(setIdx) => {
+          const s = draft.exercises[cardEx.slot].sets[setIdx];
+          if (s?.warmup) setWarmupFor({ slot: cardEx.slot, step: s.step === 2 ? 2 : 1 });
+        }}
+        warmupRef={warmupButton}
         onCardLayout={onCardLayout}
         onRowLayout={onRowLayout}
         onWeightFocus={onWeightFocus}
@@ -1162,6 +1205,44 @@ function GymDay({
             };
           })
         }
+      />
+    ) : null;
+
+  // The warm-up sheet: one warm-up's weight and reps, that set only (never the lift's weight).
+  const warmupSlot = warmupFor ? draft.exercises[warmupFor.slot] : null;
+  const warmupIdx = warmupFor && warmupSlot ? warmupSlot.sets.findIndex((s) => s.warmup && (s.step === 2 ? 2 : 1) === warmupFor.step) : -1;
+  const patchWarmup = (fn: (s: DraftSet, x: SlotDraft) => DraftSet) => {
+    if (!warmupFor) return;
+    patchExercise(warmupFor.slot, (x) => ({
+      ...x,
+      sets: x.sets.map((s) => (s.warmup && (s.step === 2 ? 2 : 1) === warmupFor.step ? { ...fn(s, x), adjusted: true as const } : s)),
+    }));
+  };
+  const warmupSheet =
+    warmupFor && warmupSlot && warmupIdx >= 0 ? (
+      <WarmupSheet
+        machine={slotName(draft, warmupFor.slot)}
+        n={warmupSlot.sets.slice(0, warmupIdx + 1).filter((s) => s.warmup).length}
+        weight={warmupWeightOf(warmupFor.slot, warmupSlot.sets[warmupIdx])}
+        reps={warmupSlot.sets[warmupIdx].reps}
+        unit={warmupSlot.unit}
+        working={parseWeight(warmupSlot.weightText)}
+        onStepWeight={(dir) =>
+          patchWarmup((s, x) => ({
+            ...s,
+            weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)), dir, x.unit, MAX_WEIGHT),
+          }))
+        }
+        onStepReps={(dir) =>
+          patchWarmup((s, x) => ({
+            ...s,
+            // Its weight is kept as shown, so a reps change never moves it.
+            weight: warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)),
+            reps: Math.max(0, Math.min(50, s.reps + dir)),
+          }))
+        }
+        onClose={() => setWarmupFor(null)}
+        returnFocusRef={warmupButton}
       />
     ) : null;
 
@@ -1406,6 +1487,7 @@ function GymDay({
           returnFocusRef={platesButton}
         />
       ) : null}
+      {warmupSheet}
       <GymsToastView />
       <GymPicker
         open={pickerOpen}
@@ -2219,6 +2301,129 @@ const boxOf = (ev: LayoutChangeEvent): Box => ({ y: ev.nativeEvent.layout.y, hei
 /** The Plates button's target: its words (18 dp tall) plus this make at least 48 × 48 dp, with no padding. */
 export const PLATES_HIT_SLOP = { top: 15, bottom: 15, left: 12, right: 12 };
 
+/**
+ * The warm-ups' one row (warm-up ramp): "Warm-up · 45 × 8 ✓ → 70 × 4 ✓". The numbers open the
+ * warm-up sheet; each warm-up has its own tick. Its height is today's warm-up row's: the label as
+ * before (its own line at large text), then one line of targets that never wraps (a long number
+ * wraps inside its own target instead), at least GYM_TARGET tall. Two warm-ups use 48 dp ticks so both fit on
+ * the cover's 360 dp column at 1×.
+ */
+function WarmupRow({
+  exId,
+  name,
+  rowIndex,
+  indices,
+  sets,
+  weights,
+  unit,
+  stacked,
+  onAdjust,
+  onToggle,
+  adjustRef,
+  onLayout,
+}: {
+  exId: string;
+  name: string;
+  rowIndex: number;
+  indices: number[];
+  sets: DraftSet[];
+  weights?: number[];
+  unit: WeightUnit;
+  stacked: boolean;
+  onAdjust?: (setIdx: number) => void;
+  onToggle: (setIdx: number) => void;
+  adjustRef?: RefObject<ComponentRef<typeof View> | null>;
+  onLayout: (ev: LayoutChangeEvent) => void;
+}) {
+  const { t } = useTheme();
+  const two = indices.length > 1;
+  const anyDone = indices.some((i) => sets[i].done);
+  const allDone = indices.every((i) => sets[i].done);
+  return (
+    <View
+      testID={`set-${exId}-${rowIndex}`}
+      onLayout={onLayout}
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 4,
+        padding: 4,
+        paddingLeft: 8,
+        borderRadius: radii.md,
+        backgroundColor: allDone || (!two && anyDone) ? t.surfaceHi : t.surface2,
+      }}
+    >
+      <Text
+        testID={`set-label-${exId}-${rowIndex}`}
+        accessibilityLabel={copy['lift.warmupSet']}
+        // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
+        style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
+      >
+        {copy['lift.warmupSet.short']}
+      </Text>
+      <View
+        testID={`warmup-targets-${exId}`}
+        style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 4, minHeight: GYM_TARGET, flexShrink: 1 }}
+      >
+        {indices.map((i, k) => {
+          const s = sets[i];
+          const w = weights?.[i] ?? 0;
+          const n = k + 1;
+          return (
+            <Fragment key={`w${n}`}>
+              {k > 0 ? (
+                <Text accessible={false} importantForAccessibility="no" style={[label, { color: t.muted }]}>
+                  →
+                </Text>
+              ) : null}
+              <Pressable
+                ref={adjustRef && k === 0 ? adjustRef : undefined}
+                testID={`warmup-adjust-${exId}-${i}`}
+                accessibilityRole="button"
+                accessibilityLabel={warmupSpoken(n, w, s.reps, unit)}
+                accessibilityHint={copy['warmups.adjust.hint']}
+                onPress={onAdjust ? () => onAdjust(i) : undefined}
+                style={({ pressed }) => ({
+                  minHeight: MIN_TARGET,
+                  minWidth: MIN_TARGET,
+                  flexShrink: 1,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  paddingHorizontal: 4,
+                  borderRadius: radii.md,
+                  opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                {/* Never cut: a long number wraps inside its own target, which keeps the row one line
+                    of targets (two label lines stay under the 56 dp row, hence the 1.5 cap). */}
+                <Text
+                  testID={`warmup-value-${exId}-${i}`}
+                  maxFontSizeMultiplier={1.5}
+                  style={[label, { color: t.accent, fontFamily: fonts.body600, textDecorationLine: 'underline' }]}
+                >
+                  {warmupValueText(w, s.reps)}
+                </Text>
+              </Pressable>
+              <GymButton
+                testID={`toggle-${exId}-${i}`}
+                iconOnly
+                compact={two}
+                icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
+                iconFilled={s.done}
+                label={s.done ? copy['lift.done'] : copy['lift.notDone']}
+                accessibilityLabel={`${name} ${two ? fmt('warmups.tick', { n }) : copy['lift.warmupSet']}`}
+                accessibilityState={{ checked: s.done }}
+                onPress={() => onToggle(i)}
+              />
+            </Fragment>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 function MachineCard({
   index,
   week,
@@ -2245,7 +2450,16 @@ function MachineCard({
   cardWidth,
   onOpenPlates,
   platesRef,
+  warmupWeights,
+  onAdjustWarmup,
+  warmupRef,
 }: {
+  /** Each set's warm-up weight as shown (its own, else the suggestion); 0 for working sets. */
+  warmupWeights?: number[];
+  /** The numbers on a warm-up (its set index): the warm-up sheet. */
+  onAdjustWarmup?: (setIdx: number) => void;
+  /** The warm-up numbers last pressed, for the screen reader's focus to come back to. */
+  warmupRef?: RefObject<ComponentRef<typeof View> | null>;
   /** Plate math applies (app-config `gymPlates`, the gym's `plates`, a plate-loaded machine): "Plates" beside the weight label. */
   onOpenPlates?: () => void;
   /** The Plates button, for the screen reader's focus to come back to. */
@@ -2292,6 +2506,7 @@ function MachineCard({
   const plan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
+  const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
   // The same line the plan preview shows (hintLine): null for a first time.
@@ -2574,6 +2789,28 @@ function MachineCard({
       ) : null}
 
       {draft.sets.map((s, i) => {
+        // Warm-up sets (warm-up ramp): one row for all of them, where the first one is. Nothing is
+        // added above Set 1 on the cover: one or two tick targets share today's single row.
+        if (s.warmup) {
+          if (i !== warmups[0]) return null;
+          return (
+            <WarmupRow
+              key="warmups"
+              exId={e.id}
+              name={name}
+              rowIndex={i}
+              indices={warmups}
+              sets={draft.sets}
+              weights={warmupWeights}
+              unit={draft.unit}
+              stacked={stacked}
+              onAdjust={onAdjustWarmup}
+              onToggle={onToggle}
+              adjustRef={warmupRef}
+              onLayout={(ev) => onRowLayout?.(e.id, String(i), boxOf(ev))}
+            />
+          );
+        }
         const setName = s.warmup ? copy['lift.warmupSet'] : fmt('lift.set', { n: s.setIndex });
         // Task COVER: "Warm-up" on the row, so it fits on one line beside the steppers; spoken in full.
         const shownName = s.warmup ? copy['lift.warmupSet.short'] : setName;

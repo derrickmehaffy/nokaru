@@ -116,7 +116,7 @@ describe('warm-up and finisher cards follow the gym', () => {
     createGym(db, { name: 'Hotel', preset: null, equipment: TREADMILL_ONLY, isDefault: true });
     await openGymDay();
     expect(cardWords('warmup-card')).toContain('5 min easy treadmill.');
-    expect(cardWords('warmup-card')).toContain('before goblet squat to a bench and one-arm dumbbell row.');
+    expect(cardWords('warmup-card')).toContain('before goblet squat to a bench and one-arm dumbbell row; heavier lifts get a second.');
     expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy treadmill');
     expect(cardWords('finisher-card')).not.toMatch(/bike|elliptical/i);
   });
@@ -125,7 +125,7 @@ describe('warm-up and finisher cards follow the gym', () => {
     createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
     await openGymDay();
     expect(cardWords('warmup-card')).toContain('5 min easy bike.');
-    expect(cardWords('warmup-card')).toContain('before leg press and seated row.');
+    expect(cardWords('warmup-card')).toContain('before leg press and seated row; heavier lifts get a second.');
     expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy bike');
   });
 
