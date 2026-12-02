@@ -260,6 +260,19 @@ describe('reading', () => {
     expect(db.select().from(weightEntries).all().filter((r) => r.externalId === 'far')).toHaveLength(1);
   });
 
+  it('Yes re-checks what it saves: a bad id or an impossible weight is dropped, never saved (Security on #446)', async () => {
+    setHealthState({
+      weightPending: [
+        { id: 'bad id!', time: '2026-12-02T13:00:00.000Z', offsetSeconds: 0, kg: 90 },
+        { id: 'ok-1', time: '2026-12-02T13:00:00.000Z', offsetSeconds: 0, kg: 12 },
+      ],
+    });
+    await confirmHeldWeighIn(db, 'bad id!', 'UTC');
+    await confirmHeldWeighIn(db, 'ok-1', 'UTC');
+    expect(db.select().from(weightEntries).all()).toEqual([]);
+    expect(readHealthState().weightPending).toEqual([]);
+  });
+
   it('choosing another app: a fresh read of it, the held list cleared', () => {
     setHealthState({ weightOrigin: SCALE, weightToken: 't0', weightPending: [{ id: 'a', time: '2026-12-02T13:00:00.000Z', offsetSeconds: 0, kg: 99 }] });
     chooseWeightOrigin(SH);

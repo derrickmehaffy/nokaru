@@ -26,7 +26,7 @@ import { newClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import { weightEntries } from '@/data/schema';
 import { canReadSteps } from './connection';
-import { hasWeightPermission, weightChanges, weightRecords, type HcWeight } from './hc';
+import { hasWeightPermission, isHcId, weightChanges, weightRecords, type HcWeight } from './hc';
 import { readHealthState, setHealthState, WEIGHT_PENDING_CAP, WEIGHT_REJECTED_CAP, type PendingWeighIn } from './healthState';
 
 /** A typed weigh-in and an imported one this close are the same weigh-in (design §2). */
@@ -300,7 +300,8 @@ export async function dropImportedTwins(db: Db, typed: { at: number; weightKg: n
 export async function confirmHeldWeighIn(db: Db, id: string, tz: string): Promise<void> {
   const p = readHealthState().weightPending.find((x) => x.id === id);
   setHealthState({ weightPending: readHealthState().weightPending.filter((x) => x.id !== id) });
-  if (!p) return;
+  // Belt and braces (Security on #446): only a Health Connect id and a possible weight are ever saved
+  if (!p || !isHcId(p.id) || !Number.isFinite(p.kg) || !(round3(p.kg) > KG_MIN && round3(p.kg) < KG_MAX) || !Number.isFinite(Date.parse(p.time))) return;
   await apply(db, [{ kind: 'create', w: { id: p.id, origin: '', time: p.time, offsetSeconds: p.offsetSeconds, kg: p.kg, automatic: true } }], tz);
 }
 
