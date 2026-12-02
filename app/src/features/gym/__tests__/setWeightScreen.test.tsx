@@ -7,7 +7,8 @@
  * what sits above it and by the row's structure (warmupScreen.test.tsx and layoutDensity hold the
  * guards; the row here adds no line: the weight lives in the label's column at 1×).
  */
-import { Alert, PixelRatio, StyleSheet } from 'react-native';
+import { act } from 'react';
+import { Alert, DeviceEventEmitter, PixelRatio, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -280,5 +281,29 @@ describe('the warm-up label at large text', () => {
     expect(screen.getByTestId('warmup-more-leg-press').props.hitSlop).toEqual({ top: 7, bottom: 7 });
     // The targets' row lets the slop through between its buttons.
     expect(screen.getByTestId('warmup-targets-leg-press').props.pointerEvents).toBe('box-none');
+  });
+});
+
+describe('the keyboard', () => {
+  it('a typed weight: the set sheet and the warm-up sheet grow by what the keyboard covers, and shrink back', async () => {
+    await openDay();
+    await typeWeight('90');
+    await fireEvent.press(screen.getByTestId(`row-weight-leg-press-${rowOf(1)}`));
+    expect(screen.queryByTestId('set-weight-sheet-keyboard-room')).toBeNull();
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
+    });
+    // The keyboard's height plus the navigation bar's inset (48 here).
+    expect(flat(screen.getByTestId('set-weight-sheet-keyboard-room')).height).toBe(348);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidHide', {});
+    });
+    expect(screen.queryByTestId('set-weight-sheet-keyboard-room')).toBeNull();
+    await fireEvent.press(screen.getByTestId('set-weight-sheet-done'));
+    await fireEvent.press(screen.getByTestId('warmup-adjust-leg-press-0'));
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
+    });
+    expect(flat(screen.getByTestId('warmup-sheet-keyboard-room')).height).toBe(348);
   });
 });

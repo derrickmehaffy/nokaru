@@ -15,6 +15,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { headline, label } from '@/theme/type';
 import { radii } from '@/theme/tokens';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { useKeyboardCover } from '@/ui/keyboard';
 import { copy, fmt } from './copy';
 import { parseWeight, sanitizeWeightText } from './draft';
 import { formatWeight, spokenUnit, spokenWeight, weightStep, weightStepText } from './plan';
@@ -140,6 +141,7 @@ export interface SetWeightSheetProps {
 
 export function SetWeightSheet({ machine, n, weight, unit, lift, onStep, onType, onUseAfter, onClose, returnFocusRef }: SetWeightSheetProps) {
   const { t } = useTheme();
+  const keyboard = useKeyboardCover();
   const name = fmt('lift.set', { n });
   return (
     <AdaptiveSheet
@@ -169,6 +171,9 @@ export function SetWeightSheet({ machine, n, weight, unit, lift, onStep, onType,
         </Muted>
         {onUseAfter ? <UseAfterButton testID="set-weight-sheet-use-after" onPress={onUseAfter} /> : null}
         <GymButton testID="set-weight-sheet-done" primary label={copy['warmups.sheet.done']} onPress={onClose} />
+        {/* While the keyboard is up (a typed weight), the sheet grows by what it covers, so the field
+            and the buttons sit above it (the app is edge to edge: the window never resizes). */}
+        {keyboard > 0 ? <View testID="set-weight-sheet-keyboard-room" style={{ height: keyboard }} /> : null}
       </View>
     </AdaptiveSheet>
   );
