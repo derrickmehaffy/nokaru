@@ -14,7 +14,7 @@ They're proposals. Nothing is built until the owner says go, and each new permis
 | # | Brief | New permission(s) | Server change | Size |
 |---|---|---|---|---|
 | 1 | [Scale weigh-ins](01-scale-weigh-ins.md) | `READ_WEIGHT` | None: `weight-entries` already has `source: health_connect` and `externalId` | **M** |
-| 2 | [Sleep duration for the check-in](02-sleep-in-checkin.md) | `READ_SLEEP` | New `sleep-nights` type (recommended), or a key in check-in `stats` | **M** |
+| 2 | [Sleep in the check-in and on Today](02-sleep-in-checkin.md) | `READ_SLEEP` | New `sleep-nights` type (recommended), or a key in check-in `stats` | **M** |
 | 3 | [Resting heart rate and HRV: a recovery hint](03-recovery-hint.md) | `READ_RESTING_HEART_RATE`, `READ_HEART_RATE_VARIABILITY` | None in v1 (on the device only) | **S–M** |
 | 4 | [Strength sets as exercise segments](04-strength-segments.md) | None beyond #168's `WRITE_EXERCISE` | One optional `WorkoutSet` field (`doneAt`) | **L** |
 
