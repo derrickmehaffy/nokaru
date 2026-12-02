@@ -305,6 +305,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
       }
       if (config.uid === GYM_UID) checkPlates(created, (created.equipment ?? {}) as Record<string, unknown>);
+      // distanceSource is in the shared schema ahead of the server (activity.md §1a): dropped, as an
+      // unknown key was, until the GPS distance server PR stores it
+      if (config.uid === ACTIVITY) delete created.distanceSource;
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
@@ -320,6 +323,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
+      if (config.uid === ACTIVITY && parsed.data) delete (parsed.data as Record<string, unknown>).distanceSource;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))

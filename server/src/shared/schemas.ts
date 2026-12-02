@@ -545,6 +545,14 @@ export const ACTIVITY_EARLIEST = '2010-01-01T00:00:00Z';
 export const ActivityPause = z.object({ from: IsoDateTime, to: IsoDateTime });
 
 /**
+ * Where an activity's `distanceM` came from (activity.md §1a, v1.6): the phone's GPS while tracking,
+ * Health Connect, or typed. Null or absent: unknown (apps ≤ 1.5, and rows from before 1.6).
+ */
+export const DISTANCE_SOURCES = ['gps', 'health_connect', 'typed'] as const;
+export const DistanceSource = z.enum(DISTANCE_SOURCES);
+export type DistanceSource = z.infer<typeof DistanceSource>;
+
+/**
  * A workout outside the 12-week plan (docs/contracts/activity.md §1): timed in Nokaru or imported
  * from Health Connect. The rules across fields are {@link activityIssues}, checked on the row as it
  * will be stored (an update merges with the stored row first).
@@ -558,6 +566,8 @@ export const ActivitySessionInput = z.object({
   movingSeconds: z.int().min(0).max(MAX_ACTIVITY_SECONDS),
   pauses: z.array(ActivityPause).max(MAX_ACTIVITY_PAUSES).default([]),
   distanceM: Nullable(z.number().positive().max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
+  /** v1.6 (activity.md §1a): sent only with a distance, and only when the server announces `gpsDistance`. */
+  distanceSource: Nullable(DistanceSource),
   feel: Nullable(z.enum(['easy', 'ok', 'hard'])),
   notes: Nullable(z.string().trim().max(500)),
   source: z.enum(['nokaru', 'health_connect']),
