@@ -72,6 +72,24 @@ export function wakeDateOf(iso: string, offsetSeconds: number | null, tz: string
   return p.hour >= 18 ? nextDay(p.date) : p.date;
 }
 
+/** A clock this far ahead is a wrong clock, never a night (the weigh-ins rule). */
+export const FUTURE_SLACK_MS = 5 * 60_000;
+
+/**
+ * Whether a session belongs to the night `localDate` (Security on P7): times that parse, an end in
+ * the window (18:00 the day before to 18:00), a start no more than 16 hours before the window opens
+ * (a day sleeper's night may start before 18:00), and nothing ending in the future.
+ */
+export function inWindow(s: HcSleepSession, localDate: string, tz: string, nowMs: number): boolean {
+  const start = Date.parse(s.start);
+  const end = Date.parse(s.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !(end > start) || end > nowMs + FUTURE_SLACK_MS) return false;
+  if (wakeDateOf(s.end, s.endOffsetSeconds, tz) !== localDate) return false;
+  // The earliest the window can open in any zone: 18:00 the day before at UTC+14
+  const opens = Date.parse(`${localDate}T00:00:00Z`) - 6 * HOUR_MS - 14 * HOUR_MS;
+  return start >= opens - MAX_NIGHT_MS;
+}
+
 /** One app's sessions merged: overlaps and gaps under an hour make one block. */
 export interface Block {
   start: number;
@@ -131,8 +149,15 @@ export function asleepOf(block: Block): { ms: number; staged: boolean } {
  * night: never a 0 row). `aggregateOrigins`: the apps Health Connect's aggregate reports for the
  * window (its priority order); `pinned`: the user's "Sleep from" app.
  */
-export function nightFor(localDate: string, sessions: readonly HcSleepSession[], tz: string, aggregateOrigins: readonly string[] = [], pinned: string | null = null): SleepNightRow | null {
-  const inNight = sessions.filter((s) => wakeDateOf(s.end, s.endOffsetSeconds, tz) === localDate);
+export function nightFor(
+  localDate: string,
+  sessions: readonly HcSleepSession[],
+  tz: string,
+  aggregateOrigins: readonly string[] = [],
+  pinned: string | null = null,
+  nowMs: number = Date.now(),
+): SleepNightRow | null {
+  const inNight = sessions.filter((s) => inWindow(s, localDate, tz, nowMs));
   const origin = pickOrigin(inNight, aggregateOrigins, pinned);
   if (!origin) return null;
   const blocks = mergeBlocks(inNight.filter((s) => s.origin === origin));

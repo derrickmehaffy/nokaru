@@ -164,6 +164,10 @@ describe('withHealthPrivacyRationale', () => {
 
   it('sleep is read only: never WRITE_SLEEP in the reads (P7)', () => {
     expect(HEALTH_READS.filter((p) => /SLEEP/.test(p))).toEqual(['android.permission.health.READ_SLEEP']);
+    // Security on P7: never a sleep write, never background reads; history was already declared for imports
+    expect(HEALTH_READS).not.toContain(WRITE_SLEEP);
+    expect(HEALTH_READS).not.toContain('android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND');
+    expect(HEALTH_READS.filter((p) => p === 'android.permission.health.READ_HEALTH_DATA_HISTORY')).toHaveLength(1);
   });
 
   describe('the plugin adds the reads and adds WRITE_STEPS and WRITE_WEIGHT only when NOKARU_HC_DEV_WRITE is set', () => {

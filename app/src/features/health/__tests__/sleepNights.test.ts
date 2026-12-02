@@ -2,7 +2,10 @@
  * The night rules (P7; design §3, Brief 2 §3): the wake-up-date window, one app per night, blocks,
  * naps, staged vs in-bed time, the plausibility bounds. Fixtures only: no Health Connect.
  */
-import { asleepOf, mergeBlocks, nightFor, pickOrigin, readSpan, wakeDateOf, type HcSleepSession } from '../sleep/nights';
+import { asleepOf, inWindow, mergeBlocks, nightFor as nightForAt, pickOrigin, readSpan, wakeDateOf, type HcSleepSession } from '../sleep/nights';
+
+const LATER = Date.parse('2026-12-10T00:00:00Z');
+const nightFor = (date: string, ss: HcSleepSession[], tz: string, agg: string[] = [], pin: string | null = null) => nightForAt(date, ss, tz, agg, pin, LATER);
 
 const TZ = 'America/Chicago'; // UTC−6 in December
 const WATCH = 'com.example.watch';
@@ -115,6 +118,17 @@ describe('the night', () => {
     expect(nightFor('2026-12-02', [s('2026-12-02T01:00', '2026-12-02T02:00', { stages: [stage('2026-12-02T01:00', '2026-12-02T02:00', AWAKE)] })], TZ)).toBeNull();
     const some = s('2026-12-02T01:00', '2026-12-02T02:00', { stages: [stage('2026-12-02T01:00', '2026-12-02T01:30', AWAKE), stage('2026-12-02T01:30', '2026-12-02T02:00', LIGHT)] });
     expect(nightFor('2026-12-02', [some], TZ)).toMatchObject({ minutesAsleep: 30, minutesInBed: 60, staged: true });
+  });
+});
+
+describe('strict reads (Security on P7)', () => {
+  it('a session belongs to a night only with an end in its window, a start at most 16 h before it opens, and no future end', () => {
+    const now = Date.parse('2026-12-02T15:00:00Z'); // 09:00 in Chicago
+    expect(inWindow(s('2026-12-01T23:00', '2026-12-02T06:30'), '2026-12-02', TZ, now)).toBe(true);
+    expect(inWindow(s('2026-12-01T23:00', '2026-12-02T06:30'), '2026-12-03', TZ, now)).toBe(false);
+    expect(inWindow(s('2026-11-30T00:00', '2026-12-02T06:30'), '2026-12-02', TZ, now)).toBe(false); // started two days before
+    expect(inWindow(s('2026-12-02T08:00', '2026-12-02T10:00'), '2026-12-02', TZ, now)).toBe(false); // ends after now
+    expect(inWindow({ ...s('2026-12-01T23:00', '2026-12-02T06:30'), start: 'nope' }, '2026-12-02', TZ, now)).toBe(false);
   });
 });
 

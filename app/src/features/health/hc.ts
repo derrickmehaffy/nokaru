@@ -684,7 +684,8 @@ function sleepOf(r: RawSleep): HcSleepSession | null {
   if (!isHcId(id) || typeof origin !== 'string' || origin === '') return null;
   if (!isTime(r.startTime) || !isTime(r.endTime) || !(Date.parse(r.endTime) > Date.parse(r.startTime))) return null;
   const stages = (r.stages ?? [])
-    .filter((s): s is { startTime: string; endTime: string; stage: number } => isTime(s.startTime) && isTime(s.endTime) && typeof s.stage === 'number')
+    // Stage values from SleepStageType only (0–6; Security on P7): anything else is dropped
+    .filter((s): s is { startTime: string; endTime: string; stage: number } => isTime(s.startTime) && isTime(s.endTime) && Number.isInteger(s.stage) && (s.stage as number) >= 0 && (s.stage as number) <= 6)
     .slice(0, MAX_STAGES)
     .map((s) => ({ start: s.startTime, end: s.endTime, stage: s.stage }));
   const out: HcSleepSession = { id, origin, start: r.startTime, end: r.endTime, startOffsetSeconds: offsetOf(r.startZoneOffset), endOffsetSeconds: offsetOf(r.endZoneOffset), stages };

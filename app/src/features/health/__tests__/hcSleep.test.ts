@@ -81,6 +81,12 @@ it('skips what isn’t a Health Connect id, has no origin or no span; drops bad 
   expect(out[0].stages).toEqual([{ start: '2026-12-02T06:00:00.000Z', end: '2026-12-02T07:00:00.000Z', stage: 5 }]);
 });
 
+it('stage values come from the known enum only (0–6); anything else is dropped (Security on P7)', async () => {
+  const st = (stage: unknown) => ({ startTime: '2026-12-02T06:00:00.000Z', endTime: '2026-12-02T07:00:00.000Z', stage });
+  m.readRecords.mockResolvedValueOnce({ records: [rec('ok-2', { stages: [st(4), st(7), st(-1), st(2.5), st('4'), st(0), st(6)] })], pageToken: '' } as never);
+  expect((await sleepSessions('a', 'b'))[0].stages.map((x) => x.stage)).toEqual([4, 0, 6]);
+});
+
 it("the aggregate's origins, strings only; [] on an error", async () => {
   m.aggregateRecord.mockResolvedValueOnce({ SLEEP_DURATION_TOTAL: 27000, dataOrigins: [WATCH, '', 7, 'com.example.ring'] } as never);
   await expect(sleepAggregateOrigins('a', 'b')).resolves.toEqual([WATCH, 'com.example.ring']);

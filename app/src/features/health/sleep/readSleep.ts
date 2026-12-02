@@ -20,7 +20,7 @@ import { hasSleepPermission, sleepAggregateOrigins, sleepSessions, zonedMidnight
 import { readHealthState, setHealthState } from '../healthState';
 import { isOwnPackage } from '../ownPackage';
 import { saveNight } from './data';
-import { nightFor, readSpan, wakeDateOf, type HcSleepSession } from './nights';
+import { inWindow, nightFor, readSpan, type HcSleepSession } from './nights';
 
 export const FIRST_READ_NIGHTS = 30;
 export const REREAD_NIGHTS = 3;
@@ -51,13 +51,13 @@ export async function readSleep(db: Db, a: { now: Date; tz: string }): Promise<{
     let written = 0;
     for (let i = 0; i < count; i++) {
       const date = minusDays(today, i);
-      const those = sessions.filter((s) => wakeDateOf(s.end, s.endOffsetSeconds, a.tz) === date);
+      const those = sessions.filter((s) => inWindow(s, date, a.tz, a.now.getTime()));
       const apps = new Set(those.filter((s) => !isOwnPackage(s.origin) || s.devSample).map((s) => s.origin));
       if (apps.size === 0) continue;
       const pinnedHere = state.sleepOrigin != null && apps.has(state.sleepOrigin);
       const w = windowOf(date, a.tz);
       const aggregate = apps.size > 1 && !pinnedHere ? await sleepAggregateOrigins(w.startIso, w.endIso) : [];
-      const night = nightFor(date, those, a.tz, aggregate, state.sleepOrigin);
+      const night = nightFor(date, those, a.tz, aggregate, state.sleepOrigin, a.now.getTime());
       if (!night) continue;
       try {
         if (saveNight(db, night)) written++;
