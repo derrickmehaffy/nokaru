@@ -90,7 +90,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0026 in order, 0026_gym_repeats last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0027 in order, 0027_gym_repeats last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -119,9 +119,10 @@ describe('migrations (append-only)', () => {
       '0023_sleep_nights',
       '0024_recipe_source',
       '0025_body_measurements',
-      '0026_gym_repeats',
+      '0026_body_photos',
+      '0027_gym_repeats',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -130,7 +131,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql', '0024_recipe_source.sql', '0025_body_measurements.sql', '0026_gym_repeats.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql', '0024_recipe_source.sql', '0025_body_measurements.sql', '0026_body_photos.sql', '0027_gym_repeats.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -248,16 +249,24 @@ describe('migrations (append-only)', () => {
     expect(statements('0025_body_measurements.sql')[2]).toContain('WHERE "body_measurements"."deletedAt" IS NULL');
   });
 
-  it('0026 only adds the nullable repeatOf, routineId and routineName to workout_sessions (P14 phase 2)', () => {
-    expect(statements('0026_gym_repeats.sql')).toEqual([
+  it('0026 only creates body_photos and its unique file index (P10 PR B: local only, no sync columns)', () => {
+    expect(statements('0026_body_photos.sql').map((st) => st.split('(')[0].trim())).toEqual([
+      'CREATE TABLE `body_photos`',
+      'CREATE UNIQUE INDEX `body_photos_file_unique` ON `body_photos`',
+    ]);
+    expect(statements('0026_body_photos.sql')[0]).not.toMatch(/clientId|documentId|updatedAt|deletedAt/);
+  });
+
+  it('0027 only adds the nullable repeatOf, routineId and routineName to workout_sessions (P14 phase 2)', () => {
+    expect(statements('0027_gym_repeats.sql')).toEqual([
       'ALTER TABLE `workout_sessions` ADD `repeatOf` text;',
       'ALTER TABLE `workout_sessions` ADD `routineId` text;',
       'ALTER TABLE `workout_sessions` ADD `routineName` text;',
     ]);
   });
 
-  it('upgrading a 0025 database to 0026 keeps every session, each a plan session (no repeat or routine fields)', () => {
-    const h = memoryDbUpTo('0025_body_measurements');
+  it('upgrading a 0026 database to 0027 keeps every session, each a plan session (no repeat or routine fields)', () => {
+    const h = memoryDbUpTo('0026_body_photos');
     h.db.run(sql`insert into workout_sessions
       (clientId, documentId, updatedAt, deletedAt, localDate, startedAt, endedAt, sequenceNo, planWeek, sets, cardio, notes, effort)
       values (${SESSION_ID}, 'doc1', ${T}, null, '2026-11-28', ${T}, ${T}, 12, 3, '[]', '[]', null, 7)`);

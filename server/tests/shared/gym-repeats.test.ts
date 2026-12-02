@@ -33,8 +33,9 @@ describe('the fields on WorkoutSessionInput', () => {
     [`over ${ROUTINE_NAME_MAX} characters`, 'x'.repeat(ROUTINE_NAME_MAX + 1)],
     ['a control character', 'Push\u0007day'],
     ['a newline', 'Push\nday'],
-    ['a bidi override', 'Push ‮yad'],
-    ['a zero-width space', 'Push​day'],
+    ['a bidi override', 'Push \u202Eyad'],
+    ['a zero-width space', 'Push\u200Bday'],
+    ['a bidi isolate', 'Push \u2066day\u2069'],
   ])('a routineName with %s is refused', (_n, name) => {
     expect(RoutineName.safeParse(name).success).toBe(false);
   });
@@ -75,6 +76,8 @@ describe('plan sessions and numbering (§2, §5)', () => {
     expect([isPlanSession({}), isPlanSession({ repeatOf: null, routineId: null })]).toEqual([true, true]);
     expect([isPlanSession({ repeatOf: OTHER }), isPlanSession({ routineId: ROUTINE })]).toEqual([false, false]);
     expect([sessionKind({}), sessionKind({ repeatOf: OTHER }), sessionKind({ routineId: ROUTINE })]).toEqual(['plan', 'repeat', 'routine']);
+    // Both set is refused by the rules (repeat_and_routine); if such a row exists anyway, it reads as a routine
+    expect(sessionKind({ repeatOf: OTHER, routineId: ROUTINE })).toBe('routine');
   });
 
   it('the highest plan sequenceNo ignores off-plan sessions; none is 0', () => {

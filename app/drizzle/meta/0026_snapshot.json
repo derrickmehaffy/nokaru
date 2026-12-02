@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "019d4bf0-e359-4824-a550-08510ffb2d86",
+  "id": "fb59b90c-895b-4b19-82ba-e33a44cf14ca",
   "prevId": "d32c80ae-895b-4aac-93b9-f7e44cfc7cdb",
   "tables": {
     "day_offs": {
@@ -797,27 +797,6 @@
         "effort": {
           "name": "effort",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "repeatOf": {
-          "name": "repeatOf",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "routineId": {
-          "name": "routineId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "routineName": {
-          "name": "routineName",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -2010,6 +1989,52 @@
           ],
           "isUnique": true,
           "where": "\"body_measurements\".\"deletedAt\" IS NULL"
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "body_photos": {
+      "name": "body_photos",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "localDate": {
+          "name": "localDate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "pose": {
+          "name": "pose",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "file": {
+          "name": "file",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "body_photos_file_unique": {
+          "name": "body_photos_file_unique",
+          "columns": [
+            "file"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {},
