@@ -13,8 +13,14 @@ import { offContact } from '../../../services/off';
  *   send `food` and `nutrients`;
  * - `activities`: this server takes activity sessions and the gym-session `enrichment`, `startedAt`
  *   and `doneAt` (activity.md §5), so the app may offer workouts and Health Connect import;
+ * - `recipeImportPhoto`: this server reads a printed recipe from a photo (recipe-import.md §2:
+ *   `mode=recipe`) and keeps a recipe's `source`; announced only with `userRecipes`;
  * - `userRecipes`: this server keeps users' own private recipes (user-recipes.md), so the app may
  *   offer "New recipe";
+ * - `sessionEffort`: this server stores a session's 0–10 `effort` (session-effort.md), so the app may
+ *   ask "how hard was it overall?";
+ * - `sleepNights`: this server keeps a night's sleep totals from Health Connect (sleep.md), so the app
+ *   may offer sleep;
  * - `gpsDistance`: this server stores an activity's `distanceSource` (activity.md §1a), so the app
  *   may send it with `distanceM`;
  * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
@@ -37,9 +43,12 @@ export default {
       activities: true,
       gymHrPatch: true,
       userRecipes: true,
+      recipeImportPhoto: true,
       gymPlates: true,
       receiptPhoto: true,
       gpsDistance: true,
+      sessionEffort: true,
+      sleepNights: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };

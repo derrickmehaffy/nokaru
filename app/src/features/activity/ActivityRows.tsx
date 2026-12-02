@@ -16,13 +16,15 @@ import { Icon } from '@/ui/Icon';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
 import { activitiesBetween, movingMinutes } from './minutes';
 import type { ActivitySessionRow } from './schema';
+import { effortCopy } from './effort';
 import { appName } from './sources';
 
 const FEEL: Record<NonNullable<ActivitySessionRow['feel']>, string> = { easy: 'Felt easy', ok: 'Felt OK', hard: 'Felt hard' };
 
-/** "Run · 9:41 AM · 32 min · 3.10 mi" (pure, for tests and screen readers). */
+/** "Run · 9:41 AM · 32 min · Effort 7 · 3.10 mi" (pure, for tests and screen readers). Effort only when rated (P13). */
 export function activityRowText(r: ActivitySessionRow, tz: string, units: 'imperial' | 'metric'): string {
   const parts = [typeName(r.type), timeLabel(r.startedAt, tz), `${movingMinutes(r)} min`];
+  if (r.effort != null) parts.push(effortCopy.effort(r.effort));
   if (r.distanceM != null) parts.push(units === 'metric' ? activityCopy.km(r.distanceM / 1000) : activityCopy.mi(r.distanceM / 1609.344));
   return parts.join(' · ');
 }

@@ -12,7 +12,9 @@ import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
 import { awaitInFlight, isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
 import { DEFAULT_PHOTO_MEAL_FACTOR, MAX_PHOTO_MEAL_FACTOR, MIN_PHOTO_MEAL_FACTOR, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../../shared/photo-calibration';
-import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate } from '../../../shared/schemas';
+import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate, type RecipePhotoEstimate } from '../../../shared/schemas';
+import { RECIPE_MAX_TOKENS, type RecipePhotoEstimator, type RecipePhotoResult } from '../../../services/estimator/recipe-photo';
+import { consumeRate } from '../../../lib/shared-attempts';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const PHOTO = 'api::meal-photo.meal-photo';
@@ -48,6 +50,14 @@ const fakeKindOf = (ctx: Ctx) => {
   return parsed.success ? parsed.data : undefined;
 };
 const UnitHint = z.enum(['lb', 'kg']);
+/** AI_FAKE's recipe kinds (recipe-import.md §2); anything else reads as a recipe. */
+const RecipeFakeKind = z.enum(['recipe', 'recipe-noperserving', 'unknown']);
+const recipeFakeKindOf = (ctx: Ctx) => {
+  const parsed = RecipeFakeKind.safeParse(ctx.request.headers['x-fake-kind']);
+  return parsed.success ? parsed.data : undefined;
+};
+/** Recipe imports a day per user (recipe-import.md §2), photo and link alike. */
+export const RECIPE_IMPORTS_PER_DAY = 20;
 
 /** A retried create whose first request saved nothing: stored like a failed estimate. */
 const UNESTIMATED: PhotoEstimateResult = { status: 'failed', error: 'model' };
@@ -141,6 +151,42 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     return estimate;
   };
 
+  /**
+   * A recipe photo read (recipe-import.md §2). The import is counted first (20 a day per user, on
+   * hashed keys), then the estimate is reserved on the ledger at the recipe reader's worst case, so a
+   * failed read still counts against both (security on #451). Nothing is stored.
+   */
+  const previewRecipe = async (ctx: Ctx): Promise<RecipePhotoEstimate> => {
+    const ownerId = await ownerOf(ctx);
+    const noteField = field(ctx, 'note');
+    const note = noteField === undefined ? undefined : Note.safeParse(noteField);
+    if (note && !note.success) fail(400, 'note_too_long', `The note is over ${MAX_NOTE} characters`);
+    const image = await readImage(ctx);
+
+    const user = ctx.state.user?.documentId as string;
+    const imports = await consumeRate(strapi, 'recipe-import', user, RECIPE_IMPORTS_PER_DAY, 86_400_000);
+    if (!imports.ok) {
+      ctx.set('Retry-After', String(imports.retryAfter));
+      fail(429, 'too_many_imports', `${RECIPE_IMPORTS_PER_DAY} recipe imports today: try again tomorrow`);
+    }
+    const reader = (strapi.service('api::estimator.estimator') as unknown as { getRecipe(): RecipePhotoEstimator }).getRecipe();
+    const model = reader.model ?? process.env.AI_MODEL_PHOTO ?? DEFAULT_PHOTO_MODEL;
+    const reservation = await reserve(strapi, { ownerId, clientId: null, model, maxOutputTokens: RECIPE_MAX_TOKENS });
+    if (reservation === 'daily_limit') fail(429, 'daily_limit', '60 estimates today: try again tomorrow');
+    if (reservation === 'user_budget') fail(429, 'user_budget', "You've used this month's AI allowance");
+    if (reservation === 'budget') fail(429, 'budget', "This month's AI budget is spent");
+    if (isRefusal(reservation)) fail(409, 'in_flight', 'An estimate is already running');
+    const result = await reader.estimate({
+      image,
+      note: note?.success ? note.data || undefined : undefined,
+      // Read only while the fake estimator is on (camera contract S3); ignored otherwise
+      ...(aiFakeOn() ? { fakeKind: recipeFakeKindOf(ctx) } : {}),
+    });
+    await settle(strapi, reservation as Reservation, model, result.usage);
+    if (result.status === 'failed') fail(502, result.error, 'The photo could not be read');
+    return (result as Extract<RecipePhotoResult, { status: 'ok' }>).estimate;
+  };
+
   /** AI_PHOTO_MEAL_FACTOR (camera contract S2): 1–2, default 1.20; a bad value warns and uses the default. */
   let warned = false;
   const mealFactor = (): number => {
@@ -164,8 +210,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** POST /api/estimate/photo: one counted call, nothing stored. */
     async estimate(ctx: Ctx) {
       const mode = PhotoMode.safeParse(field(ctx, 'mode') ?? 'auto');
-      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale or receipt');
-      ctx.body = { data: await preview(ctx, mode.data!) };
+      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale, receipt or recipe');
+      // recipe-import.md §2: a printed recipe, read by its own estimator
+      ctx.body = { data: mode.data === 'recipe' ? await previewRecipe(ctx) : await preview(ctx, mode.data!) };
     },
 
     /** POST /api/estimate/scale: the weight on a scale display, nothing stored. */

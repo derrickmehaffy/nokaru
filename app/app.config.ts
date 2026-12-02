@@ -103,9 +103,24 @@ export const BLOCKED_PERMISSIONS = [
   // On-time rest alerts use SCHEDULE_EXACT_ALARM (user-granted, ANDROID_PERMISSIONS below).
   // Never USE_EXACT_ALARM: it is reserved for alarm-clock and calendar apps on Play.
   'android.permission.USE_EXACT_ALARM',
-  // Merged by WorkManager (expo-background-task) for expedited / long-running work, which the
-  // app never asks for: its background task is a plain periodic fetch.
-  'android.permission.FOREGROUND_SERVICE',
+  // Location in the background: never. GPS distance (1.6) is while-in-use only, from a foreground
+  // service started from the open app (design 2026-12-01-gps-distance §4).
+  'android.permission.ACCESS_BACKGROUND_LOCATION',
+  // Every foreground-service type but location (GPS distance): blocked so no library brings one in.
+  // FOREGROUND_SERVICE itself is declared (ANDROID_PERMISSIONS): any FGS needs it, and the typed
+  // permission gates what can run (Security, 1.6).
+  'android.permission.FOREGROUND_SERVICE_CAMERA',
+  'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
+  'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+  'android.permission.FOREGROUND_SERVICE_HEALTH',
+  'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+  'android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING',
+  'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION',
+  // (FOREGROUND_SERVICE_MICROPHONE: blocked below, with voice logging's note)
+  'android.permission.FOREGROUND_SERVICE_PHONE_CALL',
+  'android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING',
+  'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+  'android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED',
   // Screenshot detection and reading the photos: the app does neither. It only sets FLAG_SECURE
   // while the two-step setup key or backup codes are on screen (SEC-060), through its own module
   // (modules/nokaru-flag-secure), which needs no permission. Blocked so no library can bring them
@@ -120,11 +135,21 @@ export const BLOCKED_PERMISSIONS = [
 /**
  * Permissions the app adds on top of what Expo and its libraries declare:
  * - SCHEDULE_EXACT_ALARM: on-time rest alerts (setAlarmClock), granted by the user under "Alarms &
- *   reminders"; without it the rest notification stays inexact.
+ *   reminders"; without it the rest notification stays inexact;
  * - RECORD_AUDIO: voice logging (#384 P12, modules/nokaru-speech), asked on the first tap of the
- *   log box's mic. On-device recognition only: the audio never leaves the phone.
+ *   log box's mic. On-device recognition only: the audio never leaves the phone;
+ * - GPS distance (1.6): fine and coarse location (the user picks precise or approximate, while in
+ *   use only), and a foreground service of type location (modules/nokaru-rest-countdown declares
+ *   the same; pinned here so a release can't gain or lose one quietly).
  */
-export const ANDROID_PERMISSIONS = ['android.permission.SCHEDULE_EXACT_ALARM', 'android.permission.RECORD_AUDIO'] as const;
+export const ANDROID_PERMISSIONS = [
+  'android.permission.SCHEDULE_EXACT_ALARM',
+  'android.permission.RECORD_AUDIO',
+  'android.permission.ACCESS_FINE_LOCATION',
+  'android.permission.ACCESS_COARSE_LOCATION',
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_LOCATION',
+] as const;
 
 
 /** R8 keep rules for release builds (see expo-build-properties below; tested in appConfig.test.ts). */

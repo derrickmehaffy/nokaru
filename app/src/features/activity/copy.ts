@@ -51,6 +51,31 @@ export const activityCopy = {
   dayFull: "That's the most workouts one day can hold (50).",
   distanceMi: 'Distance in miles (optional)',
   distanceKm: 'Distance in km (optional)',
+  // GPS distance (1.6, design 2026-12-01-gps-distance)
+  gpsSwitch: 'Track distance with GPS',
+  gpsSwitchSub: 'Uses your location only during this workout.',
+  startWorkout: (type: string) => `Start ${type.toLowerCase()}`,
+  back: 'Back',
+  gpsDisclosureTitle: 'Track distance with GPS',
+  // The disclosure comes before any system prompt (Security §4)
+  gpsDisclosure: [
+    'Nokaru uses your location only during this workout to measure distance.',
+    'Locations stay on this phone and are deleted when the workout is saved, discarded or stopped. Only the total distance is kept.',
+    'Location stops when you pause, finish or leave the workout.',
+  ],
+  gpsContinue: 'Continue',
+  gpsNotNow: 'Not now',
+  gpsDenied: 'Location is off for Nokaru, so distance is not tracked.',
+  gpsOpenSettings: 'Open app settings',
+  gpsFinding: 'GPS: finding you…',
+  gpsWeak: 'Weak GPS',
+  gpsRough: 'Rough distance (approximate location)',
+  gpsOff: 'GPS stopped. It starts again when you resume.',
+  distance: 'Distance',
+  pace: 'Pace',
+  speed: 'Speed',
+  sourceGps: 'from GPS',
+  sourceHealthConnect: 'from Health Connect',
   // History, Today and Progress (design goal 7)
   doneToday: (minutes: number, n: number) => `Today: ${n} workout${n === 1 ? '' : 's'} · ${minutes} min`,
 } as const;

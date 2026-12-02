@@ -324,6 +324,11 @@ change is additive. Nothing else in the answers above changes:
 
 All of them use the fake client; no test makes a paid call.
 
+## Recipe photos (v1.6)
+
+`mode=recipe` reads a printed recipe for the user to review and save as their own: see
+[`recipe-import.md`](recipe-import.md) §2. Announced by `recipeImportPhoto`.
+
 ## Receipt photos (v1.5)
 
 Status: **draft**, for QA 3, security and Build: App 3. It's the owner's request: log a meal from a

@@ -124,10 +124,10 @@ describe('the minimum app version', () => {
   it('is set and cleared here, and GET /api/app-config answers it; bad values are 400', async () => {
     const put = (minVersionCode: unknown) => request().put('/nokaru-admin/app-config').set(admin()).send({ data: { minVersionCode } });
     expect((await put(10200)).body.data).toEqual({ minVersionCode: 10200 });
-    expect((await request().get('/api/app-config')).body).toEqual({ minVersionCode: 10200, myFoods: true, activities: true, gymHrPatch: true, userRecipes: true, gymPlates: true, receiptPhoto: true, gpsDistance: true, connectorUrl: null });
+    expect((await request().get('/api/app-config')).body).toEqual({ minVersionCode: 10200, myFoods: true, activities: true, gymHrPatch: true, userRecipes: true, recipeImportPhoto: true, gymPlates: true, receiptPhoto: true, gpsDistance: true, sessionEffort: true, sleepNights: true, connectorUrl: null });
     for (const bad of [-1, 1.5, 'x', 1e12]) expect((await put(bad)).status).toBe(400);
     expect((await put(null)).body.data).toEqual({ minVersionCode: null });
-    expect((await request().get('/api/app-config')).body).toEqual({ minVersionCode: null, myFoods: true, activities: true, gymHrPatch: true, userRecipes: true, gymPlates: true, receiptPhoto: true, gpsDistance: true, connectorUrl: null });
+    expect((await request().get('/api/app-config')).body).toEqual({ minVersionCode: null, myFoods: true, activities: true, gymHrPatch: true, userRecipes: true, recipeImportPhoto: true, gymPlates: true, receiptPhoto: true, gpsDistance: true, sessionEffort: true, sleepNights: true, connectorUrl: null });
     expect((await auditOf('app-config.update')).map((r: { result: string }) => r.result)).toEqual(['ok', 'invalid', 'invalid', 'invalid', 'invalid', 'ok']);
   });
 });

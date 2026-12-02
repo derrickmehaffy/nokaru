@@ -16,6 +16,9 @@
 import {
   aggregateGroupByPeriod,
   aggregateRecord,
+  deleteRecordsByUuids,
+  getChanges,
+  insertRecords,
   readRecords,
   getGrantedPermissions,
   getSdkStatus,
@@ -25,6 +28,8 @@ import {
   SdkAvailabilityStatus,
 } from 'react-native-health-connect';
 import { PermissionsAndroid, Platform } from 'react-native';
+
+import type { HcSleepSession } from './sleep/nights';
 
 export type HcStatus = 'available' | 'needsUpdate' | 'unavailable';
 
@@ -448,3 +453,333 @@ export async function heartRateSamples(startIso: string, endIso: string): Promis
   return out.sort((a, b) => a.at - b.at);
 }
 
+
+// ── Weight (backlog P3, docs/superpowers/specs/2026-12-02-hc-weigh-ins-design.md) ─────────────────
+
+const WEIGHT_READ = { accessType: 'read', recordType: 'Weight' } as const;
+const isWeightRead = (p: { recordType?: string; accessType?: string }) => p.recordType === WEIGHT_READ.recordType && p.accessType === WEIGHT_READ.accessType;
+
+/** True when Nokaru holds READ_WEIGHT. False when Health Connect is missing or the check fails. */
+export async function hasWeightPermission(): Promise<boolean> {
+  if (fake?.hasWeightPermission) return fake.hasWeightPermission();
+  try {
+    if (!(await usable())) return false;
+    return (await getGrantedPermissions()).some((p) => isWeightRead(p as { recordType?: string; accessType?: string }));
+  } catch {
+    return false;
+  }
+}
+
+/** Health Connect's sheet for weight read only (asked when the user turns on Weight from your scale). */
+export async function requestWeightPermission(): Promise<boolean> {
+  if (fake?.requestWeightPermission) return fake.requestWeightPermission();
+  try {
+    if (!(await usable())) return false;
+    return (await requestPermission([WEIGHT_READ])).some((p) => isWeightRead(p as { recordType?: string; accessType?: string }));
+  } catch {
+    return false;
+  }
+}
+
+/** A weigh-in another app wrote to Health Connect, as the import needs it. */
+export interface HcWeight {
+  /** Health Connect's record id: the row's `externalId`. */
+  id: string;
+  /** Package name of the app that wrote it. */
+  origin: string;
+  /** The instant, ISO. */
+  time: string;
+  /** The record's own UTC offset in seconds, when it has one (Android ≤ 13 writers may not). */
+  offsetSeconds: number | null;
+  kg: number;
+  /** Recorded automatically (a scale), not typed into the other app. */
+  automatic: boolean;
+  /**
+   * A developer sample (Developer options, __DEV__ builds only): written by Nokaru itself, so its
+   * origin is our own package, which the import otherwise always skips (readWeights.importable).
+   */
+  devSample?: boolean;
+}
+
+/** RecordingMethod.AUTOMATICALLY_RECORDED in Health Connect. */
+const AUTOMATICALLY_RECORDED = 2;
+/** At most this many weigh-ins in one read (Health Connect pages them). */
+export const MAX_WEIGHT_READS = 1000;
+
+type RawWeight = {
+  time?: string;
+  zoneOffset?: { totalSeconds?: number } | null;
+  weight?: { inKilograms?: number };
+  metadata?: { id?: string; dataOrigin?: string; recordingMethod?: number; clientRecordId?: string };
+};
+
+/** The clientRecordId prefix of the developer sample weigh-ins (insertSampleWeights). */
+export const SAMPLE_WEIGHT_PREFIX = 'nokaru-dev-sample-weight-';
+
+/** A Health Connect record id as it's stored in `externalId` (Security on P3): anything else is skipped. */
+const HC_ID = /^[A-Za-z0-9-]{1,64}$/;
+/** A Health Connect record id as `externalId` stores it (Security on P3). */
+export const isHcId = (id: unknown): id is string => typeof id === 'string' && HC_ID.test(id);
+
+/**
+ * A record as the import needs it, or null (skipped): an id that isn't a Health Connect id, no
+ * origin, no valid time, or a weight that isn't a number within the shared bounds (20–400 kg).
+ */
+function weightOf(r: RawWeight): HcWeight | null {
+  const id = r.metadata?.id;
+  const origin = r.metadata?.dataOrigin;
+  const kg = r.weight?.inKilograms;
+  if (typeof id !== 'string' || !HC_ID.test(id) || typeof origin !== 'string' || origin === '') return null;
+  if (!r.time || !Number.isFinite(Date.parse(r.time)) || typeof kg !== 'number' || !Number.isFinite(kg) || !(kg > 20 && kg < 400)) return null;
+  const off = r.zoneOffset?.totalSeconds;
+  const w: HcWeight = { id, origin, time: r.time, offsetSeconds: typeof off === 'number' && Number.isFinite(off) ? off : null, kg, automatic: r.metadata?.recordingMethod === AUTOMATICALLY_RECORDED };
+  // Only a __DEV__ build ever marks one (a release bundle has __DEV__ false)
+  if (__DEV__ && typeof r.metadata?.clientRecordId === 'string' && r.metadata.clientRecordId.startsWith(SAMPLE_WEIGHT_PREFIX)) w.devSample = true;
+  return w;
+}
+
+/**
+ * Weigh-ins in [startIso, endIso] from every app, oldest first, at most MAX_WEIGHT_READS. [] when
+ * Health Connect is missing; a native error (no permission, a quota) is rethrown.
+ */
+export async function weightRecords(startIso: string, endIso: string): Promise<HcWeight[]> {
+  if (fake?.weightRecords) return fake.weightRecords(startIso, endIso);
+  if (!(await usable())) return [];
+  const out: HcWeight[] = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await readRecords('Weight', {
+      timeRangeFilter: { operator: 'between', startTime: startIso, endTime: endIso },
+      ascendingOrder: true,
+      pageSize: PAGE_SIZE,
+      ...(pageToken ? { pageToken } : {}),
+    });
+    for (const r of res.records) {
+      const w = weightOf(r as RawWeight);
+      if (w) out.push(w);
+      if (out.length >= MAX_WEIGHT_READS) return out;
+    }
+    pageToken = res.pageToken || undefined;
+  } while (pageToken);
+  return out;
+}
+
+export interface WeightChanges {
+  upserts: HcWeight[];
+  deletions: string[];
+  nextToken: string;
+  /** The token was too old: re-read by time instead (brief 01 §3). */
+  expired: boolean;
+  hasMore: boolean;
+}
+
+/**
+ * One page of weight changes since `token`. Without a token, Health Connect issues a fresh one and
+ * the page is empty: that's how the first token is taken. A native error is rethrown.
+ */
+export async function weightChanges(token: string | null): Promise<WeightChanges> {
+  if (fake?.weightChanges) return fake.weightChanges(token);
+  if (!(await usable())) return { upserts: [], deletions: [], nextToken: token ?? '', expired: false, hasMore: false };
+  const res = await getChanges(token ? { changesToken: token } : { recordTypes: ['Weight'] });
+  return {
+    upserts: res.upsertionChanges.map((c) => weightOf(c.record as RawWeight)).filter((w): w is HcWeight => w !== null),
+    deletions: res.deletionChanges.map((d) => d.recordId).filter((id) => typeof id === 'string' && id !== ''),
+    nextToken: res.nextChangesToken,
+    expired: res.changesTokenExpired,
+    hasMore: res.hasMore,
+  };
+}
+
+// ── Developer sample weigh-ins (__DEV__ only; Security on P3) ──────────────────────────────────
+
+/** The sample values: obviously synthetic, at 07:00 on the last three days. */
+export const SAMPLE_WEIGHTS_KG = [70.0, 70.4, 69.8] as const;
+const WEIGHT_WRITE = { accessType: 'write', recordType: 'Weight' } as const;
+
+function devOnly(): void {
+  if (!__DEV__) throw new Error('Sample weigh-ins are a development tool only');
+}
+
+/**
+ * Writes the three sample weigh-ins into this emulator's Health Connect (asking for the debug-only
+ * WRITE_WEIGHT first). Needs a dev prebuild with NOKARU_HC_DEV_WRITE=1. Returns how many were written.
+ */
+export async function insertSampleWeights(nowMs: number): Promise<number> {
+  devOnly();
+  if (!(await usable())) return 0;
+  const granted = await requestPermission([WEIGHT_WRITE]);
+  if (!granted.some((p) => (p as { accessType?: string }).accessType === 'write')) throw new Error('Allow writing weight in Health Connect first (a dev build with NOKARU_HC_DEV_WRITE=1).');
+  const day = 86_400_000;
+  const base = new Date(nowMs);
+  base.setHours(7, 0, 0, 0);
+  const records = SAMPLE_WEIGHTS_KG.map((kg, i) => ({
+    recordType: 'Weight' as const,
+    time: new Date(base.getTime() - (SAMPLE_WEIGHTS_KG.length - 1 - i) * day).toISOString(),
+    weight: { unit: 'kilograms' as const, value: kg },
+    metadata: { clientRecordId: `${SAMPLE_WEIGHT_PREFIX}${i}`, recordingMethod: AUTOMATICALLY_RECORDED },
+  }));
+  return (await insertRecords(records as never)).length;
+}
+
+/** Deletes the sample weigh-ins from Health Connect, by the clientRecordIds insertSampleWeights set. */
+export async function deleteSampleWeights(): Promise<void> {
+  devOnly();
+  if (!(await usable())) return;
+  await deleteRecordsByUuids('Weight', [], SAMPLE_WEIGHTS_KG.map((_, i) => `${SAMPLE_WEIGHT_PREFIX}${i}`));
+}
+
+// ── Sleep (P7, docs/superpowers/specs/2026-12-02-sleep-app-design.md) ─────────────────────────────
+
+const SLEEP_READ = { accessType: 'read', recordType: 'SleepSession' } as const;
+const isSleepRead = (p: { recordType?: string; accessType?: string }) => p.recordType === SLEEP_READ.recordType && p.accessType === SLEEP_READ.accessType;
+
+/** True when Nokaru holds READ_SLEEP. False when Health Connect is missing or the check fails. */
+export async function hasSleepPermission(): Promise<boolean> {
+  if (fake?.hasSleepPermission) return fake.hasSleepPermission();
+  try {
+    if (!(await usable())) return false;
+    return (await getGrantedPermissions()).some((p) => isSleepRead(p as { recordType?: string; accessType?: string }));
+  } catch {
+    return false;
+  }
+}
+
+/** Health Connect's sheet for sleep read only (asked when the user turns on Sleep from your watch). */
+export async function requestSleepPermission(): Promise<boolean> {
+  if (fake?.requestSleepPermission) return fake.requestSleepPermission();
+  try {
+    if (!(await usable())) return false;
+    return (await requestPermission([SLEEP_READ])).some((p) => isSleepRead(p as { recordType?: string; accessType?: string }));
+  } catch {
+    return false;
+  }
+}
+
+/** At most this many sleep sessions in one read (30 nights with naps and splits fit easily). */
+export const MAX_SLEEP_READS = 500;
+/** At most this many stages kept per session (a night has a few dozen). */
+const MAX_STAGES = 500;
+/** The clientRecordId prefix of the developer sample nights (insertSampleSleep). */
+export const SAMPLE_SLEEP_PREFIX = 'nokaru-dev-sample-sleep-';
+
+type RawSleep = {
+  startTime?: string;
+  endTime?: string;
+  startZoneOffset?: { totalSeconds?: number } | null;
+  endZoneOffset?: { totalSeconds?: number } | null;
+  stages?: { startTime?: string; endTime?: string; stage?: number }[];
+  metadata?: { id?: string; dataOrigin?: string; clientRecordId?: string };
+};
+
+const offsetOf = (o: { totalSeconds?: number } | null | undefined) => (typeof o?.totalSeconds === 'number' && Number.isFinite(o.totalSeconds) ? o.totalSeconds : null);
+const isTime = (t: unknown): t is string => typeof t === 'string' && Number.isFinite(Date.parse(t));
+
+/**
+ * A session as the reader needs it, or null (skipped): not a Health Connect id, no origin, or no
+ * positive span. Stages with bad times are dropped. Title and notes are never read.
+ */
+function sleepOf(r: RawSleep): HcSleepSession | null {
+  const id = r.metadata?.id;
+  const origin = r.metadata?.dataOrigin;
+  if (!isHcId(id) || typeof origin !== 'string' || origin === '') return null;
+  if (!isTime(r.startTime) || !isTime(r.endTime) || !(Date.parse(r.endTime) > Date.parse(r.startTime))) return null;
+  const stages = (r.stages ?? [])
+    // Stage values from SleepStageType only (0–6; Security on P7): anything else is dropped
+    .filter((s): s is { startTime: string; endTime: string; stage: number } => isTime(s.startTime) && isTime(s.endTime) && Number.isInteger(s.stage) && (s.stage as number) >= 0 && (s.stage as number) <= 6)
+    .slice(0, MAX_STAGES)
+    .map((s) => ({ start: s.startTime, end: s.endTime, stage: s.stage }));
+  const out: HcSleepSession = { id, origin, start: r.startTime, end: r.endTime, startOffsetSeconds: offsetOf(r.startZoneOffset), endOffsetSeconds: offsetOf(r.endZoneOffset), stages };
+  // Only a __DEV__ build ever marks one (a release bundle has __DEV__ false)
+  if (__DEV__ && typeof r.metadata?.clientRecordId === 'string' && r.metadata.clientRecordId.startsWith(SAMPLE_SLEEP_PREFIX)) out.devSample = true;
+  return out;
+}
+
+/**
+ * Sleep sessions in [startIso, endIso] from every app, oldest first, at most MAX_SLEEP_READS. []
+ * when Health Connect is missing; a native error (no permission, a quota) is rethrown.
+ */
+export async function sleepSessions(startIso: string, endIso: string): Promise<HcSleepSession[]> {
+  if (fake?.sleepSessions) return fake.sleepSessions(startIso, endIso);
+  if (!(await usable())) return [];
+  const out: HcSleepSession[] = [];
+  let pageToken: string | undefined;
+  do {
+    const res = await readRecords('SleepSession', {
+      timeRangeFilter: { operator: 'between', startTime: startIso, endTime: endIso },
+      ascendingOrder: true,
+      pageSize: PAGE_SIZE,
+      ...(pageToken ? { pageToken } : {}),
+    });
+    for (const r of res.records) {
+      const s = sleepOf(r as RawSleep);
+      if (s) out.push(s);
+      if (out.length >= MAX_SLEEP_READS) return out;
+    }
+    pageToken = res.pageToken || undefined;
+  } while (pageToken);
+  return out;
+}
+
+/**
+ * The apps Health Connect's sleep aggregate counted for [startIso, endIso], after its own priority
+ * dedupe (design §2: the priority list itself isn't readable). [] when missing or on any error.
+ */
+export async function sleepAggregateOrigins(startIso: string, endIso: string): Promise<string[]> {
+  if (fake?.sleepAggregateOrigins) return fake.sleepAggregateOrigins(startIso, endIso);
+  try {
+    if (!(await usable())) return [];
+    const r = await aggregateRecord({ recordType: 'SleepSession', timeRangeFilter: { operator: 'between', startTime: startIso, endTime: endIso } });
+    return Array.isArray(r.dataOrigins) ? r.dataOrigins.filter((o): o is string => typeof o === 'string' && o !== '') : [];
+  } catch {
+    return [];
+  }
+}
+
+// ── Developer sample nights (__DEV__ only, like the sample weigh-ins) ───────────────────────────
+
+const SLEEP_WRITE = { accessType: 'write', recordType: 'SleepSession' } as const;
+/** Sample nights ending on the last 14 mornings: staged, except the newest (unstaged). */
+export const SAMPLE_SLEEP_NIGHTS = 14;
+
+/**
+ * Writes 14 sample nights (two weeks, so the check-in's review week always has its 4) into this
+ * emulator's Health Connect (asking for the debug-only
+ * WRITE_SLEEP first): 23:00 → 06:30 local, each with LIGHT/DEEP/REM/AWAKE stages except the newest. Needs a dev prebuild with NOKARU_HC_DEV_WRITE=1. Returns how many were written.
+ */
+export async function insertSampleSleep(nowMs: number): Promise<number> {
+  devOnly();
+  if (!(await usable())) return 0;
+  const granted = await requestPermission([SLEEP_WRITE]);
+  if (!granted.some((p) => (p as { accessType?: string; recordType?: string }).accessType === 'write' && (p as { recordType?: string }).recordType === 'SleepSession')) {
+    throw new Error('Allow writing sleep in Health Connect first (a dev build with NOKARU_HC_DEV_WRITE=1).');
+  }
+  const day = 86_400_000;
+  const min = 60_000;
+  const wake = new Date(nowMs);
+  wake.setHours(6, 30, 0, 0);
+  if (wake.getTime() > nowMs) wake.setTime(wake.getTime() - day);
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const records = Array.from({ length: SAMPLE_SLEEP_NIGHTS }, (_, i) => {
+    const end = wake.getTime() - (SAMPLE_SLEEP_NIGHTS - 1 - i) * day;
+    const start = end - 450 * min; // 7 h 30 m in bed
+    const staged = i < SAMPLE_SLEEP_NIGHTS - 1;
+    // 20 m light, 90 m deep, 60 m REM, 10 m awake, then light to the end: 7 h 20 m asleep
+    const cuts = [0, 20, 110, 170, 180, 450];
+    const kinds = [4, 5, 6, 1, 4];
+    return {
+      recordType: 'SleepSession' as const,
+      startTime: iso(start),
+      endTime: iso(end),
+      stages: staged ? kinds.map((stage, k) => ({ startTime: iso(start + cuts[k] * min), endTime: iso(start + cuts[k + 1] * min), stage })) : [],
+      metadata: { clientRecordId: `${SAMPLE_SLEEP_PREFIX}${i}` },
+    };
+  });
+  return (await insertRecords(records as never)).length;
+}
+
+/** Deletes the sample nights from Health Connect, by the clientRecordIds insertSampleSleep set. */
+export async function deleteSampleSleep(): Promise<void> {
+  devOnly();
+  if (!(await usable())) return;
+  await deleteRecordsByUuids('SleepSession', [], Array.from({ length: SAMPLE_SLEEP_NIGHTS }, (_, i) => `${SAMPLE_SLEEP_PREFIX}${i}`));
+}

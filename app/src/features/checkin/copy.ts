@@ -39,6 +39,19 @@ export const checkinCopy = {
   'checkin.stat.active': '{n} of 150 active minutes',
   'checkin.stat.strength': 'Strength {n} of 3 · bonus {b}',
   'checkin.stat.logged': '{n} of 7 days logged',
+  // Sleep (P7 PR 2, design 2026-12-02-sleep-app §4): worked out on the device, never stored in stats.
+  // Plain numbers only: no score, colour, target or "debt" (Brief 2 §7; a copy test pins it)
+  'checkin.sleep.title': 'Sleep',
+  'checkin.sleep.line': 'This week: avg {time} {kind} · {n} of 7 nights recorded',
+  'checkin.sleep.bedtime': 'bedtime within ±45 min on {n} nights',
+  'checkin.sleep.asleep': 'asleep',
+  'checkin.sleep.inBed': 'in bed',
+  'checkin.sleep.spark': 'Sleep each night this week: {nights}',
+  'checkin.sleep.sparkNight': '{day} {time}',
+  'checkin.sleep.sparkNone': '{day} not recorded',
+  'checkin.sleep.about': 'About these numbers',
+  'checkin.sleep.info': "Sleep times come from {app} via Health Connect and are your device's estimate. When a night has no sleep stages, the time shown is time in bed. Many adults aim for 7 hours or more.",
+  'checkin.sleep.yourWatch': 'your watch',
   'checkin.stat.noData': 'Nothing logged for this yet',
   // Spoken only (TalkBack): a stat with no data says which stat it is; the visible line stays noData
   'checkin.stat.noData.spoken': '{name}: nothing logged yet',

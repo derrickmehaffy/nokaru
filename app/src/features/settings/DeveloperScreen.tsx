@@ -95,6 +95,12 @@ const DevStepsRows: (() => React.ReactElement | null) | null = __DEV__
     (require('@/features/health/DevStepsRows') as typeof import('@/features/health/DevStepsRows')).DevStepsRows
   : null;
 
+/** Health Connect sample weigh-ins (P3): __DEV__ only and required lazily, like the steps. */
+const DevWeightRows: (() => React.ReactElement | null) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/health/DevWeightRows') as typeof import('@/features/health/DevWeightRows')).DevWeightRows
+  : null;
+
 /** The app-update prompt switch (min version): __DEV__ only and required lazily, like the check-in seed. */
 const DevUpdateRows: (() => React.ReactElement | null) | null = __DEV__
   ? // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -354,6 +360,7 @@ export function DeveloperScreen() {
       {DevStepsRows ? (
         <Section title="Health Connect">
           <DevStepsRows />
+          {DevWeightRows ? <DevWeightRows /> : null}
         </Section>
       ) : null}
 

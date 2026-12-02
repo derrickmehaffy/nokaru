@@ -8,7 +8,9 @@
  *   3 × 1                  Log meal · + Water · Start workout
  *   4 × 1 (default), 4 × 2 Log meal · Weigh in · + Water · Start workout
  *   2 × 2                  the four, two by two
- * Buttons in a row are equal width, and every label stays on one line.
+ * (at normal text on the cover). Buttons in a row are equal width, at least 48 dp, and every label
+ * stays on one line; with large text (or a larger display size) the widget shows fewer, wider
+ * buttons, down to Log meal · + Water, then Log meal alone (quickLogRows).
  *   signed out / no profile: "Open Nokaru to get started", which opens the app
  *
  * Each action is a deep link handled by the receiver (modules/nokaru-widget-link, QuickLog.kt):
@@ -30,31 +32,56 @@ export const WIDGET_CLICK_ACTION = 'NOKARU_OPEN';
 /** What the widget store says the widget may show. */
 export type WidgetMode = 'ready' | 'signedOut';
 
-/**
- * From these widths (dp) three, then four, actions fit on one line each at 48 dp or more. Cover
- * cells are about 80 dp wide: the launcher reports about 156 dp at 2 × 1, 242 at 3 × 1 and 327 at
- * 4 × 1 on the folded Fold (device check, #395).
- */
-export const THREE_ACROSS_MIN_WIDTH = 200;
-export const FOUR_ACROSS_MIN_WIDTH = 290;
+/** Every action is at least this wide and tall (dp): the cover's touch-target minimum. */
+export const MIN_TARGET_DP = 48;
 /** From this height (dp) a narrow widget has room for a second row. */
 export const TWO_ROWS_MIN_HEIGHT = 150;
 /** Outer padding and the gap around each action (dp). */
 const PAD = 6;
 const GAP = 3;
+/** A button's own side padding (dp), each side. */
+const BUTTON_PAD_X = 4;
+/** The label's size at font scale 1 (sp). */
+export const LABEL_SP = 12;
+/**
+ * A label may shrink (adjustsFontSizeToFit) to this share of its size at the user's font scale,
+ * never further: at 200 % text it stays at least 18 sp, not squeezed back down to 12.
+ */
+export const LABEL_MIN_FIT = 0.75;
 
-/** The rows of actions for a widget of `width` × `height` dp. */
-export function quickLogRows(width: number, height: number): WidgetAction[][] {
-  if (width >= FOUR_ACROSS_MIN_WIDTH) return [['meal', 'weight', 'water', 'start']];
-  if (width >= THREE_ACROSS_MIN_WIDTH) return [['meal', 'water', 'start']];
-  if (height >= TWO_ROWS_MIN_HEIGHT) {
-    return [
+/**
+ * Rough advance widths (em) of the label font (Roboto, semibold). Generous on purpose: an estimate
+ * that errs wide picks fewer, roomier buttons, never a label squeezed below LABEL_MIN_FIT.
+ */
+function charEm(c: string): number {
+  if (/[ iljtfr.,'|!]/.test(c)) return 0.3;
+  if (/[mwMW]/.test(c)) return 0.85;
+  if (/[A-Z]/.test(c)) return 0.65;
+  return 0.55;
+}
+/** A label's estimated width in em. */
+export function labelEm(text: string): number {
+  return [...text].reduce((sum, c) => sum + charEm(c), 0);
+}
+
+/**
+ * The layouts to try, roomiest first; the first whose every action fits wins (quickLogRows).
+ * At normal text on the folded Fold's cover this gives 2 × 1 meal · water, 3 × 1 meal · water ·
+ * start and 4 × 1 all four; with large text the row drops to fewer, wider buttons.
+ */
+const LAYOUTS: { rows: WidgetAction[][]; minHeight?: number }[] = [
+  { rows: [['meal', 'weight', 'water', 'start']] },
+  { rows: [['meal', 'water', 'start']] },
+  {
+    rows: [
       ['meal', 'water'],
       ['weight', 'start'],
-    ];
-  }
-  return [['meal', 'water']];
-}
+    ],
+    minHeight: TWO_ROWS_MIN_HEIGHT,
+  },
+  { rows: [['meal', 'water']] },
+  { rows: [['meal']] },
+];
 
 /** The size (dp) each action gets in `rows`, for checking the 48 dp minimum. */
 export function actionCellSize(width: number, height: number, rows: WidgetAction[][]): { w: number; h: number } {
@@ -63,6 +90,34 @@ export function actionCellSize(width: number, height: number, rows: WidgetAction
     w: (width - 2 * PAD) / cols - 2 * GAP,
     h: (height - 2 * PAD) / rows.length - 2 * GAP,
   };
+}
+
+/**
+ * Whether `action`'s label fits on one line in a button `cellWidth` dp wide at `fontScale`,
+ * shrunk at most to LABEL_MIN_FIT of its size.
+ */
+export function labelFits(action: WidgetAction, cellWidth: number, fontScale: number): boolean {
+  const minSp = LABEL_SP * fontScale * LABEL_MIN_FIT;
+  return labelEm(LABEL[action]) * minSp <= cellWidth - 2 * BUTTON_PAD_X;
+}
+
+const validScale = (s: number | undefined) => (typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : 1);
+
+/**
+ * The rows of actions for a widget of `width` × `height` dp (as the launcher reports it) at the
+ * user's `fontScale`: the roomiest layout in which every button is at least 48 dp wide and its
+ * label fits on one line. Down to two (Log meal, + Water), then Log meal alone, which always shows.
+ */
+export function quickLogRows(width: number, height: number, fontScale = 1): WidgetAction[][] {
+  const scale = validScale(fontScale);
+  for (const layout of LAYOUTS) {
+    if (layout.minHeight != null && height < layout.minHeight) continue;
+    const cell = actionCellSize(width, height, layout.rows);
+    if (cell.w < MIN_TARGET_DP) continue;
+    if (layout.rows.length > 1 && cell.h < MIN_TARGET_DP) continue;
+    if (layout.rows.every((row) => row.every((a) => labelFits(a, cell.w, scale)))) return layout.rows;
+  }
+  return [['meal']];
 }
 
 const LABEL: Record<WidgetAction, string> = {
@@ -104,7 +159,7 @@ function ActionButton({ action, p, token }: { action: WidgetAction; p: Palette; 
         width: 0,
         height: 'match_parent',
         margin: GAP,
-        paddingHorizontal: 4,
+        paddingHorizontal: BUTTON_PAD_X,
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
@@ -120,7 +175,7 @@ function ActionButton({ action, p, token }: { action: WidgetAction; p: Palette; 
         truncate="END"
         style={{
           marginTop: 4,
-          fontSize: 12,
+          fontSize: LABEL_SP,
           fontWeight: '600',
           textAlign: 'center',
           color: hex(p.text),
@@ -155,9 +210,11 @@ export interface QuickLogProps {
   palette: Palette;
   /** The per-install token for the actions' click data; null: the taps open the app untrusted. */
   token: string | null;
+  /** The user's font size setting (1 = default); larger text gets fewer, wider buttons. */
+  fontScale?: number;
 }
 
-export function QuickLogWidget({ mode, width, height, palette: p, token }: QuickLogProps) {
+export function QuickLogWidget({ mode, width, height, palette: p, token, fontScale = 1 }: QuickLogProps) {
   if (mode !== 'ready') {
     return (
       <Frame p={p}>
@@ -188,7 +245,7 @@ export function QuickLogWidget({ mode, width, height, palette: p, token }: Quick
   }
   return (
     <Frame p={p}>
-      {quickLogRows(width, height).map((row) => (
+      {quickLogRows(width, height, fontScale).map((row) => (
         <FlexWidget key={row.join('-')} style={{ flex: 1, width: 'match_parent', flexDirection: 'row' }}>
           {row.map((action) => (
             <ActionButton key={action} action={action} p={p} token={token} />

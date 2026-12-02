@@ -265,6 +265,11 @@ describe('5. release hardening', () => {
     expect(apkChecks).toContain('def blocked = perms.findAll { p -> nokaruQaBlockedPermissions.contains(p) }');
   });
 
+  it('refuses any Health Connect write permission: those are debug-only (Security on P3)', () => {
+    expect(apkChecks).toContain("def healthWrites = perms.findAll { p -> p.startsWith('android.permission.health.WRITE_') }");
+    expect(apkChecks).toContain('Health Connect write permissions');
+  });
+
   it('has no expo-dev-client and no api.nokaru.app intent filters', () => {
     expect(apkChecks).toContain("manifest.toLowerCase().contains('devlauncher')");
     expect(apkChecks).toContain("manifest.contains('exp+')");

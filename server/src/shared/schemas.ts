@@ -206,7 +206,7 @@ export type MealEntry = z.infer<typeof MealEntry>;
  * What the photo endpoints are asked to read. `auto`: the model decides. `receipt` (v1.5, photo.md
  * "Receipt photos"): the order receipt; `auto` answers `receipt` only with `allowReceipt=1`.
  */
-export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt']);
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
 export type PhotoMode = z.infer<typeof PhotoMode>;
 export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
@@ -1043,6 +1043,8 @@ export const USER_RECIPE_LIMITS = {
   tags: 7,
   caloriesPerServing: 5_000,
   proteinPerServing: 500,
+  /** v1.6 (recipe-import.md §1): where the recipe came from. */
+  source: 120,
 } as const;
 const L = USER_RECIPE_LIMITS;
 const twoDecimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
@@ -1062,6 +1064,8 @@ export const UserRecipeInput = z.object({
   clientId: ClientId,
   title: z.string().trim().min(1).max(L.title),
   summary: Nullable(z.string().trim().max(L.summary)),
+  /** v1.6 (recipe-import.md §1): where it came from, the user's own text. Empty becomes null. */
+  source: Nullable(z.string().trim().max(L.source).transform((s) => (s === '' ? null : s))),
   ingredients: z.array(UserRecipeIngredient).min(1).max(L.ingredients),
   steps: z.array(z.string().trim().min(1).max(L.step)).max(L.steps).default([]),
   servings: z.number().positive().max(L.servings).refine(twoDecimals, 'At most 2 decimals'),
@@ -1087,6 +1091,41 @@ export const UserRecipeEstimate = z.object({ status: z.enum(['done', 'low', 'fai
 
 export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional() });
 export type UserRecipe = z.infer<typeof UserRecipe>;
+
+/**
+ * `POST /api/estimate/photo` with `mode=recipe` (recipe-import.md §2): a printed recipe read for the
+ * user to review, already trimmed to the user-recipe caps (`truncated` counts what was cut), or
+ * `unknown` with `wanted: "recipe"`. `perServing` only when the recipe prints it.
+ */
+export const RecipePhotoEstimate = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('recipe'),
+    title: z.string().min(1).max(L.title),
+    servings: z.number().positive().max(L.servings).refine(twoDecimals, 'At most 2 decimals').nullable(),
+    prepMinutes: z.int().min(0).max(L.prepMinutes).nullable(),
+    ingredients: z.array(UserRecipeIngredient).min(1).max(L.ingredients),
+    steps: z.array(z.string().min(1).max(L.step)).max(L.steps),
+    tags: z
+      .array(RecipeTag)
+      .max(L.tags)
+      .refine((t) => new Set(t).size === t.length, 'Each tag once'),
+    perServing: z.object({ kcal: z.int().min(1).max(L.caloriesPerServing), proteinG: z.number().min(0).max(L.proteinPerServing) }).nullable(),
+    truncated: z.object({ ingredients: z.int().min(0), steps: z.int().min(0) }),
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.literal('recipe'), reason: z.string().max(500).optional() }),
+]);
+export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
+
+/** `POST /api/recipes/import`'s body (recipe-import.md §5.1): the address only. */
+export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();
+
+/**
+ * The answer to a link import (recipe-import.md §5.1): the same as a recipe photo's, plus `site`, the host
+ * of the URL the user sent (plain, lowercase, at most 100 characters), or null when it's longer.
+ */
+const Site = { site: z.string().min(1).max(100).regex(/^[a-z0-9.-]+$/).nullable() };
+export const RecipeImportResult = z.discriminatedUnion('kind', [RecipePhotoEstimate.options[0].extend(Site), RecipePhotoEstimate.options[1].extend(Site)]);
+export type RecipeImportResult = z.infer<typeof RecipeImportResult>;
 
 export const Recipe = z.object({
   documentId: DocumentId,

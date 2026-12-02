@@ -7,6 +7,33 @@
  * `{x}` marks a variable; fill it with hfmt().
  */
 export const healthCopy = {
+  // Scale weigh-ins (backlog P3, docs/superpowers/specs/2026-12-02-hc-weigh-ins-design.md; App 2)
+  'health.weight.title': 'Weight from your scale',
+  'health.weight.why': 'Weigh-ins a smart scale saves to Health Connect come in on their own. Ones you type still count, and never twice.',
+  'health.weight.from': 'Weight from: {app}',
+  'health.weight.fromNone': 'Weight from: the first app that saves a weigh-in',
+  'health.weight.denied': "Nokaru can't read your weight yet. Allow it in Health Connect.",
+  // QA 2 on #426: access revoked in Health Connect after turning it on
+  'health.weight.revoked': "Weight access was turned off in Health Connect, so Weight from your scale is off. Weigh-ins already here stay.",
+  'health.weight.via': 'via Health Connect',
+  'health.weight.pick': 'Weigh-ins come from',
+  'health.weight.isYou': 'Is this you?',
+  'health.weight.isYouBody': "This weigh-in is far from your trend. If someone else used the scale, it won't be saved.",
+  'health.weight.isYouRow': '{weight} at {time}',
+  'health.weight.yes': "Yes, it's me",
+  'health.weight.no': 'No',
+  'health.weight.on': 'On',
+  'health.weight.off': 'Off',
+  // Sleep nights (P7, docs/superpowers/specs/2026-12-02-sleep-app-design.md; App 2). No scores,
+  // colours or "debt" anywhere (Brief 2 §7)
+  'health.sleep.title': 'Sleep from your watch',
+  'health.sleep.why': 'How long you slept each night, as your watch or ring saves it to Health Connect. Read when the app is open.',
+  'health.sleep.from': 'Sleep from: {app}',
+  'health.sleep.fromAuto': "Sleep from: Health Connect's choice",
+  'health.sleep.auto': "Health Connect's choice",
+  'health.sleep.pick': 'Nights come from',
+  'health.sleep.denied': "Nokaru can't read your sleep yet. Allow it in Health Connect.",
+  'health.sleep.revoked': 'Sleep access was turned off in Health Connect, so Sleep from your watch is off. Nights already here stay.',
   // Connect (Setup3-cover, Settings)
   // deck (kept: this phase reads steps only)
   'health.connect.title': 'Bring in your steps',
