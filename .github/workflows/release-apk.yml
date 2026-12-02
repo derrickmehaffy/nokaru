@@ -252,10 +252,20 @@ jobs:
       # allow anything main's reviewed list doesn't. Signing doesn't change the manifest, so the
       # unsigned APK is the one to read. aapt2: the runner SDK's newest build-tools. Any failure,
       # including a missing list (exit 2), fails this job, so sign never runs.
+      # The APK read here is the one sign signs: same sha256 as build's output, which sign verifies
+      # on the downloaded artifact before signing.
       - name: Manifest matches the allow-list
         working-directory: .
+        env:
+          EXPECTED: ${{ steps.unsigned.outputs.sha256 }}
         run: |
-          node .gate-tools/scripts/release/manifest-check.mjs "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" \
+          apk="$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
+          actual=$(sha256sum "$apk" | cut -d' ' -f1)
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error::The APK to check ($actual) is not the one build reported (${EXPECTED:-none})."
+            exit 1
+          fi
+          node .gate-tools/scripts/release/manifest-check.mjs "$apk" \
             --allowlist scripts/release/manifest-allowlist.json \
             --within .gate-tools/scripts/release/manifest-allowlist.json
 

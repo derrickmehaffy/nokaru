@@ -222,6 +222,28 @@ describe('beyond', () => {
     ]);
     assert.equal(beyond(EXPECTED, {}).length, 10, 'a trusted list missing a kind allows nothing of it');
   });
+
+  it('fails a loosened entry: exact match, so a dropped guard or marker is a new entry', () => {
+    const loosen = (kind, from, to) => {
+      const l = structuredClone(EXPECTED);
+      l[kind] = l[kind].map((e) => (e === from ? to : e));
+      return beyond(l, EXPECTED);
+    };
+    const job = 'service androidx.work.impl.background.systemjob.SystemJobService';
+    assert.deepEqual(loosen('exported', `${job} permission=android.permission.BIND_JOB_SERVICE`, job), [{ kind: 'exported', entry: job }]);
+    assert.deepEqual(loosen('permissions', 'android.permission.READ_EXTERNAL_STORAGE maxSdkVersion=32', 'android.permission.READ_EXTERNAL_STORAGE'), [
+      { kind: 'permissions', entry: 'android.permission.READ_EXTERNAL_STORAGE' },
+    ]);
+    assert.deepEqual(loosen('permissions', 'android.permission.ACCESS_FINE_LOCATION (sdk-23)', 'android.permission.ACCESS_FINE_LOCATION'), [
+      { kind: 'permissions', entry: 'android.permission.ACCESS_FINE_LOCATION' },
+    ]);
+    assert.deepEqual(loosen('foregroundServices', 'service app.nokaru.gps.TrackService: dataSync|location', 'service app.nokaru.gps.TrackService: camera|dataSync|location'), [
+      { kind: 'foregroundServices', entry: 'service app.nokaru.gps.TrackService: camera|dataSync|location' },
+    ]);
+    assert.deepEqual(loosen('declaredPermissions', EXPECTED.declaredPermissions[0], '${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION protectionLevel=normal'), [
+      { kind: 'declaredPermissions', entry: '${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION protectionLevel=normal' },
+    ]);
+  });
 });
 
 describe('findTool', () => {
