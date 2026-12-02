@@ -9,6 +9,7 @@ import { setClock } from '@/data/clock';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { setDbChangeSource } from '@/data/live';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { StartWorkoutRow } from '../StartWorkoutRow';
 import { activitySessions } from '../schema';
@@ -91,3 +92,21 @@ it("short workouts: seconds are summed before rounding, as Progress does (QA on 
   setClock(null);
 });
 
+
+it("counts the profile's day, like Today's header, not the device's (QA 1, 1.5 pre-release)", async () => {
+  // 10:30 UTC on Dec 1 is already Dec 2 for a profile in Kiritimati (UTC+14) and still Dec 1 (or Nov 30)
+  // in every other zone, so the test holds whatever zone the machine running it is in
+  setClock(() => Date.parse('2026-12-01T10:30:00.000Z'));
+  useProfile.setState({ profile: { timezone: 'Pacific/Kiritimati' } as never });
+  const base = { updatedAt: '2026-12-02T03:00:00.000Z', startedAt: '2026-12-01T17:00:00.000Z', endedAt: '2026-12-01T17:40:00.000Z', pauses: [], source: 'nokaru' as const, type: 'walk' as const, movingSeconds: 600 };
+  mockDb.insert(activitySessions)
+    .values([
+      ...Array.from({ length: 10 }, (_, i) => ({ ...base, clientId: `d1-${i}`, localDate: '2026-12-01' })),
+      { ...base, clientId: 'd2', localDate: '2026-12-02' },
+    ])
+    .run();
+  await render(row(true));
+  expect(screen.getByText('Today: 1 workout · 10 min')).toBeOnTheScreen();
+  useProfile.setState({ profile: null });
+  setClock(null);
+});

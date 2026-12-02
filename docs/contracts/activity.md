@@ -39,6 +39,7 @@ Shared schemas in `@nokaru/shared`:
 | `pauses` | array of `{ from, to }`, ISO with offset | at most **100** stored pauses (an open pause on the device isn't sent until it ends; the app stops offering Pause at 100). Each has `from` **strictly before** `to` (a zero-length pause is invalid, and the app drops them before sending), inside `[startedAt, endedAt]`, **in order and not overlapping** (each `from` at or after the previous `to`). Defaults to `[]`, and a `PUT` replaces it whole |
 | `distanceM` | number above 0, at most 1,000,000, at most 1 decimal, or null | typed by the user, or taken from Health Connect. **Always metres**; the app converts for display |
 | `feel` | `easy`, `ok`, `hard`, or null | how it felt |
+| `effort` | integer 0–10, or null/absent | v1.6: the user's "how hard overall?" rating ([`session-effort.md`](session-effort.md)). A `PUT` that omits it keeps it; `feel` is never turned into it |
 | `notes` | string, at most 500 after trimming, or null | the user's own note |
 | `source` | `nokaru` or `health_connect` | `nokaru` for one timed or typed in the app. `health_connect` for an import that matched no Nokaru entry |
 | `hcRecordId` | string, 1–128, or null | the Health Connect record id. **Required when `source` is `health_connect`**. Set on a `nokaru` row when an import merges into it |

@@ -4,7 +4,7 @@ import { useRouter, type Href } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { useDeviceToday } from '@/features/gym/MoveSummary';
+import { useProfileToday } from '@/features/gym/profileDate';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts } from '@/theme/type';
@@ -29,7 +29,10 @@ export function StartWorkoutRow({ refreshKey }: { refreshKey?: unknown }) {
   // Today's workouts so far (design goal 7): "Today: 2 workouts · 52 min" under Start a workout.
   // Re-read on focus like the draft (finishing a workout always comes back here), not a live query.
   const db = useDb();
-  const today = useDeviceToday();
+  // The profile's day, like Today's header and the check-ins (#264): a workout is saved on the
+  // profile zone's date (activityPayload), so the device's date counted the wrong day when the two
+  // zones differ (QA 1, 1.5 pre-release)
+  const today = useProfileToday();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshKey is the re-read trigger
   const done = useMemo(() => activitiesBetween(db, today, today), [db, today, refreshKey]);
   if (!on) return null;

@@ -1,0 +1,43 @@
+{
+ "code": "0016000275287",
+ "errors": [],
+ "product": {
+  "brands": "Cheerios",
+  "code": "0016000275287",
+  "nutriments": {
+   "carbohydrates_100g": 74.3589743589744,
+   "carbohydrates_serving": 29,
+   "energy-kcal_100g": 358.974358974359,
+   "energy-kcal_serving": 140,
+   "energy-kj_100g": 1801.28205128205,
+   "energy-kj_serving": 702,
+   "fat_100g": 6.41025641025641,
+   "fat_serving": 2.5,
+   "fiber_100g": 10.2564102564103,
+   "fiber_serving": 4,
+   "proteins_100g": 12.8205128205128,
+   "proteins_serving": 5,
+   "salt_100g": 1.21794871794872,
+   "salt_serving": 0.475,
+   "sodium_100g": 0.487179487179487,
+   "sodium_serving": 0.19,
+   "sugars_100g": 5.12820512820513,
+   "sugars_serving": 2
+  },
+  "product_name": "Cheerios",
+  "serving_quantity": 39,
+  "serving_size": "39g",
+  "states_tags": [
+   "en:to-be-completed",
+   "en:nutrition-facts-completed",
+   "en:ingredients-completed"
+  ]
+ },
+ "result": {
+  "id": "product_found",
+  "lc_name": "Product found",
+  "name": "Product found"
+ },
+ "status": "success",
+ "warnings": []
+}
