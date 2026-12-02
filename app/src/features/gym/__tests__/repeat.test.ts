@@ -416,11 +416,11 @@ describe('the header and the route', () => {
     expect(repeatHeader({})).toBeNull();
   });
 
-  it('above 1.3× text the header drops the date ("Repeat · Session {n}"); at 1.3× and below it keeps it', () => {
+  it('above 1.1× text the header drops the date ("Repeat · Session {n}"); at 1.1× and below it keeps it', () => {
     const d = build();
     expect(repeatHeader(d, 1)).toBe('Repeat · Session 7 · Dec 1');
-    expect(repeatHeader(d, 1.3)).toBe('Repeat · Session 7 · Dec 1');
-    expect(repeatHeader(d, 1.31)).toBe('Repeat · Session 7');
+    expect(repeatHeader(d, 1.1)).toBe('Repeat · Session 7 · Dec 1');
+    expect(repeatHeader(d, 1.11)).toBe('Repeat · Session 7');
     expect(repeatHeader(d, 2)).toBe('Repeat · Session 7');
   });
 

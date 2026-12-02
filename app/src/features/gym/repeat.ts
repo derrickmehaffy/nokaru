@@ -82,12 +82,13 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
   return createRepeatDraft({ source: source!, fill: req.fill, clientId: newId(), sequenceNo, ...inputs });
 }
 
-/** Above this font scale the repeat header drops its date, so it stays one line on the cover (PM). */
-export const REPEAT_HEADER_SHORT_ABOVE = 1.3;
+/** Above this font scale the repeat header drops its date, so it stays one line on the cover (PM). 1.1, not
+ * 1.3: the full form for a two-digit session and date needs about 274 dp at 1.15× in a 272 dp box. */
+export const REPEAT_HEADER_SHORT_ABOVE = 1.1;
 
 /**
  * The gym day's header for a repeat: "Repeat · Session 12 · Dec 1", or "Repeat · Session 12" above
- * 1.3× text (`fontScale`), as other cover titles shed extras at large text. Null for a plan draft.
+ * 1.1× text (`fontScale`), as other cover titles shed extras at large text. Null for a plan draft.
  */
 export function repeatHeader(d: Pick<GymDraft, 'repeat'>, fontScale = 1): string | null {
   if (!d.repeat) return null;

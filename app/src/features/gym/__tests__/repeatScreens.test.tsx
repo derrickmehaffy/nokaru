@@ -287,8 +287,8 @@ describe.each([
     expect(ids.slice(0, 3)).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press']);
     const header = screen.getByTestId('gym-header');
     expect(header.props.numberOfLines).toBe(1);
-    // The date only up to 1.3× text; the spoken label keeps it at any size
-    expect(header).toHaveTextContent(fontScale > 1.3 ? 'Repeat · Session 2' : 'Repeat · Session 2 · Nov 12', { exact: true });
+    // The date only up to 1.1× text; the spoken label keeps it at any size
+    expect(header).toHaveTextContent(fontScale > 1.1 ? 'Repeat · Session 2' : 'Repeat · Session 2 · Nov 12', { exact: true });
     expect(header.props.accessibilityLabel).toBe('Repeat · Session 2 · Nov 12');
   });
 });

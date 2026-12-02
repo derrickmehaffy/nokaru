@@ -996,7 +996,7 @@ function GymDay({
       <Muted testID={textID}>{text}</Muted>
     </Pressable>
   );
-  // A repeat's header drops its date above 1.3× text (one line on the cover); the spoken label keeps it.
+  // A repeat's header drops its date above 1.1× text (one line on the cover); the spoken label keeps it.
   const headerSpoken = repeatHeader(draft) ?? undefined;
   const headerText =
     repeatHeader(draft, fontScale) ??
