@@ -3,6 +3,7 @@
  * the flag, and barcode and dataSource on My foods. OFF is a fake client: no network.
  */
 import fixture from '../fixtures/off/cheerios-v3.4.json';
+import { OFF_FAKE_CODES } from '../../src/lib/off-fake';
 import type { OffClient, OffFetch } from '../../src/services/off';
 import { BarcodeLookupResult } from '../../src/shared/schemas';
 import { uuid } from '../helpers/fixtures';
@@ -222,6 +223,29 @@ describe('limits (§3)', () => {
       Object.assign(log, saved);
     }
     expect(lines.join('\n')).not.toMatch(/275287|96385074/);
+  });
+});
+
+describe('OFF_FAKE (§5): local device tests without a contact or OFF', () => {
+  it('announced and answering the fixed set; the error code is 503 and never cached', async () => {
+    delete process.env.NOKARU_OFF_CONTACT;
+    process.env.OFF_FAKE = '1';
+    service().use(null);
+    try {
+      expect((await request().get('/api/app-config')).body.barcodeLookup).toBe(true);
+      expect((await lookup(OFF_FAKE_CODES.full)).body).toMatchObject({ found: true, name: 'Test oat bar', complete: true });
+      expect((await lookup(OFF_FAKE_CODES.caloriesOnly)).body).toMatchObject({ found: true, perServing: null, complete: false });
+      expect((await lookup(OFF_FAKE_CODES.notFound)).body).toEqual({ found: false, barcode: OFF_FAKE_CODES.notFound });
+      const down = await lookup(OFF_FAKE_CODES.unavailable);
+      expect(down.status).toBe(503);
+      expect(down.body.error.details.code).toBe('lookup_unavailable');
+      expect(await getStrapi().db.query(CACHE).count({ where: { barcode: OFF_FAKE_CODES.unavailable.padStart(14, '0') } })).toBe(0);
+      expect(calls).toHaveLength(0);
+    } finally {
+      delete process.env.OFF_FAKE;
+      process.env.NOKARU_OFF_CONTACT = 'ops@example.org';
+      service().use(fakeOff);
+    }
   });
 });
 

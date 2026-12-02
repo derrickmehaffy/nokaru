@@ -5,7 +5,8 @@
  */
 import fixture from '../fixtures/off/cheerios-v3.4.json';
 import { OFF_API, OFF_FIELDS, OFF_ORIGIN, createOffClient, offContact, plainText, toProduct } from '../../src/services/off';
-import { BarcodeLookupResult } from '../../src/shared/schemas';
+import { OFF_FAKE_CODES, assertOffFakeAllowed, fakeOffClient, offFakeOn } from '../../src/lib/off-fake';
+import { BarcodeLookupResult, isValidGtin } from '../../src/shared/schemas';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const withProduct = (over: Record<string, unknown>, nutriments?: Record<string, unknown>) => {
@@ -118,5 +119,30 @@ describe('NOKARU_OFF_CONTACT (§5)', () => {
   });
   it.each(['a@b.org, c@d.org', 'Ops <ops@example.org>', 'ops@example.org) (x', 'ops@example.org\r\nX-Evil: 1', 'not an email', 'ops@example'])('%j is refused at boot', (value) => {
     expect(() => offContact({ NOKARU_OFF_CONTACT: value })).toThrow(/single email/);
+  });
+});
+
+describe('OFF_FAKE (§5)', () => {
+  it('refused like AI_FAKE: production, Strapi Cloud, a public https address; allowed locally', () => {
+    expect(() => assertOffFakeAllowed({ OFF_FAKE: '1', NODE_ENV: 'production' })).toThrow(/OFF_FAKE/);
+    expect(() => assertOffFakeAllowed({ OFF_FAKE: '1', CLOUD_APP_URL: 'https://x.strapiapp.com' })).toThrow(/OFF_FAKE/);
+    expect(() => assertOffFakeAllowed({ OFF_FAKE: '1', NODE_ENV: 'development', PUBLIC_URL: 'https://nokaru.example.org' })).toThrow(/OFF_FAKE/);
+    expect(() => assertOffFakeAllowed({ OFF_FAKE: '1', NODE_ENV: 'development', PUBLIC_URL: 'http://10.0.2.2:1337' })).not.toThrow();
+    expect(offFakeOn({ OFF_FAKE: '1', NODE_ENV: 'development' })).toBe(true);
+    expect(offFakeOn({ OFF_FAKE: '1', NODE_ENV: 'production' })).toBe(false);
+    expect(offFakeOn({})).toBe(false);
+  });
+
+  it('the fixed set, read through the real mapping: full, calories only, not found, unavailable', async () => {
+    const fake = fakeOffClient();
+    const full = await fake.fetch(OFF_FAKE_CODES.full);
+    expect(full.kind).toBe('found');
+    expect(toProduct((full as { raw: unknown }).raw)).toMatchObject({ name: 'Test oat bar', perServing: { kcal: 160, proteinG: 4 }, complete: true });
+    const lean = await fake.fetch(OFF_FAKE_CODES.caloriesOnly);
+    expect(toProduct((lean as { raw: unknown }).raw)).toMatchObject({ per100g: { kcal: 42, proteinG: null }, perServing: null, complete: false });
+    expect(await fake.fetch(OFF_FAKE_CODES.notFound)).toEqual({ kind: 'not_found' });
+    expect(await fake.fetch('0016000275287')).toEqual({ kind: 'not_found' });
+    expect(await fake.fetch(OFF_FAKE_CODES.unavailable)).toEqual({ kind: 'unavailable' });
+    for (const code of Object.values(OFF_FAKE_CODES)) expect(isValidGtin(code)).toBe(true);
   });
 });

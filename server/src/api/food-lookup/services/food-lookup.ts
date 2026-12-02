@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import type { Core } from '@strapi/strapi';
 
+import { fakeOffClient, offFakeOn } from '../../../lib/off-fake';
 import { consumeRate } from '../../../lib/shared-attempts';
 import { createOffClient, offContact, offProductUrl, toProduct, type OffClient, type OffProduct } from '../../../services/off';
 import { toGtin14, type BarcodeLookupResult } from '../../../shared/schemas';
@@ -40,8 +41,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     }
   })();
 
-  /** The client, or null while the feature is off (no contact). */
+  let fake: OffClient | null = null;
+  /** The client, or null while the feature is off (no contact, and no OFF_FAKE). */
   const client = (): OffClient | null => {
+    if (injected && (offFakeOn() || offContact())) return injected;
+    if (offFakeOn()) return (fake ??= fakeOffClient());
     const contact = offContact();
     if (!contact) return null;
     if (injected) return injected;
@@ -99,8 +103,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     (await cache().findOne({ where: { barcode: key }, select: ['id', 'payload', 'fetchedAt', 'notFoundUntil'] })) as Row | null;
 
   return {
-    /** Whether the feature is on: NOKARU_OFF_CONTACT is set (it's checked at boot). */
-    enabled: (): boolean => offContact() !== null,
+    /** Whether the feature is on: NOKARU_OFF_CONTACT is set (it's checked at boot), or OFF_FAKE. */
+    enabled: (): boolean => offFakeOn() || offContact() !== null,
     use(fake: OffClient | null) {
       injected = fake;
     },
