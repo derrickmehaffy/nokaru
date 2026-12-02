@@ -37,7 +37,7 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
 | Permission | Why not | Where it's pinned |
 |---|---|---|
 | `READ_HEALTH_DATA_IN_BACKGROUND` | All reads happen on foreground or "Sync now" (briefs 02 and 03) | #493's test: `HEALTH_READS` must not contain it |
-| `WRITE_STEPS`, `WRITE_WEIGHT`, `WRITE_SLEEP`, `WRITE_RESTING_HEART_RATE`, `WRITE_HEART_RATE_VARIABILITY` | Dev-only sample writers: the debug manifest only, under `NOKARU_HC_DEV_WRITE=1` | `withHealthPrivacyRationale` test: never a `health.WRITE_` permission in the main manifest |
+| `WRITE_STEPS`, `WRITE_WEIGHT`, `WRITE_SLEEP`, `WRITE_RESTING_HEART_RATE` (#493) | Dev-only sample writers: the debug manifest only, under `NOKARU_HC_DEV_WRITE=1`. There's **no** HRV dev writer; #493's test asserts `WRITE_HEART_RATE_VARIABILITY` is absent | `withHealthPrivacyRationale` test: never a `health.WRITE_` permission in the main manifest |
 | `READ_BODY_FAT` | Not used. P10 measurements don't use Health Connect | not declared |
 | `READ_TOTAL_CALORIES_BURNED` | **Not declared, but see §4.1** | — |
 
@@ -64,7 +64,9 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
 - [ ] **Data safety form:**
   - health and fitness info is collected (synced to Nokaru's server), not shared, and not used for ads;
   - resting HR and HRV stay on the device, so they aren't "collected";
-  - location (1.6) is used on the device for distance and not stored as a route.
+  - location (1.6) is used **on the device only**, to measure distance; only the total is stored, never a route, so precise location isn't "collected";
+  - **Anthropic is a service provider:** meal text, and meal, label and receipt photos, are sent to Anthropic to estimate nutrition (the privacy page's AI section). Declare it as processing on Nokaru's behalf, not as sharing for its own use;
+  - **the Claude connector is a user-initiated transfer:** data leaves only when the user connects Claude and allows an area, so it's not "shared" by the app on its own.
 - [ ] **Each release:** if a data type was added or dropped, resubmit the declaration (api.md §11).
 
 ## Sources
