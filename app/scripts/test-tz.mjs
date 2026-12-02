@@ -51,6 +51,9 @@ const RUNS = [
   ['America/Los_Angeles', 'src/features/checkin/__tests__/profileDay.test.tsx'],
   ['Pacific/Auckland', 'src/features/checkin/__tests__/profileDay.test.tsx'],
   ['America/Los_Angeles', 'src/features/gym/__tests__/moveSummaryProfileDay.test.tsx'],
+  // P11 recovery line: shown and dismissed by the profile's local date, never the device's
+  ['America/Los_Angeles', 'src/features/gym/__tests__/recoveryLine.test.tsx'],
+  ['Pacific/Auckland', 'src/features/gym/__tests__/recoveryLine.test.tsx'],
 ];
 
 const extra = process.argv.slice(2);
