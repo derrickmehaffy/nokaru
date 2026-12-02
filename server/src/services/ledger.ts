@@ -105,7 +105,22 @@ export const mcpMonthSpentUsd = async (strapi: Core.Strapi): Promise<number> => 
  * estimate, never billing twice and never answering 409 for a row that doesn't exist (which makes
  * the app regenerate the clientId and estimate again).
  */
-export async function awaitInFlight(strapi: Core.Strapi, uid: string, clientId: string): Promise<'saved' | 'unsaved'> {
+export function awaitInFlight(strapi: Core.Strapi, uid: string, clientId: string): Promise<'saved' | 'unsaved'> {
+  // One waiter per type and clientId in this process (security, Low on #394): further retries of the
+  // same clientId share its answer instead of polling too. clientId is unique per type, and reserve()
+  // answers in_flight only for this owner's own row, so a key never spans two owners.
+  const key = `${uid}\u0000${clientId}`;
+  const running = waiters.get(key);
+  if (running) return running;
+  const waiting = pollInFlight(strapi, uid, clientId).finally(() => waiters.delete(key));
+  waiters.set(key, waiting);
+  return waiting;
+}
+
+/** The waits running in this process, by type and clientId; each is removed when it answers. */
+const waiters = new Map<string, Promise<'saved' | 'unsaved'>>();
+
+async function pollInFlight(strapi: Core.Strapi, uid: string, clientId: string): Promise<'saved' | 'unsaved'> {
   const wait = Number(process.env.IN_FLIGHT_WAIT_MS ?? 10_000);
   const deadline = Date.now() + (Number.isFinite(wait) && wait >= 0 ? wait : 10_000);
   for (;;) {

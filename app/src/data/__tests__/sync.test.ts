@@ -2,6 +2,7 @@ import { eq, getTableColumns } from 'drizzle-orm';
 import { activitySessions } from '@/features/activity/schema';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { sleepNights } from '@/features/health/sleep/schema';
+import { bodyMeasurements } from '@/features/progress/body/schema';
 import * as fc from 'fast-check';
 
 import { ApiError } from '../../api/client';
@@ -625,6 +626,7 @@ describe('pull', () => {
       activity_sessions: activitySessions,
       user_recipes: userRecipes,
       sleep_nights: sleepNights,
+      body_measurements: bodyMeasurements,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {

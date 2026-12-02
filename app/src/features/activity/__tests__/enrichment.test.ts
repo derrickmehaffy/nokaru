@@ -27,7 +27,10 @@ describe('toEnrichment: only what the server accepts', () => {
   it('rounds heart rate, keeps 1 decimal, and the result parses as the server parses it', () => {
     const e = toEnrichment(totals({ avgHr: 128.4, maxHr: 151, activeKcal: 220.37, distanceM: 3210.55, origins: [ZEPP] }), T);
     expect(e).toMatchObject({ avgHr: 128, maxHr: 151, activeKcal: 220.4, distanceM: 3210.6, from: [ZEPP] });
-    expect(e.readAt).toMatch(/^2026-12-01T\d{2}:00:00\.000[+-]\d{2}:\d{2}$/);
+    // The read time in the phone's zone, with its offset: the same instant in every zone (the date
+    // itself is the next day in Auckland, App 1 on 3477832d)
+    expect(e.readAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000[+-]\d{2}:\d{2}$/);
+    expect(Date.parse(e.readAt)).toBe(T);
     expect(ServerEnrichment.safeParse(e).success).toBe(true);
   });
 

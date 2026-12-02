@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
-import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, SessionEffort, WorkoutSet } from '../shared/schemas';
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, sessionKind, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SessionEffort, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
@@ -11,8 +11,16 @@ const ACTIVITY = 'api::activity-session.activity-session';
 export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'movingSeconds', 'distanceM', 'distanceSource', 'feel', 'effort', 'notes', 'enrichment'];
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
-/** The session fields the connector reads. Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment'];
+/** The session fields the connector reads (`startedAt` only to order sessions that share a sequenceNo; never in a tool's output). Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
+export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName'];
+
+/**
+ * Latest session first: the highest sequenceNo, and among sessions that share one (a repeat of the
+ * last plan session saves its number again), the latest startedAt. Never by row id, which is sync
+ * order: a repeat logged offline and synced late is still the latest.
+ */
+export const latestSessionFirst = (a: Record<string, unknown>, b: Record<string, unknown>): number =>
+  Number(b.sequenceNo) - Number(a.sequenceNo) || (Date.parse(String(b.startedAt)) || 0) - (Date.parse(String(a.startedAt)) || 0);
 
 type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
 /**
@@ -119,9 +127,27 @@ export const SessionSummary = z.object({
   userNote: z.string().nullable(),
   /** The whole session's Health Connect numbers (null without `health_connect`, lib/owned.ts). */
   enrichment: EnrichmentSummary,
+  /** gym-repeats.md §5: a plan session, a repeat ("Do this again") or a session from a saved routine. */
+  kind: z.enum(['plan', 'repeat', 'routine']),
+  /** A repeat's source session number; null when it isn't one of the user's live sessions. */
+  repeatOfSession: z.number().nullable(),
+  /** A routine session's name, as the user wrote it (user data). */
+  routineName: z.string().nullable(),
 });
 
-export function sessionSummary(row: Record<string, unknown>): z.infer<typeof SessionSummary> {
+/**
+ * gym-repeats.md §3: the session numbers of these rows' `repeatOf` sources, found only among the
+ * owner's own live sessions through the owner's reader (never a raw query by clientId, never a
+ * tombstone). A source that isn't found has no entry, and its repeat reads as plain "Repeat".
+ */
+export async function repeatSources(ctx: Ctx, rows: Array<Record<string, unknown>>): Promise<Map<string, number>> {
+  const ids = [...new Set(rows.map((r) => r.repeatOf).filter((v): v is string => typeof v === 'string'))];
+  if (ids.length === 0) return new Map();
+  const found = await ctx.read.list(SESSION, { fields: ['clientId', 'sequenceNo'], where: { clientId: { $in: ids } }, limit: ids.length });
+  return new Map(found.rows.map((r) => [String(r.clientId), Number(r.sequenceNo)]));
+}
+
+export function sessionSummary(row: Record<string, unknown>, sources: ReadonlyMap<string, number> = new Map()): z.infer<typeof SessionSummary> {
   const byExercise = new Map<string, StoredSet[]>();
   for (const s of [...setsOf(row)].sort((a, b) => a.setIndex - b.setIndex)) {
     const id = doneId(s);
@@ -142,8 +168,20 @@ export function sessionSummary(row: Record<string, unknown>): z.infer<typeof Ses
     effort: effortOf(row.effort),
     userNote: userText(row.notes),
     enrichment: enrichmentOf(row.enrichment),
+    ...labelOf(row, sources),
   };
 }
+
+const idOrNull = (v: unknown) => (typeof v === 'string' ? v : null);
+/** gym-repeats.md §5: a session's kind and its label fields. */
+const labelOf = (row: Record<string, unknown>, sources: ReadonlyMap<string, number>) => {
+  const kind = sessionKind({ repeatOf: idOrNull(row.repeatOf), routineId: idOrNull(row.routineId) });
+  return {
+    kind,
+    repeatOfSession: kind === 'repeat' ? (sources.get(row.repeatOf as string) ?? null) : null,
+    routineName: kind === 'routine' ? userText(row.routineName, ROUTINE_NAME_MAX) : null,
+  };
+};
 
 const topWorking = (sets: StoredSet[]) => {
   const working = sets.filter((s) => s.done && !s.warmup);
@@ -157,7 +195,7 @@ export const workoutTools = () => [
   {
     name: 'list_workouts',
     title: 'Workouts',
-    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),
@@ -170,8 +208,9 @@ export const workoutTools = () => [
       const activities = args.cursor
         ? undefined
         : await granted(() => ctx.read.list(ACTIVITY, { fields: ACTIVITY_FIELDS, where: { localDate: { $gte: args.from, $lte: args.to } }, orderBy: 'startedAt', limit: MAX_LISTED_ACTIVITIES }));
+      const sources = await repeatSources(ctx, page.rows);
       return {
-        sessions: page.rows.map(sessionSummary),
+        sessions: page.rows.map((row) => sessionSummary(row, sources)),
         nextCursor: page.next ? ctx.cursor(page.next) : null,
         activities: (activities?.rows ?? []).map(activitySummary),
         activitiesTruncated: Boolean(activities?.next),
@@ -203,11 +242,13 @@ export const workoutTools = () => [
     }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const setup = await userPrefs(ctx);
-      const sessions = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'sets'], orderBy: 'sequenceNo', direction: 'desc', max: 60 });
+      const sessions = (await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'startedAt', 'sets'], orderBy: 'sequenceNo', direction: 'desc', max: 60 })).sort(latestSessionFirst);
       const gyms = await ctx.read.list(GYM, { fields: ['name', 'equipment'], where: { isDefault: true }, limit: 1 });
       const gym = gyms.rows[0];
       const equipment = gym ? EquipmentProfile.safeParse(gym.equipment ?? {}) : null;
-      const next = (sessions[0] ? Number(sessions[0].sequenceNo) : 0) + 1;
+      // gym-repeats.md §2: the next plan number counts plan sessions only (no repeatOf, no routineId)
+      const plan = await ctx.read.list(SESSION, { fields: ['sequenceNo'], where: { repeatOf: null, routineId: null }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
+      const next = (plan.rows[0] ? Number(plan.rows[0].sequenceNo) : 0) + 1;
       const week = weekOf(next);
       const defaultUnit: WeightUnit = setup.units === 'metric' ? 'kg' : 'lb';
 

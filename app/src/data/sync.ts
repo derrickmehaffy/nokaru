@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
+import { serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -70,6 +70,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   activity_sessions: 'activity-sessions',
   user_recipes: 'user-recipes',
   sleep_nights: 'sleep-nights',
+  body_measurements: 'body-measurements',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -88,6 +89,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'activity_sessions',
   'user_recipes',
   'sleep_nights',
+  'body_measurements',
   'check_ins',
 ];
 /**
@@ -106,10 +108,12 @@ export { AHEAD_OF_SERVER } from './ahead';
  *  - `user_recipes`: app-config `userRecipes` (user-recipes.md §7; QA 2: a 1.4 server got a 404
  *    pull on every sync).
  *  - `sleep_nights`: app-config `sleepNights` (sleep.md §5).
+ *  - `body_measurements`: app-config `bodyMeasurements` (body-measurements.md, P10).
  */
 const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   user_recipes: serverHasUserRecipes,
   sleep_nights: serverHasSleepNights,
+  body_measurements: serverHasBodyMeasurements,
 };
 /** The server doesn't announce this entity: no request for it now. */
 export const entityOff = (entity: EntityName): boolean => {
@@ -478,6 +482,8 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'week
   activity_sessions: 'hcRecordId',
   // One live row per night (sleep.md §1): a 409 already_exists is adopted; the next re-read updates it
   sleep_nights: 'localDate',
+  // One live row per day (body-measurements.md §1): a 409 already_exists is adopted
+  body_measurements: 'localDate',
 };
 
 type Row = Record<string, unknown>;

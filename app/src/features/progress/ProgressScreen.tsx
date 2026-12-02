@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ComponentProps } from 'react';
 import { emaTrend } from '@nokaru/shared';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
@@ -27,7 +27,8 @@ import { Staircase } from './Staircase';
 import { staircase } from './staircase';
 import { StepsProgress } from './StepsProgress';
 import { ActiveProgress } from '@/features/activity/ActiveProgress';
-import { MuscleSets } from './MuscleSets';
+import { BodyCard, MeasureSheet, PhotosSetupSheet } from './body/BodyCard';
+import { MuscleSets, TypicalSheet } from './MuscleSets';
 import { EffortWeeks } from '@/features/activity/EffortWeeks';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
 import { HeldWeighIns } from '@/features/health/HeldWeighIns';
@@ -70,6 +71,9 @@ export function ProgressScreen() {
   const start = profile?.startDate && profile.startDate <= today ? profile.startDate : today;
   const allWeights = useLive(() => weighInsSince(db, start, today), [db, start, today], ['weight_entries']);
   const [range, setRange] = useState<ChartRange>('30d');
+  const [measuring, setMeasuring] = useState(false);
+  const [photosSetup, setPhotosSetup] = useState(false);
+  const [typicalFrom, setTypicalFrom] = useState<ComponentProps<typeof TypicalSheet>['from'] | null>(null);
   const recent = useLive(() => lastWeighIns(db, 7), [db], ['weight_entries']);
   const summary = trendSummary(weights, profile?.startWeightKg ?? null, units);
   const latest = recent[0];
@@ -241,8 +245,10 @@ export function ProgressScreen() {
   const stepsEl = <StepsProgress db={db} today={today} start={start} target={profile?.stepsTarget ?? null} />;
   const activeEl = <ActiveProgress db={db} today={today} start={start} />;
   const effortEl = <EffortWeeks db={db} today={today} />;
+  // P10: Body, next to Weight (once in each layout; progressBody.test pins it)
+  const bodyEl = <BodyCard db={db} today={today} units={units} onMeasure={() => setMeasuring(true)} onPhotosSetup={() => setPhotosSetup(true)} />;
   // P5: this week's sets per muscle (once in each layout; progressMuscle.test pins it)
-  const musclesEl = <MuscleSets db={db} today={today} />;
+  const musclesEl = <MuscleSets db={db} today={today} onTypical={setTypicalFrom} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -292,6 +298,7 @@ export function ProgressScreen() {
             </View>
             <View style={styles.column}>
               {chart}
+              {bodyEl}
               {consistencyEl}
               {nutritionEl}
               {waterEl}
@@ -307,6 +314,7 @@ export function ProgressScreen() {
           <>
             {hero}
             {chart}
+            {bodyEl}
             {consistencyEl}
             {stairsEl}
             {nutritionEl}
@@ -322,6 +330,11 @@ export function ProgressScreen() {
           </>
         )}
       </ScrollView>
+      {/* P10: last in the screen, so it covers the screen, not the Body card (QA 2 on #469) */}
+      {measuring ? <MeasureSheet db={db} today={today} units={units} onClose={() => setMeasuring(false)} /> : null}
+      {photosSetup ? <PhotosSetupSheet onClose={() => setPhotosSetup(false)} /> : null}
+      {/* P5: last in the screen, so it covers the screen, not the muscle-sets card (QA 2, #473) */}
+      {typicalFrom ? <TypicalSheet from={typicalFrom} onClose={() => setTypicalFrom(null)} /> : null}
     </View>
   );
 }

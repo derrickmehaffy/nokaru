@@ -8,16 +8,17 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import type { Db } from '@/data/db';
 import { nextSequenceNo } from '@/features/gym/data';
-import { loadDraft } from '@/features/gym/draft';
+import { isOpenDraft, loadDraft } from '@/features/gym/draft';
 
 import { parseWidgetAction } from './links';
 
 /**
  * Where the start link goes: the gym day only to resume an open draft (the same rule as Move's
- * Resume: its sequence number is the next one or later), else nowhere (Move as it is).
+ * Resume, isOpenDraft: its sequence number is the next one or later, or for a "Do this again"
+ * repeat, which reuses the current highest, at least that), else nowhere (Move as it is).
  */
-export function startLinkTarget(draft: { sequenceNo: number } | null, next: number): '/gym/day' | null {
-  return draft !== null && draft.sequenceNo >= next ? '/gym/day' : null;
+export function startLinkTarget(draft: { sequenceNo: number; repeatOf?: string } | null, next: number): '/gym/day' | null {
+  return isOpenDraft(draft, next) ? '/gym/day' : null;
 }
 
 /** Move's handler for `?action=start`, once per link while the tab is focused. */

@@ -25,6 +25,9 @@ const unconfiguredRecipe: RecipePhotoEstimator = {
   async estimate() {
     return { status: 'failed', error: 'model' };
   },
+  async readText() {
+    return { status: 'failed', error: 'model' };
+  },
 };
 
 export default ({ strapi: _strapi }: { strapi: Core.Strapi }) => {

@@ -302,3 +302,22 @@ export function inclineStep({
     ? { action: 'progress', durationMin: Math.min(MAX_WALK_MIN, durationMin + STEP_MIN), peakInclinePct, lastChange: 'duration' }
     : { action: 'progress', durationMin, peakInclinePct: Math.min(maxIncline, peakInclinePct + STEP_PCT), lastChange: 'incline' };
 }
+
+/** A session's repeat fields (gym-repeats.md): set on a repeat or a routine session, absent on a plan session. */
+export interface OffPlanFields {
+  repeatOf?: string | null;
+  routineId?: string | null;
+}
+
+/** gym-repeats.md §1: a plan session has neither `repeatOf` nor `routineId`. */
+export const isPlanSession = (s: OffPlanFields): boolean => (s.repeatOf ?? null) === null && (s.routineId ?? null) === null;
+
+/** gym-repeats.md §5: what a session is, for labels. */
+export const sessionKind = (s: OffPlanFields): 'plan' | 'repeat' | 'routine' => ((s.routineId ?? null) !== null ? 'routine' : (s.repeatOf ?? null) !== null ? 'repeat' : 'plan');
+
+/**
+ * gym-repeats.md §2: the highest plan sequenceNo (0 with no plan session). An off-plan session takes
+ * it (and its planWeek) when it starts; the next plan session is this plus one.
+ */
+export const highestPlanSequenceNo = (sessions: ReadonlyArray<OffPlanFields & { sequenceNo: number }>): number =>
+  sessions.reduce((max, s) => (isPlanSession(s) && s.sequenceNo > max ? s.sequenceNo : max), 0);
