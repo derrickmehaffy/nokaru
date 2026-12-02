@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { localDateOf } from '../shared/dates';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, localTime, num, round1, userPrefs, userSetup, userText, type Ctx } from './common';
-import { SESSION_FIELDS, latestSessionFirst, sessionSummary, SessionSummary } from './workouts';
+import { SESSION_FIELDS, latestSessionFirst, repeatSources, sessionSummary, SessionSummary } from './workouts';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const DAY_OFF = 'api::day-off.day-off';
@@ -128,7 +128,7 @@ export const nutritionTools = () => [
         const w = weights.rows[0];
         out.weight = w ? { weightKg: round1(Number(w.weightKg)), source: w.source as string } : null;
       }
-      if (sessions) out.gymSession = sessions[0] ? sessionSummary(sessions[0]) : null;
+      if (sessions) out.gymSession = sessions[0] ? sessionSummary(sessions[0], await repeatSources(ctx, [sessions[0]])) : null;
       if (off) out.dayOff = off.rows.length > 0;
       return out;
     },

@@ -136,3 +136,16 @@ it('a bodyweight move with added weight says it ("BW + 10 lb × 10"); "Warm‑up
   expect(x?.kind === 'exercise' && x.sets[0].label).toBe('Warm\u2011up');
   expect(totalsLine(w)).toContain('Warm\u2011up 5 min');
 });
+
+it('the History row ends with the session’s effort when it has one (P13), and says nothing when unrated', () => {
+  expect(historyRowText(buildReview(row([set(A, 1)], { effort: 7 })))).toBe('Gym session · 52 min · 1 set · Effort 7');
+  expect(historyRowText(buildReview(row([], { cardio: [{ kind: 'incline_walk', minutes: 25 }], effort: 3 })))).toBe('Incline walk · 52 min · Effort 3');
+  // From another app: any whole 0–10 shows as it is, 0 included
+  expect(historyRowText(buildReview(row([set(A, 1)], { effort: 0 })))).toBe('Gym session · 52 min · 1 set · Effort 0');
+  expect(historyRowText(buildReview(row([set(A, 1)], { effort: 6 })))).toBe('Gym session · 52 min · 1 set · Effort 6');
+  // Not rated (null or absent), or not a rating at all: no effort
+  expect(historyRowText(buildReview(row([set(A, 1)], { effort: null })))).toBe('Gym session · 52 min · 1 set');
+  expect(historyRowText(buildReview(row([set(A, 1)])))).toBe('Gym session · 52 min · 1 set');
+  expect(historyRowText(buildReview(row([set(A, 1)], { effort: 11 })))).toBe('Gym session · 52 min · 1 set');
+  expect(historyRowText(buildReview(row([set(A, 1)], { effort: 6.5 })))).toBe('Gym session · 52 min · 1 set');
+});
