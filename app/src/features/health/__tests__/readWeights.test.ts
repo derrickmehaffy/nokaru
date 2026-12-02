@@ -148,6 +148,21 @@ describe('reading', () => {
     expect(reads).toEqual([]);
   });
 
+  it('a first read that finds no weigh-ins: the app is picked from the first changes (QA 2 on #426)', async () => {
+    records = [];
+    await readWeights(db, { now: NOW, tz: 'UTC' });
+    expect(readHealthState()).toMatchObject({ weightToken: 't0', weightOrigin: null });
+    changes = (token) => ({ upserts: [w('a')], deletions: [], nextToken: `${token}+`, expired: false, hasMore: false });
+    await readWeights(db, { now: NOW, tz: 'UTC' });
+    expect(ops()).toEqual([['create', 'a']]);
+    expect(readHealthState().weightOrigin).toBe(SCALE);
+    // Only Nokaru's own in the changes: still none picked, nothing imported, and it keeps trying
+    setHealthState({ weightOrigin: null });
+    changes = (token) => ({ upserts: [w('own', { origin: 'app.nokaru' })], deletions: [], nextToken: `${token}+`, expired: false, hasMore: false });
+    await readWeights(db, { now: NOW, tz: 'UTC' });
+    expect(readHealthState().weightOrigin).toBeNull();
+  });
+
   it('an expired token: a fresh one, and a re-read from the last read minus a day', async () => {
     setHealthState({ weightToken: 'old', weightOrigin: SCALE, lastWeightReadAt: '2026-11-30T15:00:00.000Z' });
     changes = (token) => (token === 'old' ? { upserts: [], deletions: [], nextToken: '', expired: true, hasMore: false } : { upserts: [], deletions: [], nextToken: 'fresh', expired: false, hasMore: false });

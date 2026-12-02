@@ -194,8 +194,11 @@ export async function readWeights(db: Db, a: { now: Date; tz: string }): Promise
       }
       if (!expired) {
         const origins = seen(state.weightOrigins, upserts);
-        const written = await apply(db, planWeights({ upserts, deletions, rows: rowsHere(db), origin: state.weightOrigin, now: a.now.getTime() }), a.tz);
-        setHealthState({ weightToken: token, weightOrigins: origins, lastWeightReadAt: a.now.toISOString() });
+        // No app picked yet (the first read found no weigh-ins, or only Nokaru's): pick it now, the
+        // same way the first read does, or nothing would ever be imported (QA 2 on #426)
+        const origin = state.weightOrigin ?? chooseOrigin(upserts);
+        const written = await apply(db, planWeights({ upserts, deletions, rows: rowsHere(db), origin, now: a.now.getTime() }), a.tz);
+        setHealthState({ weightToken: token, weightOrigin: origin, weightOrigins: origins, lastWeightReadAt: a.now.toISOString() });
         return { written };
       }
     }
