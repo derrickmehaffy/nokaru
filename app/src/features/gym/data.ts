@@ -5,11 +5,12 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
-import { exerciseLoad, topWorkingWeight, weekOf, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type WeightUnit } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
 import { validateInput } from '@/data/inputValidators';
+import { serverHasGymRepeats } from '@/features/appConfig/appConfig';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { gyms } from '@/features/gyms/schema';
 import { atGymWhere, type GymKey } from './lastUsed';
@@ -38,6 +39,11 @@ export interface SessionDraftInput {
    * waiting behind the gym's create while it is queued (src/data/refs.ts).
    */
   gymId?: string | null;
+  /**
+   * A repeat ("Do this again", gym-repeats.md §1): the clientId of the saved session it repeats.
+   * Absent on a plan session. Stored on this phone always; sent only with `gymRepeats` (sync.ts).
+   */
+  repeatOf?: string;
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
@@ -79,6 +85,8 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   const payload: Record<string, unknown> = { ...input, notes: input.notes ?? null, endedAt: input.endedAt ?? null };
   // A session with no gym keeps the phase 1 body: gymId is sent only when there is one.
   if (payload.gymId == null) delete payload.gymId;
+  // A plan session keeps its body too: no repeat or routine keys, not even null.
+  for (const k of ['repeatOf', 'routineId', 'routineName'] as const) if (payload[k] == null) delete payload[k];
   const issues = validateInput('workout_sessions', payload, 'create');
   if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid workout session', issues });
   db.transaction((tx) => {
@@ -105,6 +113,12 @@ export function listSessions(db: Db, limit = 3): WorkoutSessionRow[] {
     .all();
 }
 
+/** A strength session: at least one DONE working (non-warm-up) set (gym vectors, A1). */
+const strengthWhere = and(
+  isNull(workoutSessions.deletedAt),
+  sql`exists (select 1 from json_each(${workoutSessions.sets}) where coalesce(json_extract(value, '$.warmup'), 0) = 0 and json_extract(value, '$.done') = 1)`,
+);
+
 /**
  * The next session's sequence number (1 for the first): the highest sequenceNo among
  * live strength sessions, plus one. Pulled sessions from other devices count the same
@@ -112,18 +126,22 @@ export function listSessions(db: Db, limit = 3): WorkoutSessionRow[] {
  * the sequence (gym vectors, A1): a session counts when it has at least one DONE working
  * (non-warm-up) set, so finishing with nothing ticked doesn't advance the plan. sequenceNo is not unique (the server doesn't enforce it); two
  * devices that both logged session N offline simply continue from N + 1.
+ *
+ * With the server's `gymRepeats` (gym-repeats.md §2), only plan sessions count (shared
+ * highestPlanSequenceNo): a repeat or routine session never advances the plan, even if one were
+ * ever numbered above the plan. Without it, phase 1's rule: every strength session counts, and a
+ * repeat (which reuses the highest number) gives the same answer.
  */
 export function nextSequenceNo(db: Db): number {
-  const [row] = db
-    .select({ n: max(workoutSessions.sequenceNo) })
-    .from(workoutSessions)
-    .where(
-      and(
-        isNull(workoutSessions.deletedAt),
-        sql`exists (select 1 from json_each(${workoutSessions.sets}) where coalesce(json_extract(value, '$.warmup'), 0) = 0 and json_extract(value, '$.done') = 1)`,
-      ),
-    )
-    .all();
+  if (serverHasGymRepeats()) {
+    const rows = db
+      .select({ sequenceNo: workoutSessions.sequenceNo, repeatOf: workoutSessions.repeatOf, routineId: workoutSessions.routineId })
+      .from(workoutSessions)
+      .where(strengthWhere)
+      .all();
+    return highestPlanSequenceNo(rows) + 1;
+  }
+  const [row] = db.select({ n: max(workoutSessions.sequenceNo) }).from(workoutSessions).where(strengthWhere).all();
   return (row?.n ?? 0) + 1;
 }
 
