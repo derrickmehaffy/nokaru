@@ -33,7 +33,7 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 |---|---|---|
 | `sessionClientId` | uuid | the open draft's `clientId` |
 | `openedAt` | ISO datetime | when the session started |
-| `version` | integer ≥ 0 | +1 on every publish, **per `sessionClientId`**: the app keeps it in the draft, so it survives a restart. A new draft (or a reinstall) starts again at 0 with a new `sessionClientId`. The server refuses a lower one for the same session (409 `stale_snapshot`) |
+| `version` | integer ≥ 0 | +1 on every publish, **per `sessionClientId`**: the app keeps it in the draft, so it survives a restart. A new draft (or a reinstall) starts again at 0 with a new `sessionClientId`. The server refuses a lower one for the same session (409 `stale_snapshot`); an **equal** one is accepted (200), so a retried `PUT` whose answer was lost succeeds |
 | `units` | `lb` or `kg` | the user's |
 | `current` | object or null | the set to do next (below); null when every set is done |
 | `next` | object or null | the next exercise: `{ exerciseId, sets, reps, weight }` |
@@ -56,11 +56,17 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
   `gym: write`. The app polls (§4) only then. The app handles each answer:
   - `200 { voice }`;
   - 409 `stale_snapshot`: a newer one is already there, so nothing to do;
-  - 409 `held_by_other_session`: voice is on the other phone. This phone stops publishing and
-    polling for this session, and shows nothing.
+  - 409 `held_by_other_session`: a newer session took over (below). This phone stops publishing
+    and polling for this session, and says "Voice logging is on your other session".
 - **Stale:** a snapshot not updated for **3 hours** reads as closed, everywhere.
-- **Only one phone publishes:** a `PUT` with another `sessionClientId`, while a fresh snapshot is
-  held, is 409 `held_by_other_session`. A phone that opened no session never publishes.
+- **The newest session takes over** (QA 3 on #520: an abandoned session must never swallow
+  sets). A `PUT` with another `sessionClientId`:
+  - **with a later `openedAt`** replaces the held snapshot. The old session's pending commands are
+    marked `refused` with `not_this_session` in the same transaction, so the next tool answer
+    reports them ("Your phone didn't get the last 2 sets. Log them in the app.");
+  - **with an earlier or equal `openedAt`** is 409 `held_by_other_session`, so the old phone stops.
+
+  A phone that opened no session never publishes.
 - **Publishing goes through the outbox** as one coalesced update, so an offline phone sends only
   the newest snapshot. Coalescing never reorders, so the version check holds.
 
@@ -154,7 +160,8 @@ a small pure function (`projectLive` in `@nokaru/shared`). It works only on the 
 `queue`, and never re-derives the gym day's order:
 - `set_done` removes the first entry;
 - `do_later` moves every entry of the first entry's exercise to the end;
-- `undo` puts its set back at the front.
+- `undo` puts its set back at the front, **unless it's already in the queue** (the phone's own Undo
+  may have unticked it first), so a set is never queued twice.
 - `expectedSet` for a new `set_done` comes from the projection. So "done" twice in a row logs set 2
   and then set 3, even before the phone has caught up.
 - A tool's answer says whether the phone has caught up. If it hasn't: "Saved. Your phone will show
@@ -220,8 +227,13 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   tools, and the gym connector never lists or runs the others.
 - **M7's rules apply unchanged:** the consented ceiling, downgrades in the app, and step-up for a
   raise.
-- **`gym: write` is a new level:**
-  - it's in `NOT_IN_LEGACY` and defaults to none;
+- **`gym: write` exists only on the gym resource** (QA 3 on #520):
+  - the highest level is **per resource**: `gym` is `write` on the gym connector and stays `read` on
+    the main connector, so the main connector's Advanced screen never offers gym write and its
+    "Read & write all" preset never grants it;
+  - `NOT_IN_LEGACY` (a list of areas) is **unchanged**: a legacy grant keeps reading gym, and a
+    test checks it. Legacy grants only ever get `read`;
+  - it defaults to none on the gym connector;
   - it needs this new consent wording version (`draft-C-gym-voice-…`), so no existing grant widens;
   - `live-session` and `live-command` are in `CONSENT_GATED_UIDS`, readable only on that wording.
 
@@ -232,6 +244,9 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
     session;
   - it never reverts a set ticked on the phone, a finished session, or an `undo` (one level only:
     `nothing_to_undo`);
+  - it targets this grant's last `set_done` that's **pending or applied**. One the phone refused
+    (`already_done`, `changed`) is skipped, and if none is left in the window it answers
+    `nothing_to_undo`. So it never queues an undo the phone can only refuse;
   - the app refuses it (`changed`) if that set changed since;
   - it's idempotent by `clientId` and counts against the cap below;
   - its audit row names the command it reverted.
@@ -272,8 +287,12 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   - the plausibility check, including its edges (25%, a tenfold slip, reps 0 and 31).
 - **Server:**
   - the endpoints are app-only: an MCP token gets 401, and another user's rows are never returned;
-  - `version` going backwards is 409, and so is a `PUT` from another session while the held one is
-    fresh;
+  - `version` going backwards is 409, and an equal one is 200;
+  - the newest session takes over: a later `openedAt` replaces the snapshot and refuses the old
+    session's pending commands with `not_this_session` (reported in the next answer); an earlier
+    or equal one is 409;
+  - `undo_last` skips a refused `set_done`, and `projectLive` never queues a set twice;
+  - a legacy grant still reads gym; the main connector never offers or grants gym write;
   - the 3-hour staleness;
   - the tools: the projection with commands pending, idempotent `clientId`, the 60-second repeat
     rule asking for confirmation (never merging), `needs_confirmation` and `confirm`, and `undo_last` under every one of its conditions;
@@ -290,6 +309,11 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   - `at` is the server's time; an `exerciseId` outside the closed set is 400;
   - the result endpoint takes only the enums, and the first write wins;
   - `version` is per session: a new `sessionClientId` starting at 0 is accepted.
+- **Concurrency, on Postgres** (QA 3 runs these against the server PR):
+  - one live-session per owner (unique);
+  - two racing `PUT`s: the version and takeover checks are one conditional update, so one wins;
+  - first-write-wins on a result is `UPDATE … WHERE status = 'pending'`;
+  - the 50-pending, 20-a-minute and daily caps hold under parallel calls.
 - **App (App 1):**
   - a malformed command, the wrong session, an already-done set and an out-of-range number are each
     refused without a crash;
