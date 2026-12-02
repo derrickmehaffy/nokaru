@@ -12,7 +12,8 @@ import { useEffect, useMemo, useReducer, type DependencyList } from 'react';
 
 import type { EntityName } from './schema';
 
-export type TableName = EntityName | 'outbox' | 'sync_state';
+/** body_photos: local only, never synced (P10 PR B). */
+export type TableName = EntityName | 'outbox' | 'sync_state' | 'body_photos';
 export type ChangeSource = (onChange: (table: string) => void) => () => void;
 
 const expoSource: ChangeSource = (onChange) => {

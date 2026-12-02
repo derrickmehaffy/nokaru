@@ -21,6 +21,7 @@ import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
 import { clearReminders } from '../features/reminders/notify';
 import { resetWidgetForSignOut } from '../features/widget/store';
+import { clearBodyPhotosForced, clearPhotosRemovedNotice } from '../features/progress/body/photos/files';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -217,6 +218,7 @@ function newGeneration(): void {
 /** After a token was stored by a sign-in: re-arm the 401 handler, then route by /api/me (fresh flight). */
 export async function afterSignIn(): Promise<AuthStatus> {
   newGeneration();
+  clearPhotosRemovedNotice();
   resetUnauthorized();
   useSession.getState().setExpired(false);
   useAuth.setState({ notice: null, lockout: null });
@@ -278,9 +280,14 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   });
 }
 
-/** A 401: the token is invalid or expired. Sign in again; the outbox is kept. */
+/**
+ * A 401: the token is invalid or expired. Sign in again; the outbox is kept. Progress photos are
+ * deleted (PM ruling on #475): a 401 can't tell an expired session from a revoked one (a lost
+ * phone), and the sign-in screen says they were removed.
+ */
 export async function expireSession(): Promise<void> {
   useSession.getState().setExpired(true);
+  clearBodyPhotosForced();
   await clearLocalSession();
 }
 

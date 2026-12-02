@@ -1382,7 +1382,7 @@ describe('body (P10): the 4-week waist line, worked out on the device, never sto
     await openSheet();
     expect(screen.getAllByTestId('card-body')).toHaveLength(1);
     const inches = SAM.units === 'imperial';
-    expect(screen.getByTestId('checkin-body-line')).toHaveTextContent(inches ? 'Waist: 38.0 in, down 1.0 in in 4 weeks' : 'Waist: 96.5 cm, down 2.5 cm in 4 weeks');
+    expect(screen.getByTestId('checkin-body-line')).toHaveTextContent(inches ? 'Waist: 38.0 in, down 1.0 in over 4 weeks' : 'Waist: 96.5 cm, down 2.5 cm over 4 weeks');
   });
 
   it('unfolded: once, in the right column; up is said plainly too', async () => {
@@ -1391,7 +1391,7 @@ describe('body (P10): the 4-week waist line, worked out on the device, never sto
     setDims({ width: 752, fontScale: 1 });
     await openSheet();
     expect(within(screen.getByTestId('checkin-col-right')).getAllByTestId('card-body')).toHaveLength(1);
-    expect(screen.getByTestId('checkin-body-line')).toHaveTextContent(/up .* in 4 weeks/);
+    expect(screen.getByTestId('checkin-body-line')).toHaveTextContent('Waist: 38.0 in, up 1.0 in over 4 weeks');
   });
 
   it('under 2 cm, or without the server flag: no line', async () => {

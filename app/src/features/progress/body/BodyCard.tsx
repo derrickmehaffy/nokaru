@@ -5,7 +5,9 @@
  * Plain numbers and dots only: no bands, ratios, targets, body fat or colour by value (#430 §1).
  * Shown only when the server announces `bodyMeasurements`.
  */
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { count } from 'drizzle-orm';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Units } from '@nokaru/shared';
 
@@ -18,7 +20,11 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, label, sectionLabel } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { Icon } from '@/ui/Icon';
 import { averageOf, measurementsBetween, needsThird, saveMeasurement } from './data';
+import { pfmt, photoCopy } from './photos/copy';
+import { photosOn, photosSupported, reconcilePhotos, setPhotosOn } from './photos/data';
+import { bodyPhotos } from './photos/schema';
 import type { BodyMeasurementRow } from './schema';
 import { BODY_FIELDS, type BodyField } from './sites';
 import { bodyUnit, shown, toCm } from './units';
@@ -63,13 +69,13 @@ const minusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:0
  * The card only: "Measure" asks the screen to open MeasureSheet, which ProgressScreen renders last
  * in the screen, so it covers the screen and not just this card (QA 2 on #469).
  */
-export function BodyCard({ db, today, units, onMeasure }: { db: Db; today: string; units: Units; onMeasure: () => void }) {
+export function BodyCard({ db, today, units, onMeasure, onPhotosSetup }: { db: Db; today: string; units: Units; onMeasure: () => void; onPhotosSetup: () => void }) {
   const announced = useAppConfig((s) => s.bodyMeasurements);
   if (!announced) return null;
-  return <Body db={db} today={today} units={units} onMeasure={onMeasure} />;
+  return <Body db={db} today={today} units={units} onMeasure={onMeasure} onPhotosSetup={onPhotosSetup} />;
 }
 
-function Body({ db, today, units, onMeasure }: { db: Db; today: string; units: Units; onMeasure: () => void }) {
+function Body({ db, today, units, onMeasure, onPhotosSetup }: { db: Db; today: string; units: Units; onMeasure: () => void; onPhotosSetup: () => void }) {
   const { t } = useTheme();
   const rows = useLive(() => measurementsBetween(db, minusDays(today, TREND_DAYS), today), [db, today], ['body_measurements']);
   const sites = BODY_FIELDS.filter((k) => k === 'waistCm' || rows.some((r) => r[k] != null));
@@ -82,7 +88,62 @@ function Body({ db, today, units, onMeasure }: { db: Db; today: string; units: U
         <Button variant="secondary" icon="straighten" title={bodyCopy.measure} onPress={onMeasure} />
       </View>
       {rows.length === 0 ? <Text style={[caption, { color: t.muted }]}>{bodyCopy.empty}</Text> : sites.map((k) => <SiteTrend key={k} site={k} rows={rows} units={units} />)}
+      <PhotosEntry db={db} onSetup={onPhotosSetup} />
     </View>
+  );
+}
+
+/**
+ * Progress photos (P10 PR B, design §4): off until turned on, after a sheet that says in plain words
+ * where they're kept. The sheet is PhotosSetupSheet, which ProgressScreen renders at screen level.
+ * Hidden where the build has no photo module.
+ */
+function PhotosEntry({ db, onSetup }: { db: Db; onSetup: () => void }) {
+  const { t } = useTheme();
+  const router = useRouter();
+  const [on, setOn] = useState(photosOn);
+  // Turned on in the setup sheet, off on the photos screen, or by a sign-out: read again on focus
+  useFocusEffect(
+    useCallback(() => {
+      // A sign-out elsewhere may have deleted the files: drop their rows before counting
+      reconcilePhotos(db);
+      setOn(photosOn());
+    }, [db]),
+  );
+  const photos = useLive(() => (on ? (db.select({ n: count() }).from(bodyPhotos).get()?.n ?? 0) : 0), [db, on], ['body_photos']);
+  if (!photosSupported()) return null;
+  const title = on && photos > 0 ? pfmt(photoCopy.entryOn, { count: photos }) : photoCopy.entry;
+  return (
+    <Pressable testID="body-photos-entry" accessibilityRole="button" onPress={() => (on ? router.push('/body-photos') : onSetup())} style={[styles.entry, { backgroundColor: t.surface2 }]}>
+      <Text style={[body, { color: t.text, flex: 1 }]}>{title}</Text>
+      <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
+  );
+}
+
+/** The opt-in sheet for progress photos, at screen level (ProgressScreen). */
+export function PhotosSetupSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useTheme();
+  const router = useRouter();
+  return (
+    <AdaptiveSheet open onClose={onClose} cover="bottom" inner="side" title={photoCopy.setupTitle} testID="body-photos-setup">
+      <View style={{ gap: 10 }}>
+        {photoCopy.setupLines.map((line) => (
+          <Text key={line} style={[body, { color: t.text }]}>
+            {line}
+          </Text>
+        ))}
+        <Button
+          title={photoCopy.turnOn}
+          onPress={() => {
+            setPhotosOn(true);
+            onClose();
+            router.push('/body-photos');
+          }}
+        />
+        <Button variant="plain" title={photoCopy.notNow} onPress={onClose} />
+      </View>
+    </AdaptiveSheet>
   );
 }
 
@@ -224,5 +285,6 @@ const styles = StyleSheet.create({
   dot: { position: 'absolute', left: '50%', marginLeft: -3, width: 6, height: 6, borderRadius: 3 },
   inputs: { flexDirection: 'row', gap: 8 },
   input: { flex: 1, minHeight: 48, borderWidth: 1, borderRadius: radii.md, paddingHorizontal: 12 },
+  entry: { minHeight: 48, borderRadius: radii.md, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
   chip: { minHeight: 48, borderRadius: radii.md, paddingHorizontal: 14, justifyContent: 'center' },
 });
