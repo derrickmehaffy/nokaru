@@ -164,7 +164,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** POST /api/estimate/photo: one counted call, nothing stored. */
     async estimate(ctx: Ctx) {
       const mode = PhotoMode.safeParse(field(ctx, 'mode') ?? 'auto');
-      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale or receipt');
+      // `recipe` is in the shared schema ahead of the server (recipe-import.md §2): refused as before
+      // until the recipe-import server PR, and recipeImportPhoto isn't announced yet
+      if (!mode.success || mode.data === 'recipe') fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale or receipt');
       ctx.body = { data: await preview(ctx, mode.data!) };
     },
 
