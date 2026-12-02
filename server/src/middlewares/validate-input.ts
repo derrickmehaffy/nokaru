@@ -359,9 +359,6 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
         checkItemNutrients(created.items);
       }
-      // source is in the shared schema ahead of the server (recipe-import.md §1): dropped, as an
-      // unknown key was, until the recipe-import server PR stores it
-      if (config.uid === USER_RECIPE) delete created.source;
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
       if (config.uid === SLEEP) checkSleep(created);
       if (config.uid === ACTIVITY) checkDistanceSource(created);
@@ -376,7 +373,6 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
-      if (config.uid === USER_RECIPE && parsed.data) delete (parsed.data as Record<string, unknown>).source;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
