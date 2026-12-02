@@ -97,7 +97,8 @@ function Editor({ food }: { food: MyFoodRow | null }) {
     setBusy(true);
     try {
       if (food) await updateFood(db, food, parsed.food);
-      else await addFood(db, parsed.food);
+      // A scanned food keeps its barcode (foods-barcode.md §4): only as a label food, as the server requires
+      else await addFood(db, draft.barcode && parsed.food.source === 'label' ? { ...parsed.food, barcode: draft.barcode, dataSource: 'openfoodfacts' } : parsed.food);
       leave();
     } catch (e) {
       if (e instanceof TooManyFoods) {

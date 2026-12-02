@@ -68,6 +68,7 @@ export function BarcodeResultScreen({ code }: { code: string }) {
                   kcal: p.kcal != null ? String(p.kcal) : '',
                   protein: p.proteinG != null ? String(p.proteinG) : '',
                   source: 'label',
+                  barcode: p.barcode,
                 });
                 router.replace('/foods/new' as Href);
               }}
@@ -157,6 +158,8 @@ function Found({ food }: { food: ScannedFood }) {
         proteinPerServing: food.proteinPerServing,
         nutrients: food.nutrients,
         source: 'label',
+        barcode: food.barcode,
+        dataSource: 'openfoodfacts',
       });
       setSaved(true);
       AccessibilityInfo.announceForAccessibility(BARCODE_COPY.saved);
