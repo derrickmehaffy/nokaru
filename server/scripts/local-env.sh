@@ -5,7 +5,8 @@
 #
 # - Every secret (APP_KEYS, the salts, the JWT, encryption and end-users secrets) is newly generated
 #   from the OS CSPRNG (openssl rand). Nothing is read or copied from another .env or worktree.
-# - Development only: NODE_ENV=development, AI_FAKE=1 with an empty ANTHROPIC_API_KEY, a SQLite
+# - Development only: NODE_ENV=development, AI_FAKE=1 with an empty ANTHROPIC_API_KEY, OFF_FAKE=1
+#   (fixed barcode test products, foods-barcode.md §5) with no NOKARU_OFF_CONTACT, a SQLite
 #   database inside this worktree (server/.tmp/data.db), emails written to files (server/.tmp/emails),
 #   HOST=127.0.0.1, and no public URL, trusted origins or Cloud values.
 # - The local admin stays blank, as in .env.example: set DEV_ADMIN_EMAIL / DEV_ADMIN_PASSWORD in the
@@ -24,7 +25,7 @@ while [ $# -gt 0 ]; do
     --port) [ $# -ge 2 ] || die "--port needs a value"; port="$2"; shift 2 ;;
     --port=*) port="${1#--port=}"; shift ;;
     --force) force=true; shift ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
@@ -64,10 +65,13 @@ declare -A set_to=(
   [EMAIL_PROVIDER]=file
   [ANTHROPIC_API_KEY]=""
   [AI_FAKE]=1
+  [OFF_FAKE]=1
   [ANDROID_CERT_SHA256]=""
 )
 # Never written, even if a later .env.example adds them uncommented
-drop='^(CLOUD_[A-Z_]*|DATABASE_(HOST|PORT|NAME|USERNAME|PASSWORD|SSL|URL)|EMAIL_SMTP_[A-Z_]*|RESEND_API_KEY)='
+# A key as dotenv reads it: leading spaces, an optional `export`, spaces around `=` (QA 3 on #405)
+KEY_AT='^[[:space:]]*(export[[:space:]]+)?'
+drop="${KEY_AT}(CLOUD_[A-Z_]*|DATABASE_(HOST|PORT|NAME|USERNAME|PASSWORD|SSL|URL)|EMAIL_SMTP_[A-Z_]*|RESEND_API_KEY|NOKARU_OFF_CONTACT)[[:space:]]*="
 
 umask 077
 tmp="$(mktemp "$server/.env.local-env.XXXXXX")"
@@ -77,7 +81,7 @@ declare -A written=()
   echo "# Written by server/scripts/local-env.sh: development only, this worktree only. Never commit."
   while IFS= read -r line || [ -n "$line" ]; do
     # `# AI_FAKE=1` in the example is a commented-out key this script sets
-    key="$(sed -nE 's/^#? ?([A-Z][A-Z0-9_]*)=.*/\1/p' <<<"$line")"
+    key="$(sed -nE 's/^[[:space:]]*#?[[:space:]]*(export[[:space:]]+)?([A-Z][A-Z0-9_]*)[[:space:]]*=.*/\2/p' <<<"$line")"
     if [ -n "$key" ] && [ -n "${set_to[$key]+x}" ]; then
       [ -n "${written[$key]+x}" ] && continue
       echo "$key=${set_to[$key]}"
@@ -92,8 +96,8 @@ declare -A written=()
 } >"$tmp"
 
 # Development only, checked on what was written: no placeholder secret, no remote URL, no key
-if grep -qiE '^[A-Z][A-Z0-9_]*=.*tobemodified' "$tmp"; then die "a placeholder secret survived: .env not written"; fi
-if grep -qE '^[A-Z][A-Z0-9_]*=.*https?://' "$tmp"; then die "a URL survived: .env not written"; fi
+if grep -qiE "${KEY_AT}[A-Z][A-Z0-9_]*[[:space:]]*=.*tobemodified" "$tmp"; then die "a placeholder secret survived: .env not written"; fi
+if grep -qE "${KEY_AT}[A-Z][A-Z0-9_]*[[:space:]]*=.*https?://" "$tmp"; then die "a URL survived: .env not written"; fi
 # (No Anthropic-key check: ANTHROPIC_API_KEY is in set_to, so it's always written empty, once.)
 
 chmod 600 "$tmp"
