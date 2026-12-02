@@ -14,6 +14,7 @@ const updated = '2026-12-02';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>2 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    {/* HELD: recipe import from a link (recipe-import.md §5, recipeImportUrl; server and app PRs to come). */}
     {/* This policy describes the app and server as of v1.5.0 (2026-12-02): gym heart rate (#352, #356, #357), receipt photos (#396, #398), My recipes (#382, #392), voice logging (#390). */}
 
     <section class="short" aria-labelledby="short">
@@ -87,6 +88,7 @@ const updated = '2026-12-02';
       <li><strong>Typed meals:</strong> the server sends the meal text you wrote, and whether it was a restaurant portion.</li>
       <li><strong>Corrections:</strong> when you correct a meal, the server sends the meal text, its current items and your correction.</li>
       <li><strong>Photos:</strong> the photo you take or pick (a plate, a nutrition label or an order receipt), and any note you add (see below).</li>
+      <li><strong>Recipe pages:</strong> when you import a recipe from a link and the page has no recipe data, the page's visible text, never the link (see <a href="#recipe-link">Importing a recipe from a link</a>).</li>
       <li><strong>Your own recipes:</strong> when you save one without calories, or tap <em>Estimate again</em>, the server sends its title, ingredients and number of servings, never its steps.</li>
       <li>It never sends your name, email, profile or other entries.</li>
       <li>Library recipes, saved meals, My foods and label numbers are exact and need no estimate.</li>
@@ -116,6 +118,13 @@ const updated = '2026-12-02';
       <li><strong>The microphone</strong> (Android's microphone permission, <code>RECORD_AUDIO</code>) is used only while you tap the mic in Today's meal box. Nokaru asks for it the first time you tap, and never uses it in the background.</li>
       <li><strong>Your speech is turned into text on your phone,</strong> by Android's on-device speech recognizer. The mic appears only on Android 13 and later, when your phone already has the speech model for your language, so speech is never sent to an online service.</li>
       <li><strong>The audio is never stored or sent anywhere,</strong> not to Nokaru's server, not to Anthropic and not to anyone else. Only the recognized text goes into the box, where you can edit it, and it's sent like a meal you type when you press send.</li>
+    </ul>
+
+    <h3 id="recipe-link">Importing a recipe from a link</h3>
+    <ul>
+      <li><strong>You paste a link</strong> to a recipe page, and the app sends it once to your Nokaru server. Your phone never opens the page itself.</li>
+      <li><strong>Your server fetches that one public page</strong> to read the recipe, with no cookies and nothing about you. When the page has no recipe data, its visible text is sent to Anthropic to be read; that counts as one estimate.</li>
+      <li><strong>The link isn't kept.</strong> Neither the link nor the page is stored or logged, on your phone or the server, and nothing about the page is saved unless you save the recipe. Its source then says only the site's name, such as "Imported from example.com", and you can edit it.</li>
     </ul>
 
     <h2 id="connector">The Claude connector</h2>
@@ -176,6 +185,7 @@ const updated = '2026-12-02';
       <li><strong>GitHub</strong> hosts the app's releases and this website. When you download an APK, or Obtainium checks for a new release, GitHub sees your IP address, under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</li>
       <li><strong>Your server's update check:</strong> the app asks your server, now and then, which app version is the oldest still supported. The answer is the same for everyone and the request carries no personal data. If an update is available, tapping it opens the release page on GitHub.</li>
       <li><strong>DuckDuckGo</strong>, only if you tap <em>What it looks like</em> on an exercise. It opens a DuckDuckGo image search in your browser, with a fixed search for that exercise, such as "lat pulldown machine". Nokaru sends no personal data with it: nothing about your account, workouts, gym or weights. DuckDuckGo sees the search like any website visit, under the <a href="https://duckduckgo.com/privacy">DuckDuckGo Privacy Policy</a>.</li>
+      <li><strong>Recipe websites</strong>, only when you import a recipe from a link: your Nokaru server fetches the page, so the site sees your server's request, not your phone's (see <a href="#recipe-link">Importing a recipe from a link</a>).</li>
       <li><strong>Anthropic</strong>, for meal estimates, and, if you connect it, through your own Claude account, as described above.</li>
     </ul>
 
