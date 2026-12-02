@@ -420,7 +420,8 @@ export async function applyLabel(db: Db, meal: { clientId: string; description: 
   await enqueue(db, { entity: 'meal_entries', clientId: meal.clientId, op: 'update', payload: { label } });
   const t = labelTotals(label, meal.description);
   db.update(mealEntries)
-    .set({ items: t.items, calories: t.calories, proteinG: t.proteinG, source: 'label', estimateExact: true, estimateStatus: 'done', estimateError: null })
+    // A label makes it a label meal: a receipt photo's mark goes with the photo source (photo.md)
+    .set({ items: t.items, calories: t.calories, proteinG: t.proteinG, source: 'label', photoKind: null, estimateExact: true, estimateStatus: 'done', estimateError: null })
     .where(eq(mealEntries.clientId, meal.clientId))
     .run();
   clearStash(meal.clientId);
