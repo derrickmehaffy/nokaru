@@ -31,7 +31,7 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 | `steps` | daily steps entered in the app | the steps in `get_today` and `get_days` | none | read |
 | `water` | water entries | (later) | none in v1 | read |
 | `targets` | the profile's targets, units and time zone | `get_targets`, and the targets in `get_today` and `get_days` | **never** | read |
-| `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area | the same tools, with those rows included | none | read |
+| `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area, and weigh-ins with an `externalId` (an edited import, SEC-069) | the same tools, with those rows included | none | read |
 | `hurt_reports` | **health-sensitive:** a workout session's `somethingHurt` | (later, inside `list_workouts`) | none | read |
 
 **Presets** (the consent screen and the app's settings):
@@ -128,7 +128,10 @@ least one area is `write`, and the consent screen shows it.
    the areas.
    - A fixed table maps each per-user content type to its area, and a test checks that every
      `PER_USER_UIDS` entry is mapped.
-   - `health_connect` filters rows by `source`; `hurt_reports` filters the `somethingHurt` field.
+   - `health_connect` filters rows by `source`, and weigh-ins also by `externalId`: an imported
+     weigh-in the user edited is `source: manual` but keeps its Health Connect id, so it stays
+     Health Connect data (SEC-069). Weights only: a Nokaru-timed workout matched to Health Connect
+     carries an id and stays the user's own; `hurt_reports` filters the `somethingHurt` field.
 6. **An unmapped type is `none`**, so it reads as empty. This is tested with a fake uid.
 7. **Area filters compose.** With `steps` granted but `health_connect` not, Health Connect step rows
    stay out (tested with them present).
