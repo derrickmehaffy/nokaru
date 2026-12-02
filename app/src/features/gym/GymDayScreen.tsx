@@ -3,7 +3,7 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import {
   AccessibilityInfo,
   Alert,
@@ -20,7 +20,6 @@ import {
   Text,
   TextInput,
   type TextStyle,
-  type ViewStyle,
   Vibration,
   View,
   useWindowDimensions,
@@ -149,6 +148,7 @@ import { useWarmupMode } from './warmupSetting';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
+import { MenuItem, SET_LABEL_MIN, SetName } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -1634,35 +1634,6 @@ function GymDay({
 const anchorOf = (ev?: GestureResponderEvent): Anchor | undefined =>
   ev?.nativeEvent && typeof ev.nativeEvent.pageX === 'number' ? { x: ev.nativeEvent.pageX, y: ev.nativeEvent.pageY } : undefined;
 
-/** One ⋯ menu row: icon and words, a 56 dp target. */
-function MenuItem({ testID, icon, text, hint, onPress }: { testID: string; icon: string; text: string; hint: string; onPress: () => void }) {
-  const { t } = useTheme();
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={text}
-      accessibilityHint={hint}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: GYM_TARGET,
-        minWidth: GYM_TARGET,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        borderRadius: radii.md,
-        backgroundColor: t.surface2,
-        opacity: pressed ? 0.8 : 1,
-      })}
-    >
-      <Icon name={icon} size={22} color={t.text} />
-      <Text style={[title, { color: t.text, flexShrink: 1 }]}>{text}</Text>
-    </Pressable>
-  );
-}
-
 /**
  * "Saved on your phone. It'll sync when you're back online.": only while the session's op is
  * still in the outbox AND either the device is offline or a send was tried and didn't land.
@@ -1993,9 +1964,6 @@ function CompactRestBar({
 
 /** The open card's exercise name (task COVER): Space Grotesk at 22, between Headline and Title. */
 export const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 22, lineHeight: 28 };
-
-/** A set row's label at normal text: "Warm-up" or "Set 2" whole, at Label size. */
-const SET_LABEL_MIN = 60;
 
 /** The one-row bar's countdown: Space Grotesk at Title size, tabular. */
 const COMPACT_TIME: TextStyle = { fontFamily: fonts.numeral600, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] };
@@ -2569,91 +2537,6 @@ function WarmupRow({
         })}
       </View>
     </View>
-  );
-}
-
-/**
- * A working set's name and weight, the weight's target (per-set weights): "Set 2" over "90 lb" in
- * the label's column at 1× (the row keeps its height: two label lines are shorter than its 56 dp
- * controls), so the reps stepper and the tick keep their places and no line is added; at large text
- * the name keeps its own line and the weight leads the controls' line (it may wrap there, as the
- * spec allows at 2.0×). One tap opens the set's weight sheet. Spoken: "Set 2, 90 pounds, change weight".
- */
-function SetName({
-  exId,
-  rowIndex,
-  n,
-  setName,
-  shownName,
-  optionalLabel,
-  weight,
-  unit,
-  stacked,
-  onPress,
-  pressRef,
-}: {
-  exId: string;
-  rowIndex: number;
-  n: number;
-  setName: string;
-  shownName: string;
-  /** "3rd set (optional)" for an optional set, else null. */
-  optionalLabel: string | null;
-  weight: number;
-  unit: WeightUnit;
-  stacked: boolean;
-  onPress?: () => void;
-  pressRef?: RefObject<ComponentRef<typeof View> | null>;
-}) {
-  const { t } = useTheme();
-  const nameText = (
-    <Text
-      testID={`set-label-${exId}-${rowIndex}`}
-      accessibilityLabel={optionalLabel ? `${setName}, ${optionalLabel}` : setName}
-      style={[label, { color: t.muted }, stacked ? { width: '100%' } : null]}
-    >
-      {shownName}
-      {optionalLabel ? `\n${optionalLabel}` : ''}
-    </Text>
-  );
-  const value = (
-    <Text
-      testID={`row-weight-value-${exId}-${rowIndex}`}
-      maxFontSizeMultiplier={1.5}
-      style={[label, { color: t.accent, fontFamily: fonts.body600, textDecorationLine: 'underline' }]}
-    >
-      {fmt('setWeight.value', { weight: formatWeight(weight), unit })}
-    </Text>
-  );
-  const button = (children: ReactNode, style: ViewStyle) => (
-    <Pressable
-      ref={pressRef}
-      testID={`row-weight-${exId}-${rowIndex}`}
-      accessibilityRole="button"
-      accessibilityLabel={fmt('setWeight.a11y', { n, weight: spokenWeight(weight, unit) })}
-      accessibilityHint={copy['setWeight.a11y.hint']}
-      onPress={onPress}
-      disabled={!onPress}
-      style={({ pressed }) => [style, { opacity: pressed ? 0.7 : 1 }]}
-    >
-      {children}
-    </Pressable>
-  );
-  if (stacked) {
-    return (
-      <>
-        {nameText}
-        {button(value, { minHeight: MIN_TARGET, minWidth: MIN_TARGET, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4 })}
-      </>
-    );
-  }
-  // At least as wide as "Warm-up" (as the label was), the row's full height.
-  return button(
-    <>
-      {nameText}
-      {value}
-    </>,
-    { flex: 1, minWidth: SET_LABEL_MIN, minHeight: MIN_TARGET, alignSelf: 'stretch', justifyContent: 'center' },
   );
 }
 

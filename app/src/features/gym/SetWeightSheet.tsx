@@ -128,8 +128,10 @@ export interface SetWeightSheetProps {
   n: number;
   weight: number;
   unit: WeightUnit;
-  /** The lift's weight, unchanged by this sheet (said so). */
-  lift: number;
+  /** The lift's weight, unchanged by this sheet (said so). Absent: no lift weight to mention (a saved session's edit). */
+  lift?: number;
+  /** A warm-up's sheet (a saved session's edit): "Warm-up {n}" in place of "Set {n}". */
+  warmup?: boolean;
   onStep: (dir: 1 | -1) => void;
   onType: (weight: number) => void;
   /** Absent when no set after this one is left to do. */
@@ -138,16 +140,16 @@ export interface SetWeightSheetProps {
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
 }
 
-export function SetWeightSheet({ machine, n, weight, unit, lift, onStep, onType, onUseAfter, onClose, returnFocusRef }: SetWeightSheetProps) {
+export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, onStep, onType, onUseAfter, onClose, returnFocusRef }: SetWeightSheetProps) {
   const { t } = useTheme();
-  const name = fmt('lift.set', { n });
+  const name = warmup ? fmt('warmups.tick', { n }) : fmt('lift.set', { n });
   return (
     <AdaptiveSheet
       open
       onClose={onClose}
       cover="bottom"
       inner="side"
-      title={fmt('setWeight.sheet.title', { machine, n })}
+      title={warmup ? `${fmt('warmups.more.title', { machine })} ${n}` : fmt('setWeight.sheet.title', { machine, n })}
       testID="set-weight-sheet"
       returnFocusRef={returnFocusRef}
     >
@@ -160,13 +162,15 @@ export function SetWeightSheet({ machine, n, weight, unit, lift, onStep, onType,
           weight={weight}
           unit={unit}
           name={name}
-          fieldLabel={fmt('setWeight.sheet.field.a11y', { n, unit: spokenUnit(unit) })}
+          fieldLabel={fmt(warmup ? 'warmups.sheet.field.a11y' : 'setWeight.sheet.field.a11y', { n, unit: spokenUnit(unit) })}
           onStep={onStep}
           onType={onType}
         />
-        <Muted testID="set-weight-sheet-note" accessibilityLabel={fmt('setWeight.sheet.note', { weight: spokenWeight(lift, unit) })}>
-          {fmt('setWeight.sheet.note', { weight: `${formatWeight(lift)} ${unit}` })}
-        </Muted>
+        {lift !== undefined ? (
+          <Muted testID="set-weight-sheet-note" accessibilityLabel={fmt('setWeight.sheet.note', { weight: spokenWeight(lift, unit) })}>
+            {fmt('setWeight.sheet.note', { weight: `${formatWeight(lift)} ${unit}` })}
+          </Muted>
+        ) : null}
         {onUseAfter ? <UseAfterButton testID="set-weight-sheet-use-after" onPress={onUseAfter} /> : null}
         <GymButton testID="set-weight-sheet-done" primary label={copy['warmups.sheet.done']} onPress={onClose} />
       </View>

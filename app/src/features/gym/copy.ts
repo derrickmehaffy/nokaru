@@ -620,6 +620,44 @@ export const copy = {
   'setWeight.useAfter': 'Use for the sets after this',
   // App copy, new for sign-off
   'setWeight.useAfter.hint': "The sets after this one that aren't done take this weight",
+
+  // Fixing a saved session (spec 2026-12-02-per-set-weight-and-edit-design.md §4).
+  // App copy, new for sign-off: the session review's button (finished sessions only).
+  'edit.open': 'Edit sets',
+  // App copy, new for sign-off
+  'edit.open.hint': 'Change the weights, reps and sets you logged',
+  // App copy, new for sign-off: the edit's header.
+  'edit.title': 'Edit sets',
+  // App copy, new for sign-off: pinned at the bottom.
+  'edit.save': 'Save',
+  // App copy, new for sign-off
+  'edit.cancel': 'Cancel',
+  // App copy, new for sign-off: Cancel (or Back) with unsaved changes, asked once.
+  'edit.discard.title': 'Discard changes?',
+  // App copy, new for sign-off
+  'edit.discard.yes': 'Discard',
+  // App copy, new for sign-off
+  'edit.discard.no': 'Keep editing',
+  // App copy, new for sign-off: under each lift.
+  'edit.addSet': 'Add a set',
+  // App copy, new for sign-off
+  'edit.addSet.a11y': 'Add a set to {machine}',
+  // App copy, new for sign-off
+  'edit.addSet.hint': 'It takes the weight of the set above',
+  // App copy, new for sign-off: a warm-up's weight on its row, spoken.
+  'edit.warmupWeight.a11y': 'Warm-up {n}, {weight}, change weight',
+  // App copy, new for sign-off: each set's ⋯, spoken ("Bench press, Set 2, more options").
+  'edit.more.a11y': '{machine}, {set}, more options',
+  // App copy, new for sign-off: the set's menu title.
+  'edit.more.title': '{machine} · {set}',
+  // App copy, new for sign-off
+  'edit.toWarmup': 'Make it a warm-up',
+  // App copy, new for sign-off
+  'edit.toWarmup.hint': "It then doesn't count for progress or records",
+  // App copy, new for sign-off
+  'edit.remove': 'Remove this set',
+  // App copy, new for sign-off: Save refused (should not happen; the edit stays open).
+  'edit.failed': "Couldn't save that. Your changes are still here.",
 } as const;
 
 export type CopyKey = keyof typeof copy;

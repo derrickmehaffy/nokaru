@@ -1,0 +1,295 @@
+/**
+ * Fixing a saved session from its review (SessionReview → SessionEdit, spec 2026-12-02 §4), by the
+ * real tap path: Edit sets, change a set, Save (one outbox update with the whole sets), and the
+ * review shows it at once. Cancel with changes asks once.
+ */
+import { Alert } from 'react-native';
+import { router, Stack } from 'expo-router';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { eq } from 'drizzle-orm';
+import { SLOTS, type Profile } from '@nokaru/shared';
+
+import SessionReviewRoute from '@/app/history/session/[clientId]';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { listOps } from '@/data/outbox';
+import { outbox } from '@/data/schema';
+import { resetSyncRuntime } from '@/data/sync';
+import { resetAppConfig } from '@/features/appConfig/appConfig';
+import { setHcForTests } from '@/features/health/hc';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { saveSession } from '../data';
+import { exerciseInfo } from '../library';
+import { workoutSessions, type WorkoutSet } from '../schema';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+jest.mock('@/features/gyms/locale', () => ({ ...jest.requireActual('@/features/gyms/locale'), uses24hClock: () => true }));
+
+const PROFILE = { timezone: 'America/Los_Angeles', units: 'imperial', theme: 'dark' } as unknown as Profile;
+const S0 = 'b4000000-0000-4000-8000-000000000000';
+const S1 = 'b4000000-0000-4000-8000-000000000001';
+const S2 = 'b4000000-0000-4000-8000-000000000002';
+const ENDED = '2026-11-26T02:54:00.000Z';
+const [A, B] = SLOTS;
+const HR = { avg: 128, max: 151, recoveryDrop: 24 };
+const NAME_A = exerciseInfo(A)!.name;
+
+const set = (exerciseId: string, setIndex: number, o: Partial<WorkoutSet> = {}): WorkoutSet => ({
+  exerciseId,
+  setIndex,
+  warmup: false,
+  weight: 90,
+  unit: 'lb',
+  reps: 10,
+  done: true,
+  doneAt: `2026-11-26T02:${String(10 + setIndex).padStart(2, '0')}:00.000Z`,
+  hr: setIndex === 1 ? HR : null,
+  ...o,
+});
+// A: a warm-up (o0), Set 1 (o1), Set 2 (o2), Set 3 not done (o3); B: one set (o4)
+const SETS: WorkoutSet[] = [
+  set(A, 0, { warmup: true, weight: 45 }),
+  set(A, 1),
+  set(A, 2, { reps: 9 }),
+  set(A, 3, { done: false, reps: null, doneAt: null, hr: null }),
+  set(B, 1, { weight: 50 }),
+];
+
+let db: Db;
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+const routes = { _layout: Root, move: () => null, 'history/session/[clientId]': SessionReviewRoute };
+const local = () => db.select().from(workoutSessions).where(eq(workoutSessions.clientId, S1)).get()!;
+const sentSets = () => (listOps(db)[0].payload as { sets: WorkoutSet[] }).sets;
+
+async function openEdit() {
+  await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+  await fireEvent.press(await screen.findByTestId('session-review-edit'));
+  await screen.findByTestId('session-edit');
+}
+
+beforeEach(() => {
+  setClock(() => Date.parse('2026-11-28T10:00:00-08:00'));
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  setHcForTests({ hcStatus: async () => 'unavailable', grantedWorkoutReads: async () => new Set() });
+  useProfile.setState({ profile: PROFILE });
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  // An earlier session at 95 × 10: S1's 90s are no personal best
+  saveSession(db, {
+    clientId: S0,
+    localDate: '2026-11-20',
+    startedAt: '2026-11-20T18:00:00.000-08:00',
+    endedAt: '2026-11-20T19:00:00.000-08:00',
+    sequenceNo: 3,
+    sets: [set(A, 1, { weight: 95 }), set(A, 2, { weight: 95 })],
+    cardio: [],
+    gymId: null,
+  });
+  saveSession(db, {
+    clientId: S1,
+    localDate: '2026-11-25',
+    startedAt: '2026-11-25T18:02:00.000-08:00',
+    endedAt: ENDED,
+    sequenceNo: 4,
+    sets: SETS,
+    cardio: [{ kind: 'warmup', minutes: 5 }],
+    gymId: null,
+  });
+  db.delete(outbox).run(); // the creates have gone out
+});
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+  setHcForTests(null);
+  resetAppConfig();
+  jest.restoreAllMocks();
+});
+
+it('review → Edit sets → Set 2’s weight → Save: one update with the whole sets, only Set 2 changed', async () => {
+  await openEdit();
+  // Every control has a spoken label; Save and Cancel are pinned below the list
+  expect(screen.getByTestId('row-weight-edit-o2').props.accessibilityLabel).toBe('Set 2, 90 pounds, change weight');
+  expect(screen.getByTestId('row-weight-edit-o0').props.accessibilityLabel).toBe('Warm-up 1, 45 pounds, change weight');
+  expect(screen.getByTestId('edit-done-o2').props.accessibilityLabel).toBe(`${NAME_A} Set 2`);
+  expect(screen.getByTestId('edit-more-o2').props.accessibilityLabel).toBe(`${NAME_A}, Set 2, more options`);
+  expect(screen.getByTestId(`edit-add-${A}`).props.accessibilityLabel).toBe(`Add a set to ${NAME_A}`);
+  expect(screen.getByTestId('edit-save').props.accessibilityLabel).toBe('Save');
+  expect(screen.getByTestId('edit-cancel').props.accessibilityLabel).toBe('Cancel');
+
+  await fireEvent.press(screen.getByTestId('row-weight-edit-o2'));
+  const sheet = screen.getByTestId('set-weight-sheet-body');
+  expect(screen.getByTestId('set-weight-sheet-title')).toHaveTextContent(`${NAME_A} · Set 2`);
+  // No lift weight to mention in a saved session
+  expect(screen.queryByTestId('set-weight-sheet-note')).toBeNull();
+  await fireEvent.press(within(sheet).getByLabelText('Set 2 weight up 5 pounds'));
+  await fireEvent.press(screen.getByTestId('set-weight-sheet-done'));
+  expect(screen.getByTestId('row-weight-value-edit-o2')).toHaveTextContent('95 lb');
+  expect(listOps(db)).toEqual([]); // nothing written before Save
+
+  await fireEvent.press(screen.getByTestId('edit-save'));
+  await screen.findByTestId('session-review');
+  expect(screen.queryByTestId('session-edit')).toBeNull();
+  const ops = listOps(db);
+  expect(ops).toHaveLength(1);
+  expect(ops[0]).toMatchObject({ entity: 'workout_sessions', clientId: S1, op: 'update' });
+  expect(Object.keys(ops[0].payload as object)).toEqual(['sets']);
+  const sent = sentSets();
+  expect(sent).toHaveLength(SETS.length);
+  sent.forEach((s, i) => expect(JSON.stringify(s)).toBe(JSON.stringify(i === 2 ? { ...SETS[2], weight: 95 } : SETS[i])));
+  // The review reads the row live: Set 2 shows its new weight
+  await waitFor(() => expect(screen.getByTestId(`review-exercise-${A}`)).toHaveTextContent(/Set 190 lb × 10.*Set 295 lb × 9Set 3not done/));
+});
+
+it('remove a set (a setIndex gap), add a set, and warm-up ⇄ working, from the ⋯ menu', async () => {
+  await openEdit();
+  // Remove Set 1 (setIndex 1)
+  await fireEvent.press(screen.getByTestId('edit-more-o1'));
+  expect(screen.getByTestId('edit-menu-o1-title')).toHaveTextContent(`${NAME_A} · Set 1`);
+  await fireEvent.press(screen.getByTestId('edit-remove-o1'));
+  expect(screen.queryByTestId('edit-set-o1')).toBeNull();
+  // The old Set 2 is now numbered Set 1
+  expect(screen.getByTestId('row-weight-edit-o2').props.accessibilityLabel).toBe('Set 1, 90 pounds, change weight');
+  // The warm-up becomes a working set
+  await fireEvent.press(screen.getByTestId('edit-more-o0'));
+  expect(screen.getByTestId('edit-kind-o0').props.accessibilityLabel).toBe('Make it a working set');
+  await fireEvent.press(screen.getByTestId('edit-kind-o0'));
+  // A lift's only set can't be removed (that is removing the exercise)
+  await fireEvent.press(screen.getByTestId('edit-more-o4'));
+  expect(screen.queryByTestId('edit-remove-o4')).toBeNull();
+  expect(screen.getByTestId('edit-kind-o4').props.accessibilityLabel).toBe('Make it a warm-up');
+  await fireEvent.press(screen.getByTestId('edit-menu-close'));
+  // Add a set to A: setIndex 4, the weight of the set above
+  await fireEvent.press(screen.getByTestId(`edit-add-${A}`));
+  expect(screen.getByTestId('row-weight-value-edit-a1')).toHaveTextContent('90 lb');
+  await fireEvent.press(screen.getByTestId('edit-done-a1'));
+
+  await fireEvent.press(screen.getByTestId('edit-save'));
+  await screen.findByTestId('session-review');
+  const a = sentSets().filter((s) => s.exerciseId === A);
+  expect(a.map((s) => [s.setIndex, s.warmup, s.done])).toEqual([
+    [0, false, true],
+    [2, false, true],
+    [3, false, false],
+    [4, false, true],
+  ]);
+  expect(a[0]).toEqual({ ...SETS[0], warmup: false });
+  expect(a[3]).toMatchObject({ weight: 90, reps: 9, doneAt: ENDED, hr: null });
+});
+
+it('tick and untick: a newly done set takes the session’s end as doneAt; an unticked one clears doneAt and hr', async () => {
+  await openEdit();
+  await fireEvent.press(screen.getByTestId('edit-done-o3'));
+  expect(screen.getByTestId('edit-done-o3').props.accessibilityState).toMatchObject({ checked: true });
+  await fireEvent.press(screen.getByTestId('edit-done-o1'));
+  await fireEvent.press(within(screen.getByTestId('edit-set-o1')).getByLabelText('Set 1 reps up')); // an undone set's reps aren't saved
+  await fireEvent.press(screen.getByTestId('edit-save'));
+  await screen.findByTestId('session-review');
+  const sent = sentSets();
+  expect(sent[3]).toEqual({ ...SETS[3], done: true, reps: 9, doneAt: ENDED, hr: null });
+  expect(sent[1]).toEqual({ ...SETS[1], done: false, reps: null, doneAt: null, hr: null });
+});
+
+it('Cancel with no changes leaves at once; with changes it asks once, and Discard writes nothing', async () => {
+  const alert = jest.spyOn(Alert, 'alert');
+  await openEdit();
+  await fireEvent.press(screen.getByTestId('edit-cancel'));
+  expect(alert).not.toHaveBeenCalled();
+  await screen.findByTestId('session-review');
+
+  await fireEvent.press(screen.getByTestId('session-review-edit'));
+  await fireEvent.press(screen.getByTestId('edit-done-o2'));
+  // Keep editing: still here, the change kept
+  alert.mockImplementationOnce((_t, _m, buttons) => buttons?.find((b) => b.text === 'Keep editing')?.onPress?.());
+  await fireEvent.press(screen.getByTestId('edit-cancel'));
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(alert.mock.calls[0][0]).toBe('Discard changes?');
+  expect(screen.getByTestId('edit-done-o2').props.accessibilityState).toMatchObject({ checked: false });
+  // Discard: back to the review, nothing written
+  alert.mockImplementationOnce((_t, _m, buttons) => buttons?.find((b) => b.text === 'Discard')?.onPress?.());
+  await fireEvent.press(screen.getByTestId('edit-cancel'));
+  expect(alert).toHaveBeenCalledTimes(2);
+  await screen.findByTestId('session-review');
+  expect(listOps(db)).toEqual([]);
+  expect(local().sets).toEqual(SETS);
+});
+
+it('Save with nothing changed writes nothing; a double tap saves once', async () => {
+  await openEdit();
+  await fireEvent.press(screen.getByTestId('edit-save'));
+  await screen.findByTestId('session-review');
+  expect(listOps(db)).toEqual([]);
+
+  await fireEvent.press(screen.getByTestId('session-review-edit'));
+  await fireEvent.press(screen.getByTestId('edit-done-o3'));
+  const save = screen.getByTestId('edit-save');
+  await act(async () => {
+    fireEvent.press(save);
+    fireEvent.press(save);
+  });
+  await screen.findByTestId('session-review');
+  expect(listOps(db)).toHaveLength(1);
+});
+
+it('personal bests follow the edit: the review shows the badge once the sets beat the earlier session', async () => {
+  await openEdit();
+  for (const key of ['o1', 'o2']) {
+    await fireEvent.press(screen.getByTestId(`row-weight-edit-${key}`));
+    const sheet = screen.getByTestId('set-weight-sheet-body');
+    await fireEvent.changeText(within(sheet).getByTestId('set-weight-sheet-field'), '100');
+    await fireEvent.press(screen.getByTestId('set-weight-sheet-done'));
+  }
+  expect(screen.queryByTestId(`review-pb-${A}`)).toBeNull();
+  await fireEvent.press(screen.getByTestId('edit-save'));
+  expect(await screen.findByTestId(`review-pb-${A}`)).toBeOnTheScreen();
+});
+
+it('offline: Save works as usual (saved on the phone, queued)', async () => {
+  useNetwork.setState({ online: false });
+  await openEdit();
+  await fireEvent.press(screen.getByTestId('edit-done-o3'));
+  await fireEvent.press(screen.getByTestId('edit-save'));
+  await screen.findByTestId('session-review');
+  expect(local().sets[3].done).toBe(true);
+  expect(listOps(db)).toHaveLength(1);
+  expect(listOps(db)[0].status).toBe('pending');
+});
+
+it('only a finished session with sets has Edit sets', async () => {
+  saveSession(db, {
+    clientId: S2,
+    localDate: '2026-11-25',
+    startedAt: '2026-11-25T07:00:00.000-08:00',
+    endedAt: '2026-11-25T07:25:00.000-08:00',
+    sequenceNo: 4,
+    sets: [],
+    cardio: [{ kind: 'incline_walk', minutes: 25 }],
+    gymId: null,
+  });
+  await renderRouter(routes, { initialUrl: `/history/session/${S2}` });
+  await screen.findByTestId('session-review-totals');
+  expect(screen.queryByTestId('session-review-edit')).toBeNull();
+
+  db.update(workoutSessions).set({ endedAt: null }).where(eq(workoutSessions.clientId, S1)).run();
+  await act(async () => router.replace(`/history/session/${S1}`));
+  await screen.findByTestId(`review-exercise-${A}`);
+  expect(screen.queryByTestId('session-review-edit')).toBeNull();
+});

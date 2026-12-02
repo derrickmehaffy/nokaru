@@ -1,0 +1,266 @@
+/**
+ * Fixing a saved gym session's sets (spec 2026-12-02-per-set-weight-and-edit-design.md §4): from the
+ * session review, any finished session. v1 is sets only (PM): each set's weight, reps and done,
+ * warm-up ⇄ working, adding a set to a lift and removing one. Never an exercise, the times, cardio,
+ * or the plan fields (startedAt, endedAt, sequenceNo, planWeek, repeatOf, effort).
+ *
+ * The edit is held as changes against the sets it opened with, and applied on Save to the row as it
+ * is then (a heart-rate read that landed meanwhile is kept). Save is one outbox `update` carrying
+ * the whole `sets` array (a PUT replaces it whole), offline too, as hrRereads.ts's fallback:
+ *  - `setIndex` stays stable: a removed set leaves a gap and an added set takes the next free index,
+ *    because the server's heart-rate patch (`setHeartRates`) addresses a set by exerciseId and
+ *    setIndex. The shared WorkoutSet allows gaps (0 to MAX_SETS − 1, no uniqueness rule).
+ *  - A set the edit didn't change goes back exactly as it came. A changed set keeps every field it
+ *    had (unknown ones too: a later `eased` must reach the server as it was), and says `doneAt` and
+ *    `hr` outright, because the server keeps a per-set field a PUT leaves out: a set newly ticked
+ *    done takes the session's endedAt as its doneAt; unticked, its doneAt, hr and reps are null.
+ */
+import { exerciseLoad, MAX_SETS, SLOTS } from '@nokaru/shared';
+
+import type { Db } from '@/data/db';
+import { enqueue } from '@/data/outbox';
+import { notifySessionsChanged } from './data';
+import { exerciseInfo } from './library';
+import { MAX_WEIGHT } from './plan';
+import { sessionById } from './reviewData';
+import type { WorkoutSessionRow, WorkoutSet } from './schema';
+
+/** One set row in the edit. */
+export interface EditSet {
+  /** Stable for the edit: `o{n}` for the nth saved set, `a{n}` for one added here. */
+  key: string;
+  exerciseId: string;
+  swapId: string | null;
+  setIndex: number;
+  unit: WorkoutSet['unit'];
+  weight: number;
+  /** What the reps stepper shows; saved only while done (an undone set's reps are null). */
+  reps: number;
+  done: boolean;
+  warmup: boolean;
+}
+
+export interface SessionEdit {
+  sets: EditSet[];
+  /** The saved sets the edit opened with, by key (`o{n}`). */
+  orig: Record<string, WorkoutSet>;
+  /** Saved sets removed (their keys). */
+  removed: string[];
+  /** Added sets so far (for their keys). */
+  added: number;
+}
+
+/** A lift in the edit: its sets in setIndex order (warm-ups and working sets as saved). */
+export interface EditLift {
+  exerciseId: string;
+  /** The exercise done: the swap when swapped (its name, load and rep range). */
+  variant: string;
+  name: string;
+  sets: EditSet[];
+}
+
+const clampReps = (r: number) => Math.max(0, Math.min(50, Math.round(r)));
+const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MAX_WEIGHT, Math.round(w * 100) / 100)) : 0);
+const variantOf = (s: Pick<WorkoutSet, 'exerciseId' | 'swapId'>) => s.swapId ?? s.exerciseId;
+/** A new set's reps when nothing above it says: the bottom of the exercise's range (the gym day's default). */
+const defaultRepsOf = (variant: string) => exerciseInfo(variant)?.repRange[0] ?? 10;
+
+/** The edit of a saved session's sets, nothing changed yet. */
+export function startEdit(row: Pick<WorkoutSessionRow, 'sets'>): SessionEdit {
+  const saved = row.sets ?? [];
+  const orig: Record<string, WorkoutSet> = {};
+  const sets = saved.map((s, i): EditSet => {
+    const key = `o${i}`;
+    orig[key] = s;
+    // An undone set has no reps saved: it shows the reps of the done set before it, else the default
+    const before = saved.slice(0, i).reverse().find((p) => p.exerciseId === s.exerciseId && p.reps != null);
+    return {
+      key,
+      exerciseId: s.exerciseId,
+      swapId: s.swapId ?? null,
+      setIndex: s.setIndex,
+      unit: s.unit,
+      weight: s.weight,
+      reps: s.reps ?? before?.reps ?? defaultRepsOf(variantOf(s)),
+      done: s.done,
+      warmup: s.warmup,
+    };
+  });
+  return { sets, orig, removed: [], added: 0 };
+}
+
+/** The lifts in program order (then any this app doesn't know), as the review lists them. */
+export function editLifts(edit: SessionEdit, nameOf: (id: string) => string = (id) => exerciseInfo(id)?.name ?? id): EditLift[] {
+  const known = new Set<string>(SLOTS);
+  const ids = [...SLOTS, ...[...new Set(edit.sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))];
+  const out: EditLift[] = [];
+  for (const id of ids) {
+    const sets = edit.sets.filter((s) => s.exerciseId === id).sort((a, b) => a.setIndex - b.setIndex);
+    if (sets.length === 0) continue;
+    const variant = sets.find((s) => s.swapId)?.swapId ?? id;
+    out.push({ exerciseId: id, variant, name: nameOf(variant), sets });
+  }
+  return out;
+}
+
+/** Whether a lift's weight is edited on its rows (as on the gym day: not for bodyweight or band moves). */
+export function weightedLift(variant: string): boolean {
+  const load = exerciseLoad(variant);
+  return load !== 'bodyweight' && load !== 'band';
+}
+
+const patch = (edit: SessionEdit, key: string, f: (s: EditSet) => EditSet): SessionEdit => ({
+  ...edit,
+  sets: edit.sets.map((s) => (s.key === key ? f(s) : s)),
+});
+
+export const setEditWeight = (edit: SessionEdit, key: string, weight: number): SessionEdit =>
+  patch(edit, key, (s) => ({ ...s, weight: clampWeight(weight) }));
+
+export const stepEditReps = (edit: SessionEdit, key: string, dir: 1 | -1): SessionEdit =>
+  patch(edit, key, (s) => ({ ...s, reps: clampReps(s.reps + dir) }));
+
+export const toggleEditDone = (edit: SessionEdit, key: string): SessionEdit => patch(edit, key, (s) => ({ ...s, done: !s.done }));
+
+export const toggleEditWarmup = (edit: SessionEdit, key: string): SessionEdit => patch(edit, key, (s) => ({ ...s, warmup: !s.warmup }));
+
+/** Whether a set can be removed: never a lift's last one (that would remove the exercise, not in v1). */
+export function canRemove(edit: SessionEdit, key: string): boolean {
+  const s = edit.sets.find((x) => x.key === key);
+  return !!s && edit.sets.filter((x) => x.exerciseId === s.exerciseId).length > 1;
+}
+
+/** Removes a set; a saved one leaves its setIndex unused. */
+export function removeEditSet(edit: SessionEdit, key: string): SessionEdit {
+  if (!canRemove(edit, key)) return edit;
+  return { ...edit, sets: edit.sets.filter((s) => s.key !== key), removed: key in edit.orig ? [...edit.removed, key] : edit.removed };
+}
+
+/**
+ * The setIndex an added set takes: one past the highest the lift has had (removed sets included, so
+ * a removed set's index is never given to another in the same edit), or null past the cap.
+ */
+export function nextSetIndex(edit: SessionEdit, exerciseId: string): number | null {
+  const all = [...Object.values(edit.orig), ...edit.sets].filter((s) => s.exerciseId === exerciseId).map((s) => s.setIndex);
+  const next = all.length ? Math.max(...all) + 1 : 0;
+  return next <= MAX_SETS - 1 ? next : null;
+}
+
+/** Whether "Add a set" can add to a lift (the next index and the session's set count within the caps). */
+export function canAddSet(edit: SessionEdit, exerciseId: string): boolean {
+  return edit.sets.length < MAX_SETS && nextSetIndex(edit, exerciseId) !== null && edit.sets.some((s) => s.exerciseId === exerciseId);
+}
+
+/** "Add a set": a working set after the lift's last, not done, with the weight and reps of the set above. */
+export function addEditSet(edit: SessionEdit, exerciseId: string): SessionEdit {
+  if (!canAddSet(edit, exerciseId)) return edit;
+  const mine = edit.sets.filter((s) => s.exerciseId === exerciseId).sort((a, b) => a.setIndex - b.setIndex);
+  const above = mine[mine.length - 1];
+  const made: EditSet = {
+    key: `a${edit.added + 1}`,
+    exerciseId,
+    swapId: above.swapId,
+    setIndex: nextSetIndex(edit, exerciseId)!,
+    unit: above.unit,
+    weight: above.weight,
+    reps: above.reps,
+    done: false,
+    warmup: false,
+  };
+  // In the array right after the lift's last set, so a lift's sets stay together
+  const at = edit.sets.indexOf(above) + 1;
+  return { ...edit, added: edit.added + 1, sets: [...edit.sets.slice(0, at), made, ...edit.sets.slice(at)] };
+}
+
+/** What the edit changes on saved set `key`, as fields to set; empty when nothing (it goes back as it came). */
+function changesOf(e: EditSet, o: WorkoutSet, base: WorkoutSet, endedAt: string): Partial<WorkoutSet> {
+  const out: Partial<WorkoutSet> = {};
+  if (e.weight !== o.weight) out.weight = e.weight;
+  if (e.warmup !== o.warmup) out.warmup = e.warmup;
+  if (e.done !== o.done) {
+    out.done = e.done;
+    if (e.done) {
+      out.reps = e.reps;
+      out.doneAt = endedAt;
+      out.hr = base.hr ?? null;
+    } else {
+      out.reps = null;
+      out.doneAt = null;
+      out.hr = null;
+    }
+  } else if (e.done && e.reps !== o.reps) {
+    out.reps = e.reps;
+  }
+  if (Object.keys(out).length === 0) return out;
+  // A changed set says its doneAt and hr outright: the server keeps one a PUT leaves out
+  return { doneAt: base.doneAt ?? null, hr: base.hr ?? null, ...out };
+}
+
+const keyOf = (s: Pick<WorkoutSet, 'exerciseId' | 'setIndex'>) => `${s.exerciseId}#${s.setIndex}`;
+
+/**
+ * The whole `sets` array to save: `current` (the row's sets now) with the edit applied. A set the
+ * edit didn't touch is the very object it was; a removed one is left out; an added one goes after
+ * its lift's last set.
+ */
+export function editedSets(edit: SessionEdit, current: readonly WorkoutSet[], endedAt: string): WorkoutSet[] {
+  const byKey = new Map<string, { e: EditSet; o: WorkoutSet }>();
+  for (const e of edit.sets) {
+    const o = edit.orig[e.key];
+    if (o) byKey.set(keyOf(o), { e, o });
+  }
+  const removed = new Set(edit.removed.map((k) => keyOf(edit.orig[k])));
+  const out: WorkoutSet[] = [];
+  for (const c of current) {
+    const k = keyOf(c);
+    if (removed.has(k)) continue;
+    const hit = byKey.get(k);
+    const changes = hit ? changesOf(hit.e, hit.o, c, endedAt) : {};
+    out.push(Object.keys(changes).length ? { ...c, ...changes } : c);
+  }
+  for (const e of edit.sets) {
+    if (e.key in edit.orig) continue;
+    const made: WorkoutSet = {
+      exerciseId: e.exerciseId,
+      ...(e.swapId ? { swapId: e.swapId } : {}),
+      setIndex: e.setIndex,
+      warmup: e.warmup,
+      weight: e.weight,
+      unit: e.unit,
+      reps: e.done ? e.reps : null,
+      done: e.done,
+      doneAt: e.done ? endedAt : null,
+      hr: null,
+    };
+    let at = -1;
+    out.forEach((s, i) => {
+      if (s.exerciseId === e.exerciseId) at = i;
+    });
+    if (at < 0) out.push(made);
+    else out.splice(at + 1, 0, made);
+  }
+  return out;
+}
+
+/** Whether the edit changes anything (Cancel then asks before dropping it; Save with none writes nothing). */
+export function editChanged(edit: SessionEdit): boolean {
+  if (edit.removed.length > 0 || edit.sets.some((s) => !(s.key in edit.orig))) return true;
+  const fake = '1970-01-01T00:00:00.000Z';
+  return edit.sets.some((e) => Object.keys(changesOf(e, edit.orig[e.key], edit.orig[e.key], fake)).length > 0);
+}
+
+/**
+ * Saves the edit: the local row and one `workout_sessions` update with the whole `sets`, in the
+ * outbox (offline too). Nothing else on the session is sent. Returns false (writing nothing) when the
+ * edit changes nothing or the session is gone or unfinished; throws when the outbox refuses it.
+ */
+export async function saveSessionEdit(db: Db, clientId: string, edit: SessionEdit): Promise<boolean> {
+  // The row as it is now: a heart-rate read that landed while editing is kept
+  const row = sessionById(db, clientId);
+  if (!row?.endedAt || !editChanged(edit)) return false;
+  const sets = editedSets(edit, row.sets ?? [], row.endedAt);
+  await enqueue(db, { entity: 'workout_sessions', clientId: row.clientId, op: 'update', payload: { sets } });
+  // Move's summary and the gym day's "last time" read sessions on this signal (saveSession sends it too)
+  notifySessionsChanged();
+  return true;
+}

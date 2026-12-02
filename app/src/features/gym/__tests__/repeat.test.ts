@@ -246,6 +246,37 @@ describe('the two fill modes', () => {
     expect(d.exercises['chest-press' as SlotId].weightText).toBe(prefill(last, 'db-bench').weightText);
   });
 
+  it("Same as last time: each working set takes that session's own weight (per-set weights); the warm-up follows the lift", () => {
+    const d = build({ fill: 'same', last });
+    const leg = d.exercises['leg-press' as SlotId];
+    // 120, 130, 130 then: Set 1 keeps its own 120; Sets 2 and 3 follow the lift's 130
+    expect(leg.sets.filter((s) => !s.warmup).map((s) => [s.setIndex, s.weight, s.adjusted])).toEqual([
+      [1, 120, true],
+      [2, undefined, undefined],
+      [3, undefined, undefined],
+    ]);
+    expect(leg.sets.filter((s) => s.warmup).every((s) => s.weight === undefined && !s.adjusted)).toBe(true);
+    expect(d.exercises['chest-press' as SlotId].sets.filter((s) => !s.warmup).map((s) => s.weight)).toEqual([30, undefined]);
+    // Saved as each set's own weight
+    const input = toSessionInput(d, NOW);
+    expect(input.sets.filter((s) => s.exerciseId === 'leg-press' && !s.warmup).map((s) => s.weight)).toEqual([120, 130, 130]);
+    expect(input.sets.filter((s) => s.exerciseId === 'chest-press').map((s) => s.weight)).toEqual([30, 35]);
+    // Suggest next: the lift's weight on every set, as before
+    const next = build({ fill: 'next', last });
+    expect(next.exercises['leg-press' as SlotId].sets.every((s) => s.weight === undefined)).toBe(true);
+  });
+
+  it('Same as last time held by the readiness check: the held suggestion on every set, no per-set weights', () => {
+    const light: Record<string, LastWeight> = { 'leg-press': { ...last['leg-press'], weight: 110, sets: [set('leg-press', 1, { weight: 110, reps: 12 })], reps: [12] } };
+    const held = build({ fill: 'same', last: light, holdIncrease: true }).exercises['leg-press' as SlotId];
+    expect(held.weightText).not.toBe('130');
+    expect(held.sets.every((s) => s.weight === undefined && !s.adjusted)).toBe(true);
+    // Not held (the session's top is under the hold): its per-set weights as usual
+    const heavy: Record<string, LastWeight> = { 'leg-press': { ...last['leg-press'], weight: 200 } };
+    const kept = build({ fill: 'same', last: heavy, holdIncrease: true }).exercises['leg-press' as SlotId];
+    expect(kept.sets.filter((s) => !s.warmup).map((s) => s.weight)).toEqual([120, undefined, undefined]);
+  });
+
   it("Same as last time: that session's top working weight per exercise", () => {
     const d = build({ fill: 'same', last });
     expect(d.exercises['leg-press' as SlotId]).toMatchObject({ weightText: '130', unit: 'lb' });
