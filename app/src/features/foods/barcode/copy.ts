@@ -8,6 +8,9 @@ export const BARCODE_COPY = {
   limited: 'Too many lookups for now. Read the label, or try again in a minute.',
   unavailable: "Couldn't look that up right now. Read the label, or try again later.",
   readLabel: 'Read the label instead',
+  onlyCalories: 'Open Food Facts only has calories for this one. Add the rest?',
+  onlyProtein: 'Open Food Facts only has protein for this one. Add the rest?',
+  addTheRest: 'Add the rest',
   scanAgain: 'Scan again',
   incomplete: 'Open Food Facts marks these numbers incomplete. Check them against the label.',
   meal: 'Meal',
@@ -28,6 +31,8 @@ export const BARCODE_COPY = {
   cameraOff: 'Camera access is off. Turn it on in settings, or read the label.',
   dataFrom: 'Data from',
   offLink: 'Open Food Facts, this product',
+  offSite: 'Open Food Facts',
+  dataSources: 'Data sources',
   odblLink: 'Open Database License (ODbL)',
 } as const;
 

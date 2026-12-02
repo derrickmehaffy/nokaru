@@ -20,7 +20,8 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { BARCODE_COPY, ODBL_URL, OFF_URL } from './copy';
-import { lookupBarcode, type LookupResult, type ScannedFood } from './lookup';
+import { lookupBarcode, offProductUrl, type LookupResult, type PartialFood, type ScannedFood } from './lookup';
+import { setFoodPrefill } from '../prefill';
 
 /** Route `/foods/barcode/[code]`: what a scanned barcode is, from Open Food Facts via our server. */
 export function BarcodeResultScreen({ code }: { code: string }) {
@@ -32,7 +33,7 @@ export function BarcodeResultScreen({ code }: { code: string }) {
     void lookupBarcode(code, controller.signal).then((r) => {
       if (controller.signal.aborted) return;
       setResult(r);
-      AccessibilityInfo.announceForAccessibility(r.kind === 'found' ? `Found ${r.food.name}` : messageOf(r.kind));
+      AccessibilityInfo.announceForAccessibility(r.kind === 'found' ? `Found ${r.food.name}` : r.kind === 'partial' ? partialMessage(r.partial) : messageOf(r.kind));
     });
     return () => controller.abort();
   }, [code]);
@@ -47,6 +48,35 @@ export function BarcodeResultScreen({ code }: { code: string }) {
         </View>
       ) : result.kind === 'found' ? (
         <Found food={result.food} />
+      ) : result.kind === 'partial' ? (
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={[styles.card, { backgroundColor: t.surface }]}>
+            <Text accessibilityRole="header" style={[styles.name, { color: t.text }]}>
+              {result.partial.name}
+            </Text>
+            <Text testID="barcode-message" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
+              {partialMessage(result.partial)}
+            </Text>
+            <Button
+              title={BARCODE_COPY.addTheRest}
+              onPress={() => {
+                const p = result.partial;
+                setFoodPrefill({
+                  name: p.name,
+                  brand: p.brand ?? '',
+                  servingSize: p.servingSize,
+                  kcal: p.kcal != null ? String(p.kcal) : '',
+                  protein: p.proteinG != null ? String(p.proteinG) : '',
+                  source: 'label',
+                });
+                router.replace('/foods/new' as Href);
+              }}
+            />
+            <Button variant="secondary" title={BARCODE_COPY.readLabel} onPress={() => router.replace('/foods/new' as Href)} />
+            <Button variant="plain" title={BARCODE_COPY.scanAgain} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+          </View>
+          <Attribution url={offProductUrl(result.partial.barcode)} />
+        </ScrollView>
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -63,7 +93,10 @@ export function BarcodeResultScreen({ code }: { code: string }) {
   );
 }
 
-function messageOf(kind: Exclude<LookupResult['kind'], 'found'>): string {
+/** "Open Food Facts only has calories for this one. Add the rest?" (or protein). */
+const partialMessage = (p: PartialFood) => (p.kcal != null ? BARCODE_COPY.onlyCalories : BARCODE_COPY.onlyProtein);
+
+function messageOf(kind: Exclude<LookupResult['kind'], 'found' | 'partial'>): string {
   switch (kind) {
     case 'not_found':
       return BARCODE_COPY.notFound;
@@ -233,7 +266,12 @@ export function Attribution({ url }: { url?: string }) {
   return (
     <View testID="barcode-attribution" style={styles.attribution}>
       <Text style={[caption, { color: t.muted }]}>{BARCODE_COPY.dataFrom}</Text>
-      <Pressable accessibilityRole="link" accessibilityLabel={BARCODE_COPY.offLink} onPress={() => void Linking.openURL(url ?? OFF_URL)} style={styles.link}>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={url ? BARCODE_COPY.offLink : BARCODE_COPY.offSite}
+        onPress={() => void Linking.openURL(url ?? OFF_URL)}
+        style={styles.link}
+      >
         <Text style={[caption, styles.linkText, { color: t.accent }]}>Open Food Facts</Text>
       </Pressable>
       <Pressable accessibilityRole="link" accessibilityLabel={BARCODE_COPY.odblLink} onPress={() => void Linking.openURL(ODBL_URL)} style={styles.link}>
