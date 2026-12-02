@@ -342,6 +342,25 @@ export const MAX_SAVED_MEALS = 200;
 /** At most this many live foods per user ("My foods", my-foods.md §2). */
 export const MAX_MY_FOODS = 300;
 
+/**
+ * Whether `code` is a GTIN (foods-barcode.md §1): 8, 12, 13 or 14 digits whose last digit is the
+ * GS1 check digit (weights 3 and 1 alternating from the right, before the check digit).
+ */
+export function isValidGtin(code: string): boolean {
+  if (!/^(\d{8}|\d{12,14})$/.test(code)) return false;
+  const digits = [...code].map(Number);
+  const check = digits.pop()!;
+  const sum = digits.reverse().reduce((total, d, i) => total + d * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+/** A GTIN as a GTIN-14, left-padded with zeros: one product, one key, however it was scanned. */
+export const toGtin14 = (code: string): string => code.padStart(14, '0');
+export const Gtin = z.string().refine(isValidGtin, 'A GTIN: 8, 12, 13 or 14 digits with a valid check digit');
+
+/** Where a food's numbers came from, beside its barcode (foods-barcode.md §4). */
+export const FOOD_DATA_SOURCES = ['openfoodfacts'] as const;
+export const FoodDataSource = z.enum(FOOD_DATA_SOURCES);
+
 /** A food of the user's own, per serving (my-foods.md §2). Nutrients only with `source: "label"`. */
 export const MyFoodInput = z
   .object({
@@ -353,6 +372,10 @@ export const MyFoodInput = z
     proteinPerServing: z.number().min(0).max(500),
     nutrients: Nullable(Nutrients),
     source: z.enum(['label', 'manual']),
+    /** v1.6 (foods-barcode.md §4): the scanned GTIN, only with `source: "label"`. */
+    barcode: Nullable(Gtin),
+    /** v1.6: `openfoodfacts`, only with a `barcode`. */
+    dataSource: Nullable(FoodDataSource),
   });
 export type MyFoodInput = z.infer<typeof MyFoodInput>;
 
@@ -362,6 +385,35 @@ export const MyFood = MyFoodInput.extend({
   useCount: z.number().int().min(0).nullish(),
 });
 export type MyFood = z.infer<typeof MyFood>;
+
+/** `POST /api/foods/barcode`'s body (foods-barcode.md §1): the digits only. */
+export const BarcodeLookupInput = z.object({ code: Gtin }).strict();
+
+const per = (kcalMax: number, proteinMax: number) =>
+  z.object({
+    kcal: z.number().min(0).max(kcalMax).nullable(),
+    proteinG: z.number().min(0).max(proteinMax).nullable(),
+    nutrients: Nutrients,
+  });
+
+/** A barcode lookup's answer (foods-barcode.md §1): a product from Open Food Facts, or not found. */
+export const BarcodeLookupResult = z.discriminatedUnion('found', [
+  z.object({
+    found: z.literal(true),
+    barcode: z.string(),
+    name: z.string().min(1).max(200),
+    brand: z.string().max(100).nullable(),
+    servingSize: z.string().min(1).max(100).nullable(),
+    servingQuantityG: z.number().positive().max(5_000).nullable(),
+    per100g: per(900, 100),
+    perServing: per(5_000, 500).nullable(),
+    complete: z.boolean(),
+    source: z.object({ name: z.literal('Open Food Facts'), licence: z.literal('ODbL'), url: z.string().url() }),
+    fetchedOn: LocalDate,
+  }),
+  z.object({ found: z.literal(false), barcode: z.string() }),
+]);
+export type BarcodeLookupResult = z.infer<typeof BarcodeLookupResult>;
 
 /** At most this many live leftovers that haven't expired, per owner (meal-finetune.md §G). */
 export const MAX_LEFTOVERS = 20;
