@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { localDateOf } from '../shared/dates';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, localTime, num, round1, userPrefs, userSetup, userText, type Ctx } from './common';
-import { SESSION_FIELDS, sessionSummary, SessionSummary } from './workouts';
+import { SESSION_FIELDS, latestSessionFirst, sessionSummary, SessionSummary } from './workouts';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const DAY_OFF = 'api::day-off.day-off';
@@ -111,7 +111,7 @@ export const nutritionTools = () => [
         (await ctx.read.listAll(MEAL, { fields: MEAL_FIELDS, where: { localDate: today }, orderBy: 'eatenAt', max: 200 })).map((r) => mealOut(r, timezone))
       );
       const weights = await granted(() => ctx.read.list(WEIGHT, { fields: ['weightKg', 'source', 'measuredAt'], where: { localDate: today }, orderBy: 'measuredAt', direction: 'desc', limit: 1 }));
-      const sessions = await granted(() => ctx.read.list(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 }));
+      const sessions = await granted(async () => (await ctx.read.listAll(SESSION, { fields: [...SESSION_FIELDS, 'startedAt'], where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', max: 20 })).sort(latestSessionFirst));
       const off = await granted(() => ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 }));
       const steps = await granted(() => stepsByDay(ctx, { localDate: today }, 10));
       const out: Record<string, unknown> = { date: today };
@@ -128,7 +128,7 @@ export const nutritionTools = () => [
         const w = weights.rows[0];
         out.weight = w ? { weightKg: round1(Number(w.weightKg)), source: w.source as string } : null;
       }
-      if (sessions) out.gymSession = sessions.rows[0] ? sessionSummary(sessions.rows[0]) : null;
+      if (sessions) out.gymSession = sessions[0] ? sessionSummary(sessions[0]) : null;
       if (off) out.dayOff = off.rows.length > 0;
       return out;
     },
