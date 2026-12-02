@@ -33,28 +33,36 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 |---|---|---|
 | `sessionClientId` | uuid | the open draft's `clientId` |
 | `openedAt` | ISO datetime | when the session started |
-| `version` | integer ≥ 0 | +1 on every publish. The server refuses a lower one (409 `stale_snapshot`) |
+| `version` | integer ≥ 0 | +1 on every publish, **per `sessionClientId`**: the app keeps it in the draft, so it survives a restart. A new draft (or a reinstall) starts again at 0 with a new `sessionClientId`. The server refuses a lower one for the same session (409 `stale_snapshot`) |
 | `units` | `lb` or `kg` | the user's |
 | `current` | object or null | the set to do next (below); null when every set is done |
 | `next` | object or null | the next exercise: `{ exerciseId, sets, reps, weight }` |
 | `restEndsAt` | ISO datetime or null | when the running rest ends |
-| `exercises` | array, at most 12 | each `{ exerciseId, sets: [{ setIndex, warmup, reps, weight, done }] }`, at most 20 sets each, warm-up rows included |
+| `queue` | array, at most 60 | the **remaining undone sets in the order the app will offer them**: `{ exerciseId, setIndex }` each, warm-up rows included. The app works out the order (slots, Do later, warm-ups, swaps, a repeat's lifts); nothing else does |
+| `exercises` | array, at most 12 | each `{ exerciseId, sets: [{ setIndex, warmup, reps, weight, done }] }`, at most 20 sets each, warm-up rows included: the planned values, and what's done, for answers like "what did I do?" |
 
-- **`current`** is `{ exerciseId, setIndex, warmup, setNo, setsInExercise, reps, weight }`:
+- **`current`** is the first entry of `queue`, with its details: `{ exerciseId, setIndex, warmup, setNo, setsInExercise, reps, weight }`:
   - the planned values in the user's unit, as the app shows them;
   - `setNo` counts working sets only ("set 2 of 3"), and a warm-up reads as "warm-up 1".
-- **Only ids and numbers.** There's no gym name, no location, no notes and no free text. An
-  exercise outside the library is `exerciseId: "user"`, and the tools call it "this exercise".
+- **Only ids and numbers.** There's no gym name, no location, no notes and no free text.
+  `exerciseId` is a **closed set**: a library id, or `"user"` for an exercise outside the library,
+  which the tools call "this exercise". Anything else is 400.
 - **The shapes are shared** (`LiveSnapshot` in `@nokaru/shared`), with the bounds of `WorkoutSet`:
   reps 0–50, weight 0–2000, the unit enum, `setIndex` below 60.
 - **Endpoints:** for the app only (an app session; an MCP token is 401):
   - `PUT /api/me/live-session`: creates or replaces it;
   - `DELETE /api/me/live-session`: called at Finish, at discard and at sign-out.
 - **The PUT answers `{ voice: true | false }`:** true when the user holds a live grant with
-  `gym: write`. The app polls (§4) only then.
+  `gym: write`. The app polls (§4) only then. The app handles each answer:
+  - `200 { voice }`;
+  - 409 `stale_snapshot`: a newer one is already there, so nothing to do;
+  - 409 `held_by_other_session`: voice is on the other phone. This phone stops publishing and
+    polling for this session, and shows nothing.
 - **Stale:** a snapshot not updated for **3 hours** reads as closed, everywhere.
 - **Only one phone publishes:** a `PUT` with another `sessionClientId`, while a fresh snapshot is
   held, is 409 `held_by_other_session`. A phone that opened no session never publishes.
+- **Publishing goes through the outbox** as one coalesced update, so an offline phone sends only
+  the newest snapshot. Coalescing never reorders, so the version check holds.
 
 ## 3. `live-command`: what the connector appends
 
@@ -66,11 +74,11 @@ app marks one.
 | `clientId` | uuid | from the tool call. A repeat answers the first result |
 | `grantId` | integer | the grant that wrote it |
 | `sessionClientId` | uuid | the live session's, at the time |
-| `kind` | `set_done`, `next_exercise`, or `undo` | an enum |
+| `kind` | `set_done`, `do_later`, or `undo` | an enum |
 | `expectedSet` | `{ exerciseId, setIndex }` or null | for `set_done`: the set the server's projection (§5) said was next |
 | `reps`, `weight`, `unit` | the `WorkoutSet` bounds | for `set_done` |
 | `undoes` | the `clientId` of a command, or null | for `undo` |
-| `at` | ISO datetime | when the connector received it. The app uses it as the set's `doneAt` and the rest's start |
+| `at` | ISO datetime | **the server's time** when the command was received, never a client value. The app uses it as the set's `doneAt` and the rest's start, clamped to between the session's start and now |
 | `status` | `pending`, `applied`, or `refused` | set by the app |
 | `refusal` | `already_done`, `changed`, `session_closed`, `not_this_session`, `invalid`, or null | set by the app |
 
@@ -79,8 +87,12 @@ app marks one.
 - **The app's endpoints** (an app session only):
   - `GET /api/me/live-commands?session=<sessionClientId>&status=pending`: the pending ones, oldest
     first, at most 50;
-  - `POST /api/me/live-commands/:clientId/result { status, refusal? }`: marks one. A command that's
+  - `POST /api/me/live-commands/:clientId/result { status, refusal? }`: marks one. It takes only
+    the enums (any other key or value is 400), and the **first write wins**: a command that's
     already marked keeps its first result.
+- **A revoked or downgraded grant's commands are never applied.** When a grant is revoked, or its
+  `gym` level drops below `write`, its pending commands are marked `refused` with `invalid` on the
+  server, so the pending list never returns them.
 
 ## 4. The app (App 1)
 
@@ -102,16 +114,27 @@ app marks one.
   Anything else is `refused` with a code. A bad command never crashes the app or blocks the others.
 - **Applying:** in order, through the same draft functions as a tap.
   - **`set_done`:** ticks `expectedSet` with the given reps and weight. The weight is that set's own
-    (#509). `doneAt` is the command's `at`, and the rest starts at `at`; if that rest is already
-    over, it's skipped.
-  - **`next_exercise`:** what "Next" does.
+    (#509). Without a weight, it's the set's planned weight. A weight in the other unit is converted
+    and **may be snapped** to the lift's steps or plates, so "60 kg" on a pound plan is valid; it's
+    `invalid` only outside the bounds. `doneAt` is the command's `at`, and the rest starts at `at`;
+    if that rest is already over, it's skipped.
+  - **`do_later`:** what "Do later" does: the current lift's remaining sets move to the end of the
+    queue, still to do. (The gym day has no "Next". Skipping the rest of a lift stays a choice on the
+    phone, because "skipped" feeds the review and the next plan.)
   - **`undo`:** unticks the set that the named command ticked, only if that set is unchanged since.
-    Otherwise it's refused (`changed`).
+    Otherwise it's refused (`changed`). If both are still pending, they're applied in order, so the
+    set ends up undone.
   - **Refusals:**
     - a set already done is `already_done`, so a set ticked on the phone is never counted twice;
     - a set swapped, removed or skipped since is `changed`.
 - **Finish** polls once, applies, then saves and `DELETE`s the snapshot. Commands still pending
-  after that are `refused` with `session_closed`. **Discard** refuses every pending command.
+  after that are `refused` with `session_closed`. **Discard** refuses every pending command and
+  `DELETE`s the snapshot too.
+- **Sign-out** `DELETE`s the snapshot and refuses the session's pending commands. A different
+  account signing in on the same phone never sees them, because the endpoints are owner-scoped
+  and the draft is per account.
+- **The phone's own Undo** (on the "added by voice" toast) unticks locally and republishes. The
+  commands stay `applied`, and the projection then shows those sets as to do again.
 - **What the user sees:**
   - a toast, "2 sets added by voice", with Undo;
   - a mic glyph on those set rows until the session ends;
@@ -120,13 +143,18 @@ app marks one.
   The tag is **on the device only** in P1 and isn't saved with the session.
 - **Nothing safety-related is written by voice.** A command can't start a session, so the readiness
   gate and stop signs stay on the phone. A hurt report isn't a tool in P1: "my knee hurts" gets
-  "Open Nokaru to log that. If it's sharp or doesn't ease, stop."
+  the readiness flow's own wording, pointing to the app ("You can note that in Nokaru."), checked
+  against the health copy guide (#491 §10) in the server PR.
 
 ## 5. What the server answers: the projection
 
 The phone may be in a pocket, so the tools never wait for it. The server works out a
 **projection**: the latest fresh snapshot, with the still-`pending` commands applied in order by
-the same pure function as the app (`projectLive` in `@nokaru/shared`).
+a small pure function (`projectLive` in `@nokaru/shared`). It works only on the snapshot's
+`queue`, and never re-derives the gym day's order:
+- `set_done` removes the first entry;
+- `do_later` moves every entry of the first entry's exercise to the end;
+- `undo` puts its set back at the front.
 - `expectedSet` for a new `set_done` comes from the projection. So "done" twice in a row logs set 2
   and then set 3, even before the phone has caught up.
 - A tool's answer says whether the phone has caught up. If it hasn't: "Saved. Your phone will show
@@ -142,7 +170,7 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
 |---|---|---|---|
 | `workout_status` | `{}` | what's now and what's next, from the projection | read-only |
 | `log_set` | `{ clientId, reps, weight?, unit?, confirm? }` | appends `set_done` for the projection's current set. A missing `weight` is the planned weight, and a missing `unit` is the user's | `destructiveHint: false`, `idempotentHint: true` |
-| `next_exercise` | `{ clientId }` | appends `next_exercise` | `destructiveHint: false`, `idempotentHint: true` |
+| `do_later` | `{ clientId }` | appends `do_later`: "Moved leg press to later." | `destructiveHint: false`, `idempotentHint: true` |
 | `undo_last` | `{ clientId }` | appends `undo` for this grant's last `set_done` (§8) | `destructiveHint: false`, `idempotentHint: true` |
 
 - **There's no `sessionId` and no exercise argument.** A command goes only to the open live session's
@@ -162,7 +190,8 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   **server templates**, plus structured fields: `{ say, status, current, next, pendingOnPhone }`.
   For example:
   - "Goblet squat, set 2 of 3: 8 at 60 pounds. Rest 90 seconds. Next: set 3."
-  - "That was the last set of goblet squat. Next: dumbbell row, 3 sets of 10 at 25 pounds."
+  - "That was the last set of goblet squat. Next: dumbbell row, 3 sets of 10 at 25 pounds.";
+  - "Moved goblet squat to later. Next: dumbbell row, 3 sets of 10 at 25 pounds."
   - "You're not in a workout. Start it in the app first."
 - **Exercise names** come from the library's own names. A user exercise is "this exercise". No user
   text is ever put into `say`.
@@ -180,11 +209,16 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
 - **Its consent screen:**
   - **names it:** "Nokaru gym: log sets by voice during a workout";
   - **lists what it can do:** "see the workout you have open now (whether you're working out, the
-    exercise and set), and log sets in it, move to the next exercise, or undo the last set it
-    logged";
+    exercise and set), and log sets in it, move a lift to later, or undo the last set it logged";
   - **says what it can't do:** "It can't see or change anything else: meals, weights, health data
     or your account."
-- **Its areas:** only `gym`, at `read` or `write`. `gym: write` is a new level:
+- **Its areas: only `gym`, enforced by the server.** A grant on this resource holds only `gym`,
+  whatever the consent form or a later `PATCH` posts. Any other area is dropped, and a test checks
+  it. Each connector serves only its own tools: the main connector never lists or runs the gym
+  tools, and the gym connector never lists or runs the others.
+- **M7's rules apply unchanged:** the consented ceiling, downgrades in the app, and step-up for a
+  raise.
+- **`gym: write` is a new level:**
   - it's in `NOT_IN_LEGACY` and defaults to none;
   - it needs this new consent wording version (`draft-C-gym-voice-…`), so no existing grant widens;
   - `live-session` and `live-command` are in `CONSENT_GATED_UIDS`, readable only on that wording.
@@ -228,7 +262,7 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
 
 - **Shared:**
   - `LiveSnapshot` and the command shapes, with their bounds;
-  - `projectLive` applies `set_done`, `next_exercise` and `undo` in order;
+  - `projectLive` on the queue: `set_done` pops, `do_later` moves a lift's entries to the end, `undo` puts a set back at the front, in order;
   - the plausibility check, including its edges (25%, a tenfold slip, reps 0 and 31).
 - **Server:**
   - the endpoints are app-only: an MCP token gets 401, and another user's rows are never returned;
@@ -243,9 +277,18 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   - no user text in `say`, and no values in an audit row;
   - the purge, the account deletion, and their absence from the export;
   - the flag.
+- **Server, from Security's review:**
+  - a grant on the gym resource holds only `gym`, whatever is posted; each connector lists and runs
+    only its own tools;
+  - a revoked or downgraded grant's pending commands are never returned or applied;
+  - `at` is the server's time; an `exerciseId` outside the closed set is 400;
+  - the result endpoint takes only the enums, and the first write wins;
+  - `version` is per session: a new `sessionClientId` starting at 0 is accepted.
 - **App (App 1):**
   - a malformed command, the wrong session, an already-done set and an out-of-range number are each
     refused without a crash;
+  - sign-out, and a different account on the same phone;
+  - `at` clamped to the session;
   - `doneAt` and the rest from `at`;
   - Finish and discard;
   - polling only with `voice: true`.
