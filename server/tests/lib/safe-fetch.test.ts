@@ -6,7 +6,8 @@ import type { LookupAddress } from 'node:dns';
 
 import { request } from 'undici';
 
-import { recipeFromJsonLd, readPage } from '../../src/lib/recipe-page';
+import { PAGE_LIMITS, recipeFromJsonLd, readPage } from '../../src/lib/recipe-page';
+import { toRecipe } from '../../src/services/estimator/recipe-photo';
 import { FETCH_LIMITS, ImportFailed, checkUrl, checkedLookup, fetchPage, importDispatcher, isPublicAddress, siteOf, type Hop, type HopFn } from '../../src/lib/safe-fetch';
 
 const OWN = new Set(['nokaru.app', 'api.nokaru.app', 'app.strapiapp.com']);
@@ -206,6 +207,20 @@ describe('§5.6: reading the page', () => {
     spy.mockRestore();
   });
 
+  it('ingredient and step lines are cut to 500 characters, and to 200 lines, before any pattern reads them (security on #464)', () => {
+    const long = `500 g ${'x'.repeat(300_000)}`;
+    const many = Array.from({ length: 2_000 }, (_, i) => `${i} g flour`);
+    const steps = Array.from({ length: 2_000 }, (_, i) => `Stir ${i}.`);
+    const block = JSON.stringify({ ...recipe, recipeIngredient: [long, ...many], recipeInstructions: ['y'.repeat(50_000), ...steps] });
+    expect(block.length).toBeLessThan(PAGE_LIMITS.blockBytes);
+    const out = recipeFromJsonLd([block])!;
+    expect(out.ingredients).toHaveLength(PAGE_LIMITS.lines);
+    expect(out.ingredients[0].qty).toBe('500 g');
+    expect(`${out.ingredients[0].qty} ${out.ingredients[0].name}`).toHaveLength(PAGE_LIMITS.lineChars);
+    expect(out.steps[0]).toHaveLength(PAGE_LIMITS.lineChars);
+    expect(out.steps).toHaveLength(PAGE_LIMITS.lines);
+  });
+
   it('visible text only: scripts, styles and hidden tags left out; nothing is followed', () => {
     const page = readPage('<html><head><title>T</title><meta http-equiv="refresh" content="0;url=https://evil.example"><link rel="canonical" href="https://evil.example"></head><body><script>steal()</script><style>p{}</style><h1>Soup</h1><p>Boil water.</p><iframe src="https://evil.example"></iframe></body></html>');
     expect(page.text).toBe('Soup\nBoil water.');
@@ -244,6 +259,13 @@ describe('§5.6: reading the page', () => {
       recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories, proteinContent: '45 g' } })]);
     }
     expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it('a printed number out of range drops only perServing; the rest of the recipe is still read (QA 2 nit, #464)', () => {
+    for (const calories of ['5,001 kcal', '1.200,5 kcal', '123,456 kcal', '0']) {
+      const ld = recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories, proteinContent: '45 g' } })]);
+      expect(ld && toRecipe(ld)).toMatchObject({ kind: 'recipe', title: 'Chili', servings: 4, perServing: null });
+    }
   });
 
   it('per serving only when the page states both', () => {
