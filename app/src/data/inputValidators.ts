@@ -43,6 +43,7 @@ import {
   MAX_CARDIO,
   MAX_SETS,
   SetHeartRatePatch,
+  UserRecipeInput,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -87,6 +88,10 @@ const crossFields = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
 };
 const ActivityCreate = ActivitySessionInput.strict().superRefine(crossFields);
 const ActivityUpdate = ActivitySessionInput.omit({ clientId: true }).partial().strict();
+// user-recipes.md §2 (the local copy until @nokaru/shared has it); the server's `estimate` is never sent,
+// and `reestimate` is a write-only update key (§3)
+const UserRecipeCreate = UserRecipeInput.strict();
+const UserRecipeUpdate = UserRecipeInput.omit({ clientId: true }).partial().extend({ reestimate: z.literal(true).optional() }).strict();
 
 const updateOf = <T extends z.ZodObject>(create: T) => create.omit({ clientId: true } as never).partial();
 
@@ -138,6 +143,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   water_entries: { create: WaterCreate, update: WaterUpdate },
   my_foods: { create: MyFoodCreate, update: MyFoodUpdate },
   activity_sessions: { create: ActivityCreate, update: ActivityUpdate },
+  user_recipes: { create: UserRecipeCreate, update: UserRecipeUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

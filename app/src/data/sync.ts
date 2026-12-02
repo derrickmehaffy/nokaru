@@ -68,6 +68,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   water_entries: 'water-entries',
   my_foods: 'my-foods',
   activity_sessions: 'activity-sessions',
+  user_recipes: 'user-recipes',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -84,6 +85,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'water_entries',
   'my_foods',
   'activity_sessions',
+  'user_recipes',
   'check_ins',
 ];
 /**
@@ -233,10 +235,13 @@ export class SyncLoopGuardError extends Error {
 /** Server-owned meal fields: a null in our payload never "disagrees" with the server's value. */
 const SERVER_COMPUTED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['calories', 'proteinG', 'items'],
+  // A recipe saved without numbers gets them from the estimator (user-recipes.md §3)
+  user_recipes: ['caloriesPerServing', 'proteinPerServing'],
 };
 /** Never re-sent after a 409: the server alone sets these (contract: ignored on writes). */
 const SERVER_OWNED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['estimateStatus', 'estimateError', 'notes'],
+  user_recipes: ['estimate'],
 };
 
 export interface FlushResult {

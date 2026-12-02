@@ -34,13 +34,25 @@ const devClientOptions = (config: ExpoConfig) => {
 };
 
 describe('SEC-018: blocked permissions', () => {
-  it('label photos: the camera, never the microphone or the media library', () => {
+  it('label photos: the camera, never the media library', () => {
     const config = loadConfig();
     const blocked = config.android?.blockedPermissions ?? [];
-    expect(blocked).toContain('android.permission.RECORD_AUDIO');
     expect(blocked).not.toContain('android.permission.CAMERA');
-    const picker = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-image-picker');
-    expect(Array.isArray(picker) ? picker[1] : undefined).toEqual({ microphonePermission: false });
+    expect(blocked).toEqual(expect.arrayContaining(['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE']));
+  });
+
+  it('voice logging (#384 P12): RECORD_AUDIO and nothing more, never a microphone service', () => {
+    const config = loadConfig();
+    // The app's own permissions are pinned exactly below ("declares exactly these additions")
+    expect(config.android?.permissions).toContain('android.permission.RECORD_AUDIO');
+    const blocked = config.android?.blockedPermissions ?? [];
+    expect(blocked).not.toContain('android.permission.RECORD_AUDIO');
+    // Never a microphone service. FOREGROUND_SERVICE itself is declared for GPS distance (1.6), and the
+    // exact FGS set is pinned below (Security)
+    expect(blocked).toContain('android.permission.FOREGROUND_SERVICE_MICROPHONE');
+    // The picker must not block the microphone (its `microphonePermission: false` removes RECORD_AUDIO)
+    const picker = config.plugins?.find((p) => p === 'expo-image-picker' || (Array.isArray(p) && p[0] === 'expo-image-picker'));
+    expect(Array.isArray(picker) ? (picker[1] as { microphonePermission?: unknown }).microphonePermission : undefined).not.toBe(false);
   });
 
   it('blocks the unused Expo default permissions', () => {
@@ -105,10 +117,11 @@ describe('SEC-018: blocked permissions', () => {
 });
 
 describe('on-time rest alerts: exact alarms', () => {
-  it('declares exactly these additions: exact alarms, and GPS distance (location while in use, a location FGS)', () => {
+  it('declares exactly these additions: exact alarms, voice logging, and GPS distance (location while in use, a location FGS)', () => {
     const config = loadConfig();
     expect(config.android?.permissions).toEqual([
       'android.permission.SCHEDULE_EXACT_ALARM',
+      'android.permission.RECORD_AUDIO',
       'android.permission.ACCESS_FINE_LOCATION',
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.FOREGROUND_SERVICE',
