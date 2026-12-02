@@ -222,6 +222,22 @@ describe('§5.6: reading the page', () => {
     expect(recipeFromJsonLd(['{ not json'])).toBeNull();
   });
 
+  it.each([
+    ['1,200 calories', '45 g', { kcal: 1200, proteinG: 45 }],
+    ['1200 kcal', '12,5 g', { kcal: 1200, proteinG: 12.5 }],
+    ['450', '38', { kcal: 450, proteinG: 38 }],
+    ['1 200 kcal', '45.5 g', { kcal: 1200, proteinG: 45.5 }],
+    ['1.200,5 kcal', '30 g.', { kcal: 1200.5, proteinG: 30 }],
+  ])('a thousands separator or decimal comma is read as printed: %s and %s (QA 2)', (calories, proteinContent, perServing) => {
+    expect(recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories, proteinContent } })])).toMatchObject({ perServing });
+  });
+
+  it('an ambiguous number is not printed, so the estimator fills it in', () => {
+    for (const calories of ['1.200 kcal', '1,2,3 kcal']) {
+      expect(recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories, proteinContent: '45 g' } })])).toMatchObject({ perServing: null });
+    }
+  });
+
   it('per serving only when the page states both', () => {
     expect(recipeFromJsonLd([JSON.stringify({ ...recipe, nutrition: { calories: '520 kcal' } })])).toMatchObject({ perServing: null });
   });
