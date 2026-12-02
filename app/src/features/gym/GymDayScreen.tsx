@@ -996,8 +996,10 @@ function GymDay({
       <Muted testID={textID}>{text}</Muted>
     </Pressable>
   );
+  // A repeat's header drops its date above 1.3× text (one line on the cover); the spoken label keeps it.
+  const headerSpoken = repeatHeader(draft) ?? undefined;
   const headerText =
-    repeatHeader(draft) ??
+    repeatHeader(draft, fontScale) ??
     (week === 1
       ? fmt('gym.header.week1', { n: draft.sequenceNo })
       : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) }));
@@ -1338,6 +1340,7 @@ function GymDay({
         >
           <Text
             accessibilityRole="header"
+            accessibilityLabel={headerSpoken}
             testID="gym-header"
             numberOfLines={1}
             maxFontSizeMultiplier={1.6}

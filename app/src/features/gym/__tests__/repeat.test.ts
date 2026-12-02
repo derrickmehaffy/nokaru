@@ -416,6 +416,33 @@ describe('the header and the route', () => {
     expect(repeatHeader({})).toBeNull();
   });
 
+  it('above 1.3× text the header drops the date ("Repeat · Session {n}"); at 1.3× and below it keeps it', () => {
+    const d = build();
+    expect(repeatHeader(d, 1)).toBe('Repeat · Session 7 · Dec 1');
+    expect(repeatHeader(d, 1.3)).toBe('Repeat · Session 7 · Dec 1');
+    expect(repeatHeader(d, 1.31)).toBe('Repeat · Session 7');
+    expect(repeatHeader(d, 2)).toBe('Repeat · Session 7');
+  });
+
+  /**
+   * One line on the 360 dp cover (measured style, task REPEAT device pass at 6bfde990): the title's box
+   * is 272 dp (360 − 16 left − 8 right − 8 gap − the 56 dp stop-signs button). "Repeat · Session 1 ·
+   * Dec 2" measured about 220 dp at 1× (Title, 18 sp): 8.5 dp a character. The title's text grows at
+   * most 1.6× (maxFontSizeMultiplier).
+   */
+  it('one line on the cover: at 1× with the date, and at 2× "Session 12" is not cut', () => {
+    const BOX_DP = 360 - 16 - 8 - 8 - 56;
+    const DP_PER_CHAR = 220 / 'Repeat · Session 1 · Dec 2'.length;
+    const width = (text: string, fontScale: number) => text.length * DP_PER_CHAR * Math.min(fontScale, 1.6);
+    const longest = build({ source: { ...SOURCE, sequenceNo: 12, localDate: '2026-12-12' } });
+    const at1 = repeatHeader(longest, 1)!;
+    expect(at1).toBe('Repeat · Session 12 · Dec 12');
+    expect(width(at1, 1)).toBeLessThanOrEqual(BOX_DP);
+    const at2 = repeatHeader(longest, 2)!;
+    expect(at2).toBe('Repeat · Session 12');
+    expect(width(at2, 2)).toBeLessThanOrEqual(BOX_DP);
+  });
+
   it('the gym day link carries the session and the fill; anything else reads as Suggest next', () => {
     expect(repeatHref(UUID(2), 'same')).toBe(`/gym/day?repeat=${UUID(2)}&fill=same`);
     expect(repeatRequestOf({ repeat: UUID(2), fill: 'same' })).toEqual({ clientId: UUID(2), fill: 'same' });

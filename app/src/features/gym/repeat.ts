@@ -82,7 +82,16 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
   return createRepeatDraft({ source: source!, fill: req.fill, clientId: newId(), sequenceNo, ...inputs });
 }
 
-/** "Repeat · Session 12 · Dec 1": the gym day's header for a repeat. */
-export function repeatHeader(d: Pick<GymDraft, 'repeat'>): string | null {
-  return d.repeat ? fmt('gym.header.repeat', { n: d.repeat.sequenceNo, date: shortDate(d.repeat.localDate) }) : null;
+/** Above this font scale the repeat header drops its date, so it stays one line on the cover (PM). */
+export const REPEAT_HEADER_SHORT_ABOVE = 1.3;
+
+/**
+ * The gym day's header for a repeat: "Repeat · Session 12 · Dec 1", or "Repeat · Session 12" above
+ * 1.3× text (`fontScale`), as other cover titles shed extras at large text. Null for a plan draft.
+ */
+export function repeatHeader(d: Pick<GymDraft, 'repeat'>, fontScale = 1): string | null {
+  if (!d.repeat) return null;
+  return fontScale > REPEAT_HEADER_SHORT_ABOVE
+    ? fmt('gym.header.repeat.short', { n: d.repeat.sequenceNo })
+    : fmt('gym.header.repeat', { n: d.repeat.sequenceNo, date: shortDate(d.repeat.localDate) });
 }

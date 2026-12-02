@@ -539,6 +539,8 @@ export const copy = {
   'repeat.blocked': 'Finish or discard your current session first.',
   // App copy, PM-approved: the gym day's header for a repeat ({date} as "Dec 1")
   'gym.header.repeat': 'Repeat · Session {n} · {date}',
+  // App copy, PM-approved: the same above 1.3× text, without the date (one line on the cover)
+  'gym.header.repeat.short': 'Repeat · Session {n}',
   // App copy, PM-approved: Move's Resume while a repeat is open
   'move.resume.repeat': 'Resume repeat of session {n}',
 

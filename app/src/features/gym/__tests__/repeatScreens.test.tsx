@@ -285,7 +285,11 @@ describe.each([
     const ids = listIds();
     // Program order here (leg press before chest press), so the first lift is open right under them
     expect(ids.slice(0, 3)).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press']);
-    expect(screen.getByTestId('gym-header').props.numberOfLines).toBe(1);
+    const header = screen.getByTestId('gym-header');
+    expect(header.props.numberOfLines).toBe(1);
+    // The date only up to 1.3× text; the spoken label keeps it at any size
+    expect(header).toHaveTextContent(fontScale > 1.3 ? 'Repeat · Session 2' : 'Repeat · Session 2 · Nov 12', { exact: true });
+    expect(header.props.accessibilityLabel).toBe('Repeat · Session 2 · Nov 12');
   });
 });
 
