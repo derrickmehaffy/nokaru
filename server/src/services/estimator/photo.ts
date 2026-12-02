@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { sniffType, type EncodedImage } from '../../lib/image';
-import { LabelValues, PhotoEstimate, type PhotoMode } from '../../shared/schemas';
+import { LabelValues, PhotoEstimate, stripIdentifiers, type PhotoMode } from '../../shared/schemas';
 import { lbToKg } from '../../shared/units';
 import { MAX_TOKENS, OUTPUT_CAPS, errorInfo, itemsWithinCaps, unbilledUsage, usageOf, type Effort, type EstimateResult } from './index';
 import { PHOTO_SYSTEM_PROMPT, photoUserPrompt } from './photo-prompt';
@@ -14,10 +14,12 @@ import { totalsOf } from '../../middlewares/validate-input';
  * parsing, and the answer is then mapped to the shared `PhotoEstimate` union.
  */
 export const ModelPhotoEstimate = z.object({
-  kind: z.enum(['meal', 'label', 'scale', 'unknown']),
+  kind: z.enum(['meal', 'label', 'scale', 'receipt', 'unknown']),
   items: z.array(z.object({ name: z.string(), portion: z.string(), calories: z.number(), proteinG: z.number() })),
   label: z.object({ servingSize: z.string(), kcalPerServing: z.number(), proteinPerServing: z.number() }).nullable(),
   scale: z.object({ value: z.number(), unit: z.enum(['lb', 'kg']) }).nullable(),
+  /** A receipt's restaurant name as printed (photo.md "Receipt photos"); empty otherwise. */
+  place: z.string().nullable(),
   confidence: z.enum(['high', 'medium', 'low']),
   notes: z.string(),
 });
@@ -57,7 +59,9 @@ export interface PhotoEstimateInput {
    * What an `auto` photo shows, for the fake estimator only (`X-Fake-Kind`, camera contract S3). The
    * controller passes it only while AI_FAKE is on; the real estimator never reads it.
    */
-  fakeKind?: 'meal' | 'label' | 'scale' | 'unknown';
+  fakeKind?: 'meal' | 'label' | 'scale' | 'receipt' | 'unknown';
+  /** `mode=auto` may answer `receipt` (photo.md "Receipt photos": `allowReceipt=1`, for new apps only). */
+  allowReceipt?: boolean;
 }
 
 type Usage = NonNullable<EstimateResult['usage']>;
@@ -72,20 +76,33 @@ export interface PhotoEstimator {
 }
 
 const MAX_REASON = 500;
+const MAX_PLACE = 80;
 
 /** The answer as a PhotoEstimate, or null when it breaks a cap. */
-const toEstimate = (output: ModelPhotoEstimate, mode: PhotoMode): PhotoEstimate | null => {
+const toEstimate = (output: ModelPhotoEstimate, mode: PhotoMode, allowReceipt = false): PhotoEstimate | null => {
   if (output.notes.length > OUTPUT_CAPS.notesChars) return null;
+  // A receipt prints identifiers (cards, loyalty, order and phone numbers): stripped from every text
+  // a receipt answer carries, and from the reason of an unknown that may describe one (receipt or
+  // auto mode), before any length cap (photo.md "Receipt photos"). A meal's "about 1200 kcal" stays
+  const clean = (text: string) => stripIdentifiers(decodeUserText(text));
   // The model may echo the encoded note ("Mac &amp; cheese"): stored as the user wrote it (#226)
   const notes = decodeUserText(output.notes).trim() || null;
-  const unknown = (reason: string | null): PhotoEstimate => ({
-    kind: 'unknown',
-    reason: (reason ?? 'No food, nutrition label or scale display in the photo.').slice(0, MAX_REASON),
-  });
+  const wantsReceipt = mode === 'receipt';
+  const mayShowReceipt = wantsReceipt || mode === 'auto';
+  const unknown = (reason: string | null): PhotoEstimate => {
+    const text = reason ?? 'No food, nutrition label or scale display in the photo.';
+    return {
+      kind: 'unknown',
+      reason: (mayShowReceipt ? stripIdentifiers(text) : text).slice(0, MAX_REASON),
+      ...(wantsReceipt ? { wanted: 'receipt' as const } : {}),
+    };
+  };
 
-  // A mode other than auto restricts the kind: anything else is "not what was asked for"
+  // A mode other than auto restricts the kind: anything else is "not what was asked for". An auto
+  // photo answers a receipt only when the app said it understands one (older parsers don't)
   if (output.kind === 'unknown') return unknown(notes);
   if (mode !== 'auto' && output.kind !== mode) return unknown(`Expected a ${mode}, but the photo looks like a ${output.kind}.`);
+  if (mode === 'auto' && output.kind === 'receipt' && !allowReceipt) return unknown('An order receipt: choose Receipt to read it.');
 
   let candidate: unknown;
   switch (output.kind) {
@@ -100,6 +117,19 @@ const toEstimate = (output: ModelPhotoEstimate, mode: PhotoMode): PhotoEstimate 
       const read = LabelValues.omit({ servingsEaten: true }).safeParse({ ...output.label, servingSize: typeof output.label.servingSize === 'string' ? decodeUserText(output.label.servingSize) : output.label.servingSize });
       if (!read.success) return null;
       candidate = { kind: 'label', ...read.data, confidence: output.confidence, notes };
+      break;
+    }
+    case 'receipt': {
+      if (output.items.length === 0 || !itemsWithinCaps(output.items)) return null;
+      const items = output.items.map((i) => ({
+        ...i,
+        name: clean(i.name) || 'Item',
+        portion: clean(i.portion),
+        calories: Math.round(i.calories),
+        proteinG: Math.round(i.proteinG * 10) / 10,
+      }));
+      const place = output.place ? clean(output.place).slice(0, MAX_PLACE).trim() || null : null;
+      candidate = { kind: 'receipt', place, items, ...totalsOf(items), confidence: output.confidence, notes: notes ? clean(notes) || null : null };
       break;
     }
     case 'scale': {
@@ -146,7 +176,7 @@ export function createPhotoEstimator(deps: {
               role: 'user',
               content: [
                 { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: input.image.buffer.toString('base64') } },
-                { type: 'text', text: photoUserPrompt({ mode: input.mode, note: input.note, unitHint: input.unitHint }) },
+                { type: 'text', text: photoUserPrompt({ mode: input.mode, note: input.note, unitHint: input.unitHint, allowReceipt: input.allowReceipt === true }) },
               ],
             },
           ],
@@ -164,7 +194,7 @@ export function createPhotoEstimator(deps: {
       const checked = output ? ModelPhotoEstimate.safeParse(output) : null;
       if (!checked?.success) return { status: 'failed', error: 'model', usage };
 
-      const estimate = toEstimate(checked.data, input.mode);
+      const estimate = toEstimate(checked.data, input.mode, input.allowReceipt === true);
       if (!estimate) return { status: 'failed', error: 'model_output_invalid', usage };
       return { status: 'ok', estimate, usage };
     },
