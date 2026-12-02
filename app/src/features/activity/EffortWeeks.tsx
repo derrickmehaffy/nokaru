@@ -1,5 +1,5 @@
 /**
- * Progress › "This week" (P13; session-effort.md): six weeks of minutes stacked by kind (strength,
+ * Progress › "Week by week" (P13; session-effort.md): six weeks of minutes stacked by kind (strength,
  * cardio, easy movement), each week's effort total (your rating × minutes) under its bar, and one
  * plain line comparing last week with your own four weeks before it. Shown only while the server
  * announces sessionEffort. Never risk, strain, ratios or targets.
@@ -46,7 +46,7 @@ export function EffortWeeks({ db, today }: { db: Db; today: string }) {
   return (
     <View testID="effort-weeks" style={[styles.card, { backgroundColor: t.surface }]}>
       <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
-        {effortCopy.thisWeek}
+        {effortCopy.weekByWeek}
       </Text>
       <View style={styles.bars}>
         {weeks.map((w) => (

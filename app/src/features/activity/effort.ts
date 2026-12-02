@@ -22,7 +22,7 @@ export const effortCopy = {
   questionHint: 'Optional. You can change it later.',
   fromFeel: 'from how it felt',
   effort: (n: number) => `Effort ${n}`,
-  thisWeek: 'This week',
+  weekByWeek: 'Week by week',
   strength: 'Strength',
   cardio: 'Cardio',
   easy: 'Easy movement',

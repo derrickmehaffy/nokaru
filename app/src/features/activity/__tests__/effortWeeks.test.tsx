@@ -1,5 +1,5 @@
 /**
- * Progress › "This week" (P13): hidden without the server's sessionEffort; each week's minutes by
+ * Progress › "Week by week" (P13): hidden without the server's sessionEffort; each week's minutes by
  * kind and effort from the device's gym sessions and activities (live, finished); the comparison
  * with the user's own last four weeks; TalkBack labels per week.
  */
@@ -61,6 +61,7 @@ it('each week: minutes by kind and effort; unfinished or deleted sessions never 
   await renderIt();
   expect(screen.getByTestId('effort-week-2026-11-30')).toHaveProp('accessibilityLabel', 'Week of Nov 30: strength 50 min, cardio 20 min, easy movement 30 min, effort 450');
   expect(screen.getByTestId('effort-week-2026-11-23')).toHaveProp('accessibilityLabel', 'Week of Nov 23: no workouts');
+  expect(screen.getByRole('header', { name: 'Week by week' })).toBeOnTheScreen(); // six weeks, not "This week" (QA 2)
   expect(screen.queryByTestId('effort-vs')).toBeNull(); // not enough rated weeks yet
 });
 

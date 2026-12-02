@@ -294,7 +294,6 @@ export function ProgressScreen() {
               {waterEl}
               {stepsEl}
               {activeEl}
-            {effortEl}
               {effortEl}
               {liftsEl}
               {historyEl}
@@ -310,6 +309,7 @@ export function ProgressScreen() {
             {waterEl}
             {stepsEl}
             {activeEl}
+            {effortEl}
             {liftsEl}
             {historyEl}
             <HeldWeighIns />
