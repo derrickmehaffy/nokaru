@@ -7,7 +7,7 @@ import type { EstimateInput, EstimateResult, Estimator } from '../services/estim
 import type { MealItem } from '../shared/schemas';
 import { withSharedLock } from '../lib/owner-lock';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
-import { isRefusal, reserve, settle } from '../services/ledger';
+import { awaitInFlight, isRefusal, reserve, settle } from '../services/ledger';
 import { totalsOf } from './validate-input';
 
 export { DAILY_LIMIT, monthSpentUsd } from '../services/ledger';
@@ -47,7 +47,7 @@ const servings = (v: unknown): number | null => {
  * - on create, the entry keeps what the client sent: its items with totals recomputed from them,
  *   else its own calories and protein (null when it sent none).
  */
-export const applyEstimate = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
+export const applyEstimate = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' | 'model' }, isCreate: boolean) => {
   if (result.status === 'failed') {
     if (!isCreate) {
       Object.assign(data, { estimateStatus: 'failed', estimateError: result.error });
@@ -199,9 +199,15 @@ const estimating = (strapi: Core.Strapi) => {
 
     if (reservation === 'saved') return next();
     if (reservation === 'in_flight') {
-      const conflict = createError(409, 'An entry with this clientId already exists');
-      conflict.name = 'ConflictError';
-      throw conflict;
+      // The same clientId is being (or was) estimated: wait for that request's row. A 409 only
+      // when it exists; otherwise saved unestimated, billed once
+      if ((await awaitInFlight(strapi, MEAL, clientId as string)) === 'saved') {
+        const conflict = createError(409, 'An entry with this clientId already exists');
+        conflict.name = 'ConflictError';
+        throw conflict;
+      }
+      applyEstimate(data, { status: 'failed', error: 'model' }, isCreate);
+      return next();
     }
     if (isRefusal(reservation)) {
       // Any other refusal is a spent allowance. A user's own monthly cap, and any refusal added

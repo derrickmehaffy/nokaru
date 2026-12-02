@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -19,9 +19,11 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::water-entry.water-entry': WaterEntryInput,
   'api::my-food.my-food': MyFoodInput,
   'api::activity-session.activity-session': ActivitySessionInput,
+  'api::user-recipe.user-recipe': UserRecipeInput,
 };
 
 const MY_FOOD = 'api::my-food.my-food';
+const USER_RECIPE = 'api::user-recipe.user-recipe';
 const GYM_UID = 'api::gym.gym';
 const ACTIVITY = 'api::activity-session.activity-session';
 const SESSION = 'api::workout-session.workout-session';
@@ -85,6 +87,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     ...(config.uid === MEAL ? { correction: Correction.nullable().optional() } : {}),
     // activity.md §2: heart-rate patches, write-only, applied to the stored arrays
     ...(config.uid === SESSION ? WorkoutSessionPatches : {}),
+    // user-recipes.md §3: write-only, read by recipe-estimate, never stored
+    ...(config.uid === USER_RECIPE ? { reestimate: z.literal(true).optional() } : {}),
   });
   const hasItems = ITEM_TOTALS.has(config.uid);
 
@@ -218,11 +222,16 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    * transaction that the update joins (lib/owner-lock.ts), so a read of the stored arrays and the
    * write built from it can't straddle another phone's update (QA 2 on #352).
    */
-  const lockedSession = async (ctx: Ctx, work: () => Promise<void>): Promise<void> => {
-    // Only the caller's own session takes a lock: another id goes on unlocked to its 404, so no one
-    // can hold up someone else's session (security on #356, as the meal re-estimate since #341)
+  const lockedSession = (ctx: Ctx, work: () => Promise<void>) => lockedRow(ctx, 'arrays', work);
+
+  /**
+   * `work` for one row at a time, on every instance: under the row's lock, in one transaction that the
+   * update joins (lib/owner-lock.ts). Only the caller's own row takes a lock: another id goes on
+   * unlocked to its 404, so no one can hold up someone else's row (security on #356).
+   */
+  const lockedRow = async (ctx: Ctx, purpose: string, work: () => Promise<void>): Promise<void> => {
     if (!(await ownRow(ctx, ['id']))) return work();
-    const key = `${SESSION}:arrays:${ctx.params?.id ?? ''}`;
+    const key = `${config.uid}:${purpose}:${ctx.params?.id ?? ''}`;
     const release = await acquireLocalLock(key);
     try {
       await strapi.db.transaction(async ({ trx }: { trx: never }) => {
@@ -232,6 +241,35 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } finally {
       release();
     }
+  };
+
+  /**
+   * gym.md "Plates": every machine in `plates` must be in the gym's `equipment` (400
+   * `plates_without_equipment`), and the sizes are stored high to low.
+   */
+  const checkPlates = (data: Record<string, unknown>, equipment: Record<string, unknown>) => {
+    const plates = data.plates as GymPlates | null | undefined;
+    if (!plates) return;
+    const missing = Object.keys(plates.machines ?? {}).filter((family) => !(family in equipment));
+    if (missing.length > 0) refuse('plates_without_equipment', 'plates', 'Each plate-loaded machine must be in the gym’s equipment');
+    data.plates = { ...plates, available: sortedPlates(plates.available) };
+  };
+
+  /**
+   * gym.md "Plates", on an update that sends `plates` or `equipment`, under the gym's lock with the
+   * stored row: sent plates are checked against the equipment the gym will have; a new `equipment`
+   * without `plates` (an app ≤ 1.4, or a preset change) drops the stored entries of families it no
+   * longer has, in the same write.
+   */
+  const gymPlatesRules = async (ctx: Ctx, kept: Record<string, unknown>, sent: Set<string>) => {
+    const stored = await ownRow(ctx, ['equipment', 'plates']);
+    if (!stored) return;
+    const equipment = (sent.has('equipment') ? kept.equipment : stored.equipment) as Record<string, unknown> | null | undefined;
+    if (sent.has('plates')) return checkPlates(kept, equipment ?? {});
+    const current = GymPlates.safeParse(stored.plates);
+    if (!current.success) return;
+    const machines = Object.fromEntries(Object.entries(current.data.machines ?? {}).filter(([family]) => equipment && family in equipment));
+    if (Object.keys(machines).length !== Object.keys(current.data.machines ?? {}).length) kept.plates = { ...current.data, machines };
   };
 
   /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
@@ -262,9 +300,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const parsed = create.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
-      // plates is in the shared schema ahead of the server (gym.md "Plates"): dropped, as an unknown
-      // key was, until the plates server PR stores it
-      if (config.uid === GYM_UID) delete created.plates;
+      if (config.uid === GYM_UID) checkPlates(created, (created.equipment ?? {}) as Record<string, unknown>);
+      // photoKind is in the shared schema ahead of the server (photo.md "Receipt photos"): dropped,
+      // as an unknown key was, until the receipt server PR stores it
+      if (config.uid === MEAL) delete created.photoKind;
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
@@ -280,7 +319,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
-      if (config.uid === GYM_UID && parsed.data) delete (parsed.data as Record<string, unknown>).plates;
+      if (config.uid === MEAL && parsed.data) delete (parsed.data as Record<string, unknown>).photoKind;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
@@ -306,6 +345,13 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         if (config.uid === MEAL && stored) kept.removedItems = removedAfter(stored.items, kept.items as Item[], stored.removedItems);
       }
       if (config.uid === MY_FOOD && ('nutrients' in kept || 'source' in kept)) await foodRules(ctx, kept);
+      if (config.uid === GYM_UID && (sent.has('plates') || sent.has('equipment'))) {
+        return lockedRow(ctx, 'plates', async () => {
+          await gymPlatesRules(ctx, kept, sent);
+          body.data = kept;
+          await next();
+        });
+      }
       // activity.md §1: the rules across fields, on the row as it will be stored
       if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
