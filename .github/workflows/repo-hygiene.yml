@@ -28,10 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+          # The merge commit and its parents: the migration step compares against HEAD^1
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - name: Test the check
@@ -49,3 +51,10 @@ jobs:
       # every PR here rather than in a path-filtered workflow a required check can't rely on.
       - name: Test the repo scripts
         run: node --test scripts/*.test.mjs
+      # App migration numbers (scripts/migration-numbers.mjs): unique and contiguous, a PR's new ones
+      # after main's last, and main's migrations append-only. On pull_request the checkout is
+      # GitHub's merge commit, whose first parent is the main it was built on: compare against that,
+      # so a clash shows even before the author merges main. Merge queue and push are already merged.
+      - name: Migration numbers
+        if: github.event_name == 'pull_request'
+        run: node scripts/migration-numbers.mjs --base HEAD^1 --head HEAD
