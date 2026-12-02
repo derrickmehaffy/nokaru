@@ -47,6 +47,7 @@ export function LogBox({
   chips,
   autoFocus = false,
   focusRequest = 0,
+  onFocusHandled,
 }: {
   /** The profile's timezone: the default slot follows its local time. */
   tz: string;
@@ -57,6 +58,11 @@ export function LogBox({
    * while Today is already open: autoFocus only acts on mount). Focuses only: never sends.
    */
   focusRequest?: number;
+  /**
+   * Called once the field was focused (on mount by autoFocus, or by a focus request), so the owner
+   * can drop the request: a later remount (fold or unfold) must not focus again.
+   */
+  onFocusHandled?: () => void;
   onSend: (text: string, slot: Slot) => void;
   /** Quick-log chips, after the slot chip. */
   chips?: ReactNode;
@@ -70,8 +76,21 @@ export function LogBox({
   const canSend = text.trim().length > 0;
   const sending = useRef(false);
   const input = useRef<TextInputInstance>(null);
+  // Read in the effects below without making them re-run when the parent passes a new function.
+  const handled = useRef(onFocusHandled);
   useEffect(() => {
-    if (focusRequest) input.current?.focus();
+    handled.current = onFocusHandled;
+  });
+  // autoFocus acts on mount only: latched for this instance, so the owner dropping it after
+  // onFocusHandled changes nothing here, while a remounted box (fold/unfold) starts unfocused.
+  const [focusOnMount] = useState(autoFocus);
+  useEffect(() => {
+    if (focusOnMount) handled.current?.();
+  }, [focusOnMount]);
+  useEffect(() => {
+    if (!focusRequest) return;
+    input.current?.focus();
+    handled.current?.();
   }, [focusRequest]);
 
   // One create per send: read the draft from the store (not this render's copy), clear it
@@ -107,7 +126,7 @@ export function LogBox({
       <View style={[styles.field, { backgroundColor: t.surface2, borderColor: t.inputBorder }]}>
         <TextInput
           ref={input}
-          autoFocus={autoFocus}
+          autoFocus={focusOnMount}
           accessibilityLabel="What did you eat?"
           placeholder="What did you eat?"
           placeholderTextColor={t.muted}

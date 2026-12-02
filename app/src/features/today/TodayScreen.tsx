@@ -76,10 +76,12 @@ export function TodayScreen() {
   const params = useLocalSearchParams<{ focus?: string; action?: string }>();
   const shortcutFocus = params.focus === 'log';
   // The widget's "Log meal" (nokaru://today?action=meal, app/today.tsx): the same focus, nothing
-  // more. Only `action` is read (no prefilled text), and it's cleared once handled, so going back
-  // and forth never refocuses. Water and weight are their screens' owners' (features/widget/links.ts).
+  // more. Only `action` is read (no prefilled text), and it's cleared once handled. Water and weight
+  // are their screens' owners' (features/widget/links.ts).
   const widgetMeal = parseWidgetAction(params) === 'meal';
-  const [mealOnMount] = useState(widgetMeal);
+  // Both are one-shot: once LogBox has focused (onFocusHandled), the mount focus and the request
+  // are reset, so a later remount (fold/unfold swaps the layout, a tab switch back) never refocuses.
+  const [focusOnMount, setFocusOnMount] = useState(shortcutFocus || widgetMeal);
   // One focus request per arrival of the action (adjusted while rendering, not in an effect)
   const [mealFocus, setMealFocus] = useState(0);
   const [mealSeen, setMealSeen] = useState(false);
@@ -87,6 +89,10 @@ export function TodayScreen() {
     setMealSeen(widgetMeal);
     if (widgetMeal) setMealFocus((n) => n + 1);
   }
+  const focusHandled = () => {
+    setFocusOnMount(false);
+    setMealFocus(0);
+  };
   useEffect(() => {
     if (widgetMeal) router.setParams({ action: undefined });
   }, [widgetMeal, router]);
@@ -333,7 +339,7 @@ export function TodayScreen() {
     />
   );
   const logEl = (
-    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={shortcutFocus || mealOnMount} focusRequest={mealFocus} />
+    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={focusOnMount} focusRequest={mealFocus} onFocusHandled={focusHandled} />
   );
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
