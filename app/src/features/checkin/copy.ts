@@ -54,8 +54,8 @@ export const checkinCopy = {
   'checkin.sleep.yourWatch': 'your watch',
   // Body (P10, design 2026-12-02-p10-body-tracking §2): only for a 4-week waist change of 2 cm or
   // more, worked out on the device, never stored in stats. Neutral both ways; no target or verdict
-  'checkin.body.down': 'Waist: {value}, down {change} in 4 weeks',
-  'checkin.body.up': 'Waist: {value}, up {change} in 4 weeks',
+  'checkin.body.down': 'Waist: {value}, down {change} over 4 weeks',
+  'checkin.body.up': 'Waist: {value}, up {change} over 4 weeks',
   'checkin.stat.noData': 'Nothing logged for this yet',
   // Spoken only (TalkBack): a stat with no data says which stat it is; the visible line stays noData
   'checkin.stat.noData.spoken': '{name}: nothing logged yet',
