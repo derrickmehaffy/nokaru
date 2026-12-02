@@ -8,7 +8,8 @@ import { ACTIVITY_CONSENT_VERSIONS } from '../../src/lib/mcp-areas';
 import { CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { uuid } from '../helpers/fixtures';
 import { WRITE_ALL, callTool, issueGrant, okOf, q, seedUser, type McpUser } from '../helpers/mcp';
-import { setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { getOwned } from '../../src/lib/owned';
+import { getStrapi, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
 const ACTIVITY = 'api::activity-session.activity-session';
 const SESSION = 'api::workout-session.workout-session';
@@ -72,7 +73,7 @@ it.each([
 it('the 1.4.0 wording: Nokaru activities listed, the Health Connect import hidden, every enrichment null without health_connect', async () => {
   const out = await listAs(READ_ALL, NEW);
   expect(out.activities).toEqual([
-    { date: '2026-11-28', type: 'walk', startedAt: '2026-11-28T14:00:00.000Z', endedAt: '2026-11-28T14:35:00.000Z', movingMinutes: 30, distanceKm: 3.2, feel: 'easy', userNote: expect.anything(), enrichment: null },
+    { date: '2026-11-28', type: 'walk', startedAt: '2026-11-28T14:00:00.000Z', endedAt: '2026-11-28T14:35:00.000Z', movingMinutes: 30, distanceKm: 3.2, distanceSource: null, feel: 'easy', userNote: expect.anything(), enrichment: null },
   ]);
   expect(out.sessions[0].cardio[0].enrichment).toBeNull();
   // The session's own enrichment and each set's heart rate: health data, null without health_connect
@@ -101,4 +102,45 @@ it('without gym: no activities and no sessions (the tool is hidden from such a g
   await q(GRANT).update({ where: { id: g.grantId }, data: { consentVersion: NEW } });
   const answer = await callTool(g.raw, 'list_workouts', { from: '2026-11-27', to: '2026-11-29' });
   expect(JSON.stringify(answer)).not.toContain('Lake loop');
+});
+
+describe('distanceSource (activity.md §1a): a Health Connect distance is Health Connect data', () => {
+  const day = '2026-11-20';
+  beforeAll(async () => {
+    const base = { owner: u.id, localDate: day, movingSeconds: 1800, pauses: [], source: 'nokaru' };
+    await q(ACTIVITY).create({ data: { ...base, clientId: uuid(), type: 'run', startedAt: `${day}T07:00:00.000Z`, endedAt: `${day}T07:30:00.000Z`, distanceM: 5000, distanceSource: 'gps' } });
+    await q(ACTIVITY).create({ data: { ...base, clientId: uuid(), type: 'walk', startedAt: `${day}T12:00:00.000Z`, endedAt: `${day}T12:30:00.000Z`, distanceM: 2100, distanceSource: 'health_connect' } });
+    await q(ACTIVITY).create({ data: { ...base, clientId: uuid(), type: 'ride', startedAt: `${day}T17:00:00.000Z`, endedAt: `${day}T17:30:00.000Z`, distanceM: 12000, distanceSource: 'typed' } });
+  });
+  const list = async (areas: Record<string, string>, healthConnect: boolean) => {
+    const g = await issueGrant(u, areas, 'nokaru.read');
+    await q(GRANT).update({ where: { id: g.grantId }, data: { consentVersion: NEW, includeHealthConnect: healthConnect } });
+    const out = okOf(await callTool(g.raw, 'list_workouts', { from: day, to: day }));
+    return out.activities.map((a: { type: string; distanceKm: number | null; distanceSource: string | null }) => [a.type, a.distanceKm, a.distanceSource]);
+  };
+
+  it('without health_connect: gps and typed show; a Health Connect distance and its source are null', async () => {
+    expect(await list(READ_ALL, false)).toEqual([
+      ['run', 5, 'gps'],
+      ['walk', null, null],
+      ['ride', 12, 'typed'],
+    ]);
+  });
+
+  it('a read that selects the distance without its source gets no distance without health_connect: it fails closed (QA 3 on #403)', async () => {
+    const run = (await q(ACTIVITY).findOne({ where: { localDate: day, type: 'run' } })) as { documentId: string };
+    const reader = { userId: u.id, areas: READ_ALL, consentVersion: NEW };
+    expect(await getOwned(getStrapi(), ACTIVITY, reader as never, run.documentId, ['distanceM'])).toMatchObject({ distanceM: null });
+    expect(await getOwned(getStrapi(), ACTIVITY, reader as never, run.documentId, ['distanceM', 'distanceSource'])).toMatchObject({ distanceM: 5000, distanceSource: 'gps' });
+    const withHc = { userId: u.id, areas: { ...READ_ALL, health_connect: 'read' }, consentVersion: NEW };
+    expect(Number((await getOwned<{ distanceM: unknown }>(getStrapi(), ACTIVITY, withHc as never, run.documentId, ['distanceM']))?.distanceM)).toBe(5000);
+  });
+
+  it('with health_connect: all three, with their sources', async () => {
+    expect(await list({ ...READ_ALL, health_connect: 'read' }, true)).toEqual([
+      ['run', 5, 'gps'],
+      ['walk', 2.1, 'health_connect'],
+      ['ride', 12, 'typed'],
+    ]);
+  });
 });

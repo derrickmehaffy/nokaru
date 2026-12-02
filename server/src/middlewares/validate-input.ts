@@ -272,6 +272,27 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     if (Object.keys(machines).length !== Object.keys(current.data.machines ?? {}).length) kept.plates = { ...current.data, machines };
   };
 
+  /** activity.md §1a: a non-null `distanceSource` needs a non-null `distanceM`, on the row as it will be stored. */
+  const checkDistanceSource = (row: Record<string, unknown>) => {
+    if (row.distanceSource != null && row.distanceM == null) {
+      refuse('distance_source_without_distance', 'distanceSource', 'distanceSource goes with a distanceM');
+    }
+  };
+
+  /**
+   * activity.md §1a, on an update that sends `distanceM` or `distanceSource`, under the session's lock
+   * with the stored row: a `distanceM` that changes without a `distanceSource` (an app ≤ 1.5's edit)
+   * resets it to null, as does `distanceM: null`; then the merged row is checked.
+   */
+  const distanceSourceRules = async (ctx: Ctx, kept: Record<string, unknown>, sent: Set<string>) => {
+    const stored = await ownRow(ctx, ['distanceM', 'distanceSource']);
+    if (!stored) return;
+    const same = (a: unknown, b: unknown) => (a == null ? b == null : b != null && Number(a) === Number(b));
+    if (sent.has('distanceM') && !sent.has('distanceSource') && !same(kept.distanceM, stored.distanceM)) kept.distanceSource = null;
+    if (sent.has('distanceM') && kept.distanceM === null && !sent.has('distanceSource')) kept.distanceSource = null;
+    checkDistanceSource({ ...stored, ...kept });
+  };
+
   /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
   const foodRules = async (ctx: Ctx, kept: Record<string, unknown>) => {
     if ('nutrients' in kept && isEmpty(kept.nutrients)) kept.nutrients = null;
@@ -305,15 +326,13 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
       }
       if (config.uid === GYM_UID) checkPlates(created, (created.equipment ?? {}) as Record<string, unknown>);
-      // distanceSource is in the shared schema ahead of the server (activity.md §1a): dropped, as an
-      // unknown key was, until the GPS distance server PR stores it
-      if (config.uid === ACTIVITY) delete created.distanceSource;
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
         checkItemNutrients(created.items);
       }
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
+      if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
         if (isEmpty(created.nutrients)) created.nutrients = null;
@@ -323,7 +342,6 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
-      if (config.uid === ACTIVITY && parsed.data) delete (parsed.data as Record<string, unknown>).distanceSource;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
@@ -366,6 +384,13 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
         if (stored) failIssues(activityIssues({ ...stored, ...kept }));
+      }
+      if (config.uid === ACTIVITY && (sent.has('distanceM') || sent.has('distanceSource'))) {
+        return lockedRow(ctx, 'distance', async () => {
+          await distanceSourceRules(ctx, kept, sent);
+          body.data = kept;
+          await next();
+        });
       }
       // A gym session's arrays (sent whole, or patched): read and written under the session's lock
       if (config.uid === SESSION && ['sets', 'cardio', 'setHeartRates', 'cardioEnrichment'].some((key) => sent.has(key))) {
