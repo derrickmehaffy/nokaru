@@ -7,6 +7,14 @@
  * `{x}` marks a variable; fill it with hfmt().
  */
 export const healthCopy = {
+  // Scale weigh-ins (backlog P3, docs/superpowers/specs/2026-12-02-hc-weigh-ins-design.md; App 2)
+  'health.weight.title': 'Weight from your scale',
+  'health.weight.why': 'Weigh-ins a smart scale saves to Health Connect come in on their own. Ones you type still count, and never twice.',
+  'health.weight.from': 'Weight from: {app}',
+  'health.weight.fromNone': 'Weight from: the first app that saves a weigh-in',
+  'health.weight.denied': "Nokaru can't read your weight yet. Allow it in Health Connect.",
+  'health.weight.on': 'On',
+  'health.weight.off': 'Off',
   // Connect (Setup3-cover, Settings)
   // deck (kept: this phase reads steps only)
   'health.connect.title': 'Bring in your steps',
