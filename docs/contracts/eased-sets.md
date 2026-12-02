@@ -46,7 +46,7 @@ An eased set is treated like a warm-up **for progression only**:
 | **`progressionHint`** (shared) | Its working sets exclude eased sets, as they exclude warm-ups. |
 | **"Last time"** (shared, the app and `get_next_session`) | The last session where the exercise had at least one completed working set **that isn't eased**. A session where every working set for that exercise was eased is skipped. The previous top weight comes from the session before that one, by the same rule. |
 | **Personal records and estimated 1RM** (app, #386) | Eased sets are never a record and never feed e1RM. |
-| **Weekly sets per muscle** (P5, shared) | **Counted.** The work was done; the app labels them as lighter in the tap-through list. This is Research's recommendation, for the PM to confirm in review. |
+| **Weekly sets per muscle** (P5, shared) | **Counted.** The work was done; the app labels them as eased in the tap-through list. The PM confirmed this, following Research's recommendation. |
 | **The plan's sequence** | Unchanged. A session with eased sets is still a gym session. |
 | **Session effort** (P13) | Unchanged. The user rates the whole session. |
 
