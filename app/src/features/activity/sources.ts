@@ -15,6 +15,8 @@ const APP_NAMES: Record<string, string> = {
   'com.ouraring.oura': 'Oura',
   'com.whoop.android': 'WHOOP',
   'com.polar.polarflow': 'Polar Flow',
+  // Smart scales (P3: weigh-ins)
+  'com.withings.wiscale2': 'Withings',
 };
 
 export function appName(pkg: string): string {
