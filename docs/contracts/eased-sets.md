@@ -24,8 +24,12 @@ training display choices, not medical advice; pain stays on the existing "Someth
 - **No other field changes.** The lighter weight is just the set's `weight`; the server stores no
   percentage and no "intended" weight.
 - **Skipping because sore** uses the existing slot outcome `skipped` with reason **`energy`**. **No new
-  `SkipReason` or `SwapReason` value:** apps 1.3–1.6 validate those enums when they pull, so a new
-  value would make them reject the whole session.
+  `SkipReason` value in v1** (the PM's ruling): it's valid today and needs no schema change.
+  - **A later option:** a dedicated reason such as `sore`. Older apps don't read or validate `slots`
+    when they pull (QA 3 on #489), so a new value looks safe for them. It would still need:
+    - its own small contract change;
+    - a capability flag, so the app doesn't send it to an older server, whose `SkipReason` would
+      refuse it.
 
 ## 2. Writes: omit keeps
 
