@@ -92,6 +92,14 @@ it('shows the food per serving, with the attribution linked', async () => {
   expect(openUrl.mock.calls.map((c) => c[0])).toEqual([BAR.source.url, ODBL_URL]);
 });
 
+it('the product link only ever opens OFF over https, whatever the answer says (security on #406)', async () => {
+  await open({ data: { ...BAR, source: { ...BAR.source, url: 'market://details?id=evil' } } });
+  await screen.findByRole('header', { name: 'Oat bar' });
+  const openUrl = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  await fireEvent.press(screen.getByRole('link', { name: BARCODE_COPY.offLink }));
+  expect(openUrl).toHaveBeenCalledWith(`https://world.openfoodfacts.org/product/${CODE}`);
+});
+
 it('logs it at the servings chosen: one exact label row, in the meal for now', async () => {
   await open({ data: BAR });
   await fireEvent.press(await screen.findByRole('button', { name: BARCODE_COPY.more }));

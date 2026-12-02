@@ -228,7 +228,7 @@ function Found({ food }: { food: ScannedFood }) {
 }
 
 /** "Data from Open Food Facts (ODbL)", both linked (barcode-lookup.md §1). */
-export function Attribution({ url }: { url?: string | null }) {
+export function Attribution({ url }: { url?: string }) {
   const { t } = useTheme();
   return (
     <View testID="barcode-attribution" style={styles.attribution}>

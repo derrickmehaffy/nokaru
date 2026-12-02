@@ -66,6 +66,12 @@ describe('lookupBarcode', () => {
     });
   });
 
+  it('builds the OFF link from the digits, never from the answer (security on #406)', async () => {
+    api.mockResolvedValueOnce({ ...BAR, source: { name: 'Open Food Facts', licence: 'ODbL', url: 'intent://evil#Intent;scheme=market;end' } });
+    const r = await lookupBarcode('4006381333931');
+    expect(r).toMatchObject({ kind: 'found', food: { sourceUrl: 'https://world.openfoodfacts.org/product/4006381333931' } });
+  });
+
   it('names the serving by its grams when OFF prints none, and skips a basis missing a number', () => {
     const f = scannedFoodOf({ ...BAR, servingSize: null, servingQuantityG: 39 } as never, '4006381333931');
     expect(f).toMatchObject({ servingSize: '39 g', kcalPerServing: 160 });

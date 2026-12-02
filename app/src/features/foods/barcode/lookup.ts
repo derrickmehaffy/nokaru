@@ -29,7 +29,6 @@ const Found = z.object({
   per100g: Numbers.nullable().optional().catch(null),
   perServing: Numbers.nullable().optional().catch(null),
   complete: z.boolean().catch(false),
-  source: z.object({ name: z.string(), licence: z.string(), url: z.url() }).partial().nullable().optional().catch(null),
 });
 const NotFound = z.object({ found: z.literal(false) });
 const Answer = z.object({ data: z.union([Found, NotFound]) }).or(z.union([Found, NotFound]));
@@ -46,8 +45,11 @@ export interface ScannedFood {
   nutrients: Nutrients | null;
   /** OFF marks its nutrition facts incomplete: "Check against the label". */
   complete: boolean;
-  /** The product's page at OFF, for the attribution link. */
-  sourceUrl: string | null;
+  /**
+   * The product's page at OFF, for the attribution link: built here from the validated digits,
+   * never taken from the answer (security on #406: a URL from the wire could be any scheme).
+   */
+  sourceUrl: string;
 }
 
 export type LookupResult =
@@ -59,6 +61,9 @@ export type LookupResult =
   | { kind: 'limited' };
 
 const round1 = (n: number) => Math.round((n + Number.EPSILON) * 10) / 10;
+
+/** OFF's page for a product: a fixed https host and digits only (the code is a validated GTIN). */
+export const offProductUrl = (code: string): string => `https://world.openfoodfacts.org/product/${code.replace(/\D/g, '')}`;
 
 type Basis = { size: string; n: { kcal: number; proteinG: number; nutrients?: z.infer<typeof Numbers>['nutrients'] } };
 const withNumbers = (size: string | null, n: z.infer<typeof Numbers> | null | undefined): Basis | null =>
@@ -78,7 +83,7 @@ export function scannedFoodOf(p: z.infer<typeof Found>, code: string): ScannedFo
     proteinPerServing: round1(serving.n.proteinG),
     nutrients: serving.n.nutrients ?? null,
     complete: p.complete,
-    sourceUrl: p.source?.url ?? null,
+    sourceUrl: offProductUrl(code),
   };
 }
 
