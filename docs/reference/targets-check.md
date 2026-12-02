@@ -7,7 +7,7 @@
 **The short answer:**
 - **The formula is defensible as it stands.** Mifflin–St Jeor is the best common equation. The protein target (0.8 g per lb of goal weight ≈ 1.76 g/kg of goal weight) sits inside the evidence-based range.
 - **The calorie floors** are conservative product-safety floors. They're not physiological limits.
-- **The main gap is the activity factor.** ×1.2 is roughly the expenditure of people who can't walk, so the real starting deficit is usually **about 1,000 kcal, not 500**. The week-4 adaptive target corrects it, and the copy already says "a moderate deficit". §4 gives options and trade-offs.
+- **The main gap is the activity factor.** ×1.2 is roughly the expenditure of people who can't walk, so the real starting deficit is usually **about 900–1,000 kcal, not 500** (~890 in the synthetic example). The week-4 adaptive target corrects it, and the copy already says "a moderate deficit". §4 gives options and trade-offs.
 
 Checked 2026-12-02. Labels:
 - **peer-reviewed:** a PubMed abstract or paper.
