@@ -15,6 +15,7 @@ const updated = '2026-12-02';
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>2 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
     {/* This policy describes the app and server as of v1.5.0 (2026-12-02): gym heart rate (#352, #356, #357), receipt photos (#396, #398), My recipes (#382, #392), voice logging (#390). */}
+    {/* HELD: P10 progress photos (design 2026-12-02-p10-body-tracking §4, app #475). Live in the release that ships them. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
@@ -72,6 +73,7 @@ const updated = '2026-12-02';
       connection, and without one the app offers typed entry instead. Some settings stay on the phone
       only: your drink containers, the water and rest reminders, and the Health Connect connection.
       Uninstalling the app removes all of it.
+      <strong>Progress photos</strong> live only here (see <a href="#progress-photos">Progress photos</a>).
     </p>
     <p>
       The shared recipe library and gym plan are public and contain no personal data.
@@ -116,6 +118,17 @@ const updated = '2026-12-02';
       <li><strong>The microphone</strong> (Android's microphone permission, <code>RECORD_AUDIO</code>) is used only while you tap the mic in Today's meal box. Nokaru asks for it the first time you tap, and never uses it in the background.</li>
       <li><strong>Your speech is turned into text on your phone,</strong> by Android's on-device speech recognizer. The mic appears only on Android 13 and later, when your phone already has the speech model for your language, so speech is never sent to an online service.</li>
       <li><strong>The audio is never stored or sent anywhere,</strong> not to Nokaru's server, not to Anthropic and not to anyone else. Only the recognized text goes into the box, where you can edit it, and it's sent like a meal you type when you press send.</li>
+    </ul>
+
+    <h2 id="progress-photos">Progress photos</h2>
+    <p>
+      Progress photos never leave your phone: they aren't uploaded, backed up or shown to Claude,
+      and Nokaru removes location data from them.
+    </p>
+    <ul>
+      <li><strong>They're off until you turn them on.</strong> You take them in Nokaru's own camera view, never the phone's camera app, or pick one with Android's photo picker. Nokaru keeps its own copy only in the app (a photo you picked stays in your gallery): re-encoded without metadata, in the app's private storage on this phone, outside Android's backups, with only the day and the pose noted beside it. Screenshots are blocked on the screens that show them.</li>
+      <li><strong>Signing out deletes your progress photos</strong> from the phone, after a warning, and so does deleting your account or switching to another account or server. If Nokaru signs you out itself (for example when a session ends), they stay until the next sign-in, and are deleted if that's a different account.</li>
+      <li><strong>They're lost if the phone is lost or reset,</strong> since they're kept nowhere else.</li>
     </ul>
 
     <h2 id="connector">The Claude connector</h2>
@@ -166,7 +179,7 @@ const updated = '2026-12-02';
     <ul>
       <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
       <li>No selling or sharing of your data with anyone.</li>
-      <li>No access to your contacts, location or other apps' data, except what you allow it to read through Health Connect (see <a href="#health-connect">Health Connect</a>). The camera and the photo picker are used only when you take or pick a photo to log (see <a href="#photos">Meal, label and receipt photos</a>), and the microphone only while you tap the mic to speak a meal; audio never leaves your phone (see <a href="#voice">Speaking a meal</a>).</li>
+      <li>No access to your contacts, location or other apps' data, except what you allow it to read through Health Connect (see <a href="#health-connect">Health Connect</a>). The camera and the photo picker are used only when you take or pick a photo to log (see <a href="#photos">Meal, label and receipt photos</a>) or a progress photo (see <a href="#progress-photos">Progress photos</a>), and the microphone only while you tap the mic to speak a meal; audio never leaves your phone (see <a href="#voice">Speaking a meal</a>).</li>
       <li>No push notifications from a server. Notifications come only from the app on your phone: the gym rest timer, and two you can turn on: a water reminder every 2 hours within hours you choose (Settings › Water), and important notices the app checks for in the background about once an hour (Settings › About › Notices). All of them need your permission to show notifications.</li>
     </ul>
 
