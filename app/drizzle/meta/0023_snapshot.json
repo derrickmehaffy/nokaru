@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "32e3aaa1-1ac1-4c42-8280-4db52e472e3f",
+  "id": "86cc27a7-2b7c-435f-9737-e799c389b0a2",
   "prevId": "e62070c7-6822-48b0-a3df-be44d2df46b5",
   "tables": {
     "day_offs": {
@@ -1754,13 +1754,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "estimate": {
           "name": "estimate",
           "type": "text",
@@ -1776,6 +1769,109 @@
             "documentId"
           ],
           "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "sleep_nights": {
+      "name": "sleep_nights",
+      "columns": {
+        "clientId": {
+          "name": "clientId",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "documentId": {
+          "name": "documentId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "localDate": {
+          "name": "localDate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "minutesAsleep": {
+          "name": "minutesAsleep",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "minutesInBed": {
+          "name": "minutesInBed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sleepStart": {
+          "name": "sleepStart",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "staged": {
+          "name": "staged",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "timeZone": {
+          "name": "timeZone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "sleep_nights_documentId_unique": {
+          "name": "sleep_nights_documentId_unique",
+          "columns": [
+            "documentId"
+          ],
+          "isUnique": true
+        },
+        "sleep_nights_localDate_live_unique": {
+          "name": "sleep_nights_localDate_live_unique",
+          "columns": [
+            "localDate"
+          ],
+          "isUnique": true,
+          "where": "\"sleep_nights\".\"deletedAt\" IS NULL"
         }
       },
       "foreignKeys": {},

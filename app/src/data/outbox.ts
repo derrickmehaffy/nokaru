@@ -37,6 +37,7 @@ import { myFoods } from '../features/foods/schema';
 import { waterEntries } from '../features/water/schema';
 import { activitySessions } from '../features/activity/schema';
 import { userRecipes } from '../features/recipes/mine/schema';
+import { sleepNights } from '../features/health/sleep/schema';
 import { validateInput } from './inputValidators';
 import { bumpOutbox } from '../state/syncStatus';
 import {
@@ -65,6 +66,7 @@ export const PUSH_ENTITIES: readonly PushEntity[] = [
   'my_foods',
   'activity_sessions',
   'user_recipes',
+  'sleep_nights',
 ];
 
 export const ENTITY_TABLES = {
@@ -80,6 +82,7 @@ export const ENTITY_TABLES = {
   my_foods: myFoods,
   activity_sessions: activitySessions,
   user_recipes: userRecipes,
+  sleep_nights: sleepNights,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];
 
