@@ -180,6 +180,51 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+// Before 'Today': its last test restores a spy on the mocked AppState.addEventListener, which leaves it returning undefined
+describe('the weekly view under the hero (weekly-budget.md K1)', () => {
+  const seedDays = async (days: [string, number][]) => {
+    for (const [date, calories] of days) await seedMeal({ calories, date });
+  };
+
+  it('shows the past 7 days\' average of logged days and how many, against the target; today is left out', async () => {
+    await seedDays([
+      ['2026-11-27', 1500],
+      ['2026-11-25', 1700],
+      ['2026-11-22', 1600],
+    ]);
+    await seedMeal({ calories: 900 });
+    await renderToday();
+    const line = screen.getByTestId('hero-week');
+    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,550');
+    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,550.');
+    expect(colours().filter(isRed)).toEqual([]);
+  });
+
+  it('no line with fewer than 3 logged days, and a day off is not a logged day here', async () => {
+    await seedDays([
+      ['2026-11-27', 1500],
+      ['2026-11-25', 1700],
+      ['2026-11-24', 1300],
+    ]);
+    await enqueue(db, { entity: 'day_offs', clientId: globalThis.crypto.randomUUID(), op: 'create', payload: { localDate: '2026-11-24', note: null } });
+    await renderToday();
+    expect(screen.queryByTestId('hero-week')).toBeNull();
+  });
+
+  it('updates when a past day is logged', async () => {
+    await seedDays([
+      ['2026-11-27', 1500],
+      ['2026-11-25', 1700],
+    ]);
+    await renderToday();
+    expect(screen.queryByTestId('hero-week')).toBeNull();
+    await act(async () => {
+      await seedMeal({ calories: 1600, date: '2026-11-26' });
+    });
+    await waitFor(() => expect(screen.getByTestId('hero-week')).toHaveTextContent(/1,600 a day on average \(3 logged days\)/));
+  });
+});
+
 describe('Today', () => {
   it('1,000 eaten of 1,550 → "550" "kcal left" and 3 segments', async () => {
     await seedMeal({ calories: 300, slot: 'breakfast' });
