@@ -230,10 +230,10 @@ With these, the Claude interview could run **in the user's own Claude chat**, us
 - The backlog's own framing is "better orders, not banned food" (internal, design spec §4 tone).
 
 ### How frequent orders would be detected (inference)
-1. **(owner) From My usuals:** a saved meal with `useCount` ≥ 3 in the last 30 days whose items look like takeout: logged from a receipt, `restaurantPortion: true`, or a chain recognised in its description.
-2. **(owner) From receipt meals:** group receipt meals by restaurant. This needs `place` (or a normalised `placeKey`) **stored on the meal entry**, a small additive contract change. Two or more receipts from the same place in 30 days count.
-3. **(routine) From the taste profile (§1):** "How often do you eat out, and where?" seeds a card before any history exists.
-4. **(owner) Computing the better order:** one Claude call per usual, **cached on the saved meal** (`betterOrder: { items, kcal, proteinG, at }`) and recomputed only when the usual changes. It counts as one estimate against the daily limit. The prompt follows chain-nutrition.md's rules: start from the chain's listed item and change one or two modifiers. Keep protein near the usual's.
+1. **From My usuals:** a saved meal with `useCount` ≥ 3 in the last 30 days whose items look like takeout: logged from a receipt, `restaurantPortion: true`, or a chain recognised in its description.
+2. **From receipt meals:** group receipt meals by restaurant. This needs `place` (or a normalised `placeKey`) **stored on the meal entry**, a small additive contract change. Two or more receipts from the same place in 30 days count.
+3. **From the taste profile (§1):** "How often do you eat out, and where?" seeds a card before any history exists.
+4. **Computing the better order:** one Claude call per usual, **cached on the saved meal** (`betterOrder: { items, kcal, proteinG, at }`) and recomputed only when the usual changes. It counts as one estimate against the daily limit. The prompt follows chain-nutrition.md's rules: start from the chain's listed item and change one or two modifiers. Keep protein near the usual's.
 
 ### Permissions
 - None.
@@ -436,14 +436,21 @@ With these, the Claude interview could run **in the user's own Claude chat**, us
 
 Each question is marked **(owner)** or **(routine)**: the PM decides the routine ones.
 
-1. **Taste profile:** a 10-question form first (A), with the Claude interview only over the connector (C)? And should the profile get its own consent area (`food_profile`)?
-2. **Eating-disorder skip:** there's no flag in code today. Should the taste profile, better-order cards and any fasting line be hidden behind a profile setting, as the design spec's §10 suggests? This needs the spec owner's reading.
-3. **Recipe tools' area:** a new `recipes` area (recommended), or the `meals` area as user-recipes.md §9 says?
-4. **Community sharing:** defer until when: a user count, or a second moderator?
+1. **(owner) Taste profile:** a 10-question form first (A), with the Claude interview only over the connector (C)? And should the profile get its own consent area (`food_profile`)?
+2. **(owner) Eating-disorder skip:** there's no flag in code today. Should the taste profile, better-order cards and any fasting line be hidden behind a profile setting, as the design spec's §10 suggests? This needs the spec owner's reading.
+3. **(owner) Recipe tools' area:** a new `recipes` area (recommended), or the `meals` area as user-recipes.md §9 says?
+4. **(owner) Community sharing:** defer until when: a user count, or a second moderator?
 5. **(routine) Better orders:** add `placeKey` to receipt meals now (Server, S), so detection has data when the card is built?
 6. **(owner) Fasting:** confirm defer. If the owner wants something, is the descriptive meal-time line (A) enough?
 7. **(routine) Health Connect writes:** wait for P4, then water and weight as one PR? And the owner's Samsung Health check first?
 8. **(routine, with Security) Water over MCP:** raise the `water` area to `write` and add `log_water` / `list_water` (it's in no tool today)?
+
+## Build notes (Security's review of #575)
+
+- **Recipe tools:** a new `recipes` consent area, and a cost review before `create_recipe` and `update_recipe` (each can trigger an estimate).
+- **`food_profile`:** kept out of the consent presets.
+- **Health Connect writes:** idempotent by `clientRecordId`, with edits and deletions (tombstones) carried through to the written record.
+- **Water writes over the connector:** listed in `NOT_IN_LEGACY`, so existing grants must consent again before they can write water.
 
 ## Sources
 
