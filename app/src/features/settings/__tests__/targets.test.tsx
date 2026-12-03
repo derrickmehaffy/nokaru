@@ -241,4 +241,20 @@ describe('Update targets (targets-v2.md §3; PM: always in Settings while on ver
     await waitFor(() => expect(screen.queryByTestId('targets-update-row')).toBeNull());
     expect(screen.getByText('Updated. Your targets use the new estimates.')).toBeOnTheScreen();
   });
+
+  it('Update with a dropped override: the open screen shows the new estimate, not the old override (QA 2 on #539)', async () => {
+    useAppConfig.setState({ targetsVersion: true });
+    serverProfile = { ...BASE, calorieTarget: 4500 };
+    setProfile({ ...BASE, calorieTarget: 4500 });
+    await openSettings();
+    await waitFor(() => expect(screen.getByText('4,500')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByTestId('targets-update-row'));
+    await fireEvent.press(await screen.findByTestId('targets-update-drop-calories'));
+    await fireEvent.press(screen.getByText('Update'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ targetsVersion: 2, calorieTarget: null });
+    await waitFor(() => expect(screen.getByText(groupThousands(v2.calories))).toBeOnTheScreen());
+    expect(screen.queryByText('4,500')).toBeNull();
+    expect(screen.queryByText('Your override')).toBeNull();
+  });
 });

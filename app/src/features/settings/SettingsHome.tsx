@@ -201,6 +201,11 @@ export function SettingsHome() {
             onDone={(note) => {
               setUpdatingTargets(false);
               setTargetNote(note);
+              // The rows read the fresh /api/me copy when nothing is pending: fetch it again, as a
+              // calorie save does, or a dropped override would still show here (QA 2 on #539)
+              void getMe()
+                .then(setMe)
+                .catch(() => undefined);
             }}
           />
         ) : null)
