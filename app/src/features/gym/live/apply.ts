@@ -63,6 +63,13 @@ const nearest = (w: number, lo: number, hi: number | null) => (hi === null || w 
  * has them for it in this unit, else its stepper's grid (5 lb, 2.5 kg). Nearest, not at or below:
  * a 50 kg lift said as "110 lb" (49.9 kg) must stay 50, not drop a plate step (QA 1 on #562).
  */
+/**
+ * At most this many loadable totals are tried above the one below (Security on #562): the search
+ * walks in steps of two of the plates' common size, so an odd plate set could otherwise cost
+ * thousands of platesPerSide calls. Past it, the weight below is used, as before #562's fix.
+ */
+export const PLATE_SEARCH_MAX = 200;
+
 export function liftWeight(weight: number, unit: WeightUnit, liftUnit: WeightUnit, plates: ReturnType<PlatesOf>): number {
   if (unit === liftUnit) return weight;
   const w = liftUnit === 'lb' ? kgToLb(weight) : lbToKg(weight);
@@ -74,7 +81,7 @@ export function liftWeight(weight: number, unit: WeightUnit, liftUnit: WeightUni
     const sizes = plates.available.map(h).filter((x) => x > 0);
     const g = sizes.length > 0 ? sizes.reduce((a, b) => { let x = a, y = b; while (y) [x, y] = [y, x % y]; return x; }) : 0;
     let above: number | null = null;
-    for (let t = h(below) + 2 * g; g > 0 && t <= h(MAX_WEIGHT) && above === null; t += 2 * g) {
+    for (let t = h(below) + 2 * g, tries = 0; g > 0 && t <= h(MAX_WEIGHT) && above === null && tries < PLATE_SEARCH_MAX; t += 2 * g, tries++) {
       const r = platesPerSide({ total: t / 100, base: plates.base, available: plates.available });
       if (r.exact) above = r.loadable;
     }
