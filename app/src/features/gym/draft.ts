@@ -56,6 +56,11 @@ export interface DraftSet {
   weight?: number;
   /** Changed on its own (a sheet, or "Use for the sets after this"): it keeps its own weight. */
   adjusted?: true;
+  /**
+   * Ticked by a voice command (mcp-live-gym.md §4): the row shows a mic until the session ends.
+   * Device-only: toSessionInput never sends it.
+   */
+  byVoice?: true;
 }
 
 /**
@@ -279,6 +284,39 @@ export interface GymDraft {
   repeatOf?: string;
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
+  /**
+   * Live gym logging (mcp-live-gym.md §2, §4): the snapshot version and what was done with each
+   * voice command. Device-only: toSessionInput never sends it, and it goes with the draft.
+   */
+  live?: LiveDraft;
+}
+
+/** A voice-ticked set (set_done applied): where it is, and the row before and after, for an undo. */
+export interface LiveTick {
+  slot: SlotId;
+  /** The set as the snapshot names it (live/snapshot.ts liveRef). */
+  ref: { exerciseId: string; setIndex: number };
+  before: DraftSet;
+  after: DraftSet;
+  /** Unticked on the phone (the toast's Undo): a voice undo of it then has nothing left to do. */
+  undone?: true;
+}
+
+/** The result posted for a command (the shared LiveCommandResult's shape). */
+export interface LiveResult {
+  status: 'applied' | 'refused';
+  refusal?: 'already_done' | 'changed' | 'session_closed' | 'not_this_session' | 'invalid';
+}
+
+export interface LiveDraft {
+  /** The last published snapshot's version (absent: none published yet; the first is 0). */
+  version?: number;
+  /** A later session took voice logging over (409 held_by_other_session): no more publishing or polling. */
+  held?: true;
+  /** Each command handled so far, by its clientId: a re-poll posts the same result and changes nothing. */
+  results?: Record<string, LiveResult>;
+  /** Each applied set_done, by its clientId (for undo). */
+  ticks?: Record<string, LiveTick>;
 }
 
 /** Weights for a repeat: the usual suggestion per exercise, or that session's own top working weight. */
@@ -914,10 +952,12 @@ const isSets = (v: unknown): v is DraftSet[] => Array.isArray(v) && v.every((s) 
 function cleanSet(s: DraftSet): DraftSet {
   const okWeight = s.weight === undefined || (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0);
   const okAdjusted = s.adjusted === undefined || s.adjusted === true;
-  if (okWeight && okAdjusted) return s;
+  const okVoice = s.byVoice === undefined || s.byVoice === true;
+  if (okWeight && okAdjusted && okVoice) return s;
   const out = { ...s };
   if (!okWeight) delete out.weight;
   if (!okAdjusted) delete out.adjusted;
+  if (!okVoice) delete out.byVoice;
   return out;
 }
 const cleanSets = (sets: DraftSet[]): DraftSet[] => (sets.every((s) => cleanSet(s) === s) ? sets : sets.map(cleanSet));
@@ -937,6 +977,29 @@ const isRepeatPlan = (v: unknown): v is RepeatPlan =>
   Object.values(v.weights).every((w) => isObj(w) && typeof w.weight === 'number' && (w.unit === 'lb' || w.unit === 'kg'));
 const isStartNow = (v: unknown): v is StartNow =>
   isObj(v) && (SLOTS as readonly string[]).includes(v.slot as string) && (v.exercise === null || typeof v.exercise === 'string');
+
+const RESULT_REFUSALS = new Set(['already_done', 'changed', 'session_closed', 'not_this_session', 'invalid']);
+const isResult = (v: unknown): v is LiveResult =>
+  isObj(v) && (v.status === 'applied' ? v.refusal === undefined : v.status === 'refused' && RESULT_REFUSALS.has(v.refusal as string));
+const isTick = (v: unknown): v is LiveTick =>
+  isObj(v) &&
+  (SLOTS as readonly string[]).includes(v.slot as string) &&
+  isObj(v.ref) &&
+  typeof v.ref.exerciseId === 'string' &&
+  typeof v.ref.setIndex === 'number' &&
+  isSets([v.before, v.after]) &&
+  (v.undone === undefined || v.undone === true);
+
+/** A stored draft's live state, keeping only well-formed parts (a bad one is dropped, never the draft). */
+function liveDraftOf(v: unknown): LiveDraft | null {
+  if (!isObj(v)) return null;
+  const out: LiveDraft = {};
+  if (typeof v.version === 'number' && Number.isInteger(v.version) && v.version >= 0) out.version = v.version;
+  if (v.held === true) out.held = true;
+  if (isObj(v.results)) out.results = Object.fromEntries(Object.entries(v.results).filter(([, r]) => isResult(r))) as Record<string, LiveResult>;
+  if (isObj(v.ticks)) out.ticks = Object.fromEntries(Object.entries(v.ticks).filter(([, t]) => isTick(t))) as Record<string, LiveTick>;
+  return out;
+}
 
 /**
  * A stored draft as v2, or null when it isn't one (it is then dropped: the screen starts
@@ -974,9 +1037,11 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
         ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
       };
     }
-    const { startNow: storedChoice, repeatOf, repeat, ...v2 } = raw;
+    const { startNow: storedChoice, repeatOf, repeat, live, ...v2 } = raw;
+    const liveState = liveDraftOf(live);
     return {
       ...(v2 as unknown as GymDraft),
+      ...(liveState ? { live: liveState } : {}),
       ...(isStartNow(storedChoice) ? { startNow: { slot: storedChoice.slot, exercise: storedChoice.exercise } } : {}),
       // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),

@@ -149,6 +149,8 @@ import { useWarmupMode } from './warmupSetting';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
+import { closeLiveSession, discardLiveSession } from './live/session';
+import { useLiveVoice } from './live/useLiveVoice';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -647,6 +649,10 @@ function GymDay({
     [update, restStarted],
   );
 
+  // Live gym logging by voice (mcp-live-gym.md §4): publishes the snapshot, polls for commands and
+  // applies them, with app-config `liveCommands` only. A voice set's rest is reported as a tap's.
+  const liveVoice = useLiveVoice({ draft, draftRef, update, open: !saved, platesOf: platesSetupOf, onRest: restStarted });
+
   // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
   // and in the "Rest done" notification, which is rescheduled with the new text.
   const changedRest = alerts.changed;
@@ -797,6 +803,8 @@ function GymDay({
     // The summary stays mounted: nothing is resting any more (no countdown on background).
     draftRef.current = { ...d, rest: null };
     clearDraft();
+    // Saved: the live snapshot goes (commands still pending are refused by the server, session_closed).
+    void closeLiveSession(d);
     setSaved({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
       sets: doneSetCount(d),
@@ -807,7 +815,19 @@ function GymDay({
     onSaved?.(d.clientId);
   };
 
+  // Finish polls once for voice commands first (at most a few seconds), so a set said just before
+  // is in the save. Without voice logging it's as before, at once.
+  const finishing = useRef(false);
   const finish = () => {
+    if (!liveVoice.polling) return finishNow();
+    if (finishing.current) return;
+    finishing.current = true;
+    void liveVoice.pollBeforeFinish().then(() => {
+      finishing.current = false;
+      finishNow();
+    });
+  };
+  const finishNow = () => {
     const left = setsLeft(draftRef.current);
     if (left === 0) return doSave();
     Alert.alert(fmt('lift.finish.confirm', { n: left, setsWord: plural(left, 'set', 'sets') }), undefined, [
@@ -824,6 +844,8 @@ function GymDay({
         style: 'destructive',
         onPress: () => {
           restEnded();
+          // Voice commands still pending are refused (session_closed) and the snapshot goes.
+          void discardLiveSession(draftRef.current);
           clearDraft();
           onDone?.();
         },
@@ -1605,7 +1627,7 @@ function GymDay({
       {warmupSheet}
       {setWeightSheet}
       {warmupMenu}
-      <GymsToastView />
+      <GymsToastView onChange={liveVoice.undoToast} />
       <GymPicker
         open={pickerOpen}
         ask={returned ?? picker.ask}
@@ -2466,6 +2488,7 @@ function WarmupRow({
   const [labelH, setLabelH] = useState<number | null>(null);
   const anyDone = indices.some((i) => sets[i].done);
   const allDone = indices.every((i) => sets[i].done);
+  const anyVoice = indices.some((i) => sets[i].byVoice);
   return (
     <View
       testID={`set-${exId}-${rowIndex}`}
@@ -2511,6 +2534,7 @@ function WarmupRow({
           style={[label, { color: t.muted }, stacked ? { width: '100%', flexShrink: 1 } : { flex: 1, minWidth: SET_LABEL_MIN }]}
         >
           {copy['lift.warmupSet.short']}
+          {anyVoice ? <VoiceGlyph testID={`voice-${exId}-${rowIndex}`} /> : null}
         </Text>
         {onMore ? <Icon name="more_horiz" size={18} color={t.muted} /> : null}
       </Pressable>
@@ -2567,7 +2591,7 @@ function WarmupRow({
                 icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
                 iconFilled={s.done}
                 label={s.done ? copy['lift.done'] : copy['lift.notDone']}
-                accessibilityLabel={`${name} ${two ? fmt('warmups.tick', { n }) : copy['lift.warmupSet']}`}
+                accessibilityLabel={`${name} ${two ? fmt('warmups.tick', { n }) : copy['lift.warmupSet']}${s.byVoice ? copy['live.byVoice.a11y'] : ''}`}
                 accessibilityState={{ checked: s.done }}
                 onPress={() => onToggle(i)}
               />
@@ -2576,6 +2600,17 @@ function WarmupRow({
         })}
       </View>
     </View>
+  );
+}
+
+/** The mic after a voice-logged set's name: inline in its label, so it never adds a line (cover first). */
+function VoiceGlyph({ testID }: { testID: string }) {
+  const { t } = useTheme();
+  return (
+    <Text testID={testID} accessible={false} importantForAccessibility="no-hide-descendants">
+      {' '}
+      <Icon name="mic" size={14} color={t.muted} />
+    </Text>
   );
 }
 
@@ -2610,12 +2645,15 @@ function SetName({
   stacked,
   onPress,
   pressRef,
+  byVoice = false,
 }: {
   exId: string;
   rowIndex: number;
   n: number;
   setName: string;
   shownName: string;
+  /** Ticked by voice: a mic after the name (no line added). */
+  byVoice?: boolean;
   /** "3rd set (optional)" for an optional set, else null. */
   optionalLabel: string | null;
   weight: number;
@@ -2632,6 +2670,7 @@ function SetName({
       style={[label, { color: t.muted }, stacked ? { width: '100%' } : null]}
     >
       {shownName}
+      {byVoice ? <VoiceGlyph testID={`voice-${exId}-${rowIndex}`} /> : null}
       {optionalLabel ? `\n${optionalLabel}` : ''}
     </Text>
   );
@@ -3122,9 +3161,11 @@ function MachineCard({
             />
           );
         }
-        const setName = s.warmup ? copy['lift.warmupSet'] : fmt('lift.set', { n: s.setIndex });
+        // A voice-logged set says so (mcp-live-gym.md §4), on the device only.
+        const baseName = s.warmup ? copy['lift.warmupSet'] : fmt('lift.set', { n: s.setIndex });
+        const setName = baseName + (s.byVoice ? copy['live.byVoice.a11y'] : '');
         // Task COVER: "Warm-up" on the row, so it fits on one line beside the steppers; spoken in full.
-        const shownName = s.warmup ? copy['lift.warmupSet.short'] : setName;
+        const shownName = s.warmup ? copy['lift.warmupSet.short'] : baseName;
         const optional = !s.warmup && s.setIndex > plan.requiredSets;
         // One row per set: name · − reps + · done. It wraps (never clips) when the text is large.
         return (
@@ -3156,6 +3197,7 @@ function MachineCard({
                 stacked={stacked}
                 onPress={onAdjustSet ? () => onAdjustSet(i) : undefined}
                 pressRef={setRef}
+                byVoice={s.byVoice === true}
               />
             ) : (
               <Text
@@ -3165,13 +3207,14 @@ function MachineCard({
                 style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
               >
                 {shownName}
+                {s.byVoice ? <VoiceGlyph testID={`voice-${e.id}-${i}`} /> : null}
                 {optional ? `\n${optionalLabel}` : ''}
               </Text>
             )}
             <Stepper
               compact
-              minusLabel={`${setName} reps down`}
-              plusLabel={`${setName} reps up`}
+              minusLabel={`${baseName} reps down`}
+              plusLabel={`${baseName} reps up`}
               onMinus={() => onStepReps(i, -1)}
               onPlus={() => onStepReps(i, 1)}
             >
