@@ -147,25 +147,35 @@ const trend = points
     </figure>
   </section>
 
-  {/* HELD DRAFT: What's new in 1.6, from merged or approved PRs (each checked against main or its PR head); 1.5's highlights below it. User-facing items only. */}
+  {/* What's new in 1.6, from merged PRs (each checked against main, 2026-12-02); 1.5's highlights below it. User-facing items only. */}
   <section id="whats-new" class="news wrap" aria-labelledby="news-title">
     <h2 id="news-title">What's new in 1.6</h2>
-    <p>Distance from your phone's GPS on walks, runs, rides and hikes, and weigh-ins straight from your smart scale.</p>
+    <p>More from the gym day: warm-ups, a weight for every set, repeat a session or fix one you saved. Import recipes from a photo or a link, and track your body, sleep and GPS distance.</p>
     <div class="news-cols">
       <div>
-        <h3><Icon name="fitness_center" size={20} /> Workouts</h3>
+        <h3><Icon name="fitness_center" size={20} /> Gym and workouts</h3>
         <ul class="ticks">
-          <li><strong>Track distance with GPS</strong> on a walk, run, ride or hike. Turn it on per type of workout; the timer shows distance and live pace as you go, and it keeps measuring with the screen off. Your route stays on your phone and only the total distance is saved.</li>
-          <li><strong>Warm-up sets with their own weight.</strong> On the gym day, a lift's warm-up suggests its own lighter weight and reps from your working weight, and heavier lifts get a second, ramp-up set. Each has a shorter rest, you can skip them, and you can turn them off under Settings › Gym.</li>
+          <li><strong>Warm-up sets.</strong> A lighter warm-up before the first lift and the lifts that use one, and a second when the weight allows. Warm-ups don't count toward progress or records. Turn them off in Settings › Gym › Warm-up sets.</li>
+          <li><strong>A weight for each set,</strong> warm-ups included. Change one set, or use it for the sets after it.</li>
+          <li><strong>Do this again.</strong> Repeat a saved gym session from its review, with your next suggested weights or the same as last time. A repeat doesn't move your plan on.</li>
+          <li><strong>Edit sets.</strong> Fix the weights, reps and sets of a session you already saved.</li>
+          <li><strong>How hard was it?</strong> Rate a session or workout from Easy to Very hard, if you like. Progress shows your effort week by week.</li>
+          <li><strong>This week's sets</strong> per muscle on Progress, counted from the working sets you've done since Monday.</li>
+          <li><strong>Track distance with GPS</strong> on a walk, run, ride or hike, turned on per type of workout. Only the total distance is saved.</li>
         </ul>
       </div>
       <div>
-        <h3><Icon name="show_chart" size={20} /> Weight</h3>
+        <h3><Icon name="show_chart" size={20} /> Food, body and sleep</h3>
         <ul class="ticks">
-          <li><strong>Weight from your scale.</strong> Turn it on under Health Connect, and weigh-ins your smart scale saves there come in on their own, from the app shown on the setting (you can change it). Ones you type still count, never twice. A reading far from your trend asks "Is this you?" before it's saved, and Health Connect weigh-ins are labelled "via Health Connect" on Progress.</li>
+          <li><strong>Import a recipe</strong> on the Recipes tab: photograph a printed recipe or paste a link to a recipe page. You check everything before saving it to My recipes, and the photo and the link aren't kept.</li>
+          <li><strong>Body measurements.</strong> Measure your waist, and hips, chest, arm or thigh if you like, from the Body card on Progress. The weekly check-in notes a waist change over 4 weeks.</li>
+          <li><strong>Progress photos,</strong> if you turn them on: taken in Nokaru's own camera view or picked from your gallery, kept only on your phone, never uploaded or shown to Claude.</li>
+          <li><strong>Weight from your scale.</strong> Weigh-ins your smart scale saves to Health Connect come in on their own. A reading far from your trend asks "Is this you?" first.</li>
+          <li><strong>Sleep from your watch.</strong> Your nights from Health Connect, in the weekly check-in. No scores.</li>
         </ul>
       </div>
     </div>
+    <p class="muted">Also fixed: the widget keeps its action on the first tap after an update, and buttons at the bottom of the cover screen stay above the navigation bar.</p>
     <h3 class="news-earlier">Also new in 1.5</h3>
     <ul class="ticks">
       <li><strong>Food:</strong> say a meal, log from a receipt, log a meal or a whole day again, fill what's left today, write your own recipes, and a quick-log widget.</li>
