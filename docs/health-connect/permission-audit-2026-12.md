@@ -23,6 +23,7 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
 | `READ_SLEEP` | **main (P7, 1.6)** | Sleep in the check-in and on Today ("Sleep from your watch" toggle) | ✗ **not yet**: Site #454 (open) | "Shows the user's nightly sleep time in their weekly summary." |
 | `READ_RESTING_HEART_RATE` | **#493 (P11, open)** | The recovery hint on gym days (turning the hint on). Kept on the device only | ✗ **not yet**: Site #494 (held) | "Compares the user's overnight resting heart rate with their own usual, to offer a lighter session." |
 | `READ_HEART_RATE_VARIABILITY` | **#493 (P11, open)** | The recovery hint (optional second signal), on the device only | ✗ **not yet**: Site #494 (held) | "Compares the user's overnight HRV with their own usual, for the same hint." |
+| `READ_TOTAL_CALORIES_BURNED` | **#551 (1.7, open)**, session-window reads only | A workout's total calories, **only when it has no active calories** (§4.1), read over that session's own window, never a whole day; labelled "total, includes resting" (asked with the other workout reads; once alone for earlier users) | ✗ **not yet**: Site #513 (held) | "Shows total calories for the user's workouts when their watch records no active figure, only for those time windows." |
 
 **Play feature categories** (api.md §11): "Activity and fitness" and "Nutrition and weight management". Sleep (P7) and resting heart rate or HRV (P11) **may need an extra category**, such as sleep or vitals; check the Console's current list when submitting (not verified here).
 
@@ -39,7 +40,6 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
 | `READ_HEALTH_DATA_IN_BACKGROUND` | All reads happen on foreground or "Sync now" (briefs 02 and 03) | #493's test: `HEALTH_READS` must not contain it |
 | `WRITE_STEPS`, `WRITE_WEIGHT`, `WRITE_SLEEP`, `WRITE_RESTING_HEART_RATE` (#493) | Dev-only sample writers: the debug manifest only, under `NOKARU_HC_DEV_WRITE=1`. There's **no** HRV dev writer; #493's test asserts `WRITE_HEART_RATE_VARIABILITY` is absent | `withHealthPrivacyRationale` test: never a `health.WRITE_` permission in the main manifest |
 | `READ_BODY_FAT` | Not used. P10 measurements don't use Health Connect | not declared |
-| `READ_TOTAL_CALORIES_BURNED` | **Not declared, but see §4.1** | — |
 
 ## 4. Findings
 
@@ -48,6 +48,7 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
    - `main` declares only `READ_ACTIVE_CALORIES_BURNED`. So **Samsung-recorded workouts show no calories** (inference from the spec plus the manifest).
    - #168 also falls back to Total for linked sessions.
    - **Decided (PM, 2026-12-02):** add `READ_TOTAL_CALORIES_BURNED` in **1.7**, with #168's work (App 2), as a **fallback only when no active calories exist**, labelled "total, includes resting". The spec line stays. It needs a privacy-page line and a declaration update, like any new type.
+   - **Now in #551 (1.7, open; updated 2026-12-02):** session-window reads only, never a whole day, and only a total some app wrote. Its privacy line is Site #513 (held); #551 merges only after #513 is live. The row is in §1.
 2. **Three privacy PRs** (#447 weight, #454 sleep, #414 GPS location) are open for features **already on main**. COMMON §3 and the health-copy checklist (#491) say a privacy line must be **live before** the build that collects the data ships. **Planned (PM):** the 1.6 privacy set (#414, #447, #454, #459, #470, #476) merges one at a time at the 1.6 cut.
 3. **The privacy page's "No access to your … location" line** (the Permissions section) becomes wrong with 1.6's GPS distance. #414 should update it; worth checking in its review.
 4. **#493 is clean:** release reads only, background and writes pinned out by tests. Its privacy PR (#494) is held and must merge with or before the release that ships the hint.
@@ -60,7 +61,7 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
   - justify each type in §1, using its line;
   - remove nothing (all are in use).
 - [ ] **For 1.6:** add `READ_WEIGHT` and `READ_SLEEP`, after #447 and #454 are live.
-- [ ] **For 1.7:** add `READ_RESTING_HEART_RATE` and `READ_HEART_RATE_VARIABILITY` (P11), after #494 is live. Add `READ_TOTAL_CALORIES_BURNED` (the fallback decided in §4.1), after its privacy line is live. Add `WRITE_EXERCISE` only when P4 ships.
+- [ ] **For 1.7:** add `READ_RESTING_HEART_RATE` and `READ_HEART_RATE_VARIABILITY` (P11), after #494 is live. Add `READ_TOTAL_CALORIES_BURNED` (#551, the fallback in §4.1), using its §1 line, after #513 is live. Add `WRITE_EXERCISE` only when P4 ships.
 - [ ] **Data safety form:**
   - health and fitness info is collected (synced to Nokaru's server), not shared, and not used for ads;
   - resting HR and HRV stay on the device, so they aren't "collected";
@@ -76,5 +77,5 @@ Checked on `main` and the open PRs, 2026-12-02. The source of truth is `app/plug
   - `app/app.config.ts` (`ANDROID_PERMISSIONS`);
   - `site/src/pages/privacy.astro` (the Health Connect and Permissions sections);
   - the design spec §11.
-- **Open PRs:** #493 (P11 reads), #494, #447, #454 and #414 (Site privacy), #168 (the HC workout-write contract).
+- **Open PRs:** #493 (P11 reads), #551 (total calories), #494, #447, #454, #414 and #513 (Site privacy), #168 (the HC workout-write contract).
 - **Docs:** [api.md §11](api.md#11-play-policy-and-declarations) (Play publishing and declaration rules, with its own sources).
