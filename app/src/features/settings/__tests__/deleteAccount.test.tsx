@@ -112,7 +112,7 @@ function seedEverything(db: Db) {
     .values({ ...base, clientId: 'm1', eatenAt: NOW, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', source: 'text' } as never)
     .run();
   db.insert(weightEntries)
-    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 100, source: 'manual' } as never)
+    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' } as never)
     .run();
   db.insert(savedMeals)
     .values({ ...base, clientId: 's1', name: 'Bowl', description: 'Bowl', items: [], calories: 400, proteinG: 30 } as never)

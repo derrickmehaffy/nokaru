@@ -71,7 +71,7 @@ export function milestoneProgress(input: MilestoneInput): MilestoneProgress {
   const series = trend.length > 0 ? trend : [input.startWeightKg];
 
   const stepsKg = milestones(input.startWeightKg, input.goalWeightKg);
-  // The steps as shown (lb, 2 dp): 220 lb, not the 219.9993 lb its stored 3-dp kg converts back to
+  // The steps as shown (lb, 2 dp): 250 lb, not the 249.9998 lb its stored 3-dp kg converts back to
   const stepsLb = stepsKg.map((kg) => roundDp(kgToLb(kg), 2));
   const bestKg = Math.min(...series);
   const currentKg = series[series.length - 1];

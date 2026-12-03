@@ -69,8 +69,8 @@ describe('emaTrend', () => {
 describe('milestones', () => {
   const inLb = (kgs: number[]) => kgs.map((kg) => Math.round(kgToLb(kg)));
 
-  it('5 lb steps from 210 to 180 lb', () => {
-    expect(inLb(milestones(lbToKg(210), lbToKg(180)))).toEqual([205, 200, 195, 190, 185, 180]);
+  it('5 lb steps from 250 to 200 lb', () => {
+    expect(inLb(milestones(lbToKg(250), lbToKg(200)))).toEqual([245, 240, 235, 230, 225, 220, 215, 210, 205, 200]);
   });
 
   it('starts at the first multiple of the step below an odd start, ends at the goal', () => {
