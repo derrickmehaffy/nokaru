@@ -110,18 +110,18 @@ describe('weekChangeKg', () => {
 
 describe('staircase', () => {
   const start = lbToKg(225);
-  const goal = lbToKg(182);
+  const goal = lbToKg(200);
 
-  it('the mockup: 9 steps to 182, the first 44 percent done at 222.8', () => {
+  it('the mockup: 5 steps to 200, the first 44 percent done at 222.8', () => {
     const v = staircase({ startWeightKg: start, goalWeightKg: goal, trendKg: [start, lbToKg(222.8)], units: 'imperial' });
-    expect(v?.stairs.map((s) => s.label)).toEqual(['220', '215', '210', '205', '200', '195', '190', '185', '182']);
+    expect(v?.stairs.map((s) => s.label)).toEqual(['220', '215', '210', '205', '200']);
     expect(v?.stairs[0]).toMatchObject({ fill: 0.44, state: 'next' });
     expect(v?.stairs.slice(1).every((s) => s.fill === 0 && s.state === 'todo')).toBe(true);
-    expect(v?.stairs[8].goal).toBe(true);
+    expect(v?.stairs[4].goal).toBe(true);
     expect(v?.nextLine).toBe('Next 220 · 2.8 to go');
-    expect(v?.goalLabel).toBe('182');
+    expect(v?.goalLabel).toBe('200');
     expect(v?.bestLine).toBeNull();
-    expect(v?.spoken).toBe('Staircase of 9 milestones; 0 done; step 225 to 220 is 44 percent done');
+    expect(v?.spoken).toBe('Staircase of 5 milestones; 0 done; step 225 to 220 is 44 percent done');
   });
 
   it('a step reached stays filled when the trend goes back up, with a best-so-far line', () => {
@@ -159,9 +159,9 @@ describe('staircase', () => {
   });
 
   it('step labels are whole pounds; the goal label stays exact', () => {
-    const v = staircase({ startWeightKg: start, goalWeightKg: 82, trendKg: [start], units: 'imperial' });
-    expect(v?.stairs[v.stairs.length - 1].label).toBe('181');
-    expect(v?.goalLabel).toBe('180.8');
+    const v = staircase({ startWeightKg: start, goalWeightKg: 91, trendKg: [start], units: 'imperial' });
+    expect(v?.stairs[v.stairs.length - 1].label).toBe('201');
+    expect(v?.goalLabel).toBe('200.6');
   });
 
   it('no steps when the goal is the start', () => {

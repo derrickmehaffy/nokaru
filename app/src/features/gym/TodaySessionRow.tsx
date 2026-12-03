@@ -24,7 +24,7 @@ import { body } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { fmt, plural } from './copy';
 import { nextSequenceNo, useSessionsVersion } from './data';
-import { loadDraft } from './draft';
+import { isOpenDraft, loadDraft } from './draft';
 import { useProfileToday } from './profileDate';
 import { buildReview, historyRowText, reviewCopy, type SessionReview } from './review';
 import { sessionsOn } from './reviewData';
@@ -61,7 +61,7 @@ export function TodaySessionRow({ db, refreshKey }: { db: Db; refreshKey?: unkno
   // A session in progress (the gym card's Resume), re-read when the sessions change or Today regains focus.
   const drafting = useMemo(() => {
     const d = loadDraft();
-    return d !== null && d.sequenceNo >= nextSequenceNo(db);
+    return isOpenDraft(d, nextSequenceNo(db));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/rows are refresh keys
   }, [db, version, refreshKey, rows]);
 

@@ -23,9 +23,9 @@ describe('SegmentBar', () => {
   it('under target the segments fill eaten / target of the track', async () => {
     await render(
       <ThemeProvider>
-        <SegmentBar segments={[300, 400, 300]} target={1830} />
+        <SegmentBar segments={[300, 400, 300]} target={1550} />
       </ThemeProvider>,
     );
-    expect(widths().reduce((a, b) => a + b, 0)).toBeCloseTo((1000 / 1830) * 100, 6);
+    expect(widths().reduce((a, b) => a + b, 0)).toBeCloseTo((1000 / 1550) * 100, 6);
   });
 });

@@ -77,7 +77,11 @@ afterAll(async () => {
 
 
 /** Every read tool (a write tool needs the write scope and a `write` level, M7b). */
-const READ_TOOLS = Object.entries(TOOL_AREAS).filter(([, needs]) => !needs.write).map(([name]) => name).sort();
+// The main connector's read tools: workout_status is the gym connector's (mcp-live-gym.md §7)
+const READ_TOOLS = Object.entries(TOOL_AREAS)
+  .filter(([name, needs]) => !needs.write && name !== 'workout_status')
+  .map(([name]) => name)
+  .sort();
 
 describe('the area table', () => {
   it('every per-user type is mapped to an area (req. 5)', () => {

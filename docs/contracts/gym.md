@@ -45,13 +45,15 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `localDate` | `YYYY-MM-DD` | a real calendar date |
 | `startedAt` | ISO datetime with offset | required |
 | `endedAt` | ISO datetime, or null | null while the session is in progress. Not checked against `startedAt` |
-| `sequenceNo` | integer 1–100,000 | the Nth gym session. The plan follows the sequence, not the calendar |
+| `sequenceNo` | integer 1–100,000 | the Nth gym session. The plan follows the sequence, not the calendar. **Not unique:** a repeat of a session ("Do this again", P14) saves the same number. Wherever "the latest session" is picked (the connector's `get_next_session` and `get_today`), the order is `sequenceNo` descending, then `startedAt` descending, never the row id (sync order). The next plan number is the highest **plan** `sequenceNo` plus one: repeats and routine sessions never count ([`gym-repeats.md`](gym-repeats.md) §2) |
 | `planWeek` | integer 1–12 | the week of the 12-week plan. The app derives it from `sequenceNo` (3 sessions = 1 week); the server only checks the range |
 | `gymId` | documentId string ≤ 64, or null/absent | **phase 2:** the gym the session was at: the documentId of **one of the user's own gyms**. Another user's gym, an unknown id or a clientId is **400 `gym_not_found`** (`error.details.code`). So that offline sync never loses a workout, two cases are accepted: the user's own gym after it was deleted, and on update the `gymId` the session already has (even once that gym is purged). The app syncs gyms before sessions, so a new gym's documentId is known first. Optional, so older apps are unaffected |
 | `sets` | array of `WorkoutSet`, **at most 60** | defaults to `[]` |
 | `cardio` | array of `CardioBlock`, **at most 4** | defaults to `[]` |
 | `notes` | string, at most 500, trimmed, or null | the user's own text |
 | `effort` | integer 0–10, or null/absent | v1.6: the user's "how hard overall?" rating ([`session-effort.md`](session-effort.md)). A `PUT` that omits it keeps it |
+| `repeatOf` | uuid, or null/absent | P14 phase 2: the `clientId` of the session this repeats ([`gym-repeats.md`](gym-repeats.md)). Stored without a lookup; a `PUT` that omits it keeps it |
+| `routineId`, `routineName` | uuid and string 1–60, or null/absent | P14 phase 2: the saved routine this session came from, and a snapshot of its name ([`gym-repeats.md`](gym-repeats.md)). Set together; a `PUT` that omits them keeps them |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 
 ### `WorkoutSet`
@@ -67,6 +69,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `reps` | integer 0–50, or null | null when not logged yet |
 | `done` | boolean | |
 | `doneAt` | ISO datetime with offset, or null/absent | v1.4.0: when it was ticked done ([`activity.md`](activity.md) §2) |
+| `eased` | boolean, or absent | 1.7: a lighter set the user chose on a sore day ([`eased-sets.md`](eased-sets.md)). Progression, "last time", records and e1RM ignore it. Cleared on a warm-up. A `PUT` that omits it keeps it |
 
 ### `CardioBlock`
 
@@ -126,7 +129,7 @@ slot.
 | `reason` | see below, or null/absent | **required** for `skipped` and `swapped`; **refused** for `done` and `done_later` |
 
 `reason` is one of:
-- for `skipped`: `equipment_busy`, `equipment_missing`, `pain`, `time`, `energy` or `other`;
+- for `skipped`: `equipment_busy`, `equipment_missing`, `pain`, `time`, `energy`, `sore` (1.7, [`eased-sets.md`](eased-sets.md) §1; only with `easedSets`) or `other`;
 - for `swapped`: `equipment_busy`, `equipment_missing`, `pain`, `preference` or `other`.
 
 There is no free text on a slot: `other` is enough for v1.3.

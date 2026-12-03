@@ -20,7 +20,7 @@ import { canDo, selectExercise, type EquipmentFamily } from '@nokaru/shared';
 
 import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { LastWeight } from './data';
-import { hasDoneSet, prefill, reselect, type GymDraft, type SlotDraft } from './draft';
+import { hasDoneSet, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
 import { candidatesFor, type ExerciseInfo, type SlotId } from './library';
 
 /** What the sheet offers for a slot. */
@@ -35,7 +35,8 @@ const withSlot = (d: GymDraft, slot: SlotId, e: SlotDraft): GymDraft => ({ ...d,
 /**
  * The slot does `exercise` instead, with no reason recorded (a swap after Keep). The sets
  * stay (they follow the slot, setsFor); the weight is that exercise's pre-fill from its own
- * history (prefill: the progression's suggestion) when `last` is given, else it is blank.
+ * history (prefill: the progression's suggestion) when `last` is given, else it is blank. A working
+ * set's own weight (per-set weights) is dropped: it was for the other exercise.
  */
 export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record<string, LastWeight> = {}): GymDraft {
   const cur = d.exercises[slot];
@@ -44,6 +45,8 @@ export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record
   const { skippedForSession: _skipped, ...rest } = cur;
   return withSlot(d, slot, {
     ...rest,
+    // A working set's own weight was for the other exercise: each follows the new weight again.
+    sets: workingWeightsCleared(cur.sets),
     exercise,
     status: exercise === slot ? 'main' : 'swap',
     weightText: w.weightText,

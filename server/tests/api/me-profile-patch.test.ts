@@ -4,12 +4,12 @@ import { as, createUser } from '../helpers/users';
 import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
 const profileInput = {
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 82,
-  startWeightKg: 100,
+  goalWeightKg: 70,
+  startWeightKg: 88,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: 150,
@@ -63,10 +63,10 @@ it('validates each field as PUT does, and refuses unknown keys and the deprecate
 
 it('checks the calorie floor against the merged profile (a basis change can make the stored target too low)', async () => {
   const { token } = await member();
-  expect((await patch(token, { calorieTarget: 1400 })).status).toBe(400); // male floor is 1500
+  expect((await patch(token, { calorieTarget: 1300 })).status).toBe(400); // average floor is 1350
   expect((await patch(token, { formulaBasis: 'female' })).status).toBe(200);
   expect((await patch(token, { calorieTarget: 1250 })).status).toBe(200); // female floor 1200
-  const back = await patch(token, { formulaBasis: 'male' }); // the stored 1250 is under the male floor
+  const back = await patch(token, { formulaBasis: 'average' }); // the stored 1250 is under the average floor
   expect(back.status).toBe(400);
   expect(back.body.error.details.issues[0].path).toEqual(['calorieTarget']);
   expect(await profileOf(token)).toMatchObject({ formulaBasis: 'female', calorieTarget: 1250 });
