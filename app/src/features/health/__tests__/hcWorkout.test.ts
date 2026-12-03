@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 describe('which workout reads are held', () => {
-  it('only read grants of the three workout types count', async () => {
+  it('only read grants of the workout types count', async () => {
     m.getGrantedPermissions.mockResolvedValue([
       { accessType: 'read', recordType: 'Steps' },
       { accessType: 'read', recordType: 'HeartRate' },
@@ -69,14 +69,18 @@ describe('which workout reads are held', () => {
     expect((await grantedWorkoutReads()).size).toBe(0);
   });
 
-  it('the sheet asks for the three reads only, and answers with what was granted', async () => {
+  it('the sheet asks for the four reads only, and answers with what was granted', async () => {
     m.requestPermission.mockResolvedValue([{ accessType: 'read', recordType: 'HeartRate' }] as never);
     expect([...(await requestWorkoutReads())]).toEqual(['HeartRate']);
     expect(m.requestPermission).toHaveBeenCalledWith([
       { accessType: 'read', recordType: 'HeartRate' },
       { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
       { accessType: 'read', recordType: 'Distance' },
+      { accessType: 'read', recordType: 'TotalCaloriesBurned' },
     ]);
+    // Someone asked before 1.7 is asked for total calories alone
+    await requestWorkoutReads(['TotalCaloriesBurned']);
+    expect(m.requestPermission).toHaveBeenLastCalledWith([{ accessType: 'read', recordType: 'TotalCaloriesBurned' }]);
   });
 
   it('a sheet that fails or is declined grants nothing (never throws)', async () => {
@@ -98,10 +102,38 @@ describe('a window’s totals', () => {
       avgHr: 128.4,
       maxHr: 151,
       activeKcal: 220.37,
+      totalKcal: null,
       distanceM: 3210.55,
       origins: ['app.nokaru', ZEPP, 'com.strava'].sort(),
     });
     expect(m.aggregateRecord).toHaveBeenCalledWith({ recordType: 'HeartRate', timeRangeFilter: { operator: 'between', startTime: START, endTime: END } });
+    // Active calories were there: total calories are never read
+    expect(m.aggregateRecord).not.toHaveBeenCalledWith(expect.objectContaining({ recordType: 'TotalCaloriesBurned' }));
+  });
+
+  describe('total calories (#496): the fallback', () => {
+    it('without active calories, reads the total over this window only, and keeps its app', async () => {
+      aggregates({
+        HeartRate: { BPM_AVG: 131, BPM_MAX: 150, dataOrigins: [ZEPP] },
+        TotalCaloriesBurned: { ENERGY_TOTAL: { inKilocalories: 312.44 }, dataOrigins: ['com.example.watch'] },
+      });
+      await expect(workoutWindowTotals(START, END, ALL)).resolves.toMatchObject({ activeKcal: null, totalKcal: 312.44, origins: ['com.example.watch', ZEPP].sort() });
+      // The session window, never a whole day
+      expect(m.aggregateRecord).toHaveBeenCalledWith({ recordType: 'TotalCaloriesBurned', timeRangeFilter: { operator: 'between', startTime: START, endTime: END } });
+    });
+
+    it('a total no app wrote (Health Connect filling it from resting estimates) is null', async () => {
+      aggregates({ TotalCaloriesBurned: { ENERGY_TOTAL: { inKilocalories: 95 }, dataOrigins: [] } });
+      await expect(workoutWindowTotals(START, END, ALL)).resolves.toMatchObject({ totalKcal: null, origins: [] });
+    });
+
+    it('not granted, or failing: null, and nothing else changes', async () => {
+      aggregates({ TotalCaloriesBurned: { ENERGY_TOTAL: { inKilocalories: 95 }, dataOrigins: [ZEPP] } });
+      await expect(workoutWindowTotals(START, END, new Set(['HeartRate', 'ActiveCaloriesBurned']))).resolves.toMatchObject({ totalKcal: null });
+      expect(m.aggregateRecord).not.toHaveBeenCalledWith(expect.objectContaining({ recordType: 'TotalCaloriesBurned' }));
+      aggregates({ TotalCaloriesBurned: new Error('SecurityException') });
+      await expect(workoutWindowTotals(START, END, ALL)).resolves.toMatchObject({ totalKcal: null });
+    });
   });
 
   it('a type without permission (or failing) is null; the others still read', async () => {
@@ -110,7 +142,7 @@ describe('a window’s totals', () => {
       ActiveCaloriesBurned: { ACTIVE_CALORIES_TOTAL: { inKilocalories: 95 }, dataOrigins: [ZEPP] },
     });
     const t = await workoutWindowTotals(START, END, new Set(['HeartRate', 'ActiveCaloriesBurned']));
-    expect(t).toEqual({ avgHr: null, maxHr: null, activeKcal: 95, distanceM: null, origins: [ZEPP] });
+    expect(t).toEqual({ avgHr: null, maxHr: null, activeKcal: 95, totalKcal: null, distanceM: null, origins: [ZEPP] });
     // Distance wasn't granted: never read
     expect(m.aggregateRecord).toHaveBeenCalledTimes(2);
   });
@@ -121,7 +153,7 @@ describe('a window’s totals', () => {
       ActiveCaloriesBurned: { ACTIVE_CALORIES_TOTAL: { inKilocalories: 0 }, dataOrigins: [] },
       Distance: { dataOrigins: [] },
     });
-    await expect(workoutWindowTotals(START, END, ALL)).resolves.toEqual({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [] });
+    await expect(workoutWindowTotals(START, END, ALL)).resolves.toEqual({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] });
   });
 
   it('nothing granted, or Health Connect missing: no reads at all', async () => {
@@ -205,6 +237,7 @@ describe('imports: exercise sessions and their permissions', () => {
       { accessType: 'read', recordType: 'HeartRate' },
       { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
       { accessType: 'read', recordType: 'Distance' },
+      { accessType: 'read', recordType: 'TotalCaloriesBurned' },
     ]);
     m.getGrantedPermissions.mockResolvedValue([
       { accessType: 'read', recordType: 'ExerciseSession' },

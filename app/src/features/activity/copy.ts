@@ -15,6 +15,8 @@ export const activityCopy = {
   avgHr: (n: number) => `Avg ${n} bpm`,
   maxHr: (n: number) => `max ${n}`,
   kcal: (n: number) => `${n} kcal`,
+  // A watch that writes only a total (#496): never passed off as active calories
+  totalKcal: (n: number) => `${n} kcal total, includes resting`,
   km: (n: number) => `${n.toFixed(2)} km`,
   mi: (n: number) => `${n.toFixed(2)} mi`,
   fromApp: (name: string) => `from ${name}`,

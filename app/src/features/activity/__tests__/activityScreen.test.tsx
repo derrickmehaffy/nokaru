@@ -233,7 +233,7 @@ describe('Health Connect numbers on the summary', () => {
     setHcForTests({
       hcStatus: async () => 'available',
       grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate', 'ActiveCaloriesBurned', 'Distance']),
-      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [], ...t }),
+      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [], ...t }),
     });
   afterEach(() => setHcForTests(null));
 
@@ -258,6 +258,21 @@ describe('Health Connect numbers on the summary', () => {
       activeKcal: 212.6,
       from: [ZEPP],
     });
+  });
+
+  it('a watch that writes only a total: labelled as including resting, saved as totalKcal', async () => {
+    hcWith({ avgHr: 131.2, totalKcal: 311.6, origins: [ZEPP] });
+    saveActivityDraft(finish(start('run', '2d1f3e40-5b6c-4d7e-8f90-a1b2c3d4e5f6', t - 1_800_000), t));
+    const db = createMemoryDb();
+    await renderIt(jest.fn(), db);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Avg 131 bpm · 312 kcal total, includes resting')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    await act(async () => undefined);
+    const [op] = db.select().from(outbox).all();
+    expect(op.payload.enrichment).toMatchObject({ activeKcal: null, totalKcal: 311.6 });
   });
 
   it('read but nothing there yet: "Waiting for strap data", and the save still works', async () => {

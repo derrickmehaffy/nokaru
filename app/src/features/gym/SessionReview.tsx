@@ -313,7 +313,7 @@ const styles = StyleSheet.create({
 
 /** The shared (server) shape, every number present, for the activity line. */
 function localEnrichment(e: SharedEnrichment): ActivityEnrichment {
-  return { avgHr: e.avgHr ?? null, maxHr: e.maxHr ?? null, activeKcal: e.activeKcal ?? null, distanceM: e.distanceM ?? null, from: e.from ?? [], readAt: e.readAt };
+  return { avgHr: e.avgHr ?? null, maxHr: e.maxHr ?? null, activeKcal: e.activeKcal ?? null, totalKcal: e.totalKcal ?? null, distanceM: e.distanceM ?? null, from: e.from ?? [], readAt: e.readAt };
 }
 
 /** A cardio block's numbers: "Avg 131 bpm · max 150 · 96 kcal". */
@@ -322,6 +322,7 @@ function cardioNumbers(e: SharedEnrichment): string {
   if (e.avgHr != null) parts.push(activityCopy.avgHr(e.avgHr));
   if (e.maxHr != null) parts.push(activityCopy.maxHr(e.maxHr));
   if (e.activeKcal != null) parts.push(activityCopy.kcal(Math.round(e.activeKcal)));
+  else if (e.totalKcal != null) parts.push(activityCopy.totalKcal(Math.round(e.totalKcal)));
   return parts.join(' · ');
 }
 
