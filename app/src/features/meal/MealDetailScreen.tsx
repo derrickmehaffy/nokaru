@@ -343,7 +343,7 @@ function MealEditor({
     (Object.keys(update).length > 0 ? saveMealEdit(db, meal.clientId, update) : Promise.resolve())
       .then(() => AccessibilityInfo.announceForAccessibility(said))
       .catch((e: unknown) => {
-        console.warn('meal: could not save the amount', e instanceof Error ? e.message : e);
+        console.warn('meal: could not save the amount', errorKind(e));
         setError("Couldn't save that. Try again.");
       });
   };
