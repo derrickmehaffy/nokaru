@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasGymRepeats, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasGymRepeats, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -215,10 +215,13 @@ function pushData(entity: EntityName, data: Record<string, unknown>): Record<str
   }
   if (entity !== 'meal_entries' || !Array.isArray(out.items)) return out;
   const myFoods = serverHasMyFoods();
+  const amountQuestions = serverHasAmountQuestions();
   out.items = (out.items as Record<string, unknown>[]).map((it) => {
     if (!it || typeof it !== 'object') return it;
-    const { perServing: _p, food, nutrients, ...rest } = it;
-    return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}) } : rest;
+    // amountGuess (portion-questions.md §3) only to a server that announces amountQuestions
+    const { perServing: _p, food, nutrients, amountGuess, ...rest } = it;
+    const guess = amountQuestions && amountGuess !== undefined ? { amountGuess } : {};
+    return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}), ...guess } : { ...rest, ...guess };
   });
   return out;
 }
