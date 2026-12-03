@@ -85,7 +85,7 @@ These apply to any voice route (inference, from the findings above).
 The contract is the source of truth; the list below is the original research.
 
 1. **Know where the user is.** A read tool (`workout_status` in #520) returns the active session, the current exercise, the set number and the last values: "Leg press, set 2 of 2; last time 10 at 90 lb". "Done, 10 at 90" then needs no exercise name.
-2. **One small write:** `log_set { clientId, reps, weight?, unit?, exercise? }`.
+2. **One small write:** `log_set { clientId, reps, weight?, unit?, confirm? }` (as in #520).
    - It writes **only to the open, live session** (Security), so it takes no session id.
    - It defaults to the **current exercise** and the **user's unit**.
    - **Idempotent by `clientId`,** as the other `log_*` tools.

@@ -50,7 +50,7 @@ Checked 2026-12-02. Labels:
 | The estimate **failed** (no numbers) | Never written | inference |
 | An edit (by hand, a re-estimate or a Claude edit) | Insert again with a higher version (an upsert) | vendor-doc (the upsert rule) |
 | A delete (tombstone) | `deleteRecords` by `clientRecordId`. Deleting a missing id fails, so guard it | vendor-doc |
-| An undone delete | Insert again with a new, higher version | inference |
+| An undone delete | Insert again with a new, higher version | inference; **untested**: check in plan A that a re-insert after a delete isn't ignored |
 | A meal logged elsewhere (the site or Claude) | Written the next time the app opens on the phone | inference |
 
 - **When to write:** in the foreground after logging, plus a one-off WorkManager job, as Google's write guide suggests. Writes don't appear to need the background-read permission, but no page says so outright; test it.
@@ -76,7 +76,7 @@ Checked 2026-12-02. Labels:
 
   Numbers and meal type alone are enough for totals.
 - **Photos, notes, corrections and receipt details are never written** (inference; there's nowhere to put them anyway).
-- **The first release write permission:** today the release manifest has **no `health.WRITE_` permission**, and the `withHealthPrivacyRationale` test enforces that. Adding `WRITE_NUTRITION` changes that rule, so it needs Security's review. `WRITE_EXERCISE` (P4) is the other planned write.
+- **The first release write permission:** today the release manifest has **no `health.WRITE_` permission**, and the `withHealthPrivacyRationale` test enforces that. Adding `WRITE_NUTRITION` changes that rule, so it needs Security's review and an entry in `scripts/release/manifest-allowlist.json`. `WRITE_EXERCISE` (P4) is the other planned write.
 - **Before it ships:**
   - a privacy-page line, live first: "If you turn on Share meals with Health Connect, Nokaru writes each meal's calories and nutrients (and, if you choose, its description) to Health Connect, where other apps you allow can read them";
   - a Play declaration update: "Nutrition and weight management", justified per type;
@@ -98,7 +98,11 @@ Checked 2026-12-02. Labels:
 
 ### Test before building (the owner's Fold; sessions never touch his phone)
 
-There's no Nokaru build for this yet. The Toolbox is approved for the QA emulator only, never the phone, so the owner can't insert a test meal himself. The useful phone test waits for a dev build. Until then, QA 1 can check the write on the emulator with the Toolbox's "Read Health Record" (vendor-doc).
+**Status (PM, 2026-12-02): parked.**
+
+There's no Nokaru build for this yet. The Toolbox is approved for the QA emulator only, never the phone, so the owner can't insert a test meal himself. The useful phone test waits for a dev build.
+
+On the emulator, QA 1 can check the write with the Toolbox's "Read Health Record" (vendor-doc). Use the same setup and cleanup as exercise-write.md §3A. The PM confirmed that the owner's Toolbox approval covers this check, under the same conditions.
 
 **With a dev build that writes meals:**
 1. Log a meal in Nokaru. Does it appear in **Samsung Health › Food**, and in its daily calories?

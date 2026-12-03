@@ -28,7 +28,7 @@ Checked 2026-12-02. Labels:
 | Piece | Rule (code) |
 |---|---|
 | **Water goal** | Default **64 fl oz** (1,900 ml in metric), editable from 0.5 to 6 L, synced on the profile (`water/settings.ts`, `waterGoalMl`). Containers: Glass 8 oz, Bottle 16.9 oz. Reminders follow the reminder budget (reminder-budget.md): at most 3 a day. |
-| **Step baseline** | From week 2, the mean of the last 2 weeks' days with data (at least 7 days), rounded to 100 (`stepsBaseline`) |
+| **Step baseline** | Once **2 complete weeks** have passed, the mean of the last 2 weeks' days with data (at least 7 days), rounded to 100 (`stepsBaseline`) |
 | **Step ramp** | Every 2 weeks at target: **+1,000**, automatic with a one-tap undo, **capped at 8,000**. Each week more than 1,500 under: an **offer** to step back 1,000, never below 2,000. Medication mode never raises. (`stepRamp`, A18–A21) |
 | **Slow-loss offer** | At the check-in, if loss is slow and steps are met, one option is **+3,000 steps a day**, up to 15,000 (`slowStepsDelta`, `stepsOfferMax`, A12). The other is −150 kcal. |
 
