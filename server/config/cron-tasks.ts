@@ -3,6 +3,7 @@ import type { Core } from '@strapi/strapi';
 import { purgeTombstones } from '../src/lib/account-data';
 import { sweepExpiredLeftovers } from '../src/lib/leftovers';
 import { purgeChanges } from '../src/lib/mcp-changes';
+import { purgeLive } from '../src/lib/mcp-live';
 import { purgeExpiredSessions } from '../src/lib/session-purge';
 import { purgeRateLimits } from '../src/lib/rate-limit-purge';
 import { purgeAttempts } from '../src/lib/shared-attempts';
@@ -12,7 +13,8 @@ import { purgeAttempts } from '../src/lib/shared-attempts';
  * - purgeTombstones: rows tombstoned more than 90 days ago are deleted for good (SEC-016;
  *   docs/contracts/sync.md, "Tombstones are kept 90 days").
  * - purgeClaudeChanges: Claude's change log (the before-snapshots) is kept 30 days (M7b,
- *   mcp-write.md requirement 19).
+ *   mcp-write.md requirement 19); live gym commands 7 days, and a snapshot not updated for 7 days
+ *   goes too (mcp-live-gym.md §3).
  * - purgeExpiredSessions: expired sign-in sessions are deleted (SEC-046). Better Auth deletes one
  *   only when it is presented again, so an abandoned one would stay for good.
  * - purgeAttempts: counted attempts and step-ups past their window (SEC-064, lib/shared-attempts.ts).
@@ -34,6 +36,8 @@ export default {
     task: async ({ strapi }: { strapi: Core.Strapi }) => {
       const count = await purgeChanges(strapi);
       strapi.log.info(`[cron] purged ${count} Claude changes older than 30 days`);
+      const live = await purgeLive(strapi);
+      strapi.log.info(`[cron] purged ${live.commands} live gym commands and ${live.sessions} snapshots older than 7 days`);
     },
     options: { rule: '47 3 * * *', tz: 'UTC' },
   },
