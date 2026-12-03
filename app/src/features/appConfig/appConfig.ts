@@ -28,7 +28,7 @@ export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
  * read and lose `minVersionCode`.
  */
 const AppConfigSchema = z
-  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional(), sessionEffort: z.unknown().optional(), sleepNights: z.unknown().optional(), recipeImportPhoto: z.unknown().optional(), bodyMeasurements: z.unknown().optional(), gymRepeats: z.unknown().optional(), recipeImportUrl: z.unknown().optional(), stepRampCap: z.unknown().optional() })
+  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional(), sessionEffort: z.unknown().optional(), sleepNights: z.unknown().optional(), recipeImportPhoto: z.unknown().optional(), bodyMeasurements: z.unknown().optional(), gymRepeats: z.unknown().optional(), recipeImportUrl: z.unknown().optional(), liveCommands: z.unknown().optional(), stepRampCap: z.unknown().optional() })
   .passthrough();
 
 /**
@@ -73,6 +73,8 @@ interface AppConfigState {
   gymRepeats: boolean;
   /** The server imports recipes from a link (recipe-import.md §5, `POST /api/recipes/import`): only with `userRecipes`. */
   recipeImportUrl: boolean;
+  /** The server takes live gym commands (mcp-live-gym.md: `liveCommands`): only then the app asks Changes by Claude for gym items (§8a). */
+  liveCommands: boolean;
   /** The server stores the user's steps-ramp ceiling (profile.md `stepRampCap`): only then Settings offers it and the app sends it. */
   stepRampCap: boolean;
   fetchedAt: number | null;
@@ -88,7 +90,7 @@ interface AppConfigState {
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; sessionEffort?: unknown; sleepNights?: unknown; recipeImportPhoto?: unknown; bodyMeasurements?: unknown; gymRepeats?: unknown; recipeImportUrl?: unknown; stepRampCap?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; sessionEffort?: unknown; sleepNights?: unknown; recipeImportPhoto?: unknown; bodyMeasurements?: unknown; gymRepeats?: unknown; recipeImportUrl?: unknown; liveCommands?: unknown; stepRampCap?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
@@ -107,13 +109,14 @@ function load(): AppConfigState {
       bodyMeasurements: cache.bodyMeasurements === true,
       gymRepeats: cache.gymRepeats === true,
       recipeImportUrl: cache.recipeImportUrl === true,
+      liveCommands: cache.liveCommands === true,
       stepRampCap: cache.stepRampCap === true,
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
       cachedFor: Number.isInteger(cache.cachedFor) ? (cache.cachedFor as number) : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, stepRampCap: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, stepRampCap: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
   }
 }
 
@@ -155,6 +158,8 @@ export const serverHasBodyMeasurements = (): boolean => useAppConfig.getState().
 /** Whether the server stores a session's repeat and routine fields (app-config `gymRepeats: true`), as last read. */
 export const serverHasGymRepeats = (): boolean => useAppConfig.getState().gymRepeats;
 
+/** Whether the server takes live gym commands (app-config `liveCommands: true`), as last read. */
+export const serverHasLiveCommands = (): boolean => useAppConfig.getState().liveCommands;
 /** Whether the server stores the steps-ramp ceiling (app-config `stepRampCap: true`), as last read. */
 export const serverHasStepRampCap = (): boolean => useAppConfig.getState().stepRampCap;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
@@ -226,12 +231,13 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
       const bodyMeasurements = body.bodyMeasurements === true;
       const gymRepeats = body.gymRepeats === true;
       const recipeImportUrl = body.recipeImportUrl === true;
+      const liveCommands = body.liveCommands === true;
       const stepRampCap = body.stepRampCap === true;
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, stepRampCap, fetchedAt: t, cachedFor: installed });
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, stepRampCap, fetchedAt: t, cachedFor: installed });
       try {
         Storage.setItemSync(
           APP_CONFIG_KEY,
-          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, stepRampCap, fetchedAt: t, cachedFor: installed }),
+          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, stepRampCap, fetchedAt: t, cachedFor: installed }),
         );
       } catch {
         // cache only
@@ -262,5 +268,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, stepRampCap: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, stepRampCap: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
 }
