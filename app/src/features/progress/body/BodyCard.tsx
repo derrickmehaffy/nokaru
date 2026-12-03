@@ -20,6 +20,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, label, sectionLabel } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { ChartFrame, type ChartRow } from '@/ui/ChartFrame';
 import { Icon } from '@/ui/Icon';
 import { averageOf, measurementsBetween, needsThird, saveMeasurement } from './data';
 import { pfmt, photoCopy } from './photos/copy';
@@ -28,6 +29,7 @@ import { bodyPhotos } from './photos/schema';
 import type { BodyMeasurementRow } from './schema';
 import { BODY_FIELDS, type BodyField } from './sites';
 import { bodyUnit, shown, toCm } from './units';
+import { shortDate } from '../logic';
 
 /** How far back the trend reads. */
 const TREND_DAYS = 365;
@@ -51,7 +53,6 @@ export const bodyCopy = {
   save: 'Save',
   cancel: 'Cancel',
   invalid: 'Check the numbers: each is between {lo} and {hi} {unit}.',
-  latest: '{site}: {value} {unit}',
   spoken: '{site}: {count} {measurements}, latest {value} {unit}, first {first} {unit}',
 } as const;
 
@@ -156,14 +157,11 @@ function SiteTrend({ site, rows, units }: { site: BodyField; rows: readonly Body
   const hi = Math.max(...vals);
   const H = 32;
   const unit = unitOf(units);
+  const summary = fmt(bodyCopy.spoken, { site: SITE_LABEL[site], count: vals.length, measurements: vals.length === 1 ? 'measurement' : 'measurements', value: shown(vals[vals.length - 1], units), first: shown(vals[0], units), unit });
+  // Every measurement of the site, oldest first, under "Show as list" (ChartFrame)
+  const list: ChartRow[] = points.map((r) => ({ key: r.localDate, label: shortDate(r.localDate), value: `${shown(r[site] as number, units)} ${unit}` }));
   return (
-    <View
-      testID={`body-trend-${site}`}
-      accessible
-      accessibilityLabel={fmt(bodyCopy.spoken, { site: SITE_LABEL[site], count: vals.length, measurements: vals.length === 1 ? 'measurement' : 'measurements', value: shown(vals[vals.length - 1], units), first: shown(vals[0], units), unit })}
-      style={{ gap: 4 }}
-    >
-      <Text style={[body, { color: t.text }]}>{fmt(bodyCopy.latest, { site: SITE_LABEL[site], value: shown(vals[vals.length - 1], units), unit })}</Text>
+    <ChartFrame testID={`body-trend-${site}`} bare title={SITE_LABEL[site]} summary={summary} rows={list}>
       <View style={[styles.spark, { height: H }]}>
         {vals.map((v, i) => (
           <View key={points[i].localDate} style={styles.slot}>
@@ -171,7 +169,7 @@ function SiteTrend({ site, rows, units }: { site: BodyField; rows: readonly Body
           </View>
         ))}
       </View>
-    </View>
+    </ChartFrame>
   );
 }
 
