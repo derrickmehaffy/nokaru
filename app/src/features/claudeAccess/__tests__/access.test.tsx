@@ -312,6 +312,18 @@ it('"Changes by Claude ›" is its own row (the cover screen stays short), with 
   expect(await screen.findByTestId('claude-changes-row')).toHaveTextContent(/Changes by Claude/);
   // With per-area access the intro no longer says apps can't change anything
   expect(screen.getByTestId('claude-intro')).toHaveTextContent(/only where you allow it below\.$/);
+  expect(screen.getByTestId('claude-intro')).not.toHaveTextContent(/water/);
+});
+
+it('the intro names water once the server logs water (app-config mcpWater; QA 2 on #584)', async () => {
+  useAppConfig.setState({ mcpWater: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins, water and days off only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpWater: false });
+  }
 });
 
 // QA 1 on #256: at 200% the bare host wrapped as "mcp-inspector.exampl/e"
