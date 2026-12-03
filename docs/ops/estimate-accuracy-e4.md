@@ -16,6 +16,9 @@ about $15 typical, **hard cap $25**). No session, no CI job and no server ever r
 
 ## 2. Run it
 
+Use an up-to-date checkout of `main`. If `server/node_modules` isn't there yet, install it once
+with `cd server && npm ci` (the project's own lockfile, no new packages).
+
 In a terminal, **export the key in your shell** (paste it at the prompt; don't type it into a
 script or a file), then run one command:
 
