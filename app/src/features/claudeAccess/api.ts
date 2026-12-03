@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
 
+import { serverHasLiveCommands } from '@/features/appConfig/appConfig';
 import { parseLevels, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
@@ -128,12 +129,18 @@ const ChangeSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   at: z.string(),
   tool: z.string(),
-  type: z.enum(['meal', 'weight', 'day_off']),
+  // 'gym': a voice-logged gym command (mcp-live-gym.md §8a), only when the app asks (?include=gym)
+  type: z.enum(['meal', 'weight', 'day_off', 'gym']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
   undoable: z.boolean(),
   undoneAt: z.string().nullable(),
+  /** Gym items only: the command's last status (null once purged unsettled). No numbers, no exercise. */
+  live: z
+    .object({ sessionClientId: z.string().nullable().optional(), status: z.enum(['pending', 'applied', 'refused']).nullable() })
+    .nullable()
+    .optional(),
 });
 export type ClaudeChange = z.infer<typeof ChangeSchema>;
 /** The server's page size cap (requirement 22). */
@@ -145,7 +152,8 @@ const ChangesPage = z.object({ changes: z.array(z.unknown()), nextBefore: z.unio
 /** GET /api/me/claude-changes?before=: newest first, 50 a page. No entry text or numbers: the app looks those up locally. */
 export async function fetchClaudeChanges(before?: string): Promise<{ changes: ClaudeChange[]; nextBefore: string | null }> {
   if (demo && inDemo()) return demo.demoChanges(before);
-  const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}) });
+  // Gym items only when the server takes live commands (§8a): an older server never sees `include`
+  const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(serverHasLiveCommands() ? { include: 'gym' } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
   const changes: ClaudeChange[] = [];
   for (const c of body.changes) {

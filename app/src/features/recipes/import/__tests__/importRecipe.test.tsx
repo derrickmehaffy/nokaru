@@ -222,3 +222,131 @@ describe('New recipe without an import', () => {
     expect(screen.queryByTestId('recipe-source')).toBeNull();
   });
 });
+
+describe('import from a link (recipe-import.md §5)', () => {
+  const LINK_ANSWER = { ...ANSWER, site: 'example.com' };
+  const linkOnly = () => useAppConfig.setState({ recipeImportPhoto: false, recipeImportUrl: true });
+
+  it('the entry and the link field only with recipeImportUrl; link alone shows no photo buttons', async () => {
+    useAppConfig.setState({ recipeImportPhoto: false, recipeImportUrl: false });
+    await renderRouter(routes, { initialUrl: '/' });
+    await waitFor(() => expect(listRecipes).toHaveBeenCalled());
+    expect(screen.queryByText(IMPORT_COPY.entry)).toBeNull();
+
+    linkOnly();
+    await fireEvent.press(await screen.findByText(IMPORT_COPY.entry));
+    expect(await screen.findByLabelText(IMPORT_COPY.linkA11y)).toBeOnTheScreen();
+    expect(screen.queryByText(IMPORT_COPY.camera)).toBeNull();
+  });
+
+  it('photo only: no link field', async () => {
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    await screen.findByText(IMPORT_COPY.camera);
+    expect(screen.queryByLabelText(IMPORT_COPY.linkA11y)).toBeNull();
+  });
+
+  it('paste → import → New recipe filled in, Source is the site only → saved; the link is kept nowhere', async () => {
+    useAppConfig.setState({ recipeImportUrl: true });
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    await fireEvent.changeText(await screen.findByLabelText(IMPORT_COPY.linkA11y), ' https://example.com/recipes/chili?ref=share ');
+    api.mockResolvedValueOnce({ data: LINK_ANSWER });
+    await fireEvent.press(screen.getByText(IMPORT_COPY.linkImport));
+
+    await screen.findByTestId('recipe-import-banner');
+    expect(screen.getByText('Imported from example.com · check everything before saving.')).toBeOnTheScreen();
+    expect(screen.getByTestId('recipe-source')).toHaveProp('value', 'Imported from example.com');
+    expect(api.mock.calls[0][0]).toBe('/api/recipes/import');
+    expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({ data: { url: 'https://example.com/recipes/chili?ref=share' } });
+
+    await fireEvent.press(screen.getByText('Add recipe'));
+    await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
+    const payload = JSON.stringify(db.select().from(outbox).get()!.payload);
+    expect(payload).toContain('Imported from example.com');
+    expect(payload).not.toContain('/recipes/chili');
+    expect(payload).not.toContain('ref=share');
+  });
+
+  it('a site too long to name: Source says "a link"', async () => {
+    linkOnly();
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    await fireEvent.changeText(await screen.findByLabelText(IMPORT_COPY.linkA11y), 'https://example.com/chili');
+    api.mockResolvedValueOnce({ data: { ...LINK_ANSWER, site: null } });
+    await fireEvent.press(screen.getByText(IMPORT_COPY.linkImport));
+    expect(await screen.findByTestId('recipe-source')).toHaveProp('value', 'Imported from a link');
+  });
+
+  it('not an https web address: said here, nothing sent', async () => {
+    linkOnly();
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    await fireEvent.changeText(await screen.findByLabelText(IMPORT_COPY.linkA11y), 'http://example.com/chili');
+    await fireEvent.press(screen.getByText(IMPORT_COPY.linkImport));
+    expect(await screen.findByTestId('recipe-import-message')).toHaveTextContent(IMPORT_COPY.linkNotHttps);
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['import_failed', 422, IMPORT_COPY.linkFailed],
+    ['import_unavailable', 503, IMPORT_COPY.linkBusy],
+    ['invalid_url', 400, IMPORT_COPY.linkInvalid],
+  ])('%s: its own message, the link stays in the field, Type it instead is offered', async (code, status, message) => {
+    linkOnly();
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    await fireEvent.changeText(await screen.findByLabelText(IMPORT_COPY.linkA11y), 'https://example.com/chili');
+    api.mockRejectedValueOnce(new apiClient.ApiError('server', { status, body: { error: { details: { code } } } }));
+    await fireEvent.press(screen.getByText(IMPORT_COPY.linkImport));
+    expect(await screen.findByTestId('recipe-import-message')).toHaveTextContent(message);
+    expect(screen.getByLabelText(IMPORT_COPY.linkA11y)).toHaveProp('value', 'https://example.com/chili');
+    expect(screen.getByText(IMPORT_COPY.typeInstead)).toBeOnTheScreen();
+  });
+
+  it('no recipe on the page', async () => {
+    linkOnly();
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    await fireEvent.changeText(await screen.findByLabelText(IMPORT_COPY.linkA11y), 'https://example.com/');
+    api.mockResolvedValueOnce({ data: { kind: 'unknown', wanted: 'recipe', site: 'example.com' } });
+    await fireEvent.press(screen.getByText(IMPORT_COPY.linkImport));
+    expect(await screen.findByTestId('recipe-import-message')).toHaveTextContent(IMPORT_COPY.linkNoRecipe);
+  });
+
+  it('offline: Import is off, it says why, and the typed link stays', async () => {
+    linkOnly();
+    useNetwork.setState({ online: false });
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    expect(await screen.findByText(IMPORT_COPY.linkOffline)).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText(IMPORT_COPY.linkA11y), 'https://example.com/chili');
+    expect(screen.getByRole('button', { name: IMPORT_COPY.linkImport })).toBeDisabled();
+    await fireEvent.press(screen.getByText(IMPORT_COPY.linkImport));
+    expect(api).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(IMPORT_COPY.linkA11y)).toHaveProp('value', 'https://example.com/chili');
+  });
+
+  it('offline with photo and link: one note that covers both, and submitting the link adds no second one', async () => {
+    useAppConfig.setState({ recipeImportPhoto: true, recipeImportUrl: true });
+    useNetwork.setState({ online: false });
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    expect(await screen.findByText(IMPORT_COPY.bothOffline)).toBeOnTheScreen();
+    expect(screen.queryByText(IMPORT_COPY.offline)).toBeNull();
+    expect(screen.queryByText(IMPORT_COPY.linkOffline)).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText(IMPORT_COPY.linkA11y), 'https://example.com/chili');
+    await fireEvent(screen.getByLabelText(IMPORT_COPY.linkA11y), 'submitEditing');
+    await fireEvent.press(screen.getByText(IMPORT_COPY.camera));
+    expect(screen.getAllByText(IMPORT_COPY.bothOffline)).toHaveLength(1);
+    expect(screen.queryByTestId('recipe-import-message')).toBeNull();
+    expect(api).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(IMPORT_COPY.linkA11y)).toHaveProp('value', 'https://example.com/chili');
+  });
+
+  it('Cancel while the page is read: a late answer fills nothing', async () => {
+    linkOnly();
+    let answer!: (v: unknown) => void;
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    api.mockImplementation((path: string) => (path === '/api/recipes/import' ? new Promise((r) => (answer = r)) : Promise.reject(new Error('not in this test'))));
+    await fireEvent.changeText(await screen.findByLabelText(IMPORT_COPY.linkA11y), 'https://example.com/chili');
+    await fireEvent.press(screen.getByText(IMPORT_COPY.linkImport));
+    await fireEvent.press(await screen.findByText(IMPORT_COPY.cancel));
+    expect(await screen.findByLabelText(IMPORT_COPY.linkA11y)).toBeOnTheScreen();
+    await act(async () => answer({ data: LINK_ANSWER }));
+    expect(peekRecipePrefill()).toBeNull();
+    expect(screen.queryByTestId('recipe-form')).toBeNull();
+  });
+});

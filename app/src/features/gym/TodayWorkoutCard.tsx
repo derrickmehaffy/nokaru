@@ -47,6 +47,7 @@ import { exerciseInfo } from './library';
 import { useProfileToday } from './profileDate';
 import { holdsIncrease, isCleared, useReadiness } from './readiness';
 import { MIN_TARGET } from './ui';
+import { LABEL_CHAR_DP, MEASURE_WIDTH } from './lineFit';
 
 /** Lifts named on line 3 before "+N" (the owner's mock: two). */
 export const NAMED_LIFTS = 2;
@@ -117,13 +118,8 @@ export function lineWith(n: Pick<NextLine, 'summary' | 'names' | 'units' | 'lift
   return [n.summary, ...shown, ...(rest > 0 ? [fmt('today.next.more', { n: rest })] : [])].join(' · ');
 }
 
-/**
- * About how wide a Label character is, in dp at 1× text (Inter 13; COVER's estimate). Only the
- * first frame's guess now: line 3 is fitted by measuring its candidates (fitLine's `measured`).
- */
-export const LABEL_CHAR_DP = 6.2;
-/** The hidden measuring row's width: wider than any line 3, so each candidate lays out uncut. */
-export const MEASURE_WIDTH = 4000;
+// The estimate and the measuring row's width (lineFit.ts, shared with the gym card's "Last time").
+export { LABEL_CHAR_DP, MEASURE_WIDTH };
 
 /**
  * Line 3's candidates, in fit order (PM): for each count of names, most first, the names with

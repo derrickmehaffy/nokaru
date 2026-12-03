@@ -48,6 +48,53 @@ before the first such change.
   profile. If `stepsChangedWeekOf === W`, another device already applied this week's change: don't
   apply it again. Then send it with `PATCH { stepsTarget }`.
 
+## `stepRampCap`: the step goal's ceiling (1.7)
+
+The PM's pick of S3 from Research's water and steps check (#522): the user chooses how high the
+automatic steps ramp goes. Today it's a fixed 8,000.
+
+| Field | Type | Rules |
+|---|---|---|
+| `stepRampCap` | integer 6,000–12,000, a multiple of 1,000, or `null` | `null` (and absent) means **8,000**, today's cap. Anything else is 400 |
+
+- **Writes:**
+  - a `PUT` that **leaves it out keeps it**, like `waterGoalMl`, so an older app never resets it;
+    a `PUT` that sends it, `null` included, sets it;
+  - `PATCH` changes it like any field;
+  - the profile always answers it, `null` until set;
+  - the app sends it only when a change carries it, through its offline profile patch, and its
+    `profileInputOf` doesn't copy it from a fetched profile (as for `targetsVersion`).
+- **The ramp (shared `stepRamp`):** its input gains an optional `cap`, defaulting to 8,000 and
+  clamped to 6,000–12,000. Every rule is unchanged apart from using that cap:
+  - a raise is `min(target + 1,000, cap)`;
+  - at or above the cap, the ramp holds (`atCap`);
+  - **lowering the cap below the current target never lowers the target.** The ramp just holds;
+    a lower target is the user's own change, or the existing step-back offer.
+- **Unchanged:** the slow-loss check-in's "+3,000 steps" offer keeps its own ceiling of 15,000
+  (`stepsOfferMax`). The minimum target and the step-back rules don't change either.
+- **Announced:** `GET /api/app-config` answers **`stepRampCap: true`**, a literal `true`. Without
+  it, the app doesn't offer the setting or send the field, because an older server's `PATCH`
+  refuses an unknown key and its `PUT` drops it silently.
+- **No migration:** it's a new nullable column, and existing rows read `null` (8,000).
+- **Not on the connector:** the steps target is already readable through `get_targets`, and the cap
+  isn't returned.
+- **Tests:**
+  - shared: the check-in vectors gain ramp cases at caps of 6,000, 10,000 and 12,000, plus a cap
+    below the current target holding;
+  - server: stored and returned, out-of-range and non-multiple values 400, omit keeps on `PUT`,
+    `null` clears, and the flag.
+- **Design review:**
+  1. **What the server can't tell apart:** an app that never offered the setting from a user who
+     kept the default. It doesn't need to, because both read as 8,000.
+  2. **Older apps:** they don't send it, so their `PUT` keeps it. Their ramp stays at 8,000, which
+     only matters for someone who chose another cap on a newer app: a cap above 8,000 isn't
+     reached there, and **a cap below 8,000 can be passed**, because an older app may raise a
+     target that meets it (6,000 to 7,000, then 8,000) and write that back (QA 3 on #535). This is
+     accepted, since the owner uses the current app.
+  3. **Offline:** a profile field, sent with the profile's usual write; the ramp runs on the phone.
+  4. **Abuse:** a closed range of seven values, and it can't push a target past 12,000.
+  5. **Privacy:** no new data beyond a preference; nothing is logged.
+
 ## `formulaBasis` (was `sex`)
 
 `formulaBasis` is `male`, `female` or `average`. It's **the basis of the calorie formula, not an
@@ -75,6 +122,9 @@ The `average` numbers are named constants in `targets.ts` (`BMR_CONSTANT`, `CALO
   database.
 
 ## Starting targets (`computeTargets`)
+
+These are **version 1**. Version 2 (× 1.4, and 2.0 g protein per kg of goal weight) and the
+profile's `targetsVersion` are in [`targets-v2.md`](targets-v2.md).
 
 - **BMR:** `10 × weightKg + 6.25 × heightCm − 5 × age + BMR_CONSTANT[formulaBasis]`.
 - **TDEE:** BMR × **1.2, always** (spec §10). The starting target is deliberately conservative,

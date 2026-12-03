@@ -4,7 +4,7 @@
  * undoable; undo's answers in words; the app's host as plain text.
  */
 import * as SecureStore from 'expo-secure-store';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Profile } from '@nokaru/shared';
 
@@ -18,6 +18,7 @@ import { useProfile } from '@/state/profile';
 import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ChangesScreen } from '../ChangesScreen';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
@@ -195,4 +196,43 @@ it('pages of 50, following nextBefore until it is null', async () => {
 it('empty', async () => {
   await renderIt();
   expect(await screen.findByTestId('claude-changes-empty')).toHaveTextContent('No changes by Claude in the last 30 days.');
+});
+
+describe('voice-logged gym commands (mcp-live-gym.md §8a)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false }));
+  const gymItem = (id: string, tool: string, status: 'pending' | 'applied' | 'refused' | null) =>
+    change(id, { tool, type: 'gym', documentId: null, clientId: `cmd-${id}`, undoable: false, undoneAt: null, live: { sessionClientId: 'sess-1', status } } as Partial<Change>);
+
+  it('asks for them only while the server takes live commands', async () => {
+    await renderIt();
+    await screen.findByTestId('claude-changes-empty');
+    expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50');
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym'));
+  });
+
+  it('each says what was done and where it stands, with no Undo, no numbers and no exercise', async () => {
+    useAppConfig.setState({ liveCommands: true });
+    list = [
+      gymItem('g4', 'log_set', 'pending'),
+      gymItem('g3', 'log_set', 'applied'),
+      gymItem('g2', 'do_later', 'refused'),
+      gymItem('g1', 'undo_last', null),
+      change('c1'),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-g4')).toHaveTextContent(/^Logged a set by voice · waiting for your phone20 min ago · claude\.​ai$/);
+    expect(screen.getByTestId('claude-change-g3')).toHaveTextContent(/^Logged a set by voice · added on your phone/);
+    expect(screen.getByTestId('claude-change-g2')).toHaveTextContent(/^Moved a lift to later · not added/);
+    // Purged while still pending: unknown, so no suffix
+    expect(screen.getByTestId('claude-change-g1')).toHaveTextContent(/^Undid a voice-logged set20 min ago/);
+    for (const id of ['g4', 'g3', 'g2', 'g1']) {
+      expect(screen.queryByTestId(`claude-change-undo-${id}`)).toBeNull();
+      expect(screen.queryByTestId(`claude-change-note-${id}`)).toBeNull();
+    }
+    // The meal still has its Undo
+    expect(screen.getByTestId('claude-change-undo-c1')).toBeOnTheScreen();
+  });
 });

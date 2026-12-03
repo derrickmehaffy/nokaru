@@ -58,9 +58,9 @@ const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00
 const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
   startWeightKg: lbToKg(225),
   goalWeightKg: lbToKg(182),
@@ -133,7 +133,7 @@ describe('Progress › Steps', () => {
     expect(screen.getByTestId('steps-progress-at-target')).toHaveTextContent('At target 2 of 7 days');
     expect(screen.queryByTestId('steps-progress-no-target')).toBeNull();
     await layoutBars();
-    expect(screen.getByTestId('steps-progress-target')).toBeOnTheScreen();
+    expect(screen.getByTestId('steps-progress-target', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByLabelText('Steps, last 7 days: average 7,000 a day, target 8,000. At target 2 of 7 days.')).toBeOnTheScreen();
   });
 
@@ -146,7 +146,7 @@ describe('Progress › Steps', () => {
     await fireEvent.press(screen.getByRole('radio', { name: 'Steps: Last 30 days' }));
     expect(screen.getByTestId('steps-progress-avg')).toHaveTextContent('Avg 6,000 a day');
     await layoutBars();
-    expect(screen.queryByTestId('steps-progress-target')).toBeNull();
+    expect(screen.queryByTestId('steps-progress-target', { includeHiddenElements: true })).toBeNull();
   });
 
   it('nothing stored: says steps come from Health Connect', async () => {

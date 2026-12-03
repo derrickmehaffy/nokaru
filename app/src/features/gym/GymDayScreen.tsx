@@ -87,7 +87,14 @@ import {
   slotName,
   slotOrder,
   toSessionInput,
-  toggleSetDone,
+  addWorkingSet,
+  hasSetAfter,
+  removeWarmup,
+  setWeight,
+  tickSet,
+  applyToSetsAfter,
+  warmupToWorking,
+  withSetWeight,
   type CardioTimer,
   type GymDraft,
   type RestState,
@@ -120,7 +127,8 @@ import {
   weightStepText,
 } from './plan';
 import { estimateMinutes, rowWeight, startInputs } from './preview';
-import { firstTimeLine, hintLine, lastLine } from './progress';
+import { firstTimeLine, hintLine, lastLine, lastLineFit } from './progress';
+import { MEASURE_WIDTH } from './lineFit';
 import { extendRest, newRest, remainingMs, shortenRest } from './timer';
 import {
   Card,
@@ -145,6 +153,8 @@ import { RecoveryLine, recoveryLineShows, workingSetDoneOn } from './RecoveryLin
 import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
+import { SetWeightSheet } from './SetWeightSheet';
+import { labelSlop, MenuItem, SET_LABEL_MIN, SetName } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -324,8 +334,10 @@ function GymDay({
   // large-text layout (the warm-up words over their buttons, the Start now cue as an icon) and the
   // pane's rest bar is the one-row bar.
   const narrowPanes = wide && listWidth < LIST_PANE_DP;
+  // The frame pads the navigation bar's inset (as #534's frames), so the list and the dock end above
+  // the bar: the dock's room no longer counts it.
   const dockRoom = Math.max(
-    wide ? paneFooterEstimate(fontScale, insets.bottom, width) : restDockEstimate(fontScale, insets.bottom),
+    wide ? paneFooterEstimate(fontScale, 0, width) : restDockEstimate(fontScale, 0),
     dockMeasured[dockKey],
   );
 
@@ -375,11 +387,11 @@ function GymDay({
   const revealWeight = useCallback(() => {
     const exId = weightFocus.current;
     if (!exId || keyboardHeight.current <= 0) return;
-    // Android's keyboard height leaves out the navigation bar under it; the list runs under both
-    // (edge to edge, the window doesn't resize), so the bar's inset is added back.
-    const cover = Math.max(keyboardHeight.current + insets.bottom, dockNow.current?.height ?? 0);
+    // Android's keyboard height leaves out the navigation bar under it, and the list ends above the
+    // bar (the frame pads its inset): the keyboard covers its own height of the list.
+    const cover = Math.max(keyboardHeight.current, dockNow.current?.height ?? 0);
     revealRow(exId, 'weight', cover, KEYBOARD_GAP);
-  }, [revealRow, insets.bottom]);
+  }, [revealRow]);
   const cardScrollProps = {
     ref: attachCardScroll,
     scrollEventThrottle: 16,
@@ -396,12 +408,15 @@ function GymDay({
     },
     onLayout: (e: LayoutChangeEvent) => {
       geom.current.height = e.nativeEvent.layout.height;
+      tryFirstReveal();
     },
     onTouchStart: () => {
       fingerDown.current = true;
+      tryFirstReveal();
     },
     onScrollBeginDrag: () => {
       fingerDown.current = true;
+      tryFirstReveal();
     },
     onTouchEnd: () => {
       fingerDown.current = false;
@@ -413,6 +428,83 @@ function GymDay({
       fingerDown.current = false;
     },
   };
+  // Large text, the first open of a session's gym day (PM ruling on #564): the card's head, lines
+  // and weight row put the active set below the fold at 2.0, so once the open card and its rows are
+  // laid out the list scrolls the active set into view (with Set 1 under a warm-up row), the way
+  // GD5 brings the next set up, and the screen reader's focus goes to that set's tick. Once per
+  // session (firstRevealDone), counted once it has scrolled, found the set already in view, or a
+  // finger has touched the list: then never again on a re-render, a return from a sheet, a fold or a
+  // resume. Rows not laid out in time (2 s) end this open's try only, so the next open still does it
+  // (QA 1). A jump, not an animation, under reduced motion.
+  // Armed at large text; the clock starts at the first layout. The draft is read as saved (initDraft
+  // saves a new one), since the screen's own draft state comes later in this component.
+  const firstRevealRef = useRef<{ until: number | null } | null>(largeText ? { until: null } : null);
+  const firstRevealCard = useRef<string | null>(null);
+  const activeTick = useRef<ComponentRef<typeof View>>(null);
+  const reduceMotion = useRef(false);
+  const firstFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tryFirstReveal = useCallback(() => {
+    const p = firstRevealRef.current;
+    const exId = firstRevealCard.current;
+    if (!p) return;
+    const d = loadDraft();
+    if (!d || firstRevealDone.has(d.clientId)) {
+      firstRevealRef.current = null;
+      return;
+    }
+    // The clock starts at this mount's first layout.
+    if (p.until === null) p.until = Date.now() + FIRST_REVEAL_WAIT_MS;
+    if (fingerDown.current) {
+      firstRevealDone.add(d.clientId);
+      firstRevealRef.current = null;
+      return;
+    }
+    if (Date.now() > p.until) {
+      firstRevealRef.current = null;
+      return;
+    }
+    const g = geom.current;
+    const cardY = exId ? g.card[exId] : undefined;
+    const slot = SLOT_EXERCISES.find((x) => x.id === exId)?.slot;
+    if (!exId || !slot || cardY === undefined || g.height <= 0) return;
+    const sets = d.exercises[slot].sets;
+    const active = sets.findIndex((x) => !x.done);
+    if (active < 0) {
+      firstRevealRef.current = null;
+      return;
+    }
+    // A warm-up's row comes with the first working set under it (Set 1 on screen, PM). All warm-ups
+    // share one row, laid out under the first one's index, whichever of them is active (QA 1).
+    const rowOf = (i: number) => (sets[i].warmup ? sets.findIndex((x) => x.warmup) : i);
+    const working = sets[active].warmup ? sets.findIndex((x, i) => i > active && !x.warmup && !x.done) : active;
+    const from = g.rows[`${exId}/${rowOf(active)}`];
+    const to = g.rows[`${exId}/${rowOf(working < 0 ? active : working)}`];
+    if (!from || !to) return;
+    // A rest still running (a resume mid-rest) covers the list's end with the dock: wait for its height.
+    const dock = dockNow.current;
+    if (d.rest && !dock) return;
+    firstRevealRef.current = null;
+    firstRevealDone.add(d.clientId);
+    const top = cardY + from.y;
+    const dy = revealBy(top, to.y + to.height - from.y, { offset: g.offset, height: g.height, cover: dock?.height ?? 0 }, CARD_TOP_GAP);
+    if (dy > 0) cardScroll.current?.scrollTo({ y: g.offset + dy, animated: !reduceMotion.current });
+    firstFocusTimer.current = setTimeout(() => {
+      firstFocusTimer.current = null;
+      if (activeTick.current) AccessibilityInfo.sendAccessibilityEvent(activeTick.current, 'focus');
+    }, CARD_FOCUS_DELAY_MS);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((on) => {
+        if (live) reduceMotion.current = on;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      if (firstFocusTimer.current) clearTimeout(firstFocusTimer.current);
+    };
+  }, []);
   // After Start now, Busy or Do later (task QW): the newly current card's top is brought into view
   // once that card is laid out, below the sticky header and above the rest bar, the way GD5 brings
   // the next set up. Never with a finger on the list. The request expires, so a later layout of the
@@ -420,6 +512,9 @@ function GymDay({
   const pendingCardTop = useRef<{ exId: string; until: number } | null>(null);
   const onCardLayout = useCallback((exId: string, y: number) => {
     geom.current.card[exId] = y;
+    // The first open's card is the first one laid out (only the open card reports its layout).
+    if (firstRevealRef.current && firstRevealCard.current === null) firstRevealCard.current = exId;
+    tryFirstReveal();
     const p = pendingCardTop.current;
     if (!p || p.exId !== exId) return;
     pendingCardTop.current = null;
@@ -429,10 +524,14 @@ function GymDay({
     const cover = dockNow.current?.height ?? 0;
     const to = cardTopTarget(y, { offset: g.offset, height: g.height, cover }, CARD_HEAD, CARD_TOP_GAP);
     if (to !== null) cardScroll.current?.scrollTo({ y: to, animated: true });
-  }, []);
-  const onRowLayout = useCallback((exId: string, row: string, box: Box) => {
-    geom.current.rows[`${exId}/${row}`] = box;
-  }, []);
+  }, [tryFirstReveal]);
+  const onRowLayout = useCallback(
+    (exId: string, row: string, box: Box) => {
+      geom.current.rows[`${exId}/${row}`] = box;
+      tryFirstReveal();
+    },
+    [tryFirstReveal],
+  );
   const onWeightFocus = useCallback(
     (exId: string | null) => {
       weightFocus.current = exId;
@@ -514,8 +613,9 @@ function GymDay({
       const resting = draftRef.current.rest !== null;
       dockNow.current = { height: raw, resting };
       if (resting) revealPending(raw);
+      tryFirstReveal();
     },
-    [dockKey, revealPending, restBig],
+    [dockKey, revealPending, restBig, tryFirstReveal],
   );
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {
@@ -610,6 +710,13 @@ function GymDay({
   // The warm-up sheet: which lift's which warm-up (by its step, so the row is found again after edits).
   const [warmupFor, setWarmupFor] = useState<{ slot: SlotId; step: 1 | 2 } | null>(null);
   const warmupButton = useRef<ComponentRef<typeof View>>(null);
+  // A working set's weight sheet: which lift's which set (by its setIndex, so the row is found again
+  // after a warm-up row comes or goes above it).
+  const [setFor, setSetFor] = useState<{ slot: SlotId; setIndex: number } | null>(null);
+  const setButton = useRef<ComponentRef<typeof View>>(null);
+  // The warm-up row's menu (⋯ on its label): which lift's.
+  const [warmupMenuFor, setWarmupMenuFor] = useState<SlotId | null>(null);
+  const warmupMenuButton = useRef<ComponentRef<typeof View>>(null);
 
   // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
   useEffect(() => {
@@ -731,19 +838,11 @@ function GymDay({
     const cur = draftRef.current.exercises[e.slot].sets[setIdx];
     const nowDone = !cur.done;
     const at = clockNow();
-    // A warm-up keeps what was lifted once ticked; unticked (and never adjusted), it follows the
-    // lift's weight again.
-    const lifted = cur.warmup ? warmupWeightOf(e.slot, cur) : null;
-    patchExercise(e.slot, (x) => ({
-      ...x,
-      sets: toggleSetDone(x.sets, setIdx, at).map((s, i) => {
-        if (i !== setIdx || !s.warmup) return s;
-        if (nowDone) return { ...s, weight: lifted! };
-        if (s.adjusted) return s;
-        const { weight: _w, ...rest } = s;
-        return rest;
-      }),
-    }));
+    // A set keeps what was lifted once ticked (a done set never changes by itself); unticked (and
+    // never changed on its own), it follows its default again: the lift's weight, or a warm-up's
+    // suggestion from it.
+    const lifted = setWeight(draftRef.current.exercises[e.slot], setIdx, platesSetupOf(e.slot));
+    patchExercise(e.slot, (x) => ({ ...x, sets: tickSet(x.sets, setIdx, at, lifted) }));
     if (nowDone) {
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
@@ -965,7 +1064,7 @@ function GymDay({
 
   if (saved) {
     return (
-      <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
         <ScrollView contentContainerStyle={[{ padding: 20, gap: 16 }, column]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Text accessibilityRole="header" style={[headline, { color: t.text, flex: 1 }]}>
@@ -1111,15 +1210,15 @@ function GymDay({
       onDone={() => markCardioDone('finisher')}
     />
   );
-  // Out of the list's flow: absolutely placed at the bottom of the screen, above the navigation
-  // bar's inset, over the end of the list.
+  // Out of the list's flow: absolutely placed at the bottom of the frame (which ends above the
+  // navigation bar), over the end of the list.
   const dockStyle = {
     position: 'absolute' as const,
     left: 0,
     right: 0,
     bottom: 0,
     paddingTop: DOCK_PAD,
-    paddingBottom: DOCK_PAD + insets.bottom,
+    paddingBottom: DOCK_PAD,
     backgroundColor: t.gymBg,
   };
   const finishButton = (
@@ -1247,26 +1346,24 @@ function GymDay({
         }
         onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
         warmupWeights={draft.exercises[cardEx.slot].sets.map((s) => (s.warmup ? warmupWeightOf(cardEx.slot, s) : 0))}
+        setWeights={draft.exercises[cardEx.slot].sets.map((_, i) => setWeight(draft.exercises[cardEx.slot], i, platesSetupOf(cardEx.slot)))}
         onAdjustWarmup={(setIdx) => {
           const s = draft.exercises[cardEx.slot].sets[setIdx];
           if (s?.warmup) setWarmupFor({ slot: cardEx.slot, step: s.step === 2 ? 2 : 1 });
         }}
         warmupRef={warmupButton}
+        onAdjustSet={(setIdx) => {
+          const s = draft.exercises[cardEx.slot].sets[setIdx];
+          if (s && !s.warmup) setSetFor({ slot: cardEx.slot, setIndex: s.setIndex });
+        }}
+        setRef={setButton}
+        activeTickRef={activeTick}
+        onWarmupMore={() => setWarmupMenuFor(cardEx.slot)}
+        warmupMoreRef={warmupMenuButton}
         onCardLayout={onCardLayout}
         onRowLayout={onRowLayout}
         onWeightFocus={onWeightFocus}
-        onAddSet={() =>
-          patchExercise(cardEx.slot, (x) => {
-            const working = x.sets.filter((s) => !s.warmup);
-            return {
-              ...x,
-              sets: [
-                ...x.sets,
-                { setIndex: working.length + 1, warmup: false, reps: cardEx.repRange[0], done: false },
-              ],
-            };
-          })
-        }
+        onAddSet={() => patchExercise(cardEx.slot, (x) => addWorkingSet(x, cardEx.repRange[0]))}
       />
     ) : null;
 
@@ -1295,6 +1392,16 @@ function GymDay({
             weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)), dir, x.unit, MAX_WEIGHT),
           }))
         }
+        onTypeWeight={(weight) => patchWarmup((s) => ({ ...s, weight }))}
+        onUseAfter={
+          hasSetAfter(warmupSlot.sets, warmupIdx)
+            ? () => {
+                const slot = warmupFor.slot;
+                patchExercise(slot, (x) => ({ ...x, sets: applyToSetsAfter(x.sets, warmupIdx, setWeight(x, warmupIdx, platesSetupOf(slot))) }));
+                setWarmupFor(null);
+              }
+            : undefined
+        }
         onStepReps={(dir) =>
           patchWarmup((s, x) => ({
             ...s,
@@ -1307,6 +1414,82 @@ function GymDay({
         returnFocusRef={warmupButton}
       />
     ) : null;
+
+  // A working set's weight sheet: that set's own weight (never the lift's), or "Use for the sets after this".
+  const setSlot = setFor ? draft.exercises[setFor.slot] : null;
+  const setIdx = setFor && setSlot ? setSlot.sets.findIndex((s) => !s.warmup && s.setIndex === setFor.setIndex) : -1;
+  const setWeightSheet =
+    setFor && setSlot && setIdx >= 0 ? (
+      <SetWeightSheet
+        machine={slotName(draft, setFor.slot)}
+        n={setFor.setIndex}
+        weight={setWeight(setSlot, setIdx)}
+        unit={setSlot.unit}
+        lift={parseWeight(setSlot.weightText)}
+        onStep={(dir) =>
+          patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, stepWeight(setWeight(x, setIdx), dir, x.unit, MAX_WEIGHT)) }))
+        }
+        onType={(weight) => patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, weight) }))}
+        onUseAfter={
+          hasSetAfter(setSlot.sets, setIdx)
+            ? () => {
+                patchExercise(setFor.slot, (x) => ({ ...x, sets: applyToSetsAfter(x.sets, setIdx, setWeight(x, setIdx)) }));
+                setSetFor(null);
+              }
+            : undefined
+        }
+        onClose={() => setSetFor(null)}
+        returnFocusRef={setButton}
+      />
+    ) : null;
+
+  // The warm-up row's menu: per warm-up, "Make it a working set" and "Remove this warm-up" (one tap,
+  // one action each). Either one fixes the lift's warm-up rows (no row comes back by itself).
+  const menuSlot = warmupMenuFor ? draft.exercises[warmupMenuFor] : null;
+  const menuWarmups = menuSlot ? menuSlot.sets.flatMap((s, i) => (s.warmup ? [i] : [])) : [];
+  const warmupAction = (slot: SlotId, idx: number, action: 'working' | 'remove') => {
+    setWarmupMenuFor(null);
+    patchExercise(slot, (x) => (action === 'working' ? warmupToWorking(x, idx, setWeight(x, idx, platesSetupOf(slot))) : removeWarmup(x, idx)));
+  };
+  const warmupMenu = (
+    <AdaptiveSheet
+      open={warmupMenuFor !== null && menuWarmups.length > 0}
+      onClose={() => setWarmupMenuFor(null)}
+      cover="bottom"
+      inner="anchored"
+      title={warmupMenuFor ? fmt('warmups.more.title', { machine: slotName(draft, warmupMenuFor) }) : ''}
+      testID={`warmup-menu-${warmupMenuFor ?? 'none'}`}
+      returnFocusRef={warmupMenuButton}
+    >
+      {warmupMenuFor ? (
+        <View style={{ gap: 8 }}>
+          {menuWarmups.flatMap((idx, k) => {
+            const n = k + 1;
+            const two = menuWarmups.length > 1;
+            return [
+              <MenuItem
+                key={`working-${n}`}
+                testID={`warmup-working-${warmupMenuFor}-${n}`}
+                icon="fitness_center"
+                text={two ? fmt('warmups.more.working.n', { n }) : copy['warmups.more.working']}
+                hint={copy['warmups.more.working.hint']}
+                onPress={() => warmupAction(warmupMenuFor, idx, 'working')}
+              />,
+              <MenuItem
+                key={`remove-${n}`}
+                testID={`warmup-remove-${warmupMenuFor}-${n}`}
+                icon="remove_circle"
+                text={two ? fmt('warmups.more.remove.n', { n }) : copy['warmups.more.remove']}
+                hint={copy['warmups.more.remove.hint']}
+                onPress={() => warmupAction(warmupMenuFor, idx, 'remove')}
+              />,
+            ];
+          })}
+          <GymButton testID={`warmup-menu-close-${warmupMenuFor}`} label={copy['lift.more.close']} onPress={() => setWarmupMenuFor(null)} />
+        </View>
+      ) : null}
+    </AdaptiveSheet>
+  );
 
   // Task QW, the cover only: the lifts that are fully done (every required set and the warm-up set
   // ticked) and not open fold into one row, just above the open card (or, with none open, where the
@@ -1370,7 +1553,9 @@ function GymDay({
   })();
 
   return (
-    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+    // The frame, not the list, clears the navigation bar (as #534's frames): on the cover the list
+    // ran under the bar, so at first open the "Up next" row sat under it and a tap there went Home.
+    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
       <View style={{ flex: 1 }}>
         {/* Task COVER: a slim top bar, one line, the stop-signs button inside it (nothing floats over
             the content). Two panes use the whole width; one column stays centred. */}
@@ -1414,7 +1599,7 @@ function GymDay({
               testID="gym-day-list"
               keyboardShouldPersistTaps="handled"
               style={{ width: listWidth, flexGrow: 0, flexShrink: 0 }}
-              contentContainerStyle={{ paddingTop: 8, gap: 8, paddingBottom: PANE_BOTTOM + insets.bottom }}
+              contentContainerStyle={{ paddingTop: 8, gap: 8, paddingBottom: PANE_BOTTOM }}
             >
               {gymSection}
               {warmupRow}
@@ -1553,6 +1738,8 @@ function GymDay({
         />
       ) : null}
       {warmupSheet}
+      {setWeightSheet}
+      {warmupMenu}
       {/* The recovery hint's "Why?" (COMMON §3: at screen level, never in the list). */}
       {recoveryShown ? <RecoveryInfoSheet hint={recoveryShown} visible={recoveryWhy} onClose={() => setRecoveryWhy(false)} /> : null}
       <GymsToastView />
@@ -1583,35 +1770,6 @@ function GymDay({
 /** Where a press landed, in window coordinates (an anchored menu opens there on the inner screen). */
 const anchorOf = (ev?: GestureResponderEvent): Anchor | undefined =>
   ev?.nativeEvent && typeof ev.nativeEvent.pageX === 'number' ? { x: ev.nativeEvent.pageX, y: ev.nativeEvent.pageY } : undefined;
-
-/** One ⋯ menu row: icon and words, a 56 dp target. */
-function MenuItem({ testID, icon, text, hint, onPress }: { testID: string; icon: string; text: string; hint: string; onPress: () => void }) {
-  const { t } = useTheme();
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={text}
-      accessibilityHint={hint}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: GYM_TARGET,
-        minWidth: GYM_TARGET,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        borderRadius: radii.md,
-        backgroundColor: t.surface2,
-        opacity: pressed ? 0.8 : 1,
-      })}
-    >
-      <Icon name={icon} size={22} color={t.text} />
-      <Text style={[title, { color: t.text, flexShrink: 1 }]}>{text}</Text>
-    </Pressable>
-  );
-}
 
 /**
  * "Saved on your phone. It'll sync when you're back online.": only while the session's op is
@@ -1665,7 +1823,15 @@ const CARD_HEAD = 64;
 const CARD_TOP_GAP = 8;
 /** How long a card-into-view request waits for the card's layout before it's dropped. */
 const CARD_TOP_WAIT_MS = 1000;
-/** The rest dock's padding above and below the bar (the bottom inset is added under it). */
+/** How long the first open's reveal waits for the open card and its rows to be laid out. */
+const FIRST_REVEAL_WAIT_MS = 2000;
+/** Sessions whose gym day has had its first-open reveal, for this runtime (see tryFirstReveal). */
+const firstRevealDone = new Set<string>();
+/** Tests only: forget which sessions had their first-open reveal (a new runtime). */
+export function resetFirstRevealForTests(): void {
+  firstRevealDone.clear();
+}
+/** The rest dock's padding above and below the bar (the frame pads the bottom inset under it). */
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
 const KEYBOARD_GAP = 8;
@@ -1943,9 +2109,6 @@ function CompactRestBar({
 
 /** The open card's exercise name (task COVER): Space Grotesk at 22, between Headline and Title. */
 export const CARD_TITLE: TextStyle = { fontFamily: fonts.numeral600, fontSize: 22, lineHeight: 28 };
-
-/** A set row's label at normal text: "Warm-up" or "Set 2" whole, at Label size. */
-const SET_LABEL_MIN = 60;
 
 /** The one-row bar's countdown: Space Grotesk at Title size, tabular. */
 const COMPACT_TIME: TextStyle = { fontFamily: fonts.numeral600, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] };
@@ -2391,7 +2554,17 @@ function WarmupRow({
   onToggle,
   adjustRef,
   onLayout,
+  onMore,
+  moreRef,
+  activeSet,
+  activeTickRef,
 }: {
+  /** The card's active set (its first not done) and its tick's ref, for the first open's focus. */
+  activeSet?: number;
+  activeTickRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** The label's menu (Make it a working set, Remove this warm-up). */
+  onMore?: () => void;
+  moreRef?: RefObject<ComponentRef<typeof View> | null>;
   exId: string;
   name: string;
   rowIndex: number;
@@ -2407,6 +2580,8 @@ function WarmupRow({
 }) {
   const { t } = useTheme();
   const two = indices.length > 1;
+  // The label line's laid-out height at large text: its slop makes up the rest of 48 dp.
+  const [labelH, setLabelH] = useState<number | null>(null);
   const anyDone = indices.some((i) => sets[i].done);
   const allDone = indices.every((i) => sets[i].done);
   return (
@@ -2424,16 +2599,44 @@ function WarmupRow({
         backgroundColor: allDone || (!two && anyDone) ? t.surfaceHi : t.surface2,
       }}
     >
-      <Text
-        testID={`set-label-${exId}-${rowIndex}`}
-        accessibilityLabel={copy['lift.warmupSet']}
-        // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
-        style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
+      {/* The label opens the row's menu (⋯): its own target, in the label's place, so the row is
+          as wide and as tall as before. At 1× it fills the label's column, the row's height (the ⋯
+          under the word); at large text it is the label's own line, the ⋯ after the word, and a slop
+          above and below (half of what the line is short of 48 dp, measured: Android's nonlinear
+          text scaling makes the 2.0 line about 30 dp, not 36) makes it 48 dp without moving
+          anything (the targets, drawn after it, keep their own touches). */}
+      <Pressable
+        ref={moreRef}
+        testID={`warmup-more-${exId}`}
+        accessibilityRole="button"
+        accessibilityLabel={fmt('warmups.more.a11y', { machine: name })}
+        onPress={onMore}
+        disabled={!onMore}
+        hitSlop={stacked ? labelSlop(labelH) : undefined}
+        onLayout={stacked ? (ev) => setLabelH(ev.nativeEvent.layout.height) : undefined}
+        style={({ pressed }) => [
+          stacked
+            ? { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 4 }
+            : { flex: 1, minWidth: SET_LABEL_MIN, alignSelf: 'stretch', minHeight: MIN_TARGET, justifyContent: 'center' },
+          { opacity: pressed ? 0.7 : 1 },
+        ]}
       >
-        {copy['lift.warmupSet.short']}
-      </Text>
+        <Text
+          testID={`set-label-${exId}-${rowIndex}`}
+          accessibilityLabel={copy['lift.warmupSet']}
+          // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
+          // At large text it shrinks from the full line to leave the ⋯ its place at the end.
+          style={[label, { color: t.muted }, stacked ? { width: '100%', flexShrink: 1 } : { flex: 1, minWidth: SET_LABEL_MIN }]}
+        >
+          {copy['lift.warmupSet.short']}
+        </Text>
+        {onMore ? <Icon name="more_horiz" size={18} color={t.muted} /> : null}
+      </Pressable>
+      {/* box-none: the row itself takes no touch, so the label's slop reaches into it between its
+          buttons (the buttons, drawn after the label, keep theirs). */}
       <View
         testID={`warmup-targets-${exId}`}
+        pointerEvents="box-none"
         style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 4, minHeight: GYM_TARGET, flexShrink: 1 }}
       >
         {indices.map((i, k) => {
@@ -2477,6 +2680,7 @@ function WarmupRow({
               </Pressable>
               <GymButton
                 testID={`toggle-${exId}-${i}`}
+                buttonRef={i === activeSet ? activeTickRef : undefined}
                 iconOnly
                 compact={two}
                 icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
@@ -2524,9 +2728,27 @@ function MachineCard({
   warmupWeights,
   onAdjustWarmup,
   warmupRef,
+  setWeights,
+  onAdjustSet,
+  setRef,
+  activeTickRef,
+  onWarmupMore,
+  warmupMoreRef,
 }: {
+  /** The active set's tick (the first set not done), for the screen reader's focus at first open. */
+  activeTickRef?: RefObject<ComponentRef<typeof View> | null>;
   /** Each set's warm-up weight as shown (its own, else the suggestion); 0 for working sets. */
   warmupWeights?: number[];
+  /** Each set's weight as shown and saved (setWeight): a working set's own, else the lift's. */
+  setWeights?: number[];
+  /** The weight on a working set's row (its set index): the set's weight sheet. */
+  onAdjustSet?: (setIdx: number) => void;
+  /** The set weight last pressed, for the screen reader's focus to come back to. */
+  setRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** The warm-up row's label: its menu (Make it a working set, Remove this warm-up). */
+  onWarmupMore?: () => void;
+  /** The warm-up row's label, for the screen reader's focus to come back to. */
+  warmupMoreRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The numbers on a warm-up (its set index): the warm-up sheet. */
   onAdjustWarmup?: (setIdx: number) => void;
   /** The warm-up numbers last pressed, for the screen reader's focus to come back to. */
@@ -2583,8 +2805,20 @@ function MachineCard({
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
+  const activeSet = draft.sets.findIndex((s) => !s.done);
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
+  // Weight per set: every working set shows its weight on its row, except where a move has none
+  // (bodyweight and band: the lift has no weight to differ).
+  const load = exerciseLoad(variantId);
+  const weighted = load !== 'bodyweight' && load !== 'band';
+  // "Last time": each weight's sets when they differ, or the top weight's when that list doesn't fit
+  // one line of the card (PM ruling 2; measured, the estimate until then, as the Today card's line 3).
+  const { fontScale } = useWindowDimensions();
+  const [lastWidths, setLastWidths] = useState<Record<string, number>>({});
+  const lastKey = (line: string) => `${fontScale}|${line}`;
+  const lastCandidates = last ? [lastLine(last, variantId, atGym), lastLine(last, variantId, atGym, false, 'top')] : [];
+  const lastForm = last ? lastLineFit(last, variantId, atGym, cardWidth, fontScale, (line) => lastWidths[lastKey(line)]) : 'sets';
   // The same line the plan preview shows (hintLine): null for a first time.
   const hintShown = hintLine({ last, variantId, holdIncrease, suggested });
   const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
@@ -2603,7 +2837,7 @@ function MachineCard({
     return () => sub.remove();
   }, [editingWeight]);
   // Large text: labels take their own line so the 56 dp controls keep their size (never clipped).
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = fontScale > 1.3;
   const name = swap ? swap.name : e.name;
   // Controls are named for the exercise shown; the header also says which machine was planned
   // ("Bodyweight box squat, Instead of Leg press"), as the visible line under it does.
@@ -2644,6 +2878,45 @@ function MachineCard({
     >
       {fmt('lift.weight', { unit: draft.unit })}
     </Text>
+  );
+
+  // How to set up and What it looks like, with the tips when open. At large text they follow the
+  // sets (cover first): above Set 1 they took two 48 dp lines at 2.0, which with the card's head,
+  // lines and weight row pushed Set 1 below the fold at first open. The words and order stay.
+  const links = (
+    <>
+      {/* How to set up, then What it looks like (an image search for what's done here, the swap when
+          swapped) on one line (task COVER: they stood on two rows with a gap between them). */}
+      <View testID={`card-links-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 }}>
+        <Pressable
+          testID={`howto-${e.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={setupWords}
+          accessibilityState={{ expanded: setupOpen }}
+          accessibilityHint={fmt('lift.howTo.a11y.hint', { machine: name })}
+          onPress={() => setSetupPick({ variant: variantId, open: !setupOpen })}
+          style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
+        >
+          <Icon name={setupOpen ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
+          <Text style={[label, { color: t.accent, flexShrink: 1 }]}>{setupWords}</Text>
+        </Pressable>
+        <ImageSearchLink exerciseId={variantId} name={name} testID={`look-${e.id}`} />
+      </View>
+      {setupOpen ? (
+        <View testID={`setup-${e.id}`} style={{ gap: 12 }}>
+          {cues.map((c) => (
+            <Text key={c} style={[body, { color: t.text }]}>
+              {c}
+            </Text>
+          ))}
+          {e.warmupSet ? (
+            <Muted testID={`warmup-note-${e.id}`}>
+              {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
+            </Muted>
+          ) : null}
+        </View>
+      ) : null}
+    </>
   );
 
   return (
@@ -2715,9 +2988,34 @@ function MachineCard({
         </Muted>
       )}
       {last ? (
-        <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true)}>
-          {lastLine(last, variantId, atGym)}
+        <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true, lastForm)}>
+          {lastLine(last, variantId, atGym, false, lastForm)}
         </Muted>
+      ) : null}
+      {/* The two "Last time" lines laid out uncut and unseen, to read their widths: never shown,
+          touched or spoken (only when the weights differ, so there is a choice to make). */}
+      {lastCandidates.length === 2 && lastCandidates[0] !== lastCandidates[1] ? (
+        <View
+          testID={`lastfit-measure-${e.id}`}
+          pointerEvents="none"
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          style={{ position: 'absolute', left: 0, top: 0, width: MEASURE_WIDTH, opacity: 0, alignItems: 'flex-start' }}
+        >
+          {lastCandidates.map((line) => (
+            <Text
+              key={lastKey(line)}
+              numberOfLines={1}
+              onLayout={(ev) => {
+                const w = ev.nativeEvent.layout.width;
+                setLastWidths((was) => (was[lastKey(line)] === w ? was : { ...was, [lastKey(line)]: w }));
+              }}
+              style={[label, { color: t.muted }]}
+            >
+              {line}
+            </Text>
+          ))}
+        </View>
       ) : null}
       {hintShown !== null ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
@@ -2728,38 +3026,8 @@ function MachineCard({
           </Text>
         </View>
       ) : null}
-      {/* How to set up, then What it looks like (an image search for what's done here, the swap when
-          swapped) on one line (task COVER: they stood on two rows with a gap between them). */}
-      <View testID={`card-links-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 }}>
-        <Pressable
-          testID={`howto-${e.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={setupWords}
-          accessibilityState={{ expanded: setupOpen }}
-          accessibilityHint={fmt('lift.howTo.a11y.hint', { machine: name })}
-          onPress={() => setSetupPick({ variant: variantId, open: !setupOpen })}
-          style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
-        >
-          <Icon name={setupOpen ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
-          <Text style={[label, { color: t.accent, flexShrink: 1 }]}>{setupWords}</Text>
-        </Pressable>
-        <ImageSearchLink exerciseId={variantId} name={name} testID={`look-${e.id}`} />
-      </View>
-      {setupOpen ? (
-        <View testID={`setup-${e.id}`} style={{ gap: 12 }}>
-          {cues.map((c) => (
-            <Text key={c} style={[body, { color: t.text }]}>
-              {c}
-            </Text>
-          ))}
-          {e.warmupSet ? (
-            <Muted testID={`warmup-note-${e.id}`}>
-              {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
-            </Muted>
-          ) : null}
-        </View>
-      ) : null}
-
+      {/* At normal text the links sit above the weight; at large text they follow the sets. */}
+      {stacked ? null : links}
       {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
       <View testID={`weight-row-${e.id}`} onLayout={(ev) => onRowLayout?.(e.id, 'weight', boxOf(ev))} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         {onOpenPlates ? (
@@ -2883,6 +3151,10 @@ function MachineCard({
               onAdjust={onAdjustWarmup}
               onToggle={onToggle}
               adjustRef={warmupRef}
+              onMore={onWarmupMore}
+              moreRef={warmupMoreRef}
+              activeSet={activeSet}
+              activeTickRef={activeTickRef}
               onLayout={(ev) => onRowLayout?.(e.id, String(i), boxOf(ev))}
             />
           );
@@ -2908,15 +3180,32 @@ function MachineCard({
               backgroundColor: s.done ? t.surfaceHi : t.surface2,
             }}
           >
-            <Text
-              testID={`set-label-${e.id}-${i}`}
-              accessibilityLabel={optional ? `${setName}, ${optionalLabel}` : setName}
-              // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
-              style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
-            >
-              {shownName}
-              {optional ? `\n${optionalLabel}` : ''}
-            </Text>
+            {weighted ? (
+              <SetName
+                exId={e.id}
+                rowIndex={i}
+                n={s.setIndex}
+                setName={setName}
+                shownName={shownName}
+                optionalLabel={optional ? optionalLabel : null}
+                weight={setWeights?.[i] ?? 0}
+                unit={draft.unit}
+                stacked={stacked}
+                assisted={load === 'assisted'}
+                onPress={onAdjustSet ? () => onAdjustSet(i) : undefined}
+                pressRef={setRef}
+              />
+            ) : (
+              <Text
+                testID={`set-label-${e.id}-${i}`}
+                accessibilityLabel={optional ? `${setName}, ${optionalLabel}` : setName}
+                // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
+                style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
+              >
+                {shownName}
+                {optional ? `\n${optionalLabel}` : ''}
+              </Text>
+            )}
             <Stepper
               compact
               minusLabel={`${setName} reps down`}
@@ -2937,6 +3226,7 @@ function MachineCard({
                 the checked state, never by colour alone. */}
             <GymButton
               testID={`toggle-${e.id}-${i}`}
+              buttonRef={i === activeSet ? activeTickRef : undefined}
               iconOnly
               icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
               iconFilled={s.done}
@@ -2949,6 +3239,7 @@ function MachineCard({
         );
       })}
       {canAdd ? <GymButton testID={`add-set-${e.id}`} icon="add" label={optionalLabel} onPress={onAddSet} /> : null}
+      {stacked ? links : null}
     </Card>
   );
 }

@@ -26,6 +26,12 @@ import { offContact } from '../../../services/off';
  *   offer the Body card;
  * - `gymRepeats`: workout sessions take `repeatOf`, `routineId` and `routineName` (gym-repeats.md), so
  *   the app may send them;
+ * - `easedSets`: workout sets keep `eased` (omit-keeps) and skips take `sore` (eased-sets.md), so the
+ *   app may offer a lighter set;
+ * - `targetsVersion`: the profile stores `targetsVersion` with omit-keeps on PUT (targets-v2.md), so
+ *   the app may offer "Update my targets?" and set new users up on version 2;
+ * - `stepRampCap`: the profile stores the user's steps ramp ceiling with omit-keeps on PUT
+ *   (profile.md), so the app may offer the setting;
  * - `gpsDistance`: this server stores an activity's `distanceSource` (activity.md §1a), so the app
  *   may send it with `distanceM`;
  * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
@@ -36,7 +42,12 @@ import { offContact } from '../../../services/off';
  *   the app may show the barcode button. Only while NOKARU_OFF_CONTACT (or, locally, OFF_FAKE) is set;
  *   absent otherwise;
  * - `gymHrPatch`: this server takes the heart-rate patches on a gym session (activity.md §2,
- *   `setHeartRates` and `cardioEnrichment`), so the app sends those instead of whole arrays.
+ *   `setHeartRates` and `cardioEnrichment`), so the app sends those instead of whole arrays;
+ * - `liveCommands`: this server takes the live gym snapshot and serves its commands (mcp-live-gym.md
+ *   §2–§4), so the app may publish and poll while a workout is open;
+ * - `amountQuestions`: this server's estimates mark meal items whose amount was guessed
+ *   (`amountGuess`, portion-questions.md) and its writes keep the flag, so the app may ask "About
+ *   how much?".
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -57,6 +68,11 @@ export default {
       sleepNights: true,
       bodyMeasurements: true,
       gymRepeats: true,
+      easedSets: true,
+      targetsVersion: true,
+      liveCommands: true,
+      amountQuestions: true,
+      stepRampCap: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
