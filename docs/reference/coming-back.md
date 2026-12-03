@@ -134,7 +134,7 @@ Checked 2026-12-02. Labels:
 | Piece | Owner | Size |
 |---|---|---|
 | A1: an `awayDays` rule on the device (days since the last log of any kind), the card, and its copy | App 2 (Today) | **S** |
-| B1: a `daysSinceLast` check on the gym hint, plus the note | Build: Server (shared rules) + App 1 | **S** |
+| B1: a `daysSinceLast` check on the gym hint, plus the note. Count days from the last normal session's `localDate` (the user's day), not a timestamp. | Build: Server (shared rules) + App 1 | **S** |
 | C1: copy only | App 2 | **S** |
 | D1: one optional notification, using the reminder budget's windows | App 2 (reminders) | **S** |
 
@@ -147,6 +147,10 @@ Checked 2026-12-02. Labels:
 1. **A1, the welcome-back card:** yes (recommended)?
 2. **B1, a note after 3 or more weeks off,** or B2 (10% lighter)?
 3. **D1, one optional notification,** off by default?
+
+**Decided (PM, 2026-12-02):**
+- **A1, B1 and C1:** approved for the backlog.
+- **D1:** off by default. If it's built (Security): a local notification only, with generic lock-screen text, cleared at sign-out with the other reminders.
 
 ## Sources (read 2026-12-02; mostly abstracts)
 

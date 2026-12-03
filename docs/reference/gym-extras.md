@@ -306,12 +306,26 @@ Checked 2026-12-03. Labels:
 
 ## Open questions for the PM, then the owner
 
-1. **Finisher:** ship the guided card first (A) and the `extras` field later (B)? And on non-gym days, log as `other` or a new `stretch` activity type?
-2. **Desk breaks:** routine only for now, or add one budgeted "Desk break" reminder kind (option B)? The 45-min interval (C) needs the reminder budget changed: keep it out?
-3. **Logging breaks:** off by default with an optional "Save as a walk", as recommended?
-4. **Push-up ladder:** six rung ids in the next library version (a Server shared PR first)? Bench before knees, as proposed?
-5. **Wear OS:** defer until the owner has a Wear OS watch? Keep the rest-notification "Log as planned" action as a small backlog item?
-6. **Privacy page (aside):** the live page says Claude "can never change your gym sessions". #562's gym connector writes sets, and Site's held #546 already updates that line. It must be live before the release that ships voice set logging.
+Each question is marked **(owner)** or **(routine)**: the PM decides the routine ones.
+
+1. **(routine) Finisher:** ship the guided card first (A) and the `extras` field later (B)? And on non-gym days, log as `other` or a new `stretch` activity type?
+2. **(owner) Desk breaks:** routine only for now, or add one budgeted "Desk break" reminder kind (option B)? The 45-min interval (C) needs the reminder budget changed: keep it out?
+3. **(routine) Logging breaks:** off by default with an optional "Save as a walk", as recommended?
+4. **(routine) Push-up ladder:** six rung ids in the next library version (a Server shared PR first)? Bench before knees, as proposed?
+5. **(owner) Wear OS:** defer until the owner has a Wear OS watch? Keep the rest-notification "Log as planned" action as a small backlog item?
+6. **(routine) Privacy page (aside):** the live page says Claude "can never change your gym sessions". #562's gym connector writes sets, and Site's held #546 already updates that line. It must be live before the release that ships voice set logging.
+
+## Build notes for later contracts
+
+From Security's review (#571) and QA 3:
+- **`extras`:**
+  - a closed list of library ids, and bounded minutes, with no free text;
+  - **omit keeps:** a save that leaves `extras` out keeps what's stored, because app versions 1.2–1.6 save a session as a whole object without the field.
+- **Non-gym days:** prefer a new `stretch` activity type over `other` with notes.
+- **`mark_extra_done`:** the P1 live-command rules, plus its own review.
+- **`log_activity` and `set_pushup_level`:** need the M7 write rules extended first.
+- **A desk-break reminder:** no health values in its text.
+- **A "Log as planned" notification action:** its own review.
 
 ## Sources
 
