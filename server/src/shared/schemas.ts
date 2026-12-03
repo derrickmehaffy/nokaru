@@ -697,11 +697,17 @@ export const ActivityEnrichment = z
     avgHr: Nullable(z.int().min(20).max(250)),
     maxHr: Nullable(z.int().min(20).max(250)),
     activeKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
+    /**
+     * Total energy over the window, including resting (1.7, activity.md §2): only when there's no
+     * `activeKcal`, for watches that write only a total. Never added back to "eaten".
+     */
+    totalKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
     distanceM: Nullable(z.number().min(0).max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
     from: z.array(PackageName).max(10).default([]),
     readAt: IsoDateTime,
   })
-  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' });
+  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' })
+  .refine((e) => e.activeKcal == null || e.totalKcal == null, { path: ['totalKcal'], message: 'totalKcal only when activeKcal is null' });
 export type ActivityEnrichment = z.infer<typeof ActivityEnrichment>;
 
 /** The kinds of activity session (v1.4.0). */
