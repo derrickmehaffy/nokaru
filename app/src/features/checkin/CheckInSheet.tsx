@@ -284,6 +284,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       rate={week.rateShown}
       units={profile.units}
       onTrack={decision.noOfferReason === 'onTrack'}
+      atGoal={decision.noOfferReason === 'atGoal'}
     />
   );
   const stats = (

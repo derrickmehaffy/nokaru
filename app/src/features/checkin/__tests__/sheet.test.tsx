@@ -577,6 +577,26 @@ describe('hero and stats', () => {
 });
 
 describe('the adaptive offer', () => {
+  it.each([
+    ['slow', 0.1],
+    ['gaining', -0.2],
+  ])('at or below the goal weight: a %s week offers no cut and no steps, and says why (Research #525)', async (_kind, kgPerWeek) => {
+    // The trend is near 100 kg: a goal of 101 puts it at or below the goal
+    useProfile.setState({ profile: { ...SAM, goalWeightKg: 101 } });
+    seedWeeks({ kgPerWeek });
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.getByTestId('checkin-at-goal')).toHaveTextContent(checkinCopy['offer.atGoal']);
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })?.decision.noOfferReason).toBe('atGoal');
+  });
+
+  it('above the goal the slow offer is unchanged', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    expect(screen.getByTestId('card-offer')).toBeOnTheScreen();
+    expect(screen.queryByTestId('checkin-at-goal')).toBeNull();
+  });
+
   it('the slow offer shows "Eat 150 less a day (1,680 kcal)"; Accept changes the profile, never silently', async () => {
     seedWeeks({ kgPerWeek: 0.1 });
     await openSheet();
