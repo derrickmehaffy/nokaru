@@ -29,6 +29,7 @@ import { healthCopy } from '../copy';
 import { saveDaySteps } from '../data';
 import { setHcForTests, zonedMidnightIso, type HcStatus } from '../hc';
 import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
+import { RECOVERY_KEY, readRecoveryState, resetRecoveryStateForTests, setRecoveryState } from '../recovery/store';
 import { dailySteps } from '../schema';
 
 jest.mock('expo-secure-store', () => {
@@ -420,5 +421,86 @@ describe('Sleep from your watch (P7)', () => {
     const sleepCopy = Object.entries(healthCopy).filter(([k]) => k.startsWith('health.sleep.')).map(([, v]) => v.toLowerCase());
     expect(sleepCopy.length).toBeGreaterThan(0);
     for (const v of sleepCopy) expect(v).not.toMatch(/score|debt|deprivation|insomnia|apnea|good|bad|poor|red|green/);
+  });
+});
+
+describe('Recovery hint (P11)', () => {
+  const recoveryFake = (grant: { restingHr: boolean; hrv: boolean }, now = grant) => {
+    const asked: string[] = [];
+    setHcForTests({
+      hcStatus: async () => 'available',
+      hasStepsPermission: async () => true,
+      stepsByLocalDay: async () => [],
+      hasWeightPermission: async () => false,
+      hasSleepPermission: async () => false,
+      recoveryPermissions: async () => now,
+      requestRecoveryPermissions: async () => {
+        asked.push('recovery');
+        return grant;
+      },
+      restingHrReadings: async () => [],
+      hrvReadings: async () => [],
+      openHcSettings: async () => {
+        asked.push('settings');
+      },
+    });
+    return asked;
+  };
+  const connected = () => setHealthState({ connectedAt: '2026-11-28T10:00:00.000Z', userId: 'sam1', lastSyncAt: '2026-11-28T10:00:00.000Z' });
+  beforeEach(() => {
+    Storage.removeItemSync(RECOVERY_KEY);
+    resetRecoveryStateForTests();
+  });
+
+  it('off until turned on; on asks for both reads there and then; then it is learning', async () => {
+    connected();
+    const asked = recoveryFake({ restingHr: true, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    const sw = await screen.findByRole('switch', { name: 'Recovery hint' });
+    expect(sw.props.accessibilityState).toMatchObject({ checked: false });
+    expect(asked).toEqual([]); // never at connect time or on opening the screen
+    await fireEvent.press(sw);
+    await waitFor(() => expect(readRecoveryState().on).toBe(true));
+    expect(asked).toEqual(['recovery']);
+    expect(await screen.findByText('Learning your usual: 0 of 14 nights.')).toBeOnTheScreen();
+  });
+
+  it('turning it back on reads the whole 35 nights again', async () => {
+    connected();
+    setRecoveryState({ on: false, lastReadAt: '2026-12-01T15:00:00.000Z' });
+    recoveryFake({ restingHr: true, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Recovery hint' }));
+    await waitFor(() => expect(readRecoveryState().on).toBe(true));
+    // Cleared by the switch; a read since may have set it again, never to the old value
+    expect(readRecoveryState().lastReadAt).not.toBe('2026-12-01T15:00:00.000Z');
+  });
+
+  it('denied: stays off, says so, with a way to Health Connect and no re-ask', async () => {
+    connected();
+    const asked = recoveryFake({ restingHr: false, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Recovery hint' }));
+    expect(await screen.findByTestId('health-recovery-denied')).toBeOnTheScreen();
+    expect(readRecoveryState().on).toBe(false);
+    expect(asked).toEqual(['recovery']);
+  });
+
+  it('access revoked later: turned off and says why, never prompting', async () => {
+    connected();
+    setRecoveryState({ on: true, granted: true });
+    const asked = recoveryFake({ restingHr: false, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(await screen.findByTestId('health-recovery-revoked')).toBeOnTheScreen();
+    await waitFor(() => expect(readRecoveryState().on).toBe(false));
+    expect(asked).toEqual([]);
+  });
+
+  it('a week on with nothing from any app: says so, plainly', async () => {
+    connected();
+    setRecoveryState({ on: true, granted: true, onSince: '2026-11-01T10:00:00.000Z' });
+    recoveryFake({ restingHr: true, hrv: true });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(await screen.findByText(healthCopy['health.recovery.noData'])).toBeOnTheScreen();
   });
 });

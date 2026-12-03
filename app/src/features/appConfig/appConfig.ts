@@ -73,7 +73,7 @@ interface AppConfigState {
   gymRepeats: boolean;
   /** The server imports recipes from a link (recipe-import.md §5, `POST /api/recipes/import`): only with `userRecipes`. */
   recipeImportUrl: boolean;
-  /** The server takes live gym snapshots and voice commands (mcp-live-gym.md §4, §9: `liveCommands`): only then the gym day publishes and polls. */
+  /** The server takes live gym snapshots and voice commands (mcp-live-gym.md §4, §9: `liveCommands`): only then the gym day publishes and polls, and the app asks Changes by Claude for gym items (§8a). */
   liveCommands: boolean;
   fetchedAt: number | null;
   /**

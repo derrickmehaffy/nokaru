@@ -278,10 +278,11 @@ describe('refreshAppConfig', () => {
     expect(loaded).toEqual([true, false, false, false]);
   });
 
-  it('liveCommands only when the server says exactly true, and from the cache only when literally true (mcp-live-gym.md §4)', async () => {
+  it('liveCommands only when the server says exactly true, and from the cache only when literally true (mcp-live-gym.md)', async () => {
     expect(serverHasLiveCommands()).toBe(false);
     answer = { status: 200, body: { minVersionCode: 10200, liveCommands: true } };
     await refreshAppConfig();
+    expect(useAppConfig.getState().liveCommands).toBe(true);
     expect(serverHasLiveCommands()).toBe(true);
     expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ liveCommands: true });
     for (const v of [1, 'true', {}, null, undefined]) {

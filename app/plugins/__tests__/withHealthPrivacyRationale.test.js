@@ -4,7 +4,7 @@ const path = require('path');
 
 const withHealthConnect = require('react-native-health-connect/app.plugin');
 const withHealthPrivacyRationale = require('../withHealthPrivacyRationale');
-const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_READS, PRIVACY_POLICY_URL, WRITE_SLEEP, WRITE_STEPS, WRITE_WEIGHT } =
+const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_READS, PRIVACY_POLICY_URL, WRITE_RESTING_HEART_RATE, WRITE_SLEEP, WRITE_STEPS, WRITE_WEIGHT } =
   withHealthPrivacyRationale;
 
 const RATIONALE = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
@@ -152,6 +152,9 @@ describe('withHealthPrivacyRationale', () => {
       'android.permission.health.READ_WEIGHT',
       // Sleep nights (P7). Release gate: no APK with this before the privacy page names it
       'android.permission.health.READ_SLEEP',
+      // P11: the recovery hint, read only
+      'android.permission.health.READ_RESTING_HEART_RATE',
+      'android.permission.health.READ_HEART_RATE_VARIABILITY',
     ]);
     expect(HEALTH_READS.every((p) => p.startsWith('android.permission.health.READ_'))).toBe(true);
   });
@@ -168,6 +171,16 @@ describe('withHealthPrivacyRationale', () => {
     expect(HEALTH_READS).not.toContain(WRITE_SLEEP);
     expect(HEALTH_READS).not.toContain('android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND');
     expect(HEALTH_READS.filter((p) => p === 'android.permission.health.READ_HEALTH_DATA_HISTORY')).toHaveLength(1);
+  });
+
+  it('the recovery hint is read only: resting heart rate and HRV, never a write or the all-day series (P11)', () => {
+    expect(HEALTH_READS.filter((p) => /RESTING|VARIABILITY/.test(p))).toEqual([
+      'android.permission.health.READ_RESTING_HEART_RATE',
+      'android.permission.health.READ_HEART_RATE_VARIABILITY',
+    ]);
+    expect(HEALTH_READS).not.toContain(WRITE_RESTING_HEART_RATE);
+    expect(HEALTH_READS).not.toContain('android.permission.health.WRITE_HEART_RATE_VARIABILITY');
+    expect(HEALTH_READS).not.toContain('android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND');
   });
 
   describe('the plugin adds the reads and adds WRITE_STEPS and WRITE_WEIGHT only when NOKARU_HC_DEV_WRITE is set', () => {
@@ -187,6 +200,7 @@ describe('withHealthPrivacyRationale', () => {
       expect(debugManifest()).not.toContain(WRITE_STEPS);
       expect(debugManifest()).not.toContain(WRITE_WEIGHT);
       expect(debugManifest()).not.toContain(WRITE_SLEEP);
+      expect(debugManifest()).not.toContain(WRITE_RESTING_HEART_RATE);
       // Never any health write in the main manifest (Security on P3)
       expect(perms(out).some((p) => p.startsWith('android.permission.health.WRITE_'))).toBe(false);
     });
@@ -200,6 +214,8 @@ describe('withHealthPrivacyRationale', () => {
       expect(debugManifest().match(new RegExp(WRITE_WEIGHT.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
       // The sample nights writer (P7): the same opt-in, the debug manifest only, exactly once
       expect(debugManifest().match(new RegExp(WRITE_SLEEP.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
+      // The sample resting heart rates (P11): the same opt-in, the debug manifest only, exactly once
+      expect(debugManifest().match(new RegExp(WRITE_RESTING_HEART_RATE.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
       expect(perms(out).some((p) => p.startsWith('android.permission.health.WRITE_'))).toBe(false);
       expect(debugManifest()).toContain('android.permission.SYSTEM_ALERT_WINDOW');
     });
@@ -209,10 +225,11 @@ describe('withHealthPrivacyRationale', () => {
       expect(devXml).toContain(WRITE_STEPS);
       expect(devXml).toContain(WRITE_WEIGHT);
       expect(devXml).toContain(WRITE_SLEEP);
-      // Older prebuilds' blocks (WRITE_STEPS alone; then with WRITE_WEIGHT) are cleaned up too
+      expect(devXml).toContain(WRITE_RESTING_HEART_RATE);
+      // Older prebuilds' blocks (WRITE_STEPS alone; with WRITE_WEIGHT; with WRITE_SLEEP, before P11) are cleaned up too
       const marker = '    <!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->\n';
       const line = (p) => `    <uses-permission android:name="${p}"/>\n`;
-      for (const olderBlock of [marker + line(WRITE_STEPS), marker + line(WRITE_STEPS) + line(WRITE_WEIGHT)]) {
+      for (const olderBlock of [marker + line(WRITE_STEPS), marker + line(WRITE_STEPS) + line(WRITE_WEIGHT), marker + line(WRITE_STEPS) + line(WRITE_WEIGHT) + line(WRITE_SLEEP)]) {
         expect(applyDebugManifest(DEBUG_TEMPLATE.replace(/(<manifest\b[^>]*>\n?)/, `$1${olderBlock}`), { devWrite: false })).toBe(DEBUG_TEMPLATE);
         expect(applyDebugManifest(DEBUG_TEMPLATE.replace(/(<manifest\b[^>]*>\n?)/, `$1${olderBlock}`), { devWrite: true })).toBe(devXml);
       }

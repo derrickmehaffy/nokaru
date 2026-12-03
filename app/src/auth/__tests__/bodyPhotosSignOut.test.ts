@@ -18,6 +18,7 @@ import { AUTH_TOKEN_KEY, resetUnauthorized } from '@/api/client';
 import { createAccountGuard, USER_ID_KEY } from '@/auth/accountGuard';
 import { resetPassword, signOut } from '@/auth/client';
 import { clearLocalSession, expireSession } from '@/auth/state';
+import { RECOVERY_KEY } from '@/features/health/recovery/store';
 import { createDb, type Db } from '@/data/db';
 import { PHOTOS_ON_KEY, PHOTOS_REMOVED_KEY, setPhotosOn } from '@/features/progress/body/photos/files';
 import { bodyPhotos } from '@/features/progress/body/photos/schema';
@@ -71,6 +72,8 @@ describe('forced sign-outs', () => {
   beforeEach(() => {
     mockNames.push(`${'a'.repeat(32)}.jpg`);
     Storage.removeItemSync(PHOTOS_REMOVED_KEY);
+    // The recovery hint's nights (P11) follow the photo rule (PM, #493)
+    Storage.setItemSync(RECOVERY_KEY, JSON.stringify({ on: true, nights: [{ localDate: '2026-12-01', restingBpm: 50, hrvLn: 4 }] }));
   });
 
   it('two-step now required (the gate signs out with that notice) keeps them', async () => {
@@ -78,6 +81,9 @@ describe('forced sign-outs', () => {
     expect(clear).not.toHaveBeenCalled();
     expect(Storage.getItemSync(PHOTOS_ON_KEY)).toBe('1');
     expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBeNull();
+    // Unlike photos, the recovery nights go: this sign-out forgets the Health Connect connection
+    // (as every signOut does), and they're rebuilt from Health Connect when it's connected again
+    expect(Storage.getItemSync(RECOVERY_KEY)).toBeNull();
     const fs = jest.requireActual<typeof import('fs')>('fs');
     expect(fs.readFileSync(require.resolve('@/auth/gate'), 'utf8')).toMatch(/onTwoFactorRequired\(\(\) => void signOut\('twoFactorRequired'\)\)/);
   });
@@ -87,23 +93,27 @@ describe('forced sign-outs', () => {
     expect(clear).toHaveBeenCalledTimes(1);
     expect(Storage.getItemSync(PHOTOS_ON_KEY)).toBeNull();
     expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBe('1');
+    expect(Storage.getItemSync(RECOVERY_KEY)).toBeNull();
   });
 
   it('a reset password (every session ends) deletes them and leaves the notice', async () => {
     await resetPassword('reset-token', 'a-new-long-password');
     expect(clear).toHaveBeenCalledTimes(1);
     expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBe('1');
+    expect(Storage.getItemSync(RECOVERY_KEY)).toBeNull();
   });
 
   it('a failed local account check (fail closed) deletes them too: every forced sign-out but two-step', async () => {
     await clearLocalSession('guardError');
     expect(clear).toHaveBeenCalledTimes(1);
     expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBe('1');
+    expect(Storage.getItemSync(RECOVERY_KEY)).toBeNull();
   });
 
   it('two-step required through clearLocalSession too (account delete needing two-step) keeps them', async () => {
     await clearLocalSession('twoFactorRequired');
     expect(clear).not.toHaveBeenCalled();
+    expect(Storage.getItemSync(RECOVERY_KEY)).not.toBeNull();
   });
 
   it('a 401 with no photos on the phone leaves no notice', async () => {

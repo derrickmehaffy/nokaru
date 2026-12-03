@@ -56,6 +56,11 @@ export const checkinCopy = {
   // more, worked out on the device, never stored in stats. Neutral both ways; no target or verdict
   'checkin.body.down': 'Waist: {value}, down {change} over 4 weeks',
   'checkin.body.up': 'Waist: {value}, up {change} over 4 weeks',
+  // Inside the check-in (the reminder budget): never their own notification, off until turned on
+  'checkin.nudge.waist': 'Measure your waist this week? Same way, same time of day as before.',
+  'checkin.nudge.waist.go': 'Measure',
+  'checkin.nudge.photos': 'A progress photo this month? Same spot and light as last time.',
+  'checkin.nudge.photos.go': 'Take one',
   'checkin.stat.noData': 'Nothing logged for this yet',
   // Spoken only (TalkBack): a stat with no data says which stat it is; the visible line stays noData
   'checkin.stat.noData.spoken': '{name}: nothing logged yet',
@@ -91,7 +96,8 @@ export const checkinCopy = {
   'offer.slow.kcal': 'Eat {delta} less a day ({n} kcal)',
   'offer.slow.kcal.floor': 'Lower to {n} kcal, the lowest Nokaru sets',
   'offer.slow.steps': 'Add {delta} steps a day (target {n})',
-  'offer.slow.steps.note': "About the same effect, if you'd rather move than eat less",
+  // Research #522 O2 (PM): honest about the size of the effect (health copy #491)
+  'offer.slow.steps.note': 'More steps help your health and add a little to your loss. Eating less moves your weight more.',
   'offer.slow.med.note': 'Calorie changes are off while medication mode is on.',
   'offer.accept': 'Accept',
   'offer.decline': 'No thanks',
@@ -102,6 +108,8 @@ export const checkinCopy = {
   'offer.accepted.steps': 'Steps target is now {n}. Nokaru checks again in 4 weeks.',
   'offer.declined': 'No change. Nokaru will check again in 2 weeks.',
   'offer.onTrack': 'Your pace is in the steady range. No change needed.',
+  // Research #525 A1 (health copy #491): no cut or extra steps is suggested at or below the goal
+  'offer.atGoal': 'Your trend is at your goal weight or below it, so Nokaru isn’t suggesting any change to eating or steps.',
 
   // Targets: manual edit
   'target.clamped': '{n} kcal is the lowest Nokaru sets for this formula basis. Saved as {n}.',
