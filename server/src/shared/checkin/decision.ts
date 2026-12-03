@@ -41,6 +41,13 @@ export type CheckInDecisionInput = {
    * Steps are offered only when it is at least `stepsTarget`. Left out or `null`: no steps option.
    */
   stepsTwoWeekAvg?: number | null;
+  /**
+   * The goal weight and the current weight trend, in kg (Research #525, A1): with the trend at or
+   * below the goal, a slow or gaining week offers no cut. Optional for older callers: left out, the
+   * check-in behaves as before.
+   */
+  goalWeightKg?: number | null;
+  trendKg?: number | null;
 };
 
 export type SafetyMessage =
@@ -59,6 +66,7 @@ export type NoOfferReason =
   | 'changeTooRecent'
   | 'declinedRecently'
   | 'onTrack'
+  | 'atGoal'
   | 'noOptionLeft';
 
 export type CheckInDecision = {
@@ -138,7 +146,9 @@ function slowOptions(input: CheckInDecisionInput): OfferOption[] {
  * 4. `changeTooRecent`: A14, the window doesn't start after the last accepted change;
  * 5. `declinedRecently`: A14, declined under 14 days ago (Later needs no state);
  * 6. `onTrack`: `lossPctPerWeek ≥ 0.25`;
- * 7. otherwise slow (gaining included) → `offer.slow`, or `noOptionLeft` when no option remains.
+ * 7. `atGoal` (Research #525, A1): the trend is at or below the goal weight, so a slow or gaining
+ *    week never offers eating less or more steps. The safety messages above still run;
+ * 8. otherwise slow (gaining included) → `offer.slow`, or `noOptionLeft` when no option remains.
  * Pass the unrounded rate (`lossRateExact`): thresholds compare raw values (A5).
  */
 export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
@@ -154,6 +164,7 @@ export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
     return none('declinedRecently');
   }
   if ((rate.lossPctPerWeek ?? 0) >= C.slowPct) return none('onTrack');
+  if (typeof input.goalWeightKg === 'number' && typeof input.trendKg === 'number' && input.trendKg <= input.goalWeightKg) return none('atGoal');
 
   const options = slowOptions(input);
   if (options.length === 0) return none('noOptionLeft');

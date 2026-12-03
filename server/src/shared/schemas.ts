@@ -697,11 +697,17 @@ export const ActivityEnrichment = z
     avgHr: Nullable(z.int().min(20).max(250)),
     maxHr: Nullable(z.int().min(20).max(250)),
     activeKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
+    /**
+     * Total energy over the window, including resting (1.7, activity.md §2): only when there's no
+     * `activeKcal`, for watches that write only a total. Never added back to "eaten".
+     */
+    totalKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
     distanceM: Nullable(z.number().min(0).max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
     from: z.array(PackageName).max(10).default([]),
     readAt: IsoDateTime,
   })
-  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' });
+  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' })
+  .refine((e) => e.activeKcal == null || e.totalKcal == null, { path: ['totalKcal'], message: 'totalKcal only when activeKcal is null' });
 export type ActivityEnrichment = z.infer<typeof ActivityEnrichment>;
 
 /** The kinds of activity session (v1.4.0). */
@@ -853,6 +859,11 @@ export const WorkoutSet = z.object({
   doneAt: Nullable(IsoDateTime),
   /** v1.4.0, additive: its heart-rate summary (activity.md §2). Omitted on a PUT keeps the stored one while still done. */
   hr: Nullable(SetHeartRate),
+  /**
+   * 1.7, additive (eased-sets.md): a lighter set the user chose on a sore day. Progression, "last
+   * time", records and e1RM ignore it. Cleared on a warm-up by the server; omitted on a PUT keeps it.
+   */
+  eased: z.boolean().optional(),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
@@ -902,7 +913,8 @@ export const WorkoutSessionPatches = {
 export const MAX_SLOTS = 20;
 
 export const SlotOutcomeKind = z.enum(['done', 'skipped', 'done_later', 'swapped']);
-export const SkipReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'time', 'energy', 'other']);
+/** `sore` (eased-sets.md §1, 1.7): skipped on a sore day; the app sends it only with `easedSets`. */
+export const SkipReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'time', 'energy', 'sore', 'other']);
 export const SwapReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'preference', 'other']);
 
 /**
@@ -1278,7 +1290,7 @@ export const BirthDate = LocalDate.superRefine((value, ctx) => {
 const ProfileBase = z.object({
   heightCm: z.number().min(100).max(250),
   birthDate: BirthDate,
-  /** Context only: the starting target always uses ×1.2 (spec §10). */
+  /** Context only: the starting target uses a fixed factor by `targetsVersion` (targets-v2.md), never this. */
   activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active']),
   goalWeightKg: WeightKg,
   startWeightKg: WeightKg,
@@ -1308,6 +1320,12 @@ const ProfileBase = z.object({
    */
   medicationMode: z.boolean().optional(),
   medicationStartDate: Nullable(LocalDate),
+  /**
+   * The starting-targets formula (targets-v2.md): the literals 1 or 2, or null (= 1). Left out of a
+   * PUT: unchanged. The app sends it only when a change carries it, and only with the
+   * `targetsVersion` flag.
+   */
+  targetsVersion: Nullable(z.union([z.literal(1), z.literal(2)])),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */

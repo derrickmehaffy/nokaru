@@ -42,8 +42,8 @@ const vectors = JSON.parse(
 const rows = <I>(cases: Case<I>[]) => cases.map((c, i) => [c.name ?? `#${i + 1} ${JSON.stringify(c.input)}`, c] as const);
 
 describe('the check-in vectors (checkin-vectors.json)', () => {
-  it('are the agreed set of 116 (v1.2)', () => {
-    expect(vectors.version).toBe('1.2');
+  it('are the agreed set of 122 (v1.3)', () => {
+    expect(vectors.version).toBe('1.3');
     const counts = [
       vectors.lossRate,
       vectors.checkIn,
@@ -56,8 +56,8 @@ describe('the check-in vectors (checkin-vectors.json)', () => {
       vectors.ifThen,
       vectors.suggestionArea,
     ].map((g) => g.length);
-    expect(counts).toEqual([16, 39, 7, 7, 17, 8, 2, 8, 7, 5]);
-    expect(counts.reduce((a, b) => a + b, 0)).toBe(116);
+    expect(counts).toEqual([16, 45, 7, 7, 17, 8, 2, 8, 7, 5]);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(122);
   });
 
   it('A33: a caller that passes no ramp facts gets no steps option (the safe default)', () => {
