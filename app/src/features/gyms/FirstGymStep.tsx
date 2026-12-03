@@ -51,8 +51,10 @@ export function FirstGymStep({ db, onDone }: { db: Db; onDone: () => void }) {
   };
 
   return (
-    <View testID="first-gym" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
-      <ScrollView testID="first-gym-scroll" contentContainerStyle={[styles.content, { paddingBottom: 48 + insets.bottom }]}>
+    // The frame clears the navigation bar, not the scroll content: padding only the content left the
+    // scroll running under the bar, so on the cover Continue could sit there and a tap went Home.
+    <View testID="first-gym" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      <ScrollView testID="first-gym-scroll" contentContainerStyle={[styles.content, { paddingBottom: 48 }]}>
         <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
           {gymsCopy['gyms.firstRun.title']}
         </Text>
