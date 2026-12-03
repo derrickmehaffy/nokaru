@@ -77,6 +77,34 @@ describe('the rules (areas.ts)', () => {
     expect(currentOption(next, WRITE_CEILING)).toBe('read_write_all');
     expect(currentOption({ ...cur, meals: 'write' }, WRITE_CEILING)).toBe('custom');
   });
+
+  describe('Water (mcp-write.md req. 22): write only once the server logs water (app-config mcpWater)', () => {
+    afterEach(() => useAppConfig.setState({ mcpWater: false }));
+    const WATER_CEILING: Levels = { ...WRITE_CEILING, water: 'write' };
+
+    it('an older server: Water stops at read, even with water write in the ceiling', () => {
+      expect(choicesFor('water', WATER_CEILING).map((c) => c.level)).toEqual(['none', 'read']);
+      expect(applyPreset('read_write_all', { ...READ_ALL }, WATER_CEILING).water).toBe('read');
+      expect(presetReachable('read_write_all', { ...READ_ALL, water: 'write' })).toBe(false);
+    });
+
+    it('with the flag: write is offered within the ceiling, and Read & write all logs water', () => {
+      useAppConfig.setState({ mcpWater: true });
+      expect(choicesFor('water', WATER_CEILING)).toEqual([
+        { level: 'none', allowed: true },
+        { level: 'read', allowed: true },
+        { level: 'write', allowed: true },
+      ]);
+      // An existing grant keeps water at read in its ceiling: write shows, disabled (reconnect)
+      expect(choicesFor('water', WRITE_CEILING).at(-1)).toEqual({ level: 'write', allowed: false });
+      expect(applyPreset('read_write_all', { ...READ_ALL }, WRITE_CEILING).water).toBe('read');
+      const next = applyPreset('read_write_all', { ...READ_ALL }, WATER_CEILING);
+      expect(next.water).toBe('write');
+      expect(presetReachable('read_write_all', { ...READ_ALL, water: 'write' })).toBe(true);
+      expect(raiseWords([{ id: 'water', level: 'write' }], 'claude.ai')).toBe('claude.ai will be able to log water.');
+      expect(currentOption(next, WATER_CEILING)).toBe('read_write_all');
+    });
+  });
 });
 
 // --- the screen, against a fake server that follows the spec ---------------------------------

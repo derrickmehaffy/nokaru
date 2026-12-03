@@ -4,6 +4,8 @@
  * area anywhere from `none` up to it (above it: "Reconnect in Claude to allow"). Presets never
  * touch the health-sensitive areas, which change only one at a time in Advanced.
  */
+import { serverHasMcpWater } from '@/features/appConfig/appConfig';
+
 export type Level = 'none' | 'read' | 'write';
 export type Levels = Record<string, Level>;
 
@@ -25,7 +27,8 @@ export const AREAS: readonly AreaInfo[] = [
   { id: 'gym', label: 'Gym', highest: 'read', health: false, readWords: 'see your gym sessions' },
   { id: 'checkins', label: 'Check-ins', highest: 'read', health: false, readWords: 'see your weekly check-ins' },
   { id: 'steps', label: 'Steps', highest: 'read', health: false, readWords: 'see your steps' },
-  { id: 'water', label: 'Water', highest: 'read', health: false, readWords: 'see your water' },
+  // `write` only once the server's connector logs water (app-config `mcpWater`, #578): see highestOf
+  { id: 'water', label: 'Water', highest: 'read', health: false, readWords: 'see your water', writeWords: 'log water' },
   { id: 'targets', label: 'Targets', highest: 'read', health: false, readWords: 'see your targets' },
   { id: 'health_connect', label: 'Health Connect data', highest: 'read', health: true, readWords: 'see data from Health Connect' },
   { id: 'hurt_reports', label: 'Hurt reports', highest: 'read', health: true, readWords: 'see when something hurt in a session' },
@@ -37,11 +40,21 @@ const min = (a: Level, b: Level): Level => (RANK[a] <= RANK[b] ? a : b);
 export const above = (a: Level, b: Level): boolean => RANK[a] > RANK[b];
 
 const info = (id: string) => AREAS.find((a) => a.id === id);
+
+/**
+ * An area's highest level on this server: the table's, except Water, which goes to `write` only
+ * when app-config says the connector logs water (`mcpWater: true`, mcp-write.md req. 22). An older
+ * server has no water writes, so the app never offers one there.
+ */
+export function highestOf(a: AreaInfo): Level {
+  return a.id === 'water' && serverHasMcpWater() ? 'write' : a.highest;
+}
 export const levelOf = (levels: Levels, id: string): Level => levels[id] ?? 'none';
 
 /** The levels an area can be set to in the app: up to its highest; those above the ceiling are shown disabled. */
 export function choicesFor(id: string, ceiling: Levels): { level: Level; allowed: boolean }[] {
-  const highest = info(id)?.highest ?? 'read';
+  const a = info(id);
+  const highest = a ? highestOf(a) : 'read';
   return (['none', 'read', 'write'] as const)
     .filter((l) => !above(l, highest))
     .map((level) => ({ level, allowed: !above(level, levelOf(ceiling, id)) }));
@@ -54,8 +67,8 @@ export function applyPreset(preset: Preset, current: Levels, ceiling: Levels): L
   const next: Levels = { ...current };
   for (const a of AREAS) {
     if (a.health) continue;
-    const want: Level = preset === 'read_only' ? 'read' : a.highest;
-    next[a.id] = min(min(want, a.highest), levelOf(ceiling, a.id));
+    const want: Level = preset === 'read_only' ? 'read' : highestOf(a);
+    next[a.id] = min(min(want, highestOf(a)), levelOf(ceiling, a.id));
   }
   return next;
 }
@@ -72,7 +85,7 @@ export function currentOption(levels: Levels, ceiling: Levels): Preset | 'custom
 /** Whether a preset would change anything the ceiling allows (no write in the ceiling: "Read & write all" needs a reconnect). */
 export function presetReachable(preset: Preset, ceiling: Levels): boolean {
   if (preset === 'read_only') return true;
-  return AREAS.some((a) => !a.health && a.highest === 'write' && levelOf(ceiling, a.id) === 'write');
+  return AREAS.some((a) => !a.health && highestOf(a) === 'write' && levelOf(ceiling, a.id) === 'write');
 }
 
 /** The areas that would go up from `from` to `to` (a raise needs a confirm, and maybe step-up). */
