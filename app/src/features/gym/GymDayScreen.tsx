@@ -2863,7 +2863,9 @@ function MachineCard({
   const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
-  const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
+  // Named by the set it is (P11: after Go lighter, week 2's next set is the 2nd, not the 3rd).
+  const optionalName = (n: number) => (n <= 2 ? copy['lift.optional2nd'] : copy['lift.optional3rd']);
+  const optionalLabel = optionalName(working + 1);
   // The pick when it isn't the slot's main exercise (a swap, or last time's choice).
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
@@ -3228,7 +3230,7 @@ function MachineCard({
                 n={s.setIndex}
                 setName={setName}
                 shownName={shownName}
-                optionalLabel={optional ? optionalLabel : null}
+                optionalLabel={optional ? optionalName(s.setIndex) : null}
                 weight={setWeights?.[i] ?? 0}
                 unit={draft.unit}
                 stacked={stacked}
@@ -3240,13 +3242,13 @@ function MachineCard({
             ) : (
               <Text
                 testID={`set-label-${e.id}-${i}`}
-                accessibilityLabel={optional ? `${setName}, ${optionalLabel}` : setName}
+                accessibilityLabel={optional ? `${setName}, ${optionalName(s.setIndex)}` : setName}
                 // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
                 style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
               >
                 {shownName}
                 {s.byVoice ? <VoiceGlyph testID={`voice-${e.id}-${i}`} /> : null}
-                {optional ? `\n${optionalLabel}` : ''}
+                {optional ? `\n${optionalName(s.setIndex)}` : ''}
               </Text>
             )}
             <Stepper

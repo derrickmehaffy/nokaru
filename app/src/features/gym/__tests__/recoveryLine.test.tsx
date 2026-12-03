@@ -319,6 +319,14 @@ describe('the gym day: above the first exercise', () => {
     expect(recoveryDayFor(TODAY).lighter).toBe(false);
   });
 
+  it("after Go lighter, the add button names the set it adds: the 2nd, not week 2's 3rd (device pass)", async () => {
+    await openGymDay();
+    await fireEvent.press(screen.getByTestId('recovery-lighter'));
+    const slot = possibleSlots(loadDraft()!)[0];
+    expect(screen.getByTestId(`add-set-${slot}`)).toHaveTextContent(copy['lift.optional2nd'], { exact: false });
+    expect(screen.queryByText(copy['lift.optional3rd'])).toBeNull();
+  });
+
   it('gone once a working set is ticked', async () => {
     await openGymDay();
     const d = loadDraft()!;
