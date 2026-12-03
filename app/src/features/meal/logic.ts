@@ -711,3 +711,6 @@ export function noGuess<T extends { amountGuess?: true | null }>(items: T[] | nu
 export function noGuess<T extends { amountGuess?: true | null }>(items: T[] | null): T[] | null {
   return items ? items.map(({ amountGuess: _g, ...rest }) => rest as T) : items;
 }
+
+/** How many of a meal's items are still asking "About how much?" (for the quiet hint on Today). */
+export const guessCount = (items: MealItem[] | null | undefined): number => (items ?? []).filter((it) => it.amountGuess === true && !it.fixed).length;
