@@ -1331,6 +1331,11 @@ const ProfileBase = z.object({
    * `targetsVersion` flag.
    */
   targetsVersion: Nullable(z.union([z.literal(1), z.literal(2)])),
+  /**
+   * The steps ramp's ceiling the user chose (profile.md `stepRampCap`): 6,000–12,000 in steps of
+   * 1,000, or null (= 8,000). Left out of a PUT: unchanged. Never coerced.
+   */
+  stepRampCap: Nullable(z.int().min(6000).max(12000).multipleOf(1000)),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */

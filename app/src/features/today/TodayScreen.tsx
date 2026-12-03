@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
@@ -66,6 +66,8 @@ import { recipeMeal } from '@/features/recipes/logic';
 import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
+import { offerDue } from '@/features/targetsUpdate/model';
+import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 
 export function TodayScreen() {
   const { t } = useTheme();
@@ -80,23 +82,35 @@ export function TodayScreen() {
   // more. Only `action` is read (no prefilled text), and it's cleared once handled. Water and weight
   // are their screens' owners' (features/widget/links.ts).
   const widgetMeal = parseWidgetAction(params) === 'meal';
+  const linkFocus = shortcutFocus || widgetMeal;
   // Both are one-shot: once LogBox has focused (onFocusHandled), the mount focus and the request
   // are reset, so a later remount (fold/unfold swaps the layout, a tab switch back) never refocuses.
-  const [focusOnMount, setFocusOnMount] = useState(shortcutFocus || widgetMeal);
-  // One focus request per arrival of the action (adjusted while rendering, not in an effect)
-  const [mealFocus, setMealFocus] = useState(0);
-  const [mealSeen, setMealSeen] = useState(false);
-  if (widgetMeal !== mealSeen) {
-    setMealSeen(widgetMeal);
-    if (widgetMeal) setMealFocus((n) => n + 1);
+  const [focusOnMount, setFocusOnMount] = useState(linkFocus);
+  // One focus request per arrival of either link (adjusted while rendering, not in an effect).
+  // QA 2's 1.7 smoke: the shortcut tapped while Today was already showing raised the keyboard but
+  // never focused the box: its focus was read on mount only, and the param stayed set, so a second
+  // shortcut didn't even change it. Now it's a request like the widget's, and cleared once seen.
+  const [linkRequest, setLinkRequest] = useState(0);
+  const [linkSeen, setLinkSeen] = useState(false);
+  if (linkFocus !== linkSeen) {
+    setLinkSeen(linkFocus);
+    if (linkFocus) setLinkRequest((n) => n + 1);
   }
   const focusHandled = () => {
     setFocusOnMount(false);
-    setMealFocus(0);
+    setLinkRequest(0);
   };
+  // Cleared once seen, so the next shortcut or widget tap is a new arrival (the request above
+  // stays until the box has focused).
   useEffect(() => {
     if (widgetMeal) router.setParams({ action: undefined });
   }, [widgetMeal, router]);
+  // This screen's own navigation, not the global router: a launch by the shortcut mounts Today
+  // before the navigation container is ready, where the router's setParams is dropped.
+  const navigation = useNavigation();
+  useEffect(() => {
+    if (shortcutFocus) navigation.setParams({ focus: undefined } as never);
+  }, [shortcutFocus, navigation]);
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   // Re-read on focus: a session opened or saved on Move shows here on return.
   const focused = useIsFocused();
@@ -301,6 +315,16 @@ export function TodayScreen() {
       .catch((e: unknown) => console.warn('today: could not change the day off', e));
   };
 
+  // --- "Update my targets?" (targets-v2.md §3): a banner while due, its sheet at screen level ----
+  const targetsUpdate = useTargetsUpdate();
+  const [targetsDue, setTargetsDue] = useState(() => offerDue(now()));
+  const [targetsSheet, setTargetsSheet] = useState(false);
+  const targetsBannerRef = useRef<ComponentRef<typeof View>>(null);
+  const closeTargets = () => {
+    setTargetsSheet(false);
+    setTargetsDue(offerDue(now()));
+  };
+
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
   const unreachable = useSyncStatus((s) => s.unreachable);
@@ -324,6 +348,7 @@ export function TodayScreen() {
   const checkInEl = (
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {targetsUpdate && targetsDue ? <TargetsUpdateBanner openRef={targetsBannerRef} onOpen={() => setTargetsSheet(true)} /> : null}
       {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
       <UpdatePrompt />
       {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
@@ -348,7 +373,7 @@ export function TodayScreen() {
       onSend={send}
       chips={<QuickChips chips={quickChips} />}
       autoFocus={focusOnMount}
-      focusRequest={mealFocus}
+      focusRequest={linkRequest}
       focusReady={focused && !gateCovered}
       onFocusHandled={focusHandled}
     />
@@ -439,6 +464,9 @@ export function TodayScreen() {
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
       <FailedOpsSheet db={db} visible={sheet} onClose={() => setSheet(false)} />
+      {targetsSheet && targetsUpdate ? (
+        <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
+      ) : null}
     </View>
   );
 }

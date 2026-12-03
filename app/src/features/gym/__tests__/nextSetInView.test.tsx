@@ -230,12 +230,13 @@ describe.each([
     await openDay();
     if (wide) await layout(dockId, 0, 150); // the footer (Finish and save), under the keyboard
     // The field at 550–606. Android's keyboard height (300) leaves out the navigation bar under it
-    // (48): together they leave 0–352 of the window, less 8 dp of room.
+    // (48), and the list ends above the bar (the frame pads it): the keyboard leaves 0–400 of the
+    // list, less 8 dp of room.
     await focusWeight(250);
     expect(scrollTo).not.toHaveBeenCalled(); // the keyboard isn't up yet
     await keyboardShow(300);
     expect(scrollTo).toHaveBeenCalledTimes(1);
-    expect(scrollTo).toHaveBeenCalledWith({ y: 262, animated: true });
+    expect(scrollTo).toHaveBeenCalledWith({ y: 214, animated: true });
   });
 
   it('above the rest bar too, when the bar is taller than the keyboard', async () => {
@@ -246,7 +247,7 @@ describe.each([
     scrollTo.mockClear();
     await focusWeight(250);
     await keyboardShow(300);
-    // The bar (350) is taller than the keyboard and the navigation bar (348): 606 must end by 342.
+    // The bar (350) is taller than the keyboard (300): 606 must end by 342.
     expect(scrollTo).toHaveBeenCalledWith({ y: 264, animated: true });
   });
 
@@ -256,7 +257,7 @@ describe.each([
     if (wide) await layout(dockId, 0, 150);
     await focusWeight(250);
     await keyboardShow(300);
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 262, animated: true });
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 214, animated: true });
     // Android's scroll (short of the keyboard) replaces ours: the list stops at 190.
     const list = screen.getByTestId(listId);
     await fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 190 } } });
@@ -264,9 +265,9 @@ describe.each([
       jest.advanceTimersByTime(150);
     });
     expect(scrollTo).toHaveBeenCalledTimes(2);
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 262, animated: true });
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 214, animated: true });
     // Where it lands, the field is clear: nothing more.
-    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 262 } } });
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 214 } } });
     await act(async () => {
       jest.advanceTimersByTime(150);
     });
@@ -285,7 +286,7 @@ describe.each([
   it('a field already clear of the keyboard stays put; focus with the keyboard up checks at once', async () => {
     await openDay();
     jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
-    await focusWeight(20, 200); // 220–276, clear of 344
+    await focusWeight(20, 200); // 220–276, clear of 392
     await keyboardShow(300);
     expect(scrollTo).not.toHaveBeenCalled();
     // Blurred, the field is lower now, and focused again with the keyboard still up.
@@ -295,7 +296,7 @@ describe.each([
     await layout('weight-row-leg-press', 250, 56);
     await fireEvent.press(screen.getByTestId('weight-tap-leg-press'));
     await fireEvent(screen.getByTestId('weight-leg-press'), 'focus');
-    expect(scrollTo).toHaveBeenCalledWith({ y: 262, animated: true });
+    expect(scrollTo).toHaveBeenCalledWith({ y: 214, animated: true });
   });
 });
 

@@ -173,6 +173,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
         weightKg: profile.startWeightKg,
         activityLevel: profile.activityLevel,
         goalWeightKg: profile.goalWeightKg,
+        targetsVersion: profile.targetsVersion,
       },
       a.today,
     );
