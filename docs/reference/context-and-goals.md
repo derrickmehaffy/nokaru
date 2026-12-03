@@ -396,6 +396,18 @@ Recommend (a), asked of Security with the contract.
 
 ## Open questions for the PM, then the owner
 
+**Decided (2026-12-03):**
+- **The owner** accepted the recommendation on every (owner) question:
+  - Q1: build option A;
+  - Q4: the Period tag is phone-only;
+  - Q5: defer health notes, then the two neutral switches, shipped with medication mode;
+  - Q6: the connector stays read-only for safety switches;
+  - Q8: defer cycle tracking.
+- **The PM:**
+  - Q2: split the tags, per Security (see "Decisions and build notes" below);
+  - Q7: build goal choice with maintenance mode.
+
+
 Each question is marked **(owner)** or **(routine)**: the PM decides the routine ones.
 
 1. **(owner) Day tags:** build option A (tags + offer hold + one fixed line) as one feature replacing both backlog entries?

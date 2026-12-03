@@ -143,7 +143,7 @@ Should the user be able to make an image of a personal best or a month and share
 ### Privacy
 
 - **What's on the image by default:** the lift name, the personal-best weight × reps (or the month's counts), the date, and a small Nokaru mark. **No body weight, no trend, no sleep, steps or heart rate, no name or email.**
-- **Optional, off by default, per card:** the weight trend's change (as a change, never a body weight), and on a month card the most-logged meal names.
+- **Optional, off by default, per card:** the weight trend's change (as a change, never a body weight). **Never meal names** (the owner, 2026-12-03).
 - **EXIF:** a PNG rendered from a view carries no camera EXIF or location (inference; check the output file in QA). Use PNG, and delete the temporary file after the share sheet closes.
 - **Nothing is sent to Nokaru's server.** The image goes only where the user sends it.
 - **Site privacy page:** yes, a short line, like *Share logs*: "You can make an image of a personal best or a month and share it through Android's share sheet. It's made on your phone, only when you tap Share, and Nokaru doesn't keep or send it." (Site).
@@ -388,6 +388,15 @@ None. Controlling the phone's player isn't user data. The on/off setting is devi
 **Recommended: A.** Test with YouTube Music, YouTube, Audible and Spotify on the Fold, folded first.
 
 ## Open questions for the PM, then the owner
+
+**Decided (2026-12-03):**
+- **The owner** accepted the recommendation on every (owner) question:
+  - Q1: the month card first, then the shared function and `get_month_review`, with **no most-logged meals**;
+  - Q3: the share card after the month review, with `react-native-view-shot` and `expo-sharing`; the trend change off by default; **never body weight or meal names**;
+  - Q4: the user-set bedtime kept **on the device only**; the info-sheet line approved; no bedtime notification;
+  - Q6: media controls at level 1 only, off by default, in the rest bar and cardio row; level 2 dropped.
+- **The PM:** Q5, wheelchair pushes deferred.
+
 
 Each question is marked **(owner)** or **(routine)**: the PM decides the routine ones.
 
