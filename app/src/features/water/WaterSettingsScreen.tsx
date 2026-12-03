@@ -36,6 +36,8 @@ export const waterSettingsCopy = {
   goal: 'Daily goal',
   goalLabel: 'Goal ({unit} a day)',
   goalNote: 'A starting point: change it to whatever suits you.',
+  // Research #522 W1 (PM): the goal stays 64 oz; say what it is, plainly (health copy #491)
+  goalInfo: 'A habit goal for drinks. Food adds water too, and you need more in heat or after exercise. Thirst is a good guide.',
   goalSaved: 'Goal saved',
   // The profile's bounds (500–6,000 ml), in the user's unit
   goalBad: 'Enter {min} to {max} {unit}.',
@@ -118,6 +120,9 @@ export function WaterSettingsScreen() {
           </View>
           <Text testID="water-goal-note" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
             {goalNote ?? waterSettingsCopy.goalNote}
+          </Text>
+          <Text testID="water-goal-info" style={[caption, { color: t.muted }]}>
+            {waterSettingsCopy.goalInfo}
           </Text>
         </View>
       </Section>

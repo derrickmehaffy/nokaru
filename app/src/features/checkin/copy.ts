@@ -96,7 +96,8 @@ export const checkinCopy = {
   'offer.slow.kcal': 'Eat {delta} less a day ({n} kcal)',
   'offer.slow.kcal.floor': 'Lower to {n} kcal, the lowest Nokaru sets',
   'offer.slow.steps': 'Add {delta} steps a day (target {n})',
-  'offer.slow.steps.note': "About the same effect, if you'd rather move than eat less",
+  // Research #522 O2 (PM): honest about the size of the effect (health copy #491)
+  'offer.slow.steps.note': 'More steps help your health and add a little to your loss. Eating less moves your weight more.',
   'offer.slow.med.note': 'Calorie changes are off while medication mode is on.',
   'offer.accept': 'Accept',
   'offer.decline': 'No thanks',
