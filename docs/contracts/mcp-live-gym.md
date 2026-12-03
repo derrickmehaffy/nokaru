@@ -263,8 +263,46 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   Each answer is a sayable error, never a value: "That's the limit for now. Log the rest in the
   app."
 - **The audit:** every command writes an `mcp-audit` row: grant, tool, `live_command` and its
-  `clientId`, the result, and the time. **No numbers and no exercise.** "Recent changes by Claude"
-  lists them as "Logged a set by voice", undone in the app by unticking.
+  `clientId`, the result, and the time. **No numbers and no exercise.**
+- **"Recent changes by Claude"** (§8a) lists them: a release condition (Security on #545).
+
+## 8a. Live commands in "Recent changes by Claude"
+
+Security's condition on #545, which must land before the app release that publishes snapshots ships:
+the user sees what the voice connector did, in the same list as Claude's other changes
+([`mcp-write.md`](mcp-write.md) requirement 22).
+
+- **One row per command.** Every live command the server stores also writes an `mcp-change` row:
+  - `type: "gym"` (a new value);
+  - `tool`: `log_set`, `do_later` or `undo_last`;
+  - the grant and the time;
+  - `entryDocumentId`: the command's `clientId`.
+
+  There's **no snapshot**: a live command never changes a stored record, so there's nothing to
+  restore. The 30-day purge covers these rows like the others.
+- **The list:** `GET /api/me/claude-changes` returns gym items **only when the app asks** with
+  `?include=gym`. Older apps parse `type` as `meal`, `weight` or `day_off` only, so an unrequested
+  gym item would break their list. A gym item has the usual shape, `{ id, at, tool, type,
+  documentId, clientId, byClient, undoable, undoneAt }`:
+  - `type: "gym"`;
+  - `documentId: null`;
+  - `clientId`: the command's `clientId`;
+  - `undoable: false` and `undoneAt: null`, always;
+  - plus **`live: { sessionClientId, status }`**, where `status` is the command's `pending`,
+    `applied` or `refused`, so the app can show "logged by voice" next to the set, or "your phone
+    already had it".
+
+  There are still no numbers, no exercise and no text. The paging is unchanged (`?before`, at most
+  50), and gym items page with the rest.
+- **Undo:** never through `POST /api/me/claude-changes/:id/undo` (a gym item answers 404 there). The
+  app undoes a voice-logged set by unticking it while the session is open, the toast's Undo (§4).
+  After Finish, the session is an ordinary saved session, edited in the app.
+- **Tests:**
+  - a gym item appears only with `?include=gym`, with the fields above and no values;
+  - it pages with meal items;
+  - undo on it is 404;
+  - the purge;
+  - an older-app request (no `include`) never sees one.
 
 ## 9. Compatibility, export and privacy
 
