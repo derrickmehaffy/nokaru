@@ -108,6 +108,8 @@ export const checkinCopy = {
   'offer.accepted.steps': 'Steps target is now {n}. Nokaru checks again in 4 weeks.',
   'offer.declined': 'No change. Nokaru will check again in 2 weeks.',
   'offer.onTrack': 'Your pace is in the steady range. No change needed.',
+  // Research #525 A1 (health copy #491): no cut or extra steps is suggested at or below the goal
+  'offer.atGoal': 'Your trend is at your goal weight or below it, so Nokaru isn’t suggesting any change to eating or steps.',
 
   // Targets: manual edit
   'target.clamped': '{n} kcal is the lowest Nokaru sets for this formula basis. Saved as {n}.',
