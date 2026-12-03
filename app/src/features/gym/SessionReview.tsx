@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ActivityEnrichment as SharedEnrichment } from '@nokaru/shared';
 
 import { now as clockNow } from '@/data/clock';
@@ -49,6 +50,9 @@ import { GymButton } from './ui';
  */
 export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: string; onDone?: () => void }) {
   const { t } = useTheme();
+  // Full screen over the tabs: the frame clears the navigation bar, so Done at the end of the scroll
+  // is never under it on the cover.
+  const insets = useSafeAreaInsets();
   const wide = useIsWide();
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const row = useLive(() => sessionById(db, clientId), [db, clientId], ['workout_sessions', 'gyms']);
@@ -77,7 +81,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
 
   if (!row) {
     return (
-      <View testID="session-review" style={{ flex: 1, backgroundColor: t.bg }}>
+      <View testID="session-review" style={{ flex: 1, backgroundColor: t.bg, paddingBottom: insets.bottom }}>
         <ScreenHeader title={reviewCopy.title} back={!onDone} />
         <View style={[styles.content, column]}>
           <Text testID="session-review-missing" style={[body, { color: t.muted }]}>
@@ -104,7 +108,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   if (editing && finished && !r.walkOnly) return <SessionEdit db={db} row={row} eyebrow={eyebrow} onClose={() => setEditing(false)} />;
 
   return (
-    <View testID="session-review" style={{ flex: 1, backgroundColor: t.bg }}>
+    <View testID="session-review" style={{ flex: 1, backgroundColor: t.bg, paddingBottom: insets.bottom }}>
       <ScreenHeader title={r.walkOnly ? reviewCopy['title.walk'] : reviewCopy.title} eyebrow={eyebrow} back={!onDone} />
       <ScrollView contentContainerStyle={[styles.content, column]}>
         <View style={[styles.card, { backgroundColor: t.surface }]}>
