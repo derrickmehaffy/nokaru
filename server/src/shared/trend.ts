@@ -7,6 +7,13 @@ import { kgToLb, lbToKg } from './units';
 export type WeighIn = { localDate: string; weightKg: number; measuredAt?: string; manual?: boolean };
 export type TrendPoint = { localDate: string; trendKg: number };
 
+/**
+ * Whether a weigh-in counts as "manual" for the day's pick (A2): anything the user entered
+ * themselves, by hand or from a photo; only a Health Connect import isn't. The one definition the
+ * app and the connector both use.
+ */
+export const isManualWeighIn = (source: string | null | undefined): boolean => source !== 'health_connect';
+
 /** How many weigh-ins seed the trend with their running mean before the EMA takes over. */
 const SEED_POINTS = 3;
 const DAY_MS = 86_400_000;
