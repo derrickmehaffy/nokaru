@@ -188,7 +188,7 @@ describe('sign-out', () => {
     };
     for (let n = 1; n <= 28; n++) {
       const d = dateOfTrackingDay(START, n);
-      db.insert(weightEntries).values({ clientId: `w${n}`, updatedAt: '2026-11-30T12:00:00.000Z', measuredAt: `${d}T07:00:00.000Z`, localDate: d, weightKg: 100 - n * 0.02, source: 'manual' }).run();
+      db.insert(weightEntries).values({ clientId: `w${n}`, updatedAt: '2026-11-30T12:00:00.000Z', measuredAt: `${d}T07:00:00.000Z`, localDate: d, weightKg: 88 - n * 0.02, source: 'manual' }).run();
       db.insert(mealEntries).values({ clientId: `m${n}`, updatedAt: '2026-11-30T12:00:00.000Z', eatenAt: `${d}T12:00:00.000Z`, localDate: d, slot: 'lunch', description: 'a sample meal', calories: 1800, proteinG: 100, source: 'manual' }).run();
     }
     setClock(() => new Date(2026, 10, 30, 12).getTime());
