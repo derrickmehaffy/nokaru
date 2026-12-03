@@ -47,7 +47,9 @@ import { offContact } from '../../../services/off';
  *   §2–§4), so the app may publish and poll while a workout is open;
  * - `amountQuestions`: this server's estimates mark meal items whose amount was guessed
  *   (`amountGuess`, portion-questions.md) and its writes keep the flag, so the app may ask "About
- *   how much?".
+ *   how much?";
+ * - `mcpWater`: Claude's changes include water items with `?include=water` (mcp-write.md req. 22), so
+ *   the app may ask for them and offer their Undo.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -73,6 +75,7 @@ export default {
       liveCommands: true,
       amountQuestions: true,
       stepRampCap: true,
+      mcpWater: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };

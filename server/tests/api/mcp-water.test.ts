@@ -201,6 +201,10 @@ describe('in the app: the marker, the history and Undo', () => {
     expect(edited.body.data).toMatchObject({ amountMl: 300, addedBy: 'mcp', lastEditedBy: null, byClient: 'claude.ai' });
   });
 
+  it('mcpWater: true in app-config announces it', async () => {
+    expect((await request().get('/api/app-config')).body.mcpWater).toBe(true);
+  });
+
   it('the history lists water only with include=water, so older apps get the types they know', async () => {
     const u = await seedUser('Water History');
     const { raw } = await issueGrant(u, WATER_WRITE);

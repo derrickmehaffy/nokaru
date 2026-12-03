@@ -301,7 +301,9 @@ On `meal-entry`, `weight-entry`, `day-off` and `water-entry` (2026-12-03), three
       undoneAt }`:
       - `type` is `meal`, `weight` or `day_off`; also `gym` for the voice connector's live commands,
         only when the app asks with `?include=gym` ([`mcp-live-gym.md`](mcp-live-gym.md) §8a), and
-        `water` for `log_water`, only with `?include=water` (older apps parse only the first three);
+        `water` for `log_water`, only with `?include=water` (older apps parse only the first three).
+        `GET /api/app-config` answers `mcpWater: true` (a literal) on a server that has it, so the
+        app asks for water only there;
       - `include` is one value, comma-separated names (`gym`, `water`), each at most once
         (`?include=gym,water`); anything else, a repeated parameter included, is 400;
       - `documentId` and `clientId` are the entry's, so the app can match its local row;
