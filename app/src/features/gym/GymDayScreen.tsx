@@ -51,6 +51,7 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
+import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
@@ -66,7 +67,11 @@ import {
   doneSetCount,
   isOpenDraft,
   loadDraft,
-  repeatRequired,
+  draftRequired,
+  slotSets,
+  hasDoneWorkingSet,
+  lighterChanges,
+  setLighter,
   onDraftGymRekeyed,
   possibleSlots,
   requiredSetLeft,
@@ -138,13 +143,15 @@ import {
   StopSignsSheet,
 } from './ui';
 import { useProfileToday } from './profileDate';
-import { markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { useOnePage } from './onePage';
 import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
+import { RecoveryLine, recoveryLineShows, workingSetDoneOn } from './RecoveryLine';
+import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
@@ -424,17 +431,20 @@ function GymDay({
       fingerDown.current = false;
     },
   };
-  // Large text, the first open of a session's gym day (PM ruling on #564): the card's head, lines
-  // and weight row put the active set below the fold at 2.0, so once the open card and its rows are
-  // laid out the list scrolls the active set into view (with Set 1 under a warm-up row), the way
-  // GD5 brings the next set up, and the screen reader's focus goes to that set's tick. Once per
+  // The first open of a session's gym day (PM rulings on #564 and P11): the card's head, lines and
+  // weight row (and, at 1.0, a first-visit card's links or the recovery line above it) can put the
+  // active set below the fold, so once the open card and its rows are laid out the list scrolls the
+  // active set into view (with Set 1 under a warm-up row), the way GD5 brings the next set up: only
+  // as far as it takes to clear the fold, never snapped to the top, so what's above it (the recovery
+  // line) stays on screen where it fits. Nothing moves when it already shows. The screen reader's
+  // focus goes to that set's tick. Once per
   // session (firstRevealDone), counted once it has scrolled, found the set already in view, or a
   // finger has touched the list: then never again on a re-render, a return from a sheet, a fold or a
   // resume. Rows not laid out in time (2 s) end this open's try only, so the next open still does it
   // (QA 1). A jump, not an animation, under reduced motion.
-  // Armed at large text; the clock starts at the first layout. The draft is read as saved (initDraft
+  // Armed at every text size (P11; #564 armed it above 1.3 only); the clock starts at the first layout. The draft is read as saved (initDraft
   // saves a new one), since the screen's own draft state comes later in this component.
-  const firstRevealRef = useRef<{ until: number | null } | null>(largeText ? { until: null } : null);
+  const firstRevealRef = useRef<{ until: number | null } | null>({ until: null });
   const firstRevealCard = useRef<string | null>(null);
   const activeTick = useRef<ComponentRef<typeof View>>(null);
   const reduceMotion = useRef(false);
@@ -567,6 +577,10 @@ function GymDay({
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
   const today = useProfileToday();
+  // The recovery hint (P11): today's, by the profile's date; its sheet is mounted with the screen's.
+  const recoveryHint = useRecoveryHint(today);
+  const recoveryDay = useRecoveryDay(today);
+  const [recoveryWhy, setRecoveryWhy] = useState(false);
   // Anyone who reached the plan without seeing the full list gets it once, here.
   const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
   // Exercises whose setup this device has shown before (read once: a save mid-visit marks more).
@@ -574,6 +588,12 @@ function GymDay({
   // Keyed on the sessions version: a pull mid-session refreshes "last time" (and the
   // React Compiler can't memoize it on `db` alone).
   const sessionsVersion = useSessionsVersion();
+  // A working set already done in a session saved today (the recovery hint's line is then gone).
+  const doneEarlierToday = useMemo(
+    () => workingSetDoneOn(db, today),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion is a refresh key
+    [db, today, sessionsVersion],
+  );
   // By gym (brief §3.2): this gym's last sets when there are any, else any gym's.
   const lastAt = useMemo(
     () => lastWeights(db, { gym: gymKeyOf(db, draft.gymClientId) }),
@@ -1165,6 +1185,30 @@ function GymDay({
     </View>
   );
 
+  // The recovery hint's line (P11), above the first exercise: today's session only, before any
+  // working set today, never a repeat or week 1 (already as light as the plan goes). Not in the
+  // readiness check: this screen is only reached once ReadinessGate has let the plan through.
+  const recoveryShown = recoveryLineShows({
+    hint: recoveryHint,
+    notToday: recoveryDay.notToday,
+    workingSetDone: doneEarlierToday || hasDoneWorkingSet(draft),
+    lighterChanges: draft.localDate === today && lighterChanges(draft),
+    startLight: holdsIncrease(readiness) || draft.holdIncrease === true,
+  });
+  const recoveryLine = recoveryShown ? (
+    <RecoveryLine
+      key="recovery-line"
+      hint={recoveryShown}
+      lighter={draft.lighter === true}
+      onLighter={(on) => {
+        update((d) => setLighter(d, on));
+        setLighterToday(today, on);
+      }}
+      onWhy={() => setRecoveryWhy(true)}
+      onNotToday={() => dismissToday(today)}
+    />
+  ) : null;
+
   const warmupRow = (
     <CardioRow
       stacked={narrowPanes}
@@ -1274,7 +1318,7 @@ function GymDay({
         key={e.id}
         index={exIdx}
         week={week}
-        required={repeatRequired(draft, e.slot)}
+        required={draftRequired(draft, e.slot)}
         draft={draft.exercises[e.slot]}
         later={movedLater(order, e.slot)}
         selected={selected}
@@ -1297,7 +1341,8 @@ function GymDay({
         testID={wide ? `pane-machine-${cardEx.id}` : undefined}
         index={cardIdx}
         week={week}
-        required={repeatRequired(draft, cardEx.slot)}
+        required={draftRequired(draft, cardEx.slot)}
+        maxSets={slotSets(draft, cardEx.slot).maxSets}
         draft={draft.exercises[cardEx.slot]}
         setupSeen={seenSetup.has(cardVariant)}
         current={cardEx.slot === current}
@@ -1586,6 +1631,7 @@ function GymDay({
             >
               {gymSection}
               {warmupRow}
+              {recoveryLine}
               {order.map((slot) => {
                 const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
                 return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
@@ -1623,6 +1669,7 @@ function GymDay({
             >
               {gymSection}
               {warmupRow}
+              {recoveryLine}
               {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). Only one
                   exercise is expanded (gym density A); the others are one row each. A slot not possible
                   here (or skipped for this session) is its own collapsed row. */}
@@ -1721,6 +1768,8 @@ function GymDay({
       {warmupSheet}
       {setWeightSheet}
       {warmupMenu}
+      {/* The recovery hint's "Why?" (COMMON §3: at screen level, never in the list). */}
+      {recoveryShown ? <RecoveryInfoSheet hint={recoveryShown} visible={recoveryWhy} onClose={() => setRecoveryWhy(false)} /> : null}
       {/* Above the rest bar (or the pane's footer), never over it: the voice toast's Undo sat on the
           bar's +30 s, and a tap on it went to the bar (device pass). Drawn last, so it takes its taps.
           Only while a toast shows, so nothing floats over the list otherwise. */}
@@ -2379,7 +2428,7 @@ function ExerciseRow({
 }: {
   index: number;
   week: number;
-  /** A repeat's working-set count for this slot (repeatRequired); absent: the plan week's. */
+  /** A repeat's or the lighter version's working-set count for this slot (draftRequired); absent: the plan week's. */
   required?: number;
   draft: SlotDraft;
   /** Moved by Do later and not started: "{machine} · later". */
@@ -2694,6 +2743,7 @@ function MachineCard({
   index,
   week,
   required,
+  maxSets,
   draft,
   setupSeen: seen,
   last,
@@ -2766,8 +2816,10 @@ function MachineCard({
   onWeightFocus?: (exId: string | null) => void;
   index: number;
   week: number;
-  /** A repeat's working-set count for this slot (repeatRequired); absent: the plan week's. */
+  /** A repeat's or the lighter version's working-set count for this slot (draftRequired); absent: the plan week's. */
   required?: number;
+  /** The most working sets "+ set" allows (slotSets): after Go lighter that's the lighter week's, with no optional set (QA 1 on #582). */
+  maxSets: number;
   draft: SlotDraft;
   /** This exercise's setup was shown in an earlier saved session: "How to set up" starts closed. */
   setupSeen: boolean;
@@ -2792,8 +2844,7 @@ function MachineCard({
   const e = SLOT_EXERCISES[index];
   const weekPlan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
   // A repeat: its own count is required, and adding up to it is always allowed.
-  const plan =
-    required === undefined ? weekPlan : { ...weekPlan, requiredSets: required, maxSets: Math.max(weekPlan.maxSets, required) };
+  const plan = { ...weekPlan, requiredSets: required ?? weekPlan.requiredSets, maxSets };
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
@@ -2816,7 +2867,9 @@ function MachineCard({
   const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
-  const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
+  // Named by the set it is (P11: after Go lighter, week 2's next set is the 2nd, not the 3rd).
+  const optionalName = (n: number) => (n <= 2 ? copy['lift.optional2nd'] : copy['lift.optional3rd']);
+  const optionalLabel = optionalName(working + 1);
   // The pick when it isn't the slot's main exercise (a swap, or last time's choice).
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
@@ -3181,7 +3234,7 @@ function MachineCard({
                 n={s.setIndex}
                 setName={setName}
                 shownName={shownName}
-                optionalLabel={optional ? optionalLabel : null}
+                optionalLabel={optional ? optionalName(s.setIndex) : null}
                 weight={setWeights?.[i] ?? 0}
                 unit={draft.unit}
                 stacked={stacked}
@@ -3193,13 +3246,13 @@ function MachineCard({
             ) : (
               <Text
                 testID={`set-label-${e.id}-${i}`}
-                accessibilityLabel={optional ? `${setName}, ${optionalLabel}` : setName}
+                accessibilityLabel={optional ? `${setName}, ${optionalName(s.setIndex)}` : setName}
                 // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
                 style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
               >
                 {shownName}
                 {s.byVoice ? <VoiceGlyph testID={`voice-${e.id}-${i}`} /> : null}
-                {optional ? `\n${optionalLabel}` : ''}
+                {optional ? `\n${optionalName(s.setIndex)}` : ''}
               </Text>
             )}
             <Stepper

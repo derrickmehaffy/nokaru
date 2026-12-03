@@ -681,6 +681,15 @@ export const copy = {
   'edit.remove': 'Remove this set',
   // App copy, new for sign-off: Save refused (should not happen; the edit stays open).
   'edit.failed': "Couldn't save that. Your changes are still here.",
+
+  // The recovery hint's line on the gym day and Today's gym card (P11; the line, "Go lighter today",
+  // "Why?" and "Not today" are App 2's recoveryCopy). Words only: no numbers, scores or diagnosis.
+  'recovery.lighter.on': 'Going lighter today: a set fewer on each lift. The plan stays as it is.',
+  'recovery.lighter.undo': 'Undo',
+  'recovery.lighter.undo.a11y': 'Back to the full session',
+  'recovery.lighter.a11y.hint': 'Takes a set off each lift today only. The plan stays as it is.',
+  'recovery.why.a11y.hint': 'Opens what this hint compares',
+  'recovery.notToday.a11y.hint': 'Hides this until tomorrow',
 } as const;
 
 export type CopyKey = keyof typeof copy;

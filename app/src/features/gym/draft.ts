@@ -291,6 +291,13 @@ export interface GymDraft {
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
   /**
+   * "Go lighter today" (P11, the recovery hint): this session is the plan's lighter version, a set
+   * fewer on each lift and no optional set (setsFor's `lighterWeek`). Today's draft only: the plan,
+   * its sequence and later sessions never change, and toSessionInput never sends it (device only,
+   * like startNow). Changed only before the first working set is done (setLighter).
+   */
+  lighter?: true;
+  /**
    * Live gym logging (mcp-live-gym.md §2, §4): the snapshot version and what was done with each
    * voice command. Device-only: toSessionInput never sends it, and it goes with the draft.
    */
@@ -424,8 +431,8 @@ export function currentSlot(d: GymDraft): SlotId | null {
  * A slot's required and most working sets: the plan week's (setsFor), or for a repeat the repeated
  * session's own count for that slot (never fewer than one); the "+ set" cap then allows at least that.
  */
-export function slotSets(d: Pick<GymDraft, 'sequenceNo' | 'repeat'>, slot: SlotId): { requiredSets: number; maxSets: number } {
-  const plan = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: false });
+export function slotSets(d: Pick<GymDraft, 'sequenceNo' | 'repeat' | 'lighter'>, slot: SlotId): { requiredSets: number; maxSets: number } {
+  const plan = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: d.lighter === true && !d.repeat });
   const own = d.repeat?.sets[slot];
   if (own === undefined) return { requiredSets: plan.requiredSets, maxSets: plan.maxSets };
   const requiredSets = Math.max(1, own);
@@ -436,6 +443,61 @@ export function slotSets(d: Pick<GymDraft, 'sequenceNo' | 'repeat'>, slot: SlotI
 export function repeatRequired(d: Pick<GymDraft, 'repeat'>, slot: SlotId): number | undefined {
   const own = d.repeat?.sets[slot];
   return own === undefined ? undefined : Math.max(1, own);
+}
+
+/**
+ * A slot's required working sets when they aren't the plan week's: a repeat's own count, or the
+ * lighter version's (Go lighter today). Undefined: the plan week's (the cards' setsFor applies).
+ */
+export function draftRequired(d: Pick<GymDraft, 'sequenceNo' | 'repeat' | 'lighter'>, slot: SlotId): number | undefined {
+  const own = repeatRequired(d, slot);
+  if (own !== undefined) return own;
+  return d.lighter ? slotSets(d, slot).requiredSets : undefined;
+}
+
+/** Whether a working set (not a warm-up) has been ticked done this session. */
+export function hasDoneWorkingSet(d: GymDraft): boolean {
+  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done && !x.warmup));
+}
+
+/**
+ * Whether the lighter version would change this session: some lift possible here has more
+ * required sets in the full plan week than in the lighter one. Week 1 (one set each, "Easy
+ * start") and a repeat (its own counts) are already as light as the plan goes: false.
+ */
+export function lighterChanges(d: Pick<GymDraft, 'sequenceNo' | 'repeat' | 'exercises' | 'equipment' | 'busy'>): boolean {
+  if (d.repeat) return false;
+  const planWeek = weekOf(d.sequenceNo).planWeek;
+  return possibleSlots(d as GymDraft).some(
+    (slot) => setsFor({ planWeek, exercise: slot, lighterWeek: true }).requiredSets < setsFor({ planWeek, exercise: slot, lighterWeek: false }).requiredSets,
+  );
+}
+
+/**
+ * Go lighter today, or back to the full session (`on` false). Only before the first working set
+ * is done, and never for a repeat: the draft is returned unchanged then. Each lift keeps its
+ * warm-ups and its first working sets; going lighter drops the working sets past the lighter
+ * count (none is done yet), and going back adds the plan week's sets again at the default reps.
+ */
+export function setLighter(d: GymDraft, on: boolean): GymDraft {
+  if (d.repeat || hasDoneWorkingSet(d) || (d.lighter === true) === on) return d;
+  const next: GymDraft = { ...d };
+  if (on) next.lighter = true;
+  else delete next.lighter;
+  const ex = { ...d.exercises };
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const x = ex[slot];
+    if (x.exercise === null || x.sets.length === 0) continue;
+    const { requiredSets } = slotSets(next, slot);
+    const kept = x.sets.filter((s) => s.warmup || s.setIndex <= requiredSets);
+    const working = kept.filter((s) => !s.warmup).length;
+    const added: DraftSet[] = [];
+    const reps = defaultReps(exerciseInfo(x.exercise) ?? exerciseInfo(slot)!);
+    for (let i = working + 1; i <= requiredSets; i++) added.push({ setIndex: i, warmup: false, reps, done: false });
+    ex[slot] = { ...x, sets: [...kept, ...added] };
+  }
+  next.exercises = ex;
+  return next;
 }
 
 /**
@@ -502,9 +564,9 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const NO_GYM_EQUIPMENT: PresetId = 'big-box';
 
 /** A slot's sets for the plan week: the warm-up set where the slot has one, then the required sets. */
-function freshSets(slot: SlotId, planWeek: number, working?: number): DraftSet[] {
+function freshSets(slot: SlotId, planWeek: number, working?: number, lighter = false): DraftSet[] {
   const main = exerciseInfo(slot)!;
-  const requiredSets = working ?? setsFor({ planWeek, exercise: slot, lighterWeek: false }).requiredSets;
+  const requiredSets = working ?? setsFor({ planWeek, exercise: slot, lighterWeek: lighter }).requiredSets;
   const sets: DraftSet[] = [];
   // Warm-up 1 (warmup.ts); the ramp and the first lift's warm-up are added by syncWarmups.
   if (main.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
@@ -535,10 +597,11 @@ function slotFor(
   last: Record<string, LastWeight>,
   holdIncrease = false,
   repeat?: RepeatPlan,
+  lighter = false,
 ): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
   const w = repeat ? repeatWeight(repeat, last, sel.exercise, holdIncrease) : prefill(last, sel.exercise, holdIncrease);
-  const sets = freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined);
+  const sets = freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined, lighter);
   return {
     exercise: sel.exercise,
     status: sel.status,
@@ -606,15 +669,18 @@ export function createDraft(args: {
   last: Record<string, LastWeight>;
   /** The readiness result says start light (holdsIncrease): never pre-fill an increase. */
   holdIncrease?: boolean;
+  /** Go lighter today (the recovery hint): the plan week's lighter version (setsFor's lighterWeek). */
+  lighter?: boolean;
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
   const hold = args.holdIncrease === true;
+  const lighter = args.lighter === true;
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const busy: string[] = [];
   const ex = {} as Record<SlotId, SlotDraft>;
   for (const slot of SLOTS as readonly SlotId[]) {
     const sel = selectExercise({ equipment, slot, busy, lastUsed: args.lastUsed[slot] ?? null });
-    ex[slot] = slotFor(slot, sel, planWeek, args.last, hold);
+    ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, undefined, lighter);
   }
   return {
     v: 2,
@@ -631,6 +697,7 @@ export function createDraft(args: {
     rest: null,
     suggested: true,
     ...(hold ? { holdIncrease: true as const } : {}),
+    ...(lighter ? { lighter: true as const } : {}),
   };
 }
 
@@ -767,7 +834,7 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
     const sel = selectExercise({ equipment: d.equipment, slot, busy: d.busy, lastUsed: cur.exercise });
     if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
     if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
-    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {}, d.holdIncrease, d.repeat);
+    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {}, d.holdIncrease, d.repeat, d.lighter === true);
     changed = true;
   }
   return changed ? { ...d, exercises: ex } : d;
@@ -816,7 +883,7 @@ export function changeGym(
     const lastUsed = d.repeat ? (d.repeat.picks[slot] ?? null) : (a.lastUsed[slot] ?? null);
     const sel = selectExercise({ equipment, slot, busy: [], lastUsed });
     if (sel.exercise === null || sel.exercise !== cur.exercise) {
-      ex[slot] = slotFor(slot, sel, planWeek, a.last, d.holdIncrease, d.repeat);
+      ex[slot] = slotFor(slot, sel, planWeek, a.last, d.holdIncrease, d.repeat, d.lighter === true);
       continue;
     }
     const fill = (from: Record<string, LastWeight>) =>
@@ -1091,10 +1158,12 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
         ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
       };
     }
-    const { startNow: storedChoice, repeatOf, repeat, live, ...v2 } = raw;
+    const { startNow: storedChoice, repeatOf, repeat, lighter, live, ...v2 } = raw;
     const liveState = liveDraftOf(live);
     return {
       ...(v2 as unknown as GymDraft),
+      // Only `true` counts (Go lighter today); anything else resumes as the full session.
+      ...(lighter === true ? { lighter: true as const } : {}),
       ...(liveState ? { live: liveState } : {}),
       ...(isStartNow(storedChoice) ? { startNow: { slot: storedChoice.slot, exercise: storedChoice.exercise } } : {}),
       // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.

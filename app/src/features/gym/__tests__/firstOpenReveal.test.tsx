@@ -175,7 +175,7 @@ describe('at 2.0, the first open', () => {
 });
 
 describe('a resume with warm-ups done (QA 1 on #564: the warm-ups row is laid out under its first index)', () => {
-  /** At 1.0 (nothing armed): a ramp (two warm-ups, then Set 1 at index 2), `n` warm-ups ticked, then left. */
+  /** At 1.0, with no rows laid out (so no reveal is used up): a ramp (two warm-ups, then Set 1 at index 2), `n` warm-ups ticked, then left. */
   async function rampWith(n: number) {
     setDims({ ...COVER, fontScale: 1 });
     const view = await openDay();
@@ -265,12 +265,40 @@ describe('a resume with warm-ups done (QA 1 on #564: the warm-ups row is laid ou
   });
 });
 
-it('at 1.0 nothing changes: no scroll and no focus at first open', async () => {
-  setDims({ ...COVER, fontScale: 1 });
-  await openDay();
-  focus.mockClear();
-  await layOut();
-  await advance(150);
-  expect(scrollTo).not.toHaveBeenCalled();
-  expect(focus).not.toHaveBeenCalled();
+describe('at 1.0, the first open (P11: the same reveal at every text size)', () => {
+  beforeEach(() => setDims({ ...COVER, fontScale: 1 }));
+
+  it('scrolls only as far as the fold: the warm-up and Set 1 end 8 dp above it, and what is above them stays', async () => {
+    await openDay();
+    focus.mockClear();
+    // A first-visit card (or the recovery line above it) pushes the rows down: the warm-up at 1000,
+    // Set 1 ending at 1210, so 518 dp of scroll clears the fold
+    await layOut();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ y: REVEAL, animated: true });
+    // Not snapped to the top: the warm-up's top (1000) lands at 482 in the 700 dp window, not 0
+    expect(1000 - REVEAL).toBeGreaterThan(400);
+    await advance(150);
+    expect((focus.mock.calls[0][0] as unknown as { props: { testID?: string } }).props.testID).toBe('toggle-leg-press-0');
+  });
+
+  it('nothing moves when the active set already shows (the common case at 1.0)', async () => {
+    await openDay();
+    await layout('gym-day-list', 0, 700);
+    await layout('machine-leg-press', 100, 900);
+    await layout('set-leg-press-0', 200, 100);
+    await layout('set-leg-press-1', 310, 100);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('once only at 1.0 too: a remount never scrolls again', async () => {
+    const view = await openDay();
+    await layOut();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    await view.unmount();
+    scrollTo.mockClear();
+    await openDay();
+    await layOut();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
 });
