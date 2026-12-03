@@ -13,6 +13,7 @@ import type { Db } from '@/data/db';
 import { enqueue } from '@/data/outbox';
 import type { UsualRow } from '@/data/queries';
 import { savedMeals, type MealItem, type Slot } from '@/data/schema';
+import { noGuess } from '@/features/meal/logic';
 import { logExactMeal } from '@/features/today/logic';
 
 export const MAX_NAME = 120;
@@ -24,7 +25,7 @@ export async function logUsual(db: Db, u: UsualRow, p: { tz: string; at: number;
     db,
     {
       description: u.description.trim() || u.name,
-      items: u.items,
+      items: noGuess(u.items),
       calories: u.calories,
       proteinG: u.proteinG,
       source: 'saved',
