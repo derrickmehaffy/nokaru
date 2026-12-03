@@ -67,9 +67,18 @@
         "args": [9, 1]
       }
     },
+    "distanceSource": {
+      "type": "enumeration",
+      "enum": ["gps", "health_connect", "typed"]
+    },
     "feel": {
       "type": "enumeration",
       "enum": ["easy", "ok", "hard"]
+    },
+    "effort": {
+      "type": "integer",
+      "min": 0,
+      "max": 10
     },
     "notes": {
       "type": "text",

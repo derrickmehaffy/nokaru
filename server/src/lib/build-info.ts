@@ -8,18 +8,50 @@ export const shortSha = (value: unknown): string | null => {
 };
 
 /**
+ * The commit variables a host may set, the same list as scripts/write-build-info.mjs (a test keeps
+ * them equal). Checked again at runtime, since a host may set one only when the server runs.
+ */
+export const COMMIT_VARIABLES = [
+  'COMMIT_SHA',
+  'GIT_COMMIT_SHA',
+  'GIT_COMMIT',
+  'SOURCE_VERSION',
+  'SOURCE_COMMIT',
+  'GITHUB_SHA',
+  'KOYEB_GIT_SHA',
+  'KOYEB_GIT_COMMIT_SHA',
+  'VERCEL_GIT_COMMIT_SHA',
+  'RENDER_GIT_COMMIT',
+] as const;
+
+/** Filled in by `git archive` (export-subst, see .gitattributes); a placeholder in a checkout. */
+export const ARCHIVE_FILE = 'commit-archive.txt';
+
+const readSha = (file: string): string | null => {
+  try {
+    return shortSha(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+/**
  * The commit this server was built from, for GET /api/health: build-info.json at the app root
- * (written by scripts/write-build-info.mjs before `strapi build`), else "unknown". Read once.
+ * (written by scripts/write-build-info.mjs before `strapi build`), else commit-archive.txt (filled
+ * in when the source came from a GitHub archive), else a commit variable of the running
+ * environment, else "unknown". Only a 7-character SHA is ever returned. Read once.
  */
 let cached: string | undefined;
-export function buildCommit(appRoot: string): string {
+export function buildCommit(appRoot: string, env: NodeJS.ProcessEnv = process.env): string {
   if (cached !== undefined) return cached;
+  let fromFile: string | null = null;
   try {
     const info = JSON.parse(readFileSync(path.join(appRoot, 'build-info.json'), 'utf8')) as { commit?: unknown };
-    cached = shortSha(info.commit) ?? 'unknown';
+    fromFile = shortSha(info.commit);
   } catch {
-    cached = 'unknown';
+    // no file, or not JSON
   }
+  cached = fromFile ?? readSha(path.join(appRoot, ARCHIVE_FILE)) ?? COMMIT_VARIABLES.map((name) => shortSha(env[name])).find((sha) => sha !== null) ?? 'unknown';
   return cached;
 }
 

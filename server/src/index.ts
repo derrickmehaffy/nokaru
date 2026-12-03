@@ -13,11 +13,14 @@ import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { ownedWriters } from './lib/mcp-write';
+import { LIVE_TOOL_WRITERS, liveWriters } from './lib/mcp-live';
 import { nokaruTools } from './mcp-tools';
 import { toolVisible } from './lib/mcp-tool-areas';
-import { CONSENT_AREAS } from './lib/mcp-areas';
+import { CONSENT_AREAS, GYM_CONSENT_AREAS } from './lib/mcp-areas';
 import { assertEmailConfig } from './lib/email-config';
 import { aiFakeOn, assertAiFakeAllowed, installAiFake } from './lib/ai-fake';
+import { assertOffFakeAllowed, offFakeOn } from './lib/off-fake';
+import { offContact } from './services/off';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
 import { gymDefaultMiddleware } from './middlewares/document/gym-default';
@@ -39,6 +42,7 @@ import {
   DEFAULT_TEXT_MODEL,
   createAnthropicEstimator,
   createAnthropicPhotoEstimator,
+  createAnthropicRecipePhotoEstimator,
 } from './services/estimator/anthropic';
 
 export default {
@@ -49,6 +53,11 @@ export default {
     assertEmailConfig();
     // AI_FAKE (camera contract S3): refused at startup in production and on Strapi Cloud
     assertAiFakeAllowed();
+    // Barcode lookup (foods-barcode.md §5): NOKARU_OFF_CONTACT, when set, must be one email address
+    offContact();
+    // OFF_FAKE (foods-barcode.md §5): refused at startup in production and on Strapi Cloud, like AI_FAKE
+    assertOffFakeAllowed();
+    if (offFakeOn()) strapi.log.warn('[barcode] OFF_FAKE is on: barcode lookups answer a fixed test set (local runs and device tests only).');
     // Outermost first: the conflict mapping wraps everything the create does
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);
@@ -87,12 +96,17 @@ export default {
     setRateStore((scope, key, max, windowMs) => consumeRate(strapi, scope, key, max, windowMs));
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));
-    // M7b: a write tool gets only its own writer, bound to the grant
-    registry.setWriters(ownedWriters(strapi));
+    // M7b: a write tool gets only its own writer, bound to the grant; a live gym tool its own
+    // command (mcp-live-gym.md §6)
+    const owned = ownedWriters(strapi);
+    const live = liveWriters(strapi);
+    registry.setWriters((grant: never, tool: string) => (Object.prototype.hasOwnProperty.call(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : owned(grant, tool)));
     // M7: a tool is listed and callable only when the grant has the areas it reads
     registry.setVisibility(toolVisible);
     // M7a: the consent screen offers a level per area
     registry.setConsentAreas(CONSENT_AREAS);
+    // The gym connector's own screen: its one area (mcp-live-gym.md §7)
+    registry.setConsentAreas(GYM_CONSENT_AREAS, 'gym');
     // The separate sharing consent lives on the profile (plan D7)
     const profiles = () => strapi.plugin('end-users').service('profile');
     strapi.plugin('end-users-mcp').service('sharing').setProvider({
@@ -134,6 +148,16 @@ export default {
             model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
             effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
             onError: ({ name, status }) => strapi.log.warn(`[estimator] photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
+          })
+        );
+      strapi
+        .service('api::estimator.estimator')
+        .useRecipe(
+          createAnthropicRecipePhotoEstimator({
+            apiKey,
+            model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
+            effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
+            onError: ({ name, status }) => strapi.log.warn(`[estimator] recipe photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
           })
         );
     } else if (process.env.NODE_ENV !== 'test') {

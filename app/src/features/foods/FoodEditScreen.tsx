@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,6 +33,9 @@ import {
 } from './draft';
 import { addFood, foodById, MAX_MY_FOODS, TooManyFoods, updateFood, usePendingFoodDelete } from './logic';
 import type { MyFoodRow } from './schema';
+import { ScanBarcodeButton } from './barcode/ScanBarcodeButton';
+import { clearFoodPrefill, peekFoodPrefill } from './prefill';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Routes `/foods/new` and `/foods/[clientId]`: one food of the user's own (my-foods.md §2). */
 export function FoodEditScreen({ clientId }: { clientId: string | null }) {
@@ -58,7 +61,11 @@ function Editor({ food }: { food: MyFoodRow | null }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
-  const [draft, setDraft] = useState<FoodDraft>(() => (food ? draftFromFood(food) : blankFood('label')));
+  // A new food may start from another screen's values (the barcode result's "Add the rest?")
+  const [draft, setDraft] = useState<FoodDraft>(() => (food ? draftFromFood(food) : { ...blankFood('label'), ...(peekFoodPrefill() ?? {}) }));
+  useEffect(() => {
+    if (!food) clearFoodPrefill();
+  }, [food]);
   const [error, setError] = useState<{ field: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const offline = useNetwork((s) => s.online === false);
@@ -91,13 +98,14 @@ function Editor({ food }: { food: MyFoodRow | null }) {
     setBusy(true);
     try {
       if (food) await updateFood(db, food, parsed.food);
-      else await addFood(db, parsed.food);
+      // A scanned food keeps its barcode (foods-barcode.md §4): only as a label food, as the server requires
+      else await addFood(db, draft.barcode && parsed.food.source === 'label' ? { ...parsed.food, barcode: draft.barcode, dataSource: 'openfoodfacts' } : parsed.food);
       leave();
     } catch (e) {
       if (e instanceof TooManyFoods) {
         setError({ field: 'name', message: `My foods holds up to ${MAX_MY_FOODS}. Delete one you no longer use first.` });
       } else {
-        console.warn('foods: could not save', e);
+        console.warn('foods: could not save', errorKind(e));
         setError({ field: 'name', message: "Couldn't save that. Try again." });
       }
     } finally {
@@ -147,6 +155,8 @@ function Editor({ food }: { food: MyFoodRow | null }) {
                 <PhotoAction icon="photo_camera" title="Photograph the label" disabled={photo.busy || offline} onPress={() => readLabel('camera')} />
                 <PhotoAction icon="photo_library" title="Choose a photo" disabled={photo.busy || offline} onPress={() => readLabel('library')} />
               </View>
+              {/* A new food only: a scanned one opens its own result screen (#384 P9) */}
+              {food == null ? <ScanBarcodeButton /> : null}
               {photo.busy ? (
                 <View testID="food-reading" style={styles.reading}>
                   <ActivityIndicator color={t.accent} />

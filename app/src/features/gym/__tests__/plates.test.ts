@@ -103,6 +103,19 @@ describe('platesPerSide: floating point (worked in hundredths)', () => {
     expect(platesPerSide({ total: 0.1 + 0.2 + 90, base: 0, available: LB })).toEqual({ perSide: [45], exact: false, loadable: 90 });
   });
 
+  it('an odd remainder rounds the side down, never over the target (QA 1 follow-up 2 on #391)', () => {
+    // 0.49 over the sled: 0.245 a side can't take a 0.25 plate. Rounding the side up would load 90.5.
+    const r = platesPerSide({ total: 90.49, base: 90, available: [0.25] });
+    expect(r).toEqual({ perSide: [], exact: false, loadable: 90 });
+    expect(r.loadable).toBeLessThanOrEqual(90.49);
+    // One hundredth more is a pair of 0.25s, still at or below.
+    const up = platesPerSide({ total: 90.51, base: 90, available: [0.25] });
+    expect(up).toEqual({ perSide: [0.25], exact: false, loadable: 90.5 });
+    for (let h = 9000; h <= 9100; h++) {
+      expect(platesPerSide({ total: h / 100, base: 90, available: [0.25] }).loadable).toBeLessThanOrEqual(h / 100);
+    }
+  });
+
   it('closest is the heaviest at or below the target, so Use never raises it; only below the sled is the sled above (PM)', () => {
     // At or below: 192.5 on a 90 sled with 25s → 190 (2.5 under)
     const under = platesPerSide({ total: 192.5, base: 90, available: [25] });

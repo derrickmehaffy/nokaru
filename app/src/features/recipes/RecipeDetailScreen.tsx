@@ -24,6 +24,7 @@ import { useLeftToday } from './RecipesScreen';
 import { deleteMyRecipe, isMine, reestimateMyRecipe, reestimateState } from './mine/data';
 import { useMyRecipe } from './mine/use';
 import { refreshRecipes, useRecipes } from './store';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Route `/recipe/[documentId]` (REC-01, REC-02): one recipe, and "I made this". */
 export function RecipeDetailScreen({ documentId }: { documentId: string }) {
@@ -79,7 +80,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
       if (router.canGoBack()) router.back();
       else router.replace('/');
     } catch (e) {
-      console.warn('recipes: could not log it', e instanceof Error ? e.message : e);
+      console.warn('recipes: could not log it', errorKind(e));
       setError("Couldn't log that. Try again.");
       setBusy(false);
     }
@@ -93,7 +94,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
       if (router.canGoBack()) router.back();
       else router.replace('/recipes');
     } catch (e) {
-      console.warn('recipes: could not delete', e instanceof Error ? e.message : e);
+      console.warn('recipes: could not delete', errorKind(e));
       setError("Couldn't delete that. Try again.");
     }
   };
@@ -156,6 +157,11 @@ function Detail({ recipe }: { recipe: Recipe }) {
           </View>
         ) : null}
         {recipe.summary ? <Text style={[body, { color: t.text }]}>{recipe.summary}</Text> : null}
+        {own?.source ? (
+          <Text testID="recipe-source-line" style={[caption, { color: t.muted }]}>
+            {own.source}
+          </Text>
+        ) : null}
 
         {own && !own.numbers ? (
           <View testID="recipe-no-numbers" style={[styles.card, { backgroundColor: t.surface }]}>

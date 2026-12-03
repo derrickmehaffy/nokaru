@@ -23,6 +23,9 @@ export const applyLabel = (data: Data, label: LabelValues, name: string) => {
     notes: null,
     // The label replaces the items, so nothing is "removed" from them any more
     removedItems: [],
+    // A label meal is no photo meal: a receipt mark goes with the source (photo.md "Receipt photos",
+    // App 3: "Use the label numbers" on a receipt meal never fails on photo_kind_without_photo)
+    photoKind: null,
   });
 };
 

@@ -21,6 +21,14 @@ import m0016 from './0016_activity_sessions.sql';
 import m0017 from './0017_session_enrichment.sql';
 import m0018 from './0018_gym_plates.sql';
 import m0019 from './0019_user_recipes.sql';
+import m0020 from './0020_receipt_photo_kind.sql';
+import m0021 from './0021_activity_distance_source.sql';
+import m0022 from './0022_session_effort.sql';
+import m0023 from './0023_sleep_nights.sql';
+import m0024 from './0024_recipe_source.sql';
+import m0025 from './0025_body_measurements.sql';
+import m0026 from './0026_body_photos.sql';
+import m0027 from './0027_gym_repeats.sql';
 
   export default {
     journal,
@@ -44,7 +52,15 @@ m0015,
 m0016,
 m0017,
 m0018,
-m0019
+m0019,
+m0020,
+m0021,
+m0022,
+m0023,
+m0024,
+m0025,
+m0026,
+m0027
     }
   }
   

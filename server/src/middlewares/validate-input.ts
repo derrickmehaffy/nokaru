@@ -3,8 +3,9 @@ import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
-import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput } from '../shared/schemas';
+import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { plainText } from '../services/off';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -12,6 +13,8 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::weight-entry.weight-entry': WeightEntryInput,
   'api::saved-meal.saved-meal': SavedMealInput,
   'api::day-off.day-off': DayOffInput,
+  'api::sleep-night.sleep-night': SleepNightInput,
+  'api::body-measurement.body-measurement': BodyMeasurementInput,
   'api::workout-session.workout-session': WorkoutSessionInput,
   'api::gym.gym': GymInput,
   'api::check-in.check-in': CheckInInput,
@@ -24,9 +27,51 @@ const INPUTS: Record<string, z.ZodObject> = {
 
 const MY_FOOD = 'api::my-food.my-food';
 const USER_RECIPE = 'api::user-recipe.user-recipe';
+/**
+ * recipe-import.md §1: a recipe's `source` is plain text, like an imported answer's text (security on
+ * #455): control, bidi, zero-width and tag characters removed, spaces collapsed, cut to 120; empty is null.
+ */
+const plainSource = (data: Record<string, unknown>) => {
+  if (typeof data.source === 'string') data.source = plainText(data.source, USER_RECIPE_LIMITS.source);
+};
 const GYM_UID = 'api::gym.gym';
 const ACTIVITY = 'api::activity-session.activity-session';
+const SLEEP = 'api::sleep-night.sleep-night';
+/** The sleep fields its cross-field rules read (sleep.md §1). */
+const SLEEP_RULE_FIELDS = ['localDate', 'minutesAsleep', 'minutesInBed', 'sleepStart'] as const;
+/** sleep.md §1: the first rule a sleep night breaks, as its 400. Messages name the field only. */
+const checkSleep = (row: Record<string, unknown>) => {
+  const [issue] = sleepIssues(row);
+  if (issue) refuse(issue.code, issue.path[0], issue.message);
+};
+const BODY = 'api::body-measurement.body-measurement';
+/** The body fields its cross-field rules read (body-measurements.md §1). */
+const BODY_RULE_FIELDS = ['localDate', 'measuredAt', 'waistCm', 'hipsCm', 'chestCm', 'armCm', 'thighCm', 'armSide'] as const;
+/** body-measurements.md §1: the first rule a measurement breaks, as its 400. Messages name the field only. */
+const checkBody = (row: Record<string, unknown>) => {
+  const [issue] = bodyIssues(row);
+  if (issue) refuse(issue.code, issue.path[0], issue.message);
+};
 const SESSION = 'api::workout-session.workout-session';
+/**
+ * eased-sets.md §1: a warm-up is never eased. `eased` is cleared on one, never refused, because older
+ * apps send it back unchanged and their user may mark that set as a warm-up.
+ */
+const clearEasedWarmups = (row: Record<string, unknown>) => {
+  if (!Array.isArray(row.sets)) return;
+  row.sets = (row.sets as Array<Record<string, unknown>>).map((set) => {
+    if (set?.warmup !== true || !('eased' in set)) return set;
+    const { eased: _eased, ...rest } = set;
+    return rest;
+  });
+};
+/** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
+const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
+/** gym-repeats.md §1: the first rule a session's repeat fields break, as its 400. Messages name the field only. */
+const checkSessionRepeat = (row: Record<string, unknown>) => {
+  const [issue] = sessionRepeatIssues(row);
+  if (issue) refuse(issue.code, issue.path[0], issue.message);
+};
 /** The activity fields its cross-field rules read (activity.md §1). */
 const ACTIVITY_RULE_FIELDS = ['localDate', 'startedAt', 'endedAt', 'movingSeconds', 'pauses', 'source', 'hcRecordId'] as const;
 const isEmpty = (n: unknown) => !n || (typeof n === 'object' && Object.keys(n as object).length === 0);
@@ -130,6 +175,26 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
   };
 
   /**
+   * activity.md §2 (`totalKcal`, QA 3 on #511): an `enrichment` object that leaves out the
+   * `totalKcal` key, with no `activeKcal`, keeps the stored total. Apps 1.4–1.6 don't know the key:
+   * their re-read sends a whole new object without it, and nothing would read the total again.
+   * Current apps always send the key (`null` when there's none), so their read still replaces it.
+   */
+  const keepTotalKcal = (next: unknown, stored: unknown): unknown => {
+    if (!next || typeof next !== 'object' || 'totalKcal' in next) return next;
+    if ((next as { activeKcal?: unknown }).activeKcal != null) return next;
+    const total = stored && typeof stored === 'object' ? (stored as { totalKcal?: unknown }).totalKcal : undefined;
+    if (typeof total !== 'number') return next;
+    const merged = { ...(next as object), totalKcal: total } as { activeKcal?: unknown; totalKcal: number };
+    // The never-both rule on the merged object too (security on #511), not only on what was sent
+    if (merged.activeKcal != null) refuse('total_and_active_kcal', 'totalKcal', 'totalKcal only when activeKcal is null');
+    return merged;
+  };
+  /** Whether an `enrichment` value would take a stored total (keepTotalKcal). */
+  const mayKeepTotal = (next: unknown) =>
+    !!next && typeof next === 'object' && !('totalKcal' in next) && (next as { activeKcal?: unknown }).activeKcal == null;
+
+  /**
    * activity.md §2: the v1.4.0 gym-session fields a 1.3.0 app doesn't know. It replaces `sets` and
    * `cardio` whole, so a field it **omits** keeps the stored value, copied only from the caller's own
    * stored session; `null` clears it; with no stored match there is none.
@@ -144,9 +209,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     };
     const blocks = Array.isArray(kept.cardio) ? (kept.cardio as Array<Record<string, unknown>>) : null;
     const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
-    const needCardio = !!blocks?.some((_, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt'));
+    const needCardio = !!blocks?.some((b, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt') || mayKeepTotal(b.enrichment));
     const SET_KEPT = ['doneAt', 'hr'];
-    const needSets = !!sets?.some((set, i) => set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key)));
+    // eased-sets.md §2: `eased` is kept whether or not the set is done
+    const needSets = !!sets?.some((set, i) => (set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key))) || omits(raw.sets, i, 'eased'));
     if (!needCardio && !needSets) return;
     const row = await ownRow(ctx, ['cardio', 'sets']);
     if (!row) return;
@@ -157,17 +223,18 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         if (!before || before.kind !== block.kind) return block;
         const out = { ...block };
         for (const key of ['enrichment', 'startedAt']) if (omits(raw.cardio, i, key) && before[key] != null) out[key] = before[key];
+        if (!omits(raw.cardio, i, 'enrichment')) out.enrichment = keepTotalKcal(out.enrichment, before.enrichment);
         return out;
       });
     }
     if (sets && needSets) {
       const stored = Array.isArray(row.sets) ? (row.sets as Array<Record<string, unknown> | null>) : [];
       kept.sets = sets.map((set, i) => {
-        if (set.done !== true) return set;
         const before = stored.find((s) => s && s.exerciseId === set.exerciseId && s.setIndex === set.setIndex);
         if (!before) return set;
         const out = { ...set };
-        for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
+        if (set.done === true) for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
+        if (omits(raw.sets, i, 'eased') && typeof before.eased === 'boolean') out.eased = before.eased;
         return out;
       });
     }
@@ -210,6 +277,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         changed = true;
         const out = { ...stored };
         if (patch.enrichment === null) delete out.enrichment;
+        // A patch without the totalKcal key keeps the stored total through keepSessionExtras, which
+        // runs over the patched blocks right after this (QA 3 on #541): one place, not two
         else out.enrichment = patch.enrichment;
         return out;
       });
@@ -272,21 +341,53 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     if (Object.keys(machines).length !== Object.keys(current.data.machines ?? {}).length) kept.plates = { ...current.data, machines };
   };
 
+  /** activity.md §1a: a non-null `distanceSource` needs a non-null `distanceM`, on the row as it will be stored. */
+  const checkDistanceSource = (row: Record<string, unknown>) => {
+    if (row.distanceSource != null && row.distanceM == null) {
+      refuse('distance_source_without_distance', 'distanceSource', 'distanceSource goes with a distanceM');
+    }
+  };
+
+  /**
+   * activity.md §1a, on an update that sends `distanceM` or `distanceSource`, under the session's lock
+   * with the stored row: a `distanceM` that changes without a `distanceSource` (an app ≤ 1.5's edit)
+   * resets it to null, as does `distanceM: null`; then the merged row is checked.
+   */
+  const distanceSourceRules = async (ctx: Ctx, kept: Record<string, unknown>, sent: Set<string>) => {
+    const stored = await ownRow(ctx, ['distanceM', 'distanceSource']);
+    if (!stored) return;
+    const same = (a: unknown, b: unknown) => (a == null ? b == null : b != null && Number(a) === Number(b));
+    if (sent.has('distanceM') && !sent.has('distanceSource') && !same(kept.distanceM, stored.distanceM)) kept.distanceSource = null;
+    if (sent.has('distanceM') && kept.distanceM === null && !sent.has('distanceSource')) kept.distanceSource = null;
+    checkDistanceSource({ ...stored, ...kept });
+  };
+
   /** A food's update: nutrients only while it is a label food; becoming manual clears them. */
   const foodRules = async (ctx: Ctx, kept: Record<string, unknown>) => {
     if ('nutrients' in kept && isEmpty(kept.nutrients)) kept.nutrients = null;
-    let source = kept.source as string | undefined;
-    if (source === undefined) {
-      const user = ctx.state?.user?.documentId;
-      const row = ctx.params?.id && typeof user === 'string'
-        ? ((await strapi.db.query(MY_FOOD).findOne({ where: { documentId: ctx.params.id, owner: { documentId: user } }, select: ['source'] })) as { source?: string } | null)
-        : null;
-      source = row?.source;
-    }
+    const user = ctx.state?.user?.documentId;
+    const row = ctx.params?.id && typeof user === 'string'
+      ? ((await strapi.db.query(MY_FOOD).findOne({ where: { documentId: ctx.params.id, owner: { documentId: user } }, select: ['source', 'barcode', 'dataSource'] })) as { source?: string; barcode?: string | null; dataSource?: string | null } | null)
+      : null;
+    const source = (kept.source as string | undefined) ?? row?.source;
     if (source === 'manual') {
       if (kept.nutrients) refuse('nutrients_not_from_label', 'nutrients', 'Nutrients only on a label food');
       kept.nutrients = null;
+      // foods-barcode.md §4: a manual food has no barcode either
+      if (kept.barcode) refuse('barcode_without_label', 'barcode', 'A barcode only on a label food');
+      if (kept.dataSource) refuse('data_source_without_barcode', 'dataSource', 'dataSource only with a barcode');
+      if (row?.barcode != null || 'barcode' in kept) kept.barcode = null;
+      if (row?.dataSource != null || 'dataSource' in kept) kept.dataSource = null;
+      return;
     }
+    // On the row as it will be stored: omitted fields keep their stored values
+    checkFoodBarcode({ source, barcode: 'barcode' in kept ? kept.barcode : row?.barcode, dataSource: 'dataSource' in kept ? kept.dataSource : row?.dataSource });
+  };
+
+  /** foods-barcode.md §4: a barcode only on a label food, a data source only with a barcode. */
+  const checkFoodBarcode = (row: Record<string, unknown>) => {
+    if (row.barcode != null && row.source !== 'label') refuse('barcode_without_label', 'barcode', 'A barcode only on a label food');
+    if (row.dataSource != null && row.barcode == null) refuse('data_source_without_barcode', 'dataSource', 'dataSource only with a barcode');
   };
 
   return async (ctx: Ctx, next: () => Promise<void>) => {
@@ -300,34 +401,46 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const parsed = create.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
+      // photo.md "Receipt photos": photoKind marks a photo meal only
+      if (config.uid === MEAL && created.photoKind != null && created.source !== 'photo') {
+        refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
+      }
       if (config.uid === GYM_UID) checkPlates(created, (created.equipment ?? {}) as Record<string, unknown>);
-      // photoKind is in the shared schema ahead of the server (photo.md "Receipt photos"): dropped,
-      // as an unknown key was, until the receipt server PR stores it
-      if (config.uid === MEAL) delete created.photoKind;
-      // distanceSource is in the shared schema ahead of the server (activity.md §1a): dropped, as an
-      // unknown key was, until the GPS distance server PR stores it
-      if (config.uid === ACTIVITY) delete created.distanceSource;
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
+        // portion-questions.md §1, §3: only the estimator sets the flag, so a create drops every
+        // client-sent one (App 3 and Security on #561: the app answers on the review before Save).
+        // The server's own estimate, which runs after this, sets them under the code limits
+        created.items = limitAmountGuesses(created.items as Item[], { none: true });
         checkItemNutrients(created.items);
       }
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
+      if (config.uid === SLEEP) checkSleep(created);
+      if (config.uid === BODY) checkBody(created);
+      if (config.uid === SESSION) checkSessionRepeat(created);
+      if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
         if (isEmpty(created.nutrients)) created.nutrients = null;
         if (created.nutrients && created.source !== 'label') refuse('nutrients_not_from_label', 'nutrients', 'Nutrients only on a label food');
+        checkFoodBarcode(created);
       }
+      if (config.uid === USER_RECIPE) plainSource(created);
+      if (config.uid === SESSION) clearEasedWarmups(created);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
       if (!parsed.success) fail(parsed.error);
-      if (config.uid === MEAL && parsed.data) delete (parsed.data as Record<string, unknown>).photoKind;
-      if (config.uid === ACTIVITY && parsed.data) delete (parsed.data as Record<string, unknown>).distanceSource;
       const sent = new Set(Object.keys(data));
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
+      // activity.md §2: a top-level enrichment without the totalKcal key keeps the stored total
+      if ((config.uid === ACTIVITY || config.uid === SESSION) && mayKeepTotal(kept.enrichment)) {
+        const stored = await ownRow(ctx, ['enrichment']);
+        if (stored) kept.enrichment = keepTotalKcal(kept.enrichment, stored.enrichment);
+      }
       // A correction re-estimates: it can't come with numbers of the user's own (meal-finetune.md §C)
       if (config.uid === MEAL && typeof kept.correction === 'string' && ['items', 'calories', 'proteinG'].some((key) => sent.has(key))) {
         refuse('correction_with_numbers', 'correction', 'A correction is sent without items, calories or proteinG');
@@ -343,12 +456,28 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           storedServings: stored?.servings ?? 1,
           foods: await ownFoods(ctx, merged),
         });
+        // portion-questions.md §3: the merge keeps or clears the flag, never adds it; a fixed row and
+        // a saved meal carry none
+        kept.items = limitAmountGuesses(kept.items as Item[], { none: config.uid === SAVED });
         checkItemNutrients(kept.items);
         // A food the user removed stays removed: a re-estimate won't bring it back (meal-finetune.md
         // §C addendum). Server-owned, never sent back in reads
         if (config.uid === MEAL && stored) kept.removedItems = removedAfter(stored.items, kept.items as Item[], stored.removedItems);
       }
-      if (config.uid === MY_FOOD && ('nutrients' in kept || 'source' in kept)) await foodRules(ctx, kept);
+      // My foods: the rules read the stored row, so they run under its lock with the write (security on #416)
+      if (config.uid === MY_FOOD && ['nutrients', 'source', 'barcode', 'dataSource'].some((key) => key in kept)) {
+        return lockedRow(ctx, 'food', async () => {
+          await foodRules(ctx, kept);
+          body.data = kept;
+          await next();
+        });
+      }
+      // photo.md "Receipt photos": photoKind marks a photo meal only, on the row as it will be stored
+      if (config.uid === MEAL && (sent.has('photoKind') || sent.has('source'))) {
+        const stored = await ownRow(ctx, ['source', 'photoKind']);
+        const next = { ...(stored ?? {}), ...kept };
+        if (next.photoKind != null && next.source !== 'photo') refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
+      }
       if (config.uid === GYM_UID && (sent.has('plates') || sent.has('equipment'))) {
         return lockedRow(ctx, 'plates', async () => {
           await gymPlatesRules(ctx, kept, sent);
@@ -356,10 +485,34 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           await next();
         });
       }
+      // sleep.md §1: the rules across fields, on the row as it will be stored
+      if (config.uid === SLEEP && SLEEP_RULE_FIELDS.some((key) => sent.has(key))) {
+        const stored = await ownRow(ctx, [...SLEEP_RULE_FIELDS]);
+        if (stored) checkSleep({ ...stored, ...kept });
+      }
+      // body-measurements.md §1: the rules across fields, on the row as it will be stored, so a PUT
+      // can't clear the last site or leave armSide without armCm
+      if (config.uid === BODY && BODY_RULE_FIELDS.some((key) => sent.has(key))) {
+        const stored = await ownRow(ctx, [...BODY_RULE_FIELDS]);
+        if (stored) checkBody({ ...stored, ...kept });
+      }
       // activity.md §1: the rules across fields, on the row as it will be stored
       if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
         if (stored) failIssues(activityIssues({ ...stored, ...kept }));
+      }
+      // gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored. A PUT
+      // that omits them keeps them (and doesn't reach this check)
+      if (config.uid === SESSION && SESSION_REPEAT_FIELDS.some((key) => key !== 'clientId' && sent.has(key))) {
+        const stored = await ownRow(ctx, [...SESSION_REPEAT_FIELDS]);
+        if (stored) checkSessionRepeat({ ...stored, ...kept, clientId: stored.clientId });
+      }
+      if (config.uid === ACTIVITY && (sent.has('distanceM') || sent.has('distanceSource'))) {
+        return lockedRow(ctx, 'distance', async () => {
+          await distanceSourceRules(ctx, kept, sent);
+          body.data = kept;
+          await next();
+        });
       }
       // A gym session's arrays (sent whole, or patched): read and written under the session's lock
       if (config.uid === SESSION && ['sets', 'cardio', 'setHeartRates', 'cardioEnrichment'].some((key) => sent.has(key))) {
@@ -369,6 +522,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         return lockedSession(ctx, async () => {
           await applyHeartRatePatches(ctx, kept);
           if (Array.isArray(kept.cardio) || Array.isArray(kept.sets)) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
+          clearEasedWarmups(kept);
           body.data = kept;
           await next();
         });
@@ -378,6 +532,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (hasItems && Array.isArray(kept.items) && !sent.has('calories') && !sent.has('proteinG')) {
         Object.assign(kept, totalsOf(kept.items as Array<{ calories: number; proteinG: number }>));
       }
+      if (config.uid === USER_RECIPE) plainSource(kept);
       body.data = kept;
     }
     await next();

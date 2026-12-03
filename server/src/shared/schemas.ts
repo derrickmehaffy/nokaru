@@ -115,6 +115,11 @@ export const MealItem = z
     food: DocumentId.nullable().optional(),
     /** Label nutrients for the whole row, only on a `fixed: "label"` row (my-foods.md §1). */
     nutrients: NutrientsRow.nullable().optional(),
+    /**
+     * The estimator guessed this row's amount (portion-questions.md §1): only the literal `true`,
+     * never `false`; an answered or edited row drops the key. On an update `null` clears it.
+     */
+    amountGuess: z.literal(true).nullable().optional(),
   })
   .refine((i) => (i.quantity != null) === (i.unit != null), {
     message: 'quantity and unit come together',
@@ -206,20 +211,34 @@ export type MealEntry = z.infer<typeof MealEntry>;
  * What the photo endpoints are asked to read. `auto`: the model decides. `receipt` (v1.5, photo.md
  * "Receipt photos"): the order receipt; `auto` answers `receipt` only with `allowReceipt=1`.
  */
-export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt']);
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
 export type PhotoMode = z.infer<typeof PhotoMode>;
 export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
 
 /**
+ * The largest plain amount kept before each nutrition unit (security on #396): a food amount, never
+ * an identifier. `12345 kcal` and `2300 mg` stay; `4567 oz` or a 16-digit run before `g` don't.
+ */
+const UNIT_DIGITS: Record<string, number> = { kcal: 5, cal: 5, calories: 5, mg: 5, g: 4, ml: 4, oz: 3, lb: 2, lbs: 2, kg: 2 };
+const UNIT_AFTER = /^\s?(kcal|cal|calories|mg|g|ml|oz|lbs|lb|kg)\b/i;
+
+/**
  * Removes identifiers a receipt prints (photo.md, "Receipt photos"): any run of 4 or more digits,
- * where single spaces or dashes inside count (a card, phone, loyalty, order or transaction number),
+ * where a single space, dash, dot or slash inside counts (a card, phone, loyalty, order or
+ * transaction number, `555.123.4567`, a date `12/01/2026`),
  * and the mask before one (`****1234`, `•••• 1234`, `XXXX1234`, `x1234`). Shorter numbers (`#9`,
- * `8 in`, `2 ×`) stay. Applied by the server to every text a receipt answer carries.
+ * `8 in`, `2 ×`) stay, and so does a plain amount before a nutrition unit, within that unit's
+ * digits ({@link UNIT_DIGITS}: `1000 kcal`, `1200 mg`), with at most one decimal and nothing
+ * inside it. Applied by the server to every text a receipt answer carries.
  */
 export function stripIdentifiers(text: string): string {
   return text
-    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ -]?\d){3,}/g, '')
+    .replace(/(?:(?:\b[xX]+|[*•·#]+)[ -]?)?\d(?:[ ./-]?\d){3,}(?![ ./-]?\d)/gi, (run: string, at: number, all: string) => {
+      const amount = /^(\d+)(?:\.\d)?$/.exec(run);
+      const unit = UNIT_AFTER.exec(all.slice(at + run.length));
+      return amount && unit && amount[1].length <= UNIT_DIGITS[unit[1].toLowerCase()] ? run : '';
+    })
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;:)])/g, '$1')
     .replace(/\(\s*\)/g, '')
@@ -342,6 +361,25 @@ export const MAX_SAVED_MEALS = 200;
 /** At most this many live foods per user ("My foods", my-foods.md §2). */
 export const MAX_MY_FOODS = 300;
 
+/**
+ * Whether `code` is a GTIN (foods-barcode.md §1): 8, 12, 13 or 14 digits whose last digit is the
+ * GS1 check digit (weights 3 and 1 alternating from the right, before the check digit).
+ */
+export function isValidGtin(code: string): boolean {
+  if (!/^(\d{8}|\d{12,14})$/.test(code)) return false;
+  const digits = [...code].map(Number);
+  const check = digits.pop()!;
+  const sum = digits.reverse().reduce((total, d, i) => total + d * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+/** A GTIN as a GTIN-14, left-padded with zeros: one product, one key, however it was scanned. */
+export const toGtin14 = (code: string): string => code.padStart(14, '0');
+export const Gtin = z.string().refine(isValidGtin, 'A GTIN: 8, 12, 13 or 14 digits with a valid check digit');
+
+/** Where a food's numbers came from, beside its barcode (foods-barcode.md §4). */
+export const FOOD_DATA_SOURCES = ['openfoodfacts'] as const;
+export const FoodDataSource = z.enum(FOOD_DATA_SOURCES);
+
 /** A food of the user's own, per serving (my-foods.md §2). Nutrients only with `source: "label"`. */
 export const MyFoodInput = z
   .object({
@@ -353,6 +391,10 @@ export const MyFoodInput = z
     proteinPerServing: z.number().min(0).max(500),
     nutrients: Nullable(Nutrients),
     source: z.enum(['label', 'manual']),
+    /** v1.6 (foods-barcode.md §4): the scanned GTIN, only with `source: "label"`. */
+    barcode: Nullable(Gtin),
+    /** v1.6: `openfoodfacts`, only with a `barcode`. */
+    dataSource: Nullable(FoodDataSource),
   });
 export type MyFoodInput = z.infer<typeof MyFoodInput>;
 
@@ -362,6 +404,39 @@ export const MyFood = MyFoodInput.extend({
   useCount: z.number().int().min(0).nullish(),
 });
 export type MyFood = z.infer<typeof MyFood>;
+
+/**
+ * `POST /api/foods/barcode`'s body (foods-barcode.md §1): the digits only. `.strict()`: another key is
+ * 400 `invalid_barcode`, unlike per-user inputs, whose unknown keys are dropped (QA on #404).
+ */
+export const BarcodeLookupInput = z.object({ code: Gtin }).strict();
+
+const per = (kcalMax: number, proteinMax: number) =>
+  z.object({
+    kcal: z.number().min(0).max(kcalMax).nullable(),
+    proteinG: z.number().min(0).max(proteinMax).nullable(),
+    nutrients: Nutrients,
+  });
+
+/** A barcode lookup's answer (foods-barcode.md §1): a product from Open Food Facts, or not found. */
+export const BarcodeLookupResult = z.discriminatedUnion('found', [
+  z.object({
+    found: z.literal(true),
+    barcode: Gtin,
+    name: z.string().min(1).max(200),
+    brand: z.string().max(100).nullable(),
+    servingSize: z.string().min(1).max(100).nullable(),
+    servingQuantityG: z.number().positive().max(5_000).nullable(),
+    per100g: per(900, 100),
+    perServing: per(5_000, 500).nullable(),
+    complete: z.boolean(),
+    // The product page on OFF's fixed host, never another scheme or host (security on #407)
+    source: z.object({ name: z.literal('Open Food Facts'), licence: z.literal('ODbL'), url: z.string().regex(/^https:\/\/world\.openfoodfacts\.org\/product\/\d{8,14}$/) }),
+    fetchedOn: LocalDate,
+  }),
+  z.object({ found: z.literal(false), barcode: Gtin }),
+]);
+export type BarcodeLookupResult = z.infer<typeof BarcodeLookupResult>;
 
 /** At most this many live leftovers that haven't expired, per owner (meal-finetune.md §G). */
 export const MAX_LEFTOVERS = 20;
@@ -393,6 +468,123 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
+
+/** No sleep night is dated before this (sleep.md §1). */
+export const SLEEP_EARLIEST = '2010-01-01';
+const SleepMinutes = z.int().min(0).max(1_440);
+
+/**
+ * One night's sleep (docs/contracts/sleep.md, v1.6): the totals of the main sleep block read from
+ * Health Connect, dated by the wake-up `localDate` (the window 18:00 the day before to 18:00 on it,
+ * in `timeZone`). One live row per owner and `localDate`. Health data. The rules across fields are
+ * {@link sleepIssues}, checked on the row as it will be stored.
+ */
+export const SleepNightInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  /** Time asleep: the stages LIGHT + DEEP + REM + SLEEPING when `staged`, else the block's span. */
+  minutesAsleep: SleepMinutes,
+  /** The main block's span; at least `minutesAsleep`. */
+  minutesInBed: Nullable(SleepMinutes),
+  /** The main block's start. */
+  sleepStart: Nullable(IsoDateTime),
+  staged: z.boolean(),
+  source: z.enum(['health_connect']),
+  timeZone: IanaTimeZone,
+});
+export type SleepNightInput = z.input<typeof SleepNightInput>;
+
+export const SleepNight = SleepNightInput.extend(Synced);
+export type SleepNight = z.infer<typeof SleepNight>;
+
+/**
+ * The cross-field rules of a sleep night (sleep.md §1), on the row as it will be stored. Each issue's
+ * `code` is the 400's `error.details.code`. Messages name the field, never the value. Empty when fine.
+ */
+export function sleepIssues(
+  row: { localDate?: unknown; minutesAsleep?: unknown; minutesInBed?: unknown; sleepStart?: unknown },
+  now = Date.now(),
+): Array<{ path: string[]; message: string; code: 'sleep_in_bed_below_asleep' | 'sleep_start_out_of_range' | 'sleep_date_out_of_range' }> {
+  const out: ReturnType<typeof sleepIssues> = [];
+  if (typeof row.minutesInBed === 'number' && typeof row.minutesAsleep === 'number' && row.minutesInBed < row.minutesAsleep) {
+    out.push({ path: ['minutesInBed'], message: 'At least minutesAsleep', code: 'sleep_in_bed_below_asleep' });
+  }
+  const day = typeof row.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.localDate) ? Date.parse(`${row.localDate}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && ((row.localDate as string) < SLEEP_EARLIEST || day > now + 86_400_000)) {
+    out.push({ path: ['localDate'], message: `From ${SLEEP_EARLIEST} to a day from now`, code: 'sleep_date_out_of_range' });
+  }
+  const start = typeof row.sleepStart === 'string' || row.sleepStart instanceof Date ? new Date(row.sleepStart).getTime() : NaN;
+  if (Number.isFinite(day) && Number.isFinite(start) && Math.abs(start - day) > 86_400_000) {
+    out.push({ path: ['sleepStart'], message: 'Within a day of localDate', code: 'sleep_start_out_of_range' });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Body measurements (docs/contracts/body-measurements.md §1, P10). Health data: never logged.
+
+/** The sites, each a `<site>Cm` field. */
+export const BODY_SITES = ['waist', 'hips', 'chest', 'arm', 'thigh'] as const;
+export type BodySite = (typeof BODY_SITES)[number];
+export const BODY_CM = { min: 20, max: 250 } as const;
+export const BODY_EARLIEST = '2010-01-01';
+
+/** At most 1 decimal: refused, never rounded (the app averages and rounds before sending). */
+const BodyCm = z.number().min(BODY_CM.min).max(BODY_CM.max).refine((n) => oneDecimal(n), { message: 'At most 1 decimal' });
+
+/**
+ * A body measurement as the client sends it. One live row per owner and `localDate`. The rules
+ * across fields (at least one site, `armSide` only with `armCm`, the date ranges) are
+ * {@link bodyIssues}, checked on the row as it will be stored.
+ */
+export const BodyMeasurementInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  measuredAt: IsoDateTime,
+  waistCm: Nullable(BodyCm),
+  hipsCm: Nullable(BodyCm),
+  chestCm: Nullable(BodyCm),
+  armCm: Nullable(BodyCm),
+  thighCm: Nullable(BodyCm),
+  armSide: Nullable(z.enum(['left', 'right'])),
+});
+export type BodyMeasurementInput = z.input<typeof BodyMeasurementInput>;
+
+export const BodyMeasurement = BodyMeasurementInput.extend(Synced);
+export type BodyMeasurement = z.infer<typeof BodyMeasurement>;
+
+export type BodyIssueCode = 'body_measurement_empty' | 'body_arm_side_without_arm' | 'body_date_out_of_range' | 'body_measured_at_out_of_range';
+
+/**
+ * The cross-field rules of a body measurement (body-measurements.md §1), on the row as it will be
+ * stored. Each issue's `code` is the 400's `error.details.code`. Messages name the field, never the
+ * value. Empty when fine.
+ */
+export function bodyIssues(
+  row: { localDate?: unknown; measuredAt?: unknown; waistCm?: unknown; hipsCm?: unknown; chestCm?: unknown; armCm?: unknown; thighCm?: unknown; armSide?: unknown },
+  now = Date.now(),
+): Array<{ path: string[]; message: string; code: BodyIssueCode }> {
+  const out: ReturnType<typeof bodyIssues> = [];
+  const cm = (site: BodySite) => row[`${site}Cm`];
+  if (BODY_SITES.every((site) => cm(site) === null || cm(site) === undefined)) {
+    out.push({ path: ['waistCm'], message: 'At least one measurement', code: 'body_measurement_empty' });
+  }
+  if (row.armSide !== null && row.armSide !== undefined && (row.armCm === null || row.armCm === undefined)) {
+    out.push({ path: ['armSide'], message: 'Only with armCm', code: 'body_arm_side_without_arm' });
+  }
+  const day = typeof row.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.localDate) ? Date.parse(`${row.localDate}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && ((row.localDate as string) < BODY_EARLIEST || day > now + 86_400_000)) {
+    out.push({ path: ['localDate'], message: `From ${BODY_EARLIEST} to a day from now`, code: 'body_date_out_of_range' });
+  }
+  // Within a day of measuredAt's UTC date, the same looseness as an activity's localDate: a 9 pm
+  // reading in UTC-8 is the next UTC day, a 7 am one in UTC+14 the day before
+  const at = typeof row.measuredAt === 'string' || row.measuredAt instanceof Date ? new Date(row.measuredAt).getTime() : NaN;
+  const utcDay = Number.isFinite(at) ? Date.parse(`${new Date(at).toISOString().slice(0, 10)}T00:00:00Z`) : NaN;
+  if (Number.isFinite(day) && Number.isFinite(utcDay) && Math.abs(utcDay - day) > 86_400_000) {
+    out.push({ path: ['measuredAt'], message: 'Within a day of localDate', code: 'body_measured_at_out_of_range' });
+  }
+  return out;
+}
 
 /** A JSON value whose serialised size is bounded, for fields the server stores without reading. */
 const BoundedJson = <T extends z.ZodType>(schema: T, maxChars: number) =>
@@ -510,11 +702,17 @@ export const ActivityEnrichment = z
     avgHr: Nullable(z.int().min(20).max(250)),
     maxHr: Nullable(z.int().min(20).max(250)),
     activeKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
+    /**
+     * Total energy over the window, including resting (1.7, activity.md §2): only when there's no
+     * `activeKcal`, for watches that write only a total. Never added back to "eaten".
+     */
+    totalKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
     distanceM: Nullable(z.number().min(0).max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
     from: z.array(PackageName).max(10).default([]),
     readAt: IsoDateTime,
   })
-  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' });
+  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' })
+  .refine((e) => e.activeKcal == null || e.totalKcal == null, { path: ['totalKcal'], message: 'totalKcal only when activeKcal is null' });
 export type ActivityEnrichment = z.infer<typeof ActivityEnrichment>;
 
 /** The kinds of activity session (v1.4.0). */
@@ -529,6 +727,12 @@ export const MAX_ACTIVITY_PAUSES = 100;
 export const ACTIVITY_EARLIEST = '2010-01-01T00:00:00Z';
 
 export const ActivityPause = z.object({ from: IsoDateTime, to: IsoDateTime });
+
+/**
+ * A session's effort (session-effort.md, v1.6): the user's own 0–10 rating of the whole session
+ * (Foster's CR-10), on gym and activity sessions alike. Null or absent: not rated.
+ */
+export const SessionEffort = z.int().min(0).max(10);
 
 /**
  * Where an activity's `distanceM` came from (activity.md §1a, v1.6): the phone's GPS while tracking,
@@ -555,6 +759,8 @@ export const ActivitySessionInput = z.object({
   /** v1.6 (activity.md §1a): sent only with a distance, and only when the server announces `gpsDistance`. */
   distanceSource: Nullable(DistanceSource),
   feel: Nullable(z.enum(['easy', 'ok', 'hard'])),
+  /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. Never derived from `feel`. */
+  effort: Nullable(SessionEffort),
   notes: Nullable(z.string().trim().max(500)),
   source: z.enum(['nokaru', 'health_connect']),
   hcRecordId: Nullable(z.string().trim().min(1).max(128)),
@@ -658,6 +864,11 @@ export const WorkoutSet = z.object({
   doneAt: Nullable(IsoDateTime),
   /** v1.4.0, additive: its heart-rate summary (activity.md §2). Omitted on a PUT keeps the stored one while still done. */
   hr: Nullable(SetHeartRate),
+  /**
+   * 1.7, additive (eased-sets.md): a lighter set the user chose on a sore day. Progression, "last
+   * time", records and e1RM ignore it. Cleared on a warm-up by the server; omitted on a PUT keeps it.
+   */
+  eased: z.boolean().optional(),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
@@ -707,7 +918,8 @@ export const WorkoutSessionPatches = {
 export const MAX_SLOTS = 20;
 
 export const SlotOutcomeKind = z.enum(['done', 'skipped', 'done_later', 'swapped']);
-export const SkipReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'time', 'energy', 'other']);
+/** `sore` (eased-sets.md §1, 1.7): skipped on a sore day; the app sends it only with `easedSets`. */
+export const SkipReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'time', 'energy', 'sore', 'other']);
 export const SwapReason = z.enum(['equipment_busy', 'equipment_missing', 'pain', 'preference', 'other']);
 
 /**
@@ -768,6 +980,20 @@ export const SomethingHurt = z
 export type SomethingHurt = z.infer<typeof SomethingHurt>;
 
 /**
+ * gym-repeats.md §1: a routine's name as stored on a session, 1-60 characters after trimming, with
+ * no control characters, bidi overrides or line separators (the same set the connector strips).
+ */
+// eslint-disable-next-line no-control-regex -- refusing control characters is the point
+const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+export const ROUTINE_NAME_MAX = 60;
+export const RoutineName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ROUTINE_NAME_MAX)
+  .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
+
+/**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
  * as a whole.
@@ -790,7 +1016,40 @@ export const WorkoutSessionInput = z.object({
   somethingHurt: Nullable(SomethingHurt),
   /** v1.4.0, additive: the whole session's Health Connect numbers (activity.md §2); health data. */
   enrichment: Nullable(ActivityEnrichment),
+  /** v1.6 (session-effort.md): the user's 0–10 "how hard overall?" rating. */
+  effort: Nullable(SessionEffort),
+  /** P14 phase 2 (gym-repeats.md §1): the clientId of the session this repeats; never looked up on write. */
+  repeatOf: Nullable(ClientId),
+  /** P14 phase 2: the saved routine's clientId, with a snapshot of its name; set together. */
+  routineId: Nullable(ClientId),
+  routineName: Nullable(RoutineName),
 });
+
+export type SessionRepeatIssueCode = 'routine_name_mismatch' | 'repeat_and_routine' | 'repeat_of_self';
+
+/**
+ * gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored (a create's
+ * input, or a PUT merged onto the stored row). Messages name the field, never the value.
+ */
+export function sessionRepeatIssues(row: {
+  clientId?: unknown;
+  repeatOf?: unknown;
+  routineId?: unknown;
+  routineName?: unknown;
+}): Array<{ path: string[]; message: string; code: SessionRepeatIssueCode }> {
+  const out: ReturnType<typeof sessionRepeatIssues> = [];
+  const set = (v: unknown) => v !== null && v !== undefined;
+  if (set(row.routineId) !== set(row.routineName)) {
+    out.push({ path: [set(row.routineId) ? 'routineName' : 'routineId'], message: 'routineId and routineName come together', code: 'routine_name_mismatch' });
+  }
+  if (set(row.repeatOf) && set(row.routineId)) {
+    out.push({ path: ['repeatOf'], message: 'A repeat or a routine session, not both', code: 'repeat_and_routine' });
+  }
+  if (set(row.repeatOf) && row.repeatOf === row.clientId) {
+    out.push({ path: ['repeatOf'], message: 'Not the session itself', code: 'repeat_of_self' });
+  }
+  return out;
+}
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
 export const WorkoutSession = WorkoutSessionInput.extend(Synced);
@@ -912,6 +1171,8 @@ export const USER_RECIPE_LIMITS = {
   tags: 7,
   caloriesPerServing: 5_000,
   proteinPerServing: 500,
+  /** v1.6 (recipe-import.md §1): where the recipe came from. */
+  source: 120,
 } as const;
 const L = USER_RECIPE_LIMITS;
 const twoDecimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
@@ -931,6 +1192,8 @@ export const UserRecipeInput = z.object({
   clientId: ClientId,
   title: z.string().trim().min(1).max(L.title),
   summary: Nullable(z.string().trim().max(L.summary)),
+  /** v1.6 (recipe-import.md §1): where it came from, the user's own text. Empty becomes null. */
+  source: Nullable(z.string().trim().max(L.source).transform((s) => (s === '' ? null : s))),
   ingredients: z.array(UserRecipeIngredient).min(1).max(L.ingredients),
   steps: z.array(z.string().trim().min(1).max(L.step)).max(L.steps).default([]),
   servings: z.number().positive().max(L.servings).refine(twoDecimals, 'At most 2 decimals'),
@@ -956,6 +1219,41 @@ export const UserRecipeEstimate = z.object({ status: z.enum(['done', 'low', 'fai
 
 export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional() });
 export type UserRecipe = z.infer<typeof UserRecipe>;
+
+/**
+ * `POST /api/estimate/photo` with `mode=recipe` (recipe-import.md §2): a printed recipe read for the
+ * user to review, already trimmed to the user-recipe caps (`truncated` counts what was cut), or
+ * `unknown` with `wanted: "recipe"`. `perServing` only when the recipe prints it.
+ */
+export const RecipePhotoEstimate = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('recipe'),
+    title: z.string().min(1).max(L.title),
+    servings: z.number().positive().max(L.servings).refine(twoDecimals, 'At most 2 decimals').nullable(),
+    prepMinutes: z.int().min(0).max(L.prepMinutes).nullable(),
+    ingredients: z.array(UserRecipeIngredient).min(1).max(L.ingredients),
+    steps: z.array(z.string().min(1).max(L.step)).max(L.steps),
+    tags: z
+      .array(RecipeTag)
+      .max(L.tags)
+      .refine((t) => new Set(t).size === t.length, 'Each tag once'),
+    perServing: z.object({ kcal: z.int().min(1).max(L.caloriesPerServing), proteinG: z.number().min(0).max(L.proteinPerServing) }).nullable(),
+    truncated: z.object({ ingredients: z.int().min(0), steps: z.int().min(0) }),
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.literal('recipe'), reason: z.string().max(500).optional() }),
+]);
+export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
+
+/** `POST /api/recipes/import`'s body (recipe-import.md §5.1): the address only. */
+export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();
+
+/**
+ * The answer to a link import (recipe-import.md §5.1): the same as a recipe photo's, plus `site`, the host
+ * of the URL the user sent (plain, lowercase, at most 100 characters), or null when it's longer.
+ */
+const Site = { site: z.string().min(1).max(100).regex(/^[a-z0-9.-]+$/).nullable() };
+export const RecipeImportResult = z.discriminatedUnion('kind', [RecipePhotoEstimate.options[0].extend(Site), RecipePhotoEstimate.options[1].extend(Site)]);
+export type RecipeImportResult = z.infer<typeof RecipeImportResult>;
 
 export const Recipe = z.object({
   documentId: DocumentId,
@@ -997,7 +1295,7 @@ export const BirthDate = LocalDate.superRefine((value, ctx) => {
 const ProfileBase = z.object({
   heightCm: z.number().min(100).max(250),
   birthDate: BirthDate,
-  /** Context only: the starting target always uses ×1.2 (spec §10). */
+  /** Context only: the starting target uses a fixed factor by `targetsVersion` (targets-v2.md), never this. */
   activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active']),
   goalWeightKg: WeightKg,
   startWeightKg: WeightKg,
@@ -1027,6 +1325,17 @@ const ProfileBase = z.object({
    */
   medicationMode: z.boolean().optional(),
   medicationStartDate: Nullable(LocalDate),
+  /**
+   * The starting-targets formula (targets-v2.md): the literals 1 or 2, or null (= 1). Left out of a
+   * PUT: unchanged. The app sends it only when a change carries it, and only with the
+   * `targetsVersion` flag.
+   */
+  targetsVersion: Nullable(z.union([z.literal(1), z.literal(2)])),
+  /**
+   * The steps ramp's ceiling the user chose (profile.md `stepRampCap`): 6,000–12,000 in steps of
+   * 1,000, or null (= 8,000). Left out of a PUT: unchanged. Never coerced.
+   */
+  stepRampCap: Nullable(z.int().min(6000).max(12000).multipleOf(1000)),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */

@@ -158,7 +158,7 @@ describe('sign-out', () => {
     queueProfilePatch({ stepsTarget: 7000 });
     await signOut();
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {} });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [], sleepOn: false, sleepOrigin: null, sleepOrigins: [], lastSleepReadAt: null });
     // PM ruling (FU3, deviating from plan L5): the pending patch is kept, like the outbox
     expect(JSON.parse(Storage.getItemSync(PROFILE_PATCH_KEY)!).patch).toEqual({ stepsTarget: 7000 });
     // The permission is a system setting: only the user changes it, in Health Connect
@@ -171,12 +171,12 @@ describe('sign-out', () => {
     const profile: Profile = {
       documentId: 'prof1',
       updatedAt: '2026-11-02T12:00:00.000Z',
-      heightCm: 178,
-      birthDate: '1990-03-10',
-      formulaBasis: 'male',
+      heightCm: 191,
+      birthDate: '1968-11-23',
+      formulaBasis: 'average',
       activityLevel: 'sedentary',
-      startWeightKg: 100,
-      goalWeightKg: 82,
+      startWeightKg: 88,
+      goalWeightKg: 70,
       startDate: START,
       calorieTarget: null,
       proteinTargetG: null,
@@ -188,7 +188,7 @@ describe('sign-out', () => {
     };
     for (let n = 1; n <= 28; n++) {
       const d = dateOfTrackingDay(START, n);
-      db.insert(weightEntries).values({ clientId: `w${n}`, updatedAt: '2026-11-30T12:00:00.000Z', measuredAt: `${d}T07:00:00.000Z`, localDate: d, weightKg: 100 - n * 0.02, source: 'manual' }).run();
+      db.insert(weightEntries).values({ clientId: `w${n}`, updatedAt: '2026-11-30T12:00:00.000Z', measuredAt: `${d}T07:00:00.000Z`, localDate: d, weightKg: 88 - n * 0.02, source: 'manual' }).run();
       db.insert(mealEntries).values({ clientId: `m${n}`, updatedAt: '2026-11-30T12:00:00.000Z', eatenAt: `${d}T12:00:00.000Z`, localDate: d, slot: 'lunch', description: 'a sample meal', calories: 1800, proteinG: 100, source: 'manual' }).run();
     }
     setClock(() => new Date(2026, 10, 30, 12).getTime());

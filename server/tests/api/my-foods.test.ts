@@ -301,3 +301,4 @@ describe('a new label row’s per-serving values are exact (QA 2 on #327)', () =
     }
   });
 });
+

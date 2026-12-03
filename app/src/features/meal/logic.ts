@@ -12,7 +12,7 @@
  */
 import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
-import { convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion, scaleNutrients } from '@nokaru/shared';
+import { answerAmount, convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion, scaleNutrients, type AmountSize } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
@@ -21,6 +21,7 @@ import { enqueue } from '@/data/outbox';
 import type { MealRow } from '@/data/queries';
 import { mealEntries, type FoodUnit, type MealItem, type MealLabel, type Slot } from '@/data/schema';
 import { mealStatus } from '@/features/today/logic';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Item numbers are typed as text; parsed on save. The amount and `fixed` ride along as they are. */
 export interface ItemDraft {
@@ -36,6 +37,12 @@ export interface ItemDraft {
   food?: string | null;
   nutrients?: MealItem['nutrients'];
   perServing?: MealItem['perServing'];
+  /**
+   * "About how much?" (portion-questions.md): `true` while the row is a guess the user hasn't
+   * touched (sent back as is, so an edit elsewhere keeps the question); `null` once answered (sent,
+   * so the server clears it).
+   */
+  amountGuess?: true | null;
 }
 
 export interface MealDraft {
@@ -70,6 +77,8 @@ export function draftFrom(m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'prot
       food: it.food ?? null,
       nutrients: it.nutrients ?? null,
       perServing: it.perServing ?? null,
+      // A fixed row never carries the mark (§1)
+      ...(it.amountGuess === true && !it.fixed ? { amountGuess: true as const } : {}),
     })),
     calories: m.calories == null ? '' : String(m.calories),
     proteinG: proteinText(m.proteinG),
@@ -174,6 +183,7 @@ export function parseDraft(d: MealDraft): ParsedDraft {
         ...(it.quantity != null && it.unit != null ? { quantity: it.quantity, unit: it.unit } : {}),
         ...(it.fixed ? { fixed: it.fixed } : {}),
         ...myFoodsFields(it),
+        ...(it.amountGuess !== undefined ? { amountGuess: it.amountGuess } : {}),
       });
     }
     const calories = items.reduce((a, it) => a + it.calories, 0);
@@ -269,7 +279,7 @@ export function stashNumbers(clientId: string, n: StashedNumbers): void {
   try {
     Storage.setItemSync(stashKey(clientId), JSON.stringify(n));
   } catch (e) {
-    console.warn('meal: could not keep the earlier numbers', e);
+    console.warn('meal: could not keep the earlier numbers', errorKind(e));
   }
 }
 
@@ -306,7 +316,7 @@ export async function saveAsQuickLog(
     payload: {
       name: (description || 'Saved meal').slice(0, 120),
       description,
-      items: meal.items ?? [],
+      items: noGuess(meal.items ?? []),
       calories: meal.calories,
       proteinG: meal.proteinG,
     },
@@ -420,7 +430,8 @@ export async function applyLabel(db: Db, meal: { clientId: string; description: 
   await enqueue(db, { entity: 'meal_entries', clientId: meal.clientId, op: 'update', payload: { label } });
   const t = labelTotals(label, meal.description);
   db.update(mealEntries)
-    .set({ items: t.items, calories: t.calories, proteinG: t.proteinG, source: 'label', estimateExact: true, estimateStatus: 'done', estimateError: null })
+    // A label makes it a label meal: a receipt photo's mark goes with the photo source (photo.md)
+    .set({ items: t.items, calories: t.calories, proteinG: t.proteinG, source: 'label', photoKind: null, estimateExact: true, estimateStatus: 'done', estimateError: null })
     .where(eq(mealEntries.clientId, meal.clientId))
     .run();
   clearStash(meal.clientId);
@@ -656,3 +667,51 @@ export function withItemBack(d: MealDraft, item: ItemDraft, i: number): MealDraf
   items.splice(Math.min(i, items.length), 0, item);
   return { ...d, items, itemsCleared: false };
 }
+
+// "About how much?" (docs/contracts/portion-questions.md)
+
+/** The row asks: the server announces it, the estimator guessed the amount, and the user hasn't touched it. */
+export const askAmount = (it: ItemDraft, on: boolean): boolean => on && it.amountGuess === true && !it.fixed;
+
+const GUESS_KEYS = ['name', 'portion', 'calories', 'proteinG', 'quantity', 'unit', 'fixed'] as const;
+
+/** A change to one row: a real change to a guessed row drops its mark (the server would too, §3). */
+export function editItem(it: ItemDraft, patch: Partial<ItemDraft>): ItemDraft {
+  const next = { ...it, ...patch };
+  if (it.amountGuess === true && GUESS_KEYS.some((k) => k in patch && patch[k] !== it[k])) delete next.amountGuess;
+  return next;
+}
+
+/** An answer, on the phone with the shared rule (§2): Small × 0.6, Medium as is, Large × 1.5. */
+export function answerItem(it: ItemDraft, size: AmountSize): ItemDraft {
+  const out = answerAmount(
+    {
+      name: it.name,
+      portion: it.portion,
+      calories: kcalOf(it.calories) ?? 0,
+      proteinG: gramsOf(it.proteinG) ?? 0,
+      ...(it.quantity != null && it.unit != null ? { quantity: it.quantity, unit: it.unit } : {}),
+    },
+    size,
+  );
+  if (size === 'medium') return { ...it, amountGuess: null };
+  return {
+    ...it,
+    portion: out.portion,
+    calories: String(out.calories),
+    proteinG: proteinText(out.proteinG),
+    quantity: out.quantity ?? null,
+    unit: out.unit ?? null,
+    amountGuess: null,
+  };
+}
+
+/** Items copied into a new meal or a saved meal never carry the mark (§3). */
+export function noGuess<T extends { amountGuess?: true | null }>(items: T[]): T[];
+export function noGuess<T extends { amountGuess?: true | null }>(items: T[] | null): T[] | null;
+export function noGuess<T extends { amountGuess?: true | null }>(items: T[] | null): T[] | null {
+  return items ? items.map(({ amountGuess: _g, ...rest }) => rest as T) : items;
+}
+
+/** How many of a meal's items are still asking "About how much?" (for the quiet hint on Today). */
+export const guessCount = (items: MealItem[] | null | undefined): number => (items ?? []).filter((it) => it.amountGuess === true && !it.fixed).length;

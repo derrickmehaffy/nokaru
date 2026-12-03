@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRootNavigationState, useRouter, useSegments, type Href } from 'expo-router';
 
@@ -30,6 +30,17 @@ export function isPublicSettingsRoute(segments: readonly string[]): boolean {
 export function isDeleteAccountRoute(segments: readonly string[]): boolean {
   const [group, page] = segments;
   return group === 'settings' && page === 'delete-account';
+}
+
+/**
+ * True while the gate's cover (or the unreachable / account-switch screen) hides the route under it.
+ * The route is already mounted there on a cold start (status `loading` until /api/me answers), so a
+ * screen that acts on arrival (Today's log-box focus from a link) waits for this to turn false.
+ * Outside a gate (tests, previews) it is false.
+ */
+const GateCoveredContext = createContext(false);
+export function useAuthGateCovered(): boolean {
+  return useContext(GateCoveredContext);
 }
 
 /** Where `status` must be, or null if the current route is already right. */
@@ -108,7 +119,7 @@ export function AuthGate({ children, accountGuard }: { children: ReactNode; acco
         importantForAccessibility={overlay ? 'no-hide-descendants' : 'auto'}
         accessibilityElementsHidden={overlay != null}
       >
-        {children}
+        <GateCoveredContext.Provider value={overlay != null}>{children}</GateCoveredContext.Provider>
       </View>
       {overlay ? <View style={StyleSheet.absoluteFill}>{overlay}</View> : null}
     </View>

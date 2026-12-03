@@ -30,7 +30,7 @@ export const SLOT_LABEL: Record<Slot, string> = {
 };
 export const nextSlot = (s: Slot): Slot => SLOTS[(SLOTS.indexOf(s) + 1) % SLOTS.length];
 
-/** 1830 → "1,830". */
+/** 1550 → "1,550". */
 export const groupThousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** The calendar day before `localDate` (YYYY-MM-DD), by calendar arithmetic (no timezone). */
@@ -74,6 +74,8 @@ export function dailyTargets(p: Profile, asOf: string): DailyTargets | null {
       weightKg: p.startWeightKg,
       activityLevel: p.activityLevel,
       goalWeightKg: p.goalWeightKg,
+      // Version 1 until the user accepts the update (targets-v2.md §2): never a silent change
+      targetsVersion: p.targetsVersion,
     },
     asOf,
   );

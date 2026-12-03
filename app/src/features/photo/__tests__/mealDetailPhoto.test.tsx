@@ -7,6 +7,7 @@ import type { Profile } from '@nokaru/shared';
 import { AUTH_TOKEN_KEY, authorizedImage } from '@/api/client';
 import MealRoute from '@/app/meal/[clientId]';
 import { setClock } from '@/data/clock';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import type { Db } from '@/data/db';
 import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
@@ -77,6 +78,7 @@ async function photoMeal(patch: Record<string, unknown> = {}) {
 
 beforeEach(async () => {
   setClock(() => at('13:00'));
+  resetAppConfig();
   resetSyncRuntime();
   db = createMemoryDb();
   setDbChangeSource(memoryChangeSource(db));
@@ -153,4 +155,14 @@ it('no adjustment stored (an edited or older meal): no note', async () => {
 it('authorizedImage: no token, no source', async () => {
   await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
   await expect(authorizedImage('/api/meal-entries/x/photo')).resolves.toBeNull();
+});
+
+// Receipt photos (photo.md): `source: photo` with `photoKind: receipt`, pulled once the server
+// announces `receiptPhoto`
+it('a meal from a receipt says so, as an estimate, with no photo', async () => {
+  useAppConfig.setState({ receiptPhoto: true });
+  await photoMeal({ photoKind: 'receipt', hasPhoto: false, estimateAdjustment: null });
+  expect(await screen.findByText('From a receipt')).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Estimate' })).toBeOnTheScreen();
+  expect(screen.queryByTestId('meal-thumbnail')).toBeNull();
 });

@@ -74,13 +74,13 @@ const MONDAY = '2026-11-30';
 const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-02T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   startDate: START,
   calorieTarget: null,
   proteinTargetG: null,
@@ -101,7 +101,7 @@ const NOW_ISO = '2026-11-30T12:00:00.000Z';
 function seedWeeks(weeks = 4) {
   for (let n = 1; n <= 7 * weeks; n++) {
     db.insert(weightEntries)
-      .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${day(n)}T07:00:00.000Z`, localDate: day(n), weightKg: 100 - (0.1 * (n - 1)) / 7, source: 'manual' })
+      .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${day(n)}T07:00:00.000Z`, localDate: day(n), weightKg: 88 - (0.1 * (n - 1)) / 7, source: 'manual' })
       .run();
     if ((n - 1) % 7 < 6) {
       db.insert(mealEntries)
@@ -224,6 +224,19 @@ describe('applyStepsAtCheckIn', () => {
     steps(15, 28, 6500);
     expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 6000 }).inputs.steps })).toEqual({ kind: 'raised', from: 6000, to: 7000 });
     expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 8100 }).inputs.steps })).toEqual({ kind: 'stepBackOffer', from: 8100, to: 7100 });
+  });
+
+  it('the user\'s step ceiling (Research #522 S3): raises stop there; lowering it below the target only holds', () => {
+    steps(15, 28, 11_000);
+    // Default 8,000: 7,500 rises only to 8,000, and 8,000 holds at the ceiling
+    expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 7500 }).inputs.steps })).toEqual({ kind: 'raised', from: 7500, to: 8000 });
+    expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 8000 }).inputs.steps })).toEqual({ kind: 'hold', reason: 'atCap', cap: 8000 });
+    // 10,000 chosen: 8,000 keeps rising
+    expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 8000, stepRampCap: 10_000 }).inputs.steps })).toEqual({ kind: 'raised', from: 8000, to: 9000 });
+    // 6,000 chosen with the target at 9,000: it holds (never lowered), and the card names the ceiling
+    const held = applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 9000, stepRampCap: 6000 }).inputs.steps });
+    expect(held).toEqual({ kind: 'hold', reason: 'atCap', cap: 6000 });
+    expect(stepsView(held, null)).toEqual({ kind: 'atCap', cap: 6000 });
   });
 
   it('medication mode never raises (A19) but can offer a step back', () => {
@@ -591,7 +604,7 @@ describe('the slow offer gets the step ramp (shared A33)', () => {
     await openSheet();
     expect(stepsCard().getByRole('button', { name: 'Set to 7,100' })).toBeOnTheScreen();
     const offer = within(screen.getByTestId('card-offer'));
-    expect(offer.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
+    expect(offer.getByText('Eat 150 less a day (1,400 kcal)')).toBeOnTheScreen();
     expect(offer.queryByText(/^Add .* steps a day/)).toBeNull();
     await act(async () => screen.unmount());
 

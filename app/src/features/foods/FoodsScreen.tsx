@@ -15,6 +15,8 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { foodNumbers, nutrientsText } from './draft';
 import { deleteFood, filterFoods, foodsList, foodUsesText, MAX_MY_FOODS, usePendingFoodDelete } from './logic';
+import { ScanBarcodeButton } from './barcode/ScanBarcodeButton';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Route `/foods`: My foods, most used first, with search (my-foods.md §2). */
 export function FoodsScreen() {
@@ -37,7 +39,7 @@ export function FoodsScreen() {
     setHidden((h) => new Set(h).add(id));
     showToast('Food deleted', unhide, () => {
       deleteFood(db, id)
-        .catch((e: unknown) => console.warn('foods: could not delete', e))
+        .catch((e: unknown) => console.warn('foods: could not delete', errorKind(e)))
         .finally(unhide);
     });
   };
@@ -74,6 +76,7 @@ export function FoodsScreen() {
           disabled={full}
           onPress={() => router.push('/foods/new' as Href)}
         />
+        <ScanBarcodeButton />
         {full ? (
           <Text style={[caption, { color: t.muted }]}>{`My foods holds up to ${MAX_MY_FOODS}. Delete one you no longer use to add another.`}</Text>
         ) : null}

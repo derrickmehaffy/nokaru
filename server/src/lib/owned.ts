@@ -1,6 +1,8 @@
 import type { Core } from '@strapi/strapi';
 
-import { CONSENT_GATED_UIDS, allows, areaOfUid, effectiveAreas, type Area, type Areas } from './mcp-areas';
+import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
+import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
+import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 
 /**
@@ -38,17 +40,26 @@ const assertArea = (uid: string, reader: Reader) => {
   const area = areaOfUid(uid);
   if (!area || !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
   // A type the grant's consent wording didn't name (activity sessions before draft-B): fail closed
-  const versions = CONSENT_GATED_UIDS[uid as PerUserUid];
+  const versions = CONSENT_GATED_UIDS[uid as GatedUid];
   if (versions && !(typeof reader.consentVersion === 'string' && versions.includes(reader.consentVersion))) throw new AreaDenied(area);
 };
 
 /**
- * Health Connect numbers on a row (activity.md §2, §6): `enrichment` on an activity session, on a
+ * Health Connect numbers on a row (activity.md §1a, §2, §6): `enrichment` and a Health Connect
+ * `distanceM` (with its `distanceSource`) on an activity session, `enrichment` on a
  * gym session and each of its cardio blocks, and each gym set's `hr`. Without the `health_connect`
  * area they are null: the field is filtered, not the row. Applied here on every read, so no tool can forget it.
  */
 const ENRICHED: Record<string, (row: Record<string, unknown>) => Record<string, unknown>> = {
-  'api::activity-session.activity-session': (row) => ('enrichment' in row ? { ...row, enrichment: null } : row),
+  // An activity: its enrichment, and a distance read from Health Connect (activity.md §1a, security on
+  // #383). A read that selects distanceM without distanceSource can't tell, so its distance is null
+  'api::activity-session.activity-session': (row) => {
+    const out: Record<string, unknown> = { ...row };
+    if ('enrichment' in out) out.enrichment = null;
+    if ('distanceM' in out && (!('distanceSource' in out) || out.distanceSource === 'health_connect')) out.distanceM = null;
+    if (out.distanceSource === 'health_connect') out.distanceSource = null;
+    return out;
+  },
   // A gym session: its own enrichment, each cardio block's, and each set's heart rate
   'api::workout-session.workout-session': (row) => {
     const out: Record<string, unknown> = { ...row };
@@ -63,11 +74,15 @@ const redact = <T extends Record<string, unknown>>(uid: string, reader: Reader, 
 
 /**
  * Health Connect rows are left out unless the grant has the `health_connect` area (SEC-031), for
- * every type whose `source` can be `health_connect`: applied here, so no tool can forget it, and it
- * composes with the type's own area (req. 7).
+ * every type whose `source` can be `health_connect`, and for weights any row with an `externalId`
+ * (SEC-069): applied here, so no tool can forget it, and it composes with the type's own area (req. 7).
  */
 const healthConnect = (strapi: Core.Strapi, uid: string, reader: Reader): Where => {
   if (allows(reader.areas, 'health_connect', 'read')) return {};
+  // SEC-069: an imported weigh-in the user edited becomes `source: manual` but keeps its Health
+  // Connect record id, so for weights any `externalId` marks Health Connect data too. Weights only:
+  // a Nokaru-timed workout matched to Health Connect carries an id and stays the user's own.
+  if (uid === 'api::weight-entry.weight-entry') return { $and: [{ source: { $ne: 'health_connect' } }, { externalId: { $null: true } }] };
   const source = (strapi.contentType(uid as never) as unknown as { attributes?: Record<string, unknown> } | undefined)?.attributes?.source as { enum?: string[] } | undefined;
   return source?.enum?.includes('health_connect') ? { source: { $ne: 'health_connect' } } : {};
 };
@@ -171,6 +186,11 @@ export interface OwnedReaders {
   get<T extends Record<string, unknown>>(uid: string, documentId: string, fields: string[]): Promise<T | null>;
   /** The user's own profile fields. */
   profile(fields: string[]): Promise<Record<string, unknown> | null>;
+  /**
+   * The workout open on the phone, from the projection (mcp-live-gym.md §5–§6): only for a gym
+   * connector grant with `gym` at read on the gym wording, else refused.
+   */
+  liveStatus(): Promise<LiveAnswer>;
 }
 
 /** What an MCP write answers (M7b): the entry, and whether it was made now or already existed (a retry). */
@@ -194,6 +214,10 @@ export interface OwnedWriters {
   updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
   /** A tombstone, as the app's delete (req. 10). */
   deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+  /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
+  logSet?(input: LogSetInput): Promise<LiveAnswer>;
+  doLater?(input: { clientId: string }): Promise<LiveAnswer>;
+  undoLast?(input: { clientId: string }): Promise<LiveAnswer>;
 }
 
 /** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
@@ -209,9 +233,10 @@ export interface MealAnswer {
 
 export const ownedReaders =
   (strapi: Core.Strapi) =>
-  (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown; consentVersion?: string | null }): OwnedReaders => {
-    // The levels as stored on the grant this call verified (a change in the app applies at once)
-    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect), consentVersion: grant.consentVersion ?? null };
+  (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown; consentVersion?: string | null; connector?: string; grantId?: number }): OwnedReaders => {
+    // The levels as stored on the grant this call verified (a change in the app applies at once),
+    // on its own connector (mcp-live-gym.md §7)
+    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector)), consentVersion: grant.consentVersion ?? null };
     return Object.freeze({
       list: (uid, opts) => listOwned(strapi, uid, reader, opts),
       listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),
@@ -221,5 +246,6 @@ export const ownedReaders =
         if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
         return getOwnProfile(strapi, grant.userDocumentId, fields);
       },
+      liveStatus: liveReader(strapi, grant as AccessGrant),
     } as OwnedReaders);
   };

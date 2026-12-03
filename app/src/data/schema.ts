@@ -64,7 +64,9 @@ export type EntityName =
   | 'water_entries'
   | 'my_foods'
   | 'activity_sessions'
-  | 'user_recipes';
+  | 'user_recipes'
+  | 'sleep_nights'
+  | 'body_measurements';
 
 export interface MealItem {
   name: string;
@@ -85,6 +87,11 @@ export interface MealItem {
    * app can rescale offline the way the server does; never sent.
    */
   perServing?: { kcal: number; proteinG: number; nutrients?: Nutrients | null } | null;
+  /**
+   * The estimator guessed this row's amount (portion-questions.md §1): the app asks "About how
+   * much?". Only `true` is stored; an answer sends `null`, which clears it on the server.
+   */
+  amountGuess?: true | null;
 }
 
 /** Label nutrients (my-foods.md §1): each a number ≥ 0, or absent. */
@@ -139,6 +146,11 @@ export const mealEntries = sqliteTable(
     hasPhoto: integer('hasPhoto', { mode: 'boolean' }).notNull().default(false),
     /** Server-owned: the meal-photo calorie factor applied (camera contract S2), or null. Never sent. */
     estimateAdjustment: real('estimateAdjustment'),
+    /**
+     * A photo meal read from the order receipt (photo.md, "Receipt photos"): `receipt`, else null.
+     * Sent on create only (with `source: photo`); pulled only once the server announces `receiptPhoto`.
+     */
+    photoKind: text('photoKind').$type<'receipt'>(),
   },
   (t) => [index('meal_entries_localDate_idx').on(t.localDate)],
 );

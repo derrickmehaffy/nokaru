@@ -281,7 +281,11 @@ change is additive. Nothing else in the answers above changes:
   - `mode=meal`, `label` and `scale` (and `estimate/scale`) each return one canned answer of that
     kind.
   - `mode=auto` returns `kind: "unknown"`, unless the request carries **`X-Fake-Kind: meal | label
-    | scale | unknown`**. The header is read **only when `AI_FAKE=1`**, and ignored otherwise.
+    | scale | receipt | unknown`**. The header is read **only when `AI_FAKE=1`**, and ignored
+    otherwise. In auto mode, `receipt` needs `allowReceipt=1`, as for the real estimator.
+  - With any other mode, an `X-Fake-Kind` that doesn't match the mode answers `unknown`, with
+    `wanted: "receipt"` for `mode=receipt`. So QA can show "That doesn't look like a receipt" on a
+    device.
   - **Not built (not needed yet): an optional override for server tests that upload exact bytes**, a fixture map,
     `server/tests/fixtures/fake-estimator/answers.json` (`{ "<sha256>": PhotoEstimate }`), checked
     first. The e2e seed images will be open-licence ones from #22's `photos/open-set.json`, which
@@ -319,6 +323,11 @@ change is additive. Nothing else in the answers above changes:
    - no network client is constructed.
 
 All of them use the fake client; no test makes a paid call.
+
+## Recipe photos (v1.6)
+
+`mode=recipe` reads a printed recipe for the user to review and save as their own: see
+[`recipe-import.md`](recipe-import.md) §2. Announced by `recipeImportPhoto`.
 
 ## Receipt photos (v1.5)
 
@@ -382,8 +391,13 @@ A receipt carries card digits, a loyalty or member number, the address, the time
   and never repeat card numbers, loyalty or member ids, phone numbers, addresses, order or
   transaction numbers, and people's names.
 - **The server strips anyway.** In `place`, every item's `name` and `portion`, and `notes`, it
-  removes any run of 4 or more digits (spaces or dashes inside count, as in `1234 5678`) and masked
-  card patterns (`****1234`, `xx1234`). Shorter numbers, such as `#9` or `8 in`, stay.
+  removes any run of 4 or more digits (a space, dash, dot or slash inside counts, as in
+  `1234 5678`, `555.123.4567` or `12/01/2026`) and masked card patterns (`****1234`, `xx1234`). It
+  does this before any length cap. Shorter numbers, such as `#9` or `8 in`, stay, and so does a
+  plain amount before a nutrition unit (`1000 kcal`, `1200 mg`): at most one decimal, nothing
+  inside it, and no more digits than a food amount has for that unit (5 for kcal and mg, 4 for g and
+  ml, 3 for oz, 2 for lb and kg). A unit word never shields an identifier (security on #396). It also strips the `reason` of an `unknown`
+  answered in receipt or auto mode.
 - **Never logged:** none of the receipt's text or the answer, and validation messages name the
   field, never the value.
 
@@ -394,7 +408,11 @@ A receipt carries card digits, a loyalty or member number, the address, the time
 and **`photoKind: "receipt"`**. Calories are set, so the save never calls the model.
 
 - **`photoKind`** is a new optional `MealEntryInput` field, `"receipt"` or null/absent, valid only
-  with `source: "photo"` (400 otherwise). It's stored and returned. It goes in the shared schemas
+  with `source: "photo"` (400 `photo_kind_without_photo` otherwise, checked on the row as it will be
+  stored). It's stored and returned. A `PUT` that omits it keeps it, and `null` clears it. Moving
+  `source` off `photo` needs `photoKind: null` in the same `PUT`.
+- **An older server** (no `receiptPhoto`) drops `photoKind` on a write like any unknown key, and
+  answers 400 to a `fields[]` that names it. The app gates both on `receiptPhoto`. It goes in the shared schemas
   first, as its own PR (COMMON §3).
 - **Why not a new `source: "receipt"`** (the PM's spec said so; flagged): `MealSource` is a strict
   enum in 1.2–1.4, so an older app pulling a meal whose `source` it doesn't know would fail to parse

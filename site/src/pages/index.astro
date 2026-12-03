@@ -147,38 +147,39 @@ const trend = points
     </figure>
   </section>
 
-  {/* What's new in 1.4, from the v1.4.0 CHANGELOG (release PR #353); 1.3's highlights below it. User-facing items only. */}
+  {/* What's new in 1.6, from merged PRs (each checked against main, 2026-12-02); 1.5's highlights below it. User-facing items only. */}
   <section id="whats-new" class="news wrap" aria-labelledby="news-title">
-    <h2 id="news-title">What's new in 1.4</h2>
-    <p>Recipes to help you decide what to eat, and quick workouts for walks, runs and rides, with heart rate and calories from your band.</p>
+    <h2 id="news-title">What's new in 1.6</h2>
+    <p>More from the gym day: warm-ups, a weight for every set, repeat a session or fix one you saved. Import recipes from a photo or a link, and track your body, sleep and GPS distance.</p>
     <div class="news-cols">
       <div>
-        <h3><Icon name="edit_note" size={20} /> Recipes</h3>
+        <h3><Icon name="fitness_center" size={20} /> Gym and workouts</h3>
         <ul class="ticks">
-          <li><strong>A recipe library</strong> on the Recipes tab: simple high-protein recipes with calories, protein and prep time, filtered by meal, quick, meal-prep or protein powder.</li>
-          <li><strong>Fits today.</strong> Show only the recipes that fit the calories you have left today, the most protein per serving first. Each recipe shows "Fits" or how far over it goes.</li>
-          <li><strong>I made this.</strong> Pick the servings and log it with the recipe's exact numbers, no estimate.</li>
-          <li><strong>Favorites.</strong> Star a recipe, and up to three show as one-tap chips on Today. Hide the ones you don't like with "Not for me".</li>
+          <li><strong>Warm-up sets.</strong> A lighter warm-up before the first lift and the lifts that use one, and a second when the weight allows. Warm-ups don't count toward progress or records. Turn them off in Settings › Gym › Warm-up sets.</li>
+          <li><strong>A weight for each set,</strong> warm-ups included. Change one set, or use it for the sets after it.</li>
+          <li><strong>Do this again.</strong> Repeat a saved gym session from its review, with your next suggested weights or the same as last time. A repeat doesn't move your plan on.</li>
+          <li><strong>Edit sets.</strong> Fix the weights, reps and sets of a session you already saved.</li>
+          <li><strong>How hard was it?</strong> Rate a session or workout from Easy to Very hard, if you like. Progress shows your effort week by week.</li>
+          <li><strong>This week's sets</strong> per muscle on Progress, counted from the working sets you've done since Monday.</li>
+          <li><strong>Track distance with GPS</strong> on a walk, run, ride or hike, turned on per type of workout. Only the total distance is saved.</li>
         </ul>
       </div>
       <div>
-        <h3><Icon name="fitness_center" size={20} /> Workouts</h3>
+        <h3><Icon name="show_chart" size={20} /> Food, body and sleep</h3>
         <ul class="ticks">
-          <li><strong>Start a workout</strong> from Today or Move: a walk, run, ride, hike, elliptical, row, swim, yoga or something else.</li>
-          <li><strong>A live timer</strong> sized for the folded screen, with Pause and hold-to-finish. It keeps going with the screen off.</li>
-          <li><strong>A summary</strong> when you finish: moving time, an optional distance, how it felt, and a note.</li>
-          <li><strong>Heart rate, calories and distance</strong> from Health Connect fill in after your band or watch syncs, labelled with where they came from, like "from Zepp".</li>
-          <li><strong>Import workouts</strong> other apps record, like Zepp or Samsung Health. One that overlaps a workout you started in Nokaru is merged, not counted twice.</li>
-          <li>Workouts show in History, as active minutes on Progress, in the weekly check-in and on Today. Each Health Connect permission is optional and asked the first time you need it.</li>
+          <li><strong>Import a recipe</strong> on the Recipes tab: photograph a printed recipe or paste a link to a recipe page. You check everything before saving it to My recipes, and the photo and the link aren't kept.</li>
+          <li><strong>Body measurements.</strong> Measure your waist, and hips, chest, arm or thigh if you like, from the Body card on Progress. The weekly check-in notes a waist change over 4 weeks.</li>
+          <li><strong>Progress photos,</strong> if you turn them on: taken in Nokaru's own camera view or picked from your gallery, kept only on your phone, never uploaded or shown to Claude.</li>
+          <li><strong>Weight from your scale.</strong> Weigh-ins your smart scale saves to Health Connect come in on their own. A reading far from your trend asks "Is this you?" first.</li>
+          <li><strong>Sleep from your watch.</strong> Your nights from Health Connect, in the weekly check-in. No scores.</li>
         </ul>
       </div>
     </div>
-    <h3 class="news-earlier">Also new in 1.3</h3>
+    <p class="muted">Also fixed: the widget keeps its action on the first tap after an update, and buttons at the bottom of the cover screen stay above the navigation bar.</p>
+    <h3 class="news-earlier">Also new in 1.5</h3>
     <ul class="ticks">
-      <li><strong>Meals:</strong> log a meal from a photo, read a nutrition label, keep My foods and My usuals, fine-tune amounts or correct an estimate in words, and save leftovers.</li>
-      <li><strong>Water and progress:</strong> water with your own containers and an optional goal and reminder; nutrition by day, week and month; lift charts; and personal bests in the session review and History.</li>
-      <li><strong>The gym:</strong> a preview of the day, one exercise at a time on the cover screen, start any exercise now, the suggested weight, and a review after each session.</li>
-      <li><strong>Account and Claude:</strong> two-step sign-in, and choose what Claude can read or change, area by area, with every change listed and undoable.</li>
+      <li><strong>Food:</strong> say a meal, log from a receipt, log a meal or a whole day again, fill what's left today, write your own recipes, and a quick-log widget.</li>
+      <li><strong>Gym and progress:</strong> plates for plate-loaded machines, gym heart rate per set, a This month calendar, and an estimated 1RM line on lift charts.</li>
     </ul>
   </section>
 

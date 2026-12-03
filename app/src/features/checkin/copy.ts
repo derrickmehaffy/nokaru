@@ -39,6 +39,28 @@ export const checkinCopy = {
   'checkin.stat.active': '{n} of 150 active minutes',
   'checkin.stat.strength': 'Strength {n} of 3 · bonus {b}',
   'checkin.stat.logged': '{n} of 7 days logged',
+  // Sleep (P7 PR 2, design 2026-12-02-sleep-app §4): worked out on the device, never stored in stats.
+  // Plain numbers only: no score, colour, target or "debt" (Brief 2 §7; a copy test pins it)
+  'checkin.sleep.title': 'Sleep',
+  'checkin.sleep.line': 'This week: avg {time} {kind} · {n} of 7 nights recorded',
+  'checkin.sleep.bedtime': 'bedtime within ±45 min on {n} nights',
+  'checkin.sleep.asleep': 'asleep',
+  'checkin.sleep.inBed': 'in bed',
+  'checkin.sleep.spark': 'Sleep each night this week: {nights}',
+  'checkin.sleep.sparkNight': '{day} {time}',
+  'checkin.sleep.sparkNone': '{day} not recorded',
+  'checkin.sleep.about': 'About these numbers',
+  'checkin.sleep.info': "Sleep times come from {app} via Health Connect and are your device's estimate. When a night has no sleep stages, the time shown is time in bed. Many adults aim for 7 hours or more.",
+  'checkin.sleep.yourWatch': 'your watch',
+  // Body (P10, design 2026-12-02-p10-body-tracking §2): only for a 4-week waist change of 2 cm or
+  // more, worked out on the device, never stored in stats. Neutral both ways; no target or verdict
+  'checkin.body.down': 'Waist: {value}, down {change} over 4 weeks',
+  'checkin.body.up': 'Waist: {value}, up {change} over 4 weeks',
+  // Inside the check-in (the reminder budget): never their own notification, off until turned on
+  'checkin.nudge.waist': 'Measure your waist this week? Same way, same time of day as before.',
+  'checkin.nudge.waist.go': 'Measure',
+  'checkin.nudge.photos': 'A progress photo this month? Same spot and light as last time.',
+  'checkin.nudge.photos.go': 'Take one',
   'checkin.stat.noData': 'Nothing logged for this yet',
   // Spoken only (TalkBack): a stat with no data says which stat it is; the visible line stays noData
   'checkin.stat.noData.spoken': '{name}: nothing logged yet',
@@ -74,7 +96,8 @@ export const checkinCopy = {
   'offer.slow.kcal': 'Eat {delta} less a day ({n} kcal)',
   'offer.slow.kcal.floor': 'Lower to {n} kcal, the lowest Nokaru sets',
   'offer.slow.steps': 'Add {delta} steps a day (target {n})',
-  'offer.slow.steps.note': "About the same effect, if you'd rather move than eat less",
+  // Research #522 O2 (PM): honest about the size of the effect (health copy #491)
+  'offer.slow.steps.note': 'More steps help your health and add a little to your loss. Eating less moves your weight more.',
   'offer.slow.med.note': 'Calorie changes are off while medication mode is on.',
   'offer.accept': 'Accept',
   'offer.decline': 'No thanks',
@@ -85,6 +108,8 @@ export const checkinCopy = {
   'offer.accepted.steps': 'Steps target is now {n}. Nokaru checks again in 4 weeks.',
   'offer.declined': 'No change. Nokaru will check again in 2 weeks.',
   'offer.onTrack': 'Your pace is in the steady range. No change needed.',
+  // Research #525 A1 (health copy #491): no cut or extra steps is suggested at or below the goal
+  'offer.atGoal': 'Your trend is at your goal weight or below it, so Nokaru isn’t suggesting any change to eating or steps.',
 
   // Targets: manual edit
   'target.clamped': '{n} kcal is the lowest Nokaru sets for this formula basis. Saved as {n}.',
@@ -97,7 +122,8 @@ export const checkinCopy = {
   'steps.raise': "You've been meeting {old} steps, so your target is now {n}.",
   'steps.raise.undo': 'Keep {old}',
   'steps.raise.undone': "Kept at {old}. Nokaru won't raise it for 2 weeks.",
-  'steps.raise.cap': "You're at 8,000 or more a day. The target stays here.",
+  // The user's ceiling (Research #522 S3): 8,000 unless they chose another in Settings
+  'steps.raise.cap': "You're at {n} or more a day, your step ceiling. The target stays here.",
   'steps.stepBack': 'Steps have been well under {old} for 2 weeks. Set the target to {n}?',
   'steps.stepBack.done': 'Steps target is now {n}.',
   // added: the step-back offer's actions (the deck's Actions column)

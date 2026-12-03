@@ -5,6 +5,62 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-03
+
+### Added
+
+- **GPS distance for outdoor workouts.** Track a walk or run with your phone's location, only while that workout is open, with live pace (#413).
+- **Weigh-ins from a smart scale.** Weigh-ins from Health Connect appear in your weight history; you pick which app's readings to use (#426, #446, #448).
+- **Sleep in the check-in.** Your recent nights' sleep from Health Connect shows as one line in the weekly check-in (#450, #453, #460).
+- **How hard was it?** Rate a gym session's effort on the review; History shows it, and Progress shows your weekly effort (#449, #452, #484).
+- **Import a recipe.** From a photo of a printed recipe, or by pasting a link to a recipe page (#455, #456, #458, #462, #464, #477, #506, #543).
+- **Sets per muscle.** This week's working sets for each muscle group on Progress, with a body map (#461, #463, #474).
+- **Body measurements.** Log waist and other measurements on Progress and in the check-in (#467, #468, #469).
+- **Progress photos.** Take them in Nokaru's own camera view or pick them; they stay on your phone (#475, #485).
+- **Warm-up sets** with their own lighter weight before your working sets (#466).
+- **Do this again.** Repeat a past gym session's lifts without moving your 12-week plan (#471, #472, #482, #486, #504).
+- **A weight for every set.** Each set, warm-up included, has its own weight, with "Use for the sets after this" (#509).
+- **Fix a saved session.** Correct the weights, reps and done sets of a finished workout from its review (#544).
+
+### Fixed
+
+- The widget's actions work on the first tap after an app update (#502).
+- Bottom buttons stay above the navigation bar on the cover screen (#534).
+- Smaller fixes to the recipe import screen offline and the sets-per-muscle info sheet (#474, #543).
+
+### Security
+
+- Server hardening for recipe links and repeated requests (#479, #500).
+
+## [1.5.0] - 2026-12-02
+
+### Added
+
+- **Log a meal from the receipt.** Take a photo of an order receipt, including notes like "no onions", and Nokaru estimates the meal (#396, #398, #372).
+- **Say your meal.** Tap the mic in the log box and speak. Recognition runs on your phone only, on Android 13 and later when the speech model is installed (#390).
+- **My recipes.** Create and edit your own recipes; Nokaru estimates calories and protein per serving (#375, #382, #392, #399).
+- **Fill what's left today.** On Recipes, pick up to five foods, usuals or recipes and Nokaru sizes the portions to fill today's calories and protein, protein first (#421).
+- **Log again or copy a day.** Log a past meal again today, or copy a whole day (#387).
+- **Quick-log widget.** Add it to your home screen: Log meal opens the log box ready to type, Weigh in and + Water open Today, and Start workout opens Move (#395, #439).
+- **Plates on plate-loaded machines.** Set up your gym's plates and sled weight; Nokaru shows what to load (#377, #391, #393, #402).
+- **Heart rate on gym sets.** With a heart-rate strap connected to Health Connect, each set and session shows your heart rate (#352, #356, #357, #358).
+- **Estimated one-rep max** line on lift charts (#386).
+- **This month** calendar on Progress: days with a workout, other activity, food or check-in, with no streaks or "missed" days (#434).
+
+### Fixed
+
+- The widget's first tap after an update opens the app, and its buttons stay at least 48 dp at the largest text size (#439).
+- Log meal and Log food put the cursor in the log box after a cold start (#418).
+- Today's "Start a workout" row counts your profile's day, not the phone's (#435).
+- New features turn on right after an upgrade, without a restart (#355).
+- A meal or photo meal saved again after losing signal is never duplicated or lost (#394, #401).
+- The plate editor's sled field scrolls and stays above the keyboard at large text, and its setting clears on sign-out (#410).
+- Smaller fixes to Today's next-session line, workout minutes and recipe favourites (#351, #354, #369).
+
+### Security
+
+- Server hardening, including keeping Health Connect weights private to Claude unless you allow that area (#361, #363, #423).
+
 ## [1.4.0] - 2026-12-01
 
 Recipes to help you decide what to eat, and quick workouts for walks, runs and rides, with heart rate and calories from your band. Install it over 1.3.0; your data is kept.
@@ -136,6 +192,8 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.6.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.0...v1.2.1

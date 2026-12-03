@@ -340,18 +340,95 @@ describe('heart-rate patches (activity.md §2, after #352)', () => {
   });
 });
 
-describe('distanceSource before the server has it (shared schemas first, activity.md §1a)', () => {
-  it('a session sent with distanceSource is saved as before, without it; a PUT with it changes nothing else', async () => {
+describe('distanceSource (activity.md §1a)', () => {
+  const stored = async (id: string) => getStrapi().db.query(ACTIVITY).findOne({ where: { documentId: id } });
+
+  it('stored and returned with a distance; without one it is 400 distance_source_without_distance', async () => {
     const res = await create({ distanceM: 1200, distanceSource: 'gps' });
     expect(res.status).toBe(201);
-    expect(res.body.data).not.toHaveProperty('distanceSource');
-    const edit = await put(res.body.data.documentId, { distanceSource: 'typed', notes: 'Windy' });
-    expect(edit.status).toBe(200);
-    expect(edit.body.data).toMatchObject({ notes: 'Windy', distanceM: 1200 });
-    expect(edit.body.data).not.toHaveProperty('distanceSource');
+    expect(res.body.data).toMatchObject({ distanceM: 1200, distanceSource: 'gps' });
+    const bad = await create({ distanceM: null, distanceSource: 'typed' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.details.code).toBe('distance_source_without_distance');
+    expect((await create({ distanceM: 1200, distanceSource: 'strava' })).status).toBe(400);
   });
 
-  it('an unknown value is still 400, as the shared schema says', async () => {
-    expect((await create({ distanceM: 1200, distanceSource: 'strava' })).status).toBe(400);
+  it('never required: a 1.5 session with a distance and no source saves, and reads null', async () => {
+    const res = await create({ distanceM: 1200 });
+    expect(res.status).toBe(201);
+    expect((await stored(res.body.data.documentId)).distanceSource).toBeNull();
+  });
+
+  it('a PUT changing distanceM without a source resets it; the same distance, or no distance, keeps it', async () => {
+    const id = (await create({ distanceM: 1200, distanceSource: 'gps' })).body.data.documentId as string;
+    expect((await put(id, { notes: 'Windy' })).body.data.distanceSource).toBe('gps');
+    expect((await put(id, { distanceM: 1200 })).body.data.distanceSource).toBe('gps');
+    const edited = await put(id, { distanceM: 1500 });
+    expect(edited.status).toBe(200);
+    expect(edited.body.data).toMatchObject({ distanceM: 1500, distanceSource: null });
+    expect((await put(id, { distanceM: 1600, distanceSource: 'typed' })).body.data).toMatchObject({ distanceM: 1600, distanceSource: 'typed' });
+  });
+
+  it('distanceM: null clears both; a source on a session without a distance is 400', async () => {
+    const id = (await create({ distanceM: 1200, distanceSource: 'gps' })).body.data.documentId as string;
+    expect((await put(id, { distanceM: null })).body.data).toMatchObject({ distanceM: null, distanceSource: null });
+    const bad = await put(id, { distanceSource: 'typed' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.details.code).toBe('distance_source_without_distance');
+    expect((await put(id, { distanceM: null, distanceSource: 'gps' })).status).toBe(400);
+  });
+
+  it('a source alone is checked against the stored row: 200 onto a distance, 400 onto none (QA 3 on #403)', async () => {
+    const withDistance = (await create({ distanceM: 1200 })).body.data.documentId as string;
+    expect((await put(withDistance, { distanceSource: 'gps' })).body.data).toMatchObject({ distanceM: 1200, distanceSource: 'gps' });
+    const none = (await create({ distanceM: null })).body.data.documentId as string;
+    const bad = await put(none, { distanceSource: 'gps' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.details.code).toBe('distance_source_without_distance');
+    expect((await stored(none)).distanceSource).toBeNull();
+  });
+
+  it('another user’s session: 404, unchanged', async () => {
+    const id = (await create({ distanceM: 1200, distanceSource: 'gps' })).body.data.documentId as string;
+    const B = await createUser({ role: 'Member' });
+    expect((await put(id, { distanceM: 9000 }, B)).status).toBe(404);
+    expect(await stored(id)).toMatchObject({ distanceSource: 'gps' });
+  });
+
+  it('an older app’s edit and a newer one at once never leave a source on a distance it doesn’t describe', async () => {
+    for (let round = 0; round < 5; round++) {
+      const id = (await create({ distanceM: 1200, distanceSource: 'typed' })).body.data.documentId as string;
+      // 1.6 sets a GPS distance while 1.5 resends the old number: whichever is last, the row is honest
+      await Promise.all([put(id, { distanceM: 1500, distanceSource: 'gps' }), put(id, { distanceM: 1200 })]);
+      const row = await stored(id);
+      expect(['1500 gps', '1200 null']).toContain(`${Number(row.distanceM)} ${row.distanceSource}`);
+    }
+  });
+});
+
+describe('effort (session-effort.md)', () => {
+  const gymCreate = (data: Record<string, unknown> = {}) => request().post(session.path).set(as(A.token)).send({ data: { ...session.input(), ...data } });
+
+  it('stored and returned on activity and gym sessions; out of range is 400', async () => {
+    const res = await create({ effort: 7 });
+    expect(res.status).toBe(201);
+    expect(res.body.data.effort).toBe(7);
+    const gym = await gymCreate({ effort: 0 });
+    expect(gym.status).toBe(201);
+    expect(gym.body.data.effort).toBe(0);
+    for (const effort of [11, -1, 5.5]) {
+      expect((await create({ effort })).status).toBe(400);
+      expect((await gymCreate({ effort })).status).toBe(400);
+    }
+  });
+
+  it('a PUT that omits it keeps it; null clears it; feel never becomes it', async () => {
+    const id = (await create({ effort: 6, feel: 'hard' })).body.data.documentId as string;
+    expect((await put(id, { notes: 'Windy', feel: 'ok' })).body.data).toMatchObject({ effort: 6, feel: 'ok' });
+    expect((await put(id, { effort: null })).body.data.effort).toBeNull();
+    const unrated = (await create({ feel: 'hard' })).body.data;
+    expect(unrated.effort ?? null).toBeNull();
+    const gymId = (await gymCreate({ effort: 8 })).body.data.documentId as string;
+    expect((await put(gymId, { notes: 'Leg day' }, A, session.path)).body.data.effort).toBe(8);
   });
 });

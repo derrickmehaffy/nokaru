@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
+import { useAuthGateCovered } from '@/auth/gate';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
@@ -37,6 +38,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { leftoverChipTitle, logLeftover, undoLeftover } from '@/features/leftovers/logic';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { parseWidgetAction } from '@/features/widget/links';
 import { BannerSlot, pickBanner } from './BannerSlot';
 import { FailedOpsSheet } from './FailedOpsSheet';
 import { Hero } from './Hero';
@@ -64,6 +66,8 @@ import { recipeMeal } from '@/features/recipes/logic';
 import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
+import { offerDue } from '@/features/targetsUpdate/model';
+import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 
 export function TodayScreen() {
   const { t } = useTheme();
@@ -72,10 +76,47 @@ export function TodayScreen() {
   // The focused composer stays above the keyboard (edge to edge: the window no longer resizes)
   const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
   // The "Log food" app shortcut opens nokaru:///?focus=log: focus the box, nothing more
-  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'log';
+  const params = useLocalSearchParams<{ focus?: string; action?: string }>();
+  const shortcutFocus = params.focus === 'log';
+  // The widget's "Log meal" (nokaru://today?action=meal, app/today.tsx): the same focus, nothing
+  // more. Only `action` is read (no prefilled text), and it's cleared once handled. Water and weight
+  // are their screens' owners' (features/widget/links.ts).
+  const widgetMeal = parseWidgetAction(params) === 'meal';
+  const linkFocus = shortcutFocus || widgetMeal;
+  // Both are one-shot: once LogBox has focused (onFocusHandled), the mount focus and the request
+  // are reset, so a later remount (fold/unfold swaps the layout, a tab switch back) never refocuses.
+  const [focusOnMount, setFocusOnMount] = useState(linkFocus);
+  // One focus request per arrival of either link (adjusted while rendering, not in an effect).
+  // QA 2's 1.7 smoke: the shortcut tapped while Today was already showing raised the keyboard but
+  // never focused the box: its focus was read on mount only, and the param stayed set, so a second
+  // shortcut didn't even change it. Now it's a request like the widget's, and cleared once seen.
+  const [linkRequest, setLinkRequest] = useState(0);
+  const [linkSeen, setLinkSeen] = useState(false);
+  if (linkFocus !== linkSeen) {
+    setLinkSeen(linkFocus);
+    if (linkFocus) setLinkRequest((n) => n + 1);
+  }
+  const focusHandled = () => {
+    setFocusOnMount(false);
+    setLinkRequest(0);
+  };
+  // Cleared once seen, so the next shortcut or widget tap is a new arrival (the request above
+  // stays until the box has focused).
+  useEffect(() => {
+    if (widgetMeal) router.setParams({ action: undefined });
+  }, [widgetMeal, router]);
+  // This screen's own navigation, not the global router: a launch by the shortcut mounts Today
+  // before the navigation container is ready, where the router's setParams is dropped.
+  const navigation = useNavigation();
+  useEffect(() => {
+    if (shortcutFocus) navigation.setParams({ focus: undefined } as never);
+  }, [shortcutFocus, navigation]);
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   // Re-read on focus: a session opened or saved on Move shows here on return.
   const focused = useIsFocused();
+  // A cold start mounts Today under the auth gate's cover (status loading until /api/me answers):
+  // the link's focus waits until Today is the focused screen and actually on show.
+  const gateCovered = useAuthGateCovered();
   useNetworkWatcher();
   const offline = useNetwork((s) => s.online === false);
   const expired = useSession((s) => s.expired);
@@ -84,7 +125,7 @@ export function TodayScreen() {
   const units = profile?.units ?? 'imperial';
 
   const localDate = useLocalDate(tz);
-  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers } = useTodayData(db, localDate);
+  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers, week } = useTodayData(db, localDate);
   const favoriteRecipes = useFavoriteRecipes();
 
   // --- toast + deferred delete -------------------------------------------------
@@ -274,6 +315,16 @@ export function TodayScreen() {
       .catch((e: unknown) => console.warn('today: could not change the day off', e));
   };
 
+  // --- "Update my targets?" (targets-v2.md §3): a banner while due, its sheet at screen level ----
+  const targetsUpdate = useTargetsUpdate();
+  const [targetsDue, setTargetsDue] = useState(() => offerDue(now()));
+  const [targetsSheet, setTargetsSheet] = useState(false);
+  const targetsBannerRef = useRef<ComponentRef<typeof View>>(null);
+  const closeTargets = () => {
+    setTargetsSheet(false);
+    setTargetsDue(offerDue(now()));
+  };
+
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
   const unreachable = useSyncStatus((s) => s.unreachable);
@@ -297,6 +348,7 @@ export function TodayScreen() {
   const checkInEl = (
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {targetsUpdate && targetsDue ? <TargetsUpdateBanner openRef={targetsBannerRef} onOpen={() => setTargetsSheet(true)} /> : null}
       {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
       <UpdatePrompt />
       {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
@@ -312,11 +364,20 @@ export function TodayScreen() {
       segments={segments}
       proteinG={sum.proteinG}
       proteinTarget={targets?.proteinG ?? null}
+      week={week}
       onOpen={() => router.push('/nutrition?period=day' as Href)}
     />
   );
   const logEl = (
-    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={shortcutFocus} />
+    <LogBox
+      tz={tz}
+      onSend={send}
+      chips={<QuickChips chips={quickChips} />}
+      autoFocus={focusOnMount}
+      focusRequest={linkRequest}
+      focusReady={focused && !gateCovered}
+      onFocusHandled={focusHandled}
+    />
   );
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
@@ -404,6 +465,9 @@ export function TodayScreen() {
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
       <FailedOpsSheet db={db} visible={sheet} onClose={() => setSheet(false)} />
+      {targetsSheet && targetsUpdate ? (
+        <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
+      ) : null}
     </View>
   );
 }

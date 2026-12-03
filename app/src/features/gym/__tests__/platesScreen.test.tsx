@@ -97,14 +97,14 @@ afterEach(() => {
   Storage.removeItemSync(DRAFT_KEY);
 });
 
-async function openGymDay() {
+async function openGymDay(onOpenGymEquipment?: (gymClientId: string) => void) {
   // Stored as a pull stores it: straight into the column, never checked on the way in.
   db.update(gyms).set({ plates: (mockPlates.value ?? null) as never }).where(eq(gyms.clientId, gymId)).run();
   const m = mockDims.value;
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: m.width, height: m.height }, insets: { top: 24, left: 0, right: 0, bottom: 48 } }}>
       <ThemeProvider>
-        <GymDayScreen db={db} keepAwake={false} />
+        <GymDayScreen db={db} keepAwake={false} onOpenGymEquipment={onOpenGymEquipment} />
       </ThemeProvider>
     </SafeAreaProvider>,
   );
@@ -216,6 +216,38 @@ describe('a unit mismatch: the button, then one line and no math (PM)', () => {
     await fireEvent.press(screen.getByTestId('plates-close'));
     expect(screen.queryByTestId('plates-sheet')).toBeNull();
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('192.5');
+  });
+});
+
+describe("the mismatch line links to this gym's equipment (QA 1 follow-up 1 on #391)", () => {
+  it('"Change plate sizes" closes the sheet and opens the gym\'s equipment screen', async () => {
+    mockPlates.value = { ...SLED_90, unit: 'kg' };
+    const open = jest.fn();
+    await openGymDay(open);
+    await fireEvent.press(screen.getByTestId('plates-leg-press'));
+    const link = screen.getByTestId('plates-edit');
+    expect(link.props.accessibilityLabel).toBe("Change plate sizes in your gym's equipment");
+    expect(textOf(link)).toBe('Change plate sizes');
+    const style = StyleSheet.flatten(typeof link.props.style === 'function' ? link.props.style({ pressed: false }) : link.props.style);
+    expect(style.height ?? style.minHeight).toBeGreaterThanOrEqual(48);
+    await fireEvent.press(link);
+    expect(open).toHaveBeenCalledWith(gymId);
+    expect(screen.queryByTestId('plates-sheet')).toBeNull();
+  });
+
+  it('without a way to open the equipment screen, no link', async () => {
+    mockPlates.value = { ...SLED_90, unit: 'kg' };
+    await openGymDay();
+    await fireEvent.press(screen.getByTestId('plates-leg-press'));
+    expect(screen.getByTestId('plates-unit-mismatch')).toBeOnTheScreen();
+    expect(screen.queryByTestId('plates-edit')).toBeNull();
+  });
+
+  it('a matching unit has no link (the math is shown instead)', async () => {
+    await openGymDay(jest.fn());
+    await setWeight('190');
+    await fireEvent.press(screen.getByTestId('plates-leg-press'));
+    expect(screen.queryByTestId('plates-edit')).toBeNull();
   });
 });
 

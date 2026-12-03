@@ -1,0 +1,45 @@
+/** Recipe import's words (recipe import design). New user-facing copy: listed in the PR body for the PM. */
+export const IMPORT_COPY = {
+  entry: 'Import a recipe',
+  title: 'Import a recipe',
+  hint: 'Take or choose a photo of a recipe: a cookbook page, a card, a screenshot. One photo counts as one estimate. The photo is never kept; you check everything before it is saved.',
+  camera: 'Photograph a recipe',
+  library: 'Choose a photo',
+  reading: 'Reading the recipe…',
+  cancel: 'Cancel',
+  offline: "Needs a connection: the photo is read by your Nokaru server",
+  notRecipe: "That doesn't look like a recipe · try another photo",
+  typeInstead: 'Type it instead',
+  denied: 'The camera is off for Nokaru · choose a photo instead',
+  pickFailed: "Couldn't open that photo · try another",
+  failed: "Couldn't read that photo · try again or type the recipe",
+  tooManyImports: "That's today's 20 recipe imports · type the recipe or import tomorrow",
+  unavailable: "Your server can't read recipe photos yet.",
+  sourcePhoto: 'Imported from a photo',
+  /** Where it came from, for Source and the banner: "a photo", the page's site, or "a link". */
+  source: (from: string) => `Imported from ${from}`,
+  banner: (from: string) => `Imported from ${from} · check everything before saving`,
+  fromPhoto: 'a photo',
+  fromLink: 'a link',
+  linkLabel: 'Or paste a link to a recipe page',
+  linkA11y: 'Link to a recipe page',
+  linkPlaceholder: 'https://…',
+  linkImport: 'Import from link',
+  linkHint: 'Your Nokaru server reads the page; the link isn’t kept.',
+  linkReading: 'Reading the page…',
+  linkOffline: 'Needs a connection: the page is read by your Nokaru server. Your link stays here.',
+  /** Offline with both photo and link import on: one note for the whole screen. */
+  bothOffline: "Needs a connection: Nokaru's server reads the photo or the page. Your link stays here.",
+  linkNotHttps: 'Paste the full address of a web page, starting with https://',
+  linkNoRecipe: "No recipe found on that page · try another link or type it",
+  linkFailed: "Couldn't read that page · check the link or try another",
+  linkInvalid: "That doesn't look like a web address · paste the full link",
+  linkBusy: 'Link imports are busy right now · try again in a few minutes',
+  linkTooFast: 'A few imports at once · wait a minute, then try again',
+  cut: (ingredients: number, steps: number) =>
+    [ingredients ? `${ingredients} more ingredient${ingredients === 1 ? '' : 's'}` : null, steps ? `${steps} more step${steps === 1 ? '' : 's'}` : null]
+      .filter(Boolean)
+      .join(' and ') + " didn't fit and weren't imported.",
+  sourceLabel: 'Source (optional)',
+  sourceA11y: 'Source, optional',
+} as const;

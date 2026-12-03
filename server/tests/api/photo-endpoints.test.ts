@@ -350,6 +350,56 @@ describe('POST /api/meal-entries/photo', () => {
     expect(await photoRows().count({ where: { mealEntry: saved.documentId } })).toBe(1);
   });
 
+  it.each(['meal', 'label'])('mode=%s: an estimate billed but no meal saved → the retry is saved unestimated, billed once, never 409 (sync.md)', async (mode) => {
+    process.env.IN_FLIGHT_WAIT_MS = '300';
+    try {
+      const data = entry();
+      await usageRows().create({ data: { owner: await userId(A.documentId), clientId: data.clientId, month: thisMonth(), localDate: todayUtc(), inputTokens: 900, outputTokens: 120, costUsd: 0.002, model: 'x' } });
+      const calls = fake.calls.length;
+      const before = await usageRows().count();
+      const res = await createWithPhoto(A.token, data, mode);
+      expect(res.status).toBe(201);
+      expect(res.body.data).toMatchObject({ clientId: data.clientId, estimateStatus: 'failed', estimateError: 'model' });
+      expect(fake.calls.length).toBe(calls);
+      expect(await usageRows().count()).toBe(before);
+    } finally {
+      delete process.env.IN_FLIGHT_WAIT_MS;
+    }
+  });
+
+  it('a retry while the first is still estimating waits for its meal and answers 409: one call, one ledger row (QA 3 on #401)', async () => {
+    // The first request's estimate is held until the retry is waiting
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const calls: PhotoEstimateInput[] = [];
+    getStrapi()
+      .service('api::estimator.estimator')
+      .usePhoto({
+        model: 'claude-haiku-5-5',
+        async estimate(input: PhotoEstimateInput) {
+          calls.push(input);
+          await held;
+          return ok(mealEstimate);
+        },
+      });
+    const data = entry();
+    const before = await usageRows().count();
+    // supertest starts a request only once it's awaited or then'd
+    const first = createWithPhoto(A.token, data).then((r) => r);
+    while (calls.length === 0) await new Promise((r) => setTimeout(r, 20));
+    const retry = createWithPhoto(A.token, data).then((r) => r);
+    // The retry is now in its wait (no meal yet); let the first save
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    const [one, two] = await Promise.all([first, retry]);
+    expect(one.status).toBe(201);
+    expect(one.body.data.estimateStatus).toBe('done');
+    expect(two.status).toBe(409);
+    expect(calls).toHaveLength(1);
+    expect(await usageRows().count()).toBe(before + 1);
+    expect(await getStrapi().db.query(MEAL_UID).count({ where: { clientId: data.clientId } })).toBe(1);
+  });
+
   it("another user's clientId → 409 too, and nothing of theirs changes", async () => {
     const data = entry();
     await createWithPhoto(A.token, data);
@@ -427,34 +477,87 @@ describe('GET /api/meal-entries/:documentId/photo', () => {
   });
 });
 
-describe('receipt photos before the server has them (shared schemas first, photo.md "Receipt photos")', () => {
-  it('mode=receipt is still 400 invalid_mode, with no model call and no ledger row', async () => {
-    const calls = fake.calls.length;
-    const rows = await usageRows().count();
-    const res = await estimatePhoto(A.token, { mode: 'receipt' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.details.code).toBe('invalid_mode');
-    expect(fake.calls.length).toBe(calls);
-    expect(await usageRows().count()).toBe(rows);
-  });
+describe('receipt photos (photo.md "Receipt photos")', () => {
+  const receiptEstimate: PhotoEstimate = {
+    kind: 'receipt',
+    place: 'A sandwich shop',
+    items: [{ name: '#9 Italian club, no onion, no mayo', portion: '8 in', calories: 640, proteinG: 31 }],
+    calories: 640,
+    proteinG: 31,
+    confidence: 'medium',
+    notes: 'Mayo and onion taken off.',
+  };
 
-  it('a meal sent with photoKind is saved as before, without it', async () => {
-    const json = await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31, photoKind: 'receipt' }) });
-    expect(json.status).toBe(201);
-    expect(json.body.data).not.toHaveProperty('photoKind');
-    const withPhoto = await createWithPhoto(A.token, entry({ calories: 500, proteinG: 30, photoKind: 'receipt' }));
-    expect(withPhoto.status).toBe(201);
-    expect(withPhoto.body.data).not.toHaveProperty('photoKind');
-    const stored = await getStrapi().db.query(MEAL_UID).findOne({ where: { documentId: withPhoto.body.data.documentId } });
-    expect(stored).not.toHaveProperty('photoKind');
-  });
-
-  it('a PUT sent with photoKind is 200, and photoKind is neither stored nor returned (QA 3 on #372)', async () => {
-    const id = (await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31 }) })).body.data.documentId as string;
-    const res = await request().put(`/api/meal-entries/${id}`).set(as(A.token)).send({ data: { photoKind: 'receipt', description: 'Sandwich' } });
+  it('mode=receipt: the receipt with its place, no calibration factor, the display range; one ledger row with no content', async () => {
+    useFake(ok(receiptEstimate));
+    const res = await estimatePhoto(A.token, { mode: 'receipt', note: 'removed the onions and mayo' });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ description: 'Sandwich' });
-    expect(res.body.data).not.toHaveProperty('photoKind');
-    expect(await getStrapi().db.query(MEAL_UID).findOne({ where: { documentId: id } })).not.toHaveProperty('photoKind');
+    expect(res.body.data).toEqual({ ...receiptEstimate, range: { low: 512, high: 800 } });
+    expect(res.body.data).not.toHaveProperty('adjustment');
+    expect(fake.calls[0]).toMatchObject({ mode: 'receipt', note: 'removed the onions and mayo', allowReceipt: false });
+    const rows = await usageRows().findMany({});
+    expect(rows).toHaveLength(1);
+    // Security condition 4: the ledger keeps the date, model, tokens and cost, never content
+    const text = JSON.stringify(rows);
+    for (const leak of ['sandwich', 'onion', 'mayo', 'Italian']) expect(text).not.toContain(leak);
+  });
+
+  it('auto passes allowReceipt only when the app sends it', async () => {
+    useFake(ok(unknownEstimate));
+    await estimatePhoto(A.token, { mode: 'auto' });
+    await estimatePhoto(A.token, { mode: 'auto', allowReceipt: '1' });
+    expect(fake.calls.map((c) => c.allowReceipt)).toEqual([false, true]);
+  });
+
+  it('a receipt is never uploaded: /api/meal-entries/photo refuses mode=receipt and a photoKind', async () => {
+    const photos = await photoRows().count({});
+    const meals = await getStrapi().db.query(MEAL_UID).count({});
+    const asMode = await createWithPhoto(A.token, entry({ calories: 640, proteinG: 31 }), 'receipt');
+    expect(asMode.status).toBe(400);
+    expect(asMode.body.error.details.code).toBe('invalid_mode');
+    const asKind = await createWithPhoto(A.token, entry({ calories: 640, proteinG: 31, photoKind: 'receipt' }));
+    expect(asKind.status).toBe(400);
+    expect(await photoRows().count({})).toBe(photos);
+    expect(await getStrapi().db.query(MEAL_UID).count({})).toBe(meals);
+  });
+
+  it('the save: a JSON create with source photo and photoKind receipt, stored and returned, no thumbnail; photoKind needs source photo', async () => {
+    const saved = await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31, photoKind: 'receipt', items: receiptEstimate.kind === 'receipt' ? receiptEstimate.items : [] }) });
+    expect(saved.status).toBe(201);
+    expect(saved.body.data).toMatchObject({ source: 'photo', photoKind: 'receipt', calories: 640, hasPhoto: false });
+    const manual = await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31, source: 'manual', photoKind: 'receipt' }) });
+    expect(manual.status).toBe(400);
+    expect(manual.body.error.details.code).toBe('photo_kind_without_photo');
+    // Moving it off photo while it's a receipt is refused too; clearing photoKind with it works
+    const id = saved.body.data.documentId as string;
+    expect((await request().put(`/api/meal-entries/${id}`).set(as(A.token)).send({ data: { source: 'manual' } })).status).toBe(400);
+    const cleared = await request().put(`/api/meal-entries/${id}`).set(as(A.token)).send({ data: { source: 'manual', photoKind: null } });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data).toMatchObject({ source: 'manual', photoKind: null });
+  });
+  it('a PUT with photoKind: stored on a photo meal, 400 on a manual one (was dropped before this PR, QA 3 on #372)', async () => {
+    const photo = (await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31 }) })).body.data.documentId as string;
+    const res = await request().put(`/api/meal-entries/${photo}`).set(as(A.token)).send({ data: { photoKind: 'receipt', description: 'Sandwich' } });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ description: 'Sandwich', photoKind: 'receipt' });
+    expect((await getStrapi().db.query(MEAL_UID).findOne({ where: { documentId: photo } })).photoKind).toBe('receipt');
+    const manual = (await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31, source: 'manual' }) })).body.data.documentId as string;
+    const refused = await request().put(`/api/meal-entries/${manual}`).set(as(A.token)).send({ data: { photoKind: 'receipt' } });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.details.code).toBe('photo_kind_without_photo');
   });
 });
+
+describe('a receipt meal moved to its label (App 3: "Use the label numbers")', () => {
+  it('PUT { label } on a receipt meal: 200, source label, photoKind cleared', async () => {
+    const saved = await request().post('/api/meal-entries').set(as(A.token)).send({ data: entry({ calories: 640, proteinG: 31, photoKind: 'receipt' }) });
+    expect(saved.body.data.photoKind).toBe('receipt');
+    const res = await request()
+      .put(`/api/meal-entries/${saved.body.data.documentId}`)
+      .set(as(A.token))
+      .send({ data: { label: { servingSize: '1 sandwich', kcalPerServing: 620, proteinPerServing: 30, servingsEaten: 1 } } });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ source: 'label', photoKind: null, calories: 620, estimateExact: true });
+  });
+});
+

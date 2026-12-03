@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasGymPlates, serverHasMyFoods } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasGymRepeats, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -69,6 +69,8 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   my_foods: 'my-foods',
   activity_sessions: 'activity-sessions',
   user_recipes: 'user-recipes',
+  sleep_nights: 'sleep-nights',
+  body_measurements: 'body-measurements',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -86,6 +88,8 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'my_foods',
   'activity_sessions',
   'user_recipes',
+  'sleep_nights',
+  'body_measurements',
   'check_ins',
 ];
 /**
@@ -95,6 +99,27 @@ export const PULL_ENTITIES: readonly EntityName[] = [
  * entries (docs/contracts/water.md, draft) until the server builds `water-entries`.
  */
 export { AHEAD_OF_SERVER } from './ahead';
+
+/**
+ * Entities a server has only when it announces a flag: until then they aren't pulled at all, and
+ * their queued ops stay pending, unsent and untouched (an older server would answer 404 to every
+ * request). Kept apart from AHEAD_OF_SERVER, which still covers a server that announces the flag
+ * but answers 404 anyway.
+ *  - `user_recipes`: app-config `userRecipes` (user-recipes.md §7; QA 2: a 1.4 server got a 404
+ *    pull on every sync).
+ *  - `sleep_nights`: app-config `sleepNights` (sleep.md §5).
+ *  - `body_measurements`: app-config `bodyMeasurements` (body-measurements.md, P10).
+ */
+const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
+  user_recipes: serverHasUserRecipes,
+  sleep_nights: serverHasSleepNights,
+  body_measurements: serverHasBodyMeasurements,
+};
+/** The server doesn't announce this entity: no request for it now. */
+export const entityOff = (entity: EntityName): boolean => {
+  const on = ENTITY_FLAGS[entity];
+  return on !== undefined && !on();
+};
 
 /**
  * A server without the type's route: Strapi answers 404, or 405 when another route shares the
@@ -136,9 +161,26 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
  * value (pickColumns takes only the keys a row has). Turning a flag on changes `fields[]`, so the
  * next pull reads every row again (resetCursorIfFieldsChanged).
  *  - gym `plates`: app-config `gymPlates` (gym.md "Plates").
+ *  - meal `photoKind`: app-config `receiptPhoto` (photo.md, "Receipt photos"). Accepted (QA 1): a
+ *    receipt meal saved with the flag on but sent after it went off (a server switch or downgrade
+ *    in between) is created without `photoKind`: kept as a photo meal, only the mark is lost.
+ *  - workout `distanceSource`: app-config `gpsDistance` (activity.md §1a).
+ *  - gym session `repeatOf`, `routineId`, `routineName`: app-config `gymRepeats` (gym-repeats.md §6).
+ *    A repeat saved while the flag is off keeps `repeatOf` on this phone only: its create goes
+ *    without it, and a later flag-on doesn't re-send it (the server then shows a plain session).
  */
 const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => boolean>>>> = {
   gyms: { plates: serverHasGymPlates },
+  meal_entries: { photoKind: serverHasReceiptPhoto },
+  // Not local columns: the server keeps them through edits that omit them (foods-barcode.md §4)
+  my_foods: { barcode: serverHasBarcodeLookup, dataSource: serverHasBarcodeLookup },
+  // distanceSource: GPS distance (activity.md §1a); effort: a session's rating (session-effort.md §3);
+  // repeatOf, routineId, routineName: a repeat or routine session (gym-repeats.md §4, §6).
+  // A pull without a key keeps the local value
+  workout_sessions: { effort: serverHasSessionEffort, repeatOf: serverHasGymRepeats, routineId: serverHasGymRepeats, routineName: serverHasGymRepeats },
+  activity_sessions: { distanceSource: serverHasGpsDistance, effort: serverHasSessionEffort },
+  // Source: where a recipe came from (recipe-import.md §1). Off, a recipe keeps its Source on this phone only
+  user_recipes: { source: serverHasRecipeSource },
 };
 const flaggedOff = (entity: EntityName, key: string): boolean => {
   const on = FLAGGED_FIELDS[entity]?.[key];
@@ -173,10 +215,13 @@ function pushData(entity: EntityName, data: Record<string, unknown>): Record<str
   }
   if (entity !== 'meal_entries' || !Array.isArray(out.items)) return out;
   const myFoods = serverHasMyFoods();
+  const amountQuestions = serverHasAmountQuestions();
   out.items = (out.items as Record<string, unknown>[]).map((it) => {
     if (!it || typeof it !== 'object') return it;
-    const { perServing: _p, food, nutrients, ...rest } = it;
-    return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}) } : rest;
+    // amountGuess (portion-questions.md §3) only to a server that announces amountQuestions
+    const { perServing: _p, food, nutrients, amountGuess, ...rest } = it;
+    const guess = amountQuestions && amountGuess !== undefined ? { amountGuess } : {};
+    return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}), ...guess } : { ...rest, ...guess };
   });
   return out;
 }
@@ -442,6 +487,10 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'week
   daily_steps: 'localDate',
   // One live row per Health Connect record (docs/contracts/activity.md §1); merges: activityClash
   activity_sessions: 'hcRecordId',
+  // One live row per night (sleep.md §1): a 409 already_exists is adopted; the next re-read updates it
+  sleep_nights: 'localDate',
+  // One live row per day (body-measurements.md §1): a 409 already_exists is adopted
+  body_measurements: 'localDate',
 };
 
 type Row = Record<string, unknown>;
@@ -828,7 +877,8 @@ async function flushOps(
     for (const o of listOps(db)) {
       const key = opKey(o);
       if (blocked.has(key)) continue;
-      if (o.status === 'failed' || processed.has(o.id) || (o.nextAttemptAt && Date.parse(o.nextAttemptAt) > t)) {
+      // Failed, done, backing off, or an entity the server doesn't announce (kept pending as is)
+      if (o.status === 'failed' || processed.has(o.id) || (o.nextAttemptAt && Date.parse(o.nextAttemptAt) > t) || entityOff(o.entity as EntityName)) {
         blocked.add(key);
         continue;
       }
@@ -1496,6 +1546,11 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<
   // 'limit' isn't an error: pull anyway (syncAll re-arms the rest of the flush).
   if (result.stoppedBy && result.stoppedBy !== 'limit') return result;
   for (const entity of PULL_ENTITIES) {
+    // Not announced by this server: no request at all
+    if (entityOff(entity)) {
+      pullErrors.delete(entity);
+      continue;
+    }
     try {
       await pullIn(db, api, entity, opts, run);
       pullErrors.delete(entity);

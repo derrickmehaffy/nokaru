@@ -8,7 +8,9 @@
  * A slot with no sets in a strength session was skipped; why (not here, nothing possible, all
  * busy) and "Do later" aren't stored.
  */
-import { exerciseLoad, SLOTS, type SetHeartRate } from '@nokaru/shared';
+import { exerciseLoad, sessionKind, SLOTS, type SetHeartRate } from '@nokaru/shared';
+
+import { effortCopy } from '@/features/activity/effort';
 
 import { doneWorkingSets } from './setCount';
 import { exerciseInfo, type SlotId } from './library';
@@ -105,6 +107,8 @@ export interface SessionReview {
   /** Whole minutes from start to end (at least 1), or null while not finished. */
   minutes: number | null;
   items: ReviewItem[];
+  /** The user's own 0–10 rating (P13, session-effort.md), or null: not rated (or not a whole 0–10). */
+  effort: number | null;
   totals: { exercisesDone: number; exercisesTotal: number; setsDone: number; setsTotal: number; cardio: { kind: WorkoutCardio['kind']; minutes: number }[] };
 }
 
@@ -141,7 +145,9 @@ export function sessionMinutes(startedAt: string, endedAt: string | null): numbe
   return Math.max(1, Math.round(ms / 60_000));
 }
 
-export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate' | 'sequenceNo' | 'startedAt' | 'endedAt' | 'sets' | 'cardio'>): SessionReview {
+export function buildReview(
+  row: Pick<WorkoutSessionRow, 'clientId' | 'localDate' | 'sequenceNo' | 'startedAt' | 'endedAt' | 'sets' | 'cardio'> & Partial<Pick<WorkoutSessionRow, 'effort' | 'repeatOf' | 'routineId'>>,
+): SessionReview {
   const sets = row.sets ?? [];
   const cardio = row.cardio ?? [];
   const walkOnly = sets.length === 0;
@@ -161,7 +167,9 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
   let setsTotal = 0;
   const known = new Set<string>(SLOTS);
   // Program order, then any slot this app doesn't know (a newer library), in saved order.
-  const slots = [...SLOTS, ...[...new Set(sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))] as SlotId[];
+  const all = [...SLOTS, ...[...new Set(sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))] as SlotId[];
+  // A repeat (gym-repeats.md) copies only the lifts it repeats: the plan's other slots weren't skipped
+  const slots = sessionKind(row) === 'repeat' ? all.filter((slot) => sets.some((s) => s.exerciseId === slot)) : all;
   if (!walkOnly) {
     for (const slot of slots) {
       const mine = sets.filter((s) => s.exerciseId === slot).sort((a, b) => a.setIndex - b.setIndex);
@@ -209,6 +217,7 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
     endedAt: row.endedAt,
     minutes: sessionMinutes(row.startedAt, row.endedAt),
     items,
+    effort: row.effort != null && Number.isInteger(row.effort) && row.effort >= 0 && row.effort <= 10 ? row.effort : null,
     totals: {
       exercisesDone,
       exercisesTotal: walkOnly ? 0 : slots.length,
@@ -238,12 +247,13 @@ export function totalsLine(r: SessionReview): string {
   return parts.join(' · ');
 }
 
-/** History's row for a session: "Gym session · 52 min · 15 sets", or "Incline walk · 25 min". */
+/** History's row for a session: "Gym session · 52 min · 15 sets", or "Incline walk · 25 min"; then "Effort 7" when rated (P13). */
 export function historyRowText(r: SessionReview): string {
   const title = r.walkOnly ? reviewCopy['title.walk'] : reviewCopy.title;
   const detail: string[] = [];
   if (r.minutes != null) detail.push(rfmt('cardio.minutes', { min: r.minutes }));
   if (!r.walkOnly) detail.push(`${r.totals.setsDone} ${r.totals.setsDone === 1 ? 'set' : 'sets'}`);
+  if (r.effort != null) detail.push(effortCopy.effort(r.effort));
   return detail.length ? rfmt('history.row', { title, detail: detail.join(' · ') }) : title;
 }
 

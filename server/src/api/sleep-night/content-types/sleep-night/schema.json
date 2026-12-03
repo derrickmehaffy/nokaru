@@ -1,0 +1,81 @@
+{
+  "kind": "collectionType",
+  "collectionName": "sleep_nights",
+  "info": {
+    "singularName": "sleep-night",
+    "pluralName": "sleep-nights",
+    "displayName": "Sleep night",
+    "description": "One night's sleep totals from Health Connect, by wake-up date (sleep.md). Health data."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "minutesAsleep": {
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "max": 1440
+    },
+    "minutesInBed": {
+      "type": "integer",
+      "min": 0,
+      "max": 1440
+    },
+    "sleepStart": {
+      "type": "datetime"
+    },
+    "staged": {
+      "type": "boolean",
+      "required": true
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": ["health_connect"],
+      "required": true
+    },
+    "timeZone": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "sleep_nights_sync_cursor_idx",
+      "columns": ["updated_at", "document_id"]
+    },
+    {
+      "name": "sleep_nights_local_date_idx",
+      "columns": ["local_date"]
+    }
+  ]
+}

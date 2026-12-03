@@ -17,6 +17,7 @@ import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { readStash } from '@/features/meal/logic';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { MAX_ITEMS } from '@/data/inputValidators';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
@@ -77,16 +78,16 @@ const TZ = 'America/Los_Angeles';
 const TODAY = '2026-11-28';
 const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md): 1,830 kcal, 145 g protein.
+// The fictional sample user (constraints.md): 1,550 kcal, 125 g protein.
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -182,7 +183,7 @@ describe('meal detail', () => {
     const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
     await renderRouter(routes, { initialUrl: '/' });
     await screen.findByTestId('today');
-    expect(screen.getByLabelText('1,210 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('930 kcal left')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: /^Turkey sandwich and chips/ }));
     await screen.findByTestId('meal-detail');
     expect(screen.getByTestId('total-kcal')).toHaveTextContent('620');
@@ -193,7 +194,7 @@ describe('meal detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
 
     await screen.findByTestId('today');
-    expect(await screen.findByLabelText('1,170 kcal left')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('890 kcal left')).toBeOnTheScreen();
     expect(row(id)).toMatchObject({ calories: 660, proteinG: 32 });
     expect(row(id).items?.[0]).toMatchObject({ name: 'Turkey sandwich', calories: 500 });
   });
@@ -1364,5 +1365,95 @@ describe('Meal at large font and with TalkBack (accessibility sweep)', () => {
     expect(within(sw).getByText('toggle_off', { includeHiddenElements: true })).toBeTruthy();
     const box = screen.getByRole('checkbox', { name: /^Save as quick-log/ });
     expect(within(box).getByText('check_box_outline_blank', { includeHiddenElements: true })).toBeTruthy();
+  });
+});
+
+describe('"About how much?" on guessed items (portion-questions.md)', () => {
+  const GUESSED = [{ ...SANDWICH[0]!, amountGuess: true }, SANDWICH[1]!] as unknown as typeof SANDWICH;
+  beforeEach(() => useAppConfig.setState({ amountQuestions: true }));
+  afterEach(() => useAppConfig.setState({ amountQuestions: false }));
+
+  async function seedGuessed() {
+    const id = await seedMeal({ items: GUESSED, calories: 620, proteinG: 32 });
+    await sync();
+    return id;
+  }
+
+  it('one tap on Large rescales the row and saves it; the server is told it was answered', async () => {
+    const id = await seedGuessed();
+    await openMeal(id);
+    expect(screen.getByTestId('amount-question-0')).toBeOnTheScreen();
+    expect(screen.queryByTestId('amount-question-1')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Turkey sandwich, about how much: Large' }));
+    await waitFor(() => expect(row(id).items?.[0]).toMatchObject({ calories: 690, proteinG: 45, portion: 'Deli, wheat, cheese, mayo (large)' }));
+    expect(row(id)).toMatchObject({ calories: 850, proteinG: 47 });
+    await waitFor(() => expect(screen.getByTestId('total-kcal')).toHaveTextContent('850'));
+    expect(screen.queryByTestId('amount-question-0')).toBeNull();
+    await sync();
+    const put = mealPuts().at(-1)!;
+    expect((put.items as Record<string, unknown>[])[0]).toHaveProperty('amountGuess', null);
+  });
+
+  it('Medium keeps the numbers and clears the mark', async () => {
+    const id = await seedGuessed();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: 'Turkey sandwich, about how much: Medium' }));
+    await waitFor(() => expect(row(id).items?.[0]).toMatchObject({ calories: 460, amountGuess: null }));
+    await waitFor(() => expect(screen.queryByTestId('amount-question-0')).toBeNull());
+  });
+
+  it('with other unsaved edits, the answer waits for Save, and both go together', async () => {
+    const id = await seedGuessed();
+    await openMeal(id);
+    await fireEvent.changeText(screen.getByLabelText('Potato chips, calories'), '150');
+    await fireEvent.press(screen.getByRole('button', { name: 'Turkey sandwich, about how much: Small' }));
+    expect(row(id).items?.[0]).toMatchObject({ calories: 460 });
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('426');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 426 }));
+    expect(row(id).items?.[0]).toMatchObject({ calories: 276, portion: 'Deli, wheat, cheese, mayo (small)' });
+  });
+
+  it('an edit to another item keeps the question, and sends the mark back on the untouched row', async () => {
+    const id = await seedGuessed();
+    await openMeal(id);
+    await fireEvent.changeText(screen.getByLabelText('Potato chips, calories'), '150');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 610 }));
+    await sync();
+    expect((mealPuts().at(-1)!.items as Record<string, unknown>[])[0]).toHaveProperty('amountGuess', true);
+    await openMeal(id);
+    expect(screen.getByTestId('amount-question-0')).toBeOnTheScreen();
+  });
+
+  it('changing the guessed row by hand drops the question', async () => {
+    const id = await seedGuessed();
+    await openMeal(id);
+    await fireEvent.changeText(screen.getByLabelText('Turkey sandwich, calories'), '500');
+    expect(screen.queryByTestId('amount-question-0')).toBeNull();
+  });
+
+  it('Today says quietly that an item is waiting, and stops once it is answered', async () => {
+    const id = await seedGuessed();
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByTestId('today');
+    const card = screen.getByRole('button', { name: /^Turkey sandwich and chips/ });
+    expect(within(card).getByText(/1 item to check/)).toBeOnTheScreen();
+    await fireEvent.press(card);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Turkey sandwich, about how much: Medium' }));
+    await waitFor(() => expect(row(id).items?.[0]).toHaveProperty('amountGuess', null));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByTestId('today');
+    await waitFor(() => expect(screen.queryByText(/item to check/)).toBeNull());
+  });
+
+  it('never asks on a server without amountQuestions', async () => {
+    const id = await seedGuessed();
+    useAppConfig.setState({ amountQuestions: false });
+    await openMeal(id);
+    expect(screen.queryByTestId('amount-question-0')).toBeNull();
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByTestId('today');
+    expect(screen.queryByText(/item to check/)).toBeNull();
   });
 });

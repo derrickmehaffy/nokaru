@@ -93,6 +93,15 @@ export function usualById(db: Db, clientId: string) {
     .get();
 }
 
+/** Each live meal's day and calories from `from` to `to` (inclusive): the Today weekly average (K1). */
+export function mealKcalBetween(db: Db, from: string, to: string): { localDate: string; calories: number | null }[] {
+  return db
+    .select({ localDate: mealEntries.localDate, calories: mealEntries.calories })
+    .from(mealEntries)
+    .where(and(isNull(mealEntries.deletedAt), between(mealEntries.localDate, from, to)))
+    .all();
+}
+
 /** The live day off on `localDate`, or undefined (one row: the live-unique index allows no more). */
 export function dayOffOn(db: Db, localDate: string) {
   return db
@@ -157,6 +166,8 @@ export function lastWeighIns(db: Db, limit = 7) {
       localDate: weightEntries.localDate,
       measuredAt: weightEntries.measuredAt,
       weightKg: weightEntries.weightKg,
+      // Health Connect imports are labelled (P3)
+      source: weightEntries.source,
     })
     .from(weightEntries)
     .where(isNull(weightEntries.deletedAt))

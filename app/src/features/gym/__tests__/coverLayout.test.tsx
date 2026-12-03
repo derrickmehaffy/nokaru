@@ -181,6 +181,40 @@ describe.each([
     expect(isInside(screen.getByTestId('gym-strip'), screen.getByTestId('gym-day-list'))).toBe(true);
   });
 
+  it('at first open the frame clears the navigation bar: the list ("Up next" with it) ends above the bar, as #534', async () => {
+    await openDay();
+    // The frame pads the bottom inset, so the list (a flex child) stops above the bar; before, it ran
+    // under it and the "Up next" row sat there at the first scroll, where a tap goes Home.
+    expect(flat(screen.getByTestId('gym-day')).paddingBottom).toBe(BOTTOM_INSET);
+    expect(isInside(screen.getByTestId('gym-day-list'), screen.getByTestId('gym-column'))).toBe(true);
+    expect(flat(screen.getByTestId('gym-column')).position).toBeUndefined();
+    // The inset is counted once: not again in the list's own room.
+    expect(listPadding()).toBe(restDockEstimate(fontScale, 0) + 48);
+  });
+
+  it('Set 1 first, then the links: at large text How to set up and What it looks like follow the sets', async () => {
+    await openDay();
+    const order = descendants(screen.getByTestId('machine-leg-press'))
+      .map((el) => el.props.testID as string | undefined)
+      .filter((id): id is string => !!id && /^(card-links|weight-row|set|add-set)-leg-press(-\d+)?$/.test(id));
+    const links = order.indexOf('card-links-leg-press');
+    const setOne = order.indexOf('set-leg-press-1');
+    expect(setOne).toBeGreaterThan(order.indexOf('weight-row-leg-press'));
+    if (fontScale === 1) {
+      // Unchanged at normal text: above the weight, so Set 1 keeps its place.
+      expect(links).toBeLessThan(order.indexOf('weight-row-leg-press'));
+    } else {
+      // At 2.0 they took two 48 dp lines above the weight: now after the last set and Add a set.
+      expect(order[order.length - 1]).toBe('card-links-leg-press');
+      expect(links).toBeGreaterThan(setOne);
+    }
+    // Nothing lost: both links and the tips are there, the toggle opens them where they are.
+    expect(screen.getByTestId('look-leg-press')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
+    const tips = descendants(screen.getByTestId('machine-leg-press')).map((el) => el.props.testID as string | undefined);
+    expect(tips.indexOf('setup-leg-press')).toBeGreaterThan(tips.indexOf('card-links-leg-press'));
+  });
+
   it('the stop signs: one short link that opens the same full list, and one screen-reader stop', async () => {
     await openDay();
     const open = screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true });
@@ -228,8 +262,11 @@ describe.each([
   it('the rest bar is one row of 48 dp targets; a tap shows the full bar over the list and another the row again', async () => {
     await openDay();
     const pad = listPadding();
-    expect(pad).toBe(restDockEstimate(fontScale, BOTTOM_INSET) + 48);
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    // The frame pads the bottom inset (as #534's frames), so the list's room doesn't count it.
+    expect(pad).toBe(restDockEstimate(fontScale, 0) + 48);
+    expect(flat(screen.getByTestId('gym-day')).paddingBottom).toBe(BOTTOM_INSET);
+    // Set 1: a working set's 90 s rest (a warm-up's is shorter, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     expect(listPadding()).toBe(pad);
     const expand = screen.getByTestId('rest-expand');
     // One row at 1×: the words share the line with the buttons; at large text they take their own.
@@ -268,7 +305,8 @@ describe.each([
 
   it("a second tap where the row's words were closes the full bar and never lands on +30 s (QA)", async () => {
     await openDay();
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    // Set 1: a working set's 90 s rest (a warm-up's is shorter, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await fireEvent.press(screen.getByTestId('rest-expand'));
     // The full bar grows up from the bottom: its buttons on top, the time and words at the bottom,
     // where the one row's words were.
