@@ -236,4 +236,14 @@ describe('Step ceiling (Research #522 S3, profile.md stepRampCap)', () => {
     await waitFor(() => expect(screen.getByTestId('step-cap-row')).toHaveTextContent(/10,000/));
     expect(screen.queryByTestId('step-cap-6000')).toBeNull();
   });
+
+  it.each([
+    [20000, /12,000/],
+    [1000, /6,000/],
+  ])('a stored %s outside the range shows the clamped ceiling the check-in uses', async (stored, shown) => {
+    useAppConfig.setState({ stepRampCap: true });
+    serverProfile = { ...BASE, stepRampCap: stored };
+    await openSettings();
+    await waitFor(() => expect(screen.getByTestId('step-cap-row')).toHaveTextContent(shown));
+  });
 });

@@ -27,7 +27,8 @@ import { targetSummary } from './appInfo';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
 import { MedicationRow, medicationRowShown } from './MedicationRow';
 import { saveCalorieTarget, saveProfileChange } from './targets';
-import { STEP_CAP_DEFAULT, StepCapSheet, stepCapCopy } from './StepCapSheet';
+import { stepRampCapOf } from '@nokaru/shared';
+import { StepCapSheet, stepCapCopy } from './StepCapSheet';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { basisOfProfile } from '../../setup/formulaBasis';
 import { cfmt, checkinCopy } from '@/features/checkin/copy';
@@ -139,7 +140,8 @@ export function SettingsHome() {
     }
   };
   const stepCapStored = (source as { stepRampCap?: unknown } | null)?.stepRampCap;
-  const stepCap = typeof stepCapStored === 'number' ? stepCapStored : STEP_CAP_DEFAULT;
+  // Clamped as the check-in clamps it (stepRampCapOf), so the row never shows a ceiling the ramp won't use
+  const stepCap = stepRampCapOf(typeof stepCapStored === 'number' ? stepCapStored : null);
   const saveStepCap = async (n: number) => {
     setSavingStepCap(true);
     try {
