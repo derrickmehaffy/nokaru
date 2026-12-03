@@ -5,6 +5,60 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-03
+
+### Added
+
+- Fix the sets of a saved gym session (#544)
+- Total calories on workout enrichment (#541)
+- Live gym logging through a separate gym connector (#545)
+- Live gym snapshot, commands and projection (#533)
+- Starting targets version 2 and the targetsVersion flag (#526)
+- Import a recipe from a link into my recipes (#506)
+- Set the weight for each set, warm-ups included (#509)
+- Eased sets on the connector and the easedSets flag (#512)
+- Mark repeat sessions so the plan and history stay right (#504)
+- Eased sets and a sore skip reason (sore, go easy) (#505)
+- Repeat and routine sessions on workouts (P14 phase 2) (#486)
+- Ask how hard a gym session was, show effort in history (#484)
+- Progress photos with an in-app camera view (P10 B) (#475)
+- Repeat and routine fields on workout sessions (P14) (#482)
+- Do this again for a past gym session (#472)
+- Recipe import from a link (#464)
+- Body measurements on Progress and the check-in (P10 A) (#469)
+- Body measurements type and the body area (P10) (#468)
+- Body measurement schemas and bodyIssues (P10) (#467)
+- Warm-up sets with their own weights (#466)
+- This week's sets per muscle on Progress (#463)
+- Recipe import from a link schemas (#462)
+- Muscle groups, maps and weekly sets per muscle (P5) (#461)
+- Sleep line in the check-in, 14-night re-read (#460)
+- Import a recipe from a photo into my recipes (#458)
+- Sleep nights from Health Connect, reader and storage (#453)
+- Read a printed recipe from a photo (recipe-import.md) (#456)
+- Rate session effort, weekly effort on progress (#452)
+- Recipe import schemas (mode=recipe, source) (#455)
+- Sleep nights (sleep.md) (#450)
+- Store session effort (session-effort.md) (#449)
+- Weight-from picker, is-this-you, labels, revoked access (#446)
+- Weigh-ins from a smart scale through health connect (#426)
+- Gps distance and live pace for outdoor workouts (#413)
+
+### Fixed
+
+- One offline note when photo and link import are both on (#543)
+- Keep bottom buttons above the navigation bar on the cover (#534)
+- No slow-loss cut once the trend reaches the goal weight (#529)
+- /api/health finds the commit without the git binary (#516)
+- Keep the widget's action on the first open after an update (#502)
+- Close unread recipe page bodies cleanly (#500)
+- Every forced sign-out but two-step deletes progress photos (#485)
+- One in-flight waiter per clientId shares its answer (#479)
+- Cap json-ld recipe lines before reading them (#477)
+- Open the what's typical sheet at screen level, not in the card (#474)
+- Latest session breaks sequence ties by startedAt (#471)
+- Held weigh-ins keep their read's day, refresh on update (#448)
+
 ## [1.5.0] - 2026-12-02
 
 ### Added
@@ -165,6 +219,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.6.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.1...v1.3.0
