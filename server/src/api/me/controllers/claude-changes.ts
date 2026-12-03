@@ -26,10 +26,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   };
 
   return {
-    /** GET /api/me/claude-changes?before=&limit= → `{ changes, nextBefore }`. */
+    /**
+     * GET /api/me/claude-changes?before=&limit=&include=gym → `{ changes, nextBefore }`. Live gym
+     * items only with `include=gym` (mcp-live-gym.md §8a); `include` takes only that literal, so any
+     * other value (a repeat included) is 400.
+     */
     async list(ctx: Ctx) {
       const userId = await signedIn(ctx);
-      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit });
+      const include = ctx.query.include;
+      if (include !== undefined && include !== 'gym') throw new errors.ValidationError('include takes only gym', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: include === 'gym' });
     },
 
     /**

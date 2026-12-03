@@ -40,7 +40,12 @@ import { offContact } from '../../../services/off';
  *   the app may show the barcode button. Only while NOKARU_OFF_CONTACT (or, locally, OFF_FAKE) is set;
  *   absent otherwise;
  * - `gymHrPatch`: this server takes the heart-rate patches on a gym session (activity.md §2,
- *   `setHeartRates` and `cardioEnrichment`), so the app sends those instead of whole arrays.
+ *   `setHeartRates` and `cardioEnrichment`), so the app sends those instead of whole arrays;
+ * - `liveCommands`: this server takes the live gym snapshot and serves its commands (mcp-live-gym.md
+ *   §2–§4), so the app may publish and poll while a workout is open;
+ * - `amountQuestions`: this server's estimates mark meal items whose amount was guessed
+ *   (`amountGuess`, portion-questions.md) and its writes keep the flag, so the app may ask "About
+ *   how much?".
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -63,6 +68,8 @@ export default {
       gymRepeats: true,
       easedSets: true,
       targetsVersion: true,
+      liveCommands: true,
+      amountQuestions: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };

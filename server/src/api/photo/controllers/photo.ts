@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { aiFakeOn } from '../../../lib/ai-fake';
 import { ImageError, normalize, readUpload, thumbnail, type EncodedImage, type UploadedFile } from '../../../lib/image';
+import { limitAmountGuesses } from '../../../lib/item-merge';
 import { applyLabel } from '../../../middlewares/meal-label';
 import { totalsOf } from '../../../middlewares/validate-input';
 import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
@@ -255,6 +256,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         });
       }
       const data: Record<string, unknown> = { ...parsed.data };
+      // portion-questions.md §1: only the estimator sets amountGuess, so the client's items (a
+      // preview the app sends back) carry none; this route's own estimate below may set them
+      if (Array.isArray(data.items)) data.items = limitAmountGuesses(data.items as Array<{ calories: number; fixed?: string | null }>, { none: true });
       // A receipt is never uploaded (photo.md "Receipt photos"): its meal is a plain JSON create
       if (data.photoKind != null) fail(400, 'invalid_data', 'A receipt meal is saved without its photo');
 
@@ -336,6 +340,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         }
       }
 
+      // portion-questions.md §1: the estimator's flag under the code limits, also on the preview's
+      // items the app sends back; none on a label-exact meal
+      if (Array.isArray(data.items)) data.items = limitAmountGuesses(data.items as Array<{ calories: number; fixed?: string | null }>, { none: data.estimateExact === true });
       data.hasPhoto = keepThumbnail;
       // The owner is the caller (document/owner.ts); a clientId raced in meanwhile answers 409
       const created = (await strapi.documents(MEAL as never).create({ data } as never)) as unknown as { documentId: string };

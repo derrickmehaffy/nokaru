@@ -553,6 +553,20 @@ describe('the walk screen', () => {
     expect(screen.getByTestId('walk-screen')).toContainElement(screen.getByTestId('walk-rate'));
   });
 
+  it('cover, 3-button navigation: the saved screen\'s Done sits above the navigation bar (QA)', async () => {
+    // The saved frame pads the bottom inset too (#534), so its scroll stops above the bar.
+    const NAV_BAR = 48;
+    const navBar = { ...COVER, insets: { ...COVER.insets, bottom: NAV_BAR } };
+    strength(12);
+    await openWalk(navBar);
+    await fireEvent.press(screen.getByTestId('walk-start'));
+    await advance(25 * MIN + 1000);
+    await fireEvent.press(screen.getByTestId('walk-rate-moderate'));
+    expect(screen.getByTestId('walk-saved')).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByTestId('walk-screen').props.style).paddingBottom).toBe(NAV_BAR);
+    expect(screen.getByTestId('walk-screen')).toContainElement(screen.getByTestId('walk-done'));
+  });
+
   it('copy: the bonus card and the pain answers are the plan\'s words', () => {
     expect(fmt('gym.today.bonus', { min: 30 })).toBe('Optional: incline walk · ~30 min');
     expect([copy['cardio.pain.yes'], copy['cardio.pain.no']]).toEqual(['Yes', 'No']);

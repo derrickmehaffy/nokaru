@@ -126,6 +126,16 @@ describe('the Nokaru tools', () => {
     expect((await call(token, name, { from: daysAgo(30), to: today() })).isError).toBeFalsy();
   });
 
+  it('list_meals and get_today never return amountGuess (portion-questions.md §4)', async () => {
+    await q('api::meal-entry.meal-entry').create({
+      data: { owner: alice.id, clientId: cid(), localDate: today(), eatenAt: new Date(), slot: 'dinner', description: 'Guessed bowl', calories: 450, proteinG: 18, source: 'ai', estimateStatus: 'done', items: [{ name: 'Ramen', portion: '1 bowl, assumed medium', calories: 450, proteinG: 18, amountGuess: true }] },
+    });
+    const token = await issue(alice);
+    const listed = await call(token, 'list_meals', range());
+    expect(JSON.stringify(listed.structuredContent)).toContain('Guessed bowl');
+    for (const result of [listed, await call(token, 'get_today')]) expect(JSON.stringify(result)).not.toMatch(/amountGuess/);
+  });
+
   it('Health Connect weigh-ins are absent without the flag and present with it', async () => {
     const without = (await call(await issue(alice, false), 'get_weights', range())).structuredContent as { entries: Array<{ source: string }> };
     expect(without.entries.map((e) => e.source)).toEqual(['manual']);

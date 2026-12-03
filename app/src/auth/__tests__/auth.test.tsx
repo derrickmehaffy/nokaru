@@ -504,7 +504,7 @@ describe('cross-account outbox guard', () => {
 
   function seed({ ops }: { ops: number }) {
     db.insert(weightEntries)
-      .values({ clientId: 'w1', updatedAt: NOW, measuredAt: NOW, localDate: '2026-11-28', weightKg: 100, source: 'manual' })
+      .values({ clientId: 'w1', updatedAt: NOW, measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' })
       .run();
     db.insert(syncState).values({ entity: 'weight_entries', cursorUpdatedAt: NOW, cursorDocumentId: 'd1' }).run();
     for (let i = 0; i < ops; i++) {

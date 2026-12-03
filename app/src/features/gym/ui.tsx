@@ -1,7 +1,7 @@
 /**
  * Gym-mode primitives: ≥56 dp targets, state shown by text/icon as well as colour.
  */
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -30,6 +30,7 @@ export function GymButton({
   iconOnly,
   iconFilled,
   compact,
+  buttonRef,
 }: {
   label: string;
   onPress?: () => void;
@@ -50,11 +51,14 @@ export function GymButton({
    * floor for any touch target, instead of 56.
    */
   compact?: boolean;
+  /** The button's view, for a screen reader's focus (the gym day's active set at first open). */
+  buttonRef?: RefObject<ComponentRef<typeof View> | null>;
 }) {
   const { t } = useTheme();
   const fg = primary ? t.onAccent : t.text;
   return (
     <Pressable
+      ref={buttonRef}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? text}

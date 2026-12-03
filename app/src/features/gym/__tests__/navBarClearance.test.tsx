@@ -3,10 +3,10 @@
  * bar goes Home). The frame around each scroll pads the bottom inset, so the scroll stops above
  * the bar: a button low on the screen is never under it, and the last one is reachable at the end
  * of the scroll. As setup's footer.test.tsx: a mocked 48 dp inset, then the frame's padding.
- * (Session review's case is in sessionReview.test.tsx, the walk's in walk.test.tsx: both need
- * their suite's setup.)
+ * (Session review's case is in sessionReview.test.tsx, the walk's in walk.test.tsx, its saved
+ * screen included: both need their suite's setup.)
  */
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ import { createDb, type Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { setDbChangeSource } from '@/data/live';
 import { FirstGymStep } from '@/features/gyms/FirstGymStep';
+import { Columns, GymFrame } from '@/features/gyms/ui';
 import { FailedOpsSheet } from '@/features/today/FailedOpsSheet';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { questions, READINESS_KEY, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -87,4 +88,34 @@ it("Today's couldn't-sync sheet clears the navigation bar", async () => {
   expect(padBottom('failed-ops-sheet')).toBe(NAV_BAR + 20);
   await view.unmount();
   setDbChangeSource(null);
+});
+
+describe('the gym screens\' frame (GymFrame, Columns): the frame clears the navigation bar, not the scroll content', () => {
+  const button = <Text testID="frame-button">Save</Text>;
+
+  it('one column: the frame pads the inset, the scroll content only its own 32', async () => {
+    await render(wrap(<GymFrame title="Gym" embedded={false} testID="frame-column">{button}</GymFrame>));
+    expect(padBottom('gym-frame-content')).toBe(NAV_BAR);
+    above('gym-frame-content', 'frame-button');
+    expect(StyleSheet.flatten(screen.getByTestId('gym-frame-scroll').props.contentContainerStyle).paddingBottom).toBe(32);
+  });
+
+  it('two columns (600 dp and up): each column scrolls above the bar, without counting the inset again', async () => {
+    await render(
+      wrap(
+        <GymFrame title="Gym" embedded twoColumn>
+          <Columns wide left={button} right={<Text testID="frame-right">Preview</Text>} />
+        </GymFrame>,
+      ),
+    );
+    expect(padBottom('gym-frame-content')).toBe(NAV_BAR);
+    above('gym-frame-content', 'frame-button');
+    above('gym-frame-content', 'frame-right');
+    // Each column's scroll: the nearest ancestor with scroll content
+    for (const id of ['frame-button', 'frame-right']) {
+      let el = screen.getByTestId(id).parent;
+      while (el && el.props.contentContainerStyle === undefined) el = el.parent;
+      expect(StyleSheet.flatten(el!.props.contentContainerStyle).paddingBottom).toBe(32);
+    }
+  });
 });

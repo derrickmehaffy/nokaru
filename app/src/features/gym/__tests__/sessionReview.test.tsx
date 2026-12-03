@@ -204,7 +204,7 @@ it('shows each set’s heart rate and the session’s numbers once Health Connec
   setHcForTests(null);
 });
 
-it('writes only the effort rating: no inputs, and no other session or outbox writes', () => {
+it('writes only the effort rating and, through its edit state, the sets: no inputs, and no other session or outbox writes', () => {
   const fs = jest.requireActual<typeof import('fs')>('fs');
   const path = jest.requireActual<typeof import('path')>('path');
   for (const f of ['SessionReview.tsx', 'SessionRows.tsx', 'review.ts', 'reviewData.ts']) {
@@ -217,6 +217,18 @@ it('writes only the effort rating: no inputs, and no other session or outbox wri
   const review = fs.readFileSync(path.join(__dirname, '..', 'SessionReview.tsx'), 'utf8');
   expect(review.match(/rereadGymNumbers\(/g)).toHaveLength(1);
   expect(review.match(/setSessionEffort\(/g)).toHaveLength(1);
+  // Fixing the sets (spec 2026-12-02 §4): the review only switches to its edit state (one SessionEdit),
+  // which writes through saveSessionEdit alone (one call, on Save), and that is one outbox update
+  // carrying `sets` and nothing else: never the times, the plan fields, cardio or the effort
+  expect(review.match(/<SessionEdit\b/g)).toHaveLength(1);
+  expect(review).not.toMatch(/saveSessionEdit/);
+  const edit = fs.readFileSync(path.join(__dirname, '..', 'SessionEdit.tsx'), 'utf8');
+  expect(edit).not.toMatch(/\.insert\(|\.update\(|\.delete\(|enqueue|saveSession\(|setSessionEffort|rereadGymNumbers/);
+  expect(edit.match(/saveSessionEdit\(/g)).toHaveLength(1);
+  const save = fs.readFileSync(path.join(__dirname, '..', 'sessionEdit.ts'), 'utf8');
+  expect(save).not.toMatch(/\.insert\(|\.update\(|\.delete\(|saveSession\(/);
+  expect(save.match(/enqueue\(/g)).toHaveLength(1);
+  expect(save).toMatch(/op: 'update', payload: \{ sets \} \}/);
 });
 
 describe('effort (P13): "How hard was it overall?"', () => {
