@@ -3,7 +3,7 @@ import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
-import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
+import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
 import { plainText } from '../services/off';
 
@@ -409,6 +409,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
+        // portion-questions.md §1, §3: the estimator's flag, under the code limits; never on a
+        // saved meal (it doesn't travel into copies) or a receipt's items
+        created.items = limitAmountGuesses(created.items as Item[], { none: config.uid === SAVED || created.photoKind === 'receipt' });
         checkItemNutrients(created.items);
       }
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
@@ -452,6 +455,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           storedServings: stored?.servings ?? 1,
           foods: await ownFoods(ctx, merged),
         });
+        // portion-questions.md §3: the merge keeps or clears the flag, never adds it; a fixed row and
+        // a saved meal carry none
+        kept.items = limitAmountGuesses(kept.items as Item[], { none: config.uid === SAVED });
         checkItemNutrients(kept.items);
         // A food the user removed stays removed: a re-estimate won't bring it back (meal-finetune.md
         // §C addendum). Server-owned, never sent back in reads
