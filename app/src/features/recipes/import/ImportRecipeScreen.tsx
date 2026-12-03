@@ -40,6 +40,9 @@ export function ImportRecipeScreen() {
   const [link, setLink] = useState('');
   const inFlight = useRef<AbortController | null>(null);
 
+  // One offline note for whatever this screen offers; taps while offline repeat it, never add a second
+  const offlineNote = photoOn && linkOn ? IMPORT_COPY.bothOffline : photoOn ? IMPORT_COPY.offline : IMPORT_COPY.linkOffline;
+
   const say = (message: string) => {
     setStage({ kind: 'start', message });
     AccessibilityInfo.announceForAccessibility(message);
@@ -47,7 +50,7 @@ export function ImportRecipeScreen() {
 
   const take = async (source: LabelPhotoSource) => {
     if (inFlight.current) return;
-    if (offline) return say(IMPORT_COPY.offline);
+    if (offline) return say(offlineNote);
     const controller = new AbortController();
     inFlight.current = controller;
     const picked = await pickLabelPhoto(source);
@@ -77,7 +80,7 @@ export function ImportRecipeScreen() {
 
   const importLink = async () => {
     if (inFlight.current) return;
-    if (offline) return say(IMPORT_COPY.linkOffline);
+    if (offline) return say(offlineNote);
     const checked = linkToSend(link);
     if (!checked.ok) return say(checked.message);
     const controller = new AbortController();
@@ -108,7 +111,6 @@ export function ImportRecipeScreen() {
     );
   }
 
-  const offlineNote = photoOn ? IMPORT_COPY.offline : IMPORT_COPY.linkOffline;
   return (
     <View testID="recipe-import" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title={IMPORT_COPY.title} back />

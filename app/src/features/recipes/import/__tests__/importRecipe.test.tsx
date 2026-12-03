@@ -320,6 +320,22 @@ describe('import from a link (recipe-import.md §5)', () => {
     expect(screen.getByLabelText(IMPORT_COPY.linkA11y)).toHaveProp('value', 'https://example.com/chili');
   });
 
+  it('offline with photo and link: one note that covers both, and submitting the link adds no second one', async () => {
+    useAppConfig.setState({ recipeImportPhoto: true, recipeImportUrl: true });
+    useNetwork.setState({ online: false });
+    await renderRouter(routes, { initialUrl: '/recipe/import' });
+    expect(await screen.findByText(IMPORT_COPY.bothOffline)).toBeOnTheScreen();
+    expect(screen.queryByText(IMPORT_COPY.offline)).toBeNull();
+    expect(screen.queryByText(IMPORT_COPY.linkOffline)).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText(IMPORT_COPY.linkA11y), 'https://example.com/chili');
+    await fireEvent(screen.getByLabelText(IMPORT_COPY.linkA11y), 'submitEditing');
+    await fireEvent.press(screen.getByText(IMPORT_COPY.camera));
+    expect(screen.getAllByText(IMPORT_COPY.bothOffline)).toHaveLength(1);
+    expect(screen.queryByTestId('recipe-import-message')).toBeNull();
+    expect(api).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(IMPORT_COPY.linkA11y)).toHaveProp('value', 'https://example.com/chili');
+  });
+
   it('Cancel while the page is read: a late answer fills nothing', async () => {
     linkOnly();
     let answer!: (v: unknown) => void;
