@@ -10,13 +10,13 @@ export interface RevealTarget {
   key: 'calories' | 'protein' | 'steps';
   icon: string;
   label: string;
-  /** The hero value ("1,830", "145", "Your baseline"). */
+  /** The hero value ("1,550", "125", "Your baseline"). */
   value: string;
   unit: string;
   why: string;
 }
 
-/** 1830 → "1,830" (fixed grouping; no locale data needed). */
+/** 1550 → "1,550" (fixed grouping; no locale data needed). */
 export const groupThousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 export interface RevealInput {

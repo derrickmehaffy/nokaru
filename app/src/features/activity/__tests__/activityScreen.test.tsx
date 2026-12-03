@@ -11,6 +11,7 @@ import { createMemoryDb } from '@/data/db.memory';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ActivityScreen, HOLD_MS } from '../ActivityScreen';
 import { outbox } from '@/data/schema';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { setHcForTests, type WindowTotals, type WorkoutRead } from '@/features/health/hc';
 import { clearActivityDraft, finish, loadActivityDraft, saveActivityDraft, start } from '../timer';
 
@@ -108,6 +109,36 @@ describe('ad-hoc workout', () => {
     await act(async () => undefined);
     expect(onDone).toHaveBeenCalled();
     expect(loadActivityDraft()).toBeNull();
+  });
+
+  it('with the server’s sessionEffort: four effort chips replace the feel ones; the save carries the rating and its feel (P13)', async () => {
+    useAppConfig.setState({ sessionEffort: true });
+    const db = createMemoryDb();
+    await renderIt(jest.fn(), db);
+    await fireEvent.press(screen.getByTestId('activity-type-run'));
+    await advance(20 * 60_000);
+    await holdToFinish();
+    expect(screen.getByText('How hard was it overall?')).toBeOnTheScreen();
+    expect(screen.queryByTestId('activity-feel-ok')).toBeNull();
+    expect(screen.getAllByRole('radio').map((r) => r.props.accessibilityLabel)).toEqual(['Easy', 'OK', 'Hard', 'Very hard']);
+    await fireEvent.press(screen.getByTestId('activity-effort-veryHard'));
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    await act(async () => undefined);
+    expect(db.select().from(outbox).all()[0].payload).toMatchObject({ effort: 9, feel: 'hard' });
+    resetAppConfig();
+  });
+
+  it('without the flag: the feel chips as before, and no rating', async () => {
+    const db = createMemoryDb();
+    await renderIt(jest.fn(), db);
+    await fireEvent.press(screen.getByTestId('activity-type-walk'));
+    await advance(20 * 60_000);
+    await holdToFinish();
+    expect(screen.queryByText('How hard was it overall?')).toBeNull();
+    await fireEvent.press(screen.getByTestId('activity-feel-ok'));
+    await fireEvent.press(screen.getByTestId('activity-save'));
+    await act(async () => undefined);
+    expect(db.select().from(outbox).all()[0].payload).toMatchObject({ effort: null, feel: 'ok' });
   });
 
   it('a bad distance says so and saves nothing', async () => {

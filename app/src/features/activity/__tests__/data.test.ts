@@ -21,6 +21,7 @@ describe('activity payload (activity.md §1)', () => {
       distanceM: 3218.7,
       distanceSource: null,
       feel: 'ok',
+      effort: null,
       notes: 'Loop',
       source: 'nokaru',
       hcRecordId: null,

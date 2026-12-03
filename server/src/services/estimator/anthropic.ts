@@ -4,6 +4,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 
 import { createEstimator, type AnthropicLike, type Effort, type Estimator, type ParseParams } from './index';
 import { createPhotoEstimator, type PhotoClientLike, type PhotoEstimator } from './photo';
+import { createRecipePhotoEstimator, type RecipeClientLike, type RecipePhotoEstimator } from './recipe-photo';
 
 /** The model and effort chosen by the 2026-11-28 tuning round (scripts/golden/tune.ts). */
 export const DEFAULT_TEXT_MODEL = 'claude-sonnet-5-5';
@@ -96,6 +97,29 @@ export function createAnthropicPhotoEstimator({
   const adapter = sdkAdapter(sdk as unknown as SdkLike, model);
   return createPhotoEstimator({
     client: adapter.client as unknown as PhotoClientLike,
+    model,
+    effort,
+    formatFor: adapter.formatFor as never,
+    onError,
+  });
+}
+
+/** The real recipe reader (recipe-import.md §2), over the same adapter as the photo estimator. */
+export function createAnthropicRecipePhotoEstimator({
+  apiKey,
+  model,
+  effort,
+  onError,
+}: {
+  apiKey?: string;
+  model: string;
+  effort?: Effort;
+  onError?: (info: { name: string; status?: number }) => void;
+}): RecipePhotoEstimator {
+  const sdk = new Anthropic({ apiKey, maxRetries: 1, timeout: 60_000 });
+  const adapter = sdkAdapter(sdk as unknown as SdkLike, model);
+  return createRecipePhotoEstimator({
+    client: adapter.client as unknown as RecipeClientLike,
     model,
     effort,
     formatFor: adapter.formatFor as never,

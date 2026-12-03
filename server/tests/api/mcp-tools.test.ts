@@ -197,6 +197,23 @@ describe('the Nokaru tools', () => {
     expect(legPress?.hint).toMatchObject({ type: 'addWeight', nextWeight: 80.2 });
   });
 
+  it('a repeat shares its sequenceNo: the latest startedAt is the last session even when it synced first, and the number advances once', async () => {
+    const fay = await seedUser('Fay Sample', 'FAYMARK', 60);
+    const legPress = (w: number, reps: number) => [0, 1].map((i) => ({ exerciseId: 'leg-press', swapId: null, setIndex: i, warmup: false, weight: w, unit: 'kg', reps, done: true }));
+    const now = Date.now();
+    // The repeat (later startedAt) is stored first, so it has the lower row id; the original syncs late
+    await q('api::workout-session.workout-session').create({ data: { owner: fay.id, clientId: cid(), localDate: today(now), startedAt: new Date(now - 3600_000), sequenceNo: 3, planWeek: 1, sets: legPress(100, 12), cardio: [] } });
+    await q('api::workout-session.workout-session').create({ data: { owner: fay.id, clientId: cid(), localDate: today(now), startedAt: new Date(now - 5 * 3600_000), sequenceNo: 3, planWeek: 1, sets: legPress(40, 8), cardio: [] } });
+    const token = await issue(fay);
+    const next = (await call(token, 'get_next_session')).structuredContent as { sequenceNo: number; exercises: Array<{ slot: string; hint: { type: string; nextWeight?: number } }> };
+    expect(next.sequenceNo).toBe(4);
+    expect(next.exercises.find((e) => e.slot === 'leg-press')?.hint).toMatchObject({ type: 'addWeight', nextWeight: 102.5 });
+    const day = (await call(token, 'get_today')).structuredContent as { gymSession: { sequenceNo: number; exercises: Array<{ sets: Array<{ weight: number }> }> } };
+    expect(day.gymSession.sequenceNo).toBe(3);
+    expect(JSON.stringify(day.gymSession)).toContain('100');
+    expect(JSON.stringify(day.gymSession)).not.toMatch(/"weight":40\b/);
+  });
+
   // A year of rows: slow under a full parallel run
   it('list_meals pages to the end with its cursor; a year of data stays under the cap', async () => {
     // One "now" for the whole test: seeding a year of rows takes long enough to cross midnight

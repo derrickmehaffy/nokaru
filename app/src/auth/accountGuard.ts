@@ -12,6 +12,7 @@ import Storage from 'expo-sqlite/kv-store';
 import type { Db } from '../data/db';
 import { hasLocalData, wipeTables } from '../data/localTables';
 import { outbox } from '../data/schema';
+import { bodyPhotoCount } from '../features/progress/body/photos/files';
 import { resetSyncRuntime, withSyncStopped } from '../data/sync';
 import { clearProfilePatch, pendingPatchCount } from '../state/profilePatch';
 import { clearAccountDeviceState } from './accountDeviceState';
@@ -84,10 +85,12 @@ export function createAccountGuard(db: Db): AccountGuard {
         const pending = pendingOps(db);
         if (previous == null) {
           // No recorded owner: any local data belongs to an unknown account.
-          const hasData = pending > 0 || hasLocalData(db);
+          const hasData = pending > 0 || hasLocalData(db) || bodyPhotoCount() > 0;
           if (hasData) return { ok: false, reason: 'otherAccount', pending };
         } else {
-          if (pending > 0) return { ok: false, reason: 'otherAccount', pending };
+          // Progress photos are on this phone only, like unsynced entries: never wiped silently
+          // (PM on #475). The switch sheet says they go, and Discard or Cancel deletes them.
+          if (pending > 0 || bodyPhotoCount() > 0) return { ok: false, reason: 'otherAccount', pending };
           await wipe(db, { includeOutbox: false });
         }
         Storage.setItemSync(USER_ID_KEY, userId);

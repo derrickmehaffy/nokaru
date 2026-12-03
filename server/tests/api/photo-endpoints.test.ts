@@ -560,3 +560,4 @@ describe('a receipt meal moved to its label (App 3: "Use the label numbers")', (
     expect(res.body.data).toMatchObject({ source: 'label', photoKind: null, calories: 620, estimateExact: true });
   });
 });
+

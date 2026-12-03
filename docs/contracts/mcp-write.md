@@ -33,12 +33,13 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 | `targets` | the profile's targets, units and time zone | `get_targets`, and the targets in `get_today` and `get_days` | **never** | read |
 | `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area, and weigh-ins with an `externalId` (an edited import, SEC-069) | the same tools, with those rows included | none | read |
 | `hurt_reports` | **health-sensitive:** a workout session's `somethingHurt` | (later, inside `list_workouts`) | none | read |
+| `body` | **health-sensitive:** body measurements ([`body-measurements.md`](body-measurements.md) §3); not offered at consent until a tool reads it | (later) | none | read |
 
 **Presets** (the consent screen and the app's settings):
 - **"Read only":** every area at `read`, except the health-sensitive ones.
 - **"Read & write all":** every area at its highest level, except the health-sensitive ones.
 
-In both presets, **`health_connect` and `hurt_reports` stay `none`**. They are never in a preset
+In both presets, **`health_connect`, `hurt_reports` and `body` stay `none`**. They are never in a preset
 and change only through **Advanced**. Advanced shows every area with its three-way choice, and a
 level above the area's highest isn't offered.
 
@@ -288,7 +289,8 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
       the `before` value for the next page, or null after the last (App B);
     - each item is exactly `{ id, at, tool, type, documentId, clientId, byClient, undoable,
       undoneAt }`:
-      - `type` is `meal`, `weight` or `day_off`;
+      - `type` is `meal`, `weight` or `day_off`; also `gym` for the voice connector's live commands,
+        only when the app asks with `?include=gym` ([`mcp-live-gym.md`](mcp-live-gym.md) §8a);
       - `documentId` and `clientId` are the entry's, so the app can match its local row;
       - `byClient` is the host, plain text;
       - `undoable` is false once undone, when the entry changed since (`changed_since`), or when

@@ -39,6 +39,10 @@
       "type": "text",
       "maxLength": 500
     },
+    "source": {
+      "type": "string",
+      "maxLength": 120
+    },
     "ingredients": {
       "type": "json",
       "required": true

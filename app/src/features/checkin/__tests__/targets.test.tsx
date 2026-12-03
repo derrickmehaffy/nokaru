@@ -74,13 +74,13 @@ const MONDAY = '2026-11-30';
 const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-02T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   startDate: START,
   calorieTarget: null,
   proteinTargetG: null,
@@ -101,7 +101,7 @@ const NOW_ISO = '2026-11-30T12:00:00.000Z';
 function seedWeeks(weeks = 4) {
   for (let n = 1; n <= 7 * weeks; n++) {
     db.insert(weightEntries)
-      .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${day(n)}T07:00:00.000Z`, localDate: day(n), weightKg: 100 - (0.1 * (n - 1)) / 7, source: 'manual' })
+      .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${day(n)}T07:00:00.000Z`, localDate: day(n), weightKg: 88 - (0.1 * (n - 1)) / 7, source: 'manual' })
       .run();
     if ((n - 1) % 7 < 6) {
       db.insert(mealEntries)
@@ -591,7 +591,7 @@ describe('the slow offer gets the step ramp (shared A33)', () => {
     await openSheet();
     expect(stepsCard().getByRole('button', { name: 'Set to 7,100' })).toBeOnTheScreen();
     const offer = within(screen.getByTestId('card-offer'));
-    expect(offer.getByText('Eat 150 less a day (1,680 kcal)')).toBeOnTheScreen();
+    expect(offer.getByText('Eat 150 less a day (1,400 kcal)')).toBeOnTheScreen();
     expect(offer.queryByText(/^Add .* steps a day/)).toBeNull();
     await act(async () => screen.unmount());
 

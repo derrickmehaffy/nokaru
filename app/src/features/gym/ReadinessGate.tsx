@@ -47,7 +47,10 @@ function Shell({ children }: { children: ReactNode }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+    // The frame, not the scroll content, clears the navigation bar: the scroll stops above it, so a
+    // button low on the cover never sits under the bar (where a tap goes Home) and the last one is
+    // reachable at the end of the scroll.
+    <View testID="readiness-frame" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
       <ScrollView
         contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' }}
       >

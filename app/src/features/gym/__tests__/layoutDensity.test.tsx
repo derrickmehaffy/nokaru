@@ -250,11 +250,23 @@ describe('C. one compact row per set, and the weight in one row', () => {
     for (const [i, row] of rows.entries()) {
       expect(flat(row)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
       expectNoClipping(row);
-      // The done button sits in the set's row itself, beside the reps stepper (no column between).
       const toggle = within(row).getByTestId(`toggle-leg-press-${i}`);
-      expect(toggle.parent).toBe(row);
       expectTarget(toggle);
-      const setName = i === 0 ? copy['lift.warmupSet'] : fmt('lift.set', { n: i });
+      if (i === 0) {
+        // The warm-ups' row (warm-up ramp): its numbers (≥ 48 dp, they open the warm-up sheet) and
+        // tick on one line of targets that never wraps, at least as tall as a set row's controls.
+        const targets = within(row).getByTestId('warmup-targets-leg-press');
+        expect(toggle.parent).toBe(targets);
+        expect(flat(targets)).toMatchObject({ flexDirection: 'row', flexWrap: 'nowrap', minHeight: 56 });
+        const value = within(row).getByTestId('warmup-adjust-leg-press-0');
+        expect(flat(value).minHeight).toBeGreaterThanOrEqual(48);
+        expect(flat(value).minWidth).toBeGreaterThanOrEqual(48);
+        expect(toggle.props.accessibilityState).toMatchObject({ checked: false });
+        continue;
+      }
+      // The done button sits in the set's row itself, beside the reps stepper (no column between).
+      expect(toggle.parent).toBe(row);
+      const setName = fmt('lift.set', { n: i });
       for (const dir of ['down', 'up']) {
         const btn = within(row).getByLabelText(`${setName} reps ${dir}`);
         expectTarget(btn);
