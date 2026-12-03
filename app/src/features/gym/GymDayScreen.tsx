@@ -651,6 +651,7 @@ function GymDay({
 
   // Live gym logging by voice (mcp-live-gym.md §4): publishes the snapshot, polls for commands and
   // applies them, with app-config `liveCommands` only. A voice set's rest is reported as a tap's.
+  const toastShown = useGymsNotice((s) => s.toast !== null);
   const liveVoice = useLiveVoice({ draft, draftRef, update, open: !saved, platesOf: platesSetupOf, onRest: restStarted });
 
   // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
@@ -1627,7 +1628,18 @@ function GymDay({
       {warmupSheet}
       {setWeightSheet}
       {warmupMenu}
-      <GymsToastView onChange={liveVoice.undoToast} />
+      {/* Above the rest bar (or the pane's footer), never over it: the voice toast's Undo sat on the
+          bar's +30 s, and a tap on it went to the bar (device pass). Drawn last, so it takes its taps.
+          Only while a toast shows, so nothing floats over the list otherwise. */}
+      {toastShown ? (
+        <View
+          testID="gym-toast-layer"
+          pointerEvents="box-none"
+          style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: wide || draft.rest ? dockRoom : 0, zIndex: 10, elevation: 10 }}
+        >
+          <GymsToastView onChange={liveVoice.undoToast} />
+        </View>
+      ) : null}
       <GymPicker
         open={pickerOpen}
         ask={returned ?? picker.ask}

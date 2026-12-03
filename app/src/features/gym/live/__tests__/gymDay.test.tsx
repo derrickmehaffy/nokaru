@@ -3,7 +3,7 @@
  * in-memory server: publishing after Start and after every change, the polling gates, applying with
  * the toast, its Undo and the row's mic, the 409s, Finish and discard.
  */
-import { Alert, AppState, type AppStateStatus } from 'react-native';
+import { Alert, AppState, StyleSheet, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -171,6 +171,9 @@ describe('polling and applying', () => {
     // The rest started from `at` (20 s ago on the rest timer's clock)
     expect(stored().rest!.endAt - Date.now()).toBeLessThanOrEqual(70_000);
     expect(stored().rest!.endAt - Date.now()).toBeGreaterThan(60_000);
+    // The toast sits above the rest bar, never over it (device pass: Undo landed on +30 s)
+    const layer = screen.getByTestId('gym-toast-layer');
+    expect(StyleSheet.flatten(layer.props.style).bottom).toBeGreaterThan(0);
     // Republished: the set is no longer queued
     await waitFor(() => expect(puts()[puts().length - 1].queue).not.toContainEqual(LEG_SET1));
   });
