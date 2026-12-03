@@ -89,6 +89,8 @@ it('first write wins on a result, under parallel posts', async () => {
   const answers = await Promise.all(bodies.map((body) => request().post(`/api/me/live-commands/${clientId}/result`).set(as(u.token)).send(body)));
   const stored = await q(LIVE_COMMAND).findOne({ where: { clientId } });
   for (const a of answers) expect(a.body).toEqual({ clientId, status: stored.status, refusal: stored.refusal ?? null });
+  // Its change row (mcp-live-gym.md §8a) took only the winner's status (QA 3 on #547)
+  expect((await q('api::mcp-change.mcp-change').findOne({ where: { type: 'gym', entryDocumentId: clientId } })).liveStatus).toBe(stored.status);
 });
 
 it('50 pending holds under parallel commands', async () => {

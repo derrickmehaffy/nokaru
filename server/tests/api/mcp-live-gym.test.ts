@@ -659,9 +659,20 @@ describe('retention, the account and export (§3, §9)', () => {
     // Below Strapi's query layer, straight to the table: the database itself refuses a second row
     const knex = getStrapi().db.connection;
     const now = new Date().toISOString();
-    await expect(
-      knex('live_sessions').insert({ document_id: randomUUID(), owner_id: u.id, session_client_id: randomUUID(), opened_at: now, version: 0, snapshot: JSON.stringify(snap()), received_at: now, created_at: now, updated_at: now })
-    ).rejects.toThrow(/unique|duplicate/i);
+    // Diagnostics for a full-suite flake: name the table's indexes in the failure, so a run that
+    // somehow lacks the unique index says so instead of only "did not throw"
+    const indexes =
+      knex.client.config.client === 'sqlite' || String(knex.client.config.client).includes('sqlite')
+        ? JSON.stringify(await knex.raw("select name, sql from sqlite_master where tbl_name = 'live_sessions' and type = 'index'"))
+        : JSON.stringify((await knex.raw("select indexname, indexdef from pg_indexes where tablename = 'live_sessions'")).rows);
+    let inserted = false;
+    try {
+      await knex('live_sessions').insert({ document_id: randomUUID(), owner_id: u.id, session_client_id: randomUUID(), opened_at: now, version: 0, snapshot: JSON.stringify(snap()), received_at: now, created_at: now, updated_at: now });
+      inserted = true;
+    } catch (error) {
+      expect(String((error as Error).message)).toMatch(/unique|duplicate/i);
+    }
+    expect({ inserted, indexes }).toEqual({ inserted: false, indexes: expect.stringContaining('owner_id') });
   });
 
   it('the writers are bound to one tool each', () => {
