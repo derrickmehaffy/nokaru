@@ -79,6 +79,7 @@ export function SetName({
   pressRef,
   spoken,
   assisted = false,
+  byVoice = false,
   more = false,
 }: {
   exId: string;
@@ -97,6 +98,8 @@ export function SetName({
   spoken?: string;
   /** An assisted lift: the weight is help, said so ("40 lb of help", "No help"), as the lift's own lines say it. */
   assisted?: boolean;
+  /** Ticked by voice (mcp-live-gym.md §4): a mic after the name, no line added. */
+  byVoice?: boolean;
   /** The edit's rows (#544 follow-up): the target also opens the set's other actions, a ⋯ after the weight. */
   more?: boolean;
 }) {
@@ -119,6 +122,7 @@ export function SetName({
       style={[label, { color: t.muted }, stacked ? { width: '100%' } : null]}
     >
       {shownName}
+      {byVoice ? <VoiceGlyph testID={`voice-${exId}-${rowIndex}`} /> : null}
       {optionalLabel ? `\n${optionalLabel}` : ''}
     </Text>
   );
@@ -174,3 +178,14 @@ export function SetName({
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The mic after a voice-logged set's name: inline in its label, so it never adds a line (cover first). */
+export function VoiceGlyph({ testID }: { testID: string }) {
+  const { t } = useTheme();
+  return (
+    <Text testID={testID} accessible={false} importantForAccessibility="no-hide-descendants">
+      {' '}
+      <Icon name="mic" size={14} color={t.muted} />
+    </Text>
+  );
+}
