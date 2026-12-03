@@ -72,7 +72,7 @@ function seedWeeks() {
   for (let n = 1; n <= 28; n++) {
     const date = dateOfTrackingDay(START, n);
     db.insert(weightEntries)
-      .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${date}T07:00:00.000Z`, localDate: date, weightKg: 100 - (0.5 * (n - 1)) / 7, source: 'manual' })
+      .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${date}T07:00:00.000Z`, localDate: date, weightKg: 88 - (0.5 * (n - 1)) / 7, source: 'manual' })
       .run();
     if (n % 7 !== 0) {
       db.insert(mealEntries)

@@ -38,8 +38,8 @@ export function emaTrend(points: WeighIn[], alpha = 0.1): TrendPoint[] {
 
 /**
  * The milestone weights between `startKg` and `goalKg`, in kg: every multiple of `stepLb` pounds
- * strictly past the start, toward the goal, and then the goal itself. 210 → 180 lb gives 205, 200,
- * …, 185, 180 (as kg).
+ * strictly past the start, toward the goal, and then the goal itself. 250 → 200 lb gives 245, 240,
+ * …, 205, 200 (as kg).
  */
 export function milestones(startKg: number, goalKg: number, stepLb = 5): number[] {
   const startLb = kgToLb(startKg);
