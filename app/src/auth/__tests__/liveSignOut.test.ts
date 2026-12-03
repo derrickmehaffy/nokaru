@@ -11,7 +11,7 @@ import { AUTH_TOKEN_KEY, resetUnauthorized } from '@/api/client';
 import { signOut } from '@/auth/client';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { DRAFT_KEY, saveDraft } from '@/features/gym/draft';
-import { LIVE_OUTBOX_KEY } from '@/features/gym/live/outbox';
+import { LIVE_OUTBOX_KEY, liveFlushing } from '@/features/gym/live/outbox';
 import { resetLiveState } from '@/features/gym/live/session';
 import { liveDraft, SESSION, uuid } from '@/features/gym/live/testing';
 import { PHOTOS_REMOVED_KEY, setPhotosOn } from '@/features/progress/body/photos/files';
@@ -105,12 +105,19 @@ it('the flag off: no live call at all', async () => {
   expect(calls.filter((c) => c.includes('/api/me/live'))).toEqual([]);
 });
 
-// Last: the hung DELETE stays in flight (apiFetch's own timeout ends it in 20 s in the app).
 it('a slow DELETE still signs out (capped)', async () => {
-  deleteAnswer = () => new Promise<Response>(() => undefined);
-  const started = Date.now();
-  await signOut();
-  expect(Date.now() - started).toBeLessThan(8_000);
-  expect(signOutIndex()).toBeGreaterThanOrEqual(0);
-  expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
+  // The DELETE hangs until the test ends it: then the request fails as a dropped connection, so
+  // apiFetch clears its own timeout and nothing outlives the test.
+  const hung = new AbortController();
+  deleteAnswer = () => new Promise<Response>((_, reject) => hung.signal.addEventListener('abort', () => reject(new TypeError('Network request failed'))));
+  try {
+    const started = Date.now();
+    await signOut();
+    expect(Date.now() - started).toBeLessThan(8_000);
+    expect(signOutIndex()).toBeGreaterThanOrEqual(0);
+    expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
+  } finally {
+    hung.abort();
+    await liveFlushing();
+  }
 }, 15_000);
