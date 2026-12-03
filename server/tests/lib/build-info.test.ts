@@ -6,6 +6,8 @@ import path from 'node:path';
 import { ARCHIVE_FILE, buildCommit, COMMIT_VARIABLES, resetBuildCommit, shortSha } from '../../src/lib/build-info';
 
 const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'write-build-info.mjs');
+/** A test identity, with signing and hooks off so a developer's global git config can't fail a test commit. */
+const GIT_ID = ['-c', 'user.email=t@example.test', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
 
 describe('shortSha', () => {
   it('keeps 7 lower-case hex characters of a 7–40 character SHA, refuses anything else', () => {
@@ -66,6 +68,12 @@ describe('buildCommit (what /api/health reads)', () => {
     expect(buildCommit(dir, {})).toBe('unknown');
   });
 
+  it('build-info.json wins over commit-archive.txt when they differ', () => {
+    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ commit: '1aba4b0' }));
+    writeFileSync(path.join(dir, ARCHIVE_FILE), 'abcdef1234567890abcdef1234567890abcdef12\n');
+    expect(buildCommit(dir, {})).toBe('1aba4b0');
+  });
+
   it('the repo\'s own commit-archive.txt is the placeholder, marked export-subst', () => {
     const root = path.join(__dirname, '..', '..');
     expect(readFileSync(path.join(root, ARCHIVE_FILE), 'utf8')).toBe('$Format:%H$\n');
@@ -89,7 +97,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
     writeFileSync(path.join(scripts, 'write-build-info.mjs'), readFileSync(SCRIPT));
     if (withGit) {
       execFileSync('git', ['init', '-q'], { cwd: appDir });
-      execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: appDir });
+      execFileSync('git', [...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: appDir });
       if (packRefs) execFileSync('git', ['pack-refs', '--all', '--prune'], { cwd: appDir });
     }
     const expected = withGit ? execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: appDir }).toString().trim() : null;
@@ -157,7 +165,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       const linked = path.join(base, 'linked');
       execFileSync('mkdir', ['-p', main]);
       execFileSync('git', ['init', '-q'], { cwd: main });
-      execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: main });
+      execFileSync('git', [...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: main });
       execFileSync('git', ['worktree', 'add', '-q', '-b', 'side', linked], { cwd: main });
       const expected = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: linked }).toString().trim();
       const { out, info } = runFilesOnly(linked);
@@ -179,7 +187,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       writeFileSync(path.join(repo, '.gitattributes'), readFileSync(path.join(root, '.gitattributes')));
       execFileSync('git', ['init', '-q'], { cwd: repo });
       execFileSync('git', ['add', '.'], { cwd: repo });
-      execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=t', 'commit', '-q', '-m', 'x'], { cwd: repo });
+      execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'x'], { cwd: repo });
       const expected = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: repo }).toString().trim();
       const tar = path.join(base, 'src.tar');
       execFileSync('git', ['archive', '-o', tar, 'HEAD'], { cwd: repo });
@@ -188,6 +196,50 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       const { out: log, info } = runFilesOnly(out);
       expect(info.commit).toBe(expected);
       expect(log).toContain('(archive)');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('the archive file wins over git: an archive extracted inside another checkout reports its own commit', () => {
+    const base = mkdtempSync(path.join(tmpdir(), 'nokaru-nest-'));
+    try {
+      const outer = path.join(base, 'outer');
+      const appDir = path.join(outer, 'app');
+      execFileSync('mkdir', ['-p', path.join(appDir, 'scripts')]);
+      execFileSync('git', ['init', '-q'], { cwd: outer });
+      execFileSync('git', [...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'outer'], { cwd: outer });
+      const outerSha = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: outer }).toString().trim();
+      writeFileSync(path.join(appDir, ARCHIVE_FILE), 'abcdef1234567890abcdef1234567890abcdef12\n');
+      writeFileSync(path.join(appDir, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      const log = execFileSync(process.execPath, [path.join(appDir, 'scripts', 'write-build-info.mjs')], {
+        cwd: appDir,
+        env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GIT_CEILING_DIRECTORIES: base },
+      }).toString();
+      const info = JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { commit: string };
+      expect(info.commit).toBe('abcdef1');
+      expect(info.commit).not.toBe(outerSha);
+      expect(log).toContain('(archive)');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('in a checkout the placeholder is skipped and git answers', () => {
+    const base = mkdtempSync(path.join(tmpdir(), 'nokaru-ph-'));
+    try {
+      execFileSync('mkdir', ['-p', path.join(base, 'scripts')]);
+      writeFileSync(path.join(base, ARCHIVE_FILE), '$Format:%H$\n');
+      execFileSync('git', ['init', '-q'], { cwd: base });
+      execFileSync('git', [...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: base });
+      const expected = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: base }).toString().trim();
+      writeFileSync(path.join(base, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      const log = execFileSync(process.execPath, [path.join(base, 'scripts', 'write-build-info.mjs')], {
+        cwd: base,
+        env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GIT_CEILING_DIRECTORIES: path.dirname(base) },
+      }).toString();
+      expect((JSON.parse(readFileSync(path.join(base, 'build-info.json'), 'utf8')) as { commit: string }).commit).toBe(expected);
+      expect(log).toContain('(git)');
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
