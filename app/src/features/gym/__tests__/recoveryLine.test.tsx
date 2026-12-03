@@ -319,12 +319,16 @@ describe('the gym day: above the first exercise', () => {
     expect(recoveryDayFor(TODAY).lighter).toBe(false);
   });
 
-  it("after Go lighter, the add button names the set it adds: the 2nd, not week 2's 3rd (device pass)", async () => {
+  it('after Go lighter, no optional set: no "+ set" on any card, and Undo brings it back (QA 1 on #582)', async () => {
     await openGymDay();
-    await fireEvent.press(screen.getByTestId('recovery-lighter'));
     const slot = possibleSlots(loadDraft()!)[0];
-    expect(screen.getByTestId(`add-set-${slot}`)).toHaveTextContent(copy['lift.optional2nd'], { exact: false });
-    expect(screen.queryByText(copy['lift.optional3rd'])).toBeNull();
+    expect(screen.getByTestId(`add-set-${slot}`)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('recovery-lighter'));
+    expect(screen.queryByTestId(`add-set-${slot}`)).toBeNull();
+    expect(screen.queryByText(copy['lift.optional2nd'], { exact: false })).toBeNull();
+    expect(screen.queryByText(copy['lift.optional3rd'], { exact: false })).toBeNull();
+    await fireEvent.press(screen.getByTestId('recovery-undo'));
+    expect(screen.getByTestId(`add-set-${slot}`)).toBeTruthy();
   });
 
   it('gone once a working set is ticked', async () => {

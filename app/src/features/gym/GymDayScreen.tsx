@@ -68,6 +68,7 @@ import {
   isOpenDraft,
   loadDraft,
   draftRequired,
+  slotSets,
   hasDoneWorkingSet,
   lighterChanges,
   setLighter,
@@ -1341,6 +1342,7 @@ function GymDay({
         index={cardIdx}
         week={week}
         required={draftRequired(draft, cardEx.slot)}
+        maxSets={slotSets(draft, cardEx.slot).maxSets}
         draft={draft.exercises[cardEx.slot]}
         setupSeen={seenSetup.has(cardVariant)}
         current={cardEx.slot === current}
@@ -2741,6 +2743,7 @@ function MachineCard({
   index,
   week,
   required,
+  maxSets,
   draft,
   setupSeen: seen,
   last,
@@ -2815,6 +2818,8 @@ function MachineCard({
   week: number;
   /** A repeat's or the lighter version's working-set count for this slot (draftRequired); absent: the plan week's. */
   required?: number;
+  /** The most working sets "+ set" allows (slotSets): after Go lighter that's the lighter week's, with no optional set (QA 1 on #582). */
+  maxSets: number;
   draft: SlotDraft;
   /** This exercise's setup was shown in an earlier saved session: "How to set up" starts closed. */
   setupSeen: boolean;
@@ -2839,8 +2844,7 @@ function MachineCard({
   const e = SLOT_EXERCISES[index];
   const weekPlan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
   // A repeat: its own count is required, and adding up to it is always allowed.
-  const plan =
-    required === undefined ? weekPlan : { ...weekPlan, requiredSets: required, maxSets: Math.max(weekPlan.maxSets, required) };
+  const plan = { ...weekPlan, requiredSets: required ?? weekPlan.requiredSets, maxSets };
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
