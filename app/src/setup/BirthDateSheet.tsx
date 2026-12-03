@@ -31,7 +31,7 @@ export const MONTHS = [
   'December',
 ] as const;
 
-/** '1990-03-10' → { full: '10 March 1990', short: 'Mar 1990' }. */
+/** '1968-11-23' → { full: '23 November 1968', short: 'Nov 1968' }. */
 export function formatBirthDate(date: string): { full: string; short: string } {
   const [y, m, d] = date.split('-').map(Number);
   const month = MONTHS[m - 1] ?? '';

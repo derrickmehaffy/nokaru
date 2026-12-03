@@ -3,8 +3,10 @@
  * History, and after Finish (`?done=1`, with Done). Read-only, from the saved row.
  */
 import { router, Stack } from 'expo-router';
-import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { SLOTS, type Profile } from '@nokaru/shared';
+import { StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HistoryDayRoute from '@/app/history/[date]';
 import SessionReviewRoute from '@/app/history/session/[clientId]';
@@ -23,6 +25,9 @@ import { saveSession } from '../data';
 import { candidatesFor, exerciseInfo } from '../library';
 import { eq } from 'drizzle-orm';
 import { setHcForTests } from '@/features/health/hc';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
+import { listOps } from '@/data/outbox';
+import { outbox } from '@/data/schema';
 import { workoutSessions, type WorkoutSet } from '../schema';
 
 jest.mock('expo-network', () => ({
@@ -106,6 +111,7 @@ beforeEach(() => {
 afterEach(() => {
   setClock(null);
   setDbChangeSource(null);
+  resetAppConfig();
 });
 
 it('a gym day in History lists its sessions in start order, and one opens its read-only review', async () => {
@@ -149,6 +155,22 @@ it('after Finish (?done=1) it has Done, which leaves for Move', async () => {
   expect(screen).toHavePathname('/move');
 });
 
+it('cover, 3-button navigation: the frame clears the navigation bar, so Done is never under it', async () => {
+  // Full screen over the tabs: a 48 dp bottom inset pads the frame, so the scroll stops above the bar.
+  const NAV_BAR = 48;
+  const metrics = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: NAV_BAR } };
+  const NavBarRoot = () => (
+    <SafeAreaProvider initialMetrics={metrics}>
+      <Root />
+    </SafeAreaProvider>
+  );
+  await renderRouter({ ...routes, _layout: NavBarRoot }, { initialUrl: '/move' });
+  await act(async () => router.push(`/history/session/${S1}?done=1`));
+  const frame = await screen.findByTestId('session-review');
+  expect(StyleSheet.flatten(frame.props.style).paddingBottom).toBe(NAV_BAR);
+  expect(frame).toContainElement(screen.getByTestId('session-review-done'));
+});
+
 it('a walk session lists only its cardio', async () => {
   await renderRouter(routes, { initialUrl: `/history/session/${S2}` });
   await screen.findByTestId('session-review-totals');
@@ -182,15 +204,145 @@ it('shows each set’s heart rate and the session’s numbers once Health Connec
   setHcForTests(null);
 });
 
-it('is read-only: the review never writes (no inputs, no session or outbox writes)', () => {
+it('writes only the effort rating and, through its edit state, the sets: no inputs, and no other session or outbox writes', () => {
   const fs = jest.requireActual<typeof import('fs')>('fs');
   const path = jest.requireActual<typeof import('path')>('path');
   for (const f of ['SessionReview.tsx', 'SessionRows.tsx', 'review.ts', 'reviewData.ts']) {
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     expect([f, /TextInput|\.insert\(|\.update\(|\.delete\(|enqueue|saveSession/.test(src)]).toEqual([f, false]);
   }
-  // Its one side effect: reading Health Connect's heart rate for a finished session (design goal
-  // 6), which goes out through gym/hrRereads.ts, never an edit of what was logged
+  // Its side effects: reading Health Connect's heart rate for a finished session (design goal 6),
+  // which goes out through gym/hrRereads.ts, and the effort rating (P13) through gym/sessionEffort.ts;
+  // never an edit of what was logged
   const review = fs.readFileSync(path.join(__dirname, '..', 'SessionReview.tsx'), 'utf8');
   expect(review.match(/rereadGymNumbers\(/g)).toHaveLength(1);
+  expect(review.match(/setSessionEffort\(/g)).toHaveLength(1);
+  // Fixing the sets (spec 2026-12-02 §4): the review only switches to its edit state (one SessionEdit),
+  // which writes through saveSessionEdit alone (one call, on Save), and that is one outbox update
+  // carrying `sets` and nothing else: never the times, the plan fields, cardio or the effort
+  expect(review.match(/<SessionEdit\b/g)).toHaveLength(1);
+  expect(review).not.toMatch(/saveSessionEdit/);
+  const edit = fs.readFileSync(path.join(__dirname, '..', 'SessionEdit.tsx'), 'utf8');
+  expect(edit).not.toMatch(/\.insert\(|\.update\(|\.delete\(|enqueue|saveSession\(|setSessionEffort|rereadGymNumbers/);
+  expect(edit.match(/saveSessionEdit\(/g)).toHaveLength(1);
+  const save = fs.readFileSync(path.join(__dirname, '..', 'sessionEdit.ts'), 'utf8');
+  expect(save).not.toMatch(/\.insert\(|\.update\(|\.delete\(|saveSession\(/);
+  expect(save.match(/enqueue\(/g)).toHaveLength(1);
+  expect(save).toMatch(/op: 'update', payload: \{ sets \} \}/);
+});
+
+describe('effort (P13): "How hard was it overall?"', () => {
+  const effortOf = (id: string) => db.select().from(workoutSessions).where(eq(workoutSessions.clientId, id)).get()!.effort;
+  const checked = (key: string) => screen.getByTestId(`review-effort-${key}`).props.accessibilityState?.checked;
+
+  it('hidden entirely while the server does not announce sessionEffort: no chips, no question, no write', async () => {
+    db.delete(outbox).run();
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    await screen.findByTestId('session-review-totals');
+    expect(screen.queryByTestId('review-effort')).toBeNull();
+    expect(screen.queryAllByTestId(/^review-effort-/)).toHaveLength(0);
+    expect(screen.queryByText('How hard was it overall?')).toBeNull();
+    expect(effortOf(S1)).toBeNull();
+    expect(listOps(db)).toEqual([]);
+  });
+
+  it('with the flag: four chips; a tap saves the rating and queues one update; tapping it again clears it', async () => {
+    useAppConfig.setState({ sessionEffort: true });
+    db.delete(outbox).run(); // the creates have gone out
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    const group = await screen.findByTestId('review-effort-group');
+    expect(group.props.accessibilityRole).toBe('radiogroup');
+    expect(group.props.accessibilityLabel).toBe('How hard was it overall?');
+    expect(screen.getByText('How hard was it overall?')).toBeOnTheScreen();
+    for (const [key, name] of [['easy', 'Easy'], ['ok', 'OK'], ['hard', 'Hard'], ['veryHard', 'Very hard']]) {
+      const chip = screen.getByTestId(`review-effort-${key}`);
+      expect(chip.props.accessibilityRole).toBe('radio');
+      expect(chip.props.accessibilityLabel).toBe(name);
+      expect(checked(key)).toBe(false);
+    }
+
+    await fireEvent.press(screen.getByTestId('review-effort-hard'));
+    expect(effortOf(S1)).toBe(7);
+    // The review reads the row live: the chip follows the saved rating
+    await waitFor(() => expect(checked('hard')).toBe(true));
+    const ops = listOps(db);
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({ entity: 'workout_sessions', clientId: S1, op: 'update', payload: { effort: 7 } });
+
+    // Changed later, from the same review
+    await fireEvent.press(screen.getByTestId('review-effort-veryHard'));
+    expect(effortOf(S1)).toBe(9);
+    await waitFor(() => expect(checked('veryHard')).toBe(true));
+    expect(checked('hard')).toBe(false);
+
+    // The selected chip again: not rated
+    await fireEvent.press(screen.getByTestId('review-effort-veryHard'));
+    expect(effortOf(S1)).toBeNull();
+    await waitFor(() => expect(checked('veryHard')).toBe(false));
+    expect(listOps(db)).toHaveLength(1);
+    expect(listOps(db)[0].payload).toEqual({ effort: null });
+    // The other session is untouched
+    expect(effortOf(S2)).toBeNull();
+  });
+
+  it('after Finish too; a rating made on another app (6) shows as the nearest chip', async () => {
+    useAppConfig.setState({ sessionEffort: true });
+    db.update(workoutSessions).set({ effort: 6 }).where(eq(workoutSessions.clientId, S1)).run();
+    await renderRouter(routes, { initialUrl: '/move' });
+    await act(async () => router.push(`/history/session/${S1}?done=1`));
+    await screen.findByTestId('review-effort-group');
+    expect(checked('ok')).toBe(true);
+    expect(['easy', 'hard', 'veryHard'].map(checked)).toEqual([false, false, false]);
+    // Tapping the shown chip clears the rating, as with one made here
+    await fireEvent.press(screen.getByTestId('review-effort-ok'));
+    expect(effortOf(S1)).toBeNull();
+  });
+
+  it('History shows a rated session’s effort on its row and in its spoken label', async () => {
+    db.update(workoutSessions).set({ effort: 7 }).where(eq(workoutSessions.clientId, S1)).run();
+    await renderRouter(routes, { initialUrl: `/history/${DAY}` });
+    const gym = await screen.findByTestId(`history-session-${S1}`);
+    expect(gym).toHaveTextContent(/Gym session · 52 min · 3 sets · Effort 7/);
+    expect(gym.props.accessibilityLabel).toMatch(/^Gym session · 52 min · 3 sets · Effort 7/);
+    expect(screen.getByTestId(`history-session-${S2}`)).not.toHaveTextContent(/Effort/);
+  });
+});
+
+describe('a repeat (P14 phase 2, gym-repeats.md): its title names the repeated session, never a second "Session N"', () => {
+  const R = 'b1000000-0000-4000-8000-000000000003';
+  const repeat = (repeatOf: string) =>
+    saveSession(db, {
+      clientId: R,
+      localDate: '2026-11-27',
+      startedAt: '2026-11-27T18:00:00.000-08:00',
+      endedAt: '2026-11-27T18:40:00.000-08:00',
+      sequenceNo: 4,
+      sets: [set(A, 1), set(A, 2)],
+      cardio: [],
+      repeatOf,
+    });
+
+  it('with its source on this phone: "Repeat · Session 4 · Nov 25" after the day', async () => {
+    repeat(S1);
+    await renderRouter(routes, { initialUrl: `/history/session/${R}` });
+    await screen.findByTestId('session-review');
+    expect(screen.getByText(/Repeat · Session 4 · Nov 25/)).toBeTruthy();
+    expect(screen.queryByText(/Session 4 · Week 2/)).toBeNull();
+  });
+
+  it('with its source not on this phone (another device, deleted): just "Repeat" (gym-repeats.md §3)', async () => {
+    repeat('b1000000-0000-4000-8000-00000000abcd');
+    await renderRouter(routes, { initialUrl: `/history/session/${R}` });
+    await screen.findByTestId('session-review');
+    expect(screen.getByText(/· Repeat$/)).toBeTruthy();
+    expect(screen.queryByText(/Session 4|Week 2/)).toBeNull();
+  });
+
+  it('a plan session keeps "Session 4 · Week 2"', async () => {
+    repeat(S1);
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    await screen.findByTestId('session-review');
+    expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
+    expect(screen.queryByText(/Repeat · Session/)).toBeNull();
+  });
 });

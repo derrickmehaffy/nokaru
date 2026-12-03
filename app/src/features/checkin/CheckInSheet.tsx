@@ -36,6 +36,8 @@ import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { DoctorCard, FastCard, LowIntakeCard } from './cards/SafetyCard';
 import { HeroCard, StatsCard } from './cards/HeroStats';
+import { SleepCard } from './cards/SleepCard';
+import { BodyLine } from './cards/BodyLine';
 import { IfThenCard, type Suggestion } from './cards/IfThenCard';
 import { OfferCard } from './cards/OfferCard';
 import { StepsCard } from './cards/StepsCard';
@@ -293,6 +295,10 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       water={{ ...waterWeek, goalMl: waterGoal, amount: (ml) => formatAmount(ml, waterUnit) }}
     />
   );
+  // Sleep (P7): its own card, worked out from sleep_nights here, never part of the week's stats
+  const sleep = <SleepCard key="sleep" db={db} dates={waterDates} />;
+  // Body (P10): the 4-week waist line, worked out here, never part of the week's stats
+  const bodyLine = <BodyLine key="body" db={db} dates={waterDates} units={profile.units} />;
   const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} onRemove={onRemove} />;
   // An answered offer renders from the row: after Accept the live decision is computed from the
   // new target and may have no offer left (noOptionLeft at the floor)
@@ -386,6 +392,8 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
               </View>
               <View testID="checkin-col-right" style={styles.column}>
                 {stats}
+                {sleep}
+                {bodyLine}
                 {offer}
                 {steps}
               </View>
@@ -405,6 +413,8 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
           {safety}
           {hero}
           {stats}
+          {sleep}
+          {bodyLine}
           {ifThen}
           {offer}
           {steps}

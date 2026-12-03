@@ -5,7 +5,7 @@
     "singularName": "mcp-change",
     "pluralName": "mcp-changes",
     "displayName": "MCP change",
-    "description": "One change Claude made through the connector, with the entry's fields as they were before it (mcp-write.md §6). Owner-only, no Content API routes, private. Kept 30 days."
+    "description": "One change Claude made through the connector, with the entry's fields as they were before it (mcp-write.md §6), or one live gym command (type gym, no snapshot; liveStatus copies the command's status, mcp-live-gym.md §8a). Owner-only, no Content API routes, private. Kept 30 days."
   },
   "options": {
     "draftAndPublish": false
@@ -41,7 +41,8 @@
       "enum": [
         "meal",
         "weight",
-        "day_off"
+        "day_off",
+        "gym"
       ],
       "required": true
     },
@@ -68,6 +69,18 @@
     },
     "undoneAt": {
       "type": "datetime"
+    },
+    "liveStatus": {
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "applied",
+        "refused"
+      ]
+    },
+    "liveSessionClientId": {
+      "type": "string",
+      "maxLength": 36
     }
   },
   "indexes": [

@@ -1,0 +1,133 @@
+/**
+ * Muscle groups and weekly sets per muscle (P5; docs/reference/muscle-map.md, the design's §1).
+ */
+import { COUNTED_MUSCLE_GROUPS, EXERCISE_LIBRARY, MUSCLE_GROUPS, muscleMapFor, weeklySetsByMuscle, type SetsSession } from '../../src/shared/gym';
+
+type Set = SetsSession['sets'][number];
+const set = (exerciseId: string, over: Partial<Set> = {}): Set => ({ exerciseId, swapId: null, done: true, warmup: false, ...over });
+const session = (localDate: string, sets: Set[], deletedAt: string | null = null): SetsSession => ({ localDate, deletedAt, sets });
+const MON = '2026-11-30';
+const SUN = '2026-12-06';
+const week = (sessions: SetsSession[]) => weeklySetsByMuscle(sessions, MON, SUN);
+const setsOf = (result: ReturnType<typeof week>) => Object.fromEntries(result.groups.map((g) => [g.group, g.sets]));
+
+describe('the groups', () => {
+  it('eleven ids in display order; core is a group but never counted', () => {
+    expect(MUSCLE_GROUPS).toEqual(['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'glutes', 'hamstrings', 'inner_thighs', 'core']);
+    expect(COUNTED_MUSCLE_GROUPS).toEqual(MUSCLE_GROUPS.slice(0, 10));
+  });
+});
+
+describe('the library’s muscle maps (muscle-map §2)', () => {
+  const all = EXERCISE_LIBRARY.exercises.flatMap((e) => [e, ...e.swaps]);
+
+  it('every main exercise and swap has one: a primary group, known groups only, never core, no group twice', () => {
+    expect(all).toHaveLength(24);
+    for (const e of all) {
+      const map = muscleMapFor(e.id)!;
+      expect(map).toEqual(e.muscleMap);
+      expect(map.primary.length).toBeGreaterThan(0);
+      const groups = [...map.primary, ...map.secondary];
+      for (const g of groups) expect(COUNTED_MUSCLE_GROUPS).toContain(g);
+      expect(new Set(groups).size).toBe(groups.length);
+    }
+  });
+
+  it.each([
+    ['leg-press', ['quads'], ['glutes', 'inner_thighs']],
+    ['chest-press', ['chest'], ['front_shoulders', 'triceps']],
+    ['seated-row', ['back'], ['rear_shoulders', 'biceps']],
+    ['lat-pulldown', ['back'], ['biceps', 'rear_shoulders']],
+    ['seated-leg-curl', ['hamstrings'], []],
+    ['shoulder-press', ['front_shoulders'], ['triceps', 'chest']],
+    // The three marked weightings the PM accepted
+    ['db-pullover', ['back'], ['chest']],
+    ['db-rdl', ['hamstrings', 'glutes'], []],
+    ['glute-bridge', ['glutes'], ['hamstrings']],
+    ['high-incline-db-press', ['front_shoulders'], ['chest', 'triceps']],
+  ])('%s', (id, primary, secondary) => {
+    expect(muscleMapFor(id)).toEqual({ primary, secondary });
+  });
+
+  it('an id the library doesn’t have: null', () => {
+    expect(muscleMapFor('my-custom-curl')).toBeNull();
+    expect(muscleMapFor('warmup-bike')).toBeNull();
+  });
+});
+
+describe('weeklySetsByMuscle', () => {
+  it('every counted group is present, zeros included, never core; an empty week is all zero', () => {
+    const empty = week([]);
+    expect(empty.groups.map((g) => g.group)).toEqual(COUNTED_MUSCLE_GROUPS);
+    expect(empty.groups.every((g) => g.sets === 0 && g.exercises.length === 0)).toBe(true);
+    expect(empty.other).toBe(0);
+  });
+
+  it('warm-ups and sets not done are out', () => {
+    const r = week([session(MON, [set('leg-press', { warmup: true }), set('leg-press', { done: false }), set('leg-press')])]);
+    expect(setsOf(r).quads).toBe(1);
+  });
+
+  it('fractional: primary 1, secondary ½, with each exercise’s share', () => {
+    const r = week([session(MON, [set('chest-press'), set('chest-press'), set('shoulder-press'), set('shoulder-press'), set('shoulder-press')])]);
+    const chest = r.groups.find((g) => g.group === 'chest')!;
+    expect(chest.sets).toBe(3.5);
+    expect(chest.exercises).toEqual([
+      { id: 'chest-press', sets: 2 },
+      { id: 'shoulder-press', sets: 1.5 },
+    ]);
+    expect(setsOf(r).triceps).toBe(2.5);
+    expect(setsOf(r).front_shoulders).toBe(4);
+  });
+
+  it('a swap counts under the swap’s own map', () => {
+    const r = week([session(MON, [set('lat-pulldown', { swapId: 'db-pullover' }), set('seated-leg-curl', { swapId: 'db-rdl' })])]);
+    expect(setsOf(r)).toMatchObject({ back: 1, chest: 0.5, biceps: 0, hamstrings: 1, glutes: 1 });
+    expect(r.groups.find((g) => g.group === 'back')!.exercises).toEqual([{ id: 'db-pullover', sets: 1 }]);
+  });
+
+  it('unknown ids go to other, done working sets only', () => {
+    const r = week([session(MON, [set('my-custom-curl'), set('my-custom-curl'), set('my-custom-curl', { warmup: true }), set('lat-pulldown', { swapId: 'retired-swap' })])]);
+    expect(r.other).toBe(3);
+    expect(r.groups.every((g) => g.sets === 0)).toBe(true);
+  });
+
+  it('deleted sessions and sessions outside the range (inclusive) are skipped; a running one counts', () => {
+    const r = week([
+      session('2026-11-29', [set('leg-press')]),
+      session(MON, [set('leg-press')]),
+      session(SUN, [set('leg-press')]),
+      session('2026-12-07', [set('leg-press')]),
+      session('2026-12-02', [set('leg-press')], '2026-12-02T18:00:00.000Z'),
+      // A session still running: its done sets count, the rest don't
+      session('2026-12-03', [set('leg-press'), set('leg-press', { done: false })]),
+    ]);
+    expect(setsOf(r).quads).toBe(3);
+  });
+
+  it('the plan’s week (weeks 2+: 2 sets × 3 sessions, warm-ups logged): Back 12, Chest 9 … Glutes 3', () => {
+    const day = (localDate: string) =>
+      session(
+        localDate,
+        EXERCISE_LIBRARY.exercises.map((e) => e.id).flatMap((id) => [set(id, { warmup: true }), set(id), set(id)]),
+      );
+    const r = week([day('2026-11-30'), day('2026-12-02'), day('2026-12-04')]);
+    expect(setsOf(r)).toEqual({
+      back: 12,
+      chest: 9,
+      front_shoulders: 9,
+      rear_shoulders: 6,
+      biceps: 6,
+      triceps: 6,
+      quads: 6,
+      glutes: 3,
+      hamstrings: 6,
+      inner_thighs: 3,
+    });
+    expect(r.groups.find((g) => g.group === 'back')!.exercises).toEqual([
+      { id: 'lat-pulldown', sets: 6 },
+      { id: 'seated-row', sets: 6 },
+    ]);
+    expect(r.other).toBe(0);
+  });
+});

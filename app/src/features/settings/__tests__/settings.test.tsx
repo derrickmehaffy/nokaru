@@ -37,6 +37,13 @@ import { settingsCopy } from '@/features/settings/copy';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 
+// Progress photos (P10 PR B): the sign-out sheet says how many go with it
+const mockPhotoNames: string[] = [];
+jest.mock('../../../../modules/nokaru-body-camera', () => ({
+  __esModule: true,
+  default: { photosUri: () => 'file:///nb/body', keep: jest.fn(), remove: jest.fn(), names: () => [...mockPhotoNames], clear: jest.fn(() => (mockPhotoNames.length = 0)) },
+  BodyCameraView: null,
+}));
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
   return {
@@ -74,11 +81,11 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
 // Fictional sample user only (the repo is public).
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
 const PROFILE = {
-  sex: 'male',
-  birthDate: '1990-03-10',
-  heightCm: 178,
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  sex: 'average',
+  birthDate: '1968-11-23',
+  heightCm: 191,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   activityLevel: 'sedentary',
   timezone: 'UTC',
   calorieTarget: null,
@@ -139,7 +146,7 @@ function seedEverything(db: Db) {
     .values({ ...base, clientId: 'm1', eatenAt: NOW, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', source: 'text' } as never)
     .run();
   db.insert(weightEntries)
-    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 100, source: 'manual' } as never)
+    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' } as never)
     .run();
   db.insert(savedMeals)
     .values({ ...base, clientId: 's1', name: 'Bowl', description: 'Bowl', items: [], calories: 400, proteinG: 30 } as never)
@@ -168,6 +175,10 @@ function seedEverything(db: Db) {
   db.run(sql`insert into my_foods (clientId, updatedAt, name, servingSize, kcalPerServing, proteinPerServing, source) values ('f1', ${NOW}, 'Granola bar', '1 bar (40 g)', 190, 10, 'label')`);
   db.run(sql`insert into activity_sessions (clientId, updatedAt, localDate, type, startedAt, endedAt, movingSeconds, pauses, source) values ('a1', ${NOW}, '2026-11-28', 'walk', ${NOW}, ${NOW}, 600, '[]', 'nokaru')`);
   db.run(sql`insert into user_recipes (clientId, updatedAt, title, ingredients, steps, servings, prepMinutes, tags) values ('r1', ${NOW}, 'Chili', '[{"qty":"1 lb","name":"Beef"}]', '[]', 4, 30, '[]')`);
+  db.run(sql`insert into sleep_nights (clientId, updatedAt, localDate, minutesAsleep, minutesInBed, staged, source, timeZone) values ('n1', ${NOW}, '2026-11-28', 420, 450, 1, 'health_connect', 'UTC')`);
+  db.run(sql`insert into body_measurements (clientId, updatedAt, localDate, measuredAt, waistCm) values ('b1', ${NOW}, '2026-11-28', ${NOW}, 96.5)`);
+  // P10 PR B: a progress photo's row (local only); its file goes with the wipe too
+  db.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${'a'.repeat(32) + '.jpg'})`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
@@ -369,7 +380,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(
@@ -501,8 +512,8 @@ describe('sign out', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
-    expect(screen.getByText('1,830')).toBeOnTheScreen();
-    expect(screen.getByText('145 g')).toBeOnTheScreen();
+    expect(screen.getByText('1,550')).toBeOnTheScreen();
+    expect(screen.getByText('125 g')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Saved meals, Coming soon' })).toBeDisabled();
     // Security is real now (phase 4): a row into Settings › Security
     expect(screen.getByRole('button', { name: 'Security' })).toBeEnabled();
@@ -520,6 +531,35 @@ describe('sign out', () => {
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(rowCount(mockDb, 'outbox')).toBe(1);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('sign-out with progress photos on this phone (P10 S5)', () => {
+  afterEach(() => void (mockPhotoNames.length = 0));
+
+  it('the sheet says how many photos are deleted, and signing out deletes them', async () => {
+    mockPhotoNames.push(`${'a'.repeat(32)}.jpg`, `${'b'.repeat(32)}.jpg`);
+    for (const f of mockPhotoNames) mockDb.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${f})`);
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Signing out deletes your 2 progress photos from this phone.')).toBeOnTheScreen();
+    const buttons = screen.getAllByRole('button', { name: 'Sign out' });
+    await fireEvent.press(buttons[buttons.length - 1]);
+    await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    await waitFor(() => expect(screen.queryByText('Sign out?')).toBeNull());
+    expect(mockPhotoNames).toEqual([]);
+    // The rows (day and pose) go too, not only the files (Security on #475)
+    expect(rowCount(mockDb, 'body_photos')).toBe(0);
+  });
+
+  it('no photos: no photo line', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('signout-photos-warning')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
   });
 });
 
@@ -570,7 +610,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     ...PROFILE,
     documentId: 'prof1',
     updatedAt: NOW,
-    formulaBasis: 'male',
+    formulaBasis: 'average',
     startDate: '2026-11-02',
     stepsTarget: null,
     units: 'metric',
@@ -582,12 +622,12 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     queueProfilePatch({ calorieTarget: 1700 });
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
-    // The server's copy (computed 1,830) is not shown over the change
+    // The server's copy (computed 1,550) is not shown over the change
     expect(screen.getByText('1,700')).toBeOnTheScreen();
-    expect(screen.queryByText('1,830')).toBeNull();
+    expect(screen.queryByText('1,550')).toBeNull();
     expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     // Protein didn't change: its usual sub-line
-    expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
+    expect(screen.getByText('105 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('a pending protein target notes the Protein row only (review 4)', async () => {
@@ -623,7 +663,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
-    expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
+    expect(screen.getByText('105 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('offline with nothing pending: the cached targets, no note', async () => {
@@ -635,7 +675,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     try {
       await renderRouter(routes, { initialUrl: '/settings' });
       await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
-      expect(screen.getByText('1,830')).toBeOnTheScreen();
+      expect(screen.getByText('1,550')).toBeOnTheScreen();
       expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     } finally {
       fetchMock.mockImplementation(original);

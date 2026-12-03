@@ -4,7 +4,7 @@
  * blank are estimated by the server when the recipe syncs (§3).
  */
 import { and, eq, isNull } from 'drizzle-orm';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
@@ -18,6 +18,9 @@ import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
+import { IMPORT_COPY } from '../import/copy';
+import { useRecipeImportOn } from '../import/use';
+import { clearRecipePrefill, peekRecipePrefill } from '../import/prefill';
 import { TAG_CHIPS, type RecipeTag } from '../logic';
 import { MAX_USER_RECIPES, USER_RECIPE_LIMITS as C } from '@nokaru/shared';
 import { createMyRecipe, LOCAL_PREFIX, TooManyRecipesError, updateMyRecipe } from './data';
@@ -48,7 +51,13 @@ function Form({ row }: { row: UserRecipeRow | null }) {
   const { t } = useTheme();
   const router = useRouter();
   const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
-  const [f, setF] = useState<RecipeFields>(() => (row ? fieldsOf(row) : EMPTY_FIELDS));
+  // A new recipe may start from an import (recipe import design): taken once, cleared once mounted
+  const [f, setF] = useState<RecipeFields>(() => (row ? fieldsOf(row) : (peekRecipePrefill()?.fields ?? EMPTY_FIELDS)));
+  const [banner] = useState<string | null>(() => (row ? null : (peekRecipePrefill()?.banner ?? null)));
+  useEffect(() => {
+    if (!row) clearRecipePrefill();
+  }, [row]);
+  const importOn = useRecipeImportOn();
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,6 +92,12 @@ function Form({ row }: { row: UserRecipeRow | null }) {
     <View testID="recipe-form" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title={row ? 'Edit recipe' : 'New recipe'} back />
       <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={32} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, keyboardPadding(32)]}>
+        {banner ? (
+          <View testID="recipe-import-banner" accessibilityLiveRegion="polite" style={[styles.banner, { backgroundColor: t.surface2 }]}>
+            <Icon name="info" size={20} color={t.muted} />
+            <Text style={[body, { color: t.text, flex: 1 }]}>{banner}</Text>
+          </View>
+        ) : null}
         <Field label="Name" error={errors.title}>
           <Input testID="recipe-title" value={f.title} onChangeText={(v) => set('title', v)} maxLength={C.title} accessibilityLabel="Name" />
         </Field>
@@ -185,6 +200,12 @@ function Form({ row }: { row: UserRecipeRow | null }) {
           </Field>
         </View>
 
+        {importOn || f.source !== '' ? (
+          <Field label={IMPORT_COPY.sourceLabel}>
+            <Input testID="recipe-source" value={f.source} onChangeText={(v) => set('source', v)} maxLength={C.source} accessibilityLabel={IMPORT_COPY.sourceA11y} />
+          </Field>
+        ) : null}
+
         {error ? (
           <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
             {error}
@@ -227,6 +248,7 @@ function RemoveButton({ label: text, disabled, onPress }: { label: string; disab
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 10 },
+  banner: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 12, borderRadius: radii.md },
   row2: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },
   input: { minHeight: 48, borderWidth: 1, borderRadius: radii.md, paddingHorizontal: 12, paddingVertical: 10, ...body },
   ingredient: { flexDirection: 'row', alignItems: 'center', gap: 8 },

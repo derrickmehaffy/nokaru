@@ -1,0 +1,224 @@
+{
+  "source": "docs/reference/muscle-map.md \u00a72 (#431), with the PM's decision of 2026-12-02 (fractional sets; the three marked weightings accepted). 'Chest (upper)' is counted as chest. Core is a group but no library exercise maps to it.",
+  "groups": [
+    "back",
+    "chest",
+    "front_shoulders",
+    "rear_shoulders",
+    "biceps",
+    "triceps",
+    "quads",
+    "glutes",
+    "hamstrings",
+    "inner_thighs",
+    "core"
+  ],
+  "maps": {
+    "leg-press": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "goblet-squat": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "box-squat-bw": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "chest-press": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "db-bench": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "incline-pushup": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "seated-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "rear_shoulders",
+        "biceps"
+      ]
+    },
+    "db-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "rear_shoulders",
+        "biceps"
+      ]
+    },
+    "cable-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "rear_shoulders",
+        "biceps"
+      ]
+    },
+    "band-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "rear_shoulders",
+        "biceps"
+      ]
+    },
+    "lat-pulldown": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps",
+        "rear_shoulders"
+      ]
+    },
+    "assisted-pullup": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps",
+        "rear_shoulders"
+      ]
+    },
+    "cable-pulldown-1arm": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps",
+        "rear_shoulders"
+      ]
+    },
+    "db-pullover": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "chest"
+      ]
+    },
+    "band-pulldown": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps",
+        "rear_shoulders"
+      ]
+    },
+    "seated-leg-curl": {
+      "primary": [
+        "hamstrings"
+      ],
+      "secondary": []
+    },
+    "lying-leg-curl": {
+      "primary": [
+        "hamstrings"
+      ],
+      "secondary": []
+    },
+    "db-rdl": {
+      "primary": [
+        "hamstrings",
+        "glutes"
+      ],
+      "secondary": []
+    },
+    "glute-bridge": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ]
+    },
+    "shoulder-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps",
+        "chest"
+      ]
+    },
+    "db-shoulder-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps",
+        "chest"
+      ]
+    },
+    "high-incline-db-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "chest",
+        "triceps"
+      ]
+    },
+    "standing-db-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps",
+        "chest"
+      ]
+    },
+    "band-overhead-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps",
+        "chest"
+      ]
+    }
+  }
+}

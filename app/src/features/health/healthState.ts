@@ -4,7 +4,8 @@
  * readSteps read Health Connect; `priorityHintSeen` stops the "Samsung Health first" ask after
  * it was shown once; `written` is the total this phone last wrote for each recent day, so a
  * re-total from this phone may lower its own day (readSteps). The weight fields (P3) are the
- * import's: on/off, Health Connect's changes token, the chosen app and the apps seen.
+ * import's: on/off, Health Connect's changes token, the chosen app and the apps seen. The sleep
+ * fields (P7) are the sleep read's: on/off, the pinned app, the apps seen and the last read.
  *
  * The connection belongs to the account that connected (`userId`, the account's documentId, as
  * the account guard records it): another account on the same phone is never connected through it
@@ -34,9 +35,54 @@ export interface HcState {
   weightOrigins: string[];
   /** The last completed weight read (ISO). */
   lastWeightReadAt: string | null;
+  /**
+   * Imports far from the trend, held for "Is this you?" (P3 PR 2): on this device only, never synced,
+   * never logged, newest WEIGHT_PENDING_CAP, cleared with the rest on account wipe (Security).
+   */
+  weightPending: PendingWeighIn[];
+  /** Record ids the user said weren't them: never held or imported again (newest 200). */
+  weightRejected: string[];
+  /** Sleep from your watch is on (P7): the user turned it on and READ_SLEEP was granted. */
+  sleepOn: boolean;
+  /** The app nights are taken from when it has one ("Sleep from"); null: Health Connect's choice. */
+  sleepOrigin: string | null;
+  /** The apps seen writing sleep (package names), for the Sleep-from picker. */
+  sleepOrigins: string[];
+  /** The last completed sleep read (ISO): the first read takes 30 nights, later ones the last 14. */
+  lastSleepReadAt: string | null;
 }
 
-const EMPTY: HcState = { connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null };
+/** A held import: what's needed to save it on Yes. */
+export interface PendingWeighIn {
+  id: string;
+  time: string;
+  offsetSeconds: number | null;
+  kg: number;
+  /** The day it's saved on, worked out by the read that held it (QA 2 on #446); older entries lack it. */
+  localDate?: string;
+}
+
+export const WEIGHT_PENDING_CAP = 10;
+export const WEIGHT_REJECTED_CAP = 200;
+
+function readPending(v: unknown): PendingWeighIn[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter(
+      (p): p is PendingWeighIn =>
+        !!p &&
+        typeof p.id === 'string' &&
+        typeof p.time === 'string' &&
+        Number.isFinite(Date.parse(p.time)) &&
+        typeof p.kg === 'number' &&
+        Number.isFinite(p.kg) &&
+        (p.offsetSeconds === null || (typeof p.offsetSeconds === 'number' && Number.isFinite(p.offsetSeconds))) &&
+        (p.localDate === undefined || (typeof p.localDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.localDate))),
+    )
+    .slice(-WEIGHT_PENDING_CAP);
+}
+
+const EMPTY: HcState = { connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [], sleepOn: false, sleepOrigin: null, sleepOrigins: [], lastSleepReadAt: null };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 function readWritten(v: unknown): Record<string, number> {
@@ -62,6 +108,12 @@ function load(): HcState {
       weightOrigin: typeof v.weightOrigin === 'string' && v.weightOrigin !== '' ? v.weightOrigin : null,
       weightOrigins: Array.isArray(v.weightOrigins) ? v.weightOrigins.filter((o): o is string => typeof o === 'string' && o !== '').slice(0, 20) : [],
       lastWeightReadAt: typeof v.lastWeightReadAt === 'string' ? v.lastWeightReadAt : null,
+      weightPending: readPending(v.weightPending),
+      weightRejected: Array.isArray(v.weightRejected) ? v.weightRejected.filter((x): x is string => typeof x === 'string').slice(-WEIGHT_REJECTED_CAP) : [],
+      sleepOn: v.sleepOn === true,
+      sleepOrigin: typeof v.sleepOrigin === 'string' && v.sleepOrigin !== '' ? v.sleepOrigin : null,
+      sleepOrigins: Array.isArray(v.sleepOrigins) ? v.sleepOrigins.filter((o): o is string => typeof o === 'string' && o !== '').slice(0, 20) : [],
+      lastSleepReadAt: typeof v.lastSleepReadAt === 'string' ? v.lastSleepReadAt : null,
     };
   } catch {
     return { ...EMPTY };
@@ -71,8 +123,8 @@ function load(): HcState {
 export const useHealthState = create<HcState>()(() => load());
 
 export function readHealthState(): HcState {
-  const { connectedAt, lastSyncAt, priorityHintSeen, userId, written, weightOn, weightToken, weightOrigin, weightOrigins, lastWeightReadAt } = useHealthState.getState();
-  return { connectedAt, lastSyncAt, priorityHintSeen, userId, written, weightOn, weightToken, weightOrigin, weightOrigins, lastWeightReadAt };
+  const { connectedAt, lastSyncAt, priorityHintSeen, userId, written, weightOn, weightToken, weightOrigin, weightOrigins, lastWeightReadAt, weightPending, weightRejected, sleepOn, sleepOrigin, sleepOrigins, lastSleepReadAt } = useHealthState.getState();
+  return { connectedAt, lastSyncAt, priorityHintSeen, userId, written, weightOn, weightToken, weightOrigin, weightOrigins, lastWeightReadAt, weightPending, weightRejected, sleepOn, sleepOrigin, sleepOrigins, lastSleepReadAt };
 }
 
 export function setHealthState(patch: Partial<HcState>): void {
