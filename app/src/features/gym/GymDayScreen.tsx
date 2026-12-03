@@ -402,12 +402,15 @@ function GymDay({
     },
     onLayout: (e: LayoutChangeEvent) => {
       geom.current.height = e.nativeEvent.layout.height;
+      tryFirstReveal();
     },
     onTouchStart: () => {
       fingerDown.current = true;
+      firstRevealRef.current = null;
     },
     onScrollBeginDrag: () => {
       fingerDown.current = true;
+      firstRevealRef.current = null;
     },
     onTouchEnd: () => {
       fingerDown.current = false;
@@ -419,6 +422,73 @@ function GymDay({
       fingerDown.current = false;
     },
   };
+  // Large text, the first open of a session's gym day (PM ruling on #564): the card's head, lines
+  // and weight row put the active set below the fold at 2.0, so once the open card and its rows are
+  // laid out the list scrolls the active set into view (with Set 1 under a warm-up row), the way
+  // GD5 brings the next set up, and the screen reader's focus goes to that set's tick. Once per
+  // session (firstRevealDone): never on a re-render, a return from a sheet, a fold or a resume, and
+  // never once a finger has touched the list. A jump, not an animation, under reduced motion.
+  // Armed at large text; the clock starts at the first layout. The draft is read as saved (initDraft
+  // saves a new one), since the screen's own draft state comes later in this component.
+  const firstRevealRef = useRef<{ until: number | null } | null>(largeText ? { until: null } : null);
+  const firstRevealCard = useRef<string | null>(null);
+  const activeTick = useRef<ComponentRef<typeof View>>(null);
+  const reduceMotion = useRef(false);
+  const firstFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tryFirstReveal = useCallback(() => {
+    const p = firstRevealRef.current;
+    const exId = firstRevealCard.current;
+    if (!p) return;
+    const d = loadDraft();
+    if (p.until === null) {
+      // The first layout of this mount: once per session, whatever happens next.
+      if (!d || firstRevealDone.has(d.clientId)) {
+        firstRevealRef.current = null;
+        return;
+      }
+      firstRevealDone.add(d.clientId);
+      p.until = Date.now() + FIRST_REVEAL_WAIT_MS;
+    }
+    if (!d || fingerDown.current || Date.now() > p.until) {
+      firstRevealRef.current = null;
+      return;
+    }
+    const g = geom.current;
+    const cardY = exId ? g.card[exId] : undefined;
+    const slot = SLOT_EXERCISES.find((x) => x.id === exId)?.slot;
+    if (!exId || !slot || cardY === undefined || g.height <= 0) return;
+    const sets = d.exercises[slot].sets;
+    const active = sets.findIndex((x) => !x.done);
+    if (active < 0) {
+      firstRevealRef.current = null;
+      return;
+    }
+    // A warm-up's row comes with the first working set under it (Set 1 on screen, PM).
+    const working = sets[active].warmup ? sets.findIndex((x, i) => i > active && !x.warmup && !x.done) : active;
+    const from = g.rows[`${exId}/${active}`];
+    const to = g.rows[`${exId}/${working < 0 ? active : working}`];
+    if (!from || !to) return;
+    firstRevealRef.current = null;
+    const top = cardY + from.y;
+    const dy = revealBy(top, to.y + to.height - from.y, { offset: g.offset, height: g.height, cover: dockNow.current?.height ?? 0 }, CARD_TOP_GAP);
+    if (dy > 0) cardScroll.current?.scrollTo({ y: g.offset + dy, animated: !reduceMotion.current });
+    firstFocusTimer.current = setTimeout(() => {
+      firstFocusTimer.current = null;
+      if (activeTick.current) AccessibilityInfo.sendAccessibilityEvent(activeTick.current, 'focus');
+    }, CARD_FOCUS_DELAY_MS);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((on) => {
+        if (live) reduceMotion.current = on;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      if (firstFocusTimer.current) clearTimeout(firstFocusTimer.current);
+    };
+  }, []);
   // After Start now, Busy or Do later (task QW): the newly current card's top is brought into view
   // once that card is laid out, below the sticky header and above the rest bar, the way GD5 brings
   // the next set up. Never with a finger on the list. The request expires, so a later layout of the
@@ -426,6 +496,9 @@ function GymDay({
   const pendingCardTop = useRef<{ exId: string; until: number } | null>(null);
   const onCardLayout = useCallback((exId: string, y: number) => {
     geom.current.card[exId] = y;
+    // The first open's card is the first one laid out (only the open card reports its layout).
+    if (firstRevealRef.current && firstRevealCard.current === null) firstRevealCard.current = exId;
+    tryFirstReveal();
     const p = pendingCardTop.current;
     if (!p || p.exId !== exId) return;
     pendingCardTop.current = null;
@@ -435,10 +508,14 @@ function GymDay({
     const cover = dockNow.current?.height ?? 0;
     const to = cardTopTarget(y, { offset: g.offset, height: g.height, cover }, CARD_HEAD, CARD_TOP_GAP);
     if (to !== null) cardScroll.current?.scrollTo({ y: to, animated: true });
-  }, []);
-  const onRowLayout = useCallback((exId: string, row: string, box: Box) => {
-    geom.current.rows[`${exId}/${row}`] = box;
-  }, []);
+  }, [tryFirstReveal]);
+  const onRowLayout = useCallback(
+    (exId: string, row: string, box: Box) => {
+      geom.current.rows[`${exId}/${row}`] = box;
+      tryFirstReveal();
+    },
+    [tryFirstReveal],
+  );
   const onWeightFocus = useCallback(
     (exId: string | null) => {
       weightFocus.current = exId;
@@ -1229,6 +1306,7 @@ function GymDay({
           if (s && !s.warmup) setSetFor({ slot: cardEx.slot, setIndex: s.setIndex });
         }}
         setRef={setButton}
+        activeTickRef={activeTick}
         onWarmupMore={() => setWarmupMenuFor(cardEx.slot)}
         warmupMoreRef={warmupMenuButton}
         onCardLayout={onCardLayout}
@@ -1690,6 +1768,14 @@ const CARD_HEAD = 64;
 const CARD_TOP_GAP = 8;
 /** How long a card-into-view request waits for the card's layout before it's dropped. */
 const CARD_TOP_WAIT_MS = 1000;
+/** How long the first open's reveal waits for the open card and its rows to be laid out. */
+const FIRST_REVEAL_WAIT_MS = 2000;
+/** Sessions whose gym day has had its first-open reveal, for this runtime (see tryFirstReveal). */
+const firstRevealDone = new Set<string>();
+/** Tests only: forget which sessions had their first-open reveal (a new runtime). */
+export function resetFirstRevealForTests(): void {
+  firstRevealDone.clear();
+}
 /** The rest dock's padding above and below the bar (the frame pads the bottom inset under it). */
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
@@ -2415,7 +2501,12 @@ function WarmupRow({
   onLayout,
   onMore,
   moreRef,
+  activeSet,
+  activeTickRef,
 }: {
+  /** The card's active set (its first not done) and its tick's ref, for the first open's focus. */
+  activeSet?: number;
+  activeTickRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The label's menu (Make it a working set, Remove this warm-up). */
   onMore?: () => void;
   moreRef?: RefObject<ComponentRef<typeof View> | null>;
@@ -2534,6 +2625,7 @@ function WarmupRow({
               </Pressable>
               <GymButton
                 testID={`toggle-${exId}-${i}`}
+                buttonRef={i === activeSet ? activeTickRef : undefined}
                 iconOnly
                 compact={two}
                 icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
@@ -2584,9 +2676,12 @@ function MachineCard({
   setWeights,
   onAdjustSet,
   setRef,
+  activeTickRef,
   onWarmupMore,
   warmupMoreRef,
 }: {
+  /** The active set's tick (the first set not done), for the screen reader's focus at first open. */
+  activeTickRef?: RefObject<ComponentRef<typeof View> | null>;
   /** Each set's warm-up weight as shown (its own, else the suggestion); 0 for working sets. */
   warmupWeights?: number[];
   /** Each set's weight as shown and saved (setWeight): a working set's own, else the lift's. */
@@ -2655,6 +2750,7 @@ function MachineCard({
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
+  const activeSet = draft.sets.findIndex((s) => !s.done);
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
   // Weight per set: every working set shows its weight on its row, except where a move has none
@@ -3002,6 +3098,8 @@ function MachineCard({
               adjustRef={warmupRef}
               onMore={onWarmupMore}
               moreRef={warmupMoreRef}
+              activeSet={activeSet}
+              activeTickRef={activeTickRef}
               onLayout={(ev) => onRowLayout?.(e.id, String(i), boxOf(ev))}
             />
           );
@@ -3073,6 +3171,7 @@ function MachineCard({
                 the checked state, never by colour alone. */}
             <GymButton
               testID={`toggle-${e.id}-${i}`}
+              buttonRef={i === activeSet ? activeTickRef : undefined}
               iconOnly
               icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
               iconFilled={s.done}
