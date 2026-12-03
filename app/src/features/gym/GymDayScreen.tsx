@@ -2430,6 +2430,8 @@ function WarmupRow({
 }) {
   const { t } = useTheme();
   const two = indices.length > 1;
+  // The label line's laid-out height at large text: its slop makes up the rest of 48 dp.
+  const [labelH, setLabelH] = useState<number | null>(null);
   const anyDone = indices.some((i) => sets[i].done);
   const allDone = indices.every((i) => sets[i].done);
   return (
@@ -2449,9 +2451,10 @@ function WarmupRow({
     >
       {/* The label opens the row's menu (⋯): its own target, in the label's place, so the row is
           as wide and as tall as before. At 1× it fills the label's column, the row's height (the ⋯
-          under the word); at large text it is the label's own line, the ⋯ after the word, and a 6 dp
-          slop above and below makes it 48 dp without moving anything (the targets, drawn after it,
-          keep their own touches). */}
+          under the word); at large text it is the label's own line, the ⋯ after the word, and a slop
+          above and below (half of what the line is short of 48 dp, measured: Android's nonlinear
+          text scaling makes the 2.0 line about 30 dp, not 36) makes it 48 dp without moving
+          anything (the targets, drawn after it, keep their own touches). */}
       <Pressable
         ref={moreRef}
         testID={`warmup-more-${exId}`}
@@ -2459,7 +2462,8 @@ function WarmupRow({
         accessibilityLabel={fmt('warmups.more.a11y', { machine: name })}
         onPress={onMore}
         disabled={!onMore}
-        hitSlop={stacked ? { top: 6, bottom: 6 } : undefined}
+        hitSlop={stacked ? labelSlop(labelH) : undefined}
+        onLayout={stacked ? (ev) => setLabelH(ev.nativeEvent.layout.height) : undefined}
         style={({ pressed }) => [
           stacked
             ? { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 4 }
@@ -2478,8 +2482,11 @@ function WarmupRow({
         </Text>
         {onMore ? <Icon name="more_horiz" size={18} color={t.muted} /> : null}
       </Pressable>
+      {/* box-none: the row itself takes no touch, so the label's slop reaches into it between its
+          buttons (the buttons, drawn after the label, keep theirs). */}
       <View
         testID={`warmup-targets-${exId}`}
+        pointerEvents="box-none"
         style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 4, minHeight: GYM_TARGET, flexShrink: 1 }}
       >
         {indices.map((i, k) => {
@@ -2538,6 +2545,18 @@ function WarmupRow({
       </View>
     </View>
   );
+}
+
+/**
+ * The warm-up label's slop at large text: half of what its line is short of MIN_TARGET, plus 1 dp,
+ * above and below (at least 6 dp each; 10 before the line is measured). On the device the 2.0 line
+ * is 30 dp: 10 dp above (the weight row is 12 dp up) and 8 dp usable below (to the targets'
+ * buttons) make 48.
+ */
+export function labelSlop(height: number | null): { top: number; bottom: number } {
+  // 1 dp more than half each side: below, the targets' own buttons start a little inside the slop.
+  const half = height === null ? 10 : Math.max(6, Math.ceil((MIN_TARGET - height) / 2) + 1);
+  return { top: half, bottom: half };
 }
 
 function MachineCard({

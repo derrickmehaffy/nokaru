@@ -76,6 +76,9 @@ The `average` numbers are named constants in `targets.ts` (`BMR_CONSTANT`, `CALO
 
 ## Starting targets (`computeTargets`)
 
+These are **version 1**. Version 2 (× 1.4, and 2.0 g protein per kg of goal weight) and the
+profile's `targetsVersion` are in [`targets-v2.md`](targets-v2.md).
+
 - **BMR:** `10 × weightKg + 6.25 × heightCm − 5 × age + BMR_CONSTANT[formulaBasis]`.
 - **TDEE:** BMR × **1.2, always** (spec §10). The starting target is deliberately conservative,
   and the week-4 adaptive target corrects it. `activityLevel` ("your usual day") is stored as

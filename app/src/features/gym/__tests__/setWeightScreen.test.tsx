@@ -7,7 +7,8 @@
  * what sits above it and by the row's structure (warmupScreen.test.tsx and layoutDensity hold the
  * guards; the row here adds no line: the weight lives in the label's column at 1×).
  */
-import { Alert, PixelRatio, StyleSheet } from 'react-native';
+import { act } from 'react';
+import { Alert, DeviceEventEmitter, PixelRatio, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -15,7 +16,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { DRAFT_KEY, loadDraft } from '../draft';
-import { GymDayScreen } from '../GymDayScreen';
+import { GymDayScreen, labelSlop } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { sessionById } from '../reviewData';
 import { SETUP_SEEN_KEY } from '../setupSeen';
@@ -262,5 +263,47 @@ describe('warm-up rows', () => {
     await typeWeight('120');
     expect(legs().sets.filter((s) => s.warmup)).toHaveLength(1);
     expect(textOf(screen.getByTestId('warmup-value-leg-press-0'))).toBe('60 × 8');
+  });
+});
+
+describe('the warm-up label at large text', () => {
+  it('its slop makes the line a 48 dp target, measured (the 2.0 line is about 30 dp on the device)', async () => {
+    expect(labelSlop(30)).toEqual({ top: 10, bottom: 10 });
+    expect(labelSlop(36)).toEqual({ top: 7, bottom: 7 });
+    expect(labelSlop(46)).toEqual({ top: 6, bottom: 6 });
+    expect(labelSlop(null)).toEqual({ top: 10, bottom: 10 });
+    setDims({ ...COVER, fontScale: 2 });
+    await openDay();
+    await typeWeight('100');
+    const more = screen.getByTestId('warmup-more-leg-press');
+    expect(more.props.hitSlop).toEqual({ top: 10, bottom: 10 });
+    await fireEvent(more, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 280, height: 36 } } });
+    expect(screen.getByTestId('warmup-more-leg-press').props.hitSlop).toEqual({ top: 7, bottom: 7 });
+    // The targets' row lets the slop through between its buttons.
+    expect(screen.getByTestId('warmup-targets-leg-press').props.pointerEvents).toBe('box-none');
+  });
+});
+
+describe('the keyboard', () => {
+  it('a typed weight: the set sheet and the warm-up sheet grow by what the keyboard covers, and shrink back', async () => {
+    await openDay();
+    await typeWeight('90');
+    await fireEvent.press(screen.getByTestId(`row-weight-leg-press-${rowOf(1)}`));
+    expect(screen.queryByTestId('set-weight-sheet-keyboard-room')).toBeNull();
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
+    });
+    // The keyboard's height plus the navigation bar's inset (48 here).
+    expect(flat(screen.getByTestId('set-weight-sheet-keyboard-room')).height).toBe(348);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidHide', {});
+    });
+    expect(screen.queryByTestId('set-weight-sheet-keyboard-room')).toBeNull();
+    await fireEvent.press(screen.getByTestId('set-weight-sheet-done'));
+    await fireEvent.press(screen.getByTestId('warmup-adjust-leg-press-0'));
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
+    });
+    expect(flat(screen.getByTestId('warmup-sheet-keyboard-room')).height).toBe(348);
   });
 });
