@@ -11,12 +11,12 @@ import { as, createUser } from '../helpers/users';
 
 /** A whole profile as 1.6's profileInputOf sends it: a fixed field list without targetsVersion. */
 const v16Profile = {
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 82,
-  startWeightKg: 100,
+  goalWeightKg: 70,
+  startWeightKg: 88,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
