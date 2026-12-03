@@ -17,7 +17,8 @@
  *  - America/Los_Angeles and Pacific/Auckland: the gym's dates follow a UTC profile, not the phone
  *    (profileDate.test.tsx: the session's localDate, readiness, the incline walk's days; and
  *    todaySessionRow.test.tsx: Today's saved-session row; moveSummaryProfileDay.test.tsx, in Los
- *    Angeles only: Move's gym pick, trip and readiness re-check), and so do
+ *    Angeles only: Move's gym pick, trip and readiness re-check; sessionReview.test.tsx: the
+ *    session review's day; repeat.test.ts: a repeat's source and new session days), and so do
  *    the check-in's week, due check and weekOf, while its steps keep the phone's days
  *    (checkin/profileDay.test.tsx).
  */
@@ -51,6 +52,10 @@ const RUNS = [
   ['America/Los_Angeles', 'src/features/checkin/__tests__/profileDay.test.tsx'],
   ['Pacific/Auckland', 'src/features/checkin/__tests__/profileDay.test.tsx'],
   ['America/Los_Angeles', 'src/features/gym/__tests__/moveSummaryProfileDay.test.tsx'],
+  ['America/Los_Angeles', 'src/features/gym/__tests__/sessionReview.test.tsx'],
+  ['Pacific/Auckland', 'src/features/gym/__tests__/sessionReview.test.tsx'],
+  ['America/Los_Angeles', 'src/features/gym/__tests__/repeat.test.ts'],
+  ['Pacific/Auckland', 'src/features/gym/__tests__/repeat.test.ts'],
 ];
 
 const extra = process.argv.slice(2);
