@@ -47,11 +47,11 @@ jest.mock('expo-sqlite', () => ({
 // Fictional sample user only (the repo is public).
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
 const PROFILE = {
-  sex: 'male',
-  birthDate: '1990-03-10',
-  heightCm: 178,
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  sex: 'average',
+  birthDate: '1968-11-23',
+  heightCm: 191,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   activityLevel: 'sedentary',
   timezone: 'UTC',
   calorieTarget: null,
