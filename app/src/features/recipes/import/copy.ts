@@ -29,7 +29,7 @@ export const IMPORT_COPY = {
   linkReading: 'Reading the page…',
   linkOffline: 'Needs a connection: the page is read by your Nokaru server. Your link stays here.',
   /** Offline with both photo and link import on: one note for the whole screen. */
-  bothOffline: 'Needs a connection: your Nokaru server reads the photo or the page. Your link stays here.',
+  bothOffline: "Needs a connection: Nokaru's server reads the photo or the page. Your link stays here.",
   linkNotHttps: 'Paste the full address of a web page, starting with https://',
   linkNoRecipe: "No recipe found on that page · try another link or type it",
   linkFailed: "Couldn't read that page · check the link or try another",
