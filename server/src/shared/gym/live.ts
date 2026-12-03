@@ -140,10 +140,13 @@ export type Implausible = 'tenfold' | 'weight_far' | 'reps_range';
 /**
  * The plausibility check for `log_set` (§6, Research #517 §4): a weight that looks like a tenfold
  * slip of the plan (9 for 90), a weight 25% or more from the planned one, or reps outside 1–30. A
- * planned weight of 0 (body weight) checks reps only.
+ * spoken 0 against a weighted plan is `weight_far` (more likely misheard than a real set; QA 3). A
+ * planned weight of 0 (body weight) checks reps only. Both weights are in the same unit: the caller
+ * converts a spoken weight to the plan's unit first.
  */
 export function implausibleSet(input: { reps: number; weight: number; plannedWeight: number }): Implausible | null {
   const { reps, weight, plannedWeight: planned } = input;
+  if (planned > 0 && weight <= 0) return 'weight_far';
   if (planned > 0 && weight > 0) {
     const near = (a: number, b: number) => Math.abs(a - b) <= 0.05 * b;
     if (near(weight * 10, planned) || near(weight, planned * 10)) return 'tenfold';

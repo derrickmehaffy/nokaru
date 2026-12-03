@@ -119,7 +119,50 @@ export interface ConsentView {
   areas?: ConsentArea[];
   /** The client asked for the write scope (M7b): `write` levels and the "Read & write all" preset are offered. */
   writeOffered?: boolean;
+  /** The gym connector's screen (mcp-live-gym.md §7): its own wording, and its one area, none by default. */
+  connector?: 'main' | 'gym';
 }
+
+/**
+ * The gym connector's consent (mcp-live-gym.md §7): it names the connector, says what it can and
+ * can't do, and offers its one area. Two explicit buttons (log sets: `write`, only with the write
+ * scope; see only: `read`) and Don't allow; in Advanced the level starts at none.
+ */
+const gymForm = (t: T, v: ConsentView, vars: Record<string, string>) => {
+  const write = v.writeOffered === true;
+  const levels = (write ? WRITE_OFFER : READ_OFFER).map(
+    (l) => `<label class="check"><input type="radio" name="area_gym" value="${l}"${l === 'none' ? ' checked' : ''}><span>${escape(t(`consent.level.${l}` as CopyKey))}</span></label>`
+  );
+  return `<div class="row"><button class="secondary" type="submit" name="decision" value="deny">${escape(t('consent.deny', vars))}</button>
+<button class="primary" type="submit" name="decision" value="allow">${escape(t('consent.gym.allowRead', vars))}</button>${
+    write ? `\n<button class="primary" type="submit" name="decision" value="allow_all">${escape(t('consent.gym.allowWrite', vars))}</button>` : ''
+  }</div>
+<details><summary>${escape(t('consent.advanced', vars))}</summary>
+<fieldset><legend><strong>${escape((v.areas ?? [])[0]?.label ?? '')}</strong></legend>${levels.join('')}</fieldset>
+<div class="row"><button class="primary" type="submit" name="decision" value="allow_custom">${escape(t('consent.allowChoices', vars))}</button></div>
+</details>`;
+};
+
+/** The gym connector's consent screen (mcp-live-gym.md §7). */
+const gymConsentPage = (t: T, v: ConsentView, vars: Record<string, string>, policy: string) =>
+  page(
+    200,
+    t('consent.gym.title', vars),
+    `<h1>${escape(t('consent.gym.title', vars))}</h1>
+<p><strong>${escape(t('consent.gym.name', vars))}</strong></p>
+${v.clientName ? `<p>${escape(t(v.verified ? 'consent.calledItself' : 'consent.unverified', vars))}</p>` : ''}
+<p>${escape(t('consent.gym.can', vars))}</p>
+<p>${escape(t('consent.gym.cannot', vars))}</p>
+<p>${escape(t('consent.redirect', vars))}</p>
+${v.loopbackOnly ? `<p class="warn">${escape(t('consent.loopbackWarning', vars))}</p>` : ''}
+<p>${escape(t('consent.destination', vars))}</p>
+<p>${escape(t('consent.noSale', vars))}</p>
+<p>${escape(t('consent.withdraw', vars))}</p>
+<form method="post" action="${escape(v.action)}">${hiddenFields(v.fields)}
+${gymForm(t, v, vars)}</form>
+<p>${policy.replace(/^ · /, '')}</p>`,
+    [v.redirectOrigin]
+  );
 
 /** A health area's own checkbox, off unless ticked, with its disclosure (never in a preset). */
 const healthBox = (t: T, a: ConsentArea, vars: Record<string, string>) => {
@@ -171,6 +214,7 @@ ${plain.map((a) => areaChoice(t, a, write)).join('\n')}
 export const consentPage = (t: T, v: ConsentView) => {
   const vars = { client: v.clientHost, resource: v.resourceName, redirectHost: v.redirectHost, name: v.clientName ?? '' };
   const policy = v.privacyPolicyUrl && /^https:\/\//.test(v.privacyPolicyUrl) ? ` · <a href="${escape(v.privacyPolicyUrl)}" rel="noopener">${escape(t('consent.privacyPolicy'))}</a>` : '';
+  if (v.connector === 'gym') return gymConsentPage(t, v, vars, policy);
   return page(
     200,
     t('consent.title', vars),

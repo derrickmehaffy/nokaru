@@ -5,7 +5,7 @@ import { McpServer, ProtocolError } from '@modelcontextprotocol/server';
 
 import type { ConsentArea } from '../lib/consent-areas';
 import { createCursors, CursorError } from '../lib/cursor';
-import { allScopes } from '../config';
+import { allScopes, connectorKey, resourceNameOf, type McpConnector } from '../config';
 import { pluginConfig } from '../routes';
 import type { AccessGrant } from './tokens';
 
@@ -62,6 +62,22 @@ export interface ToolDefinition {
   outputSchema?: unknown;
   /** `readOnlyHint: true` (a read tool), or false with `destructiveHint` declared (a write tool). */
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean } & Record<string, unknown>;
+  /**
+   * The connector that serves the tool (mcp-live-gym.md §7): `main` (the default) or `gym`. A grant
+   * sees, and can call, only its own connector's tools.
+   */
+  connector?: McpConnector;
+  /**
+   * The caps a write tool counts against: `write` (M7's writeCaps, the default) or `live` (the live
+   * gym commands' liveCaps, mcp-live-gym.md §8). Either way every attempt counts.
+   */
+  caps?: 'write' | 'live';
+  /**
+   * What the audit row records of a call that answered (ids and enums only, never values): its
+   * status (default `ok`), the id it touched (default the answer's `documentId`) and, for an undo,
+   * the id it reverted.
+   */
+  audit?(args: Record<string, unknown>, data: Record<string, unknown>): { status?: string; entryId?: string | null; revertedId?: string | null };
   handler(args: Record<string, unknown>, ctx: ToolContext<never, never>): Promise<Record<string, unknown>>;
 }
 
@@ -82,8 +98,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
    * answers true for the grant (M7: the areas it reads). Default: every tool the scope allows.
    */
   let visibleFor: (tool: ToolDefinition, grant: AccessGrant) => boolean = () => true;
-  /** The app's areas for the per-area consent screen (setConsentAreas); none means the old screen. */
-  let areas: ConsentArea[] = [];
+  /** The app's areas for each connector's per-area consent screen (setConsentAreas); none means the old screen. */
+  const areas = new Map<McpConnector, ConsentArea[]>();
   const secret = () => createHash('sha256').update(`end-users-mcp cursor|${(strapi.config.get('server.app.keys') as string[] | undefined)?.join(',') ?? ''}`).digest('hex');
 
   const call = async (tool: ToolDefinition, args: Record<string, unknown>, grant: AccessGrant) => {
@@ -112,16 +128,20 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     // M7b: a write is reserved against the caps before it runs. The reservation is its audit row,
     // so every attempt counts, whatever its result; one refused by the cap doesn't
     let reserved: number | null = null;
+    const live = writes && tool.caps === 'live';
     if (writes) {
-      reserved = await audits.reserveWrite({ userId: grant.userId, grantId: grant.grantId, clientId: grant.clientId, tool: tool.name, scope: grant.scope.join(' ') }, pluginConfig().writeCaps);
+      const entry = { userId: grant.userId, grantId: grant.grantId, clientId: grant.clientId, tool: tool.name, scope: grant.scope.join(' ') };
+      reserved = live ? await audits.reserveLive(entry, pluginConfig().liveCaps) : await audits.reserveWrite(entry, pluginConfig().writeCaps);
       if (reserved === null) {
         await audits.record({ userId: grant.userId, clientId: grant.clientId, tool: tool.name, scope: grant.scope.join(' '), status: 'capped', latencyMs: Date.now() - started, grantId: grant.grantId });
-        return { isError: true, content: [{ type: 'text' as const, text: 'Too many changes today (429): the daily limit on changes from Claude is reached. It resets at 00:00 UTC; until then, make changes in the app.' }] };
+        // A live command's refusal is sayable (mcp-live-gym.md §8): never a number
+        const text = live ? 'That’s the limit for now. Log the rest in the app.' : 'Too many changes today (429): the daily limit on changes from Claude is reached. It resets at 00:00 UTC; until then, make changes in the app.';
+        return { isError: true, content: [{ type: 'text' as const, text }] };
       }
     }
-    const audit = (status: string, resultChars?: number, entryDocumentId?: string | null) =>
+    const audit = (status: string, resultChars?: number, entryDocumentId?: string | null, revertedId?: string | null) =>
       reserved !== null
-        ? audits.finishWrite(reserved, { status, latencyMs: Date.now() - started, resultChars, entryDocumentId })
+        ? audits.finishWrite(reserved, { status, latencyMs: Date.now() - started, resultChars, entryDocumentId, revertedId })
         : audits.record({ userId: grant.userId, clientId: grant.clientId, tool: tool.name, scope: grant.scope.join(' '), status, latencyMs: Date.now() - started, resultChars });
     try {
       const data = await tool.handler(args, ctx as ToolContext<never, never>);
@@ -130,8 +150,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         await audit('too_large', text.length);
         return { isError: true, content: [{ type: 'text' as const, text: 'The result is too large. Ask for a shorter date range, or use the cursor to page.' }] };
       }
-      // A write tool answers the entry's documentId: the audit row names it (ids only)
-      await audit('ok', text.length, typeof data.documentId === 'string' ? data.documentId : null);
+      // A write tool answers the entry's documentId: the audit row names it (ids only). A tool with
+      // its own audit (the live commands) names its status and ids itself, never a value
+      const own = tool.audit ? tool.audit(args, data) : {};
+      await audit(own.status ?? 'ok', text.length, own.entryId !== undefined ? own.entryId : typeof data.documentId === 'string' ? data.documentId : null, own.revertedId ?? null);
       return { structuredContent: data, content: [{ type: 'text' as const, text }] };
     } catch (error) {
       if (error instanceof ProtocolError) {
@@ -139,7 +161,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         throw error;
       }
       if (error instanceof ToolError) {
-        await audit(error.status);
+        await audit(error.status, undefined, tool.audit ? (tool.audit(args, {}).entryId ?? null) : null);
         return { isError: true, content: [{ type: 'text' as const, text: error.message }] };
       }
       await audit('error');
@@ -169,6 +191,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (typeof def.scope !== 'string' || !allScopes(pluginConfig()).includes(def.scope)) {
         throw new Error(`end-users-mcp: tool ${def.name} needs a scope the server grants (${allScopes(pluginConfig()).join(', ')})`);
       }
+      if (def.connector !== undefined && def.connector !== 'main' && def.connector !== 'gym') throw new Error(`end-users-mcp: tool ${def.name} has an unknown connector`);
+      if (def.caps !== undefined && def.caps !== 'write' && def.caps !== 'live') throw new Error(`end-users-mcp: tool ${def.name} has unknown caps`);
       if (tools.has(def.name)) throw new Error(`end-users-mcp: tool ${def.name} is already registered`);
       tools.set(def.name, def);
     },
@@ -183,13 +207,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       writersFor = factory;
     },
 
-    /** The app's areas, offered on the consent screen (M7a slice 1b). */
-    setConsentAreas(defs: ConsentArea[]) {
-      areas = defs.map((d) => Object.freeze({ ...d }));
+    /** The app's areas, offered on a connector's consent screen (M7a slice 1b; the gym connector's, mcp-live-gym.md §7). */
+    setConsentAreas(defs: ConsentArea[], connector: McpConnector = 'main') {
+      areas.set(connector, defs.map((d) => Object.freeze({ ...d })));
     },
 
-    consentAreas(): ConsentArea[] {
-      return areas;
+    consentAreas(connector: McpConnector = 'main'): ConsentArea[] {
+      return areas.get(connector) ?? [];
     },
 
     /** The app's per-grant tool visibility (its areas), checked whenever a server is built for a call. */
@@ -208,10 +232,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** A fresh MCP server for one request, its tools bound to `grant`. */
     serverFor(grant: AccessGrant): McpServer {
       const config = pluginConfig();
-      const server = new McpServer({ name: config.resourceName, version: '1.0.0' }, { capabilities: { tools: {} } });
-      // A grant sees only the tools its scopes cover and its areas allow. A hidden tool isn't
-      // registered on this server, so calling it by name is the SDK's "unknown tool" and runs nothing
-      for (const tool of [...tools.values()].filter((t) => grant.scope.includes(t.scope) && visibleFor(t, grant))) {
+      const connector = connectorKey(grant.connector);
+      const server = new McpServer({ name: resourceNameOf(config, connector), version: '1.0.0' }, { capabilities: { tools: {} } });
+      // A grant sees only its own connector's tools (mcp-live-gym.md §7), and of those only the ones
+      // its scopes cover and its areas allow. A hidden tool isn't registered on this server, so
+      // calling it by name is the SDK's "unknown tool" and runs nothing
+      const own = (t: ToolDefinition) => (t.connector ?? 'main') === connector;
+      for (const tool of [...tools.values()].filter((t) => own(t) && grant.scope.includes(t.scope) && visibleFor(t, grant))) {
         const annotations = tool.annotations.readOnlyHint === false ? writeAnnotations(tool.annotations) : ANNOTATIONS;
         const meta = { title: tool.title, description: tool.description, annotations: { ...annotations, title: tool.title } };
         if (tool.inputSchema) {
