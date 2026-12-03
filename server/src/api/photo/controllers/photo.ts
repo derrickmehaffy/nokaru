@@ -256,6 +256,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         });
       }
       const data: Record<string, unknown> = { ...parsed.data };
+      // portion-questions.md §1: only the estimator sets amountGuess, so the client's items (a
+      // preview the app sends back) carry none; this route's own estimate below may set them
+      if (Array.isArray(data.items)) data.items = limitAmountGuesses(data.items as Array<{ calories: number; fixed?: string | null }>, { none: true });
       // A receipt is never uploaded (photo.md "Receipt photos"): its meal is a plain JSON create
       if (data.photoKind != null) fail(400, 'invalid_data', 'A receipt meal is saved without its photo');
 
