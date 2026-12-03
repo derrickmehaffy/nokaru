@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
+import type { Profile } from '@nokaru/shared';
 
 import { getMe, signOut } from '@/auth/client';
 import { pfmt, photoCopy } from '@/features/progress/body/photos/copy';
@@ -82,6 +83,21 @@ export function AppearancePicker() {
 
 type Me = MeResponse | 'offline' | null;
 
+/**
+ * With nothing pending, the newer of the /api/me copy and the cached profile (by the server's
+ * `updatedAt`; the /api/me copy on a tie). A background flush caches the server's saved answer
+ * after this screen fetched /api/me: without this the rows showed the old copy until the screen
+ * remounted (QA 2 on #565).
+ */
+export function newerProfile(fetched: unknown, cached: Profile | null): unknown {
+  if (fetched == null) return cached;
+  if (!cached) return fetched;
+  const at = (fetched as { updatedAt?: unknown }).updatedAt;
+  const fetchedAt = typeof at === 'string' ? Date.parse(at) : NaN;
+  const cachedAt = Date.parse(cached.updatedAt);
+  return Number.isFinite(fetchedAt) && !(cachedAt > fetchedAt) ? fetched : Number.isFinite(cachedAt) ? cached : fetched;
+}
+
 export function SettingsHome() {
   const { t } = useTheme();
   const router = useRouter();
@@ -118,7 +134,7 @@ export function SettingsHome() {
   const cached = useProfile((s) => s.profile);
   const pendingPatch = useProfilePatch((s) => s.record?.patch ?? null);
   const changePending = pendingPatch !== null && Object.keys(pendingPatch).length > 0;
-  const source = changePending ? cached : me && me !== 'offline' ? me.profile : cached;
+  const source = changePending ? cached : newerProfile(me && me !== 'offline' ? me.profile : null, cached);
   const targets = targetSummary(source as Record<string, unknown> | null);
   const targetSub = (field: 'calorieTarget' | 'proteinTargetG', usual: string) =>
     pendingPatch && field in pendingPatch ? settingsCopy['settings.savePending'] : usual;
@@ -307,7 +323,7 @@ export function SettingsHome() {
       ) : null}
 
       {medicationRowShown(me && me !== 'offline' ? me.profile : null) ? (
-        <MedicationRow db={db} profile={(changePending ? cached : me && me !== 'offline' ? me.profile : cached) as Record<string, unknown> | null} />
+        <MedicationRow db={db} profile={source as Record<string, unknown> | null} />
       ) : null}
 
       <Section title="Food">
