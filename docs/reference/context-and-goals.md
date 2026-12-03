@@ -63,7 +63,7 @@ Related briefs, linked rather than repeated: [weight-trend.md](weight-trend.md) 
 - **Synthetic example** (inference, least-squares over 21 days):
   - Someone at 70 kg loses a steady 0.25 kg a week, about **0.36%/week**, so the check-in says "on track".
   - Add a **+0.45 kg period bump** over the last 5 days, and the slope reads **0.12%/week**, which gets the slow offer.
-  - Add instead **+0.86 kg from creatine** started in week 2, building up over 3–4 weeks as the evidence describes, and the slope reads about **+0.07%/week**: a slight gain, so the slow offer again. (Only if the whole 0.86 kg arrived at once would the window read as a larger gain.)
+  - Add instead **+0.86 kg from creatine** started in week 2, building up over 3–4 weeks as the evidence describes, and the slope reads a loss of only about **0.07%/week**, far below on track, so the slow offer fires again. (If the whole 0.86 kg arrived at once, the window would read as a gain.)
 - **The offer is only an offer** ("offers, never automatic"). That's why the weigh-in tags were rejected for v1 (spec decision memo item 23, 2026-11-28). The harm is a wrong suggestion, not a wrong change.
 
 ### Evidence it helps
