@@ -33,6 +33,7 @@ import { hasStepsPermission, MAX_DAYS, stepsByLocalDay } from './hc';
 import { canReadSteps } from './connection';
 import { readHealthState, setHealthState } from './healthState';
 import { readWeights } from './readWeights';
+import { readRecovery } from './recovery/readRecovery';
 import { readSleep } from './sleep/readSleep';
 import { dailySteps } from './schema';
 
@@ -135,10 +136,12 @@ export function readStepsBeforeSync(db: Db): Promise<void> | null {
   if (inFlight) return inFlight;
   if (!canReadSteps() || sampleStepsHere()) return null;
   const at = { now: new Date(clockNow()), tz: deviceTimeZone() };
-  // Steps, then scale weigh-ins (P3) and sleep nights (P7); each a no-op unless its switch is on
+  // Steps, then scale weigh-ins (P3), sleep nights (P7) and the recovery hint's nights (P11, after
+  // sleep so its nights are there to tie to); each a no-op unless its switch is on
   const run = readSteps(db, at)
     .then(() => readWeights(db, at))
     .then(() => readSleep(db, at))
+    .then(() => readRecovery(db, at))
     .then(() => undefined)
     .catch((e: unknown) => console.warn('health: reading steps failed', e))
     .finally(() => {

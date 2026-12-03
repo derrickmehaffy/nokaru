@@ -7,6 +7,8 @@
  *
  * The sample nights (P7) sit here too: three nights ending 06:30 on the last three mornings, 7 h 30 m
  * in bed (two staged, the last unstaged), written and deleted the same way (WRITE_SLEEP, debug only).
+ * So do the sample resting heart rates (P11): 20 steady mornings, then 2 raised, so the recovery hint
+ * shows (WRITE_RESTING_HEART_RATE, debug only).
  */
 import { useState } from 'react';
 import { Text } from 'react-native';
@@ -15,7 +17,7 @@ import { now } from '@/data/clock';
 import { Row } from '@/features/settings/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { label } from '@/theme/type';
-import { deleteSampleSleep, deleteSampleWeights, insertSampleSleep, insertSampleWeights } from './hc';
+import { deleteSampleRecovery, deleteSampleSleep, deleteSampleWeights, insertSampleRecovery, insertSampleSleep, insertSampleWeights } from './hc';
 
 export function DevWeightRows() {
   const { t } = useTheme();
@@ -62,6 +64,27 @@ export function DevWeightRows() {
         onPress={() => {
           deleteSampleSleep()
             .then(() => setNote('Sample nights deleted from Health Connect.'))
+            .catch((e: unknown) => setNote(e instanceof Error ? e.message : 'Could not delete the samples.'));
+        }}
+      />
+      <Row
+        testID="dev-insert-recovery"
+        icon="monitor_heart"
+        title="Insert sample resting heart rates"
+        sub="20 steady mornings, then 2 raised, into this emulator's Health Connect"
+        onPress={() => {
+          insertSampleRecovery(now())
+            .then((n) => setNote(`${n} sample resting heart rates written to Health Connect. Turn on the recovery hint, then Sync.`))
+            .catch((e: unknown) => setNote(e instanceof Error ? e.message : 'Could not write the samples.'));
+        }}
+      />
+      <Row
+        testID="dev-delete-recovery"
+        icon="undo"
+        title="Delete sample resting heart rates"
+        onPress={() => {
+          deleteSampleRecovery()
+            .then(() => setNote('Sample resting heart rates deleted from Health Connect.'))
             .catch((e: unknown) => setNote(e instanceof Error ? e.message : 'Could not delete the samples.'));
         }}
         last

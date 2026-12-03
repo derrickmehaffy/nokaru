@@ -129,10 +129,12 @@ afterEach(() => {
 it('review → Edit sets → Set 2’s weight → Save: one update with the whole sets, only Set 2 changed', async () => {
   await openEdit();
   // Every control has a spoken label; Save and Cancel are pinned below the list
-  expect(screen.getByTestId('row-weight-edit-o2').props.accessibilityLabel).toBe('Set 2, 90 pounds, change weight');
-  expect(screen.getByTestId('row-weight-edit-o0').props.accessibilityLabel).toBe('Warm-up 1, 45 pounds, change weight');
+  // A weighted set's weight target also opens its ⋯ actions (#544 follow-up): said so
+  expect(screen.getByTestId('row-weight-edit-o2').props.accessibilityLabel).toBe('Set 2, 90 pounds, change weight, more options');
+  expect(screen.getByTestId('row-weight-edit-o2').props.accessibilityHint).toBe("Opens a sheet to change this set's weight, with its other options");
+  expect(screen.getByTestId('row-weight-edit-o0').props.accessibilityLabel).toBe('Warm-up 1, 45 pounds, change weight, more options');
   expect(screen.getByTestId('edit-done-o2').props.accessibilityLabel).toBe(`${NAME_A} Set 2`);
-  expect(screen.getByTestId('edit-more-o2').props.accessibilityLabel).toBe(`${NAME_A}, Set 2, more options`);
+  expect(screen.queryByTestId('edit-more-o2')).toBeNull();
   expect(screen.getByTestId(`edit-add-${A}`).props.accessibilityLabel).toBe(`Add a set to ${NAME_A}`);
   expect(screen.getByTestId('edit-save').props.accessibilityLabel).toBe('Save');
   expect(screen.getByTestId('edit-cancel').props.accessibilityLabel).toBe('Cancel');
@@ -161,24 +163,25 @@ it('review → Edit sets → Set 2’s weight → Save: one update with the whol
   await waitFor(() => expect(screen.getByTestId(`review-exercise-${A}`)).toHaveTextContent(/Set 190 lb × 10.*Set 295 lb × 9Set 3not done/));
 });
 
-it('remove a set (a setIndex gap), add a set, and warm-up ⇄ working, from the ⋯ menu', async () => {
+it('remove a set (a setIndex gap), add a set, and warm-up ⇄ working, from the ⋯ actions in the set’s sheet', async () => {
   await openEdit();
-  // Remove Set 1 (setIndex 1)
-  await fireEvent.press(screen.getByTestId('edit-more-o1'));
-  expect(screen.getByTestId('edit-menu-o1-title')).toHaveTextContent(`${NAME_A} · Set 1`);
+  // Remove Set 1 (setIndex 1): its weight target opens its sheet, the ⋯ actions under the weight
+  await fireEvent.press(screen.getByTestId('row-weight-edit-o1'));
+  expect(screen.getByTestId('set-weight-sheet-title')).toHaveTextContent(`${NAME_A} · Set 1`);
   await fireEvent.press(screen.getByTestId('edit-remove-o1'));
+  expect(screen.queryByTestId('set-weight-sheet')).toBeNull();
   expect(screen.queryByTestId('edit-set-o1')).toBeNull();
   // The old Set 2 is now numbered Set 1
-  expect(screen.getByTestId('row-weight-edit-o2').props.accessibilityLabel).toBe('Set 1, 90 pounds, change weight');
+  expect(screen.getByTestId('row-weight-edit-o2').props.accessibilityLabel).toBe('Set 1, 90 pounds, change weight, more options');
   // The warm-up becomes a working set
-  await fireEvent.press(screen.getByTestId('edit-more-o0'));
+  await fireEvent.press(screen.getByTestId('row-weight-edit-o0'));
   expect(screen.getByTestId('edit-kind-o0').props.accessibilityLabel).toBe('Make it a working set');
   await fireEvent.press(screen.getByTestId('edit-kind-o0'));
   // A lift's only set can't be removed (that is removing the exercise)
-  await fireEvent.press(screen.getByTestId('edit-more-o4'));
+  await fireEvent.press(screen.getByTestId('row-weight-edit-o4'));
   expect(screen.queryByTestId('edit-remove-o4')).toBeNull();
   expect(screen.getByTestId('edit-kind-o4').props.accessibilityLabel).toBe('Make it a warm-up');
-  await fireEvent.press(screen.getByTestId('edit-menu-close'));
+  await fireEvent.press(screen.getByTestId('set-weight-sheet-done'));
   // Add a set to A: setIndex 4, the weight of the set above
   await fireEvent.press(screen.getByTestId(`edit-add-${A}`));
   expect(screen.getByTestId('row-weight-value-edit-a1')).toHaveTextContent('90 lb');
@@ -319,7 +322,7 @@ it("an assisted lift's sets read as help in the edit too (QA 1 on #509)", async 
     .run();
   await openEdit();
   expect(screen.getByTestId('row-weight-value-edit-o4')).toHaveTextContent('30 lb of help');
-  expect(screen.getByTestId('row-weight-edit-o4').props.accessibilityLabel).toBe('Set 1, 30 pounds of help, change weight');
+  expect(screen.getByTestId('row-weight-edit-o4').props.accessibilityLabel).toBe('Set 1, 30 pounds of help, change weight, more options');
   // A loaded lift's stay plain
   expect(screen.getByTestId('row-weight-value-edit-o2')).toHaveTextContent(/^90 lb$/);
 });
@@ -350,7 +353,7 @@ it('with MAX_SETS sets in the session, no lift offers "Add a set"', async () => 
   await openEdit();
   expect(screen.queryAllByTestId(/^edit-add-/)).toHaveLength(0);
   // One removed: Add a set is back for every lift
-  await fireEvent.press(screen.getByTestId('edit-more-o9'));
+  await fireEvent.press(screen.queryByTestId('edit-more-o9') ?? screen.getByTestId('row-weight-edit-o9'));
   await fireEvent.press(screen.getByTestId('edit-remove-o9'));
   expect(screen.queryAllByTestId(/^edit-add-/)).toHaveLength(SLOTS.length);
 });
@@ -403,7 +406,8 @@ describe('Android Back while editing is Cancel', () => {
     const alert = jest.spyOn(Alert, 'alert');
     await openEdit();
     await fireEvent.press(screen.getByTestId('edit-done-o2'));
-    await fireEvent.press(screen.getByTestId('edit-more-o2'));
+    await fireEvent.press(screen.getByTestId('row-weight-edit-o2'));
+    expect(screen.getByTestId('edit-remove-o2')).toBeOnTheScreen();
     expect(await pressBack()).toBe(true);
     expect(screen.queryByTestId('edit-remove-o2')).toBeNull();
     expect(screen.getByTestId('session-edit')).toBeOnTheScreen();

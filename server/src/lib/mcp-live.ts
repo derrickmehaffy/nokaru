@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
-import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
+import { accessAllowed, type AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { EXERCISE_LIBRARY } from '../shared/gym/library';
 import { LIVE_STALE_MS, LiveCommand, LiveSnapshot, implausibleSet, projectLive, type LiveSetRef } from '../shared/gym/live';
 import { CONSENT_GATED_UIDS, LIVE_COMMAND, LIVE_SESSION, allows, connectorOf, effectiveAreas, type Level } from './mcp-areas';
@@ -19,6 +19,8 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  */
 
 const GRANT = 'plugin::end-users-mcp.mcp-grant';
+const CHANGE = 'api::mcp-change.mcp-change';
+const USER = 'plugin::end-users.user';
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -158,8 +160,9 @@ export const isFresh = (row: Pick<SessionRow, 'receivedAt'>, now: Date): boolean
 
 /**
  * The user's live grants that may append commands: on the gym connector, not revoked, with `gym`
- * at `write` in effect, on the gym wording. A command of any other grant is never returned or
- * applied (§3).
+ * at `write` in effect, on the gym wording, and the user's sharing on and in good standing (the
+ * token check's own rule, `accessAllowed`; Security on #547). A command of any other grant is never
+ * returned or applied (§3), so once sharing is off or the user is banned or demoted, none is.
  */
 export async function liveWriteGrantIds(strapi: Core.Strapi, userId: number): Promise<number[]> {
   const grants = (await strapi.db.query(GRANT).findMany({
@@ -167,23 +170,61 @@ export async function liveWriteGrantIds(strapi: Core.Strapi, userId: number): Pr
     select: ['id', 'areas', 'includeHealthConnect', 'connector', 'consentVersion'],
   })) as Array<{ id: number; areas: unknown; includeHealthConnect: boolean | null; connector: string | null; consentVersion: string | null }>;
   const wording = CONSENT_GATED_UIDS[LIVE_COMMAND] ?? [];
-  return grants
+  const ids = grants
     .filter((g) => connectorOf(g.connector) === 'gym' && wording.includes(String(g.consentVersion)) && allows(effectiveAreas(g.areas, Boolean(g.includeHealthConnect), 'gym'), 'gym', 'write'))
     .map((g) => g.id);
+  if (ids.length === 0) return ids;
+  const user = (await strapi.db.query(USER).findOne({ where: { id: userId }, select: ['documentId'] })) as { documentId: string } | null;
+  return user && (await accessAllowed(strapi, user.documentId)) ? ids : [];
+}
+
+type LiveChangeStatus = 'pending' | 'applied' | 'refused' | null;
+
+/**
+ * §8a: the `mcp-change` rows of these commands take `liveStatus`, in the caller's transaction (the
+ * same write as the commands' own change). Only the owner's gym rows.
+ */
+async function followOnChanges(strapi: Core.Strapi, userId: number, clientIds: string[], liveStatus: LiveChangeStatus): Promise<void> {
+  if (clientIds.length === 0) return;
+  const rows = (await strapi.db.query(CHANGE).findMany({ where: { owner: { id: userId }, type: 'gym', entryDocumentId: { $in: clientIds } }, select: ['id'] })) as Array<{ id: number }>;
+  if (rows.length === 0) return;
+  await strapi.db.query(CHANGE).updateMany({ where: { id: { $in: rows.map((r) => r.id) } }, data: { liveStatus } });
 }
 
 /**
- * Security on #520 (option: marked on the server): a revoked grant's pending commands, or those of a
- * grant whose `gym` level dropped below `write`, are marked `refused` with `invalid`, so the pending
- * list never returns them and the projection never counts them. Run before every pending list and
- * after every change of a grant in the app; the projection also filters them, for a revocation that
- * happened elsewhere (SEC-054, a ban). First write wins: only `pending` rows are touched.
+ * Marks the owner's pending commands matching `where` refused with `refusal` (first write wins: only
+ * `pending` rows), and their change rows with them (§8a). Run inside the owner's live lock, so the
+ * rows read are the rows marked; if the count says otherwise, only those now refused this way follow.
+ */
+async function refusePending(strapi: Core.Strapi, userId: number, where: Record<string, unknown>, refusal: string): Promise<number> {
+  const rows = (await strapi.db.query(LIVE_COMMAND).findMany({ where: { ...where, ownerId: userId, status: 'pending' }, select: ['id', 'clientId'] })) as Array<{ id: number; clientId: string }>;
+  if (rows.length === 0) return 0;
+  const ids = rows.map((r) => r.id);
+  const { count } = (await strapi.db.query(LIVE_COMMAND).updateMany({ where: { id: { $in: ids }, status: 'pending' }, data: { status: 'refused', refusal } })) as { count: number };
+  if (count === 0) return 0;
+  const changed =
+    count === rows.length ? rows : ((await strapi.db.query(LIVE_COMMAND).findMany({ where: { id: { $in: ids }, status: 'refused', refusal }, select: ['clientId'] })) as Array<{ clientId: string }>);
+  await followOnChanges(strapi, userId, changed.map((r) => r.clientId), 'refused');
+  return count;
+}
+
+/** The dead-grant refusal, for a caller already holding the owner's live lock. */
+async function refuseDeadInLock(strapi: Core.Strapi, userId: number): Promise<number> {
+  const live = await liveWriteGrantIds(strapi, userId);
+  return refusePending(strapi, userId, live.length > 0 ? { grantId: { $notIn: live } } : {}, 'invalid');
+}
+
+/**
+ * Security on #520 (option: marked on the server): a revoked grant's pending commands, those of a
+ * grant whose `gym` level dropped below `write`, and every one once the user's sharing is off or
+ * they're no longer in good standing, are marked `refused` with `invalid`, so the pending list never
+ * returns them and the projection never counts them. Run before every pending list and result, and
+ * after every change of a grant or of sharing in the app; the projection also filters them, for a
+ * revocation that happened elsewhere (SEC-054, a ban). First write wins: only `pending` rows are
+ * touched, and their change rows follow (§8a). Under the owner's live lock, in one transaction.
  */
 export async function refuseDeadGrantCommands(strapi: Core.Strapi, userId: number): Promise<number> {
-  const live = await liveWriteGrantIds(strapi, userId);
-  const where: Record<string, unknown> = { ownerId: userId, status: 'pending' };
-  if (live.length > 0) where.grantId = { $notIn: live };
-  return ((await strapi.db.query(LIVE_COMMAND).updateMany({ where, data: { status: 'refused', refusal: 'invalid' } })) as { count: number }).count;
+  return withLiveLock(strapi, userId, () => refuseDeadInLock(strapi, userId));
 }
 
 /** The set's details from the snapshot (planned values, counted as the phone counts them). */
@@ -344,7 +385,15 @@ function mustAllow(grant: Pick<AccessGrant, 'areas' | 'includeHealthConnect' | '
 
 type NewCommand = { kind: 'set_done' | 'do_later' | 'undo'; expectedSet?: LiveSetRef | null; reps?: number | null; weight?: number | null; unit?: 'lb' | 'kg' | null; undoes?: string | null };
 
-/** Appends one command, validated with the shared schema first (§3). `at` is the server's time, never a client value. */
+/** Which tool appended each kind of command: the change row's `tool` (§8a). */
+const TOOL_OF = { set_done: 'log_set', do_later: 'do_later', undo: 'undo_last' } as const;
+
+/**
+ * Appends one command, validated with the shared schema first (§3). `at` is the server's time, never
+ * a client value. In the same transaction (the caller's live lock), its row in "Recent changes by
+ * Claude" (§8a): ids, the tool, the grant and the time, `liveStatus` pending. No snapshot and no
+ * values: a live command never changes a stored record.
+ */
 async function append(strapi: Core.Strapi, grant: AccessGrant, view: View, clientId: string, cmd: NewCommand, now: Date): Promise<void> {
   const parsed = LiveCommand.safeParse({
     clientId,
@@ -376,6 +425,21 @@ async function append(strapi: Core.Strapi, grant: AccessGrant, view: View, clien
       at: now,
       status: 'pending',
       refusal: null,
+    },
+  });
+  await strapi.db.query(CHANGE).create({
+    data: {
+      owner: grant.userId,
+      grantId: grant.grantId,
+      tool: TOOL_OF[c.kind],
+      type: 'gym',
+      entryDocumentId: c.clientId,
+      entryClientId: c.clientId,
+      byClient: grant.clientHost || null,
+      snapshot: null,
+      entryUpdatedAt: now,
+      liveStatus: 'pending',
+      liveSessionClientId: c.sessionClientId,
     },
   });
 }
@@ -578,12 +642,7 @@ export async function putSnapshot(strapi: Core.Strapi, userId: number, snapshot:
       data,
     })) as { count: number };
     if (updated.count !== 1) return { ok: false, code: held.sessionClientId === snapshot.sessionClientId ? 'stale_snapshot' : 'held_by_other_session' };
-    if (held.sessionClientId !== snapshot.sessionClientId) {
-      await strapi.db.query(LIVE_COMMAND).updateMany({
-        where: { ownerId: userId, sessionClientId: held.sessionClientId, status: 'pending' },
-        data: { status: 'refused', refusal: 'not_this_session' },
-      });
-    }
+    if (held.sessionClientId !== snapshot.sessionClientId) await refusePending(strapi, userId, { sessionClientId: held.sessionClientId }, 'not_this_session');
     return { ok: true };
   });
 }
@@ -598,7 +657,7 @@ export async function deleteSnapshot(strapi: Core.Strapi, userId: number, sessio
     const held = await sessionOf(strapi, userId);
     if (!held || (session !== null && held.sessionClientId !== session)) return;
     await strapi.db.query(LIVE_SESSION).deleteMany({ where: { id: held.id } });
-    await strapi.db.query(LIVE_COMMAND).updateMany({ where: { ownerId: userId, sessionClientId: held.sessionClientId, status: 'pending' }, data: { status: 'refused', refusal: 'session_closed' } });
+    await refusePending(strapi, userId, { sessionClientId: held.sessionClientId }, 'session_closed');
   });
 }
 
@@ -616,7 +675,10 @@ export async function pendingCommands(strapi: Core.Strapi, userId: number, sessi
 /**
  * `POST /api/me/live-commands/:clientId/result` (§3): the first write wins, by a conditional
  * update (`WHERE status = 'pending'`); a command already marked keeps its first result. Null when
- * it isn't the caller's.
+ * it isn't the caller's. Under the owner's live lock, in one transaction: a dead grant's commands
+ * (revoked, below write, sharing off, not in good standing) are refused `invalid` first, so the
+ * phone can't apply one; and the change row (§8a) follows only when this update changed the
+ * command (QA 3 on #547: its affected-row count), so a losing result never lands there.
  */
 export async function markCommand(
   strapi: Core.Strapi,
@@ -624,9 +686,16 @@ export async function markCommand(
   clientId: string,
   result: { status: 'applied' | 'refused'; refusal?: string | null }
 ): Promise<{ clientId: string; status: string; refusal: string | null } | null> {
-  await strapi.db.query(LIVE_COMMAND).updateMany({ where: { clientId, ownerId: userId, status: 'pending' }, data: { status: result.status, refusal: result.status === 'refused' ? (result.refusal ?? null) : null } });
-  const row = (await strapi.db.query(LIVE_COMMAND).findOne({ where: { clientId, ownerId: userId }, select: ['clientId', 'status', 'refusal'] })) as { clientId: string; status: string; refusal: string | null } | null;
-  return row ? { clientId: row.clientId, status: row.status, refusal: row.refusal ?? null } : null;
+  return withLiveLock(strapi, userId, async () => {
+    await refuseDeadInLock(strapi, userId);
+    const { count } = (await strapi.db.query(LIVE_COMMAND).updateMany({
+      where: { clientId, ownerId: userId, status: 'pending' },
+      data: { status: result.status, refusal: result.status === 'refused' ? (result.refusal ?? null) : null },
+    })) as { count: number };
+    if (count === 1) await followOnChanges(strapi, userId, [clientId], result.status);
+    const row = (await strapi.db.query(LIVE_COMMAND).findOne({ where: { clientId, ownerId: userId }, select: ['clientId', 'status', 'refusal'] })) as { clientId: string; status: string; refusal: string | null } | null;
+    return row ? { clientId: row.clientId, status: row.status, refusal: row.refusal ?? null } : null;
+  });
 }
 
 /** Whether the user has a live grant that may log sets: the PUT's `voice` (§2). */
@@ -634,11 +703,21 @@ export const hasVoice = async (strapi: Core.Strapi, userId: number): Promise<boo
 
 /**
  * The daily purge (§3): commands older than 7 days, and snapshots not updated for as long (a
- * snapshot closes within hours; nothing keeps one). Answers how many of each.
+ * snapshot closes within hours; nothing keeps one). A command purged while still `pending`, so
+ * never settled, has its change row's `liveStatus` set to null (unknown) in the same transaction;
+ * a settled one's row keeps its status for the rest of its 30 days (§8a). A command's `clientId` is
+ * unique, so it names one gym change row. Answers how many of each.
  */
 export async function purgeLive(strapi: Core.Strapi, now = new Date()): Promise<{ commands: number; sessions: number }> {
   const cutoff = new Date(now.getTime() - LIVE_COMMAND_RETENTION_DAYS * DAY);
-  const commands = ((await strapi.db.query(LIVE_COMMAND).deleteMany({ where: { at: { $lt: cutoff } } })) as { count: number }).count;
+  const commands = (await strapi.db.transaction(async () => {
+    const unsettled = (await strapi.db.query(LIVE_COMMAND).findMany({ where: { at: { $lt: cutoff }, status: 'pending' }, select: ['clientId'] })) as Array<{ clientId: string }>;
+    for (let i = 0; i < unsettled.length; i += 500) {
+      const ids = unsettled.slice(i, i + 500).map((r) => r.clientId);
+      await strapi.db.query(CHANGE).updateMany({ where: { type: 'gym', entryDocumentId: { $in: ids } }, data: { liveStatus: null } });
+    }
+    return ((await strapi.db.query(LIVE_COMMAND).deleteMany({ where: { at: { $lt: cutoff } } })) as { count: number }).count;
+  })) as number;
   const sessions = ((await strapi.db.query(LIVE_SESSION).deleteMany({ where: { receivedAt: { $lt: cutoff } } })) as { count: number }).count;
   return { commands, sessions };
 }

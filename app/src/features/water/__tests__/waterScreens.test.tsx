@@ -13,8 +13,7 @@ import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
-import { reminderCopy } from '@/features/reminders/copy';
-import { resetReminderPrefs, setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
+import { resetReminderPrefs, setReminderPref, useReminderPrefs } from '@/features/reminders/prefs';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -143,20 +142,19 @@ it('metric: ml everywhere (250 / 500 ml, a 1,900 ml goal)', async () => {
   expect(total()).toBe(500);
 });
 
-// QA 2 on #252: a window that ends before it starts was refused with no word
-it('Settings › Water reminder: an end before the start is refused and says so; a good end clears it', async () => {
+// The reminder budget (#495): water picks windows (at most one in each, at most 3 a day), never a 2-hourly span
+it('Settings › Water reminder: one per chosen window; the last window can’t be removed', async () => {
   resetReminderPrefs();
-  setWaterReminderPref({ on: true, from: '20:45', to: '21:00' });
+  setReminderPref('water', { on: true });
   await renderRouter(routes(), { initialUrl: '/settings/water' });
-  expect(screen.getByText(/^Around every 2 hours/)).toBeOnTheScreen();
-  await fireEvent.press(screen.getByTestId('water-reminder-to'));
-  await fireEvent.press(await screen.findByRole('radio', { name: timeLabel('20:30') }));
-  expect(await screen.findByTestId('water-reminder-backwards')).toHaveTextContent(reminderCopy['water.backwards']);
-  expect(useReminderPrefs.getState().prefs.water).toMatchObject({ from: '20:45', to: '21:00' });
-  await fireEvent.press(screen.getByTestId('water-reminder-to'));
-  await fireEvent.press(await screen.findByRole('radio', { name: timeLabel('22:00') }));
-  expect(screen.queryByTestId('water-reminder-backwards')).toBeNull();
-  expect(useReminderPrefs.getState().prefs.water.to).toBe('22:00');
+  expect(screen.getByText('Around 8:00 AM, 2:00 PM, 8:00 PM · skipped if you just had some')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId('water-reminder-afternoon'));
+  expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['morning', 'evening']);
+  await fireEvent.press(screen.getByTestId('water-reminder-morning'));
+  await fireEvent.press(screen.getByTestId('water-reminder-evening'));
+  expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['evening']);
+  await fireEvent.press(screen.getByTestId('water-reminder-afternoon'));
+  expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['afternoon', 'evening']);
   resetReminderPrefs();
 });
 
