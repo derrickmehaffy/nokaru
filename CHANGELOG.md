@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **GPS distance for outdoor workouts.** Track a walk or run with your phone's location, only while that workout is open, with live pace (#413).
 - **Weigh-ins from a smart scale.** Weigh-ins from Health Connect appear in your weight history; you pick which app's readings to use (#426, #446, #448).
-- **Sleep in the check-in.** Last nights' sleep from Health Connect shows as one line in the weekly check-in (#450, #453, #460).
+- **Sleep in the check-in.** Your recent nights' sleep from Health Connect shows as one line in the weekly check-in (#450, #453, #460).
 - **How hard was it?** Rate a gym session's effort on the review; History shows it, and Progress shows your weekly effort (#449, #452, #484).
 - **Import a recipe.** From a photo of a printed recipe, or by pasting a link to a recipe page (#455, #456, #458, #462, #464, #477, #506, #543).
 - **Sets per muscle.** This week's working sets for each muscle group on Progress, with a body map (#461, #463, #474).
