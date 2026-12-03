@@ -11,12 +11,13 @@
  */
 import { LiveSnapshot } from '@nokaru/shared';
 
-import { removeWarmup, setWeight, warmupToWorking, type DraftSet, type GymDraft } from '../../draft';
+import { changeGym, removeWarmup, reselect, setWeight, warmupToWorking, type DraftSet, type GymDraft } from '../../draft';
 import type { SlotId } from '../../library';
+import { swapTo } from '../../swap';
 import { syncWarmups } from '../../warmupSync';
 import { applyLiveCommands } from '../apply';
 import { buildSnapshot, LIVE_KEY_LIMIT, stampLiveKeys } from '../snapshot';
-import { liveDraft, setDone, T0 } from '../testing';
+import { bigBox, liveDraft, setDone, T0 } from '../testing';
 
 const NOW = T0 + 30 * 60_000;
 const LEG: SlotId = 'leg-press';
@@ -140,6 +141,26 @@ describe('QA 3 on #554: keys stay unique and under 60', () => {
       expect(new Set(ks).size).toBe(ks.length);
       expect(ks.every((k) => k < LIVE_KEY_LIMIT)).toBe(true);
     }
+  });
+
+  it('a re-pick and a re-pick back give the lift fresh rows with new working keys: an old command is refused (QA 1 on #562)', () => {
+    const d = liveDraft();
+    const CHEST: SlotId = 'chest-press';
+    const old = d.exercises[CHEST].sets.map((s) => s.liveKey);
+    // The machine busy: the slot re-picks a swap with fresh rows (reselect); then the gym is picked
+    // again with the machine free, and the slot re-picks it, fresh rows again (changeGym)
+    const swapped = stampLiveKeys(reselect({ ...d, busy: [CHEST] }));
+    expect(swapped.exercises[CHEST].exercise).not.toBe(CHEST);
+    const lastUsed = Object.fromEntries(Object.keys(d.exercises).map((s) => [s, s])) as Record<SlotId, string>;
+    const back = stampLiveKeys(changeGym(swapped, { gym: bigBox(), lastUsed, last: {} }));
+    expect(back.exercises[CHEST].exercise).toBe(CHEST);
+    // A swap keeps its rows (swap.ts swapTo), and so their keys: that's the same set
+    expect(stampLiveKeys(swapTo(swapTo(d, CHEST, 'db-bench'), CHEST, CHEST)).exercises[CHEST].sets.map((s) => s.liveKey)).toEqual(old);
+    const fresh = back.exercises[CHEST].sets.map((s) => s.liveKey!);
+    expect(fresh.length).toBeGreaterThan(0);
+    for (const k of fresh) expect(old).not.toContain(k);
+    const out = applyLiveCommands(back, [setDone(1, { exerciseId: CHEST, setIndex: old[0]! }, { weight: 0 })], { now: NOW });
+    expect(out.posts[0].result).toEqual({ status: 'refused', refusal: 'changed' });
   });
 
   it('a key is never given twice, even after its row is gone', () => {

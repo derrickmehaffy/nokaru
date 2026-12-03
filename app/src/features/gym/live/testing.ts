@@ -68,6 +68,8 @@ export function createFakeLiveServer() {
     calls: [] as { method: string; path: string; body?: unknown }[],
     /** The next request fails with this (then it clears). */
     failNext: null as ApiError | null,
+    /** While set, the pending GET waits for it (a slow poll). */
+    pendingHold: null as Promise<void> | null,
   };
   const gate = (method: string, path: string, body?: unknown) => {
     s.calls.push({ method, path, body });
@@ -102,6 +104,7 @@ export function createFakeLiveServer() {
     },
     async pending(session) {
       gate('GET', `/api/me/live-commands?session=${session}&status=pending`);
+      if (s.pendingHold) await s.pendingHold;
       return s.commands.filter((c) => c.sessionClientId === session && c.status === 'pending').map((c) => c.command);
     },
     async result(clientId, result) {

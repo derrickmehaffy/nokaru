@@ -7,7 +7,7 @@
 import * as SecureStore from 'expo-secure-store';
 import Storage from 'expo-sqlite/kv-store';
 
-import { AUTH_TOKEN_KEY, resetUnauthorized } from '@/api/client';
+import { AUTH_TOKEN_KEY, onUnauthorized, resetUnauthorized } from '@/api/client';
 import { signOut } from '@/auth/client';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { DRAFT_KEY, saveDraft } from '@/features/gym/draft';
@@ -93,7 +93,15 @@ it("a chosen sign-out with photos and a 401 on the live DELETE leaves no 'photos
   setPhotosOn(true);
   mockNames.push(`${'a'.repeat(32)}.jpg`);
   deleteAnswer = async () => json({ error: { status: 401 } }, 401);
-  await signOut();
+  // The app's 401 handling (auth/gate.tsx: expireSession) never hears it (QA 1 on #562)
+  const unauthorized = jest.fn();
+  const off = onUnauthorized(unauthorized);
+  try {
+    await signOut();
+  } finally {
+    off();
+  }
+  expect(unauthorized).not.toHaveBeenCalled();
   expect(calls).toContain('DELETE /api/me/live-session');
   expect(Storage.getItemSync(PHOTOS_REMOVED_KEY)).toBeNull();
   expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
