@@ -8,6 +8,8 @@ import type { Db } from '@/data/db';
 import { useDb } from '@/data/DbProvider';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
 import { Section, SettingsScreen } from '@/features/settings/ui';
+import { waterEntries } from '@/features/water/schema';
+import { formatAmount, unitFor } from '@/features/water/units';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -27,6 +29,7 @@ export const changesCopy = {
   delete_meal: 'Deleted a meal',
   log_weight: 'Logged a weigh-in',
   mark_day_off: 'Marked a day off',
+  log_water: 'Logged water',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
   gym_log_set: 'Logged a set by voice',
   gym_do_later: 'Moved a lift to later',
@@ -57,6 +60,7 @@ export const changesCopy = {
   confirm_delete_meal: 'Bring back the meal Claude deleted?',
   confirm_log_weight: 'Remove the weigh-in Claude logged?',
   confirm_mark_day_off: 'Remove the day off Claude marked?',
+  confirm_log_water: 'Remove the water Claude logged?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -67,9 +71,10 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   delete_meal: 'delete_meal',
   log_weight: 'log_weight',
   mark_day_off: 'mark_day_off',
+  log_water: 'log_water',
 };
 
-/** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, a date. */
+/** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
 export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>, units: 'imperial' | 'metric'): string | null {
   return localEntry(db, c, units).detail;
 }
@@ -96,6 +101,11 @@ export function localEntry(
     const w = ids(weightEntries);
     const row = w ? db.select({ kg: weightEntries.weightKg, deletedAt: weightEntries.deletedAt }).from(weightEntries).where(w).get() : undefined;
     return { detail: row?.kg != null ? formatWeight(row.kg, units) : null, state: state(row) };
+  }
+  if (c.type === 'water') {
+    const w = ids(waterEntries);
+    const row = w ? db.select({ ml: waterEntries.amountMl, deletedAt: waterEntries.deletedAt }).from(waterEntries).where(w).get() : undefined;
+    return { detail: row?.ml != null ? formatAmount(row.ml, unitFor(units)) : null, state: state(row) };
   }
   const w = ids(dayOffs);
   const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
