@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasRecipeImportPhoto, serverHasBodyMeasurements, serverHasGymRepeats, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
+import { serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasGymRepeats, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -180,7 +180,7 @@ const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => b
   workout_sessions: { effort: serverHasSessionEffort, repeatOf: serverHasGymRepeats, routineId: serverHasGymRepeats, routineName: serverHasGymRepeats },
   activity_sessions: { distanceSource: serverHasGpsDistance, effort: serverHasSessionEffort },
   // Source: where a recipe came from (recipe-import.md §1). Off, a recipe keeps its Source on this phone only
-  user_recipes: { source: serverHasRecipeImportPhoto },
+  user_recipes: { source: serverHasRecipeSource },
 };
 const flaggedOff = (entity: EntityName, key: string): boolean => {
   const on = FLAGGED_FIELDS[entity]?.[key];

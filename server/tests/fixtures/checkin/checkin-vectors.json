@@ -1,5 +1,5 @@
 {
- "version": "1.2",
+ "version": "1.3",
  "date": "2026-11-29",
  "sources": [
   "spec §8.4, §8.5, §8.6, §10",
@@ -3758,6 +3758,257 @@
     "offer": null,
     "noOfferReason": "noOptionLeft"
    }
+  },
+  {
+   "name": "A1 (#525): slow, trend exactly at the goal: no cut",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "average",
+    "target": 1550,
+    "tdee": 2046.9,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.171
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500,
+    "goalWeightKg": 70,
+    "trendKg": 70
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "atGoal"
+   }
+  },
+  {
+   "name": "A1: slow, trend below the goal: no cut",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "average",
+    "target": 1550,
+    "tdee": 2046.9,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.171
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500,
+    "goalWeightKg": 70,
+    "trendKg": 68.5
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "atGoal"
+   }
+  },
+  {
+   "name": "A1: gaining, trend below the goal: no cut",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "average",
+    "target": 1550,
+    "tdee": 2046.9,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": -0.3,
+     "lossKgPerWeek": -0.256
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500,
+    "goalWeightKg": 70,
+    "trendKg": 69.2
+   },
+   "expected": {
+    "messages": [],
+    "offer": null,
+    "noOfferReason": "atGoal"
+   }
+  },
+  {
+   "name": "A1: slow, trend 0.1 kg above the goal: the usual offer",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "average",
+    "target": 1550,
+    "tdee": 2046.9,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.171
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500,
+    "goalWeightKg": 70,
+    "trendKg": 70.1
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1400,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "A1: slow, no goal or trend passed (older caller): the usual offer",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "average",
+    "target": 1550,
+    "tdee": 2046.9,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1750,
+    "prev7AvgKcal": 1800,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.171
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500,
+    "goalWeightKg": null,
+    "trendKg": null
+   },
+   "expected": {
+    "messages": [],
+    "offer": {
+     "key": "offer.slow",
+     "options": [
+      {
+       "kind": "decreaseKcal",
+       "newTarget": 1400,
+       "delta": -150
+      },
+      {
+       "kind": "increaseSteps",
+       "newStepsTarget": 9000,
+       "delta": 3000
+      }
+     ]
+    },
+    "noOfferReason": null
+   }
+  },
+  {
+   "name": "A1: at the goal, low intake still shows (safety runs first)",
+   "input": {
+    "completeWeeks": 4,
+    "asOfDay": 29,
+    "windowFromDay": 8,
+    "formulaBasis": "average",
+    "target": 1550,
+    "tdee": 2046.9,
+    "stepsTarget": 6000,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+     6,
+     7,
+     5
+    ],
+    "last7AvgKcal": 1100,
+    "prev7AvgKcal": 1150,
+    "rate": {
+     "status": "ok",
+     "lossPctPerWeek": 0.2,
+     "lossKgPerWeek": 0.171
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "stepRampAction": "hold",
+    "stepsTwoWeekAvg": 6500,
+    "goalWeightKg": 70,
+    "trendKg": 69
+   },
+   "expected": {
+    "messages": [
+     {
+      "key": "safety.lowWeek"
+     },
+     {
+      "key": "safety.lowIntake.doctor"
+     }
+    ],
+    "offer": null,
+    "noOfferReason": "atGoal"
+   }
   }
  ],
  "manualTargetClamp": [
@@ -6211,6 +6462,13 @@
   }
  ],
  "changelog": [
+  {
+   "version": "1.3",
+   "date": "2026-12-02",
+   "changes": [
+    "checkIn: 6 new cases for goalWeightKg and trendKg: with the trend at or below the goal, a slow or gaining week gives noOfferReason atGoal (Research #525, A1)"
+   ]
+  },
   {
    "version": "1.2",
    "date": "2026-11-29",
