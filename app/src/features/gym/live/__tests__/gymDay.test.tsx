@@ -184,9 +184,13 @@ describe('polling and applying', () => {
     await waitFor(() => expect(screen.getByTestId('toast')).toBeTruthy());
     const row = legRow();
     expect(stored().rest).not.toBeNull();
+    const countdown = jest.requireMock('../../restCountdown') as { clearRestCountdown: jest.Mock };
+    countdown.clearRestCountdown.mockClear();
     await fireEvent.press(screen.getByLabelText(copy['live.undo']));
     expect(stored().exercises['leg-press'].sets[row].done).toBe(false);
     expect(stored().rest).toBeNull();
+    // The screen's rest alerts are told (onRestEnded): the countdown notification goes (QA 1 on #562)
+    expect(countdown.clearRestCountdown).toHaveBeenCalled();
     expect(screen.queryByTestId('rest-dock')).toBeNull();
     expect(screen.queryByTestId(`voice-leg-press-${row}`, { includeHiddenElements: true })).toBeNull();
     await waitFor(() => expect(puts()[puts().length - 1].queue).toContainEqual(LEG_SET1));

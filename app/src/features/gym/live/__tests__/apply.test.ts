@@ -88,6 +88,46 @@ describe('set_done', () => {
   });
 });
 
+describe('a weight from the other unit (QA 1 on #562)', () => {
+  const KG_PLATES: PlateSetup = { family: 'leg-press', base: 20, available: [20, 10, 5, 2.5, 1.25], unit: 'kg', unitMismatch: false };
+  const withLeg = (unit: 'lb' | 'kg', weightText: string): GymDraft => {
+    const d = liveDraft();
+    return { ...d, exercises: { ...d.exercises, 'leg-press': { ...d.exercises['leg-press'], unit, weightText } } };
+  };
+  const platesCtx = { ...ctx, platesOf: (s: SlotId) => (s === 'leg-press' ? KG_PLATES : null) };
+
+  it('a 50 kg plate lift for a pounds user: "110 lb" (the snapshot value, or no weight said) logs 50 kg, not 47.5', () => {
+    const d = withLeg('kg', '50');
+    const said = buildSnapshot(d, { version: 0, units: 'lb', now: NOW, platesOf: platesCtx.platesOf })!.exercises.find((e) => e.exerciseId === 'leg-press')!.sets.find((x) => x.setIndex === LIVE_WORKING_BASE)!.weight;
+    expect(said).toBe(110);
+    const out = applyLiveCommands(d, [setDone(1, LEG_SET1, { weight: said, unit: 'lb' })], platesCtx);
+    expect(setAt(out.draft, LEG_SET1)).toMatchObject({ done: true, weight: 50 });
+    expect(setAt(out.draft, LEG_SET1).adjusted).toBeUndefined();
+  });
+
+  it('a 135 lb lift for a kilograms user: "60 kg" (the snapshot value) logs 135 lb, not 130', () => {
+    const d = withLeg('lb', '135');
+    const said = buildSnapshot(d, { version: 0, units: 'kg', now: NOW })!.exercises.find((e) => e.exerciseId === 'leg-press')!.sets.find((x) => x.setIndex === LIVE_WORKING_BASE)!.weight;
+    expect(said).toBe(60);
+    const out = applyLiveCommands(d, [setDone(1, LEG_SET1, { weight: said, unit: 'kg' })], ctx);
+    expect(setAt(out.draft, LEG_SET1)).toMatchObject({ done: true, weight: 135 });
+  });
+
+  it('a different weight snaps to the NEAREST loadable one, a tie going down', () => {
+    // 115 lb = 52.2 kg: 52.5 is nearer than 50 (at or below would have given 50)
+    expect(liftWeight(115, 'lb', 'kg', KG_PLATES)).toBe(52.5);
+    const out = applyLiveCommands(withLeg('kg', '50'), [setDone(1, LEG_SET1, { weight: 115, unit: 'lb' })], platesCtx);
+    expect(setAt(out.draft, LEG_SET1).weight).toBe(52.5);
+    // The grid too: 106 lb = 48.1 kg → 47.5; 140 lb = 63.5 kg → 62.5; 64 kg = 141.1 lb → 140
+    expect(liftWeight(106, 'lb', 'kg', null)).toBe(47.5);
+    expect(liftWeight(140, 'lb', 'kg', null)).toBe(62.5);
+    expect(liftWeight(64, 'kg', 'lb', null)).toBe(140);
+    // A tie: plates of 10 lb on no sled load 20 or 40; 30 lb said in kg sits halfway, and goes down
+    const tens: PlateSetup = { family: 'leg-press', base: 0, available: [10], unit: 'lb', unitMismatch: false };
+    expect(liftWeight(30 * 0.45359237, 'kg', 'lb', tens)).toBe(20);
+  });
+});
+
 describe('the doneAt clamp', () => {
   it("between the session's start and now", () => {
     const start = new Date(T0).toISOString();

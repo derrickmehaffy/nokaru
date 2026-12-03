@@ -19,7 +19,7 @@ import { MAX_WEIGHT, weightStep } from '../plan';
 import { platesPerSide } from '../plates';
 import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
-import { findLiveSet, liveRef, type PlatesOf } from './snapshot';
+import { convertWeight, findLiveSet, liveRef, type PlatesOf } from './snapshot';
 
 export interface ApplyContext {
   /** The app clock now: doneAt is never later. */
@@ -54,17 +54,35 @@ export function sameSet(a: DraftSet, b: DraftSet): boolean {
   );
 }
 
+/** The nearest of `lo` and `hi` to `w`; a tie goes down (never more than was said). */
+const nearest = (w: number, lo: number, hi: number | null) => (hi === null || w - lo <= hi - w + 1e-6 ? lo : hi);
+
 /**
  * A spoken weight for a lift in `liftUnit`: as said in the same unit; from the other unit converted,
- * then snapped to what the lift can load (its plates, at or below, when the gym has them for it in
- * this unit), else to its stepper's grid (5 lb, 2.5 kg).
+ * then snapped to the NEAREST weight the lift can load (a tie goes down): its plates, when the gym
+ * has them for it in this unit, else its stepper's grid (5 lb, 2.5 kg). Nearest, not at or below:
+ * a 50 kg lift said as "110 lb" (49.9 kg) must stay 50, not drop a plate step (QA 1 on #562).
  */
 export function liftWeight(weight: number, unit: WeightUnit, liftUnit: WeightUnit, plates: ReturnType<PlatesOf>): number {
   if (unit === liftUnit) return weight;
   const w = liftUnit === 'lb' ? kgToLb(weight) : lbToKg(weight);
-  if (plates && !plates.unitMismatch) return platesPerSide({ total: w, base: plates.base, available: plates.available }).loadable;
+  if (plates && !plates.unitMismatch) {
+    const below = platesPerSide({ total: w, base: plates.base, available: plates.available }).loadable;
+    if (below >= w) return below;
+    // Every loadable total is the sled plus pairs of plates: a multiple of twice their common unit
+    const h = (x: number) => Math.round(x * 100);
+    const sizes = plates.available.map(h).filter((x) => x > 0);
+    const g = sizes.length > 0 ? sizes.reduce((a, b) => { let x = a, y = b; while (y) [x, y] = [y, x % y]; return x; }) : 0;
+    let above: number | null = null;
+    for (let t = h(below) + 2 * g; g > 0 && t <= h(MAX_WEIGHT) && above === null; t += 2 * g) {
+      const r = platesPerSide({ total: t / 100, base: plates.base, available: plates.available });
+      if (r.exact) above = r.loadable;
+    }
+    return nearest(w, below, above);
+  }
   const step = weightStep(liftUnit);
-  return Math.round(Math.round(w / step) * step * 100) / 100;
+  const lo = Math.floor(w / step + 1e-9) * step;
+  return Math.round(nearest(w, lo, lo + step) * 100) / 100;
 }
 
 /** `at`, clamped to between the session's start and now (contract §3). */
@@ -89,12 +107,16 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): { draft: 
   const before = x.sets[row];
   if (before.done) return { draft: d, result: refused('already_done') };
   const plates = ctx.platesOf?.(slot) ?? null;
-  const weight = liftWeight(c.weight!, c.unit!, x.unit, plates);
+  // Said as the snapshot showed it (or not said: the server sends the snapshot's own value), the
+  // set's shown weight is logged unchanged: converting the rounded value back can lose a plate step
+  // (QA 1 on #562). Only a different weight is converted and snapped.
+  const shown = setWeight(x, row, plates);
+  const echoed = c.unit === x.unit ? c.weight === shown : c.weight === convertWeight(shown, x.unit, c.unit!);
+  const weight = echoed ? shown : liftWeight(c.weight!, c.unit!, x.unit, plates);
   if (!Number.isFinite(weight) || weight < 0 || weight > MAX_WEIGHT) return { draft: d, result: refused('invalid') };
   const doneAt = clampAt(c.at, d.startedAt, ctx.now);
   // As a tap: a weight other than the one shown is the set's own (a sheet's change), then the tick
   // keeps what was lifted.
-  const shown = setWeight(x, row, plates);
   let sets = weight === shown ? x.sets : withSetWeight(x.sets, row, weight);
   sets = tickSet(sets, row, doneAt, weight);
   const after: DraftSet = { ...sets[row], reps: c.reps!, byVoice: true };
