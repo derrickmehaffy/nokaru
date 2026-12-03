@@ -295,6 +295,11 @@ export interface RepeatPlan {
   sets: Partial<Record<SlotId, number>>;
   /** Per exercise (swap id when swapped): its top done working weight that session ('same' pre-fills it). */
   weights: Record<string, { weight: number; unit: WeightUnit }>;
+  /**
+   * Per exercise (swap id when swapped): each working set's own weight that session, in set order
+   * ('same' gives each working set its own). Absent in drafts from before per-set weights.
+   */
+  setWeights?: Record<string, { weights: number[]; unit: WeightUnit }>;
 }
 
 export interface StartNow {
@@ -485,13 +490,38 @@ function slotFor(
 ): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
   const w = repeat ? repeatWeight(repeat, last, sel.exercise, holdIncrease) : prefill(last, sel.exercise, holdIncrease);
+  const sets = freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined);
   return {
     exercise: sel.exercise,
     status: sel.status,
     weightText: w.weightText,
     unit: w.unit ?? 'lb',
-    sets: freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined),
+    sets: repeat ? withRepeatSetWeights(sets, repeat, sel.exercise, w) : sets,
   };
+}
+
+/**
+ * A 'same' repeat: each working set takes its own weight from the repeated session (per-set
+ * weights), as its own (`adjusted`), where it differs from the lift's pre-filled top weight; the
+ * others follow the lift's weight as usual. Only while the lift is pre-filled with that session's
+ * top weight in its unit (not a readiness hold's lower suggestion, nor a re-pick of another exercise).
+ */
+function withRepeatSetWeights(
+  sets: DraftSet[],
+  repeat: Pick<RepeatPlan, 'fill' | 'weights' | 'setWeights'>,
+  exercise: string,
+  w: { weightText: string; unit: WeightUnit | null },
+): DraftSet[] {
+  const same = repeat.fill === 'same' ? repeat.weights[exercise] : undefined;
+  const own = repeat.fill === 'same' ? repeat.setWeights?.[exercise] : undefined;
+  if (!same || !own || own.unit !== same.unit || w.unit !== same.unit || w.weightText !== formatWeight(same.weight)) return sets;
+  const lift = same.weight;
+  let k = 0;
+  return sets.map((s) => {
+    if (s.warmup) return s;
+    const weight = own.weights[k++];
+    return weight === undefined || weight === lift ? s : { ...s, weight, adjusted: true as const };
+  });
 }
 
 /**
@@ -594,12 +624,17 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
   }
   const weights: RepeatPlan['weights'] = {};
+  const setWeights: NonNullable<RepeatPlan['setWeights']> = {};
   for (const [key, list] of byVariant) {
     const top = topWorkingWeight(list, exerciseLoad(key));
-    if (top) weights[key] = { weight: top.weight, unit: top.unit };
+    if (!top) continue;
+    weights[key] = { weight: top.weight, unit: top.unit };
+    // Each working set's own, in set order (a set logged in another unit keeps the lift's top)
+    const working = list.filter((x) => !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+    setWeights[key] = { weights: working.map((x) => (x.unit === top.unit ? x.weight : top.weight)), unit: top.unit };
   }
   for (const slot of SLOTS as readonly SlotId[]) if (!order.includes(slot)) order.push(slot);
-  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights }, order };
+  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights }, order };
 }
 
 /**
