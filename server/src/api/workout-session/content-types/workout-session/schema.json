@@ -84,6 +84,18 @@
     },
     "deletedAt": {
       "type": "datetime"
+    },
+    "repeatOf": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "routineId": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "routineName": {
+      "type": "string",
+      "maxLength": 60
     }
   },
   "indexes": [

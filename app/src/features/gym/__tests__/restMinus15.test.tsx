@@ -139,10 +139,10 @@ async function advance(ms: number) {
   });
 }
 
-/** Tick leg press's warm-up set: a 90 s rest starts, and "Rest done" is scheduled for its end. */
+/** Tick leg press's Set 1: a 90 s rest starts, and "Rest done" is scheduled for its end (a warm-up's rest is shorter, warm-up ramp). */
 async function startRest() {
   await openDay();
-  await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+  await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
   await flush();
 }
 
@@ -260,7 +260,8 @@ describe('−15 s on the gym day', () => {
   });
   const ENDED = {
     vibrate: [[[0, 400, 200, 400]]],
-    now: 'Leg press · Set 1 of 1',
+    // Set 1 was ticked (startRest); leg press's warm-up is still to do.
+    now: 'Leg press · Warm-up set',
     open: true,
     panel: null,
     rest: null,
@@ -322,7 +323,7 @@ describe('−15 s on the gym day', () => {
     expect(scheduled.length).toBe(5);
     for (const s of scheduled) expect(s.date).toBeGreaterThan(s.at);
     // Backgrounded mid-rest: the reschedule is for the shortened end, still in the future.
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     await flush();
     await pressSub();
     await flush();
@@ -403,7 +404,7 @@ describe.each([
     await advance(80_000);
     await pressSub();
     expect(screen.queryByTestId('rest-panel')).toBeNull();
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     expect(screen.getByTestId('rest-expand')).toBeOnTheScreen();
   });
 

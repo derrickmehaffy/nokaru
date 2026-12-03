@@ -288,12 +288,13 @@ describe('the gym day records it', () => {
     const row = screen.queryByTestId('row-chest-press');
     if (row) await fireEvent.press(row);
   }
-  const set0 = () => loadDraft()!.exercises['chest-press'].sets[0];
+  // Chest press's Set 1: opened first (Start now), chest press is the first lift and its warm-up is row 0 (warm-up ramp).
+  const set0 = () => loadDraft()!.exercises['chest-press'].sets[1];
 
   it('a tick takes the app clock; editing reps keeps it; untick clears it; a re-tick takes the new time', async () => {
     await open();
     clockMs = T0 + 30_000;
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     expect(set0()).toMatchObject({ done: true, doneAt: T0 + 30_000 });
 
     clockMs = T0 + 45_000;
@@ -302,12 +303,12 @@ describe('the gym day records it', () => {
     expect(set0().reps).toBe(repsBefore + 1);
     expect(set0().doneAt).toBe(T0 + 30_000);
 
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     expect(set0().done).toBe(false);
     expect(set0().doneAt).toBeUndefined();
 
     clockMs = T0 + 90_000;
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     expect(set0()).toMatchObject({ done: true, doneAt: T0 + 90_000 });
   });
 });

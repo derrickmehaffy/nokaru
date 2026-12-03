@@ -13,9 +13,10 @@ import { seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { ownedWriters } from './lib/mcp-write';
+import { LIVE_TOOL_WRITERS, liveWriters } from './lib/mcp-live';
 import { nokaruTools } from './mcp-tools';
 import { toolVisible } from './lib/mcp-tool-areas';
-import { CONSENT_AREAS } from './lib/mcp-areas';
+import { CONSENT_AREAS, GYM_CONSENT_AREAS } from './lib/mcp-areas';
 import { assertEmailConfig } from './lib/email-config';
 import { aiFakeOn, assertAiFakeAllowed, installAiFake } from './lib/ai-fake';
 import { assertOffFakeAllowed, offFakeOn } from './lib/off-fake';
@@ -95,12 +96,17 @@ export default {
     setRateStore((scope, key, max, windowMs) => consumeRate(strapi, scope, key, max, windowMs));
     const registry = strapi.plugin('end-users-mcp').service('registry');
     registry.setReaders(ownedReaders(strapi));
-    // M7b: a write tool gets only its own writer, bound to the grant
-    registry.setWriters(ownedWriters(strapi));
+    // M7b: a write tool gets only its own writer, bound to the grant; a live gym tool its own
+    // command (mcp-live-gym.md §6)
+    const owned = ownedWriters(strapi);
+    const live = liveWriters(strapi);
+    registry.setWriters((grant: never, tool: string) => (Object.prototype.hasOwnProperty.call(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : owned(grant, tool)));
     // M7: a tool is listed and callable only when the grant has the areas it reads
     registry.setVisibility(toolVisible);
     // M7a: the consent screen offers a level per area
     registry.setConsentAreas(CONSENT_AREAS);
+    // The gym connector's own screen: its one area (mcp-live-gym.md §7)
+    registry.setConsentAreas(GYM_CONSENT_AREAS, 'gym');
     // The separate sharing consent lives on the profile (plan D7)
     const profiles = () => strapi.plugin('end-users').service('profile');
     strapi.plugin('end-users-mcp').service('sharing').setProvider({

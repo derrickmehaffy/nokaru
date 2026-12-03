@@ -61,6 +61,12 @@ export const TYPES: TypeCase[] = [
     update: { minutesAsleep: 395 },
   },
   {
+    name: 'body-measurement',
+    path: '/api/body-measurements',
+    input: () => ({ clientId: uuid(), localDate: '2026-11-28', measuredAt: '2026-11-28T07:15:00.000-05:00', waistCm: 96.5, hipsCm: null, chestCm: null, armCm: 34.2, thighCm: null, armSide: 'left' }),
+    update: { waistCm: 95.8 },
+  },
+  {
     name: 'workout-session',
     path: '/api/workout-sessions',
     input: () => ({
@@ -176,6 +182,11 @@ export const freshKey = (name: string): Record<string, unknown> => {
   if (name === 'check-in') return { weekOf: plusDays('2033-01-03', 7 * keySeq) };
   if (name === 'weight-entry') return { externalId: `hc-fresh-${keySeq}-${uuid()}` };
   if (name === 'activity-session') return { hcRecordId: `hc-fresh-${keySeq}-${uuid()}` };
+  // body-measurements.md §1: one row per date, dates not in the future, measuredAt on that day
+  if (name === 'body-measurement') {
+    const localDate = plusDays('2015-01-01', keySeq);
+    return { localDate, measuredAt: `${localDate}T08:00:00.000Z` };
+  }
   // sleep.md §1: one night per date, and dates can't be in the future, so past ones (with their start)
   if (name === 'sleep-night') {
     const localDate = plusDays('2015-01-01', keySeq);

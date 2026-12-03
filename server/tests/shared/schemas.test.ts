@@ -67,12 +67,12 @@ const answer = (p: { sex?: string; [k: string]: unknown }) => {
 };
 
 const profile = {
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  sex: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 82,
-  startWeightKg: 100,
+  goalWeightKg: 70,
+  startWeightKg: 88,
   startDate: '2026-11-28',
   calorieTarget: null,
   units: 'imperial',
