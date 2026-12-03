@@ -49,6 +49,16 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
   which the tools call "this exercise". Anything else is 400.
 - **The shapes are shared** (`LiveSnapshot` in `@nokaru/shared`), with the bounds of `WorkoutSet`:
   reps 0–50, weight 0–2000, the unit enum, `setIndex` below 60.
+- **`setIndex` is a stable per-exercise key chosen by the app** (App 1), not the saved set's index.
+  It stays the same for a set while the session is open, so a command made against an older
+  snapshot never ticks a different set when warm-ups come and go (#466). App 1's key is 0, 1… for
+  warm-ups and 9 + n for working set n. The server only compares keys for equality and sorts by
+  them within an exercise, so they must:
+  - be below 60;
+  - be unique within an exercise;
+  - sort in the order the sets are done, warm-ups first.
+
+  They don't have to be contiguous. `setNo` and `warmup` carry what the agent says.
 - **Endpoints:** for the app only (an app session; an MCP token is 401):
   - `PUT /api/me/live-session`: creates or replaces it;
   - `DELETE /api/me/live-session`: called at Finish, at discard and at sign-out.
