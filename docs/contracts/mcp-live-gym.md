@@ -280,17 +280,29 @@ the user sees what the voice connector did, in the same list as Claude's other c
 
   There's **no snapshot**: a live command never changes a stored record, so there's nothing to
   restore. The 30-day purge covers these rows like the others.
+- **The row keeps the command's last status** (QA 3 on #547). Commands are purged at 7 days, but
+  change rows live 30, so the row carries a `liveStatus` copy:
+  - it's set to `pending` when the row is written;
+  - it's updated in the same write whenever the command's status changes: the phone's result, or
+    the server refusing it (takeover, `session_closed`, a dead grant);
+  - so on days 8–30 the list still shows `applied` or `refused`;
+  - a command purged while still `pending`, so never settled, has its row's `liveStatus` set to
+    `null` at the purge: unknown.
 - **The list:** `GET /api/me/claude-changes` returns gym items **only when the app asks** with
   `?include=gym`. Older apps parse `type` as `meal`, `weight` or `day_off` only, so an unrequested
-  gym item would break their list. A gym item has the usual shape, `{ id, at, tool, type,
+  gym item would break their list.
+  - `include` accepts only the literal `gym` (Security on #547): any other value is 400.
+  - **Without it, gym rows are left out in the query itself, before the page of 50 is cut**
+    (QA 3), so an older app never gets a short or empty page after a long voice session. A gym item has the usual shape, `{ id, at, tool, type,
   documentId, clientId, byClient, undoable, undoneAt }`:
   - `type: "gym"`;
   - `documentId: null`;
   - `clientId`: the command's `clientId`;
   - `undoable: false` and `undoneAt: null`, always;
   - plus **`live: { sessionClientId, status }`**, where `status` is the command's `pending`,
-    `applied` or `refused`, so the app can show "logged by voice" next to the set, or "your phone
-    already had it".
+    `applied` or `refused` (from the row's `liveStatus`, so it survives the command's purge), or
+    `null` when it was purged unsettled. So the app can show "logged by voice" next to the set, or
+    "your phone already had it".
 
   There are still no numbers, no exercise and no text. The paging is unchanged (`?before`, at most
   50), and gym items page with the rest.
@@ -299,7 +311,12 @@ the user sees what the voice connector did, in the same list as Claude's other c
   After Finish, the session is an ordinary saved session, edited in the app.
 - **Tests:**
   - a gym item appears only with `?include=gym`, with the fields above and no values;
+  - `include` with any other value is 400;
   - it pages with meal items;
+  - without `include`, 60 gym rows newer than 5 meal rows still give a first page with the 5 meals
+    (filtered in the query);
+  - the status survives the command's purge (`applied` on day 10), and a purged `pending` reads
+    `null`;
   - undo on it is 404;
   - the purge;
   - an older-app request (no `include`) never sees one.
