@@ -9,20 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Log gym sets by voice: with the separate "Nokaru gym" connector, tell Claude when you finish a set and the app fills it in. Each voice change shows in Changes by Claude with Undo, and turning sharing off stops it (#545, #555, #556, #562).
-- A recovery hint: after a rough night by your resting heart rate and HRV, Today and the gym day offer "Go lighter", which drops that day's optional sets (#493, #582).
+- Log gym sets by voice: with the separate "Nokaru gym" connector, tell Claude when you finish a set and the app fills it in. Each voice change is listed in Changes by Claude; untick a set in the app to take it back. Turning sharing off stops it (#545, #555, #556, #562).
+- A recovery hint, if you turn it on: after a rough night by your resting heart rate and HRV, Today and the gym day offer "Go lighter today", which takes a set off each lift for that day only. The plan stays as it is (#493, #582).
 - Updated targets: an "Update my targets?" card offers new calorie and protein targets worked out from your profile (#539).
 - Choose a daily step ceiling in Settings, 8,000 by default (#550, #565).
 - Under Today's calories, your average over the past 7 days next to your target, once you've logged at least 3 of those days (#567).
-- When a meal photo guess isn't sure of an amount, the app asks how much instead of guessing (#561, #563).
+- When an estimate had to guess an item's amount, the app asks "About how much?" (Small, Medium, Large or type it) to refine it (#561, #563).
 - Workouts from a watch that records only total calories now show their calories (#551).
-- Barcode scanning is switched on: scan a packaged food to look it up (live since 1.6 apps; privacy page updated).
+- Barcode scanning: on a server with barcode lookup turned on, scan a packaged food to look it up at Open Food Facts. 1.6 apps show it too (#406, #412, #416).
 
 ### Changed
 
 - Your weight trend uses each day's first weigh-in, and handles gaps between weigh-ins more fairly (#537).
 - Once your trend reaches your goal weight, the check-in stops suggesting cuts or more steps (#540).
-- At most 3 reminders a day, spread across morning, midday and evening (#501).
+- Reminders: at most 3 a day, one per window (morning, afternoon, evening), with quiet hours from 21:30 to 07:00 by default. New optional weigh-in and gym-day reminders (#501).
 - Clearer water and steps wording (#536).
 - Progress charts read better with TalkBack (#527).
 
