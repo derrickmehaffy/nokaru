@@ -14,13 +14,7 @@ const updated = '2026-12-02';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>2 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* HELD for 1.6: GPS distance (server #403 merged; app #413). Match both as merged; set the date at the cut. */}
-    {/* HELD for 1.6: scale weigh-ins from Health Connect (security's wording; app #426, server #423 SEC-069). Release gate: no APK declaring READ_WEIGHT ships before this is live. */}
-    {/* HELD for 1.6: sleep nights (P7; server #450, app app/sleep-nights; security's wording). Release gate: no APK declaring READ_SLEEP ships before this is live. */}
-    {/* HELD for 1.6: recipe import from a photo (recipe-import.md v1; server #456; app PR to come). Not import from a link (v2). */}
-    {/* HELD: recipe import from a link (recipe-import.md §5, recipeImportUrl; server #464, app #506). */}
-    {/* HELD: P10 body measurements (contract #465, shared #467, server #468, app #469). Live in the release that ships the Body card. Progress photos come later, with app PR B. */}
-    {/* This policy describes the app and server as of v1.5.0 (2026-12-02): gym heart rate (#352, #356, #357), receipt photos (#396, #398), My recipes (#382, #392), voice logging (#390). */}
+    {/* This policy describes the app and server as of v1.6.0 (2026-12-02): GPS distance (#403, #413), scale weigh-ins (#423, #426, #446), sleep nights (#450, #453), recipe import from a photo (#456, #458) and from a link (#464, #506), body measurements (#468, #469), progress photos (#475, #485). */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
@@ -79,6 +73,7 @@ const updated = '2026-12-02';
       connection, and without one the app offers typed entry instead. Some settings stay on the phone
       only: your drink containers, the water and rest reminders, and the Health Connect connection.
       Uninstalling the app removes all of it.
+      <strong>Progress photos</strong> live only here (see <a href="#progress-photos">Progress photos</a>).
     </p>
     <p>
       The shared recipe library and gym plan are public and contain no personal data.
@@ -132,6 +127,18 @@ const updated = '2026-12-02';
       <li><strong>You paste a link</strong> to a recipe page, and the app sends it once to Nokaru's server. Your phone never opens the page itself.</li>
       <li><strong>Nokaru's server fetches that one public page</strong> (following at most three redirects) to read the recipe, with no cookies and nothing about you. When the page has no recipe data, its visible text is sent to Anthropic to be read; that counts as one estimate.</li>
       <li><strong>The link isn't kept.</strong> Neither the link nor the page is stored or logged, on your phone or the server, and nothing about the page is saved unless you save the recipe. Its source then says only the site's name, such as "Imported from example.com", and you can edit it.</li>
+    </ul>
+
+    <h2 id="progress-photos">Progress photos</h2>
+    <p>
+      Progress photos never leave your phone: they aren't uploaded, backed up or shown to Claude,
+      and Nokaru removes location data from them.
+    </p>
+    <ul>
+      <li><strong>They're off until you turn them on.</strong> You take them in Nokaru's own camera view, never the phone's camera app, or pick one with Android's photo picker. Nokaru keeps its own copy only in the app (a photo you picked stays in your gallery): re-encoded without metadata, in the app's private storage on this phone, outside Android's backups, with only the day and the pose noted beside it. Screenshots are blocked on the screens that show them.</li>
+      <li><strong>Signing out deletes your progress photos</strong> from the phone, after a warning, and so does signing in to a different account (after a warning), deleting your account or switching to another server.</li>
+      <li><strong>They're also deleted, without a warning, whenever Nokaru signs you out without you choosing to:</strong> for example when your session expires, when it's ended from another device or by the server, when you reset your password, or when the app can't confirm which account this phone's data belongs to. The sign-in screen then tells you they were removed. The one exception: if Nokaru signs you out because your account now needs two-step sign-in, they stay until you sign in again.</li>
+      <li><strong>They're lost if the phone is lost or reset,</strong> since they're kept nowhere else.</li>
     </ul>
 
     <h2 id="connector">The Claude connector</h2>
@@ -200,7 +207,7 @@ const updated = '2026-12-02';
     <ul>
       <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
       <li>No selling or sharing of your data with anyone.</li>
-      <li>No access to your contacts or other apps' data, except what you allow it to read through Health Connect (see <a href="#health-connect">Health Connect</a>). Location only during a workout you choose to track, never in the background (see <a href="#location">Location</a>). The camera and the photo picker are used only when you take or pick a photo to log (see <a href="#photos">Meal, label and receipt photos</a>), and the microphone only while you tap the mic to speak a meal; audio never leaves your phone (see <a href="#voice">Speaking a meal</a>).</li>
+      <li>No access to your contacts or other apps' data, except what you allow it to read through Health Connect (see <a href="#health-connect">Health Connect</a>). Location only during a workout you choose to track, never in the background (see <a href="#location">Location</a>). The camera and the photo picker are used only when you take or pick a photo to log (see <a href="#photos">Meal, label and receipt photos</a>) or a progress photo (see <a href="#progress-photos">Progress photos</a>), and the microphone only while you tap the mic to speak a meal; audio never leaves your phone (see <a href="#voice">Speaking a meal</a>).</li>
       <li>No push notifications from a server. Notifications come only from the app on your phone: the gym rest timer, and two you can turn on: a water reminder every 2 hours within hours you choose (Settings › Water), and important notices the app checks for in the background about once an hour (Settings › About › Notices). All of them need your permission to show notifications.</li>
     </ul>
 
