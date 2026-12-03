@@ -38,6 +38,7 @@ import { DoctorCard, FastCard, LowIntakeCard } from './cards/SafetyCard';
 import { HeroCard, StatsCard } from './cards/HeroStats';
 import { SleepCard } from './cards/SleepCard';
 import { BodyLine } from './cards/BodyLine';
+import { CheckInNudges } from './cards/Nudges';
 import { IfThenCard, type Suggestion } from './cards/IfThenCard';
 import { OfferCard } from './cards/OfferCard';
 import { StepsCard } from './cards/StepsCard';
@@ -300,6 +301,10 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const sleep = <SleepCard key="sleep" db={db} dates={waterDates} />;
   // Body (P10): the 4-week waist line, worked out here, never part of the week's stats
   const bodyLine = <BodyLine key="body" db={db} dates={waterDates} units={profile.units} />;
+  // Waist and photo nudges ride inside the check-in (the reminder budget, #495), as of the day after the review week
+  const lastReviewDay = waterDates[waterDates.length - 1];
+  const nudgeDay = lastReviewDay ? new Date(Date.parse(`${lastReviewDay}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : null;
+  const nudges = nudgeDay ? <CheckInNudges key="nudges" db={db} today={nudgeDay} onClose={onClose} /> : null;
   const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} onRemove={onRemove} />;
   // An answered offer renders from the row: after Accept the live decision is computed from the
   // new target and may have no offer left (noOptionLeft at the floor)
@@ -395,6 +400,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
                 {stats}
                 {sleep}
                 {bodyLine}
+                {nudges}
                 {offer}
                 {steps}
               </View>
@@ -416,6 +422,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
           {stats}
           {sleep}
           {bodyLine}
+          {nudges}
           {ifThen}
           {offer}
           {steps}
