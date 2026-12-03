@@ -2,7 +2,7 @@
  * "Update my targets?" (targets-v2.md §3, PM 2026-12-02): offered to version-1 users only while the
  * server announces `targetsVersion`; old → new, the user chooses; one offline patch; a first
  * "Not now" asks again after 30 days, a second never; Settings keeps the row. The fictional sample
- * user only: version 1 is 1,830 kcal / 145 g, version 2 is 2,210 kcal / 165 g.
+ * user only (#542): version 1 is 1,550 kcal / 125 g, version 2 is 1,890 kcal / 140 g.
  */
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
@@ -33,13 +33,13 @@ jest.mock('expo-network', () => ({
 const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -91,14 +91,14 @@ afterEach(() => {
 
 describe('the comparison', () => {
   it('version 1 now against version 2, for a user on version 1 only', () => {
-    expect(targetsUpdateFor(SAM, AS_OF)).toEqual({ current: { calories: 1830, proteinG: 145 }, next: { calories: 2210, proteinG: 165 }, calorieOverride: null, proteinOverride: null });
+    expect(targetsUpdateFor(SAM, AS_OF)).toEqual({ current: { calories: 1550, proteinG: 125 }, next: { calories: 1890, proteinG: 140 }, calorieOverride: null, proteinOverride: null });
     expect(targetsUpdateFor({ ...SAM, targetsVersion: 1 }, AS_OF)).not.toBeNull();
     expect(targetsUpdateFor({ ...SAM, targetsVersion: 2 }, AS_OF)).toBeNull();
     expect(targetsUpdateFor(null, AS_OF)).toBeNull();
   });
 
   it('an override is what applies now, and is kept unless the user drops it', () => {
-    expect(targetsUpdateFor({ ...SAM, calorieTarget: 1900 }, AS_OF)).toMatchObject({ current: { calories: 1900, proteinG: 145 }, calorieOverride: 1900 });
+    expect(targetsUpdateFor({ ...SAM, calorieTarget: 1700 }, AS_OF)).toMatchObject({ current: { calories: 1700, proteinG: 125 }, calorieOverride: 1700 });
     expect(updatePatch({ dropCalorieOverride: false, dropProteinOverride: false })).toEqual({ targetsVersion: 2 });
     expect(updatePatch({ dropCalorieOverride: true, dropProteinOverride: true })).toEqual({ targetsVersion: 2, calorieTarget: null, proteinTargetG: null });
   });
@@ -138,8 +138,8 @@ describe('on Today', () => {
     const sheet = await screen.findByTestId('targets-update-sheet-panel');
     // The sheet is drawn at screen level, never inside the banner (COMMON §3)
     expect(screen.getByTestId('targets-update-banner', { includeHiddenElements: true })).not.toContainElement(sheet);
-    expect(screen.getByLabelText('Calories: now 1,830, new estimate 2,210 kcal')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Protein: now 145, new estimate 165 g')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Calories: now 1,550, new estimate 1,890 kcal')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Protein: now 125, new estimate 140 g')).toBeOnTheScreen();
     expect(screen.getByText(/estimates the app tunes after 4 weeks/)).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Update'));
     await act(async () => undefined);
@@ -159,13 +159,13 @@ describe('on Today', () => {
   });
 
   it('an override is kept by default; switching it drops it in the same patch', async () => {
-    useProfile.setState({ profile: { ...SAM, calorieTarget: 1900 } });
+    useProfile.setState({ profile: { ...SAM, calorieTarget: 1700 } });
     await renderToday();
     await fireEvent.press(screen.getByTestId('targets-update-banner'));
     await screen.findByTestId('targets-update-sheet-panel');
-    expect(screen.getByLabelText('Calories: now 1,900, new estimate 1,900 kcal')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Calories: now 1,700, new estimate 1,700 kcal')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('targets-update-drop-calories'));
-    expect(screen.getByLabelText('Calories: now 1,900, new estimate 2,210 kcal')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Calories: now 1,700, new estimate 1,890 kcal')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Update'));
     await act(async () => undefined);
     expect(useProfilePatch.getState().record?.patch).toEqual({ targetsVersion: 2, calorieTarget: null });
