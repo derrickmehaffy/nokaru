@@ -65,13 +65,13 @@ const local = (date: string, h = 12) => {
 const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-02T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   startDate: '2026-11-02',
   calorieTarget: null,
   proteinTargetG: null,
@@ -266,11 +266,11 @@ describe('queue and flush', () => {
     expect(server.log).toEqual(['GET /api/me', 'PUT /api/me/profile']);
     expect(server.puts).toHaveLength(1);
     expect(server.puts[0]).toEqual({
-      heightCm: 178,
-      birthDate: '1990-03-10',
-      formulaBasis: 'male',
+      heightCm: 191,
+      birthDate: '1968-11-23',
+      formulaBasis: 'average',
       activityLevel: 'sedentary',
-      startWeightKg: 100,
+      startWeightKg: 88,
       goalWeightKg: 80,
       startDate: '2026-11-02',
       calorieTarget: 1700,
@@ -406,11 +406,11 @@ describe('review fixes', () => {
     const older = flushProfilePatch(put.api);
     await put.reached;
     const setupInput = {
-      heightCm: 178,
-      birthDate: '1990-03-10',
-      formulaBasis: 'male' as const,
+      heightCm: 191,
+      birthDate: '1968-11-23',
+      formulaBasis: 'average' as const,
       activityLevel: 'sedentary' as const,
-      startWeightKg: 100,
+      startWeightKg: 88,
       goalWeightKg: 80,
       startDate: '2026-11-30',
       units: 'metric' as const,
@@ -423,7 +423,7 @@ describe('review fixes', () => {
     await expect(saving).resolves.toEqual({ ok: false, kind: 'retry' });
     // Only the older patch went out; setup's input wasn't sent and isn't kept (Retry sends it)
     expect(server.puts).toHaveLength(1);
-    expect(server.puts[0].goalWeightKg).toBe(82);
+    expect(server.puts[0].goalWeightKg).toBe(70);
     expect(useProfilePatch.getState().record).toBeNull();
   });
 
@@ -528,11 +528,11 @@ describe('review fixes', () => {
 describe('the setup kill window (PM on #95)', () => {
   /** What setup's Finish queues (setup/profile.ts saveProfile, before its flush): a full ProfileInput. */
   const SETUP = {
-    heightCm: 178,
-    birthDate: '1990-03-10',
-    formulaBasis: 'male' as const,
+    heightCm: 191,
+    birthDate: '1968-11-23',
+    formulaBasis: 'average' as const,
     activityLevel: 'sedentary' as const,
-    startWeightKg: 100,
+    startWeightKg: 88,
     goalWeightKg: 78,
     startDate: '2026-11-30',
     units: 'metric' as const,

@@ -30,7 +30,7 @@ export const SLOT_LABEL: Record<Slot, string> = {
 };
 export const nextSlot = (s: Slot): Slot => SLOTS[(SLOTS.indexOf(s) + 1) % SLOTS.length];
 
-/** 1830 → "1,830". */
+/** 1550 → "1,550". */
 export const groupThousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** The calendar day before `localDate` (YYYY-MM-DD), by calendar arithmetic (no timezone). */
