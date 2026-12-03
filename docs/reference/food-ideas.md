@@ -91,7 +91,7 @@ With these, the Claude interview could run **in the user's own Claude chat**, us
 ### What the user sees on the cover screen
 - **Entry points:** a dismissible Recipes card, "Tell us what you like (2 min)", and Settings › Food preferences. Never in first-run setup, so it's never a gate.
 - **One question per screen.** Four to six options as full-width rows of at least 48 dp, plus "Other…" (a text field) and a **Skip** button the same size as **Next**.
-- **Dislike follow-up:** tapping "Onions" under "Anything you avoid?" opens a sheet: "Any onion, or just pieces you can see?" with rows **Any** / **Visible pieces only** / **Cooked into a sauce is fine**.
+- **Dislike follow-up:** tapping "Coriander" under "Anything you avoid?" opens a sheet: "Any coriander, or just leaves you can see?" with rows **Any** / **Visible leaves only** / **Blended into a sauce is fine**.
 - **States use words:** a picked row shows a check icon and the text "Picked", never colour alone. At 200% text, rows wrap to two lines and the list scrolls, with Next and Skip pinned at the bottom.
 - **Copy:** no "good" or "bad" food, no "healthy" (health-copy.md §2). "We'll show recipes that suit you first" is fine; "eat better" is not.
 
@@ -253,7 +253,7 @@ With these, the Claude interview could run **in the user's own Claude chat**, us
 
 ### What the user sees on the cover screen
 - **On a usual's row, or after logging it:** a card that reads "Your usual · about 1,180 kcal · 42 g protein" and "A lighter order here · about 760 kcal · 44 g protein" (synthetic figures).
-- **Actions:** **Log usual** and **Log lighter order** as two full-width 48 dp buttons, plus "What's different?" (a sheet listing the one or two changes, such as "bowl instead of a tortilla").
+- **Actions:** **Log usual** and **Log lighter order** as two full-width 48 dp buttons, plus "What's different?" (a sheet listing the one or two changes, such as "grilled instead of crispy").
 - **Rules:**
   - Never red; never "good", "bad", "healthier" or "cheat" (health-copy.md §2).
   - Both orders get the same visual weight, so the usual is never shown as a failure.
