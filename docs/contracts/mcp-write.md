@@ -289,7 +289,8 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
       the `before` value for the next page, or null after the last (App B);
     - each item is exactly `{ id, at, tool, type, documentId, clientId, byClient, undoable,
       undoneAt }`:
-      - `type` is `meal`, `weight` or `day_off`;
+      - `type` is `meal`, `weight` or `day_off`; also `gym` for the voice connector's live commands,
+        only when the app asks with `?include=gym` ([`mcp-live-gym.md`](mcp-live-gym.md) §8a);
       - `documentId` and `clientId` are the entry's, so the app can match its local row;
       - `byClient` is the host, plain text;
       - `undoable` is false once undone, when the entry changed since (`changed_since`), or when

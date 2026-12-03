@@ -48,14 +48,119 @@ export interface DraftSet {
    */
   step?: 2;
   /**
-   * A warm-up row only: its own weight, in the lift's unit. Kept once it is adjusted in the warm-up
-   * sheet (`adjusted`) or ticked done (what was lifted); absent, the row shows and saves the
-   * suggestion worked out from the lift's weight (warmupPlan). Working sets never have one: they
-   * keep the lift's weight.
+   * The set's own weight, in the lift's unit. Kept once it is changed on its own (`adjusted`) or
+   * ticked done (what was lifted); absent, the row shows and saves its default: a warm-up the
+   * suggestion worked out from the lift's weight (warmupPlan), a working set the lift's weight
+   * (setWeight). Drafts from before per-set weights have it on warm-up rows only.
    */
   weight?: number;
-  /** A warm-up row only: changed in the warm-up sheet, so it keeps its own weight and reps. */
+  /** Changed on its own (a sheet, or "Use for the sets after this"): it keeps its own weight. */
   adjusted?: true;
+}
+
+/**
+ * A working set's weight as shown and saved: its own (changed on its own, or what was lifted once
+ * ticked), else the lift's weight (`lift`, the parsed weight field). A warm-up: warmupSetWeight.
+ */
+export function workingSetWeight(s: DraftSet, lift: number): number {
+  if (typeof s.weight === 'number' && Number.isFinite(s.weight)) return Math.max(0, Math.min(MAX_WEIGHT, s.weight));
+  return lift;
+}
+
+/** Set `index`'s weight, warm-up or working (a warm-up's default is its suggestion, plates included). */
+export function setWeight(x: Pick<SlotDraft, 'sets' | 'weightText' | 'unit'>, index: number, plates: PlateSetup | null = null): number {
+  const s = x.sets[index];
+  if (!s) return 0;
+  const lift = parseWeight(x.weightText);
+  return s.warmup ? warmupSetWeight(s, lift, x.unit, plates) : workingSetWeight(s, lift);
+}
+
+const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MAX_WEIGHT, Math.round(w * 100) / 100)) : 0);
+
+/** Set `index` changed on its own to `weight`: it keeps it, whatever the lift's weight does later. */
+export function withSetWeight(sets: DraftSet[], index: number, weight: number): DraftSet[] {
+  return sets.map((s, i) => (i === index ? { ...s, weight: clampWeight(weight), adjusted: true as const } : s));
+}
+
+/**
+ * "Use for the sets after this": every set after `index` that isn't done takes `weight` as its own
+ * (a done set never changes by itself), and so does set `index`.
+ */
+export function applyToSetsAfter(sets: DraftSet[], index: number, weight: number): DraftSet[] {
+  const w = clampWeight(weight);
+  return sets.map((s, i) => (i === index || (i > index && !s.done) ? { ...s, weight: w, adjusted: true as const } : s));
+}
+
+/** The sets with every working set's own weight dropped (a swap: each follows the new lift's weight). */
+export function workingWeightsCleared(sets: DraftSet[]): DraftSet[] {
+  if (!sets.some((s) => !s.warmup && (s.weight !== undefined || s.adjusted))) return sets;
+  return sets.map((s) => {
+    if (s.warmup || (s.weight === undefined && !s.adjusted)) return s;
+    const { weight: _w, adjusted: _a, ...rest } = s;
+    return rest;
+  });
+}
+
+/** Whether any set after `index` isn't done ("Use for the sets after this" would change one). */
+export function hasSetAfter(sets: readonly DraftSet[], index: number): boolean {
+  return sets.some((s, i) => i > index && !s.done);
+}
+
+/**
+ * Set `index` ticked or unticked (toggleSetDone), with its weight: ticked, it keeps what was lifted
+ * (`shown`, the weight its row showed) so it never changes by itself after; unticked and never
+ * changed on its own, it follows its default again. A working set ticked with no weight (0, a
+ * blank field) keeps following the lift's weight, so a weight typed just after still applies.
+ */
+export function tickSet(sets: DraftSet[], index: number, at: number, shown: number): DraftSet[] {
+  const nowDone = !sets[index]?.done;
+  return toggleSetDone(sets, index, at).map((s, i) => {
+    if (i !== index || s.adjusted) return s;
+    if (nowDone && (s.warmup || shown > 0)) return { ...s, weight: shown };
+    if (s.weight === undefined) return s;
+    const { weight: _w, ...rest } = s;
+    return rest;
+  });
+}
+
+/**
+ * A new working set at the end ("+ set"): the plan's reps, and the weight of the working set above
+ * when that one was changed on its own (else it follows the lift's weight, like every other set).
+ */
+export function addWorkingSet(x: SlotDraft, reps: number): SlotDraft {
+  const working = x.sets.filter((s) => !s.warmup);
+  const above = working[working.length - 1];
+  const own = above?.adjusted && typeof above.weight === 'number' ? { weight: above.weight, adjusted: true as const } : {};
+  return { ...x, sets: [...x.sets, { setIndex: working.length + 1, warmup: false, reps, done: false, ...own }] };
+}
+
+/** The working sets numbered 1, 2, … in row order (warm-ups first, as the card shows them). */
+function renumber(sets: DraftSet[]): DraftSet[] {
+  const warm = sets.filter((s) => s.warmup);
+  let n = 0;
+  return [...warm, ...sets.filter((s) => !s.warmup).map((s) => (s.setIndex === ++n ? s : { ...s, setIndex: n }))];
+}
+
+/**
+ * ⋯ › "Make it a working set": warm-up row `index` becomes the lift's first working set (the
+ * working sets after it move up one), at `weight` (the weight its row showed) as its own, with its
+ * reps, tick and doneAt. It then counts for progression, records and the set count. The lift's
+ * warm-up rows stop following the setting and the weight (`warmupsFixed`), so none comes back.
+ */
+export function warmupToWorking(x: SlotDraft, index: number, weight: number): SlotDraft {
+  const s = x.sets[index];
+  if (!s?.warmup) return x;
+  const { step: _step, ...rest } = s;
+  const made: DraftSet = { ...rest, warmup: false, setIndex: 0, weight: clampWeight(weight), adjusted: true };
+  const others = x.sets.filter((_, i) => i !== index);
+  const warm = others.filter((o) => o.warmup);
+  return { ...x, warmupsFixed: true, sets: renumber([...warm, made, ...others.filter((o) => !o.warmup)]) };
+}
+
+/** ⋯ › "Remove this warm-up": warm-up row `index` goes, and no warm-up row comes back for the lift. */
+export function removeWarmup(x: SlotDraft, index: number): SlotDraft {
+  if (!x.sets[index]?.warmup) return x;
+  return { ...x, warmupsFixed: true, sets: x.sets.filter((_, i) => i !== index) };
 }
 
 /**
@@ -72,10 +177,18 @@ export function toggleSetDone(sets: DraftSet[], index: number, at: number): Draf
 }
 
 export interface DraftExercise {
-  /** Kept as typed so "92.5" shows exactly as entered (see sanitizeWeightText). */
+  /**
+   * Kept as typed so "92.5" shows exactly as entered (see sanitizeWeightText). The lift's weight:
+   * every working set without its own weight uses it (workingSetWeight).
+   */
   weightText: string;
   unit: WeightUnit;
   sets: DraftSet[];
+  /**
+   * A warm-up of this lift was removed or made a working set (⋯): its warm-up rows no longer follow
+   * the setting or the weight (syncWarmups leaves them as they are). Absent: false.
+   */
+  warmupsFixed?: true;
 }
 
 /**
@@ -182,6 +295,11 @@ export interface RepeatPlan {
   sets: Partial<Record<SlotId, number>>;
   /** Per exercise (swap id when swapped): its top done working weight that session ('same' pre-fills it). */
   weights: Record<string, { weight: number; unit: WeightUnit }>;
+  /**
+   * Per exercise (swap id when swapped): each working set's own weight that session, in set order
+   * ('same' gives each working set its own). Absent in drafts from before per-set weights.
+   */
+  setWeights?: Record<string, { weights: number[]; unit: WeightUnit }>;
 }
 
 export interface StartNow {
@@ -372,13 +490,38 @@ function slotFor(
 ): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
   const w = repeat ? repeatWeight(repeat, last, sel.exercise, holdIncrease) : prefill(last, sel.exercise, holdIncrease);
+  const sets = freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined);
   return {
     exercise: sel.exercise,
     status: sel.status,
     weightText: w.weightText,
     unit: w.unit ?? 'lb',
-    sets: freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined),
+    sets: repeat ? withRepeatSetWeights(sets, repeat, sel.exercise, w) : sets,
   };
+}
+
+/**
+ * A 'same' repeat: each working set takes its own weight from the repeated session (per-set
+ * weights), as its own (`adjusted`), where it differs from the lift's pre-filled top weight; the
+ * others follow the lift's weight as usual. Only while the lift is pre-filled with that session's
+ * top weight in its unit (not a readiness hold's lower suggestion, nor a re-pick of another exercise).
+ */
+function withRepeatSetWeights(
+  sets: DraftSet[],
+  repeat: Pick<RepeatPlan, 'fill' | 'weights' | 'setWeights'>,
+  exercise: string,
+  w: { weightText: string; unit: WeightUnit | null },
+): DraftSet[] {
+  const same = repeat.fill === 'same' ? repeat.weights[exercise] : undefined;
+  const own = repeat.fill === 'same' ? repeat.setWeights?.[exercise] : undefined;
+  if (!same || !own || own.unit !== same.unit || w.unit !== same.unit || w.weightText !== formatWeight(same.weight)) return sets;
+  const lift = same.weight;
+  let k = 0;
+  return sets.map((s) => {
+    if (s.warmup) return s;
+    const weight = own.weights[k++];
+    return weight === undefined || weight === lift ? s : { ...s, weight, adjusted: true as const };
+  });
 }
 
 /**
@@ -481,12 +624,17 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
   }
   const weights: RepeatPlan['weights'] = {};
+  const setWeights: NonNullable<RepeatPlan['setWeights']> = {};
   for (const [key, list] of byVariant) {
     const top = topWorkingWeight(list, exerciseLoad(key));
-    if (top) weights[key] = { weight: top.weight, unit: top.unit };
+    if (!top) continue;
+    weights[key] = { weight: top.weight, unit: top.unit };
+    // Each working set's own, in set order (a set logged in another unit keeps the lift's top)
+    const working = list.filter((x) => !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+    setWeights[key] = { weights: working.map((x) => (x.unit === top.unit ? x.weight : top.weight)), unit: top.unit };
   }
   for (const slot of SLOTS as readonly SlotId[]) if (!order.includes(slot)) order.push(slot);
-  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights }, order };
+  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights }, order };
 }
 
 /**
@@ -717,6 +865,7 @@ export function doneSetCount(draft: GymDraft): number {
  * isn't the slot's main one; skipped slots send no sets. It carries the gym (`gymId`,
  * the gym's clientId; null for none) and never the equipment snapshot. A done set carries
  * `doneAt` and a timed cardio block `startedAt`, ISO with the device's offset; absent otherwise.
+ * Every set carries its own weight (setWeight): a working set its own, else the lift's.
  */
 export function toSessionInput(
   draft: GymDraft,
@@ -739,7 +888,7 @@ export function toSessionInput(
         ...(d.exercise && d.exercise !== slot ? { swapId: d.exercise } : {}),
         setIndex: s.warmup ? w++ : s.setIndex + shift,
         warmup: s.warmup,
-        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, platesOf?.(slot) ?? null) : weight,
+        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, platesOf?.(slot) ?? null) : workingSetWeight(s, weight),
         unit: d.unit,
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
@@ -792,6 +941,21 @@ const isTimer = (v: unknown): v is CardioTimer =>
 const isRest = (v: unknown): v is RestState =>
   isObj(v) && typeof v.endAt === 'number' && typeof v.durationMs === 'number' && typeof v.nextLabel === 'string';
 const isSets = (v: unknown): v is DraftSet[] => Array.isArray(v) && v.every((s) => isObj(s) && typeof s.setIndex === 'number');
+/**
+ * A stored set's own weight kept only when it is a usable number, and `adjusted` only as true: a
+ * draft from before per-set weights (none on working sets) loads as it was, and a bad value is
+ * dropped (the set then shows its default) rather than the whole draft.
+ */
+function cleanSet(s: DraftSet): DraftSet {
+  const okWeight = s.weight === undefined || (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0);
+  const okAdjusted = s.adjusted === undefined || s.adjusted === true;
+  if (okWeight && okAdjusted) return s;
+  const out = { ...s };
+  if (!okWeight) delete out.weight;
+  if (!okAdjusted) delete out.adjusted;
+  return out;
+}
+const cleanSets = (sets: DraftSet[]): DraftSet[] => (sets.every((s) => cleanSet(s) === s) ? sets : sets.map(cleanSet));
 const STATUSES = new Set(['main', 'swap', 'lastUsed', 'skip', 'allBusy']);
 const isCountMap = (v: unknown) => isObj(v) && Object.values(v).every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0);
 const isRepeatPlan = (v: unknown): v is RepeatPlan =>
@@ -838,7 +1002,12 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       const e = stored[slot];
       if (!isObj(e) || !isSets(e.sets) || typeof e.weightText !== 'string') return null;
       if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
-      exercises[slot] = e as unknown as SlotDraft;
+      const { warmupsFixed, ...slotDraft } = e;
+      exercises[slot] = {
+        ...(slotDraft as unknown as SlotDraft),
+        sets: cleanSets(e.sets),
+        ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
+      };
     }
     const { startNow: storedChoice, repeatOf, repeat, ...v2 } = raw;
     return {
@@ -871,7 +1040,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       status: isSwap ? 'swap' : 'main',
       weightText: typeof e.weightText === 'string' ? e.weightText : '',
       unit: e.unit === 'kg' ? 'kg' : 'lb',
-      sets: e.sets,
+      sets: cleanSets(e.sets),
     };
   }
   return {

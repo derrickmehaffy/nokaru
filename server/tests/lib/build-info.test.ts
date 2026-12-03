@@ -111,6 +111,46 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
     expect(out).toContain('(git files)');
   });
 
+  /** Runs the script copied into `appDir/scripts` with no git on PATH, so only the .git files can answer. */
+  const runFilesOnly = (appDir: string) => {
+    const scripts = path.join(appDir, 'scripts');
+    execFileSync('mkdir', ['-p', scripts]);
+    writeFileSync(path.join(scripts, 'write-build-info.mjs'), readFileSync(SCRIPT));
+    const out = execFileSync(process.execPath, [path.join(scripts, 'write-build-info.mjs')], { cwd: appDir, env: { PATH: '', HOME: process.env.HOME ?? '' } }).toString();
+    return { out, info: JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { commit: string } };
+  };
+
+  it('a HEAD ref that climbs out of the .git directory ("..") is never followed', () => {
+    const appDir = mkdtempSync(path.join(tmpdir(), 'nokaru-app-'));
+    try {
+      execFileSync('mkdir', ['-p', path.join(appDir, '.git', 'refs', 'heads'), path.join(appDir, 'outside')]);
+      // A planted "ref" outside .git holding a valid-looking SHA
+      writeFileSync(path.join(appDir, 'outside', 'evil'), 'abcdef1234567890abcdef1234567890abcdef12\n');
+      writeFileSync(path.join(appDir, '.git', 'HEAD'), 'ref: refs/../../outside/evil\n');
+      expect(runFilesOnly(appDir).info.commit).toBe('unknown');
+    } finally {
+      rmSync(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('a linked worktree: follows its gitdir file and the shared refs (commondir)', () => {
+    const base = mkdtempSync(path.join(tmpdir(), 'nokaru-repo-'));
+    try {
+      const main = path.join(base, 'main');
+      const linked = path.join(base, 'linked');
+      execFileSync('mkdir', ['-p', main]);
+      execFileSync('git', ['init', '-q'], { cwd: main });
+      execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: main });
+      execFileSync('git', ['worktree', 'add', '-q', '-b', 'side', linked], { cwd: main });
+      const expected = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: linked }).toString().trim();
+      const { out, info } = runFilesOnly(linked);
+      expect(info.commit).toBe(expected);
+      expect(out).toContain('(git files)');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('else "unknown", and the script still succeeds (exit 0)', () => {
     const { info } = run({ COMMIT_SHA: 'not-a-sha' }, false);
     expect(info?.commit).toBe('unknown');

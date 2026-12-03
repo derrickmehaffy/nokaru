@@ -1,4 +1,6 @@
-import { MCP_PATH } from '../config';
+import { CONNECTOR_PATHS } from '../config';
+
+const MCP_PATHS = Object.values(CONNECTOR_PATHS).map((p) => p.toLowerCase());
 
 /** The largest MCP request body accepted (SEC-030): tool arguments are small. */
 export const MCP_BODY_LIMIT = 64 * 1024;
@@ -48,7 +50,7 @@ function refuse(ctx: Ctx): boolean {
  * length, at most 64 KB, so an oversized body is refused before it is read or parsed.
  */
 export const mcpBodyLimit = () => async (ctx: Ctx, next: () => Promise<void>) => {
-  if (ctx.method !== 'POST' || routed(ctx.path) !== MCP_PATH.toLowerCase()) return next();
+  if (ctx.method !== 'POST' || !MCP_PATHS.includes(routed(ctx.path))) return next();
   if (refuse(ctx)) return;
   return next();
 };

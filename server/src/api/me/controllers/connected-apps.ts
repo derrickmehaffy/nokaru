@@ -2,7 +2,8 @@ import { errors } from '@strapi/utils';
 import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
-import { PRESETS, effectiveAreas, planAreaChange, type Preset } from '../../../lib/mcp-areas';
+import { PRESETS, connectorOf, effectiveAreas, planAreaChange, type Preset } from '../../../lib/mcp-areas';
+import { refuseDeadGrantCommands } from '../../../lib/mcp-live';
 import { INTERNAL_HEADER, internalStepUpSecret, isFresh } from '../../../lib/step-up';
 import { McpSharingInput } from '../../../shared/schemas';
 
@@ -86,8 +87,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         // Areas and ceiling as levels (mcp-write.md §2): a legacy grant's are the read-only set
         apps: apps.map((a) => ({
           ...a,
-          areas: effectiveAreas(a.areas, Boolean(a.includeHealthConnect)),
-          ceiling: effectiveAreas(a.ceiling, Boolean(a.includeHealthConnect)),
+          // On the grant's own connector: a gym grant shows only `gym` (mcp-live-gym.md §7)
+          areas: effectiveAreas(a.areas, Boolean(a.includeHealthConnect), connectorOf(a.connector)),
+          ceiling: effectiveAreas(a.ceiling, Boolean(a.includeHealthConnect), connectorOf(a.connector)),
           connectedAt: iso(a.connectedAt),
           lastUsedAt: iso(a.lastUsedAt),
         })),
@@ -118,9 +120,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const grant = await mcp('grants').ownLive(user.id, id);
       if (!grant) throw new errors.NotFoundError('Not found');
       const hc = Boolean(grant.includeHealthConnect);
-      const current = effectiveAreas(grant.areas, hc);
-      const ceiling = effectiveAreas(grant.ceiling, hc);
+      const connector = connectorOf(grant.connector);
+      const current = effectiveAreas(grant.areas, hc, connector);
+      const ceiling = effectiveAreas(grant.ceiling, hc, connector);
       const plan = planAreaChange({
+        connector,
         current,
         ceiling,
         requested: requested as Record<string, unknown>,
@@ -145,6 +149,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         for (const change of plan.changes) {
           await mcp('audit').record({ userId: user.id, clientId: grant.clientId, grantId: grant.id, tool: `area:${change.area}`, status: `${change.from}->${change.to}` });
         }
+        // A gym grant lowered below write: its pending live commands are never applied (mcp-live-gym.md §3)
+        await refuseDeadGrantCommands(strapi, user.id);
       }
       ctx.body = { id, areas: plan.next, ceiling };
     },
@@ -157,6 +163,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       await strapi.plugin('end-users').service('profile').updateForUser(user.documentId, { data: { mcpSharing: parsed.data.enabled } });
       // Turning sharing off ends every connection at once
       const revoked = parsed.data.enabled ? 0 : ((await mcp('oauth').revokeUser(user.id)) as number);
+      // Sharing off: no pending live command is applied, whether or not a grant was still live
+      // (mcp-live-gym.md §3, Security on #547)
+      if (!parsed.data.enabled) await refuseDeadGrantCommands(strapi, user.id);
       ctx.body = { sharing: parsed.data.enabled, revoked };
     },
 
@@ -164,13 +173,17 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const user = await signedIn(ctx);
       const id = ctx.params.id;
       if (!id || id.length > 64 || !(await mcp('grants').revokeForUser(user.id, id))) throw new errors.NotFoundError('Not found');
+      // A revoked gym grant's pending live commands are never applied (mcp-live-gym.md §3)
+      await refuseDeadGrantCommands(strapi, user.id);
       ctx.status = 204;
       ctx.body = null;
     },
 
     async revokeAll(ctx: Ctx) {
       const user = await signedIn(ctx);
-      ctx.body = { revoked: (await mcp('oauth').revokeUser(user.id)) as number };
+      const revoked = (await mcp('oauth').revokeUser(user.id)) as number;
+      await refuseDeadGrantCommands(strapi, user.id);
+      ctx.body = { revoked };
     },
   };
 };
