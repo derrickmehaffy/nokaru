@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { sniffType, type EncodedImage } from '../../lib/image';
 import { LabelValues, PhotoEstimate, stripIdentifiers, type PhotoMode } from '../../shared/schemas';
 import { lbToKg } from '../../shared/units';
-import { MAX_TOKENS, OUTPUT_CAPS, errorInfo, itemsWithinCaps, unbilledUsage, usageOf, type Effort, type EstimateResult } from './index';
+import { MAX_TOKENS, OUTPUT_CAPS, errorInfo, itemsWithinCaps, keepOnlyTrue, unbilledUsage, usageOf, type Effort, type EstimateResult } from './index';
+import { limitAmountGuesses } from '../../lib/item-merge';
 import { PHOTO_SYSTEM_PROMPT, photoUserPrompt } from './photo-prompt';
 import { decodeUserText } from './prompt';
 import { totalsOf } from '../../middlewares/validate-input';
@@ -15,7 +16,8 @@ import { totalsOf } from '../../middlewares/validate-input';
  */
 export const ModelPhotoEstimate = z.object({
   kind: z.enum(['meal', 'label', 'scale', 'receipt', 'unknown']),
-  items: z.array(z.object({ name: z.string(), portion: z.string(), calories: z.number(), proteinG: z.number() })),
+  /** `amountGuess`: a meal item's amount was guessed (portion-questions.md §1); only `true` is kept, never on a receipt. */
+  items: z.array(z.object({ name: z.string(), portion: z.string(), calories: z.number(), proteinG: z.number(), amountGuess: z.boolean().optional() })),
   label: z.object({ servingSize: z.string(), kcalPerServing: z.number(), proteinPerServing: z.number() }).nullable(),
   scale: z.object({ value: z.number(), unit: z.enum(['lb', 'kg']) }).nullable(),
   /** A receipt's restaurant name as printed (photo.md "Receipt photos"); empty otherwise. */
@@ -108,7 +110,9 @@ const toEstimate = (output: ModelPhotoEstimate, mode: PhotoMode, allowReceipt = 
   switch (output.kind) {
     case 'meal': {
       if (output.items.length === 0 || !itemsWithinCaps(output.items)) return null;
-      const items = output.items.map((i) => ({ ...i, name: decodeUserText(i.name).trim(), portion: decodeUserText(i.portion), calories: Math.round(i.calories), proteinG: Math.round(i.proteinG * 10) / 10 }));
+      const read = output.items.map((i) => ({ ...i, name: decodeUserText(i.name).trim(), portion: decodeUserText(i.portion), calories: Math.round(i.calories), proteinG: Math.round(i.proteinG * 10) / 10 }));
+      // portion-questions.md §1: the flag under the code limits (only `true`, at most 3)
+      const items = limitAmountGuesses(read);
       candidate = { kind: 'meal', items, ...totalsOf(items), confidence: output.confidence, notes };
       break;
     }
@@ -121,7 +125,8 @@ const toEstimate = (output: ModelPhotoEstimate, mode: PhotoMode, allowReceipt = 
     }
     case 'receipt': {
       if (output.items.length === 0 || !itemsWithinCaps(output.items)) return null;
-      const items = output.items.map((i) => ({
+      // A receipt names the dish: none of its items is a guessed amount (portion-questions.md §1)
+      const items = limitAmountGuesses(output.items, { none: true }).map((i) => ({
         ...i,
         name: clean(i.name) || 'Item',
         portion: clean(i.portion),
@@ -191,7 +196,7 @@ export function createPhotoEstimator(deps: {
 
       const usage = usageOf(response);
       const output = response.stop_reason === 'refusal' ? null : response.parsed_output;
-      const checked = output ? ModelPhotoEstimate.safeParse(output) : null;
+      const checked = output ? ModelPhotoEstimate.safeParse(keepOnlyTrue(output)) : null;
       if (!checked?.success) return { status: 'failed', error: 'model', usage };
 
       const estimate = toEstimate(checked.data, input.mode, input.allowReceipt === true);

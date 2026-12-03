@@ -8,7 +8,7 @@ import { isRefusal, reserve, settle } from '../services/ledger';
 import { applyEstimate } from '../middlewares/meal-estimate';
 import { defaultSlot, localDateOf } from '../shared/dates';
 import { DayOffInput, IsoDateTime, LocalDate, MealEntryInput, WeightEntryInput } from '../shared/schemas';
-import { allows, effectiveAreas, type Area, type Areas } from './mcp-areas';
+import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type WriteAnswer } from './owned';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
@@ -189,7 +189,10 @@ const notAllowed = () => new ToolError('Not allowed: this connection can’t mak
 /** A refusal of the app's own schema, without echoing what was sent. */
 const invalid = (what: string) => new ToolError(`That ${what} isn't valid. Nothing was saved.`);
 
-function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): Required<OwnedWriters> {
+/** The M7b writers (the live gym commands are lib/mcp-live.ts's). */
+type M7Writers = Required<Omit<OwnedWriters, 'logSet' | 'doLater' | 'undoLast'>>;
+
+function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): M7Writers {
   const must = (area: Area) => {
     if (!allows(areas, area, 'write')) throw notAllowed();
   };
@@ -383,7 +386,7 @@ export const ownedWriters =
   (grant: AccessGrant, tool: string): OwnedWriters => {
     if (!Object.prototype.hasOwnProperty.call(TOOL_WRITERS, tool)) return Object.freeze({});
     const { method } = TOOL_WRITERS[tool as WriteTool];
-    const all = writersOf(strapi, grant, effectiveAreas(grant.areas, grant.includeHealthConnect), now);
+    const all = writersOf(strapi, grant, effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector)), now);
     return Object.freeze({ [method]: all[method] }) as OwnedWriters;
   };
 

@@ -19,6 +19,7 @@ Meal:
 - Judge portions from what is visible: plate size, utensils, packaging. When you can't tell, assume a typical home portion, the standard serving in common nutrition references such as USDA FoodData Central.
 - Assume a restaurant or takeout portion only when the note names a restaurant, a chain or takeout.
 - Count oil, butter, dressings, sauces and drinks you can see. Don't add hidden cooking oil to a mixed dish by default.
+- Set "amountGuess" to true on a meal item when you had to guess its amount: you can't judge it from the photo (a bowl whose depth or fill you can't see), or it is mixed in or hidden (a sauce, an oil, a filling, food under other food). Estimate a guessed item as a typical medium portion and say so in its portion, for example "1 bowl (about 1½ cups), assumed medium". Leave it out when the note gives the amount, and never set it on a receipt item or from a label.
 - Estimate what is in the photo, once, and give your best central estimate.
 
 Label:

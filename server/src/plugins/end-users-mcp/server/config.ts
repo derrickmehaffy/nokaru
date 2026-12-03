@@ -22,6 +22,11 @@ export interface McpPluginConfig {
    * Every write attempt counts; one refused by the cap doesn't.
    */
   writeCaps: { perGrantPerDay: number; perUserPerDay: number };
+  /**
+   * Live gym commands (mcp-live-gym.md §8), separate from writeCaps: per grant and per user per UTC
+   * day, and per grant per minute. Every attempt counts; one refused by the cap doesn't.
+   */
+  liveCaps: { perGrantPerDay: number; perUserPerDay: number; perGrantPerMinute: number };
   /** Calls per IP to /authorize, /token and /register. */
   oauthRateLimitPerMinute: number;
   /** Sign-in attempts per IP and email on the authorize page (callNative skips Better Auth's router limit). */
@@ -41,6 +46,8 @@ export interface McpPluginConfig {
   extraScopes: string[];
   /** The name Claude shows for the resource (PRM `resource_name`). */
   resourceName: string;
+  /** The name of the gym connector's resource (mcp-live-gym.md §7), its own OAuth resource. */
+  gymResourceName: string;
   /** HTTPS redirect hosts a registered (DCR) client may use, besides loopback. */
   allowedRedirectHosts: string[];
   /** End-users roles that may connect an app and use its tokens (a Pending user may not). */
@@ -64,6 +71,19 @@ export const MCP_PATH = `${PLUGIN_PATH}/mcp`;
 export const PRM_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`;
 export const PRM_ROOT_PATH = '/.well-known/oauth-protected-resource';
 export const AS_METADATA_PATH = '/.well-known/oauth-authorization-server';
+/**
+ * The gym connector (mcp-live-gym.md §7): a second protected resource on the same authorization
+ * server. A token is bound to the resource it was issued for, so one connector's token is refused at
+ * the other, and a grant belongs to one connector.
+ */
+export const GYM_MCP_PATH = `${PLUGIN_PATH}/gym/mcp`;
+export const GYM_PRM_PATH = `/.well-known/oauth-protected-resource${GYM_MCP_PATH}`;
+export const MCP_CONNECTORS = ['main', 'gym'] as const;
+export type McpConnector = (typeof MCP_CONNECTORS)[number];
+/** The MCP path of each connector. */
+export const CONNECTOR_PATHS: Record<McpConnector, string> = { main: MCP_PATH, gym: GYM_MCP_PATH };
+/** A grant's stored connector: `gym`, or the main one for anything else (every grant from before). */
+export const connectorKey = (value: unknown): McpConnector => (value === 'gym' ? 'gym' : 'main');
 
 export const defaultConfig: McpPluginConfig = {
   publicUrl: '',
@@ -73,12 +93,14 @@ export const defaultConfig: McpPluginConfig = {
   refreshGraceSeconds: 60,
   rateLimit: { perMinute: 60, perDay: 2000 },
   writeCaps: { perGrantPerDay: 50, perUserPerDay: 100 },
+  liveCaps: { perGrantPerDay: 150, perUserPerDay: 300, perGrantPerMinute: 20 },
   oauthRateLimitPerMinute: 30,
   signInRateLimitPerMinute: 5,
   scope: 'nokaru.read',
   writeScope: '',
   extraScopes: [],
   resourceName: 'Nokaru',
+  gymResourceName: 'Nokaru gym',
   allowedRedirectHosts: ['claude.ai', 'claude.com'],
   allowedRoles: ['Member'],
   codeTtl: 60,
@@ -114,6 +136,7 @@ export function validateConfig(config: McpPluginConfig): void {
   positive(config.rateLimit?.perDay, 'rateLimit.perDay');
   positive(config.writeCaps?.perGrantPerDay, 'writeCaps.perGrantPerDay');
   positive(config.writeCaps?.perUserPerDay, 'writeCaps.perUserPerDay');
+  for (const key of ['perGrantPerDay', 'perUserPerDay', 'perGrantPerMinute'] as const) positive(config.liveCaps?.[key], `liveCaps.${key}`);
   positive(config.oauthRateLimitPerMinute, 'oauthRateLimitPerMinute');
   positive(config.signInRateLimitPerMinute, 'signInRateLimitPerMinute');
   for (const [name, list] of [['allowedRedirectHosts', config.allowedRedirectHosts], ['allowedRoles', config.allowedRoles]] as const) {
@@ -136,17 +159,31 @@ export function validateConfig(config: McpPluginConfig): void {
   if (config.privacyPolicyUrl && !/^https:\/\//.test(config.privacyPolicyUrl)) throw new Error('end-users-mcp: privacyPolicyUrl must be https');
 }
 
-/** The issuer, the protected resource (the MCP URL exactly) and the allowed hosts and origins. */
+/** The issuer, the protected resources (each MCP URL exactly) and the allowed hosts and origins. */
 export function endpoints(config: McpPluginConfig, requestOrigin?: string) {
   const origin = config.publicUrl ? new URL(config.publicUrl).origin : (requestOrigin ?? 'http://localhost:1337');
   const host = new URL(origin).host;
   return {
     issuer: origin,
     resource: `${origin}${MCP_PATH}`,
+    gymResource: `${origin}${GYM_MCP_PATH}`,
     allowedHosts: config.publicUrl ? [host] : null,
     allowedOrigins: config.publicUrl ? [origin] : null,
   };
 }
+
+/** The protected resource of a connector. */
+export const resourceOf = (config: McpPluginConfig, connector: McpConnector, requestOrigin?: string): string => `${endpoints(config, requestOrigin).issuer}${CONNECTOR_PATHS[connector]}`;
+
+/** The connector a resource URL names, or null when it is none of this server's (exact match only). */
+export function connectorOfResource(config: McpPluginConfig, resource: unknown, requestOrigin?: string): McpConnector | null {
+  if (typeof resource !== 'string') return null;
+  for (const connector of MCP_CONNECTORS) if (resource === resourceOf(config, connector, requestOrigin)) return connector;
+  return null;
+}
+
+/** The name Claude shows for a connector's resource. */
+export const resourceNameOf = (config: McpPluginConfig, connector: McpConnector): string => (connector === 'gym' ? config.gymResourceName : config.resourceName);
 
 /** Every resource scope the server grants: the base one first. */
 export const allScopes = (config: McpPluginConfig): string[] => [...new Set([config.scope, ...(config.writeScope ? [config.writeScope] : []), ...(config.extraScopes ?? [])])];

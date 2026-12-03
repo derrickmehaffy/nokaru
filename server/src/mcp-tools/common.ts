@@ -57,7 +57,7 @@ export const localTime = (instant: unknown, tz: string): string | null => {
   return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 };
 
-const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units'];
+const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units', 'targetsVersion'];
 
 export interface UserSetup {
   timezone: string;
@@ -102,6 +102,8 @@ export async function userSetup(ctx: Ctx): Promise<UserSetup> {
     weightKg: Number(p.startWeightKg),
     activityLevel: p.activityLevel as never,
     goalWeightKg: Number(p.goalWeightKg),
+    // targets-v2.md: the user's formula version, so Claude sees the same targets as the app
+    targetsVersion: p.targetsVersion === 2 ? 2 : 1,
   });
   const proteinG = num(p.proteinTargetG) ?? computed.proteinG;
   // Read explicitly: computed access with a variable key is refused in tool code (SEC-036)

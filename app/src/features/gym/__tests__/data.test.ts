@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 
 import { createDb } from '@/data/db';
+import { listOps } from '@/data/outbox';
 import { lastWeights, listSessions, nextSequenceNo, saveSession, type SessionDraftInput } from '../data';
 import { SLOTS } from '@nokaru/shared';
 import { createDraft, doneSetCount, toSessionInput } from '../draft';
@@ -46,6 +47,22 @@ describe('gym data', () => {
     saveSession(db, session(1, [set('leg-press', 1, 90, 10)]));
     saveSession(db, session(2, [set('leg-press', 1, 90, 10)]));
     expect(nextSequenceNo(db)).toBe(3);
+  });
+
+  it('a plan session pushes no repeat or routine keys, not even null (QA 1 on #504); a repeat keeps repeatOf', () => {
+    const db = createDb('memory');
+    saveSession(db, session(5, [set('leg-press', 1, 90, 10)], { repeatOf: null, routineId: null, routineName: null } as unknown as Partial<SessionDraftInput>));
+    const plan = listOps(db).find((o) => o.clientId === UUID(5))!.payload as Record<string, unknown>;
+    for (const k of ['repeatOf', 'routineId', 'routineName']) expect([k, k in plan]).toEqual([k, false]);
+    // Left out entirely: the same
+    saveSession(db, session(6, [set('leg-press', 1, 90, 10)]));
+    const bare = listOps(db).find((o) => o.clientId === UUID(6))!.payload as Record<string, unknown>;
+    for (const k of ['repeatOf', 'routineId', 'routineName']) expect([k, k in bare]).toEqual([k, false]);
+    // A repeat sends its repeatOf, and still no routine keys
+    saveSession(db, session(7, [set('leg-press', 1, 90, 10)], { repeatOf: UUID(5), routineId: null, routineName: null } as unknown as Partial<SessionDraftInput>));
+    const repeat = listOps(db).find((o) => o.clientId === UUID(7))!.payload as Record<string, unknown>;
+    expect(repeat.repeatOf).toBe(UUID(5));
+    expect('routineId' in repeat || 'routineName' in repeat).toBe(false);
   });
 
   it('saves a contract-shaped row with planWeek from sequenceNo', () => {
