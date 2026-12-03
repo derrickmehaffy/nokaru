@@ -41,7 +41,7 @@ Checked 2026-12-02. Labels:
 | **211 − 0.64 × age** | 3,320 adults; no effect of sex, activity or BMI | **SEE 10.8 bpm** | cohort (Nes 2013) |
 
 **So** (inference):
-- For a 40-year-old, the formulas give **180–185**.
+- For a 40-year-old, the formulas give **179–185**.
 - With about ±11 bpm of individual error, a "moderate" band computed for one person can sit a band too high or too low.
 - **Letting the user enter a known maximum** fixes the biggest error.
 
@@ -96,7 +96,7 @@ ACSM's position stand gives %max and %reserve ranges, but its table wasn't colle
 | Option | What the user sees | For | Against |
 |---|---|---|---|
 | **Z0. No zones** (today) | Average and max HR, plus the effort question | Nothing to get wrong | No sense of how the time was spent |
-| **Z1. Three bands by % of estimated max, after the workout** (recommended if built) | On a cardio summary: "**Light 8 min · Moderate 22 min · Vigorous 4 min**", estimated with Tanaka from the birth date, or from a max the user sets. One info line: "Estimated from your age. Zones can be off by about 10 beats; set your own maximum in Settings if you know it." | Plain; uses guideline bands (AHA 50–70 / 70–85%); nothing new to read | An estimate; no resting HR, so less personal |
+| **Z1. Three bands by % of estimated max, after the workout** (recommended if built) | Time **under 50%** of max counts as **light**, 50–70% **moderate**, and **70% and above vigorous** (time over 85% stays in vigorous). On a cardio summary: "**Light 8 min · Moderate 22 min · Vigorous 4 min**", estimated with Tanaka from the birth date, or from a max the user sets. One info line: "Estimated from your age. Zones can be off by about 10 beats; set your own maximum in Settings if you know it." | Plain; uses guideline bands (AHA 50–70 / 70–85%); nothing new to read | An estimate; no resting HR, so less personal |
 | **Z2. Heart-rate reserve** | Same three bands, from resting HR (P11) plus estimated max | More personal (Fitbit's method) | Needs the resting-HR read and its permission, which stays opt-in; it adds a second estimate |
 | **Z3. Five named zones** (Garmin-style) | Zones 1–5 with time in each | Familiar to runners | False precision for an estimate; invites "zone 2" claims |
 | **Z4. Live zones during the workout** | The current band, live | Real-time pacing | Needs live HR over Bluetooth (devices-live.md); more build; more to look at on the cover screen |
@@ -106,7 +106,7 @@ ACSM's position stand gives %max and %reserve ranges, but its table wasn't colle
 - **Never** "fat burn", "zone 2", targets or "you should". Show time in each band, and nothing else.
 - Show bands only when the samples are dense enough: samples at least once a minute covering most of the workout (strength-hr.md).
 - **Cardio only:** walks and bikes, not strength sessions, where heart rate in sets and rests means something else.
-- **The estimated maximum isn't stored or sent anywhere:** it's computed on the device from the birth date, and is never given to the connector or a model (as Security noted for age on #522). A max the user sets is a profile setting.
+- **The estimated maximum isn't stored or sent anywhere:** it's computed on the device from the birth date, and is never given to the connector or a model (as Security noted for age on #522). A max the user sets **stays on the device**; if it ever moves to the profile, it's **never returned** by the API, like `formulaBasis` (Security, on #523). **No heart-rate samples are stored.**
 
 ## 4. If an option is chosen
 
@@ -116,14 +116,16 @@ ACSM's position stand gives %max and %reserve ranges, but its table wasn't colle
 | The cardio summary line, the info sheet, the optional max-HR setting (bounded, for example 120–220), and hiding in medication mode | App 2 (activity) | **S** |
 | Z2: resting HR from P11's read, if the user enabled it | App 2 | **S**, after #493 |
 
-**No new permissions** for Z1: it reads `HeartRateRecord`, which the app already does. **Privacy:** band minutes are derived health data shown on the device; whether to sync them is a question for Security.
+**No new permissions** for Z1: it reads `HeartRateRecord`, which the app already does. **Privacy:** band minutes are derived health data. **They stay on the device in v1** (Security, on #523). Syncing them later would sit inside the workout's Health Connect enrichment, under its `health_connect` gating, and needs a contract review.
 
 ## 5. Open questions for the PM, then the owner
 
 1. **Build zones at all,** or keep effort ratings as the measure (Z0)?
 2. **If built:** Z1, three bands after the workout (recommended)?
 3. **A user-set maximum heart rate:** yes?
-4. **Sync the band minutes,** or keep them on the device?
+4. ~~Sync the band minutes?~~ **Decided:** on the device in v1 (Security).
+
+**Decided (PM, 2026-12-02):** Z1 is in the backlog for after 1.7.
 
 ## Sources (read 2026-12-02; mostly abstracts)
 
