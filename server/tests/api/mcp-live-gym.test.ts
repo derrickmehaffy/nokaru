@@ -656,9 +656,12 @@ describe('retention, the account and export (§3, §9)', () => {
     const first = await put(u, snap());
     expect(first.status).toBe(200);
     expect(await q(LIVE_SESSION).count({ where: { ownerId: u.id } })).toBe(1);
+    // Below Strapi's query layer, straight to the table: the database itself refuses a second row
+    const knex = getStrapi().db.connection;
+    const now = new Date().toISOString();
     await expect(
-      q(LIVE_SESSION).create({ data: { owner: u.id, ownerId: u.id, sessionClientId: randomUUID(), openedAt: new Date(), version: 0, snapshot: snap(), receivedAt: new Date() } })
-    ).rejects.toThrow();
+      knex('live_sessions').insert({ document_id: randomUUID(), owner_id: u.id, session_client_id: randomUUID(), opened_at: now, version: 0, snapshot: JSON.stringify(snap()), received_at: now, created_at: now, updated_at: now })
+    ).rejects.toThrow(/unique|duplicate/i);
   });
 
   it('the writers are bound to one tool each', () => {
