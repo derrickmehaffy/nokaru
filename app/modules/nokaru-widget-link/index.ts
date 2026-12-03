@@ -26,10 +26,19 @@ export interface NokaruWidgetLinkModule {
   clearLaunch(): void;
   /**
    * An id for the intent that started the current activity: the same after a recreate (font,
-   * dark mode or display size change), new for each new launch. Null with no activity. Missing
+   * dark mode or display size change), new for each new launch. Null with no activity (the
+   * launcher activity counts from its creation, before React Native resumes it). Missing
    * in dev clients built before it.
    */
   launchKey?(): string | null;
+  /**
+   * The nokaru:// link of the current activity's latest intent (a new intent delivered to it, else
+   * its launch intent; a VIEW intent, not re-opened from recents), or null: no link (the launcher
+   * icon), another scheme, or no activity. Works before React Native has the activity (the first
+   * open after an app update), so JS can use it when expo-router fell back to the root
+   * (src/features/widget/launchOnce.ts). Missing in dev clients built before it.
+   */
+  launchUri?(): string | null;
 }
 
 export default requireOptionalNativeModule<NokaruWidgetLinkModule>('NokaruWidgetLink');

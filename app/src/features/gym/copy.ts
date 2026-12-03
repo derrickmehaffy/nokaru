@@ -449,6 +449,12 @@ export const copy = {
   'today.next.gym.hint': 'Choose the gym',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
+  // New (P14 phase 2), for sign-off: a repeat in Recent sessions ({n}: the repeated session's
+  // number; {date}: the day of the repeat)
+  'move.recent.repeat': 'Repeat · Session {n} · {date} · {sets} {setsWord}',
+  // New (P14 phase 2), for sign-off: the same when the repeated session isn't on this phone
+  // (gym-repeats.md §3: just "Repeat", never a number)
+  'move.recent.repeat.unknown': 'Repeat · {date} · {sets} {setsWord}',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
   'gym.today.bonus': 'Optional: incline walk · ~{min} min',
   // No treadmill at this gym (QA #78): the bonus is the finisher. New wording, for sign-off.
@@ -552,6 +558,8 @@ export const copy = {
   'gym.header.repeat': 'Repeat · Session {n} · {date}',
   // App copy, PM-approved: the same above 1.3× text, without the date (one line on the cover)
   'gym.header.repeat.short': 'Repeat · Session {n}',
+  // New (P14 phase 2), for sign-off: a saved repeat whose session isn't on this phone (gym-repeats.md §3)
+  'gym.saved.repeat.unknown': 'Repeat',
   // App copy, PM-approved: Move's Resume while a repeat is open
   'move.resume.repeat': 'Resume repeat of session {n}',
 

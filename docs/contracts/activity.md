@@ -132,6 +132,7 @@ the same on an activity session and on a gym session's cardio block.
 | `avgHr` | integer 20–250, or null | beats per minute |
 | `maxHr` | integer 20–250, or null | at least `avgHr` when both are set |
 | `activeKcal` | number 0–10,000, at most 1 decimal, or null | burned during the window. **Shown only, never added back to "eaten"** (design non-goal) |
+| `totalKcal` (1.7) | number 0–10,000, at most 1 decimal, or null | **total** energy over the window, **including resting**. Only when `activeKcal` is null: a session never has both (400 on `totalKcal`). Some watches write only a total. Shown labelled "total, includes resting", and never added back to "eaten" either |
 | `distanceM` | number 0–1,000,000, at most 1 decimal, or null | the Health Connect distance (the session's own `distanceM` stays the user's) |
 | `from` | array of at most 10 Android package names, each at most 255 and matching the pattern below | the apps the numbers came from, for "from Zepp" |
 | `readAt` | ISO datetime with offset | when the phone read them. A later read replaces the whole object |
@@ -140,6 +141,29 @@ the same on an activity session and on a gym session's cardio block.
   not only fit the length.
 - Unknown keys are dropped. An object with every number null is allowed; it means "read, nothing
   there yet".
+- **`totalKcal`** (Research #496, PM 2026-12-02):
+  - **Never with `activeKcal`.** The rule runs on the object as sent: both together is 400 on
+    `totalKcal`.
+  - **The phone reads it only for the workout's own window** and only when there's no active
+    calories record: never a whole day.
+  - **Omit keeps the total** (QA 3 on #511). An `enrichment` object that leaves out the `totalKcal`
+    **key**, and whose `activeKcal` is null, keeps the stored `totalKcal`. This holds wherever the
+    object is written: an activity session's `enrichment`, a gym session's own `enrichment`, a
+    `cardio[]` block sent whole (matched by index and `kind`) and a `cardioEnrichment` patch.
+    - **Why:** apps 1.4–1.6 store a pulled `enrichment` as it is, so they keep `totalKcal`, but
+      their "is it empty?" check ignores it. So they re-read a total-only workout for 48 hours, and
+      a read that finds heart rate or distance sends a whole new object without the key. A current
+      app never re-reads an object that has heart rate, so without this rule the total would be
+      lost for good.
+    - **Current apps always send the key**, `null` when there's no total, so their read still
+      replaces it. `totalKcal: null` clears it.
+    - An object with `activeKcal` set never keeps a stored total, so the two never meet.
+  - **For the app (App 2):** the current app's "is it empty?" check counts `totalKcal` as a
+    number, so a total-only workout isn't re-read for 48 hours.
+  - **Older apps (1.4–1.6) show a total-only workout as "Waiting for strap data"** for those 48
+    hours, because their line has nothing to show. This is display only and accepted.
+  - **No flag.** An older server drops the unknown key, so the app keeps working, just without the
+    total.
 - **Gym sessions gain optional fields** (App B and the app session, for design goal 6). All are
   additive, and all **keep the stored value when a `PUT` omits them**, because 1.3.0 replaces
   `sets` and `cardio` whole and doesn't know them:
@@ -274,6 +298,7 @@ the import setting**, never before. Each is optional, and the feature degrades w
 | `android.permission.health.READ_EXERCISE` | importing other apps' workouts, and the merge | no import; Nokaru's own workouts still save |
 | `android.permission.health.READ_HEART_RATE` | `avgHr`, `maxHr`, per-set heart rate | those stay null |
 | `android.permission.health.READ_ACTIVE_CALORIES_BURNED` | `activeKcal` | null |
+| `android.permission.health.READ_TOTAL_CALORIES_BURNED` (1.7) | `totalKcal`, only for a workout's window and only when there's no active calories record | null |
 | `android.permission.health.READ_DISTANCE` | `enrichment.distanceM` | null; a typed distance still works |
 | `android.permission.health.READ_HEALTH_DATA_HISTORY` (Android 14+) | only if the import setting reaches back more than 30 days | the import covers the last 30 days |
 
@@ -306,7 +331,9 @@ them, as for water. The server ships before the app, so in practice this never h
     - `distanceKm`: `distanceM / 1000`, to 0.01, or null;
     - `feel`;
     - `userNote`: user data, as `userNote` on sessions;
-    - `enrichment`: `{ avgHr, maxHr, activeKcal, distanceKm }` or null.
+    - `enrichment`: `{ avgHr, maxHr, activeKcal, totalKcal, distanceKm }` or null. The
+      description says `totalKcal` includes resting energy, so it's never read as active
+      calories.
   - Never returned: `hcRecordId`, `hcOrigin`, `enrichment.from`, `pauses`, `clientId`.
 - **On gym sessions:** `cardio[].enrichment` and the session's own `enrichment` (the same object),
   and each set's `hr` as `{ avg, max, recoveryDrop }` or null. All three are null without
@@ -368,7 +395,7 @@ them, as for water. The server ships before the app, so in practice this never h
      says "Waiting for strap data" and nothing waits on the server.
 4. **Abuse:**
    - 50 live sessions a day, at most 24 h each, and 100 pauses.
-   - Bounded numbers: heart rate 20–250, at most 10,000 kcal, at most 1,000 km.
+   - Bounded numbers: heart rate 20–250, at most 10,000 kcal (active or total), at most 1,000 km.
    - Owner-scoped like every per-user type, with `hcRecordId` unique per live owner row.
    - The connector stays read-only for activities, capped at 100 a call with no new write
      surface.
@@ -379,7 +406,7 @@ them, as for water. The server ships before the app, so in practice this never h
    - Validation issues never echo a value: no heart rate, kcal, note or package name, and no
      zod `received`.
 5. **Privacy:**
-   - Heart rate and calories are health data. They stay on the record (owner-only, in export and
+   - Heart rate and calories (active and total) are health data. They stay on the record (owner-only, in export and
      deletion) and are **never logged** server-side: no request-body logging, and validation
      messages name the field, never the value.
    - On the connector, Health Connect rows and every `enrichment` need the `health_connect`
@@ -388,6 +415,8 @@ them, as for water. The server ships before the app, so in practice this never h
      for the app's "from Zepp" label and never leave the owner's own API.
    - The privacy page gets a line about workout heart rate and calories, naming the §4
      permissions, before 1.4.0 ships (the website's job, flagged to the PM).
+   - **The total-calories permission (1.7):** the privacy page names it before the app asks for
+     it (Security's condition). It's read only for a workout's own window.
 
 ## Errors at a glance
 

@@ -1,7 +1,9 @@
 /**
  * "Do this again" (P14 phase 1): the repeat draft built from a saved session, its two fill modes,
  * and the plan never advancing (PM ruling 1: a repeat reuses the current highest plan sequenceNo
- * and its planWeek, so nextSequenceNo is the same before and after it is saved).
+ * and its planWeek, so nextSequenceNo is the same before and after it is saved). Phase 2
+ * (gym-repeats.md): the saved row names its source (`repeatOf`), and with the server's
+ * `gymRepeats` only plan sessions count toward the next number; both modes are run.
  */
 import Storage from 'expo-sqlite/kv-store';
 import { sql } from 'drizzle-orm';
@@ -10,6 +12,7 @@ import { PRESETS, SLOTS, setsFor, weekOf } from '@nokaru/shared';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { setIdSource } from '@/data/ids';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { GymRow } from '@/features/gyms/schema';
 import { startLinkTarget } from '@/features/widget/startLink';
@@ -35,7 +38,8 @@ import { initDraft } from '../GymDayScreen';
 import { draftOpen } from '../preview';
 import { resetReadinessCache, setReadiness } from '../readiness';
 import { syncWarmups } from '../warmupSync';
-import { buildRepeatDraft, canRepeat, repeatHeader, repeatHref, repeatRequestOf } from '../repeat';
+import { buildRepeatDraft, canRepeat, repeatHeader, repeatHref, repeatRequestOf, repeatSourceOf, savedRepeatTitle } from '../repeat';
+import { recentRow } from '../MoveSummary';
 import { sessionById } from '../reviewData';
 import type { SlotId } from '../library';
 import type { WorkoutSet } from '../schema';
@@ -272,9 +276,14 @@ describe('the two fill modes', () => {
   });
 });
 
-describe('the plan never advances (PM ruling 1)', () => {
+describe.each([
+  ['without gymRepeats', false],
+  ['with gymRepeats', true],
+])('the plan never advances (PM ruling 1), %s', (_mode, gymRepeats) => {
   let db: Db;
+  afterEach(() => resetAppConfig());
   beforeEach(() => {
+    useAppConfig.setState({ gymRepeats });
     db = createDb('memory');
     let n = 1000;
     setIdSource(() => UUID(++n));
@@ -298,14 +307,44 @@ describe('the plan never advances (PM ruling 1)', () => {
     expect(nextSequenceNo(db)).toBe(4);
   });
 
-  it('repeatOf is device-only: the saved session and its outbox payload never carry it', () => {
+  it('the saved repeat names its source (repeatOf) on the row and in its create; sync decides whether it is sent', () => {
     const d = buildRepeatDraft(db, { clientId: UUID(2), fill: 'same' }, NOW)!;
     const input = toSessionInput(d, NOW);
-    expect(JSON.stringify(input)).not.toMatch(/repeat/i);
-    saveSession(db, input);
+    expect(input.repeatOf).toBe(UUID(2));
+    const row = saveSession(db, input);
+    expect(row).toMatchObject({ repeatOf: UUID(2), routineId: null, routineName: null });
     const ops = db.all<{ payload: string }>(sql`select payload from outbox where clientId = ${d.clientId}`);
     expect(ops).toHaveLength(1);
-    expect(ops[0].payload).not.toMatch(/repeat/i);
+    const payload = JSON.parse(ops[0].payload) as Record<string, unknown>;
+    expect(payload.repeatOf).toBe(UUID(2));
+    // Never a routine session as well (gym-repeats.md §1)
+    expect(payload).not.toHaveProperty('routineId');
+    expect(payload).not.toHaveProperty('routineName');
+  });
+
+  it('a plan session saves no repeat or routine keys, not even null', () => {
+    const plan = initDraft(db);
+    const legPress = plan.exercises['leg-press' as SlotId];
+    const input = toSessionInput({ ...plan, exercises: { ...plan.exercises, ['leg-press']: { ...legPress, sets: toggleSetDone(legPress.sets, 1, NOW) } } }, NOW);
+    expect(input).not.toHaveProperty('repeatOf');
+    const row = saveSession(db, input);
+    expect(row).toMatchObject({ sequenceNo: 4, repeatOf: null, routineId: null, routineName: null });
+    const [op] = db.all<{ payload: string }>(sql`select payload from outbox where clientId = ${plan.clientId}`);
+    expect(op.payload).not.toMatch(/repeatOf|routineId|routineName/);
+    expect(nextSequenceNo(db)).toBe(5);
+  });
+
+  it('two repeats in a row each take the plan number; a repeat of a repeat does too', () => {
+    for (const src of [UUID(2), UUID(3)]) {
+      const d = buildRepeatDraft(db, { clientId: src, fill: 'next' }, NOW)!;
+      const legPress = d.exercises['leg-press' as SlotId];
+      const row = saveSession(db, toSessionInput({ ...d, exercises: { ...d.exercises, ['leg-press']: { ...legPress, sets: toggleSetDone(legPress.sets, 1, NOW) } } }, NOW));
+      expect(row).toMatchObject({ sequenceNo: 3, repeatOf: src });
+      expect(nextSequenceNo(db)).toBe(4);
+    }
+    // A repeat of a repeat still takes the plan's number, not its source's
+    const again = db.all<{ clientId: string }>(sql`select clientId from workout_sessions where repeatOf = ${UUID(3)}`)[0].clientId;
+    expect(buildRepeatDraft(db, { clientId: again, fill: 'next' }, NOW)!.sequenceNo).toBe(3);
   });
 
   it('nothing to repeat: a walk (no sets), a session not on this phone, or no plan session counted yet', () => {
@@ -351,6 +390,61 @@ describe('the plan never advances (PM ruling 1)', () => {
     Storage.removeItemSync(DRAFT_KEY);
     const d = buildRepeatDraft(db, { clientId: UUID(2), fill: 'next' }, NOW)!;
     expect(d.holdIncrease).toBe(plan.holdIncrease);
+  });
+});
+
+describe('nextSequenceNo with and without gymRepeats (gym-repeats.md §2)', () => {
+  let db: Db;
+  const both = () => {
+    useAppConfig.setState({ gymRepeats: false });
+    const off = nextSequenceNo(db);
+    useAppConfig.setState({ gymRepeats: true });
+    const on = nextSequenceNo(db);
+    return { off, on };
+  };
+  beforeEach(() => {
+    db = createDb('memory');
+  });
+  afterEach(() => resetAppConfig());
+
+  it('phase 1 data (a repeat saved as a plain row with the same number) gives the same answer in both modes', () => {
+    expect(both()).toEqual({ off: 1, on: 1 });
+    saveSession(db, session(1, [set('leg-press', 1)]));
+    saveSession(db, session(2, SOURCE_SETS));
+    // A phase 1 repeat of session 1: number 2, no repeatOf
+    saveSession(db, session(2, [set('leg-press', 1)], { clientId: UUID(20), localDate: '2026-11-13' }));
+    // Not strength sessions: nothing ticked, and a bonus walk
+    saveSession(db, session(3, [set('leg-press', 1, { done: false, reps: null })], { clientId: UUID(30) }));
+    saveSession(db, session(3, [], { clientId: UUID(31), cardio: [{ kind: 'incline_walk', minutes: 20 }] }));
+    expect(both()).toEqual({ off: 3, on: 3 });
+  });
+
+  it('with the flag only plan sessions count: an off-plan row numbered above the plan (another device, a bug) never advances it', () => {
+    saveSession(db, session(1, [set('leg-press', 1)]));
+    saveSession(db, session(2, [set('leg-press', 1)]));
+    saveSession(db, session(5, [set('leg-press', 1)], { clientId: UUID(50), repeatOf: UUID(1) }));
+    expect(both()).toEqual({ off: 6, on: 3 });
+  });
+
+  it('with the flag a repeat built on top takes the highest plan number, and a later plan session advances as usual', () => {
+    useAppConfig.setState({ gymRepeats: true });
+    let n = 2000;
+    setIdSource(() => UUID(++n));
+    saveSession(db, session(1, [set('leg-press', 1)]));
+    saveSession(db, session(2, SOURCE_SETS));
+    saveSession(db, session(4, [set('leg-press', 1)], { clientId: UUID(60), repeatOf: UUID(1) }));
+    const d = buildRepeatDraft(db, { clientId: UUID(1), fill: 'next' }, NOW)!;
+    expect(d.sequenceNo).toBe(2);
+    expect(nextSequenceNo(db)).toBe(3);
+    saveSession(db, session(3, [set('leg-press', 1)]));
+    expect(nextSequenceNo(db)).toBe(4);
+  });
+
+  it('a deleted plan session does not count in either mode', () => {
+    saveSession(db, session(1, [set('leg-press', 1)]));
+    saveSession(db, session(2, [set('leg-press', 1)]));
+    db.run(sql`update workout_sessions set deletedAt = ${'2026-12-01T00:00:00.000Z'} where clientId = ${UUID(2)}`);
+    expect(both()).toEqual({ off: 2, on: 2 });
   });
 });
 
@@ -502,4 +596,41 @@ it('lastWeights is unaffected by a stored draft (sanity: the hint source is the 
   saveSession(db, session(1, [set('leg-press', 1, { weight: 90 })]));
   saveDraft(build());
   expect(lastWeights(db)['leg-press'].weight).toBe(90);
+});
+
+describe('a saved repeat\'s title (gym-repeats.md, phase 2)', () => {
+  let db: Db;
+  beforeEach(() => {
+    db = createDb('memory');
+    saveSession(db, session(7, SOURCE_SETS, { localDate: '2026-12-01' }));
+    saveSession(db, session(9, [set('leg-press', 1)]));
+  });
+
+  it('from its source when on this phone: "Repeat · Session 7 · Dec 1"', () => {
+    const row = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(90), localDate: '2026-12-02', repeatOf: UUID(7) }));
+    const src = repeatSourceOf(db, row);
+    expect(src).toEqual({ sequenceNo: 7, localDate: '2026-12-01' });
+    expect(savedRepeatTitle(row, src)).toBe('Repeat · Session 7 · Dec 1');
+    expect(recentRow(row, src)).toBe('Repeat · Session 7 · Dec 2 · 1 set');
+  });
+
+  it('a source not on this phone, or deleted: just "Repeat", never its own number (gym-repeats.md §3)', () => {
+    const row = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(91), localDate: '2026-12-02', repeatOf: UUID(77) }));
+    expect(repeatSourceOf(db, row)).toBeNull();
+    expect(savedRepeatTitle(row, null)).toBe('Repeat');
+    expect(recentRow(row, null)).toBe('Repeat · Dec 2 · 1 set');
+    const again = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(92), repeatOf: UUID(7) }));
+    db.run(sql`update workout_sessions set deletedAt = ${'2026-12-02T00:00:00.000Z'} where clientId = ${UUID(7)}`);
+    expect(repeatSourceOf(db, again)).toBeNull();
+  });
+
+  it('a plan session and a routine session have no repeat title (their usual rows)', () => {
+    const plan = sessionById(db, UUID(9))!;
+    expect(repeatSourceOf(db, plan)).toBeNull();
+    expect(savedRepeatTitle(plan, null)).toBeNull();
+    expect(recentRow(plan)).toMatch(/^Session 9 · /);
+    const routine = { ...plan, routineId: UUID(300), routineName: 'Legs' };
+    expect(savedRepeatTitle(routine, null)).toBeNull();
+    expect(recentRow(routine)).toMatch(/^Session 9 · /);
+  });
 });

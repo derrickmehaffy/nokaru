@@ -53,6 +53,18 @@ const checkBody = (row: Record<string, unknown>) => {
   if (issue) refuse(issue.code, issue.path[0], issue.message);
 };
 const SESSION = 'api::workout-session.workout-session';
+/**
+ * eased-sets.md §1: a warm-up is never eased. `eased` is cleared on one, never refused, because older
+ * apps send it back unchanged and their user may mark that set as a warm-up.
+ */
+const clearEasedWarmups = (row: Record<string, unknown>) => {
+  if (!Array.isArray(row.sets)) return;
+  row.sets = (row.sets as Array<Record<string, unknown>>).map((set) => {
+    if (set?.warmup !== true || !('eased' in set)) return set;
+    const { eased: _eased, ...rest } = set;
+    return rest;
+  });
+};
 /** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
 const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
 /** gym-repeats.md §1: the first rule a session's repeat fields break, as its 400. Messages name the field only. */
@@ -179,7 +191,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
     const needCardio = !!blocks?.some((_, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt'));
     const SET_KEPT = ['doneAt', 'hr'];
-    const needSets = !!sets?.some((set, i) => set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key)));
+    // eased-sets.md §2: `eased` is kept whether or not the set is done
+    const needSets = !!sets?.some((set, i) => (set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key))) || omits(raw.sets, i, 'eased'));
     if (!needCardio && !needSets) return;
     const row = await ownRow(ctx, ['cardio', 'sets']);
     if (!row) return;
@@ -196,11 +209,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     if (sets && needSets) {
       const stored = Array.isArray(row.sets) ? (row.sets as Array<Record<string, unknown> | null>) : [];
       kept.sets = sets.map((set, i) => {
-        if (set.done !== true) return set;
         const before = stored.find((s) => s && s.exerciseId === set.exerciseId && s.setIndex === set.setIndex);
         if (!before) return set;
         const out = { ...set };
-        for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
+        if (set.done === true) for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
+        if (omits(raw.sets, i, 'eased') && typeof before.eased === 'boolean') out.eased = before.eased;
         return out;
       });
     }
@@ -387,6 +400,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         checkFoodBarcode(created);
       }
       if (config.uid === USER_RECIPE) plainSource(created);
+      if (config.uid === SESSION) clearEasedWarmups(created);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
@@ -473,6 +487,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         return lockedSession(ctx, async () => {
           await applyHeartRatePatches(ctx, kept);
           if (Array.isArray(kept.cardio) || Array.isArray(kept.sets)) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
+          clearEasedWarmups(kept);
           body.data = kept;
           await next();
         });
