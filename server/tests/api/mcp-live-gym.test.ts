@@ -653,7 +653,9 @@ describe('retention, the account and export (§3, §9)', () => {
 
   it('one snapshot per owner, enforced by the database', async () => {
     const u = await seedUser('Uno Unique');
-    await put(u, snap());
+    const first = await put(u, snap());
+    expect(first.status).toBe(200);
+    expect(await q(LIVE_SESSION).count({ where: { ownerId: u.id } })).toBe(1);
     await expect(
       q(LIVE_SESSION).create({ data: { owner: u.id, ownerId: u.id, sessionClientId: randomUUID(), openedAt: new Date(), version: 0, snapshot: snap(), receivedAt: new Date() } })
     ).rejects.toThrow();
