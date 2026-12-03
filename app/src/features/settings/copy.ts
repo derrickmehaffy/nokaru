@@ -14,9 +14,9 @@ export const settingsCopy = {
   'settings.calories.field': 'Calories a day',
   'settings.calories.save': 'Save',
   'settings.calories.auto': "Use Nokaru's target",
-  // Settings › Daily targets › Protein (1.8, owner request): the same as Calories. Proposed wording, for PM review
+  // Settings › Daily targets › Protein (1.8, owner request): the same as Calories. PM wording, 2026-12-03
   'settings.protein.title': 'Protein target',
-  'settings.protein.help': 'Set your own daily protein, from 20 to 400 g, or go back to the one Nokaru works out from your profile.',
+  'settings.protein.help': 'Set your own daily protein, from 20 to 400 g, or use the target Nokaru works out from your profile.',
   'settings.protein.field': 'Grams a day',
   'settings.protein.save': 'Save',
   'settings.protein.auto': "Use Nokaru's target",
