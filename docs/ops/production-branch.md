@@ -19,8 +19,9 @@ when we promote it.
   [<main sha>]`, cuts the branch (main's head by default) and opens the PR titled
   `chore(release): promote <sha7> to production` (a valid title today, kept out of the release
   notes). The body lists the PRs since the last promotion, with server and site changes first.
-- **Production gets nothing that isn't on main**, except a rollback (§6). Its tree therefore
-  always equals the tree of a main commit.
+- **Production gets nothing that isn't on main**, except a rollback (§6). After every promotion,
+  production's tree equals the promoted main commit's tree, and the promotion check enforces this
+  with condition (d) (§3).
 - **When:**
   - **At each app release**, after release-prepare and **before release-publish**, so the server is
     live before the APK. Promote the release's cut commit (the `release/vX.Y.Z` branch point), or
@@ -73,12 +74,14 @@ instead of `main`, and PRs keep running its build job as they do today.
 `/api/health` still reports `commit: "unknown"` on Cloud, even with #566/#568, so Cloud builds
 without git metadata and without a `git archive`. Verification can't rely on the commit.
 
-**Proposal:** `/api/health` gains a `source` field: a SHA-256 over the server's own source files,
-computed in `prebuild` by the same script that writes `build-info.json`. The input is every file
-under `server/` as a sorted list of path and content hash, skipping what the build or the host
-creates: `node_modules`, `dist`, `build`, `.cache`, `.strapi`, `types/generated`, `.env*`,
-`build-info.json` and `commit-archive.txt`. production-verify runs **the same script from
-production's head** in CI and polls until health reports that value.
+**Proposal:** `/api/health` gains a `source` field: a SHA-256 over the server's own source files.
+It is computed once in `prebuild`, by the same script that writes `build-info.json`, and stored
+there; it is never computed per request. The input is a sorted list of path and content hash for
+the files matched by an **include list** of source paths (`src/**`, `config/**`, `database/**`,
+`package.json`, `package-lock.json` and the like, kept in the script). Symlinks are skipped. With an
+include list rather than a list of exclusions, files the host or the build adds (`.npmrc`, `.env*`,
+build output) never feed it. production-verify runs **the same script from production's head** in
+CI and polls until health reports that value.
 
 - **It works without git,** and it is the same for a release promotion and a server-only one.
 - **It needs no commits outside main.** Every promotion still contains only main's commits.
@@ -103,11 +106,11 @@ script.
 
 | Workflow | Change |
 |---|---|
-| **Promotion check (new)**, `promotion.yml` | A required status on PRs into `production`, on `pull_request_target`. It uses production's own copy of the workflow, so a PR can't change the check that judges it. It never checks out PR code and only calls the API. It passes only if: (a) the head is the same as main or behind it (`compare main...head` says `identical` or `behind`), so every commit came through main; (b) every first-parent main commit in `production..head` belongs to a merged PR whose head had `qa-gate: success`, which also covers stamps if main's protection is ever bypassed; (c) the head is ahead of production. It re-runs on every push (`synchronize`). A rollback PR (§6) passes a separate rule instead. |
+| **Promotion check (new)**, `promotion.yml` | A required status on PRs into `production`, on `pull_request_target`. It uses production's own copy of the workflow, so a PR can't change the check that judges it. It never checks out PR code and only calls the API. It passes only if: (a) the head is the same as main or behind it (`compare main...head` says `identical` or `behind`), so every commit came through main; (b) every first-parent main commit in `production..head` belongs to a merged PR whose head had `qa-gate: success`, which also covers stamps if main's protection is ever bypassed; (c) the head is ahead of production; (d) **the PR's test merge (`merge_commit_sha`) has the same tree as the head**, so merging leaves production exactly equal to that main commit. This catches a merge that would keep part of an earlier rollback (§6). It re-runs on every push (`synchronize`) and whenever production moves. A rollback PR and a sync promotion (§6) each pass their own rule instead. |
 | **qa-gate** | No change, and not required on `production`. Promotions carry no new code, so the stamps they need are the ones already on main, and the promotion check verifies those. |
 | **pm-automerge.sh** | Refuses any PR whose base is `production` (a new exit code, like release PRs today). Promotions are hand-merged with a merge commit by the PM, and a merge to production is a deploy. pm-automerge always squashes, which would break ancestry anyway. |
 | **release-prepare** | No change to the cut. Its summary step prints the promotion command for the cut commit. Opening the PR itself could come later: a PR opened with GITHUB_TOKEN doesn't trigger `pull_request_target`, so it would need the same workaround release-prepare uses for required checks. |
-| **release-publish** | New refusals in the `check` job, before the build asks for the owner's `release` approval: (1) the release's cut commit is not an ancestor of `origin/production`, meaning the server for this app isn't promoted; (2) there is no **successful production-verify run for production's current head**, meaning it isn't built and verified yet; (3) a live re-check, where `/api/health`'s `source` must still equal that head's fingerprint and `/api/app-config` must answer 200, so nothing redeployed underneath. All of these read only public data. |
+| **release-publish** | New refusals in the `check` job, before the build asks for the owner's `release` approval: (1) the release's cut commit is not an ancestor of `origin/production`, meaning the server for this app isn't promoted; (2) there is no **successful production-verify run for production's current head**, meaning it isn't built and verified yet. It accepts only a run of `.github/workflows/production-verify.yml` (matched by path, not name), on branch `production`, from this repository, at production's current head, with conclusion `success`; (3) a live re-check, where `/api/health`'s `source` must still equal that head's fingerprint and `/api/app-config` must answer 200, so nothing redeployed underneath. All of these read only public data. |
 | **Production verify (new)**, `production-verify.yml` | On a push to `production` (and by `workflow_dispatch`, for a redeploy after an env-var change), it computes production head's fingerprint (§3a). It then polls `/api/health` **at most every 30 seconds** until `source` matches and `/api/app-config` answers 200. It times out after about 30 minutes, and a failed run is the alert. A missing `source` fails rather than passing. |
 | **manifest-check** | No change. It checks the APK, which is still built from `release/vX.Y.Z`. `--within` still compares against main's allow-list, because main is where allow-list changes are reviewed. |
 | **pr-title, site PR builds, app and server CI** | No change. `chore(release)` is already a valid title. CI runs on PRs into any base. |
@@ -171,10 +174,23 @@ script.
   - **Fast path:** a PR from `rollback/<sha7>` whose single commit restores production's tree from an
     earlier promotion (`git revert -m 1 <promotion merge>`). The promotion check accepts exactly
     this: one commit on top of production's head whose tree equals an earlier first-parent
-    production commit. Merge it, then production verify confirms the deploy.
-  - **Then fix main:** revert or fix the change there, or the next promotion ships it again. The
-    promotion check can't tell, because main is the source of truth, so the rollback PR body must
-    link the main revert PR.
+    production commit. Merge it, then production-verify confirms the deploy.
+  - **Then revert on main, required.** The bad change is reverted on main, with the usual stamps,
+    before the next promotion; a fix-forward alone isn't enough. The rollback PR body links that
+    revert PR. The promotion check can't see intent, so this is the PM's step.
+  - **The next promotion is a sync promotion.** After a rollback, an ordinary promotion's merge
+    would keep the parts of the revert main never touched again (git's "revert a faulty merge"
+    problem), and condition (d) refuses it. So `scripts/promote.sh` builds the head as a **sync
+    commit**: `git commit-tree <main sha>^{tree} -p <main sha> -p origin/production`. Its tree is
+    exactly the main commit's tree, and production is its parent, so merging it leaves production
+    equal to main. The promotion check accepts a sync head only if all of these hold:
+    - its first parent passes (a) and (b);
+    - its second parent is production's head;
+    - its tree equals its first parent's tree;
+    - condition (d) holds.
+
+    No content outside main can ride in. promote.sh builds the sync form only when the ordinary
+    test merge fails (d).
   - **Data:** server migrations are additive by rule, so older code runs against the newer schema. A
     rollback undoes code, not data. A change that needs a data rollback needs its own plan before
     it is promoted.
