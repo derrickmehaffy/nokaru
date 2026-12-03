@@ -20,6 +20,7 @@ import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import type { MealLabel, MealSource, Slot } from '@/data/schema';
+import { noGuess } from '@/features/meal/logic';
 import { deleteMeal } from '@/features/today/logic';
 
 export interface Copyable {
@@ -46,8 +47,9 @@ export function copiedMeal(m: Copyable): Record<string, unknown> {
   const fromSaved = m.source === 'saved';
   return {
     description: m.description,
-    // Spread, never rebuilt: whatever the stored item carries comes along
-    ...(m.items && m.items.length > 0 ? { items: m.items.map((it) => ({ ...it })) } : {}),
+    // Spread, never rebuilt: whatever the stored item carries comes along, except the "About how
+    // much?" mark, which belongs to the meal it was estimated for (portion-questions.md §3)
+    ...(m.items && m.items.length > 0 ? { items: noGuess(m.items.map((it) => ({ ...it }))) } : {}),
     calories: m.calories,
     proteinG: m.proteinG,
     source: fromSaved ? 'manual' : m.source,

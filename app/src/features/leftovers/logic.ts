@@ -18,7 +18,7 @@ import { newClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import type { LeftoverRow, MealRow } from '@/data/queries';
 import { outbox, savedMeals, type MealItem, type Slot } from '@/data/schema';
-import { fullAmountsOf, scaleItems } from '@/features/meal/logic';
+import { fullAmountsOf, noGuess, scaleItems } from '@/features/meal/logic';
 import { savedForKey } from '@/features/leftovers/savedFor';
 import { deleteMeal, logExactMeal } from '@/features/today/logic';
 
@@ -81,7 +81,7 @@ export async function saveRest(db: Db, meal: MealRow, at: number): Promise<{ cli
   const rest = Math.round((1 - meal.servings) * 100) / 100;
   if (!(rest > 0)) throw new Error('nothing left');
   const full = fullAmountsOf(meal);
-  const items: MealItem[] = full.items && full.items.length > 0 ? scaleItems(full.items, rest) : [];
+  const items: MealItem[] = full.items && full.items.length > 0 ? noGuess(scaleItems(full.items, rest)) : [];
   const calories = items.length > 0 ? items.reduce((a, it) => a + it.calories, 0) : Math.round((full.calories ?? 0) * rest);
   const proteinG = items.length > 0 ? round1(items.reduce((a, it) => a + it.proteinG, 0)) : round1((full.proteinG ?? 0) * rest);
   const parent = parentLeftover(db, meal);
