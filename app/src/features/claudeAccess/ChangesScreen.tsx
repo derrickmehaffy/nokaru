@@ -27,6 +27,14 @@ export const changesCopy = {
   delete_meal: 'Deleted a meal',
   log_weight: 'Logged a weigh-in',
   mark_day_off: 'Marked a day off',
+  // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
+  gym_log_set: 'Logged a set by voice',
+  gym_do_later: 'Moved a lift to later',
+  gym_undo_last: 'Undid a voice-logged set',
+  gym_other: 'Gym change by voice',
+  live_pending: 'waiting for your phone',
+  live_applied: 'added on your phone',
+  live_refused: 'not added',
   other: 'Made a change',
   undo: 'Undo',
   undoA11y: 'Undo: {what}',
@@ -92,6 +100,15 @@ export function localEntry(
   const w = ids(dayOffs);
   const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
   return { detail: row?.d ? shortDay(`${row.d}T12:00:00.000Z`) : null, state: state(row) };
+}
+
+const GYM_TOOL: Record<string, keyof typeof changesCopy> = { log_set: 'gym_log_set', do_later: 'gym_do_later', undo_last: 'gym_undo_last' };
+
+/** A gym item's line: "Logged a set by voice · added on your phone"; no suffix once its status is unknown. */
+export function gymWhat(c: Pick<ClaudeChange, 'tool' | 'live'>): string {
+  const what = changesCopy[GYM_TOOL[c.tool] ?? 'gym_other'];
+  const status = c.live?.status;
+  return status ? `${what} · ${changesCopy[`live_${status}`]}` : what;
 }
 
 /** Why a change that isn't undone has no Undo. */
@@ -178,12 +195,15 @@ export function ChangesScreen() {
       ) : (
         <Section>
           {changes.map((c, i) => {
-            const what = changesCopy[TOOL[c.tool] ?? 'other'];
-            const { detail, state } = localEntry(db, c, units);
+            // A gym item has no entry on the phone to look up and no Undo here (untick it on the gym
+            // day): its words and its status only, never a number or an exercise (§8a)
+            const gym = c.type === 'gym';
+            const what = gym ? gymWhat(c) : changesCopy[TOOL[c.tool] ?? 'other'];
+            const { detail, state } = gym ? { detail: null, state: 'unknown' as const } : localEntry(db, c, units);
             const when = relativeWhen(c.at, now());
             const meta = [when, c.byClient].filter(Boolean).join(' · ');
             const metaShown = [when, c.byClient ? breakableHost(c.byClient) : null].filter(Boolean).join(' · ');
-            const note = notes[c.id] ?? (c.undoneAt ? changesCopy.undone : !c.undoable ? whyNoUndo(c.tool, state) : null);
+            const note = gym ? null : (notes[c.id] ?? (c.undoneAt ? changesCopy.undone : !c.undoable ? whyNoUndo(c.tool, state) : null));
             return (
               <View key={c.id} testID={`claude-change-${c.id}`} style={[styles.row, i < changes.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
                 <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={[what, detail, meta, note].filter(Boolean).join('. ')}>

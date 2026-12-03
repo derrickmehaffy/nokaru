@@ -3,7 +3,7 @@
  * kind and effort from the device's gym sessions and activities (live, finished); the comparison
  * with the user's own last four weeks; TalkBack labels per week.
  */
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import type { Db } from '@/data/db';
@@ -59,10 +59,14 @@ it('each week: minutes by kind and effort; unfinished or deleted sessions never 
   act(db, '2026-12-02', 'walk', 30, null);
   act(db, '2026-12-03', 'run', 20, null, 'ok');
   await renderIt();
-  expect(screen.getByTestId('effort-week-2026-11-30')).toHaveProp('accessibilityLabel', 'Week of Nov 30: strength 50 min, cardio 20 min, easy movement 30 min, effort 450');
-  expect(screen.getByTestId('effort-week-2026-11-23')).toHaveProp('accessibilityLabel', 'Week of Nov 23: no workouts');
   expect(screen.getByRole('header', { name: 'Week by week' })).toBeOnTheScreen(); // six weeks, not "This week" (QA 2)
-  expect(screen.queryByTestId('effort-vs')).toBeNull(); // not enough rated weeks yet
+  // One image for TalkBack (ChartFrame), its summary also shown; not enough rated weeks to compare yet
+  expect(screen.getByRole('image', { name: 'Workout minutes for the last 6 weeks, by kind.' })).toBeOnTheScreen();
+  expect(screen.getByTestId('effort-weeks-summary')).toHaveTextContent('Workout minutes for the last 6 weeks, by kind.');
+  // Every week's numbers, in order, under "Show as list"
+  await fireEvent.press(screen.getByRole('button', { name: 'Show as list' }));
+  expect(screen.getByLabelText('Week of Nov 30, strength 50 min, cardio 20 min, easy movement 30 min, effort 450')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Week of Nov 23, no workouts')).toBeOnTheScreen();
 });
 
 it('last week against your own four weeks before it', async () => {
@@ -70,5 +74,6 @@ it('last week against your own four weeks before it', async () => {
   for (const d of ['2026-10-27', '2026-11-03', '2026-11-10', '2026-11-17']) gym(db, d, 50, 5); // 250 each
   gym(db, '2026-11-24', 50, 9); // 450: heavier than 250
   await renderIt();
-  expect(screen.getByTestId('effort-vs')).toHaveTextContent('Last week was heavier than your usual week');
+  expect(screen.getByTestId('effort-weeks-summary')).toHaveTextContent('Last week was heavier than your usual week');
+  expect(screen.getByRole('image', { name: 'Last week was heavier than your usual week' })).toBeOnTheScreen();
 });

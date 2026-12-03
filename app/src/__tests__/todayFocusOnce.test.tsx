@@ -7,7 +7,7 @@
 import { useEffect } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { Text } from 'react-native';
-import { act, renderRouter, screen } from 'expo-router/testing-library';
+import { act, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
 
 import { setClock } from '@/data/clock';
@@ -180,5 +180,42 @@ describe('the "Log food" shortcut (?focus=log) focuses once too', () => {
     await screen.findByTestId('today');
     expect(box()).toHaveProp('autoFocus', false);
     expect(focusSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('the "Log food" shortcut while Today is already showing (QA 2, 1.7 smoke)', () => {
+  /** A link to the open screen (`nokaru:///?focus=log` while Today shows): its params change in place. */
+  const shortcut = () => act(async () => nav!.setParams({ focus: 'log' }));
+
+  it('focuses the box once, in the same box (no remount), and the param is cleared', async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByTestId('today');
+    expect(focusState()).toEqual({ autoFocus: false, calls: 0 });
+    await shortcut();
+    // The box on screen is the one already there (mounted without autoFocus); it was focused once
+    await waitFor(() => expect(focusState()).toEqual({ autoFocus: false, calls: 1 }));
+    expect(screen).toHaveSearchParams({});
+    // Re-renders (typing) never focus it again
+    await act(async () => useLogDraft.getState().setText('soup'));
+    await act(async () => useLogDraft.getState().setText('soup and bread'));
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('each new shortcut focuses again, once each, after a launch by the shortcut too', async () => {
+    await renderRouter(routes, { initialUrl: '/?focus=log' });
+    await screen.findByTestId('today');
+    // The launch's focus (autoFocus on mount); the param is then cleared, so the next tap is new
+    await waitFor(() => expect(screen).toHaveSearchParams({}));
+    const before = focusSpy.mock.calls.length;
+    await shortcut();
+    await waitFor(() => expect(focusSpy).toHaveBeenCalledTimes(before + 1));
+    await shortcut();
+    await waitFor(() => expect(focusSpy).toHaveBeenCalledTimes(before + 2));
+    // A tab switch away and back after that does not refocus
+    await act(async () => nav!.push('/progress'));
+    await screen.findByText('Progress screen');
+    await act(async () => nav!.back());
+    await screen.findByTestId('today');
+    expect(focusSpy).toHaveBeenCalledTimes(before + 2);
   });
 });
