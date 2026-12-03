@@ -657,6 +657,18 @@ describe('the adaptive offer', () => {
     expect(next('2026-12-14')?.decision.offer?.key).toBe('offer.slow');
   });
 
+  it('the check-in’s TDEE (the "eat about 200 more" cap) follows the targets version (targets-v2.md §1)', () => {
+    seedWeeks({ kgPerWeek: 0.1, weeks: 5 });
+    const spy = jest.spyOn(inputsModule, 'assembleInputs');
+    resetCheckInWeekCache();
+    buildCheckInWeek(db, { today: '2026-12-07', profile: SAM });
+    resetCheckInWeekCache();
+    buildCheckInWeek(db, { today: '2026-12-07', profile: { ...SAM, targetsVersion: 2 } });
+    const [v1, v2] = spy.mock.calls.map((c) => c[1].targets.tdee);
+    expect(v2 / v1).toBeCloseTo(1.4 / 1.2, 6);
+    spy.mockRestore();
+  });
+
   it('Ask me next week records nothing and re-asks at the next check-in', async () => {
     seedWeeks({ kgPerWeek: 0.1, weeks: 5 });
     await openSheet();

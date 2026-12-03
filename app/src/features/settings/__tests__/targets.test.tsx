@@ -10,7 +10,7 @@ import { Stack } from 'expo-router';
 import { Text } from 'react-native';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
-import type { Profile } from '@nokaru/shared';
+import { computeTargets, type Profile } from '@nokaru/shared';
 
 import SettingsIndex from '@/app/settings/index';
 import { AUTH_TOKEN_KEY } from '@/api/client';
@@ -21,6 +21,8 @@ import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
 import { settingsCopy } from '@/features/settings/copy';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { noteNotNow } from '@/features/targetsUpdate/model';
+import { groupThousands } from '@/setup/targets';
 import { useNetwork } from '@/state/network';
 import { setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
@@ -216,6 +218,47 @@ describe('the medication row', () => {
   });
 });
 
+describe('Update targets (targets-v2.md §3; PM: always in Settings while on version 1)', () => {
+  afterEach(() => useAppConfig.setState({ targetsVersion: false }));
+  const v2 = computeTargets({ formulaBasis: 'average', birthDate: BASE.birthDate, heightCm: BASE.heightCm, weightKg: BASE.startWeightKg, activityLevel: 'sedentary', goalWeightKg: BASE.goalWeightKg, targetsVersion: 2 }, '2026-11-28');
+
+  it('no row without the server flag', async () => {
+    await openSettings();
+    expect(screen.queryByTestId('targets-update-row')).toBeNull();
+  });
+
+  it('the row shows the new estimates; Update sends one PUT with targetsVersion 2, and the row goes', async () => {
+    useAppConfig.setState({ targetsVersion: true });
+    // Even after two "Not now" on Today, Settings still offers it
+    noteNotNow(Date.parse(NOW));
+    noteNotNow(Date.parse(NOW));
+    await openSettings();
+    expect(screen.getByTestId('targets-update-row')).toHaveTextContent(new RegExp(`New estimates: ${groupThousands(v2.calories)} kcal, ${v2.proteinG} g protein`));
+    await fireEvent.press(screen.getByTestId('targets-update-row'));
+    await fireEvent.press(await screen.findByText('Update'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ targetsVersion: 2, calorieTarget: null, proteinTargetG: null });
+    await waitFor(() => expect(screen.queryByTestId('targets-update-row')).toBeNull());
+    expect(screen.getByText('Updated. Your targets use the new estimates.')).toBeOnTheScreen();
+  });
+
+  it('Update with a dropped override: the open screen shows the new estimate, not the old override (QA 2 on #539)', async () => {
+    useAppConfig.setState({ targetsVersion: true });
+    serverProfile = { ...BASE, calorieTarget: 4500 };
+    setProfile({ ...BASE, calorieTarget: 4500 });
+    await openSettings();
+    await waitFor(() => expect(screen.getByText('4,500')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByTestId('targets-update-row'));
+    await fireEvent.press(await screen.findByTestId('targets-update-drop-calories'));
+    await fireEvent.press(screen.getByText('Update'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ targetsVersion: 2, calorieTarget: null });
+    await waitFor(() => expect(screen.getByText(groupThousands(v2.calories))).toBeOnTheScreen());
+    expect(screen.queryByText('4,500')).toBeNull();
+    expect(screen.queryByText('Your override')).toBeNull();
+  });
+});
+
 describe('Step ceiling (Research #522 S3, profile.md stepRampCap)', () => {
   afterEach(() => useAppConfig.setState({ stepRampCap: false }));
 
@@ -245,5 +288,13 @@ describe('Step ceiling (Research #522 S3, profile.md stepRampCap)', () => {
     serverProfile = { ...BASE, stepRampCap: stored };
     await openSettings();
     await waitFor(() => expect(screen.getByTestId('step-cap-row')).toHaveTextContent(shown));
+  });
+
+  it('with both flags, the step ceiling and Update targets rows both show, the ceiling first', async () => {
+    useAppConfig.setState({ stepRampCap: true, targetsVersion: true });
+    await openSettings();
+    const ids = screen.getAllByTestId(/^(step-cap-row|targets-update-row)$/).map((n) => n.props.testID);
+    expect(ids).toEqual(['step-cap-row', 'targets-update-row']);
+    useAppConfig.setState({ targetsVersion: false });
   });
 });

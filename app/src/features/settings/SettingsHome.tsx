@@ -24,6 +24,7 @@ import { claudeCopy } from '@/features/claudeAccess/copy';
 import { securityCopy } from '@/features/security/copy';
 import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
+import { TargetsUpdateSheet, targetsUpdateCopy, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
 import { MedicationRow, medicationRowShown } from './MedicationRow';
 import { saveCalorieTarget, saveProfileChange } from './targets';
@@ -96,6 +97,9 @@ export function SettingsHome() {
   const stepCapOn = useAppConfig((c) => c.stepRampCap);
   const [editStepCap, setEditStepCap] = useState(false);
   const [savingStepCap, setSavingStepCap] = useState(false);
+  // "Update targets" (targets-v2.md §3; PM): always here while the user is on version 1
+  const targetsUpdate = useTargetsUpdate();
+  const [updatingTargets, setUpdatingTargets] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -214,7 +218,23 @@ export function SettingsHome() {
       overlay={
         sheet ??
         caloriesSheet ??
-        (editStepCap ? <StepCapSheet current={stepCap} busy={savingStepCap} onPick={(n) => void saveStepCap(n)} onDismiss={() => setEditStepCap(false)} /> : null)
+        (editStepCap ? <StepCapSheet current={stepCap} busy={savingStepCap} onPick={(n) => void saveStepCap(n)} onDismiss={() => setEditStepCap(false)} /> : null) ??
+        (updatingTargets && targetsUpdate ? (
+          <TargetsUpdateSheet
+            db={db}
+            update={targetsUpdate}
+            onClose={() => setUpdatingTargets(false)}
+            onDone={(note) => {
+              setUpdatingTargets(false);
+              setTargetNote(note);
+              // The rows read the fresh /api/me copy when nothing is pending: fetch it again, as a
+              // calorie save does, or a dropped override would still show here (QA 2 on #539)
+              void getMe()
+                .then(setMe)
+                .catch(() => undefined);
+            }}
+          />
+        ) : null)
       }
     >
       <Section>
@@ -256,7 +276,7 @@ export function SettingsHome() {
           title="Protein"
           sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
-          last={!stepCapOn}
+          last={!stepCapOn && !targetsUpdate}
         />
         {stepCapOn ? (
           <Row
@@ -266,6 +286,16 @@ export function SettingsHome() {
             sub={pendingPatch && 'stepRampCap' in pendingPatch ? settingsCopy['settings.savePending'] : stepCapCopy.rowSub}
             value={groupThousands(stepCap)}
             onPress={() => setEditStepCap(true)}
+            last={!targetsUpdate}
+          />
+        ) : null}
+        {targetsUpdate ? (
+          <Row
+            testID="targets-update-row"
+            icon="tune"
+            title={targetsUpdateCopy.settingsRow}
+            sub={targetsUpdateCopy.settingsSub.replace('{calories}', groupThousands(targetsUpdate.next.calories)).replace('{protein}', String(targetsUpdate.next.proteinG))}
+            onPress={() => setUpdatingTargets(true)}
             last
           />
         ) : null}
