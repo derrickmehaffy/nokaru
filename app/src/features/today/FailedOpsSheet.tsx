@@ -1,5 +1,6 @@
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { eq } from 'drizzle-orm';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/auth/ui/kit';
 import type { Db } from '@/data/db';
@@ -56,11 +57,13 @@ function reason(issues: unknown[] | null, lastError: string | null): string {
 /** Lists the ops the server refused for good: Retry puts one back in the queue, Discard drops it. */
 export function FailedOpsSheet({ db, visible, onClose }: { db: Db; visible: boolean; onClose: () => void }) {
   const { t } = useTheme();
+  const insets = useSafeAreaInsets();
   const ops = useLive(() => (visible ? listFailedOps(db) : []), [db, visible], ['outbox']);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
-      <View style={[styles.sheet, { backgroundColor: t.surface }]}>
+      {/* Above the navigation bar, as the rest-alerts sheet: the last row's Retry and Discard stay tappable on the cover. */}
+      <View testID="failed-ops-sheet" style={[styles.sheet, { backgroundColor: t.surface, paddingBottom: insets.bottom + 20 }]}>
         <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
           {"Couldn't sync"}
         </Text>

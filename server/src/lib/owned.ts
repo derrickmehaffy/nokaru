@@ -1,6 +1,8 @@
 import type { Core } from '@strapi/strapi';
 
-import { CONSENT_GATED_UIDS, allows, areaOfUid, effectiveAreas, type Area, type Areas } from './mcp-areas';
+import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
+import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
+import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 
 /**
@@ -38,7 +40,7 @@ const assertArea = (uid: string, reader: Reader) => {
   const area = areaOfUid(uid);
   if (!area || !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
   // A type the grant's consent wording didn't name (activity sessions before draft-B): fail closed
-  const versions = CONSENT_GATED_UIDS[uid as PerUserUid];
+  const versions = CONSENT_GATED_UIDS[uid as GatedUid];
   if (versions && !(typeof reader.consentVersion === 'string' && versions.includes(reader.consentVersion))) throw new AreaDenied(area);
 };
 
@@ -184,6 +186,11 @@ export interface OwnedReaders {
   get<T extends Record<string, unknown>>(uid: string, documentId: string, fields: string[]): Promise<T | null>;
   /** The user's own profile fields. */
   profile(fields: string[]): Promise<Record<string, unknown> | null>;
+  /**
+   * The workout open on the phone, from the projection (mcp-live-gym.md §5–§6): only for a gym
+   * connector grant with `gym` at read on the gym wording, else refused.
+   */
+  liveStatus(): Promise<LiveAnswer>;
 }
 
 /** What an MCP write answers (M7b): the entry, and whether it was made now or already existed (a retry). */
@@ -207,6 +214,10 @@ export interface OwnedWriters {
   updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
   /** A tombstone, as the app's delete (req. 10). */
   deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+  /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
+  logSet?(input: LogSetInput): Promise<LiveAnswer>;
+  doLater?(input: { clientId: string }): Promise<LiveAnswer>;
+  undoLast?(input: { clientId: string }): Promise<LiveAnswer>;
 }
 
 /** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
@@ -222,9 +233,10 @@ export interface MealAnswer {
 
 export const ownedReaders =
   (strapi: Core.Strapi) =>
-  (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown; consentVersion?: string | null }): OwnedReaders => {
-    // The levels as stored on the grant this call verified (a change in the app applies at once)
-    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect), consentVersion: grant.consentVersion ?? null };
+  (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown; consentVersion?: string | null; connector?: string; grantId?: number }): OwnedReaders => {
+    // The levels as stored on the grant this call verified (a change in the app applies at once),
+    // on its own connector (mcp-live-gym.md §7)
+    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector)), consentVersion: grant.consentVersion ?? null };
     return Object.freeze({
       list: (uid, opts) => listOwned(strapi, uid, reader, opts),
       listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),
@@ -234,5 +246,6 @@ export const ownedReaders =
         if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
         return getOwnProfile(strapi, grant.userDocumentId, fields);
       },
+      liveStatus: liveReader(strapi, grant as AccessGrant),
     } as OwnedReaders);
   };
