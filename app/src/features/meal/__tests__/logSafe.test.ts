@@ -37,15 +37,41 @@ describe('the food screens', () => {
       return /\.tsx?$/.test(f) ? [p] : [];
     });
 
-  it('every warning logs a fixed string and errorKind, never the error itself or its message', () => {
+  // Each argument is a string literal or errorKind(...): no `${e}`, no e.name, no message, no error.
+  // The one exception is the barcode decoder's typed code (BarcodeDecodeError, a fixed union).
+  const ARG = String.raw`(?:'[^'\n]*'|errorKind\([\w.]*\)|r\.error)`;
+  const SAFE = new RegExp(`^\\s*${ARG}(?:\\s*,\\s*${ARG})*\\s*,?\\s*$`);
+
+  /** Each console call's arguments, up to its own closing parenthesis (calls may wrap lines or sit inside a callback). */
+  const consoleArgs = (src: string): string[] =>
+    [...src.matchAll(/console\.(?:warn|error|log|info|debug)\(/g)].map((m) => {
+      const start = m.index + m[0].length;
+      let depth = 1;
+      let quote: string | null = null;
+      for (let i = start; i < src.length; i++) {
+        const c = src[i];
+        if (quote) {
+          if (c === '\\') i++;
+          else if (c === quote) quote = null;
+        } else if (c === "'" || c === '"' || c === '`') quote = c;
+        else if (c === '(') depth++;
+        else if (c === ')' && --depth === 0) return src.slice(start, i);
+      }
+      return src.slice(start);
+    });
+
+  it('the rule itself: fixed strings and errorKind pass, anything carrying the error fails', () => {
+    for (const ok of ["'meal: x'", "'meal: x', errorKind(e)", "'a', 'b'", "\n  'meal: x',\n  errorKind(err),\n"]) expect(SAFE.test(ok)).toBe(true);
+    for (const no of ["'x', e", "'x', err", "'x', error", "'x', e.message", "'x', e.name", "`x ${e}`", "'x', `${e}`", "'x', String(e)", "'x', errorKind(e), e", "'x', JSON.stringify(e)"]) expect(SAFE.test(no)).toBe(false);
+  });
+
+  it('every console call logs fixed strings and errorKind, never the error itself or its message', () => {
     const bad: string[] = [];
     for (const area of AREAS) {
       for (const file of files(join(ROOT, area))) {
         const src = readFileSync(file, 'utf8');
-        // Each console call up to its closing ");" (calls may wrap lines)
-        for (const m of src.matchAll(/console\.(warn|error|log)\(([\s\S]*?)\);/g)) {
-          const args = m[2];
-          if (/\.message\b/.test(args) || /,\s*e\s*\)?\s*$/.test(args) || /,\s*err(or)?\s*\)?\s*$/.test(args)) bad.push(`${file.slice(ROOT.length + 1)}: ${m[0].replace(/\s+/g, ' ')}`);
+        for (const args of consoleArgs(src)) {
+          if (!SAFE.test(args)) bad.push(`${file.slice(ROOT.length + 1)}: console(${args.replace(/\s+/g, ' ')})`);
         }
       }
     }
