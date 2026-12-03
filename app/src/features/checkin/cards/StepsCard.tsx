@@ -97,7 +97,7 @@ export function StepsCard({
     case 'atCap':
       return (
         <Card testID="card-steps">
-          <Para>{checkinCopy['steps.raise.cap']}</Para>
+          <Para>{cfmt('steps.raise.cap', { n: groupThousands(view.cap) })}</Para>
         </Card>
       );
   }
