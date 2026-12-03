@@ -1,0 +1,157 @@
+{
+  "version": "1.0",
+  "contract": "docs/contracts/portion-questions.md",
+  "note": "Estimator fixtures for amountGuess (§1): for each trigger and each case that must not set it, the answer a model following the prompt rule gives (or a misbehaving one, for the code limits), and the items that must carry the flag after the server's code. Run by tests/services/amount-guess-golden.test.ts through the estimators with a fake client: no model call. Generic, fictional meals.",
+  "text": [
+    {
+      "id": "typed-no-amount",
+      "trigger": "a typed meal with no amount: both items guessed, priced as medium and said so",
+      "input": { "description": "Chicken and rice", "servings": 1, "restaurantPortion": false },
+      "model": [
+        { "name": "Grilled chicken breast", "portion": "1 breast (about 6 oz), assumed medium", "calories": 280, "proteinG": 52, "amountGuess": true },
+        { "name": "White rice", "portion": "1 cup cooked, assumed medium", "calories": 205, "proteinG": 4.3, "amountGuess": true }
+      ],
+      "flagged": ["Grilled chicken breast", "White rice"]
+    },
+    {
+      "id": "typed-with-amount",
+      "trigger": "must not set: the user gave the amounts",
+      "input": { "description": "200 g cooked rice and 150 g grilled chicken breast", "servings": 1, "restaurantPortion": false },
+      "model": [
+        { "name": "Cooked white rice", "portion": "200 g", "calories": 260, "proteinG": 5.4 },
+        { "name": "Grilled chicken breast", "portion": "150 g", "calories": 248, "proteinG": 46.5 }
+      ],
+      "flagged": []
+    },
+    {
+      "id": "mixed-sauce",
+      "trigger": "a mixed or hidden item: the toast's amount is given, the butter on it is guessed",
+      "input": { "description": "Two slices of buttered toast", "servings": 1, "restaurantPortion": false },
+      "model": [
+        { "name": "Toast", "portion": "2 slices", "calories": 160, "proteinG": 5.2 },
+        { "name": "Butter", "portion": "about 2 tsp, assumed medium", "calories": 68, "proteinG": 0.1, "amountGuess": true }
+      ],
+      "flagged": ["Butter"]
+    },
+    {
+      "id": "label-row",
+      "trigger": "must not set from a label: a re-estimate keeps the fixed label row as it is, unflagged",
+      "input": {
+        "description": "Protein bar and a latte",
+        "servings": 1,
+        "restaurantPortion": true,
+        "items": [{ "name": "Protein bar", "portion": "1 bar (60 g)", "calories": 210, "proteinG": 20, "fixed": "label" }]
+      },
+      "model": [{ "name": "Latte", "portion": "1 medium cup, assumed medium", "calories": 190, "proteinG": 10, "amountGuess": true }],
+      "flagged": ["Latte"]
+    },
+    {
+      "id": "fixed-row",
+      "trigger": "never on a fixed row: a hand row stored with the flag (bad data) loses it; the model's copy of it is dropped",
+      "input": {
+        "description": "Oatmeal with berries",
+        "servings": 1,
+        "restaurantPortion": true,
+        "items": [{ "name": "Oatmeal", "portion": "1 cup", "calories": 160, "proteinG": 6, "fixed": "hand", "amountGuess": true }]
+      },
+      "model": [
+        { "name": "Oatmeal", "portion": "1 cup", "calories": 300, "proteinG": 10, "amountGuess": true },
+        { "name": "Blueberries", "portion": "about 1/2 cup, assumed medium", "calories": 42, "proteinG": 0.5, "amountGuess": true }
+      ],
+      "flagged": ["Blueberries"]
+    },
+    {
+      "id": "more-than-three",
+      "trigger": "at most 3 per meal: the most calories keep it, the tie at 120 kcal goes to the earlier item",
+      "input": { "description": "Burrito bowl", "servings": 1, "restaurantPortion": false },
+      "model": [
+        { "name": "Rice", "portion": "1 cup, assumed medium", "calories": 210, "proteinG": 4.3, "amountGuess": true },
+        { "name": "Chicken", "portion": "4 oz, assumed medium", "calories": 180, "proteinG": 32, "amountGuess": true },
+        { "name": "Black beans", "portion": "1/2 cup, assumed medium", "calories": 120, "proteinG": 7.6, "amountGuess": true },
+        { "name": "Salsa", "portion": "1/4 cup, assumed medium", "calories": 20, "proteinG": 1, "amountGuess": true },
+        { "name": "Sour cream", "portion": "2 tbsp, assumed medium", "calories": 120, "proteinG": 1.4, "amountGuess": true }
+      ],
+      "flagged": ["Rice", "Chicken", "Black beans"]
+    },
+    {
+      "id": "non-literal",
+      "trigger": "only the literal true: a string, a number or false is dropped and the estimate still succeeds",
+      "input": { "description": "Soup and bread", "servings": 1, "restaurantPortion": false },
+      "model": [
+        { "name": "Vegetable soup", "portion": "1 bowl, assumed medium", "calories": 150, "proteinG": 5, "amountGuess": "true" },
+        { "name": "Bread roll", "portion": "1 roll, assumed medium", "calories": 110, "proteinG": 3.6, "amountGuess": 1 },
+        { "name": "Olive oil", "portion": "1 tsp, assumed medium", "calories": 40, "proteinG": 0, "amountGuess": false }
+      ],
+      "flagged": []
+    }
+  ],
+  "photo": [
+    {
+      "id": "photo-bowl",
+      "trigger": "a bowl whose fill can't be judged is guessed; a counted egg isn't",
+      "mode": "meal",
+      "model": {
+        "kind": "meal",
+        "items": [
+          { "name": "Ramen", "portion": "1 bowl (about 2 cups), assumed medium", "calories": 450, "proteinG": 18, "amountGuess": true },
+          { "name": "Soft-boiled egg", "portion": "1 egg", "calories": 72, "proteinG": 6.3 }
+        ]
+      },
+      "flagged": ["Ramen"]
+    },
+    {
+      "id": "photo-more-than-three",
+      "trigger": "at most 3 per meal on a photo too; a tie goes to the earlier item",
+      "mode": "meal",
+      "model": {
+        "kind": "meal",
+        "items": [
+          { "name": "Fries", "portion": "1 serving, assumed medium", "calories": 320, "proteinG": 3.4, "amountGuess": true },
+          { "name": "Ketchup", "portion": "2 tbsp, assumed medium", "calories": 40, "proteinG": 0.4, "amountGuess": true },
+          { "name": "Burger", "portion": "1 burger, assumed medium", "calories": 540, "proteinG": 28, "amountGuess": true },
+          { "name": "Mayo", "portion": "1 tbsp, assumed medium", "calories": 90, "proteinG": 0.1, "amountGuess": true },
+          { "name": "Coleslaw", "portion": "1/2 cup, assumed medium", "calories": 90, "proteinG": 0.8, "amountGuess": true }
+        ]
+      },
+      "flagged": ["Fries", "Burger", "Mayo"]
+    },
+    {
+      "id": "photo-receipt",
+      "trigger": "must not set from a receipt: every receipt item is stripped",
+      "mode": "receipt",
+      "model": {
+        "kind": "receipt",
+        "place": "Sample Sandwich Shop",
+        "items": [
+          { "name": "Turkey sandwich", "portion": "1 sandwich", "calories": 480, "proteinG": 30, "amountGuess": true },
+          { "name": "Iced tea", "portion": "1 medium", "calories": 90, "proteinG": 0, "amountGuess": true }
+        ]
+      },
+      "flagged": []
+    },
+    {
+      "id": "photo-label",
+      "trigger": "must not set from a label: a label answer carries no items at all",
+      "mode": "label",
+      "model": {
+        "kind": "label",
+        "items": [{ "name": "Granola", "portion": "2/3 cup", "calories": 240, "proteinG": 5, "amountGuess": true }],
+        "label": { "servingSize": "2/3 cup (55 g)", "kcalPerServing": 240, "proteinPerServing": 5 }
+      },
+      "flagged": []
+    },
+    {
+      "id": "photo-non-literal",
+      "trigger": "only the literal true, on a photo too",
+      "mode": "meal",
+      "model": {
+        "kind": "meal",
+        "items": [
+          { "name": "Pasta", "portion": "1 plate, assumed medium", "calories": 600, "proteinG": 21, "amountGuess": "yes" },
+          { "name": "Side salad", "portion": "1 small bowl, assumed medium", "calories": 80, "proteinG": 2, "amountGuess": true }
+        ]
+      },
+      "flagged": ["Side salad"]
+    }
+  ]
+}

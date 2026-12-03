@@ -19,6 +19,8 @@ export type Item = {
    * What a PUT is checked against to tell a rescale from a hand edit.
    */
   perServing?: PerServing;
+  /** The estimator guessed the amount (portion-questions.md §1): only ever `true`; `null` clears it on a PUT. */
+  amountGuess?: true | null;
 };
 
 export type PerServing = { kcal: number; proteinG: number; nutrients?: Nutrients };
@@ -40,6 +42,10 @@ const same = (a: string, b: string) => a.trim() === b.trim();
  * - **`nutrients`** (my-foods.md §3): left out → the match's while the row is still a label row,
  *   else none (a hand edit of a label row's numbers drops them); sent → what was sent.
  * - **`food`:** left out → the match's; sent → what was sent.
+ * - **`amountGuess`** (portion-questions.md §3): only the estimator sets it, so a write keeps or
+ *   clears it and never adds it. It survives only when the row keeps the match's `calories` and
+ *   `proteinG` and has no `fixed` (QA 3 on #557); then left out or `true` → the match's flag. `null`
+ *   → none; no match (a changed portion) → none; changed numbers or a fixed row → none.
  *
  * A null or cleared field is left out of the result, so stored rows only carry what is set.
  */
@@ -67,6 +73,10 @@ export function mergeItems(sent: Item[], stored: Item[] | null | undefined): Ite
     const food = s.food !== undefined ? s.food : match?.food;
     if (food) out.food = food;
 
+    // Only with the match's own numbers and no fixed: a row the user changed is theirs now (QA 3 on #557)
+    const sameNumbers = !!match && match.calories === out.calories && match.proteinG === out.proteinG;
+    if (fixed == null && sameNumbers && match?.amountGuess === true && s.amountGuess !== null) out.amountGuess = true;
+
     return out;
   });
 }
@@ -79,8 +89,33 @@ export const tidyItem = (item: Item): Item => {
   if (item.food) out.food = item.food;
   if (hasNutrients(item.nutrients)) out.nutrients = item.nutrients;
   if (item.perServing) out.perServing = item.perServing;
+  if (item.amountGuess === true) out.amountGuess = true;
   return out;
 };
+
+/** At most this many rows of one meal keep `amountGuess` (portion-questions.md §1). */
+export const MAX_AMOUNT_GUESSES = 3;
+
+/**
+ * The code limits on `amountGuess` (portion-questions.md §1, Security on #557): the model's output
+ * and a client's create are untrusted, so this runs after them, not only in the prompt.
+ * - only the literal `true` is kept;
+ * - never on a fixed row (`hand` or `label`), and on no row at all with `none` (a label-exact meal,
+ *   a receipt, a saved meal);
+ * - at most MAX_AMOUNT_GUESSES per meal: the most calories, ties broken by the row's order.
+ * Returns copies; a row without the flag carries no key.
+ */
+export function limitAmountGuesses<T extends { calories: number; fixed?: string | null; amountGuess?: unknown }>(items: T[], opts: { none?: boolean } = {}): T[] {
+  const out = items.map((item) => {
+    const copy = { ...item };
+    if (copy.amountGuess !== true || copy.fixed != null || opts.none) delete copy.amountGuess;
+    return copy;
+  });
+  const flagged = out.map((item, index) => ({ item, index })).filter(({ item }) => item.amountGuess === true);
+  flagged.sort((a, b) => b.item.calories - a.item.calories || a.index - b.index);
+  for (const { item } of flagged.slice(MAX_AMOUNT_GUESSES)) delete item.amountGuess;
+  return out;
+}
 
 /** Every row with nutrients must be a label row (my-foods.md §1); answers the first that isn't. */
 export const nutrientsOffLabel = (items: Item[]): number => items.findIndex((i) => hasNutrients(i.nutrients) && i.fixed !== 'label');
