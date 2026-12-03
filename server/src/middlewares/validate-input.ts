@@ -409,9 +409,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
-        // portion-questions.md §1, §3: the estimator's flag, under the code limits; never on a
-        // saved meal (it doesn't travel into copies) or a receipt's items
-        created.items = limitAmountGuesses(created.items as Item[], { none: config.uid === SAVED || created.photoKind === 'receipt' });
+        // portion-questions.md §1, §3: only the estimator sets the flag, so a create drops every
+        // client-sent one (App 3 and Security on #561: the app answers on the review before Save).
+        // The server's own estimate, which runs after this, sets them under the code limits
+        created.items = limitAmountGuesses(created.items as Item[], { none: true });
         checkItemNutrients(created.items);
       }
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
