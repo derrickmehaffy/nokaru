@@ -34,8 +34,14 @@ The sheet's design and copy are App 3's.
 - **The prompt change:** one rule in the meal and photo prompts, plus `amountGuess` in the output
   schema. The golden estimator fixtures gain cases for each trigger above, and for the cases that
   must not set it. That's the server PR's part.
-- **At most 3 per meal:** if more than 3 items are guesses, the estimator marks the 3 with the most
-  calories. Asking about a garnish isn't worth a tap.
+- **At most 3 per meal:** if more than 3 items are guesses, only the 3 with the most calories keep
+  the flag. Asking about a garnish isn't worth a tap.
+- **The model's output is untrusted** (Security on #557). The server enforces this in code after the
+  call, not only in the prompt:
+  - only the literal `true` is kept;
+  - the limit of 3 per meal: the most calories, ties broken by the item's order in the meal;
+  - the flag is stripped from fixed rows (`fixed: "hand"` or `"label"`), from every item of a
+    label-exact meal, and from receipt items.
 
 ## 2. The answer (shared, no model call)
 
@@ -44,13 +50,16 @@ an item rescale ([`meal-finetune.md`](meal-finetune.md) §B, `scalePortion`).
 
 | Answer | What happens to the item |
 |---|---|
-| **Small** | calories and protein × **0.6**; `portion` gets "small"; `amountGuess` dropped |
+| **Small** | calories, protein and `quantity` (when the item has one) × **0.6**; `portion` gets "small"; `amountGuess` dropped |
 | **Medium** | numbers unchanged; `amountGuess` dropped |
-| **Large** | × **1.5**; `portion` gets "large"; `amountGuess` dropped |
+| **Large** | calories, protein and `quantity` × **1.5**; `portion` gets "large"; `amountGuess` dropped |
 | **I'll type it** | the existing amount edit (`quantity` and `unit`); the row becomes `fixed: "hand"` as any hand edit; `amountGuess` dropped |
 
-- **A shared pure helper,** `answerAmount(item, size)`, does the first three. Calories round half-up
-  to a whole number and protein to 0.1 g, as everywhere. Shared vectors pin it.
+- **A shared pure helper,** `answerAmount(item, size)`, does the first three.
+  - **It scales `quantity` too** (App 3 on #557), rounded to 3 decimals as stored, so a later
+    amount edit rescales from the right base. `unit` stays the same.
+  - Calories round half-up to a whole number and protein to 0.1 g, as everywhere.
+  - Shared vectors pin it.
 - **The factors 0.6 and 1.5 are a starting point.** E4's per-band photo results (#549) can tune them
   later, through a change to the helper and its vectors only. The wire doesn't change.
 - **The meal's totals** are the sum of its items, as after any item edit. A label-exact meal has no
@@ -62,19 +71,25 @@ an item rescale ([`meal-finetune.md`](meal-finetune.md) §B, `scalePortion`).
 
 - **The server stores `amountGuess`** as it stores the other item fields. On an update it's
   validated as the literal `true` (anything else is 400).
-- **Omit keeps, with §E's matching rule:** an item sent without `amountGuess` that matches a stored
-  item by name and portion keeps its `amountGuess`. So an older app's edit doesn't clear it. The
-  current app clears it by changing `portion` (Small, Large), which makes no match, or by setting
-  `fixed: "hand"`.
-  - **Medium is the one answer that changes neither,** so the app sends the item with
-    `amountGuess: null`, which clears it. That's the only new write rule: `null` clears.
+- **On an update** (a meal entry `PUT` with `items`), with §E's matching by name and portion:
+  - **left out:** a matching stored item keeps its `amountGuess`, so an older app's edit doesn't clear
+    it;
+  - **`true`:** keeps the flag on a matching stored item that has it. The current app sends it for
+    unchanged guessed rows (App 3 on #557). It **never adds** a flag: on an item whose match has none,
+    or with no match, `true` is dropped, because only the estimator sets it;
+  - **`null`:** clears it. That's how the app answers Medium, the one answer that changes neither the
+    numbers nor the `portion`;
+  - **a changed `portion`** (Small, Large) makes no match, so the flag goes. A hand edit
+    (`fixed: "hand"`) drops it too, because fixed rows never carry it.
 - **Older apps (1.3–1.6)** parse `MealItem` with a plain `z.object`, so they drop the unknown key and
   never ask. Their edits keep the stored flag (above).
 - **Older servers** don't know the field: their `MealItem` drops it, so nothing is asked after a
   re-pull. A flag gates it: `GET /api/app-config` answers **`amountQuestions: true`**, and the app asks
   only with it.
-- **Saved meals ("usuals")** copy items as they are, so a usual saved before the answer keeps the
-  flag. The app doesn't ask on a usual, only on a meal just estimated.
+- **The flag never travels into copies** (App 3 on #557): the server strips it on every saved-meal
+  ("usual") write, and the app drops it when it copies items into a new meal. So the app's whole rule
+  is "ask on any flagged meal item". It shows the question on the meal's detail, with a quiet hint on
+  the Today card, and no pop-up.
 
 ## 4. Not in scope
 
@@ -85,14 +100,18 @@ an item rescale ([`meal-finetune.md`](meal-finetune.md) §B, `scalePortion`).
 ## 5. Tests
 
 - **Shared:**
-  - `answerAmount` vectors: small, medium and large on round and odd numbers, protein rounding, and
-    the `portion` suffix;
+  - `answerAmount` vectors: small, medium and large on round and odd numbers, protein rounding, the
+    `portion` suffix, and `quantity` scaled (and left absent when the item has none);
   - the field's schema: `true`, absent or `null` (clears); `false`, a string or a number is 400.
 - **Server:**
   - the estimator's golden fixtures: typed with no amount, typed with an amount, a mixed sauce, a
     label, a fixed row, and more than 3 guesses keeping the 3 with the most calories;
-  - storage and omit-keeps: an older app's item edit keeps it, `null` clears it, and a changed
-    `portion` or a hand edit drops it;
+  - **the code limits, with the model's output faked:** a fourth flag dropped (a tie broken by
+    order); a flagged fixed row, a label-exact meal and receipt items all stripped; a non-literal
+    value dropped;
+  - storage and omit-keeps: an older app's item edit keeps it, `true` keeps but never adds, `null`
+    clears it, and a changed `portion` or a hand edit drops it;
+  - a saved-meal write strips it;
   - the flag.
 
 ## 6. Order
