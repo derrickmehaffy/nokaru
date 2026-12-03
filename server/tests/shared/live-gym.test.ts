@@ -146,6 +146,7 @@ describe('implausibleSet (§6): a usability check before logging', () => {
     [31, 60, 60, 'reps_range'],
     [1, 60, 60, null],
     [30, 60, 60, null],
+    [8, 0, 60, 'weight_far'], // a spoken 0 on a weighted plan: likely misheard (QA 3)
     [12, 0, 0, null], // body weight: reps only
     [40, 0, 0, 'reps_range'],
   ])('%d reps at %d against a plan of %d: %s', (reps, weight, plannedWeight, out) => {
