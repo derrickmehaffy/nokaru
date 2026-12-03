@@ -1,0 +1,115 @@
+{
+  "kind": "collectionType",
+  "collectionName": "live_commands",
+  "info": {
+    "singularName": "live-command",
+    "pluralName": "live-commands",
+    "displayName": "Live command",
+    "description": "One command the gym connector appended for the phone to apply (mcp-live-gym.md §3): enums, ids and numbers only. Only the connector creates one, only the app marks one. Kept 7 days, owner-only, no Content API routes, not exported. Private."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "ownerId": {
+      "type": "integer",
+      "required": true,
+      "min": 1
+    },
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "grantId": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "sessionClientId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 36
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": ["set_done", "do_later", "undo"],
+      "required": true
+    },
+    "exerciseId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "setIndex": {
+      "type": "integer",
+      "min": 0
+    },
+    "reps": {
+      "type": "integer",
+      "min": 0
+    },
+    "weight": {
+      "type": "decimal",
+      "min": 0
+    },
+    "unit": {
+      "type": "enumeration",
+      "enum": ["lb", "kg"]
+    },
+    "undoes": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "at": {
+      "type": "datetime",
+      "required": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["pending", "applied", "refused"],
+      "default": "pending",
+      "required": true
+    },
+    "refusal": {
+      "type": "enumeration",
+      "enum": ["already_done", "changed", "session_closed", "not_this_session", "invalid"]
+    },
+    "reportedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "live_commands_session_idx",
+      "columns": ["owner_id", "session_client_id", "status"]
+    },
+    {
+      "name": "live_commands_grant_idx",
+      "columns": ["grant_id", "at"]
+    },
+    {
+      "name": "live_commands_at_idx",
+      "columns": ["at"]
+    }
+  ]
+}

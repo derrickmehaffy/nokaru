@@ -1,18 +1,20 @@
 /**
- * "Do this again" for a saved gym session (P14 phase 1, design 2026-12-02). No server change: the
- * repeat is a normal workout-sessions row that reuses the current highest plan sequenceNo (and its
- * planWeek), so the 12-week plan never advances on any app version (PM ruling 1). `repeatOf` lives
- * on the draft only, never synced.
+ * "Do this again" for a saved gym session (P14 phase 1, design 2026-12-02). The repeat is a normal
+ * workout-sessions row that reuses the current highest plan sequenceNo (and its planWeek), so the
+ * 12-week plan never advances on any app version (PM ruling 1). Phase 2 (gym-repeats.md): the row
+ * names its source in `repeatOf`, sent to the server only with `gymRepeats`, so every device labels
+ * it "Repeat · Session {n}" (savedRepeatTitle) instead of a second "Session {n}".
  *
  * startRepeat opens the gym day with the request in its route; the gym day builds the draft
  * (buildRepeatDraft) once the readiness gate has passed, exactly where a plan session's draft is
  * built (initDraft), so the readiness check, its hold and the stop signs run as for a plan session.
  */
 import { router } from 'expo-router';
+import { sessionKind } from '@nokaru/shared';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
-import { fmt } from './copy';
+import { copy, fmt } from './copy';
 import { nextSequenceNo } from './data';
 import { createRepeatDraft, doneSlotsOf, isOpenDraft, loadDraft, type GymDraft, type RepeatFill } from './draft';
 import { newId } from './ids';
@@ -95,4 +97,28 @@ export function repeatHeader(d: Pick<GymDraft, 'repeat'>, fontScale = 1): string
   return fontScale > REPEAT_HEADER_SHORT_ABOVE
     ? fmt('gym.header.repeat.short', { n: d.repeat.sequenceNo })
     : fmt('gym.header.repeat', { n: d.repeat.sequenceNo, date: shortDate(d.repeat.localDate) });
+}
+
+/** A saved repeat's source as this phone knows it: its number and day. */
+export type RepeatSourceRef = Pick<WorkoutSessionRow, 'sequenceNo' | 'localDate'>;
+
+/**
+ * The source of a saved repeat (gym-repeats.md §3): a live session on this phone, or null (a plan or
+ * routine session, or a source deleted, purged or not synced here yet).
+ */
+export function repeatSourceOf(db: Db, row: Pick<WorkoutSessionRow, 'repeatOf' | 'routineId'>): RepeatSourceRef | null {
+  if (sessionKind(row) !== 'repeat') return null;
+  const src = sessionById(db, row.repeatOf!);
+  return src ? { sequenceNo: src.sequenceNo, localDate: src.localDate } : null;
+}
+
+/**
+ * A saved session's title when it is a repeat, as the gym day's header named it: "Repeat ·
+ * Session 7 · Dec 1" from its source (`source`, repeatSourceOf), or just "Repeat" when the source
+ * isn't on this phone (gym-repeats.md §3; never the row's own number, which is the plan's). Null for
+ * a plan or routine session (their usual title).
+ */
+export function savedRepeatTitle(row: Pick<WorkoutSessionRow, 'repeatOf' | 'routineId'>, source: RepeatSourceRef | null): string | null {
+  if (sessionKind(row) !== 'repeat') return null;
+  return source ? fmt('gym.header.repeat', { n: source.sequenceNo, date: shortDate(source.localDate) }) : copy['gym.saved.repeat.unknown'];
 }
