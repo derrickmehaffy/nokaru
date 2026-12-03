@@ -26,7 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The widget's actions work on the first tap after an app update (#502).
 - Bottom buttons stay above the navigation bar on the cover screen (#534).
-- The check-in never offers a calorie cut once your weight trend reaches your goal (#529).
 - Smaller fixes to the recipe import screen offline and the sets-per-muscle info sheet (#474, #543).
 
 ### Security
