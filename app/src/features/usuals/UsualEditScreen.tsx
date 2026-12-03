@@ -35,6 +35,7 @@ import { TotalNumber } from '@/ui/TotalNumber';
 
 import { logUsual, MAX_NAME, saveUsual } from './logic';
 import { usePendingUsualDelete } from './pendingDelete';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Route `/usual/[clientId]`: one usual's name and amounts (meal-finetune.md §D). */
 export function UsualEditScreen({ clientId }: { clientId: string }) {
@@ -103,7 +104,7 @@ function Editor({ usual }: { usual: UsualRow }) {
       await saveUsual(db, usual.clientId, { name, items: parsed.items ?? [], calories: parsed.calories, proteinG: parsed.proteinG ?? 0 });
       leave();
     } catch (e) {
-      console.warn('usuals: could not save', e);
+      console.warn('usuals: could not save', errorKind(e));
       setMessage("Couldn't save that. Check the numbers.");
       setBusy(false);
     }
@@ -123,7 +124,7 @@ function Editor({ usual }: { usual: UsualRow }) {
     logUsual(db, usual, { tz, at: now() })
       .then(({ slot }) => setMessage(`Added to ${SLOT_LABEL[slot]}`))
       .catch((e: unknown) => {
-        console.warn('usuals: could not log', e);
+        console.warn('usuals: could not log', errorKind(e));
         setMessage("Couldn't log that. Try again.");
       });
   // Deferred, with Undo, on My usuals (as a meal's Delete is on its day)

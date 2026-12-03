@@ -416,6 +416,8 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
         weeksAtCurrentTarget: th.weeksAtCurrentTarget,
         medicationMode: a.medicationMode,
         lastTwoWeeks: n >= 2 ? [stepWeek(n - 1), thisWeek] : [thisWeek],
+        // The user's ceiling (Research #522 S3, profile.md `stepRampCap`); left out, the default 8,000
+        ...(profile.stepRampCap != null ? { cap: profile.stepRampCap } : {}),
       };
     }
   }

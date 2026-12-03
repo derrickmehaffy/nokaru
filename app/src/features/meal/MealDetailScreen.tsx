@@ -86,6 +86,7 @@ import {
   withItemBack,
   withoutItem,
 } from './logic';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Number cells: 64 dp wide (task D2), 48 dp tall. */
 const CELL = 64;
@@ -299,10 +300,10 @@ function MealEditor({
     try {
       const ids = await copyToToday(db, [meal], { tz, at: now(), slot });
       showToast(`Logged again today · ${SLOT_LABEL[slot]}`, () => {
-        undoCopies(db, ids).catch((e: unknown) => console.warn('meal: undo of the copy failed', e instanceof Error ? e.message : e));
+        undoCopies(db, ids).catch((e: unknown) => console.warn('meal: undo of the copy failed', errorKind(e)));
       });
     } catch (e) {
-      console.warn('meal: could not log it again', e instanceof Error ? e.message : e);
+      console.warn('meal: could not log it again', errorKind(e));
       setError("Couldn't log it again. Try again.");
     }
   };
@@ -342,7 +343,7 @@ function MealEditor({
     (Object.keys(update).length > 0 ? saveMealEdit(db, meal.clientId, update) : Promise.resolve())
       .then(() => AccessibilityInfo.announceForAccessibility(said))
       .catch((e: unknown) => {
-        console.warn('meal: could not save the amount', e instanceof Error ? e.message : e);
+        console.warn('meal: could not save the amount', errorKind(e));
         setError("Couldn't save that. Try again.");
       });
   };
@@ -411,7 +412,7 @@ function MealEditor({
       setEdit(null);
     }
     setRestaurantPortion(db, meal.clientId, next).catch((e: unknown) => {
-      console.warn('meal: could not change restaurant portion', e);
+      console.warn('meal: could not change restaurant portion', errorKind(e));
       setError("Couldn't save that. Try again.");
     });
   };
@@ -436,7 +437,7 @@ function MealEditor({
     setEdit(null);
     closeLabelSheet();
     applyLabel(db, meal, parsed.label).catch((e: unknown) => {
-      console.warn('meal: could not use the label numbers', e);
+      console.warn('meal: could not use the label numbers', errorKind(e));
       setError("Couldn't save that. Try again.");
     });
   };
@@ -460,7 +461,7 @@ function MealEditor({
   const dropLabel = () => {
     setError(null);
     clearLabel(db, meal.clientId).catch((e: unknown) => {
-      console.warn('meal: could not clear the label', e);
+      console.warn('meal: could not clear the label', errorKind(e));
       setError("Couldn't save that. Try again.");
     });
   };
@@ -498,7 +499,7 @@ function MealEditor({
         setError('A label meal holds up to 20 servings. Pick a smaller amount.');
         return;
       }
-      console.warn('meal: could not change the amount eaten', e);
+      console.warn('meal: could not change the amount eaten', errorKind(e));
       setError("Couldn't save that. Try again.");
     });
   };
@@ -507,7 +508,7 @@ function MealEditor({
     saveRest(db, meal, now())
       .then(({ expiresAt }) => setRestNote(`The rest is saved for later · on Today until ${expiryLabel(expiresAt)}`))
       .catch((e: unknown) => {
-        console.warn('meal: could not save the rest', e);
+        console.warn('meal: could not save the rest', errorKind(e));
         setError("Couldn't save the rest. Try again.");
       });
   };
@@ -543,7 +544,7 @@ function MealEditor({
       }
       onDone();
     } catch (e) {
-      console.warn('meal: could not save', e);
+      console.warn('meal: could not save', errorKind(e));
       setError("Couldn't save that. Check the numbers.");
       setBusy(false);
     }

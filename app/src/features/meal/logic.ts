@@ -21,6 +21,7 @@ import { enqueue } from '@/data/outbox';
 import type { MealRow } from '@/data/queries';
 import { mealEntries, type FoodUnit, type MealItem, type MealLabel, type Slot } from '@/data/schema';
 import { mealStatus } from '@/features/today/logic';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Item numbers are typed as text; parsed on save. The amount and `fixed` ride along as they are. */
 export interface ItemDraft {
@@ -278,7 +279,7 @@ export function stashNumbers(clientId: string, n: StashedNumbers): void {
   try {
     Storage.setItemSync(stashKey(clientId), JSON.stringify(n));
   } catch (e) {
-    console.warn('meal: could not keep the earlier numbers', e);
+    console.warn('meal: could not keep the earlier numbers', errorKind(e));
   }
 }
 

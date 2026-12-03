@@ -22,6 +22,7 @@ import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 
 import { deleteUsual, logUsual, usesText } from './logic';
 import { usePendingUsualDelete } from './pendingDelete';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** The Recipes tab: "My usuals" (meal-finetune.md §D), then a line about recipes to come. */
 export function UsualsScreen({ embedded = false }: { embedded?: boolean } = {}) {
@@ -48,7 +49,7 @@ export function UsualsScreen({ embedded = false }: { embedded?: boolean } = {}) 
     setHidden((h) => new Set(h).add(id));
     showToast('Usual deleted', unhide, () => {
       deleteUsual(db, id)
-        .catch((e: unknown) => console.warn('usuals: could not delete', e))
+        .catch((e: unknown) => console.warn('usuals: could not delete', errorKind(e)))
         .finally(unhide);
     });
   };
@@ -70,7 +71,7 @@ export function UsualsScreen({ embedded = false }: { embedded?: boolean } = {}) 
     logUsual(db, u, { tz, at: now() })
       .then(({ slot }) => setDone(`Added ${u.name} to ${SLOT_LABEL[slot]}`))
       .catch((e: unknown) => {
-        console.warn('usuals: could not log', e);
+        console.warn('usuals: could not log', errorKind(e));
         setError("Couldn't log that. Try again.");
       });
   };

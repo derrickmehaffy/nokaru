@@ -28,6 +28,7 @@ import { useRecipes } from '../store';
 import { FILL_COPY } from './copy';
 import { foodCandidate, hasNumbers, recipeCandidate, usualCandidate, type Candidate, type PickKind } from './picks';
 import { MAX_PICKS, MAX_SERVINGS, SERVING_STEP, sizePicks, totalsOf } from './sizing';
+import { errorKind } from '@/features/meal/logSafe';
 
 type Filter = 'all' | PickKind;
 const FILTERS: readonly { key: Filter; label: string }[] = [
@@ -226,11 +227,11 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
       setLogged(id);
       showToast(`${FILL_COPY.logged} · ${SLOT_LABEL[slot]}`, () => {
         setLogged(null);
-        deleteMeal(db, id).catch((e: unknown) => console.warn('fill: undo failed', e instanceof Error ? e.message : e));
+        deleteMeal(db, id).catch((e: unknown) => console.warn('fill: undo failed', errorKind(e)));
       });
       AccessibilityInfo.announceForAccessibility(`${FILL_COPY.logged} to ${SLOT_LABEL[slot]}`);
     } catch (e) {
-      console.warn('fill: could not log', e instanceof Error ? e.message : e);
+      console.warn('fill: could not log', errorKind(e));
       setError(FILL_COPY.couldntLog);
     }
     setBusy(false);
