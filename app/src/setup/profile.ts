@@ -14,6 +14,7 @@ import { apiFetch } from '../api/client';
 import { handleForbidden } from '../auth/state';
 import { now } from '../data/clock';
 import { runGuarded, type Api } from '../data/sync';
+import { serverHasTargetsVersion } from '../features/appConfig/appConfig';
 import { clearProfilePatch, flushProfilePatchDetailed, queueProfilePatch } from '../state/profilePatch';
 import type { ThemePreference } from '../state/settings';
 import type { SetupDraft, SetupField } from '../state/setupDraft';
@@ -42,6 +43,13 @@ export function deviceTimeZone(): string {
   }
   return 'UTC';
 }
+
+/**
+ * The targets version a new user starts on (targets-v2.md §2, §5): 2 once the server stores it,
+ * else 1 (null). Sent only when the server has no profile yet (saveProfile): an existing account
+ * reaching setup is never upgraded without the offer.
+ */
+export const setupTargetsVersion = (): 2 | null => (serverHasTargetsVersion() ? 2 : null);
 
 /** What setup saves: the shared ProfileInput with `formulaBasis` (never the deprecated `sex`). */
 export type ProfileDraftInput = Partial<Omit<ProfileInputT, 'sex'>>;
@@ -115,7 +123,8 @@ export async function saveProfile(input: ProfileDraftInput, api: Api = apiFetch)
     return { ok: false, kind: 'invalid', fieldErrors: issuesToFieldErrors(parsed.error.issues) };
   }
   try {
-    const queued = queueProfilePatch(parsed.data);
+    const version = setupTargetsVersion();
+    const queued = queueProfilePatch(parsed.data, version ? { ifNew: { targetsVersion: version } } : {});
     const sent = await runGuarded(api, (guarded) => flushProfilePatchDetailed(guarded, { onForbidden: () => handleForbidden() }));
     // Joined a flight that was already sending an older patch: this input wasn't sent (review 6)
     if (sent?.seq !== undefined && sent.seq < queued) {
