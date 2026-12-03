@@ -656,6 +656,11 @@ export const copy = {
   'edit.warmupWeight.a11y': 'Warm-up {n}, {weight}, change weight',
   // App copy, new for sign-off: each set's ⋯, spoken ("Bench press, Set 2, more options").
   'edit.more.a11y': '{machine}, {set}, more options',
+  // App copy, new for sign-off: a weighted set's weight target also opens its ⋯ actions (#544
+  // follow-up), said after its label ("Set 2, 90 pounds, change weight, more options").
+  'edit.weightMore.a11y': ', more options',
+  // App copy, new for sign-off
+  'edit.weightMore.hint': "Opens a sheet to change this set's weight, with its other options",
   // App copy, new for sign-off: the set's menu title.
   'edit.more.title': '{machine} · {set}',
   // App copy, new for sign-off

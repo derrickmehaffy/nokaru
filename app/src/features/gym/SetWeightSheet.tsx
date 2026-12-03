@@ -7,7 +7,7 @@
  * cover screen, a side sheet at 600 dp and up (AdaptiveSheet). The warm-up sheet uses the same
  * weight control (SetWeightControl).
  */
-import { useState, type ComponentRef, type RefObject } from 'react';
+import { useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import type { WeightUnit } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -156,9 +156,11 @@ export interface SetWeightSheetProps {
   onUseAfter?: () => void;
   onClose: () => void;
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** The set's other actions, under the weight (a saved session's edit: its ⋯ actions). */
+  children?: ReactNode;
 }
 
-export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, onStep, onType, onUseAfter, onClose, returnFocusRef }: SetWeightSheetProps) {
+export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, onStep, onType, onUseAfter, onClose, returnFocusRef, children }: SetWeightSheetProps) {
   const { t } = useTheme();
   const keyboard = useSheetKeyboardRoom();
   const name = warmup ? fmt('warmups.tick', { n }) : fmt('lift.set', { n });
@@ -191,6 +193,7 @@ export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, onStep,
           </Muted>
         ) : null}
         {onUseAfter ? <UseAfterButton testID="set-weight-sheet-use-after" onPress={onUseAfter} /> : null}
+        {children}
         <GymButton testID="set-weight-sheet-done" primary label={copy['warmups.sheet.done']} onPress={onClose} />
         {/* While the keyboard is up (a typed weight), the sheet grows by what it covers, so the field
             and the buttons sit above it (the app is edge to edge: the window never resizes). */}

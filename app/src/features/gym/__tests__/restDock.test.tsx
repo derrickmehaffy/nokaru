@@ -167,7 +167,8 @@ describe.each([
   const watched = ['toggle-leg-press-1', 'toggle-leg-press-0', 'row-chest-press', ...(wide ? [] : ['finish-save']), 'finisher-card'];
   // The dock: the rest dock on the cover (only while resting), the pane's footer at 752 (always).
   const dockId = wide ? 'gym-pane-footer' : 'rest-dock';
-  const estimateAt = (fs: number) => (wide ? paneFooterEstimate : restDockEstimate)(fs, BOTTOM_INSET);
+  // The frame pads the bottom inset (as #534's frames): the dock and its room don't count it.
+  const estimateAt = (fs: number) => (wide ? paneFooterEstimate : restDockEstimate)(fs, 0);
   /** At 752, Finish and save is the footer's last child; the footer is pinned to the pane's bottom. */
   const expectFinishPinned = () => {
     if (!wide) return;
@@ -183,7 +184,9 @@ describe.each([
     const dock = screen.getByTestId(dockId);
     expect(isInside(screen.getByTestId('rest-panel'), dock)).toBe(true);
     expectFinishPinned();
-    expect(flat(dock)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 + BOTTOM_INSET });
+    expect(flat(dock)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 });
+    // Above the bottom inset: the frame pads it, so the dock's bottom is the bar's top.
+    expect(flat(screen.getByTestId('gym-day')).paddingBottom).toBe(BOTTOM_INSET);
     // It is not in any scroll content, and it's the last thing in its container (drawn over the list).
     for (const id of ['gym-day-list', ...(wide ? ['gym-pane-scroll'] : [])]) expect(isInside(dock, screen.getByTestId(id))).toBe(false);
     const box = dock.parent as El;
@@ -315,7 +318,8 @@ describe('QA: Finish and save stays in view on the inner screen, however long th
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     expect(screen.getAllByTestId(/^toggle-leg-press-\d+$/).length).toBeGreaterThanOrEqual(3);
     const footer = screen.getByTestId('gym-pane-footer');
-    expect(flat(footer)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 + BOTTOM_INSET });
+    expect(flat(footer)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 });
+    expect(flat(screen.getByTestId('gym-day')).paddingBottom).toBe(BOTTOM_INSET);
     expect(isInside(screen.getByTestId('finish-save'), footer)).toBe(true);
     expect(isInside(footer, screen.getByTestId('gym-pane-scroll'))).toBe(false);
     expect(isInside(footer, screen.getByTestId('gym-pane'))).toBe(true);
@@ -324,7 +328,7 @@ describe('QA: Finish and save stays in view on the inner screen, however long th
     expect(screen.getAllByTestId('finish-save')).toHaveLength(1);
     // The scroll keeps room for the whole footer (bar and Finish), rested or not.
     const room = listContent(true).paddingBottom;
-    expect(room).toBe(paneFooterEstimate(1, BOTTOM_INSET) + 24);
+    expect(room).toBe(paneFooterEstimate(1, 0) + 24);
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     expect(isInside(screen.getByTestId('rest-panel'), footer)).toBe(true);
     expect(listContent(true).paddingBottom).toBe(room);
