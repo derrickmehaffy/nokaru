@@ -112,6 +112,17 @@ export const copy = {
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',
+  // App copy, new for sign-off (PM ruling 2): working sets at different weights, each weight with
+  // its unit and its sets' reps in set order, joined by ", ": "Last time: 90 lb × 12/12, 80 lb × 10".
+  'lift.last.sets': 'Last time: {sets}',
+  // App copy, new for sign-off
+  'lift.last.sets.otherGym': 'Last time: {sets} at {gym}',
+  // App copy, new for sign-off: one weight's sets in that list, "90 lb × 12/12".
+  'lift.last.group': '{weight} × {reps}',
+  // App copy, new for sign-off: the list doesn't fit the line, so the top weight's sets only.
+  'lift.last.top': 'Last time: top {weight} × {reps}',
+  // App copy, new for sign-off
+  'lift.last.top.otherGym': 'Last time: top {weight} × {reps} at {gym}',
   // By load: bodyweight and band show reps only; assisted shows help, not weight.
   'lift.last.reps': 'Last time: {reps} reps',
   'lift.last.reps.otherGym': 'Last time: {reps} reps at {gym}',
@@ -581,6 +592,42 @@ export const copy = {
   'settings.warmups': 'Warm-up sets',
   // App copy, PM-approved: the switch on (Auto) or off.
   'settings.warmups.sub': 'Auto: a light set before the first lift and the lifts that use one, and a second when the weight allows. Off: none.',
+  // App copy, new for sign-off: the typed weight in the warm-up sheet, spoken.
+  'warmups.sheet.field.a11y': 'Warm-up {n} weight in {unit}',
+  // App copy, new for sign-off: the warm-up row's label opens its menu (one tap, no long-press).
+  'warmups.more.a11y': '{machine} warm-up, more options',
+  // App copy, new for sign-off: the warm-up menu's title.
+  'warmups.more.title': '{machine} · Warm-up',
+  // App copy, new for sign-off: one warm-up on the row.
+  'warmups.more.working': 'Make it a working set',
+  // App copy, new for sign-off: two warm-ups on the row, one item each.
+  'warmups.more.working.n': 'Make warm-up {n} a working set',
+  // App copy, new for sign-off
+  'warmups.more.working.hint': 'It then counts as a set, for progress and records',
+  // App copy, new for sign-off: one warm-up on the row.
+  'warmups.more.remove': 'Remove this warm-up',
+  // App copy, new for sign-off: two warm-ups on the row, one item each.
+  'warmups.more.remove.n': 'Remove warm-up {n}',
+  // App copy, new for sign-off
+  'warmups.more.remove.hint': "It won't be saved with the session",
+
+  // Weight per set (spec 2026-12-02-per-set-weight-and-edit-design.md).
+  // App copy, new for sign-off: a set's weight on its row, "90 lb".
+  'setWeight.value': '{weight} {unit}',
+  // App copy, new for sign-off: the row's weight spoken, "Set 2, 90 pounds, change weight".
+  'setWeight.a11y': 'Set {n}, {weight}, change weight',
+  // App copy, new for sign-off
+  'setWeight.a11y.hint': "Opens a sheet to change this set's weight",
+  // App copy, new for sign-off: the set's weight sheet.
+  'setWeight.sheet.title': '{machine} · Set {n}',
+  // App copy, new for sign-off: the typed weight, spoken.
+  'setWeight.sheet.field.a11y': 'Set {n} weight in {unit}',
+  // App copy, new for sign-off
+  'setWeight.sheet.note': "Changes this set only. The lift's weight stays {weight}.",
+  // App copy, new for sign-off (PM ruling 1: in the sheet, one tap).
+  'setWeight.useAfter': 'Use for the sets after this',
+  // App copy, new for sign-off
+  'setWeight.useAfter.hint': "The sets after this one that aren't done take this weight",
 } as const;
 
 export type CopyKey = keyof typeof copy;
