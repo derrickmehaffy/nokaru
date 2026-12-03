@@ -652,7 +652,7 @@ function GymDay({
   // Live gym logging by voice (mcp-live-gym.md §4): publishes the snapshot, polls for commands and
   // applies them, with app-config `liveCommands` only. A voice set's rest is reported as a tap's.
   const toastShown = useGymsNotice((s) => s.toast !== null);
-  const liveVoice = useLiveVoice({ draft, draftRef, update, open: !saved, platesOf: platesSetupOf, onRest: restStarted });
+  const liveVoice = useLiveVoice({ draft, draftRef, update, open: !saved, platesOf: platesSetupOf, onRest: restStarted, onRestEnded: restEnded });
 
   // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
   // and in the "Rest done" notification, which is rescheduled with the new text.

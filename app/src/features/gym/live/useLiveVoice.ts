@@ -35,6 +35,8 @@ export interface LiveVoiceOptions {
   platesOf: PlatesOf;
   /** A voice set started a rest: the screen's rest alerts are told, as after a tap. */
   onRest: (rest: RestState) => void;
+  /** The toast's Undo ended the rest those sets started: the screen's rest alerts are told. */
+  onRestEnded?: () => void;
   api?: LiveApi;
 }
 
@@ -53,7 +55,7 @@ export interface LiveVoice {
   undoToast: () => void;
 }
 
-export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, api = liveApi }: LiveVoiceOptions): LiveVoice {
+export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, onRestEnded, api = liveApi }: LiveVoiceOptions): LiveVoice {
   const flag = useAppConfig((s) => s.liveCommands);
   const units = userUnit(useProfile((s) => s.profile?.units));
   const session = draft.clientId;
@@ -62,9 +64,9 @@ export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, 
   const [foreground, setForeground] = useState(() => inForeground(AppState.currentState));
 
   // The latest of everything the callbacks read, so the timers never hold an old draft.
-  const live = useRef({ platesOf, onRest, units, api });
+  const live = useRef({ platesOf, onRest, onRestEnded, units, api });
   useEffect(() => {
-    live.current = { platesOf, onRest, units, api };
+    live.current = { platesOf, onRest, onRestEnded, units, api };
   });
 
   // --- publishing: after Start and after every change ------------------------------------------
@@ -160,8 +162,10 @@ export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, 
     const t = toastFor.current;
     toastFor.current = null;
     if (!t || t.seq !== useGymsNotice.getState().seq) return;
+    const before = draftRef.current;
     update((d) => undoVoiceTicks(d, t.ids));
-  }, [update]);
+    if (before.rest && !draftRef.current.rest) live.current.onRestEnded?.();
+  }, [update, draftRef]);
 
   return { polling: canPoll && foreground, pollBeforeFinish, undoToast };
 }

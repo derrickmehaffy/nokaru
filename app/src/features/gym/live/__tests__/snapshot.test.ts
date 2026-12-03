@@ -9,6 +9,7 @@ import { createRepeatDraft, doLater, setWeight, startNow, tickSet, toggleSetDone
 import type { SlotId } from '../../library';
 import { skipForSession, swapTo } from '../../swap';
 import { syncWarmups } from '../../warmupSync';
+import { liftWeight } from '../apply';
 import { buildSnapshot, findLiveSet, liveQueue, liveRef, liveSetIndex, LIVE_WORKING_BASE, snapshotKey } from '../snapshot';
 import { bigBox, liveDraft, SESSION, T0 } from '../testing';
 
@@ -156,15 +157,24 @@ describe('the snapshot', () => {
     expect(chest.sets[0]).toMatchObject({ done: true, weight: 55 });
   });
 
-  it("weights in the user's unit: a kg lift for a pounds user is converted (0.1)", () => {
+  it("weights in the user's unit: a kg lift for a pounds user is converted, on the user's grid", () => {
     const d0 = liveDraft();
     const d: GymDraft = { ...d0, exercises: { ...d0.exercises, 'chest-press': { ...d0.exercises['chest-press'], unit: 'kg', weightText: '20' } } };
     const chest = snap(d).exercises.find((e) => e.exerciseId === 'chest-press')!;
-    expect(chest.sets.find((x) => !x.warmup)!.weight).toBe(44.1);
+    // 20 kg = 44.1 lb, said as 45 (the 5 lb grid)
+    expect(chest.sets.find((x) => !x.warmup)!.weight).toBe(45);
     const metric = snap(d, { units: 'kg' });
     expect(metric.units).toBe('kg');
     expect(metric.exercises.find((e) => e.exerciseId === 'chest-press')!.sets.find((x) => !x.warmup)!.weight).toBe(20);
-    expect(metric.exercises.find((e) => e.exerciseId === 'leg-press')!.sets.find((x) => !x.warmup)!.weight).toBe(45.4);
+    expect(metric.exercises.find((e) => e.exerciseId === 'leg-press')!.sets.find((x) => !x.warmup)!.weight).toBe(45);
+  });
+
+  it('a 47.5 kg lift reads 105 pounds (QA 1 on #562), and 105 said back lands on 47.5 kg', () => {
+    const d0 = liveDraft();
+    const d: GymDraft = { ...d0, exercises: { ...d0.exercises, 'chest-press': { ...d0.exercises['chest-press'], unit: 'kg', weightText: '47.5' } } };
+    const chest = snap(d).exercises.find((e) => e.exerciseId === 'chest-press')!;
+    expect(chest.sets.find((x) => !x.warmup)!.weight).toBe(105);
+    expect(liftWeight(105, 'lb', 'kg', null)).toBe(47.5);
   });
 
   it('a rest running gives restEndsAt; an ended one none', () => {

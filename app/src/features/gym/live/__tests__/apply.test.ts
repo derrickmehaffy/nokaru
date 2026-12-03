@@ -204,6 +204,33 @@ describe('undo', () => {
   });
 });
 
+describe("the toast's Undo and the rest (QA 1 on #562)", () => {
+  const recent = () => new Date(NOW - 20_000).toISOString();
+  it('ends the rest those sets started', () => {
+    const out = applyLiveCommands(liveDraft(), [setDone(1, LEG_SET1, { at: recent() })], ctx);
+    expect(out.draft.rest).not.toBeNull();
+    expect(out.draft.live?.ticks?.[uuid(1)].restEndAt).toBe(out.draft.rest!.endAt);
+    const undone = undoVoiceTicks(out.draft, [uuid(1)]);
+    expect(undone.rest).toBeNull();
+    expect(setAt(undone, LEG_SET1).done).toBe(false);
+  });
+
+  it('keeps a rest changed since (+30 s) or started by a tap since', () => {
+    const out = applyLiveCommands(liveDraft(), [setDone(1, LEG_SET1, { at: recent() })], ctx);
+    const r = out.draft.rest!;
+    const extended = { ...out.draft, rest: { ...r, endAt: r.endAt + 30_000, durationMs: r.durationMs + 30_000 } };
+    expect(undoVoiceTicks(extended, [uuid(1)]).rest).toBe(extended.rest);
+    const tapped = { ...out.draft, rest: { endAt: NOW + 90_000, durationMs: 90_000, nextLabel: 'x' } };
+    expect(undoVoiceTicks(tapped, [uuid(1)]).rest).toBe(tapped.rest);
+  });
+
+  it('a set whose rest was already over: no rest to end', () => {
+    const out = applyLiveCommands(liveDraft(), [setDone(1, LEG_SET1, { at: new Date(NOW - 10 * 60_000).toISOString() })], ctx);
+    expect(out.draft.live?.ticks?.[uuid(1)].restEndAt).toBeUndefined();
+    expect(undoVoiceTicks(out.draft, [uuid(1)]).rest).toBeNull();
+  });
+});
+
 describe('order and idempotence', () => {
   it('applies in order: "done" twice ticks set 1 then set 2', () => {
     const set2 = { exerciseId: 'leg-press', setIndex: LIVE_WORKING_BASE + 1 };

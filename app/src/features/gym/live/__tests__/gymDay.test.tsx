@@ -178,13 +178,16 @@ describe('polling and applying', () => {
     await waitFor(() => expect(puts()[puts().length - 1].queue).not.toContainEqual(LEG_SET1));
   });
 
-  it("the toast's Undo unticks those sets on the phone and republishes; the command stays applied", async () => {
-    server.add(setDone(1, LEG_SET1));
+  it("the toast's Undo unticks those sets on the phone, ends the rest they started, and republishes; the command stays applied", async () => {
+    server.add(setDone(1, LEG_SET1, { at: new Date(NOW - 20_000).toISOString() }));
     await open();
     await waitFor(() => expect(screen.getByTestId('toast')).toBeTruthy());
     const row = legRow();
+    expect(stored().rest).not.toBeNull();
     await fireEvent.press(screen.getByLabelText(copy['live.undo']));
     expect(stored().exercises['leg-press'].sets[row].done).toBe(false);
+    expect(stored().rest).toBeNull();
+    expect(screen.queryByTestId('rest-dock')).toBeNull();
     expect(screen.queryByTestId(`voice-leg-press-${row}`, { includeHiddenElements: true })).toBeNull();
     await waitFor(() => expect(puts()[puts().length - 1].queue).toContainEqual(LEG_SET1));
     expect(server.statusOf(uuid(1))?.status).toBe('applied');
@@ -292,6 +295,23 @@ describe('Finish and discard', () => {
     expect(JSON.stringify(session)).not.toMatch(/byVoice|ticks/);
     await waitFor(() => expect(server.count('DELETE')).toBe(1));
     expect(server.state.snapshot).toBeNull();
+  });
+
+  it('a second tap on Finish while it polls does nothing: one confirm, one save (QA 1 on #562)', async () => {
+    await open();
+    await waitFor(() => expect(gets()).toBe(1));
+    let release!: () => void;
+    server.state.pendingHold = new Promise<void>((r) => (release = r));
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    await settle();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    server.state.pendingHold = null;
+    await act(async () => release());
+    await settle();
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
+    await pressAlertButton(copy['lift.finish.yes']);
+    expect(listSessions(db)).toHaveLength(1);
   });
 
   it('discard refuses the pending commands (session_closed) and closes the snapshot', async () => {

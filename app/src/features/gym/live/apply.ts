@@ -110,8 +110,9 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): { draft: 
   const wall = ctx.wallNow ?? ctx.now;
   const restAt = wall - (ctx.now - doneAt);
   const rest = newRest(restAt, nextLabelAfter(next, slot, after_.afterIndex), seconds, after_);
-  if (rest.endAt > wall && restAt >= runningStart) next = { ...next, rest };
-  return { draft: next, result: applied, tick: { slot, ref: liveRef(d, slot, row), before, after } };
+  const starts = rest.endAt > wall && restAt >= runningStart;
+  if (starts) next = { ...next, rest };
+  return { draft: next, result: applied, tick: { slot, ref: liveRef(d, slot, row), before, after, ...(starts ? { restEndAt: rest.endAt } : {}) } };
 }
 
 function applyUndo(d: GymDraft, c: LiveCommand): { draft: GymDraft; result: LiveResult } {
@@ -177,6 +178,7 @@ export function applyLiveCommands(d: GymDraft, commands: readonly unknown[], ctx
 /**
  * The toast's Undo (contract §4): the sets those commands ticked are unticked on the phone, each only
  * while unchanged since. The commands stay applied; the next publish shows the sets as to do again.
+ * A rest one of them started, still running as it was (no tap or +30 s since), ends too (QA 1 on #562).
  */
 export function undoVoiceTicks(d: GymDraft, commandIds: readonly string[]): GymDraft {
   let draft = d;
@@ -187,6 +189,7 @@ export function undoVoiceTicks(d: GymDraft, commandIds: readonly string[]): GymD
     if (!at || at.slot !== t.slot || !sameSet(draft.exercises[at.slot].sets[at.row], t.after)) continue;
     const sets = draft.exercises[at.slot].sets.map((s, i) => (i === at.row ? t.before : s));
     draft = withLive(patchSets(draft, at.slot, sets), { ...draft.live, ticks: { ...draft.live?.ticks, [id]: { ...t, undone: true } } });
+    if (t.restEndAt !== undefined && draft.rest?.endAt === t.restEndAt) draft = { ...draft, rest: null };
   }
   return draft;
 }

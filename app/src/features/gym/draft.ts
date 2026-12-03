@@ -306,6 +306,8 @@ export interface LiveTick {
   after: DraftSet;
   /** Unticked on the phone (the toast's Undo): a voice undo of it then has nothing left to do. */
   undone?: true;
+  /** The end of the rest this tick started, if it started one: the toast's Undo ends that rest too. */
+  restEndAt?: number;
 }
 
 /** The result posted for a command (the shared LiveCommandResult's shape). */
@@ -1033,7 +1035,8 @@ const isTick = (v: unknown): v is LiveTick =>
   typeof v.ref.exerciseId === 'string' &&
   typeof v.ref.setIndex === 'number' &&
   isSets([v.before, v.after]) &&
-  (v.undone === undefined || v.undone === true);
+  (v.undone === undefined || v.undone === true) &&
+  (v.restEndAt === undefined || (typeof v.restEndAt === 'number' && Number.isFinite(v.restEndAt)));
 
 /** A stored draft's live state, keeping only well-formed parts (a bad one is dropped, never the draft). */
 function liveDraftOf(v: unknown): LiveDraft | null {

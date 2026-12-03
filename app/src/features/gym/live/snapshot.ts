@@ -23,7 +23,7 @@ import { LiveExerciseId, LiveSnapshot, LIVE_MAX_EXERCISES, LIVE_MAX_QUEUE, LIVE_
 
 import { activeSlot, nextSlotAfter, possibleSlots, setWeight, slotOrder, toggleSetDone, type DraftSet, type GymDraft, type SlotDraft } from '../draft';
 import type { SlotId } from '../library';
-import { MAX_WEIGHT } from '../plan';
+import { MAX_WEIGHT, weightStep } from '../plan';
 import type { PlateSetup } from '../plates';
 import { nextUndoneSet } from '../reveal';
 
@@ -121,11 +121,17 @@ export function findLiveSet(d: GymDraft, ref: LiveSetRef): { slot: SlotId; row: 
   return found.length === 1 ? found[0] : null;
 }
 
-/** A weight in `from` as `to`, to 0.1 (the snapshot is in the user's unit; a lift may be in the other). */
+/**
+ * A weight in `from` as `to` (the snapshot is in the user's unit; a lift may be in the other),
+ * rounded to `to`'s stepper grid (5 lb, 2.5 kg), as a weight in that unit is shown and said: a
+ * 47.5 kg lift reads "105 pounds", never "104.7" (QA 1 on #562). Said back, the phone converts it
+ * and snaps it to the lift's own grid or plates (apply.ts liftWeight), so it lands on 47.5 again.
+ */
 export function convertWeight(weight: number, from: WeightUnit, to: WeightUnit): number {
   if (from === to) return weight;
   const w = to === 'lb' ? kgToLb(weight) : lbToKg(weight);
-  return Math.round(w * 10) / 10;
+  const step = weightStep(to);
+  return Math.round(Math.round(w / step) * step * 100) / 100;
 }
 
 const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MAX_WEIGHT, w)) : 0);
