@@ -78,6 +78,11 @@ export interface PatchRecord {
   seq: number;
   patch: ProfilePatch;
   checkIns: PendingCheckIn[];
+  /**
+   * Sent only when the server has no profile yet (setup's `targetsVersion: 2`, targets-v2.md §2):
+   * dropped when the patch goes over an existing profile.
+   */
+  ifNew?: ProfilePatch;
 }
 
 export interface Rejected {
@@ -99,7 +104,8 @@ function readRecord(): PatchRecord | null {
     if (!raw) return null;
     const r = JSON.parse(raw) as Partial<PatchRecord>;
     if (!r || typeof r !== 'object' || typeof r.seq !== 'number' || !r.patch || typeof r.patch !== 'object') return null;
-    return { v: 1, seq: r.seq, patch: r.patch, checkIns: Array.isArray(r.checkIns) ? r.checkIns : [] };
+    const ifNew = r.ifNew && typeof r.ifNew === 'object' && Object.keys(r.ifNew).length > 0 ? r.ifNew : undefined;
+    return { v: 1, seq: r.seq, patch: r.patch, checkIns: Array.isArray(r.checkIns) ? r.checkIns : [], ...(ifNew ? { ifNew } : {}) };
   } catch (e) {
     console.warn('profilePatch: could not read the pending patch', e);
     return null;
@@ -135,7 +141,7 @@ function nextSeq(prev: PatchRecord | null): number {
  * Returns the record's seq (a flush answers the seq it sent: compare to know whether it carried
  * this change). Throws when the patch can't be persisted; then nothing has changed.
  */
-export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: PendingCheckIn } = {}): number {
+export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: PendingCheckIn; ifNew?: ProfilePatch } = {}): number {
   const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as ProfilePatch;
   const prev = readRecord();
   const seq = nextSeq(prev);
@@ -145,6 +151,7 @@ export function queueProfilePatch(patch: ProfilePatch, opts: { checkIn?: Pending
     seq,
     patch: { ...prev?.patch, ...defined },
     checkIns: [...(prev?.checkIns ?? []), ...(opts.checkIn ? [opts.checkIn] : [])],
+    ...(prev?.ifNew || opts.ifNew ? { ifNew: { ...prev?.ifNew, ...opts.ifNew } } : {}),
   });
   useProfilePatch.setState({ rejected: null });
   // The patch is persisted first: a kill before this line still shows it (state/profile.ts read())
@@ -171,7 +178,12 @@ export function clearProfilePatch(): void {
   useProfilePatch.setState({ record: null, rejected: null });
 }
 
-/** The full ProfileInput: the profile's writable fields with `patch` on top (unvalidated). */
+/**
+ * The full ProfileInput: the profile's writable fields with `patch` on top (unvalidated).
+ * `targetsVersion` is never copied from `p` (targets-v2.md §2): a device that fetched null before
+ * another device's update landed would send null and put the user back on version 1. It's sent only
+ * when the patch carries it; a PUT that leaves it out keeps the stored value.
+ */
 export function profileInputOf(p: Profile, patch: ProfilePatch): Record<string, unknown> {
   return {
     heightCm: p.heightCm,
@@ -267,7 +279,7 @@ function clearSent(sent: PatchRecord, recorded: boolean, failed: readonly Pendin
   if (!now) return;
   const left = recorded ? [...failed, ...now.checkIns.slice(sent.checkIns.length)] : now.checkIns;
   try {
-    if (now.seq === sent.seq) write(left.length ? { ...now, patch: {}, checkIns: left } : null);
+    if (now.seq === sent.seq) write(left.length ? { ...now, patch: {}, checkIns: left, ifNew: undefined } : null);
     // A newer change arrived while this one was on the wire: it holds the newer values, keep it
     else write({ ...now, checkIns: left });
   } catch (e) {
@@ -306,7 +318,7 @@ async function send(api: Api, opts: ProfileFlushOptions): Promise<ProfileFlushDe
     return notSent(e, opts);
   }
 
-  const body = ProfileInput.safeParse(fresh ? profileInputOf(fresh, rec.patch) : rec.patch);
+  const body = ProfileInput.safeParse(fresh ? profileInputOf(fresh, rec.patch) : { ...rec.ifNew, ...rec.patch });
   if (!body.success) return refuse(rec, fresh, body.error.issues);
 
   let raw: unknown;
