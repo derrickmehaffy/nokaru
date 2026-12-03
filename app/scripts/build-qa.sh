@@ -63,3 +63,10 @@ archs=()
 apk="$app/android/app/build/outputs/apk/qa/app-qa.apk"
 [ -s "$apk" ] || fail "no APK at $apk"
 echo "build-qa: $apk (checked: see app/plugins/withQaBuildType.js)"
+
+# Security's C1 for the progress-photo camera (P10 PR B), on the resolved release classpath: the
+# module pulls in nothing from ML Kit, Play services or Firebase, and nothing anywhere brings a
+# CameraX video, extensions, ML Kit vision or view artifact (scripts/camera-deps-check.js).
+echo "build-qa: camera dependency check (releaseRuntimeClasspath)"
+(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :nokaru-body-camera:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache -q | node "$app/scripts/camera-deps-check.js")
+(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache -q | node "$app/scripts/camera-deps-check.js" --app)

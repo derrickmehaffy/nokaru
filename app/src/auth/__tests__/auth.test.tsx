@@ -13,11 +13,11 @@ import Pending from '@/app/(auth)/pending';
 import Reset from '@/app/(auth)/reset';
 import SignUp from '@/app/(auth)/sign-up';
 import Setup1 from '@/app/setup/1';
-import { apiFetch } from '@/api/client';
+import { apiFetch, resetUnauthorized } from '@/api/client';
 import { AuthGate } from '@/auth/gate';
 import { createAccountGuard, USER_ID_KEY, type AccountGuard } from '@/auth/accountGuard';
 import { toAuthError } from '@/auth/client';
-import { clearLocalSession, useAuth } from '@/auth/state';
+import { afterSignIn, clearLocalSession, useAuth } from '@/auth/state';
 import { createDb, type Db } from '@/data/db';
 import { outbox, syncState, weightEntries } from '@/data/schema';
 import { setServerUrl } from '@/state/serverUrl';
@@ -25,6 +25,13 @@ import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 // In-memory SecureStore so the token round-trips like on a device.
+// Progress photos on this phone (P10 PR B): a 401 removes them and the sign-in screen says so
+const mockPhotoNames: string[] = [];
+jest.mock('../../../modules/nokaru-body-camera', () => ({
+  __esModule: true,
+  default: { photosUri: () => 'file:///nb/body', keep: jest.fn(), remove: jest.fn(), names: () => [...mockPhotoNames], clear: jest.fn(() => (mockPhotoNames.length = 0)) },
+  BodyCameraView: null,
+}));
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
   return {
@@ -274,6 +281,29 @@ describe('auth', () => {
     expect(callsTo('/api/auth/sign-out')).toHaveLength(0);
   });
 
+  it('401 with progress photos: they are removed, and the sign-in screen says so once (PM ruling on #475)', async () => {
+    mockPhotoNames.push(`${'a'.repeat(32)}.jpg`);
+    resetUnauthorized();
+    useSession.getState().setExpired(false);
+    secure.__store.set('auth.token', TOKEN);
+    handlers['GET /api/me'] = () => me('Member');
+    handlers['GET /api/meal-entries'] = () => json(401, { error: { status: 401 } });
+
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText('Today screen');
+    await act(async () => {
+      await apiFetch('/api/meal-entries').catch(() => undefined);
+    });
+
+    await waitFor(() => expect(screen).toHavePathname('/login'));
+    expect(mockPhotoNames).toEqual([]);
+    expect(screen.getByText('Session expired, sign in again')).toBeOnTheScreen();
+    expect(screen.getByText('You were signed out, so the progress photos on this phone were removed.')).toBeOnTheScreen();
+    // Signing in clears the notice
+    await afterSignIn().catch(() => undefined);
+    expect(Storage.getItemSync('body.photosRemoved')).toBeNull();
+  });
+
   it('403 with a token re-fetches /api/me (debounced) without signing out', async () => {
     secure.__store.set('auth.token', TOKEN);
     handlers['GET /api/me'] = () => me('Member');
@@ -474,7 +504,7 @@ describe('cross-account outbox guard', () => {
 
   function seed({ ops }: { ops: number }) {
     db.insert(weightEntries)
-      .values({ clientId: 'w1', updatedAt: NOW, measuredAt: NOW, localDate: '2026-11-28', weightKg: 100, source: 'manual' })
+      .values({ clientId: 'w1', updatedAt: NOW, measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' })
       .run();
     db.insert(syncState).values({ entity: 'weight_entries', cursorUpdatedAt: NOW, cursorDocumentId: 'd1' }).run();
     for (let i = 0; i < ops; i++) {

@@ -270,3 +270,23 @@ describe('the estimator (user-recipes.md §3)', () => {
     expect((await getStrapi().db.query(UID).findOne({ where: { documentId: id } })).caloriesPerServing).toBe(520);
   });
 });
+
+describe('source (recipe-import.md §1)', () => {
+  it('stored and returned; omitted on PUT keeps it; null clears; empty becomes null; over 120 is 400', async () => {
+    const res = await create({ source: '  Imported from a photo  ' });
+    expect(res.status).toBe(201);
+    expect(res.body.data.source).toBe('Imported from a photo');
+    const id = res.body.data.documentId as string;
+    expect((await put(id, { title: 'Bowl' })).body.data.source).toBe('Imported from a photo');
+    expect((await put(id, { source: '' })).body.data.source).toBeNull();
+    expect((await put(id, { source: 'Grandma' })).body.data.source).toBe('Grandma');
+    expect((await put(id, { source: null })).body.data.source).toBeNull();
+    expect((await create({ source: 'x'.repeat(121) })).status).toBe(400);
+  });
+
+  it('plain text: control, bidi and zero-width characters are removed, on a create and a PUT (security on #455)', async () => {
+    const res = await create({ source: 'Gran\u202Ed\u200Bma\u0007 ' });
+    expect(res.body.data.source).toBe('Grandma');
+    expect((await put(res.body.data.documentId, { source: '\u2066\uFEFF' })).body.data.source).toBeNull();
+  });
+});

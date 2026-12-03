@@ -105,7 +105,22 @@ export const mcpMonthSpentUsd = async (strapi: Core.Strapi): Promise<number> => 
  * estimate, never billing twice and never answering 409 for a row that doesn't exist (which makes
  * the app regenerate the clientId and estimate again).
  */
-export async function awaitInFlight(strapi: Core.Strapi, uid: string, clientId: string): Promise<'saved' | 'unsaved'> {
+export function awaitInFlight(strapi: Core.Strapi, uid: string, clientId: string): Promise<'saved' | 'unsaved'> {
+  // One waiter per type and clientId in this process (security, Low on #394): further retries of the
+  // same clientId share its answer instead of polling too. clientId is unique per type, and reserve()
+  // answers in_flight only for this owner's own row, so a key never spans two owners.
+  const key = `${uid}\u0000${clientId}`;
+  const running = waiters.get(key);
+  if (running) return running;
+  const waiting = pollInFlight(strapi, uid, clientId).finally(() => waiters.delete(key));
+  waiters.set(key, waiting);
+  return waiting;
+}
+
+/** The waits running in this process, by type and clientId; each is removed when it answers. */
+const waiters = new Map<string, Promise<'saved' | 'unsaved'>>();
+
+async function pollInFlight(strapi: Core.Strapi, uid: string, clientId: string): Promise<'saved' | 'unsaved'> {
   const wait = Number(process.env.IN_FLIGHT_WAIT_MS ?? 10_000);
   const deadline = Date.now() + (Number.isFinite(wait) && wait >= 0 ? wait : 10_000);
   for (;;) {
@@ -138,7 +153,7 @@ export const isRefusal = (r: Reservation | Refusal): r is Refusal => typeof r ==
  */
 export async function reserve(
   strapi: Core.Strapi,
-  { ownerId, clientId, model, mcp }: { ownerId: number; clientId: string | null; model: string; mcp?: McpLimits },
+  { ownerId, clientId, model, mcp, maxOutputTokens = MAX_TOKENS }: { ownerId: number; clientId: string | null; model: string; mcp?: McpLimits; maxOutputTokens?: number },
 ): Promise<Reservation | Refusal> {
   const usage = strapi.db.query(USAGE);
   return exclusive(ownerId, async () => {
@@ -175,7 +190,7 @@ export async function reserve(
         outputTokens: 0,
         // Worst case: a full answer, plus, where a fallback can run, a full rescue at the dearest price
         costUsd:
-          costUsd(model, RESERVED_INPUT_TOKENS, MAX_TOKENS) + (hasFallbacks(model) ? dearestCostUsd(RESERVED_INPUT_TOKENS, MAX_TOKENS) : 0),
+          costUsd(model, RESERVED_INPUT_TOKENS, maxOutputTokens) + (hasFallbacks(model) ? dearestCostUsd(RESERVED_INPUT_TOKENS, maxOutputTokens) : 0),
         model,
         channel: mcp ? 'mcp' : null,
       },

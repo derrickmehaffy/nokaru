@@ -58,7 +58,8 @@ export const copy = {
   'warmup.body.move': '5 min {move}. Easy means you could chat in full sentences, or breathe comfortably.',
   'warmup.start': 'Start 5:00',
   // I1: {lifts} names this session's picks that have a warm-up set (joined with warmup.sets.and).
-  'warmup.sets': 'Then one light set (about half weight) before {lifts}.',
+  // PM-approved (warm-up ramp): one or two warm-ups by the weight.
+  'warmup.sets': 'Then a light warm-up set before {lifts}; heavier lifts get a second.',
   // added (I1)
   'warmup.sets.and': '{a} and {b}',
   // Bodyweight, band and assisted picks: no "half weight" (copy deck, PM 2026-11-29).
@@ -111,6 +112,17 @@ export const copy = {
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',
+  // App copy, new for sign-off (PM ruling 2): working sets at different weights, each weight with
+  // its unit and its sets' reps in set order, joined by ", ": "Last time: 90 lb × 12/12, 80 lb × 10".
+  'lift.last.sets': 'Last time: {sets}',
+  // App copy, new for sign-off
+  'lift.last.sets.otherGym': 'Last time: {sets} at {gym}',
+  // App copy, new for sign-off: one weight's sets in that list, "90 lb × 12/12".
+  'lift.last.group': '{weight} × {reps}',
+  // App copy, new for sign-off: the list doesn't fit the line, so the top weight's sets only.
+  'lift.last.top': 'Last time: top {weight} × {reps}',
+  // App copy, new for sign-off
+  'lift.last.top.otherGym': 'Last time: top {weight} × {reps} at {gym}',
   // By load: bodyweight and band show reps only; assisted shows help, not weight.
   'lift.last.reps': 'Last time: {reps} reps',
   'lift.last.reps.otherGym': 'Last time: {reps} reps at {gym}',
@@ -401,7 +413,7 @@ export const copy = {
   // App copy, PM-approved: (4a) the plan preview. Move's secondary button beside Start
   // (not while a session is open, nor before the readiness check is cleared).
   'move.seePlan': 'See the plan',
-  // App copy, pending PM confirmation: Move's nudge when the answers that hold increases are
+  // App copy, PM-approved: Move's nudge when the answers that hold increases are
   // 14 or more days old, its spoken label, and the line after a recheck that lifts the hold.
   'move.recheck': 'Recheck how you feel',
   'move.recheck.a11y': 'Recheck how you feel. Takes the quick readiness check again.',
@@ -437,6 +449,12 @@ export const copy = {
   'today.next.gym.hint': 'Choose the gym',
   'move.recent': 'Recent sessions',
   'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
+  // New (P14 phase 2), for sign-off: a repeat in Recent sessions ({n}: the repeated session's
+  // number; {date}: the day of the repeat)
+  'move.recent.repeat': 'Repeat · Session {n} · {date} · {sets} {setsWord}',
+  // New (P14 phase 2), for sign-off: the same when the repeated session isn't on this phone
+  // (gym-repeats.md §3: just "Repeat", never a number)
+  'move.recent.repeat.unknown': 'Repeat · {date} · {sets} {setsWord}',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
   'gym.today.bonus': 'Optional: incline walk · ~{min} min',
   // No treadmill at this gym (QA #78): the bonus is the finisher. New wording, for sign-off.
@@ -516,6 +534,138 @@ export const copy = {
   'plates.close': 'Close',
   // Resume
   'resume.welcomeBack': 'Welcome back. Same weights as last time is a good start.',
+
+  // "Do this again" (P14 phase 1): a saved session's review, the gym day's header, Move's Resume.
+  // App copy, PM-approved
+  'repeat.button': 'Do this again',
+  // App copy, PM-approved
+  'repeat.button.a11y.hint': 'Starts a gym session with these exercises',
+  // App copy, PM-approved: the one-line choice's title
+  'repeat.sheet.title': 'Starting weights',
+  // App copy, PM-approved: the default
+  'repeat.fill.next': 'Suggest next',
+  // App copy, PM-approved
+  'repeat.fill.next.a11y.hint': 'Each lift starts at its usual suggestion',
+  // App copy, PM-approved
+  'repeat.fill.same': 'Same as last time',
+  // App copy, PM-approved
+  'repeat.fill.same.a11y.hint': "Each lift starts at this session's weight",
+  // App copy, PM-approved
+  'repeat.cancel': 'Cancel',
+  // App copy, PM-approved: instead of the button while another gym session is open
+  'repeat.blocked': 'Finish or discard your current session first.',
+  // App copy, PM-approved: the gym day's header for a repeat ({date} as "Dec 1")
+  'gym.header.repeat': 'Repeat · Session {n} · {date}',
+  // App copy, PM-approved: the same above 1.3× text, without the date (one line on the cover)
+  'gym.header.repeat.short': 'Repeat · Session {n}',
+  // New (P14 phase 2), for sign-off: a saved repeat whose session isn't on this phone (gym-repeats.md §3)
+  'gym.saved.repeat.unknown': 'Repeat',
+  // App copy, PM-approved: Move's Resume while a repeat is open
+  'move.resume.repeat': 'Resume repeat of session {n}',
+
+  // Warm-up (ramp) sets (warmup.ts). Plain words, no claims about injury (PM).
+  // App copy, PM-approved: one warm-up's weight and reps on its target, "45 × 8".
+  'warmups.value': '{weight} × {reps}',
+  // App copy, PM-approved: a warm-up with no weight (a bodyweight pick, or none typed yet).
+  'warmups.value.reps': '{reps} reps',
+  // App copy, PM-approved: the same for one rep.
+  'warmups.value.rep': '{reps} rep',
+  // App copy, PM-approved: the numbers spoken, "Warm-up 1, 45 pounds, 8 reps".
+  'warmups.spoken': 'Warm-up {n}, {weight}, {reps}',
+  // App copy, PM-approved: the same with no weight.
+  'warmups.spoken.reps': 'Warm-up {n}, {reps}',
+  // App copy, PM-approved: a warm-up's tick when there are two ("Leg press Warm-up 2").
+  'warmups.tick': 'Warm-up {n}',
+  // App copy, PM-approved: the hint on the numbers.
+  'warmups.adjust.hint': 'Opens a sheet to change this warm-up',
+  // App copy, PM-approved: the adjust sheet.
+  'warmups.sheet.title': '{machine} · Warm-up {n}',
+  // App copy, PM-approved
+  'warmups.sheet.note': 'Changes this warm-up only. Your working weight stays {weight}.',
+  // App copy, PM-approved
+  'warmups.sheet.weight': 'Weight · {unit}',
+  // App copy, PM-approved
+  'warmups.sheet.reps': 'Reps',
+  // App copy, PM-approved
+  'warmups.sheet.done': 'Done',
+  // App copy, PM-approved: Settings › Gym, the device preference (warmupSetting.ts).
+  'settings.warmups': 'Warm-up sets',
+  // App copy, PM-approved: the switch on (Auto) or off.
+  'settings.warmups.sub': 'Auto: a light set before the first lift and the lifts that use one, and a second when the weight allows. Off: none.',
+  // App copy, new for sign-off: the typed weight in the warm-up sheet, spoken.
+  'warmups.sheet.field.a11y': 'Warm-up {n} weight in {unit}',
+  // App copy, new for sign-off: the warm-up row's label opens its menu (one tap, no long-press).
+  'warmups.more.a11y': '{machine} warm-up, more options',
+  // App copy, new for sign-off: the warm-up menu's title.
+  'warmups.more.title': '{machine} · Warm-up',
+  // App copy, new for sign-off: one warm-up on the row.
+  'warmups.more.working': 'Make it a working set',
+  // App copy, new for sign-off: two warm-ups on the row, one item each.
+  'warmups.more.working.n': 'Make warm-up {n} a working set',
+  // App copy, new for sign-off
+  'warmups.more.working.hint': 'It then counts as a set, for progress and records',
+  // App copy, new for sign-off: one warm-up on the row.
+  'warmups.more.remove': 'Remove this warm-up',
+  // App copy, new for sign-off: two warm-ups on the row, one item each.
+  'warmups.more.remove.n': 'Remove warm-up {n}',
+  // App copy, new for sign-off
+  'warmups.more.remove.hint': "It won't be saved with the session",
+
+  // Weight per set (spec 2026-12-02-per-set-weight-and-edit-design.md).
+  // App copy, new for sign-off: a set's weight on its row, "90 lb".
+  'setWeight.value': '{weight} {unit}',
+  // App copy, new for sign-off: the row's weight spoken, "Set 2, 90 pounds, change weight".
+  'setWeight.a11y': 'Set {n}, {weight}, change weight',
+  // App copy, new for sign-off
+  'setWeight.a11y.hint': "Opens a sheet to change this set's weight",
+  // App copy, new for sign-off: the set's weight sheet.
+  'setWeight.sheet.title': '{machine} · Set {n}',
+  // App copy, new for sign-off: the typed weight, spoken.
+  'setWeight.sheet.field.a11y': 'Set {n} weight in {unit}',
+  // App copy, new for sign-off
+  'setWeight.sheet.note': "Changes this set only. The lift's weight stays {weight}.",
+  // App copy, new for sign-off (PM ruling 1: in the sheet, one tap).
+  'setWeight.useAfter': 'Use for the sets after this',
+  // App copy, new for sign-off
+  'setWeight.useAfter.hint': "The sets after this one that aren't done take this weight",
+
+  // Fixing a saved session (spec 2026-12-02-per-set-weight-and-edit-design.md §4).
+  // App copy, new for sign-off: the session review's button (finished sessions only).
+  'edit.open': 'Edit sets',
+  // App copy, new for sign-off
+  'edit.open.hint': 'Change the weights, reps and sets you logged',
+  // App copy, new for sign-off: the edit's header.
+  'edit.title': 'Edit sets',
+  // App copy, new for sign-off: pinned at the bottom.
+  'edit.save': 'Save',
+  // App copy, new for sign-off
+  'edit.cancel': 'Cancel',
+  // App copy, new for sign-off: Cancel (or Back) with unsaved changes, asked once.
+  'edit.discard.title': 'Discard changes?',
+  // App copy, new for sign-off
+  'edit.discard.yes': 'Discard',
+  // App copy, new for sign-off
+  'edit.discard.no': 'Keep editing',
+  // App copy, new for sign-off: under each lift.
+  'edit.addSet': 'Add a set',
+  // App copy, new for sign-off
+  'edit.addSet.a11y': 'Add a set to {machine}',
+  // App copy, new for sign-off
+  'edit.addSet.hint': 'It takes the weight of the set above',
+  // App copy, new for sign-off: a warm-up's weight on its row, spoken.
+  'edit.warmupWeight.a11y': 'Warm-up {n}, {weight}, change weight',
+  // App copy, new for sign-off: each set's ⋯, spoken ("Bench press, Set 2, more options").
+  'edit.more.a11y': '{machine}, {set}, more options',
+  // App copy, new for sign-off: the set's menu title.
+  'edit.more.title': '{machine} · {set}',
+  // App copy, new for sign-off
+  'edit.toWarmup': 'Make it a warm-up',
+  // App copy, new for sign-off
+  'edit.toWarmup.hint': "It then doesn't count for progress or records",
+  // App copy, new for sign-off
+  'edit.remove': 'Remove this set',
+  // App copy, new for sign-off: Save refused (should not happen; the edit stays open).
+  'edit.failed': "Couldn't save that. Your changes are still here.",
 } as const;
 
 export type CopyKey = keyof typeof copy;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { Core } from '@strapi/strapi';
 
+import { CONNECTOR_PATHS, connectorKey, type McpConnector } from '../config';
 import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
@@ -28,12 +29,25 @@ export interface AccessGrant {
   areas: Record<string, string> | null;
   /** The consent wording version stored on the grant (memo 23), or null on one from before it was logged. */
   consentVersion?: string | null;
+  /** The connector (OAuth resource) the grant is for (mcp-live-gym.md §7): `main` (also when absent), or `gym`. */
+  connector?: McpConnector;
 }
+
+/** The connector a resource URL's path names (the gate passes one of this server's own resources). */
+const connectorOfPath = (resource: string): McpConnector | null => {
+  let path: string;
+  try {
+    path = new URL(resource).pathname;
+  } catch {
+    return null;
+  }
+  return (Object.entries(CONNECTOR_PATHS) as Array<[McpConnector, string]>).find(([, p]) => p === path)?.[0] ?? null;
+};
 
 /**
  * Looks up a presented access token. Answers the grant behind it, or null when the token is
  * unknown, not an access token, expired, revoked, issued for another resource (audience), or its
- * grant is revoked, or its user is gone, banned or no longer holds an allowed role (SEC-021: checked
+ * grant is revoked or is for another connector, or its user is gone, banned or no longer holds an allowed role (SEC-021: checked
  * on every call, so a demotion or a ban takes effect at once). An end-users session token or a
  * Strapi JWT is simply unknown here.
  */
@@ -51,7 +65,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientId: string;
       expiresAt: string | Date;
       revokedAt: string | Date | null;
-      grant: null | { id: number; clientHost: string | null; revokedAt: string | Date | null; includeHealthConnect: boolean | null; areas: unknown; consentVersion?: string | null; user: null | { id: number; documentId: string } };
+      grant: null | {
+        id: number;
+        clientHost: string | null;
+        revokedAt: string | Date | null;
+        includeHealthConnect: boolean | null;
+        areas: unknown;
+        consentVersion?: string | null;
+        connector?: string | null;
+        user: null | { id: number; documentId: string };
+      };
     };
     if (!row || row.kind !== 'access' || row.revokedAt) return null;
     if (new Date(row.expiresAt).getTime() <= now.getTime()) return null;
@@ -61,6 +84,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     if (family?.revokedAt) return null;
     const grant = row.grant;
     if (!grant || grant.revokedAt || !grant.user) return null;
+    // A grant belongs to one connector: a token for it is valid only at that connector's resource
+    const connector = connectorOfPath(resource);
+    if (!connector || connectorKey(grant.connector) !== connector) return null;
     // SEC-036: sharing switched off (an admin edit included) ends access too
     const sharing = await strapi.plugin('end-users-mcp').service('sharing').isOn(grant.user.documentId);
     if (!sharing || !(await inGoodStanding(strapi, grant.user.documentId, pluginConfig().allowedRoles, now.getTime()))) {
@@ -80,6 +106,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       // an array) is malformed and reads as no areas at all: fail closed, never open (security)
       areas: grant.areas === null || grant.areas === undefined ? null : typeof grant.areas === 'object' && !Array.isArray(grant.areas) ? (grant.areas as Record<string, string>) : {},
       consentVersion: typeof grant.consentVersion === 'string' ? grant.consentVersion : null,
+      connector,
     };
   },
 });
