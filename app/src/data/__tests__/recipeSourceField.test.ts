@@ -47,6 +47,9 @@ it('asks for source only with recipeImportPhoto and userRecipes', () => {
   expect(requestFields('user_recipes')).toContain('source');
   useAppConfig.setState({ userRecipes: false });
   expect(requestFields('user_recipes')).not.toContain('source');
+  // A server with link import only stores it too
+  useAppConfig.setState({ userRecipes: true, recipeImportPhoto: false, recipeImportUrl: true });
+  expect(requestFields('user_recipes')).toContain('source');
 });
 
 it('a recipe saved with a source: sent only to a server that has it', async () => {
