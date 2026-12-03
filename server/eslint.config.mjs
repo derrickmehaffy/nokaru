@@ -47,6 +47,8 @@ export default tseslint.config(
         // SEC-036: computed access only with a literal (rows[0]), and no Function at all
         { selector: "MemberExpression[computed=true][property.type!='Literal']", message: 'MCP tools use computed access only with a literal.' },
         { selector: "Identifier[name='Function']", message: 'MCP tools use only their context.' },
+        // profile.md: the eating-disorder setting is never on the connector (the reader refuses it too)
+        { selector: "Literal[value='eatingDisorderSafe'], Identifier[name='eatingDisorderSafe']", message: 'The eating-disorder setting is never on the connector (profile.md).' },
         // M7b requirement 11: weights and days off are insert-only; no tool may name an update or delete of them
         {
           selector: "Identifier[name=/^(update|delete|remove|edit|patch|upsert|set|restore|undo)(Weight|WeighIn|DayOff|DaysOff)/i]",

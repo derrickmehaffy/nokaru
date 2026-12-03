@@ -148,6 +148,10 @@
     },
     "medicationStartDate": {
       "type": "date"
+    },
+    "eatingDisorderSafe": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

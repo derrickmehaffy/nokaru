@@ -47,7 +47,9 @@ import { offContact } from '../../../services/off';
  *   §2–§4), so the app may publish and poll while a workout is open;
  * - `amountQuestions`: this server's estimates mark meal items whose amount was guessed
  *   (`amountGuess`, portion-questions.md) and its writes keep the flag, so the app may ask "About
- *   how much?".
+ *   how much?";
+ * - `eatingDisorderSafe`: the profile stores the eating-disorder setting with omit-keeps on PUT
+ *   (profile.md), so the app may offer it.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -73,6 +75,7 @@ export default {
       liveCommands: true,
       amountQuestions: true,
       stepRampCap: true,
+      eatingDisorderSafe: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
