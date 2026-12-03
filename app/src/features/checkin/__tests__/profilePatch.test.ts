@@ -744,3 +744,13 @@ describe('a check-in accept waits for the patch', () => {
     expect(app.patch.useProfilePatch.getState().record).toBeNull();
   });
 });
+
+it('stepRampCap is never copied from the fetched profile (profile.md: omit keeps it on the server)', async () => {
+  server = makeServer({ ...SAM, stepRampCap: 10000 });
+  queueProfilePatch({ calorieTarget: 1700 });
+  await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+  expect(server.puts[0]).not.toHaveProperty('stepRampCap');
+  queueProfilePatch({ stepRampCap: 6000 });
+  await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+  expect(server.puts[1]).toMatchObject({ stepRampCap: 6000 });
+});

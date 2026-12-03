@@ -26,7 +26,9 @@ import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
 import { MedicationRow, medicationRowShown } from './MedicationRow';
-import { saveCalorieTarget } from './targets';
+import { saveCalorieTarget, saveProfileChange } from './targets';
+import { STEP_CAP_DEFAULT, StepCapSheet, stepCapCopy } from './StepCapSheet';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { basisOfProfile } from '../../setup/formulaBasis';
 import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
@@ -89,6 +91,10 @@ export function SettingsHome() {
   const [editCalories, setEditCalories] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
   const [targetNote, setTargetNote] = useState<string | null>(null);
+  // Step ceiling (Research #522 S3): offered only while the server stores it
+  const stepCapOn = useAppConfig((c) => c.stepRampCap);
+  const [editStepCap, setEditStepCap] = useState(false);
+  const [savingStepCap, setSavingStepCap] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -130,6 +136,23 @@ export function SettingsHome() {
       }
     } finally {
       setSavingTarget(false);
+    }
+  };
+  const stepCapStored = (source as { stepRampCap?: unknown } | null)?.stepRampCap;
+  const stepCap = typeof stepCapStored === 'number' ? stepCapStored : STEP_CAP_DEFAULT;
+  const saveStepCap = async (n: number) => {
+    setSavingStepCap(true);
+    try {
+      const r = await saveProfileChange(db, { stepRampCap: n });
+      if (r === 'invalid' || r === 'failed') setTargetNote(checkinCopy['checkin.saveFailed']);
+      else setEditStepCap(false);
+      if (r === 'sent') {
+        await getMe()
+          .then(setMe)
+          .catch(() => undefined);
+      }
+    } finally {
+      setSavingStepCap(false);
     }
   };
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
@@ -184,7 +207,14 @@ export function SettingsHome() {
   ) : null;
 
   return (
-    <SettingsScreen title="Settings" overlay={sheet ?? caloriesSheet}>
+    <SettingsScreen
+      title="Settings"
+      overlay={
+        sheet ??
+        caloriesSheet ??
+        (editStepCap ? <StepCapSheet current={stepCap} busy={savingStepCap} onPick={(n) => void saveStepCap(n)} onDismiss={() => setEditStepCap(false)} /> : null)
+      }
+    >
       <Section>
         <View style={styles.profile} accessible accessibilityLabel={user ? `Profile, ${user.name ?? ''}, ${user.email}` : 'Profile'}>
           <View style={[styles.avatar, { backgroundColor: t.surfaceHi }]}>
@@ -224,8 +254,19 @@ export function SettingsHome() {
           title="Protein"
           sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
-          last
+          last={!stepCapOn}
         />
+        {stepCapOn ? (
+          <Row
+            testID="step-cap-row"
+            icon="directions_walk"
+            title={stepCapCopy.row}
+            sub={pendingPatch && 'stepRampCap' in pendingPatch ? settingsCopy['settings.savePending'] : stepCapCopy.rowSub}
+            value={groupThousands(stepCap)}
+            onPress={() => setEditStepCap(true)}
+            last
+          />
+        ) : null}
       </Section>
       {targetNote ? (
         <Text accessibilityLiveRegion="polite" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>

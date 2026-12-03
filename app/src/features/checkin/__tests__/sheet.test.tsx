@@ -793,6 +793,15 @@ describe('the adaptive offer', () => {
     await press('Keep 4,600');
     expect(onKeep).toHaveBeenCalledWith(4600);
   });
+
+  it('at the ceiling the card names the user\'s own (Research #522 S3), not a fixed 8,000', async () => {
+    await render(
+      <ThemeProvider>
+        <StepsCard view={{ kind: 'atCap', cap: 10_000 }} />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("You're at 10,000 or more a day, your step ceiling. The target stays here.")).toBeOnTheScreen();
+  });
 });
 
 describe('if-then plans', () => {

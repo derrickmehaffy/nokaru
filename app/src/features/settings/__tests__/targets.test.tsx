@@ -20,6 +20,7 @@ import { createDb, type Db } from '@/data/db';
 import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
 import { settingsCopy } from '@/features/settings/copy';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useNetwork } from '@/state/network';
 import { setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
@@ -212,5 +213,27 @@ describe('the medication row', () => {
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]).toMatchObject({ medicationMode: true, medicationStartDate: '2026-11-28' });
     expect(screen.getByText(checkinCopy['med.on.note'])).toBeOnTheScreen();
+  });
+});
+
+describe('Step ceiling (Research #522 S3, profile.md stepRampCap)', () => {
+  afterEach(() => useAppConfig.setState({ stepRampCap: false }));
+
+  it('no row without the server flag', async () => {
+    await openSettings();
+    expect(screen.queryByTestId('step-cap-row')).toBeNull();
+  });
+
+  it('shows 8,000 by default; picking 10,000 sends one PUT with stepRampCap and shows it', async () => {
+    useAppConfig.setState({ stepRampCap: true });
+    await openSettings();
+    expect(screen.getByTestId('step-cap-row')).toHaveTextContent(/8,000/);
+    await fireEvent.press(screen.getByTestId('step-cap-row'));
+    expect(screen.getByRole('radio', { name: '8,000 steps (default)' })).toBeChecked();
+    await fireEvent.press(screen.getByRole('radio', { name: '10,000 steps' }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ stepRampCap: 10000 });
+    await waitFor(() => expect(screen.getByTestId('step-cap-row')).toHaveTextContent(/10,000/));
+    expect(screen.queryByTestId('step-cap-6000')).toBeNull();
   });
 });

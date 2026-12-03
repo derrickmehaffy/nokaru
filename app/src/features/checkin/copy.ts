@@ -120,7 +120,8 @@ export const checkinCopy = {
   'steps.raise': "You've been meeting {old} steps, so your target is now {n}.",
   'steps.raise.undo': 'Keep {old}',
   'steps.raise.undone': "Kept at {old}. Nokaru won't raise it for 2 weeks.",
-  'steps.raise.cap': "You're at 8,000 or more a day. The target stays here.",
+  // The user's ceiling (Research #522 S3): 8,000 unless they chose another in Settings
+  'steps.raise.cap': "You're at {n} or more a day, your step ceiling. The target stays here.",
   'steps.stepBack': 'Steps have been well under {old} for 2 weeks. Set the target to {n}?',
   'steps.stepBack.done': 'Steps target is now {n}.',
   // added: the step-back offer's actions (the deck's Actions column)
