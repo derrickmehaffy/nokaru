@@ -27,7 +27,10 @@ import { targetSummary } from './appInfo';
 import { TargetsUpdateSheet, targetsUpdateCopy, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
 import { MedicationRow, medicationRowShown } from './MedicationRow';
-import { saveCalorieTarget } from './targets';
+import { saveCalorieTarget, saveProfileChange } from './targets';
+import { stepRampCapOf } from '@nokaru/shared';
+import { StepCapSheet, stepCapCopy } from './StepCapSheet';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { basisOfProfile } from '../../setup/formulaBasis';
 import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
@@ -90,6 +93,10 @@ export function SettingsHome() {
   const [editCalories, setEditCalories] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
   const [targetNote, setTargetNote] = useState<string | null>(null);
+  // Step ceiling (Research #522 S3): offered only while the server stores it
+  const stepCapOn = useAppConfig((c) => c.stepRampCap);
+  const [editStepCap, setEditStepCap] = useState(false);
+  const [savingStepCap, setSavingStepCap] = useState(false);
   // "Update targets" (targets-v2.md §3; PM): always here while the user is on version 1
   const targetsUpdate = useTargetsUpdate();
   const [updatingTargets, setUpdatingTargets] = useState(false);
@@ -134,6 +141,24 @@ export function SettingsHome() {
       }
     } finally {
       setSavingTarget(false);
+    }
+  };
+  const stepCapStored = (source as { stepRampCap?: unknown } | null)?.stepRampCap;
+  // Clamped as the check-in clamps it (stepRampCapOf), so the row never shows a ceiling the ramp won't use
+  const stepCap = stepRampCapOf(typeof stepCapStored === 'number' ? stepCapStored : null);
+  const saveStepCap = async (n: number) => {
+    setSavingStepCap(true);
+    try {
+      const r = await saveProfileChange(db, { stepRampCap: n });
+      if (r === 'invalid' || r === 'failed') setTargetNote(checkinCopy['checkin.saveFailed']);
+      else setEditStepCap(false);
+      if (r === 'sent') {
+        await getMe()
+          .then(setMe)
+          .catch(() => undefined);
+      }
+    } finally {
+      setSavingStepCap(false);
     }
   };
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
@@ -193,6 +218,7 @@ export function SettingsHome() {
       overlay={
         sheet ??
         caloriesSheet ??
+        (editStepCap ? <StepCapSheet current={stepCap} busy={savingStepCap} onPick={(n) => void saveStepCap(n)} onDismiss={() => setEditStepCap(false)} /> : null) ??
         (updatingTargets && targetsUpdate ? (
           <TargetsUpdateSheet
             db={db}
@@ -250,8 +276,19 @@ export function SettingsHome() {
           title="Protein"
           sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
-          last={!targetsUpdate}
+          last={!stepCapOn && !targetsUpdate}
         />
+        {stepCapOn ? (
+          <Row
+            testID="step-cap-row"
+            icon="directions_walk"
+            title={stepCapCopy.row}
+            sub={pendingPatch && 'stepRampCap' in pendingPatch ? settingsCopy['settings.savePending'] : stepCapCopy.rowSub}
+            value={groupThousands(stepCap)}
+            onPress={() => setEditStepCap(true)}
+            last={!targetsUpdate}
+          />
+        ) : null}
         {targetsUpdate ? (
           <Row
             testID="targets-update-row"

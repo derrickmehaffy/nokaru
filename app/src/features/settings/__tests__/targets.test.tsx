@@ -258,3 +258,43 @@ describe('Update targets (targets-v2.md §3; PM: always in Settings while on ver
     expect(screen.queryByText('Your override')).toBeNull();
   });
 });
+
+describe('Step ceiling (Research #522 S3, profile.md stepRampCap)', () => {
+  afterEach(() => useAppConfig.setState({ stepRampCap: false }));
+
+  it('no row without the server flag', async () => {
+    await openSettings();
+    expect(screen.queryByTestId('step-cap-row')).toBeNull();
+  });
+
+  it('shows 8,000 by default; picking 10,000 sends one PUT with stepRampCap and shows it', async () => {
+    useAppConfig.setState({ stepRampCap: true });
+    await openSettings();
+    expect(screen.getByTestId('step-cap-row')).toHaveTextContent(/8,000/);
+    await fireEvent.press(screen.getByTestId('step-cap-row'));
+    expect(screen.getByRole('radio', { name: '8,000 steps (default)' })).toBeChecked();
+    await fireEvent.press(screen.getByRole('radio', { name: '10,000 steps' }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ stepRampCap: 10000 });
+    await waitFor(() => expect(screen.getByTestId('step-cap-row')).toHaveTextContent(/10,000/));
+    expect(screen.queryByTestId('step-cap-6000')).toBeNull();
+  });
+
+  it.each([
+    [20000, /12,000/],
+    [1000, /6,000/],
+  ])('a stored %s outside the range shows the clamped ceiling the check-in uses', async (stored, shown) => {
+    useAppConfig.setState({ stepRampCap: true });
+    serverProfile = { ...BASE, stepRampCap: stored };
+    await openSettings();
+    await waitFor(() => expect(screen.getByTestId('step-cap-row')).toHaveTextContent(shown));
+  });
+
+  it('with both flags, the step ceiling and Update targets rows both show, the ceiling first', async () => {
+    useAppConfig.setState({ stepRampCap: true, targetsVersion: true });
+    await openSettings();
+    const ids = screen.getAllByTestId(/^(step-cap-row|targets-update-row)$/).map((n) => n.props.testID);
+    expect(ids).toEqual(['step-cap-row', 'targets-update-row']);
+    useAppConfig.setState({ targetsVersion: false });
+  });
+});
