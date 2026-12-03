@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { main } from '../../../scripts/estimate-accuracy/run';
 import { BUDGET_TAG } from '../../../scripts/estimate-accuracy/runner';
-import { REPO_ROOT, dataDirRefusal, envRefusal } from '../../../scripts/estimate-accuracy/guards';
+import { REPO_ROOT, dataDirRefusal, envRefusal, redact } from '../../../scripts/estimate-accuracy/guards';
 import type { SdkLike } from '../../../src/services/estimator/anthropic';
 import { DEFAULT_PHOTO_MODEL, DEFAULT_TEXT_MODEL, FALLBACK_BETA } from '../../../src/services/estimator/anthropic';
 import { PHOTO_SYSTEM_PROMPT } from '../../../src/services/estimator/photo-prompt';
@@ -35,13 +35,13 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 type Params = { model: string; system: string; messages: Array<{ content: unknown }>; metadata?: { user_id: string }; betas?: string[] };
 
 /** A fake SDK: a meal of two items for a photo, one for text; `usage` sets the tokens each call reports. */
-function fakeSdk(opts: { usage?: { input_tokens: number; output_tokens: number }; failFirst?: boolean } = {}) {
+function fakeSdk(opts: { usage?: { input_tokens: number; output_tokens: number }; failFirst?: boolean; failCalls?: number } = {}) {
   const calls: Params[] = [];
   const keys: string[] = [];
   const respond = async (params: unknown) => {
     const p = params as Params;
     calls.push(p);
-    if (opts.failFirst && calls.length === 1) {
+    if ((opts.failFirst && calls.length === 1) || calls.length <= (opts.failCalls ?? 0)) {
       // An SDK error whose message carries the key: it must never surface
       throw Object.assign(new Error(`401 invalid x-api-key ${KEY}`), { status: 500 });
     }
@@ -190,6 +190,66 @@ describe('a run', () => {
     const ids = readFileSync(join(dataDir, 'results.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).id);
     expect(new Set(ids).size).toBe(4);
     expect(JSON.parse(readFileSync(join(dataDir, 'ledger.json'), 'utf8')).entries).toHaveLength(4);
+  });
+
+  /** The ids in results.jsonl, in order. */
+  const recordIds = () => readFileSync(join(dataDir, 'results.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).id as string);
+  const ledgerOf = () => JSON.parse(readFileSync(join(dataDir, 'ledger.json'), 'utf8')) as { entries: Array<{ id: string; actualUsd: number }> };
+
+  it('resumes after a crash between settling the ledger and recording the result: no throw, nothing paid twice', async () => {
+    const first = fakeSdk();
+    expect(await main(argsFor(dataDir), ENV, { makeSdk: first.makeSdk, fetchBytes: async () => png, ...collect() })).toBe(0);
+    // The crash: the last call is settled in ledger.json but its line never reached results.jsonl
+    const lines = readFileSync(join(dataDir, 'results.jsonl'), 'utf8').trim().split('\n');
+    const lost = JSON.parse(lines.pop() as string).id as string;
+    writeFileSync(join(dataDir, 'results.jsonl'), `${lines.join('\n')}\n`);
+    const spent = ledgerOf().entries.reduce((s, e) => s + e.actualUsd, 0);
+
+    const second = fakeSdk();
+    expect(await main(argsFor(dataDir), ENV, { makeSdk: second.makeSdk, fetchBytes: async () => png, ...collect() })).toBe(0);
+    expect(second.calls).toHaveLength(0);
+    expect(ledgerOf().entries).toHaveLength(4);
+    expect(ledgerOf().entries.reduce((s, e) => s + e.actualUsd, 0)).toBeCloseTo(spent, 10);
+    const ids = recordIds();
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+    const results = readFileSync(join(dataDir, 'results.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(results.find((r) => r.id === lost)).toMatchObject({ status: 'failed', error: 'interrupted' });
+  });
+
+  it('keeps exactly one record per call id after a resume that crossed failures', async () => {
+    // The first two calls fail (no usage): two failures in a row stop the run
+    const failing = fakeSdk({ failCalls: 2 });
+    expect(await main(argsFor(dataDir, ['--max-consecutive-failures', '2']), ENV, { makeSdk: failing.makeSdk, fetchBytes: async () => png, ...collect() })).toBe(1);
+    expect(failing.calls).toHaveLength(2);
+    expect(recordIds()).toHaveLength(2);
+
+    const working = fakeSdk();
+    expect(await main(argsFor(dataDir, ['--max-consecutive-failures', '2']), ENV, { makeSdk: working.makeSdk, fetchBytes: async () => png, ...collect() })).toBe(0);
+    // Only the two calls never made are made; the failed ones are not retried or re-recorded
+    expect(working.calls).toHaveLength(2);
+    const ids = recordIds();
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+    expect([...ids].sort()).toEqual(ledgerOf().entries.map((e) => e.id).sort());
+    // And a further resume adds nothing
+    expect(await main(argsFor(dataDir), ENV, { makeSdk: working.makeSdk, fetchBytes: async () => png, ...collect() })).toBe(0);
+    expect(recordIds()).toHaveLength(4);
+    expect(working.calls).toHaveLength(2);
+  });
+
+  it('the redactor removes a key-like value from a string, an error message and a nested object', () => {
+    expect(redact(`auth failed for ${KEY} (retry ${KEY})`, KEY)).toBe('auth failed for [redacted] (retry [redacted])');
+    const error = new Error(`401 invalid x-api-key ${KEY}`);
+    expect(redact(error.message, KEY)).toBe('401 invalid x-api-key [redacted]');
+    expect(redact(String(error), KEY)).not.toContain(KEY);
+    const nested = { request: { headers: { 'x-api-key': KEY }, attempts: [{ note: `key=${KEY}` }] } };
+    const out = redact(JSON.stringify(nested), KEY);
+    expect(out).not.toContain(KEY);
+    expect(JSON.parse(out)).toEqual({ request: { headers: { 'x-api-key': '[redacted]' }, attempts: [{ note: 'key=[redacted]' }] } });
+    // Text without the key is unchanged; no key (or a too-short one) changes nothing
+    expect(redact('nothing secret', KEY)).toBe('nothing secret');
+    expect(redact(`x ${KEY}`, undefined)).toBe(`x ${KEY}`);
   });
 
   it('never writes or prints the key, even when an SDK error message carries it', async () => {
