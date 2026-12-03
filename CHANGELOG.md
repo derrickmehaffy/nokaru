@@ -9,55 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Fix the sets of a saved gym session (#544)
-- Total calories on workout enrichment (#541)
-- Live gym logging through a separate gym connector (#545)
-- Live gym snapshot, commands and projection (#533)
-- Starting targets version 2 and the targetsVersion flag (#526)
-- Import a recipe from a link into my recipes (#506)
-- Set the weight for each set, warm-ups included (#509)
-- Eased sets on the connector and the easedSets flag (#512)
-- Mark repeat sessions so the plan and history stay right (#504)
-- Eased sets and a sore skip reason (sore, go easy) (#505)
-- Repeat and routine sessions on workouts (P14 phase 2) (#486)
-- Ask how hard a gym session was, show effort in history (#484)
-- Progress photos with an in-app camera view (P10 B) (#475)
-- Repeat and routine fields on workout sessions (P14) (#482)
-- Do this again for a past gym session (#472)
-- Recipe import from a link (#464)
-- Body measurements on Progress and the check-in (P10 A) (#469)
-- Body measurements type and the body area (P10) (#468)
-- Body measurement schemas and bodyIssues (P10) (#467)
-- Warm-up sets with their own weights (#466)
-- This week's sets per muscle on Progress (#463)
-- Recipe import from a link schemas (#462)
-- Muscle groups, maps and weekly sets per muscle (P5) (#461)
-- Sleep line in the check-in, 14-night re-read (#460)
-- Import a recipe from a photo into my recipes (#458)
-- Sleep nights from Health Connect, reader and storage (#453)
-- Read a printed recipe from a photo (recipe-import.md) (#456)
-- Rate session effort, weekly effort on progress (#452)
-- Recipe import schemas (mode=recipe, source) (#455)
-- Sleep nights (sleep.md) (#450)
-- Store session effort (session-effort.md) (#449)
-- Weight-from picker, is-this-you, labels, revoked access (#446)
-- Weigh-ins from a smart scale through health connect (#426)
-- Gps distance and live pace for outdoor workouts (#413)
+- **GPS distance for outdoor workouts.** Track a walk or run with your phone's location, only while that workout is open, with live pace (#413).
+- **Weigh-ins from a smart scale.** Weigh-ins from Health Connect appear in your weight history; you pick which app's readings to use (#426, #446, #448).
+- **Sleep in the check-in.** Last nights' sleep from Health Connect shows as one line in the weekly check-in (#450, #453, #460).
+- **How hard was it?** Rate a gym session's effort on the review; History shows it, and Progress shows your weekly effort (#449, #452, #484).
+- **Import a recipe.** From a photo of a printed recipe, or by pasting a link to a recipe page (#455, #456, #458, #462, #464, #477, #506, #543).
+- **Sets per muscle.** This week's working sets for each muscle group on Progress, with a body map (#461, #463, #474).
+- **Body measurements.** Log waist and other measurements on Progress and in the check-in (#467, #468, #469).
+- **Progress photos.** Take them in Nokaru's own camera view or pick them; they stay on your phone (#475, #485).
+- **Warm-up sets** with their own lighter weight before your working sets (#466).
+- **Do this again.** Repeat a past gym session's lifts without moving your 12-week plan (#471, #472, #482, #486, #504).
+- **A weight for every set.** Each set, warm-up included, has its own weight, with "Use for the sets after this" (#509).
+- **Fix a saved session.** Correct the weights, reps and done sets of a finished workout from its review (#544).
 
 ### Fixed
 
-- One offline note when photo and link import are both on (#543)
-- Keep bottom buttons above the navigation bar on the cover (#534)
-- No slow-loss cut once the trend reaches the goal weight (#529)
-- /api/health finds the commit without the git binary (#516)
-- Keep the widget's action on the first open after an update (#502)
-- Close unread recipe page bodies cleanly (#500)
-- Every forced sign-out but two-step deletes progress photos (#485)
-- One in-flight waiter per clientId shares its answer (#479)
-- Cap json-ld recipe lines before reading them (#477)
-- Open the what's typical sheet at screen level, not in the card (#474)
-- Latest session breaks sequence ties by startedAt (#471)
-- Held weigh-ins keep their read's day, refresh on update (#448)
+- The widget's actions work on the first tap after an app update (#502).
+- Bottom buttons stay above the navigation bar on the cover screen (#534).
+- The check-in never offers a calorie cut once your weight trend reaches your goal (#529).
+- Smaller fixes to the recipe import screen offline and the sets-per-muscle info sheet (#474, #543).
+
+### Security
+
+- Server hardening for recipe links and repeated requests (#479, #500).
 
 ## [1.5.0] - 2026-12-02
 
