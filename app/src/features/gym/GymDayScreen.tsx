@@ -406,11 +406,11 @@ function GymDay({
     },
     onTouchStart: () => {
       fingerDown.current = true;
-      firstRevealRef.current = null;
+      tryFirstReveal();
     },
     onScrollBeginDrag: () => {
       fingerDown.current = true;
-      firstRevealRef.current = null;
+      tryFirstReveal();
     },
     onTouchEnd: () => {
       fingerDown.current = false;
@@ -426,8 +426,10 @@ function GymDay({
   // and weight row put the active set below the fold at 2.0, so once the open card and its rows are
   // laid out the list scrolls the active set into view (with Set 1 under a warm-up row), the way
   // GD5 brings the next set up, and the screen reader's focus goes to that set's tick. Once per
-  // session (firstRevealDone): never on a re-render, a return from a sheet, a fold or a resume, and
-  // never once a finger has touched the list. A jump, not an animation, under reduced motion.
+  // session (firstRevealDone), counted once it has scrolled, found the set already in view, or a
+  // finger has touched the list: then never again on a re-render, a return from a sheet, a fold or a
+  // resume. Rows not laid out in time (2 s) end this open's try only, so the next open still does it
+  // (QA 1). A jump, not an animation, under reduced motion.
   // Armed at large text; the clock starts at the first layout. The draft is read as saved (initDraft
   // saves a new one), since the screen's own draft state comes later in this component.
   const firstRevealRef = useRef<{ until: number | null } | null>(largeText ? { until: null } : null);
@@ -440,16 +442,18 @@ function GymDay({
     const exId = firstRevealCard.current;
     if (!p) return;
     const d = loadDraft();
-    if (p.until === null) {
-      // The first layout of this mount: once per session, whatever happens next.
-      if (!d || firstRevealDone.has(d.clientId)) {
-        firstRevealRef.current = null;
-        return;
-      }
-      firstRevealDone.add(d.clientId);
-      p.until = Date.now() + FIRST_REVEAL_WAIT_MS;
+    if (!d || firstRevealDone.has(d.clientId)) {
+      firstRevealRef.current = null;
+      return;
     }
-    if (!d || fingerDown.current || Date.now() > p.until) {
+    // The clock starts at this mount's first layout.
+    if (p.until === null) p.until = Date.now() + FIRST_REVEAL_WAIT_MS;
+    if (fingerDown.current) {
+      firstRevealDone.add(d.clientId);
+      firstRevealRef.current = null;
+      return;
+    }
+    if (Date.now() > p.until) {
       firstRevealRef.current = null;
       return;
     }
@@ -463,12 +467,15 @@ function GymDay({
       firstRevealRef.current = null;
       return;
     }
-    // A warm-up's row comes with the first working set under it (Set 1 on screen, PM).
+    // A warm-up's row comes with the first working set under it (Set 1 on screen, PM). All warm-ups
+    // share one row, laid out under the first one's index, whichever of them is active (QA 1).
+    const rowOf = (i: number) => (sets[i].warmup ? sets.findIndex((x) => x.warmup) : i);
     const working = sets[active].warmup ? sets.findIndex((x, i) => i > active && !x.warmup && !x.done) : active;
-    const from = g.rows[`${exId}/${active}`];
-    const to = g.rows[`${exId}/${working < 0 ? active : working}`];
+    const from = g.rows[`${exId}/${rowOf(active)}`];
+    const to = g.rows[`${exId}/${rowOf(working < 0 ? active : working)}`];
     if (!from || !to) return;
     firstRevealRef.current = null;
+    firstRevealDone.add(d.clientId);
     const top = cardY + from.y;
     const dy = revealBy(top, to.y + to.height - from.y, { offset: g.offset, height: g.height, cover: dockNow.current?.height ?? 0 }, CARD_TOP_GAP);
     if (dy > 0) cardScroll.current?.scrollTo({ y: g.offset + dy, animated: !reduceMotion.current });

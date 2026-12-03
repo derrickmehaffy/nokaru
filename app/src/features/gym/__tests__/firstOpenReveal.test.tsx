@@ -12,7 +12,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { DRAFT_KEY } from '../draft';
+import { DRAFT_KEY, loadDraft } from '../draft';
 import { GymDayScreen, resetFirstRevealForTests } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { SETUP_SEEN_KEY } from '../setupSeen';
@@ -170,6 +170,79 @@ describe('at 2.0, the first open', () => {
     await layout('machine-leg-press', 100, 900);
     await layout('set-leg-press-0', 200, 100);
     await layout('set-leg-press-1', 310, 100);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('a resume with warm-ups done (QA 1 on #564: the warm-ups row is laid out under its first index)', () => {
+  /** At 1.0 (nothing armed): a ramp (two warm-ups, then Set 1 at index 2), `n` warm-ups ticked, then left. */
+  async function rampWith(n: number) {
+    setDims({ ...COVER, fontScale: 1 });
+    const view = await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '100');
+    for (let i = 0; i < n; i++) {
+      await fireEvent.press(screen.getByTestId(`toggle-leg-press-${i}`));
+      await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+    }
+    expect(loadDraft()!.exercises['leg-press'].sets.map((x) => x.done)).toEqual([...[0, 1].map((i) => i < n), false]);
+    await view.unmount();
+    scrollTo.mockClear();
+    focus.mockClear();
+    setDims({ ...COVER, fontScale: 2 });
+  }
+  /** The warm-ups row (index 0) at 600–700 and Set 1 (index 2) at 710–810, in the card at 400. */
+  async function layOutRamp() {
+    await layout('gym-day-list', 0, 700);
+    await layout('machine-leg-press', 400, 900);
+    await layout('set-leg-press-0', 600, 100);
+    await layout('set-leg-press-2', 710, 100);
+  }
+  const target = () => (focus.mock.calls[0][0] as unknown as { props: { testID?: string } }).props.testID;
+
+  it('warm-up 1 done, warm-up 2 active: the warm-ups row and Set 1 come up, and warm-up 2 takes the focus', async () => {
+    await rampWith(1);
+    await openDay();
+    await layOutRamp();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ y: REVEAL, animated: true });
+    await advance(150);
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(target()).toBe('toggle-leg-press-1');
+  });
+
+  it('both warm-ups done, Set 1 active: Set 1 comes up and takes the focus', async () => {
+    await rampWith(2);
+    await openDay();
+    await layOutRamp();
+    // Set 1 (card 1110–1210) must end by 692
+    expect(scrollTo).toHaveBeenCalledWith({ y: 1210 - 692, animated: true });
+    await advance(150);
+    expect(target()).toBe('toggle-leg-press-2');
+  });
+
+  it("rows not laid out in time don't use up the session's one reveal: the next open still does it", async () => {
+    await rampWith(1);
+    const view = await openDay();
+    await layout('gym-day-list', 0, 700);
+    await layout('machine-leg-press', 400, 900);
+    await advance(2500);
+    await layout('set-leg-press-0', 600, 100);
+    expect(scrollTo).not.toHaveBeenCalled();
+    await view.unmount();
+    await openDay();
+    await layOutRamp();
+    expect(scrollTo).toHaveBeenCalledWith({ y: REVEAL, animated: true });
+  });
+
+  it('a touch on the list does use it up: no reveal on the next open either', async () => {
+    await rampWith(1);
+    const view = await openDay();
+    await layout('gym-day-list', 0, 700);
+    await fireEvent(screen.getByTestId('gym-day-list'), 'touchStart');
+    await fireEvent(screen.getByTestId('gym-day-list'), 'touchEnd');
+    await view.unmount();
+    await openDay();
+    await layOutRamp();
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
