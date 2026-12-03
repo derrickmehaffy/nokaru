@@ -183,6 +183,22 @@ describe('the edit', () => {
     expect(addEditSet(e, A)).toBe(e);
   });
 
+  it('no set past the session’s cap: with MAX_SETS sets, "Add a set" adds nothing to any lift', () => {
+    // 60 sets, 10 per lift: every lift's next setIndex (10) is free, only the session is full
+    const full = SLOTS.flatMap((slot) => Array.from({ length: MAX_SETS / SLOTS.length }, (_, i) => set(slot, i, { hr: null })));
+    expect(full).toHaveLength(MAX_SETS);
+    db.update(workoutSessions).set({ sets: full }).where(eq(workoutSessions.clientId, S1)).run();
+    const e = startEdit(local());
+    for (const slot of SLOTS) {
+      expect([slot, nextSetIndex(e, slot)]).toEqual([slot, 10]);
+      expect([slot, canAddSet(e, slot)]).toEqual([slot, false]);
+      expect(addEditSet(e, slot)).toBe(e);
+    }
+    // One removed: there is room again
+    const less = removeEditSet(e, keyAt(A, 9, e));
+    expect(canAddSet(less, A)).toBe(true);
+  });
+
   it('warm-up ⇄ working keeps the set’s setIndex, doneAt and hr', () => {
     let e = startEdit(local());
     e = toggleEditWarmup(e, keyAt(A, 0, e));
@@ -259,6 +275,21 @@ describe('Save', () => {
     await saveSessionEdit(db, S1, e);
     const sent = (listOps(db)[0].payload as { sets: WorkoutSet[] }).sets;
     expect(sent.filter((s) => s.exerciseId === A).map((s) => s.setIndex)).toEqual([0, 2, 3]);
+  });
+
+  it('applies the edit to the row as it is at Save: a heart rate read while editing is kept (changed set and untouched set)', async () => {
+    const e = setEditWeight(startEdit(local()), keyAt(A, 2), 100);
+    // The band synced while the edit was open: Sets 1 and 2 get a reading on the row
+    const late = { avg: 131, max: 152, recoveryDrop: 23 };
+    db.update(workoutSessions)
+      .set({ sets: local().sets.map((s) => (s.exerciseId === A && (s.setIndex === 1 || s.setIndex === 2) ? { ...s, hr: late } : s)) })
+      .where(eq(workoutSessions.clientId, S1))
+      .run();
+    await saveSessionEdit(db, S1, e);
+    const sent = (listOps(db)[0].payload as { sets: WorkoutSet[] }).sets;
+    expect(sent[1]).toEqual({ ...SETS[1], hr: late });
+    expect(sent[2]).toEqual({ ...SETS[2], weight: 100, hr: late });
+    expect(local().sets[2].hr).toEqual(late);
   });
 
   it('nothing changed: writes nothing', async () => {

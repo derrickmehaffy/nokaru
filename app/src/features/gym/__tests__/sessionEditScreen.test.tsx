@@ -3,7 +3,7 @@
  * real tap path: Edit sets, change a set, Save (one outbox update with the whole sets), and the
  * review shows it at once. Cancel with changes asks once.
  */
-import { Alert, DeviceEventEmitter, StyleSheet } from 'react-native';
+import { Alert, BackHandler, DeviceEventEmitter, StyleSheet } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { eq } from 'drizzle-orm';
@@ -27,6 +27,8 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { saveSession } from '../data';
 import { exerciseInfo } from '../library';
 import { workoutSessions, type WorkoutSet } from '../schema';
+import * as sessionEdit from '../sessionEdit';
+import { MAX_SETS } from '@nokaru/shared';
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -320,4 +322,91 @@ it("an assisted lift's sets read as help in the edit too (QA 1 on #509)", async 
   expect(screen.getByTestId('row-weight-edit-o4').props.accessibilityLabel).toBe('Set 1, 30 pounds of help, change weight');
   // A loaded lift's stay plain
   expect(screen.getByTestId('row-weight-value-edit-o2')).toHaveTextContent(/^90 lb$/);
+});
+
+it('a double tap on Save saves once: the second tap, before the first save resolves, does nothing', async () => {
+  const real = jest.requireActual<typeof sessionEdit>('../sessionEdit').saveSessionEdit;
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  const save = jest.spyOn(sessionEdit, 'saveSessionEdit').mockImplementation(async (...args) => {
+    await gate; // the first save is still writing when the second tap lands
+    return real(...args);
+  });
+  await openEdit();
+  await fireEvent.press(screen.getByTestId('edit-done-o3'));
+  const button = screen.getByTestId('edit-save');
+  await fireEvent.press(button);
+  await fireEvent.press(button);
+  expect(save).toHaveBeenCalledTimes(1);
+  await act(async () => release());
+  await screen.findByTestId('session-review');
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(listOps(db)).toHaveLength(1);
+});
+
+it('with MAX_SETS sets in the session, no lift offers "Add a set"', async () => {
+  const full = SLOTS.flatMap((slot) => Array.from({ length: MAX_SETS / SLOTS.length }, (_, i) => set(slot, i, { hr: null })));
+  db.update(workoutSessions).set({ sets: full }).where(eq(workoutSessions.clientId, S1)).run();
+  await openEdit();
+  expect(screen.queryAllByTestId(/^edit-add-/)).toHaveLength(0);
+  // One removed: Add a set is back for every lift
+  await fireEvent.press(screen.getByTestId('edit-more-o9'));
+  await fireEvent.press(screen.getByTestId('edit-remove-o9'));
+  expect(screen.queryAllByTestId(/^edit-add-/)).toHaveLength(SLOTS.length);
+});
+
+describe('Android Back while editing is Cancel', () => {
+  // Android's BackHandler: the newest handler is asked first, and the first to return true wins
+  type Handler = () => boolean | null | undefined;
+  let handlers: Handler[] = [];
+  beforeEach(() => {
+    handlers = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as Handler);
+      return { remove: () => void (handlers = handlers.filter((x) => x !== h)) };
+    });
+  });
+  const pressBack = async () => {
+    let taken = false;
+    await act(async () => {
+      taken = [...handlers].reverse().some((h) => h() === true);
+    });
+    return taken;
+  };
+
+  it('with no changes it closes the edit at once, to the review', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    await openEdit();
+    expect(await pressBack()).toBe(true);
+    await screen.findByTestId('session-review');
+    expect(screen.queryByTestId('session-edit')).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('with a change it asks "Discard changes?" once; Keep editing stays, Discard leaves and writes nothing', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    await openEdit();
+    await fireEvent.press(screen.getByTestId('edit-done-o2'));
+    alert.mockImplementationOnce((_t, _m, buttons) => buttons?.find((b) => b.text === 'Keep editing')?.onPress?.());
+    expect(await pressBack()).toBe(true);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0][0]).toBe('Discard changes?');
+    expect(screen.getByTestId('session-edit')).toBeOnTheScreen();
+    expect(screen.getByTestId('edit-done-o2').props.accessibilityState).toMatchObject({ checked: false });
+    alert.mockImplementationOnce((_t, _m, buttons) => buttons?.find((b) => b.text === 'Discard')?.onPress?.());
+    await pressBack();
+    await screen.findByTestId('session-review');
+    expect(listOps(db)).toEqual([]);
+  });
+
+  it('a sheet open over the edit takes Back first (it closes, the edit stays)', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    await openEdit();
+    await fireEvent.press(screen.getByTestId('edit-done-o2'));
+    await fireEvent.press(screen.getByTestId('edit-more-o2'));
+    expect(await pressBack()).toBe(true);
+    expect(screen.queryByTestId('edit-remove-o2')).toBeNull();
+    expect(screen.getByTestId('session-edit')).toBeOnTheScreen();
+    expect(alert).not.toHaveBeenCalled();
+  });
 });
