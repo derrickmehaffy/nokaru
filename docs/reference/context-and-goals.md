@@ -396,16 +396,18 @@ Recommend (a), asked of Security with the contract.
 
 ## Open questions for the PM, then the owner
 
-1. **Day tags:** build option A (tags + offer hold + one fixed line) as one feature replacing both backlog entries?
-2. **Day tags on the connector:**
+Each question is marked **(owner)** or **(routine)**: the PM decides the routine ones.
+
+1. **(owner) Day tags:** build option A (tags + offer hold + one fixed line) as one feature replacing both backlog entries?
+2. **(routine, PM with Security) Day tags on the connector:**
    - (a) a `day_tags` health area that allows **write** (a change to "health areas are never write", so it needs Security);
    - or (b) split neutral and sensitive tags into two areas?
-3. **The water-shift hold windows** (28 days for creatine and new medicine; the last 7 days of the window for period, travel and salty meal): OK as defaults?
-4. **The "Period" tag:** phone-only (never synced, no connector), or synced like the other tags?
-5. **Health notes:** defer now, then the two neutral switches (B) rather than named conditions (A), shipped with medication mode's flag?
-6. **Parity exception:** no connector write for health notes, the medication switch or (maybe) the goal, because they switch safety offers?
-7. **Goal choice:** fold into the maintenance-mode contract, with one `goal` field (the same as #525's `phase`) and a nullable `goalWeightKg`?
-8. **Cycle tracking from Health Connect:** defer (C)?
+3. **(routine) The water-shift hold windows** (28 days for creatine and new medicine; the last 7 days of the window for period, travel and salty meal): OK as defaults?
+4. **(owner) The "Period" tag:** phone-only (never synced, no connector), or synced like the other tags?
+5. **(owner) Health notes:** defer now, then the two neutral switches (B) rather than named conditions (A), shipped with medication mode's flag?
+6. **(owner) Parity exception:** no connector write for health notes, the medication switch or (maybe) the goal, because they switch safety offers?
+7. **(routine) Goal choice:** fold into the maintenance-mode contract, with one `goal` field (the same as #525's `phase`) and a nullable `goalWeightKg`?
+8. **(owner) Cycle tracking from Health Connect:** defer (C)?
 
 ## Sources
 
