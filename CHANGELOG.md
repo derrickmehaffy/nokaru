@@ -5,6 +5,39 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-03
+
+### Added
+
+- Total calories when a watch writes no active figure (#551)
+- The recovery line on the gym day and Today (P11) (#582)
+- Eating-disorder profile setting (#579)
+- A weekly average line under the Today hero (K1) (#567)
+- A step ceiling the user chooses, 8,000 by default (#565)
+- Ask about how much on guessed meal items (#563)
+- Log gym sets by voice through the gym connector (#562)
+- Weight trend takes the day's first and time-aware gaps (#537)
+- Targets version 2 and the Update my targets? offer (#539)
+- No cut or extra steps once the trend reaches the goal (#540)
+- Voice-logged gym commands in Changes by Claude (#556)
+- A user-chosen step goal cap (#550)
+- Honest water and steps copy (#536)
+- Shared ChartFrame for accessible Progress charts (#527)
+- The reminder budget, 3 a day in three windows (#501)
+- The recovery hint from resting heart rate and HRV (P11) (#493)
+- Ask about how much on guessed meal items (#561)
+- Voice sets in Claude's changes; sharing off stops them (#555)
+
+### Fixed
+
+- Upload sizeLimit matches the 4 MB body limit (#587)
+- Settings target rows refresh after a background flush (#580)
+- Food screens log error kinds, never messages (#581)
+- Cap the voice weight's plate search at 200 tries (#569)
+- Read the archive commit before git; pin the runtime order (#568)
+- /api/health finds the commit in a GitHub archive build (#566)
+- Cover follow-ups: edit rows, gym day inset, log food shortcut (#564)
+
 ## [1.6.0] - 2026-12-03
 
 ### Added
@@ -192,6 +225,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.7.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.3.0...v1.4.0
