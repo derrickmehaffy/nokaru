@@ -269,18 +269,24 @@ describe('"About how much?" on the review (portion-questions.md)', () => {
     await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
     const sent = JSON.parse(append.mock.calls.find(([k]) => k === 'data')![1] as unknown as string);
     expect(sent.items[1]).toEqual({ name: 'Rice', portion: '1 cup (small)', calories: 151, proteinG: 2.6 });
+    // An answered size is the user's own estimate: no adjustment hint stored (PM on E1)
+    expect(append.mock.calls.find(([k]) => k === 'adjustment')).toBeUndefined();
   });
 
-  it('a row left unanswered saves as estimated (Medium), without the mark', async () => {
+  it('a row left unanswered saves as estimated (Medium), without the mark, and is not an edit: the hint and range stay', async () => {
     await openAndRead({ data: GUESSED });
     await screen.findByTestId('photo-total');
     expect(screen.getByTestId('photo-amount-question-1')).toBeOnTheScreen();
+    expect(screen.getByTestId('photo-range')).toHaveTextContent('Likely 442–690 kcal');
+    expect(screen.getByTestId('photo-adjustment')).toBeOnTheScreen();
     const append = jest.spyOn(FormData.prototype, 'append');
     api.mockResolvedValueOnce({ data: null });
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
     const sent = JSON.parse(append.mock.calls.find(([k]) => k === 'data')![1] as unknown as string);
     expect(sent.items[1]).toEqual({ name: 'Rice', portion: '1 cup', calories: 252, proteinG: 4.3 });
+    // As the preview said: its adjustment is stored with the meal
+    expect(append.mock.calls.find(([k]) => k === 'adjustment')?.[1]).toBe('1.2');
   });
 
   it('typing a number on the row settles it; no flag, no question', async () => {
