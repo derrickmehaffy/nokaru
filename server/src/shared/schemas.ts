@@ -115,6 +115,11 @@ export const MealItem = z
     food: DocumentId.nullable().optional(),
     /** Label nutrients for the whole row, only on a `fixed: "label"` row (my-foods.md §1). */
     nutrients: NutrientsRow.nullable().optional(),
+    /**
+     * The estimator guessed this row's amount (portion-questions.md §1): only the literal `true`,
+     * never `false`; an answered or edited row drops the key. On an update `null` clears it.
+     */
+    amountGuess: z.literal(true).nullable().optional(),
   })
   .refine((i) => (i.quantity != null) === (i.unit != null), {
     message: 'quantity and unit come together',

@@ -163,7 +163,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       await strapi.plugin('end-users').service('profile').updateForUser(user.documentId, { data: { mcpSharing: parsed.data.enabled } });
       // Turning sharing off ends every connection at once
       const revoked = parsed.data.enabled ? 0 : ((await mcp('oauth').revokeUser(user.id)) as number);
-      if (revoked > 0) await refuseDeadGrantCommands(strapi, user.id);
+      // Sharing off: no pending live command is applied, whether or not a grant was still live
+      // (mcp-live-gym.md §3, Security on #547)
+      if (!parsed.data.enabled) await refuseDeadGrantCommands(strapi, user.id);
       ctx.body = { sharing: parsed.data.enabled, revoked };
     },
 
