@@ -27,8 +27,9 @@ import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
 import { TargetsUpdateSheet, targetsUpdateCopy, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
+import { ProteinTargetSheet } from './ProteinTargetSheet';
 import { MedicationRow, medicationRowShown } from './MedicationRow';
-import { saveCalorieTarget, saveProfileChange } from './targets';
+import { saveCalorieTarget, saveProfileChange, saveProteinTarget } from './targets';
 import { stepRampCapOf } from '@nokaru/shared';
 import { StepCapSheet, stepCapCopy } from './StepCapSheet';
 import { useAppConfig } from '@/features/appConfig/appConfig';
@@ -107,6 +108,7 @@ export function SettingsHome() {
   const [confirm, setConfirm] = useState<{ unsynced: number; photos: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [editCalories, setEditCalories] = useState(false);
+  const [editProtein, setEditProtein] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
   const [targetNote, setTargetNote] = useState<string | null>(null);
   // Step ceiling (Research #522 S3): offered only while the server stores it
@@ -159,6 +161,24 @@ export function SettingsHome() {
       setSavingTarget(false);
     }
   };
+  const proteinOverride = typeof (source as { proteinTargetG?: unknown } | null)?.proteinTargetG === 'number';
+  const saveProtein = async (requested: number | null) => {
+    setSavingTarget(true);
+    try {
+      const r = await saveProteinTarget(db, requested);
+      if (r === 'invalid' || r === 'failed') setTargetNote(checkinCopy['checkin.saveFailed']);
+      else setTargetNote(requested === null ? null : settingsCopy['settings.protein.saved'].replace('{n}', String(requested)));
+      if (r !== 'failed') setEditProtein(false);
+      // The rows read the fresh /api/me copy when nothing is pending: fetch it again after a send
+      if (r === 'sent') {
+        await getMe()
+          .then(setMe)
+          .catch(() => undefined);
+      }
+    } finally {
+      setSavingTarget(false);
+    }
+  };
   const stepCapStored = (source as { stepRampCap?: unknown } | null)?.stepRampCap;
   // Clamped as the check-in clamps it (stepRampCapOf), so the row never shows a ceiling the ramp won't use
   const stepCap = stepRampCapOf(typeof stepCapStored === 'number' ? stepCapStored : null);
@@ -201,6 +221,16 @@ export function SettingsHome() {
     />
   ) : null;
 
+  const proteinSheet = editProtein ? (
+    <ProteinTargetSheet
+      current={targets ? parseInt(targets.protein, 10) : null}
+      override={proteinOverride}
+      busy={savingTarget}
+      onSave={(v) => void saveProtein(v)}
+      onDismiss={() => setEditProtein(false)}
+    />
+  ) : null;
+
   const sheet = confirm ? (
     <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
       <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
@@ -234,6 +264,7 @@ export function SettingsHome() {
       overlay={
         sheet ??
         caloriesSheet ??
+        proteinSheet ??
         (editStepCap ? <StepCapSheet current={stepCap} busy={savingStepCap} onPick={(n) => void saveStepCap(n)} onDismiss={() => setEditStepCap(false)} /> : null) ??
         (updatingTargets && targetsUpdate ? (
           <TargetsUpdateSheet
@@ -292,6 +323,7 @@ export function SettingsHome() {
           title="Protein"
           sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
+          onPress={targets ? () => setEditProtein(true) : undefined}
           last={!stepCapOn && !targetsUpdate}
         />
         {stepCapOn ? (
