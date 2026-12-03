@@ -143,7 +143,7 @@ Should the user be able to make an image of a personal best or a month and share
 ### Privacy
 
 - **What's on the image by default:** the lift name, the personal-best weight × reps (or the month's counts), the date, and a small Nokaru mark. **No body weight, no trend, no sleep, steps or heart rate, no name or email.**
-- **Optional, off by default, per card:** the weight trend's change (as a change, never a body weight).
+- **Optional, off by default, per card:** the weight trend's change (as a change, never a body weight), and on a month card the most-logged meal names.
 - **EXIF:** a PNG rendered from a view carries no camera EXIF or location (inference; check the output file in QA). Use PNG, and delete the temporary file after the share sheet closes.
 - **Nothing is sent to Nokaru's server.** The image goes only where the user sends it.
 - **Site privacy page:** yes, a short line, like *Share logs*: "You can make an image of a personal best or a month and share it through Android's share sheet. It's made on your phone, only when you tap Share, and Nokaru doesn't keep or send it." (Site).
@@ -397,6 +397,19 @@ Each question is marked **(owner)** or **(routine)**: the PM decides the routine
 4. **(owner) Sleep:** the user-set bedtime (B), kept on the device or on the profile? Approve the info-sheet line "Many people find a regular bedtime helps them feel rested. Needs vary."? Confirm no bedtime notification.
 5. **(routine) Wheelchair pushes:** defer until a writer exists? Change the Today chip's wording to "Movement" now?
 6. **(owner) Media controls:** level 1 only, off by default, in the rest bar and cardio row? Drop level 2?
+
+## Build notes (Security's review of #573)
+
+- **Share card:**
+  - pin `react-native-view-shot` and `expo-sharing` to exact versions;
+  - `expo-sharing`'s FileProvider is `exported=false`, limited to one share subfolder of the cache, and listed in the manifest allow-list;
+  - capture a dedicated card component only, never a live or `FLAG_SECURE` screen;
+  - delete the temporary PNG after sharing;
+  - no body weight or Health Connect values by default.
+- **`get_month_review`:** each part appears only under its granted area; Health Connect data only with `health_connect`.
+- **Bedtime:** stays on the device.
+- **Wheelchair pushes:** no stored flag if avoidable; never on the connector.
+- **Media controls:** level 1 only. When it ships, add `BIND_NOTIFICATION_LISTENER_SERVICE` to `BLOCKED_PERMISSIONS`.
 
 ## Sources (read 2026-12-03)
 

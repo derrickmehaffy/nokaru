@@ -115,7 +115,7 @@ Most studies tested earlier models. Only one tested a current Claude model, on t
 **Decided (PM and the owner, 2026-12-02):**
 - **E1 and E5:** approved for the backlog.
 - **E3:** waits for E4's results.
-- **E4:** approved at a **hard $25 cap**. The owner runs it by hand on his own machine with a separate, non-production API key; no session, CI job or server sees the key ([the run guide](../ops/estimate-accuracy-e4.md)).
+- **E4:** approved at a **hard $25 cap**. The owner runs it by hand on the owner's own machine with a separate, non-production API key; no session, CI job or server sees the key ([the run guide](../ops/estimate-accuracy-e4.md)).
 - **E2:** not decided.
 
 ## Sources (read 2026-12-02; mostly abstracts)
