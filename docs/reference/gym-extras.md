@@ -306,6 +306,15 @@ Checked 2026-12-03. Labels:
 
 ## Open questions for the PM, then the owner
 
+**Decided (2026-12-03):**
+- **The owner (Q2, Q5):**
+  - desk breaks: the routine from Move only, not logged, with no interval reminder (one budgeted "Desk break" kind possible later);
+  - Wear OS deferred, keeping "Log as planned" on the rest notification as a small item.
+- **The PM (routine):**
+  - build the core and stretch finisher (A, then B);
+  - build the push-up ladder.
+
+
 Each question is marked **(owner)** or **(routine)**: the PM decides the routine ones.
 
 1. **(routine) Finisher:** ship the guided card first (A) and the `extras` field later (B)? And on non-gym days, log as `other` or a new `stretch` activity type?

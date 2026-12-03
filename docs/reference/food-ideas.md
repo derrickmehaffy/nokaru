@@ -78,7 +78,7 @@ Checked 2026-12-03, against origin/main `ac3eb2e0`. Labels:
 - **New data stored:** a per-user `food-profile` with structured answers (cuisines, proteins and their forms, dislikes and their scope, cooking time, equipment, batch style, how often they eat out) and a free-text "anything else" of at most 300 characters.
 - **Sent to Anthropic:** nothing in v1, which has no Claude call. If a later Claude interview or Claude-adapted recipes use the profile, the profile text is sent the way meal text is, and the privacy page's AI section needs a line.
 - **Site privacy page:** yes. A "Food preferences" bullet under what's stored, in the same release.
-- **Claude connector:** the profile isn't health data. It would sit in a new non-health area, `food_profile`, at none by default in presets ("Read only" includes it at read). See MCP parity.
+- **Claude connector:** the profile isn't health data. It would sit in a new non-health area, `food_profile`, kept out of every preset and ticked on its own. See MCP parity.
 
 ### MCP parity
 | Tool | Area | Level |
@@ -434,6 +434,14 @@ With these, the Claude interview could run **in the user's own Claude chat**, us
 
 ## Open questions for the PM, then the owner
 
+**Decided (owner, 2026-12-03):** the owner accepted the recommendation on every (owner) question below:
+- **Q1:** the 10-question form first, in its own `food_profile` area; the Claude interview later, over the connector.
+- **Q2:** a new **eating-disorder setting** hides the taste profile, the better-order cards and any fasting line. It's never on the connector.
+- **Q3:** a new `recipes` area.
+- **Q4:** community sharing waits for more users or a second moderator.
+- **Q6:** fasting is deferred.
+
+
 Each question is marked **(owner)** or **(routine)**: the PM decides the routine ones.
 
 1. **(owner) Taste profile:** a 10-question form first (A), with the Claude interview only over the connector (C)? And should the profile get its own consent area (`food_profile`)?
@@ -450,7 +458,11 @@ Each question is marked **(owner)** or **(routine)**: the PM decides the routine
 - **Recipe tools:** a new `recipes` consent area, and a cost review before `create_recipe` and `update_recipe` (each can trigger an estimate).
 - **`food_profile`:** kept out of the consent presets.
 - **Health Connect writes:** idempotent by `clientRecordId`, with edits and deletions (tombstones) carried through to the written record.
-- **Water writes over the connector:** listed in `NOT_IN_LEGACY`, so existing grants must consent again before they can write water.
+- **Water writes over the connector:** raise `AREAS.water` to `write`. Existing grants keep their stored `read`, so writing water needs a fresh consent at write; legacy grants never include water (`NOT_IN_LEGACY`). Add a test that a `water: read` grant can't call `log_water`.
+- **Recipe tools:** never a `share_recipe` or `approve_recipe` tool.
+- **The eating-disorder setting:** never on the connector.
+- **Health Connect writes:** only for entries the user made in Nokaru, and they stop at sign-out or an account switch.
+- **`placeKey`:** a place name only.
 
 ## Sources
 
