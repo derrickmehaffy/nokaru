@@ -37,3 +37,23 @@ export const liveApi: LiveApi = {
     await apiFetch(`/api/me/live-commands/${q(clientId)}/result`, { method: 'POST', body: JSON.stringify(result) });
   },
 };
+
+/**
+ * The same endpoints for sign-out (auth/client.ts signOut): a 401 or 403 is only an error here,
+ * never the app's sign-out handling, which would run the forced path in the middle of a chosen one.
+ */
+export const signOutLiveApi: LiveApi = {
+  async put(snapshot) {
+    return apiFetch('/api/me/live-session', { method: 'PUT', body: JSON.stringify(snapshot), schema: PutAnswer, handleAuthErrors: false });
+  },
+  async remove(session) {
+    await apiFetch(`/api/me/live-session?session=${q(session)}`, { method: 'DELETE', handleAuthErrors: false });
+  },
+  async pending(session) {
+    const body = await apiFetch(`/api/me/live-commands?session=${q(session)}&status=pending`, { schema: PendingAnswer, handleAuthErrors: false });
+    return body.commands;
+  },
+  async result(clientId, result) {
+    await apiFetch(`/api/me/live-commands/${q(clientId)}/result`, { method: 'POST', body: JSON.stringify(result), handleAuthErrors: false });
+  },
+};
