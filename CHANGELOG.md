@@ -9,34 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Total calories when a watch writes no active figure (#551)
-- The recovery line on the gym day and Today (P11) (#582)
-- Eating-disorder profile setting (#579)
-- A weekly average line under the Today hero (K1) (#567)
-- A step ceiling the user chooses, 8,000 by default (#565)
-- Ask about how much on guessed meal items (#563)
-- Log gym sets by voice through the gym connector (#562)
-- Weight trend takes the day's first and time-aware gaps (#537)
-- Targets version 2 and the Update my targets? offer (#539)
-- No cut or extra steps once the trend reaches the goal (#540)
-- Voice-logged gym commands in Changes by Claude (#556)
-- A user-chosen step goal cap (#550)
-- Honest water and steps copy (#536)
-- Shared ChartFrame for accessible Progress charts (#527)
-- The reminder budget, 3 a day in three windows (#501)
-- The recovery hint from resting heart rate and HRV (P11) (#493)
-- Ask about how much on guessed meal items (#561)
-- Voice sets in Claude's changes; sharing off stops them (#555)
+- Log gym sets by voice: with the separate "Nokaru gym" connector, tell Claude when you finish a set and the app fills it in. Each voice change shows in Changes by Claude with Undo, and turning sharing off stops it (#545, #555, #556, #562).
+- A recovery hint: after a rough night by your resting heart rate and HRV, Today and the gym day offer "Go lighter", which drops that day's optional sets (#493, #582).
+- Updated targets: an "Update my targets?" card offers new calorie and protein targets worked out from your profile (#539).
+- Choose a daily step ceiling in Settings, 8,000 by default (#550, #565).
+- A weekly average weight under Today's main figure, once you've weighed in on at least 3 of the last 7 days (#567).
+- When a meal photo guess isn't sure of an amount, the app asks how much instead of guessing (#561, #563).
+- Workouts from a watch that records only total calories now show their calories (#551).
+- Barcode scanning is switched on: scan a packaged food to look it up (live since 1.6 apps; privacy page updated).
+
+### Changed
+
+- Your weight trend uses each day's first weigh-in, and handles gaps between weigh-ins more fairly (#537).
+- Once your trend reaches your goal weight, the check-in stops suggesting cuts or more steps (#540).
+- At most 3 reminders a day, spread across morning, midday and evening (#501).
+- Clearer water and steps wording (#536).
+- Progress charts read better with TalkBack (#527).
 
 ### Fixed
 
-- Upload sizeLimit matches the 4 MB body limit (#587)
-- Settings target rows refresh after a background flush (#580)
-- Food screens log error kinds, never messages (#581)
-- Cap the voice weight's plate search at 200 tries (#569)
-- Read the archive commit before git; pin the runtime order (#568)
-- /api/health finds the commit in a GitHub archive build (#566)
-- Cover follow-ups: edit rows, gym day inset, log food shortcut (#564)
+- Cover screen: rows you edit stay in view, the gym day sits clear of the bars, and the log-food shortcut works (#564).
+- Opening a gym day scrolls just enough to show your current set (#582).
+- Settings targets update straight after offline changes sync (#580).
+- Voice weights can't get stuck searching plate combinations (#569).
+- Food screens no longer write what you typed into error logs (#581).
 
 ## [1.6.0] - 2026-12-03
 
