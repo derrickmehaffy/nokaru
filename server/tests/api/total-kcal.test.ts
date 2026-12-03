@@ -169,6 +169,22 @@ describe('an object without the totalKcal key keeps the stored total (1.4–1.6 
     expect((await put(activity.path, mine, { enrichment: OLD_READ })).body.data.enrichment.totalKcal).toBe(418.5);
   });
 
+  it('a 1.6 re-read of a block that finds active calories replaces the total: 200, never 400 (QA 3 on #541)', async () => {
+    const id = await newSession();
+    const res = await put(session.path, id, { cardio: [block('warmup', { enrichment: { ...OLD_READ, activeKcal: 150 } })] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.cardio[0].enrichment.activeKcal).toBe(150);
+    expect(res.body.data.cardio[0].enrichment.totalKcal ?? null).toBeNull();
+  });
+
+  it('a block sent whole with its startedAt (as 1.4–1.6 do) still keeps the total', async () => {
+    const id = await newSession();
+    const startedAt = '2026-11-28T08:05:00.000Z';
+    const res = await put(session.path, id, { cardio: [block('warmup', { startedAt, enrichment: OLD_READ })] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.cardio[0]).toMatchObject({ startedAt, enrichment: { ...OLD_READ, totalKcal: 418.5 } });
+  });
+
   it('a cardioEnrichment patch', async () => {
     const id = await newSession();
     const res = await put(session.path, id, { cardioEnrichment: [{ index: 0, kind: 'warmup', enrichment: OLD_READ }] });

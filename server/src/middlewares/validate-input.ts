@@ -277,7 +277,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         changed = true;
         const out = { ...stored };
         if (patch.enrichment === null) delete out.enrichment;
-        else out.enrichment = keepTotalKcal(patch.enrichment, stored.enrichment);
+        // A patch without the totalKcal key keeps the stored total through keepSessionExtras, which
+        // runs over the patched blocks right after this (QA 3 on #541): one place, not two
+        else out.enrichment = patch.enrichment;
         return out;
       });
       if (changed) kept.cardio = next;
