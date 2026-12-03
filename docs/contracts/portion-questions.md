@@ -71,7 +71,11 @@ an item rescale ([`meal-finetune.md`](meal-finetune.md) §B, `scalePortion`).
 
 - **The server stores `amountGuess`** as it stores the other item fields. On an update it's
   validated as the literal `true` (anything else is 400).
-- **On an update** (a meal entry `PUT` with `items`), with §E's matching by name and portion:
+- **On an update** (a meal entry `PUT` with `items`), with §E's matching by name and portion.
+  **The flag survives only when the merged row's `calories` and `proteinG` equal the match's and the
+  merged row has no `fixed`** (QA 3 on #557). §E's matching looks only at the name and portion, so an
+  older app's calorie edit, or "I'll type it" that leaves the `portion` text as it was, would
+  otherwise keep a stale flag on a row that is now the user's own. Within that:
   - **left out:** a matching stored item keeps its `amountGuess`, so an older app's edit doesn't clear
     it;
   - **`true`:** keeps the flag on a matching stored item that has it. The current app sends it for
@@ -111,6 +115,9 @@ an item rescale ([`meal-finetune.md`](meal-finetune.md) §B, `scalePortion`).
     value dropped;
   - storage and omit-keeps: an older app's item edit keeps it, `true` keeps but never adds, `null`
     clears it, and a changed `portion` or a hand edit drops it;
+  - the stale cases (QA 3): an older app's edit of the calories with the same name and portion drops
+    it (the row becomes `fixed: "hand"` under §E), and so does "I'll type it" with an unchanged
+    `portion` text;
   - a saved-meal write strips it;
   - the flag.
 
