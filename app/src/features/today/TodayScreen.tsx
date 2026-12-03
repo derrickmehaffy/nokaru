@@ -127,7 +127,7 @@ export function TodayScreen() {
   const units = profile?.units ?? 'imperial';
 
   const localDate = useLocalDate(tz);
-  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers } = useTodayData(db, localDate);
+  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers, week } = useTodayData(db, localDate);
   const favoriteRecipes = useFavoriteRecipes();
 
   // --- toast + deferred delete -------------------------------------------------
@@ -366,6 +366,7 @@ export function TodayScreen() {
       segments={segments}
       proteinG={sum.proteinG}
       proteinTarget={targets?.proteinG ?? null}
+      week={week}
       onOpen={() => router.push('/nutrition?period=day' as Href)}
     />
   );

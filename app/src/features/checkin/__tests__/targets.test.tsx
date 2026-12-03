@@ -226,6 +226,19 @@ describe('applyStepsAtCheckIn', () => {
     expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 8100 }).inputs.steps })).toEqual({ kind: 'stepBackOffer', from: 8100, to: 7100 });
   });
 
+  it('the user\'s step ceiling (Research #522 S3): raises stop there; lowering it below the target only holds', () => {
+    steps(15, 28, 11_000);
+    // Default 8,000: 7,500 rises only to 8,000, and 8,000 holds at the ceiling
+    expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 7500 }).inputs.steps })).toEqual({ kind: 'raised', from: 7500, to: 8000 });
+    expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 8000 }).inputs.steps })).toEqual({ kind: 'hold', reason: 'atCap', cap: 8000 });
+    // 10,000 chosen: 8,000 keeps rising
+    expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 8000, stepRampCap: 10_000 }).inputs.steps })).toEqual({ kind: 'raised', from: 8000, to: 9000 });
+    // 6,000 chosen with the target at 9,000: it holds (never lowered), and the card names the ceiling
+    const held = applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 9000, stepRampCap: 6000 }).inputs.steps });
+    expect(held).toEqual({ kind: 'hold', reason: 'atCap', cap: 6000 });
+    expect(stepsView(held, null)).toEqual({ kind: 'atCap', cap: 6000 });
+  });
+
   it('medication mode never raises (A19) but can offer a step back', () => {
     steps(15, 28, 6500);
     expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 6000, medicationMode: true }).inputs.steps })).toEqual({ kind: 'hold', reason: 'medicationMode' });

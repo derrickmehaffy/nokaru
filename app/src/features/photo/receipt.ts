@@ -17,6 +17,7 @@ import type { Slot } from '@/data/schema';
 import { LABEL_READ_TIMEOUT_MS } from '@/features/meal/labelPhoto';
 
 import { MAX_PHOTO_NOTE, mealPhotoMessage, type MealRead } from './mealPhoto';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** What the photo is of: the screen's Food | Receipt choice. */
 export type PhotoKind = 'food' | 'receipt';
@@ -92,7 +93,7 @@ export async function readReceiptPhoto(jpeg: Uint8Array, note: string, signal?: 
     };
   } catch (e) {
     // The error only: never the photo or what was read
-    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('receipt photo: read failed', e instanceof Error ? e.message : e);
+    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('receipt photo: read failed', errorKind(e));
     return { ok: false, message: mealPhotoMessage(e), ...(e instanceof ApiError && e.kind === 'offline' ? { offline: true } : {}) };
   }
 }
