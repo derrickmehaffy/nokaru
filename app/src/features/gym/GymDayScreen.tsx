@@ -148,7 +148,7 @@ import { useWarmupMode } from './warmupSetting';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
-import { MenuItem, SET_LABEL_MIN, SetName } from './SetRowParts';
+import { labelSlop, MenuItem, SET_LABEL_MIN, SetName } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -2545,18 +2545,6 @@ function WarmupRow({
       </View>
     </View>
   );
-}
-
-/**
- * The warm-up label's slop at large text: half of what its line is short of MIN_TARGET, plus 1 dp,
- * above and below (at least 6 dp each; 10 before the line is measured). On the device the 2.0 line
- * is 30 dp: 10 dp above (the weight row is 12 dp up) and 8 dp usable below (to the targets'
- * buttons) make 48.
- */
-export function labelSlop(height: number | null): { top: number; bottom: number } {
-  // 1 dp more than half each side: below, the targets' own buttons start a little inside the slop.
-  const half = height === null ? 10 : Math.max(6, Math.ceil((MIN_TARGET - height) / 2) + 1);
-  return { top: half, bottom: half };
 }
 
 function MachineCard({
