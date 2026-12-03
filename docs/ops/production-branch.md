@@ -30,6 +30,21 @@ when we promote it.
     tools on the Claude connector, #578), env-var work like OA-005 (§6). These follow the same rules
     and the same check.
 
+### Release order (the owner's requirement)
+
+On a release, the app goes public only after the server it needs is built and verified on Cloud:
+
+1. **Promote** to production (the PM merges the promotion PR).
+2. **Strapi Cloud builds and deploys** production's head.
+3. **production-verify passes:** `/api/health` reports the expected source fingerprint (§3a), and
+   `/api/app-config` answers 200.
+4. **Only then can release-publish run.** Its `check` job refuses unless step 3 passed for a
+   production head that contains this release. The build then waits for the owner's `release`
+   approval, and the tag and the public GitHub release come last, as today.
+
+release-publish refuses rather than waits. A wait inside the job would hold a runner for up to 30
+minutes. The PM re-runs it once verify is green, and the refusal names the verify run to watch.
+
 ## 2. The website deploys from production as well (recommended)
 
 The site should follow the PM's lean. `site.yml` deploys GitHub Pages on a push to `production`
@@ -53,14 +68,47 @@ instead of `main`, and PRs keep running its build job as they do today.
 
 ## 3. Workflow changes
 
+### 3a. What "verified" checks: a source fingerprint, not the commit
+
+`/api/health` still reports `commit: "unknown"` on Cloud, even with #566/#568, so Cloud builds
+without git metadata and without a `git archive`. Verification can't rely on the commit.
+
+**Proposal:** `/api/health` gains a `source` field: a SHA-256 over the server's own source files,
+computed in `prebuild` by the same script that writes `build-info.json`. The input is every file
+under `server/` as a sorted list of path and content hash, skipping what the build or the host
+creates: `node_modules`, `dist`, `build`, `.cache`, `.strapi`, `types/generated`, `.env*`,
+`build-info.json` and `commit-archive.txt`. production-verify runs **the same script from
+production's head** in CI and polls until health reports that value.
+
+- **It works without git,** and it is the same for a release promotion and a server-only one.
+- **It needs no commits outside main.** Every promotion still contains only main's commits.
+- **It is exact:** it confirms that the code Cloud is running is the code we promoted, not just a
+  label.
+- **It reveals nothing:** it is a hash of files in a public repository.
+- **If Cloud's copy of the tree differed** (an extra or rewritten file), verify would fail loudly
+  and never pass by mistake. The first switch (Timing, step 4) is a promotion with no changes, and
+  it proves the fingerprint matches before anything real depends on it.
+- **A promotion that doesn't touch `server/`** leaves the fingerprint the same, so verify passes as
+  soon as health answers. That is correct, because the running server is the expected one.
+
+**Considered and dropped: a `server/release.json` version marker.**
+- For a release, the version bump lives on `release/vX.Y.Z` and reaches main only when the branch
+  merges back after publish, so main (and the promotion) wouldn't have it yet.
+- For a server-only promotion, the marker would need a commit that isn't on main. Each such commit
+  conflicts with the previous promotion's one (both sides change the file).
+
+The fingerprint avoids both problems. The server change is **Build: Server's**, after approval:
+the `source` field in `/api/health`, its contract in `docs/contracts/health.md`, and the shared
+script.
+
 | Workflow | Change |
 |---|---|
 | **Promotion check (new)**, `promotion.yml` | A required status on PRs into `production`, on `pull_request_target`. It uses production's own copy of the workflow, so a PR can't change the check that judges it. It never checks out PR code and only calls the API. It passes only if: (a) the head is the same as main or behind it (`compare main...head` says `identical` or `behind`), so every commit came through main; (b) every first-parent main commit in `production..head` belongs to a merged PR whose head had `qa-gate: success`, which also covers stamps if main's protection is ever bypassed; (c) the head is ahead of production. It re-runs on every push (`synchronize`). A rollback PR (§6) passes a separate rule instead. |
 | **qa-gate** | No change, and not required on `production`. Promotions carry no new code, so the stamps they need are the ones already on main, and the promotion check verifies those. |
 | **pm-automerge.sh** | Refuses any PR whose base is `production` (a new exit code, like release PRs today). Promotions are hand-merged with a merge commit by the PM, and a merge to production is a deploy. pm-automerge always squashes, which would break ancestry anyway. |
 | **release-prepare** | No change to the cut. Its summary step prints the promotion command for the cut commit. Opening the PR itself could come later: a PR opened with GITHUB_TOKEN doesn't trigger `pull_request_target`, so it would need the same workaround release-prepare uses for required checks. |
-| **release-publish** | Two new refusals in the `check` job: (1) the release's cut commit is not an ancestor of `origin/production`, meaning the server for this app isn't promoted; (2) `https://api.nokaru.app/api/health` reports a `commit` other than production's head, meaning the promotion hasn't deployed. Both read only public data. |
-| **Production verify (new)**, `production-verify.yml` | On a push to `production`, it polls `/api/health` until `commit` equals the new head's short SHA. It times out after about 30 minutes, and a failed run is the alert. It fails on `"unknown"` rather than passing. The commit is production's merge commit, which is what Cloud builds (`build-info.json`, #566/#568). |
+| **release-publish** | New refusals in the `check` job, before the build asks for the owner's `release` approval: (1) the release's cut commit is not an ancestor of `origin/production`, meaning the server for this app isn't promoted; (2) there is no **successful production-verify run for production's current head**, meaning it isn't built and verified yet; (3) a live re-check, where `/api/health`'s `source` must still equal that head's fingerprint and `/api/app-config` must answer 200, so nothing redeployed underneath. All of these read only public data. |
+| **Production verify (new)**, `production-verify.yml` | On a push to `production` (and by `workflow_dispatch`, for a redeploy after an env-var change), it computes production head's fingerprint (§3a). It then polls `/api/health` **at most every 30 seconds** until `source` matches and `/api/app-config` answers 200. It times out after about 30 minutes, and a failed run is the alert. A missing `source` fails rather than passing. |
 | **manifest-check** | No change. It checks the APK, which is still built from `release/vX.Y.Z`. `--within` still compares against main's allow-list, because main is where allow-list changes are reviewed. |
 | **pr-title, site PR builds, app and server CI** | No change. `chore(release)` is already a valid title. CI runs on PRs into any base. |
 
@@ -78,7 +126,7 @@ instead of `main`, and PRs keep running its build job as they do today.
    Leave "require linear history" off, because it forbids merge commits.
 3. **Switch Strapi Cloud's deploy branch:** Strapi Cloud → project → Settings → branch:
    `production`. Production equals main at that moment, so the deploy this triggers changes nothing.
-   Then check that `/api/health` reports production's head.
+   Then run production-verify by hand; it must pass before the first real promotion.
 4. **Pages** (if §2 is approved): Settings → Environments → `github-pages` → deployment branches:
    add `production`, remove `main`. Do this in the same sitting as the `site.yml` PR merging, so no
    site push gets refused in between.
@@ -91,14 +139,16 @@ instead of `main`, and PRs keep running its build job as they do today.
   server change must work with every shipped app. A promotion can carry server work from after a
   release cut, and production runs it alongside every older APK.
 - **Release flow** (COMMON and release-github.md): prepare → QA on the release PR → **promote
-  production** → (production verify green) → publish → merge the release branch back into main.
-  This adds one PM step, and release-publish refuses to run without it.
+  production** → Cloud build → production-verify green → publish (the owner's `release` approval,
+  then the public GitHub release) → merge the release branch back into main. This adds one PM step,
+  and release-publish refuses to run until verify has passed.
 - **Privacy timing:** "Privacy follows code, exactly" stays. The held-PR rule is replaced by
   "privacy PRs merge to main once QA approves; they go live with the promotion that carries their
   feature". Site's role file loses the held-PR instructions.
 - **Deploys:** the line "a merge to main deploys the server and the site" becomes "a promotion
-  does". `docs/deploy-strapi-cloud.md` changes the branch to `production`, and "compare `commit`
-  with main" becomes "with production".
+  does". `docs/deploy-strapi-cloud.md` changes the branch to `production`, and its check of whether
+  a deploy has landed becomes "production-verify is green" (the `source` fingerprint) instead of
+  comparing `commit` with main.
 
 ## 6. Edge cases
 
@@ -109,7 +159,7 @@ instead of `main`, and PRs keep running its build job as they do today.
 - **Env vars** (OA-005 and similar): variables live in Cloud settings, not in git, and "Save &
   deploy" redeploys **production's head**. So:
   1. promote code that works both with and without the variable;
-  2. set the variable and redeploy;
+  2. set the variable and redeploy, then run production-verify by hand;
   3. if needed, promote the code that relies on it.
   Setting a variable never promotes main. Note it in the promotion PR body, so whoever reads
   production's history sees it.
@@ -138,16 +188,18 @@ instead of `main`, and PRs keep running its build job as they do today.
 1. **1.7 ships the current way:** prepare, QA, publish, merge back. Cloud and Pages still deploy
    from main.
 2. **The planned pause and restart.**
-3. **Implementation PRs 1 to 4 merge to main.** They change no server or site code, so the deploys
-   they still trigger (main is still the deploy branch) change nothing users see.
-4. **Owner steps 1 to 4 (§4):** create `production` at main's head, which is 1.7 plus the tooling.
-   Switching Cloud and Pages to it then changes nothing that's live.
+3. **Implementation PRs 1 to 4 merge to main, and Build: Server's `source` field too.** The server
+   field is additive (a new health key), and the rest change no server or site code. The deploys they
+   still trigger (main is still the deploy branch) change nothing users see.
+4. **Owner steps 1 to 4 (§4):** create `production` at main's head, which is 1.7 plus the tooling
+   and the `source` field. Switching Cloud and Pages to it then changes nothing that's live, and
+   production-verify run by hand proves the fingerprint matches on Cloud.
 5. **1.8's held PRs merge to main.** These are #578 (water tools on the Claude connector, server),
    #583 (its privacy-page lines, site) and #584 (changes by Claude lists water, with undo; app).
    Merging no longer deploys anything, so #583 no longer has to be held.
 6. **The first real promotion** carries #578 and #583 together, so the server feature and its
    privacy lines go live in one step. #584 ships in the 1.8 APK. release-publish refuses to run
-   until that promotion is on production and production verify is green. If the owner wants the
+   until that promotion is on production and production-verify is green for it. If the owner wants the
    connector live sooner, that promotion can happen on demand before 1.8 is cut.
 7. **PR 5 (the docs)** merges once that promotion has worked.
 
@@ -156,7 +208,9 @@ instead of `main`, and PRs keep running its build job as they do today.
 1. `ci: promotion check for PRs into production` (`promotion.yml`, its script and tests). Merge it
    before the owner's step 1.
 2. `ci: pm-automerge refuses production` and `scripts/promote.sh` (no `.github` change).
-3. `ci: release-publish needs the server promoted`, plus `production-verify.yml`.
+3. `ci: release-publish needs the server promoted and verified`, plus `production-verify.yml`.
+   It depends on Build: Server's `feat(server): source fingerprint in /api/health`, which merges
+   first.
 4. `ci(site): deploy Pages from production` (if §2 is approved). Its merge is followed by owner
    step 4, and it needs a promotion to take effect.
 5. `docs: production branch in COMMON, release-github and deploy-strapi-cloud`. Merge it last, when
