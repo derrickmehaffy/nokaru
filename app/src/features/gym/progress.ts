@@ -7,6 +7,7 @@ import { exerciseLoad, progressionHint, type ProgressionHint, type WeightUnit } 
 
 import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
+import { fitsWhole } from './lineFit';
 import { formatWeight, MAX_WEIGHT, spokenWeight, stepWeight, weightStep } from './plan';
 
 const EPS = 1e-9;
@@ -102,20 +103,87 @@ export function hintCopyKey(hint: ProgressionHint, variantId: string): CopyKey {
   return hint.copyKey as CopyKey;
 }
 
+/** Last time's done working sets in a row at one weight: "90 lb × 12/12". */
+export interface LastGroup {
+  weight: number;
+  unit: WeightUnit;
+  reps: (number | null)[];
+}
+
+/**
+ * Last time's done working sets (warm-ups never count), in set order, with the sets in a row at the
+ * same weight together. One group: every working set had one weight. Empty when `sets` has none
+ * (the line then reads from `weight` and `reps` alone, as before per-set weights).
+ */
+export function lastGroups(last: Pick<LastWeight, 'sets'>): LastGroup[] {
+  const working = last.sets.filter((x) => x.done && !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+  const out: LastGroup[] = [];
+  for (const x of working) {
+    const g = out[out.length - 1];
+    if (g && g.weight === x.weight && g.unit === x.unit) g.reps.push(x.reps);
+    else out.push({ weight: x.weight, unit: x.unit, reps: [x.reps] });
+  }
+  return out;
+}
+
+/** "Last time" as a list of each weight (`sets`), or only the top weight's sets (`top`). */
+export type LastForm = 'sets' | 'top';
+
 /**
  * "Last time" for this variant, by its load: a weight for external moves, help for assisted
  * ("{w} of help", "no help" at 0), and reps only for bodyweight and band (never "0 lb").
+ *
+ * One weight for every working set: "Last time: 90 lb × 12/12". Different weights (PM ruling,
+ * per-set weights): each weight with its unit and its sets' reps, in set order, "Last time: 90 lb ×
+ * 12/12, 80 lb × 10" (`form` 'sets'); or, where that doesn't fit the line (lastLineFit), the top
+ * weight's sets only, "Last time: top 90 lb × 12/12" (`form` 'top'). Each weight names its unit, so
+ * no number is read as reps or as the other set's weight.
  */
-export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false): string {
-  const reps = last.reps.map((r) => r ?? '–').join('/');
+export function lastLine(last: LastWeight, variantId: string, atGym: string | null, spoken = false, form: LastForm = 'sets'): string {
+  const repsText = (reps: (number | null)[]) => reps.map((r) => r ?? '–').join('/');
+  const reps = repsText(last.reps);
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band') {
     return fmt(atGym ? 'lift.last.reps.otherGym' : 'lift.last.reps', { reps, gym: atGym ?? '' });
   }
   // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
-  const w = spoken ? spokenWeight(last.weight, last.unit) : `${formatWeight(last.weight)} ${last.unit}`;
-  const weight = load === 'assisted' ? (last.weight === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
-  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight, reps, gym: atGym ?? '' });
+  const weightOf = (n: number, unit: WeightUnit) => {
+    const w = spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`;
+    return load === 'assisted' ? (n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
+  };
+  const groups = lastGroups(last);
+  if (groups.length > 1) {
+    const gym = atGym ?? '';
+    if (form === 'top') {
+      const top = last.sets
+        .filter((x) => x.done && !x.warmup && x.weight === last.weight && x.unit === last.unit)
+        .sort((a, b) => a.setIndex - b.setIndex)
+        .map((x) => x.reps);
+      return fmt(atGym ? 'lift.last.top.otherGym' : 'lift.last.top', { weight: weightOf(last.weight, last.unit), reps: repsText(top), gym });
+    }
+    const sets = groups.map((g) => fmt('lift.last.group', { weight: weightOf(g.weight, g.unit), reps: repsText(g.reps) })).join(', ');
+    return fmt(atGym ? 'lift.last.sets.otherGym' : 'lift.last.sets', { sets, gym });
+  }
+  return fmt(atGym ? 'lift.last.otherGym' : 'lift.last', { weight: weightOf(last.weight, last.unit), reps, gym: atGym ?? '' });
+}
+
+/**
+ * The "Last time" line for the room it has (dp, one line of the card): the list of each weight
+ * when it fits whole on one line, else the top weight's sets (PM ruling). `measured` gives a
+ * line's laid-out width at the current text size (the card measures both, unseen); until both are
+ * measured, the LABEL_CHAR_DP estimate decides (the Today card's fitLine does the same).
+ */
+export function lastLineFit(
+  last: LastWeight,
+  variantId: string,
+  atGym: string | null,
+  roomDp: number,
+  fontScale = 1,
+  measured?: (line: string) => number | undefined,
+): LastForm {
+  const lines = [lastLine(last, variantId, atGym), lastLine(last, variantId, atGym, false, 'top')];
+  if (lines[0] === lines[1]) return 'sets';
+  return fitsWhole(lines[0], lines, roomDp, fontScale, measured) ? 'sets' : 'top';
 }
 
 /**

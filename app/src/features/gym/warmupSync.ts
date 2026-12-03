@@ -14,6 +14,9 @@
  * A lift's warm-up rows are frozen once one of its working sets is done: none added (a warm-up never
  * appears after the lift has begun) and none taken away, so saved setIndex values never shift.
  * Before that, a row is only taken away while it is untouched: not ticked, not adjusted.
+ *
+ * A lift whose warm-up was removed or made a working set (⋯, `warmupsFixed`) is left alone: no row
+ * comes back and none is taken away.
  */
 import { exerciseInfo, type SlotId } from './library';
 import { activeSlot, parseWeight, possibleSlots, slotOrder, type DraftSet, type GymDraft, type SlotDraft } from './draft';
@@ -77,7 +80,8 @@ export function syncWarmups(
   let exercises: Record<SlotId, SlotDraft> | null = null;
   for (const slot of Object.keys(d.exercises) as SlotId[]) {
     const x = d.exercises[slot];
-    if (x.exercise === null) continue;
+    // A warm-up removed or made a working set (⋯): the lift's rows stay as the user left them.
+    if (x.exercise === null || x.warmupsFixed) continue;
     const wants = opts.mode === 'auto' && (exerciseInfo(slot)?.warmupSet === true || slot === first);
     const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, opts.platesOf?.(slot) ?? null) : [];
     const sets = reconcileWarmups(x.sets, plan);

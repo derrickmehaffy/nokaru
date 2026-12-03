@@ -1,6 +1,6 @@
 # Reaching the goal weight: maintenance, and options
 
-**The headline:** **the weekly check-in never looks at the goal weight.** Its adaptive offer runs the same way at the goal as on the way down. Once a user reaches the goal and their loss slows (or they gain a little, which the check-in counts as slow), it offers **another calorie cut or more steps**. The only goal-aware thing today is the milestone line, "Goal reached: {w}."
+**The headline:** **the weekly check-in never looks at the goal weight.** Its adaptive offer runs the same way at the goal as on the way down. Once a user reaches the goal and their loss slows (or they gain a little, which the check-in counts as slow), it **offers another calorie cut or more steps** again. It's only ever an offer, never an automatic cut, and the decline cooldown, the calorie floor and medication mode still apply. The only goal-aware thing today is the milestone line, "Goal reached: {w}."
 
 **The question:** what should Nokaru do when someone reaches their goal? This brief covers what the evidence says about keeping weight off, and what the targets, the check-in and the copy could do.
 
@@ -150,7 +150,7 @@ Checked 2026-12-02. Labels:
 
 - **Data:** one profile field (the phase), plus the targets the check-in already stores.
 - **Permissions:** none new.
-- **Older apps:** they don't know the phase, so they show the losing view, while the server's targets are correct (inference; the contract should check this).
+- **Older apps:** versions 1.4–1.6 run `checkInDecision` **on the phone**, so until they update they keep making the slow offer at the goal, and they show the losing view. A1 reaches users only with the app update that ships it (QA 3).
 
 ## 5. Open questions for the PM, then the owner
 

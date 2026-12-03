@@ -28,6 +28,8 @@ import { offContact } from '../../../services/off';
  *   the app may send them;
  * - `easedSets`: workout sets keep `eased` (omit-keeps) and skips take `sore` (eased-sets.md), so the
  *   app may offer a lighter set;
+ * - `targetsVersion`: the profile stores `targetsVersion` with omit-keeps on PUT (targets-v2.md), so
+ *   the app may offer "Update my targets?" and set new users up on version 2;
  * - `gpsDistance`: this server stores an activity's `distanceSource` (activity.md §1a), so the app
  *   may send it with `distanceM`;
  * - `gymPlates`: this server stores a gym's `plates` with its rules (gym.md "Plates"), so the app may
@@ -62,6 +64,7 @@ export default {
       bodyMeasurements: true,
       gymRepeats: true,
       easedSets: true,
+      targetsVersion: true,
       liveCommands: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
