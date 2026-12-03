@@ -2,6 +2,8 @@
 
 Status: **proposal**, for the owner's approval. The `.github` and `scripts` changes come afterwards,
 as separate PRs the PM merges by hand (list at the end). Nothing here is in effect yet.
+**Start point:** 1.7 ships the current way. The switch happens after 1.7 publishes and after the
+planned pause and restart (see "Timing and the first promotion").
 
 **Goal:** Strapi Cloud deploys only from `production`, and `main` becomes the development branch.
 Merging to main no longer deploys, so there are fewer Cloud deploys, and production changes only
@@ -130,6 +132,24 @@ instead of `main`, and PRs keep running its build job as they do today.
   production.
 - **A promotion PR goes stale:** if main moves, the PR stays at its own head. Open a new
   `promote/<sha7>` and close the old one; never push main into it.
+
+## Timing and the first promotion
+
+1. **1.7 ships the current way:** prepare, QA, publish, merge back. Cloud and Pages still deploy
+   from main.
+2. **The planned pause and restart.**
+3. **Implementation PRs 1 to 4 merge to main.** They change no server or site code, so the deploys
+   they still trigger (main is still the deploy branch) change nothing users see.
+4. **Owner steps 1 to 4 (§4):** create `production` at main's head, which is 1.7 plus the tooling.
+   Switching Cloud and Pages to it then changes nothing that's live.
+5. **1.8's held PRs merge to main.** These are #578 (water tools on the Claude connector, server),
+   #583 (its privacy-page lines, site) and #584 (changes by Claude lists water, with undo; app).
+   Merging no longer deploys anything, so #583 no longer has to be held.
+6. **The first real promotion** carries #578 and #583 together, so the server feature and its
+   privacy lines go live in one step. #584 ships in the 1.8 APK. release-publish refuses to run
+   until that promotion is on production and production verify is green. If the owner wants the
+   connector live sooner, that promotion can happen on demand before 1.8 is cut.
+7. **PR 5 (the docs)** merges once that promotion has worked.
 
 ## Implementation PRs after approval (PM hand-merges the `.github` ones)
 
