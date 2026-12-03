@@ -87,7 +87,10 @@ automatic steps ramp goes. Today it's a fixed 8,000.
   1. **What the server can't tell apart:** an app that never offered the setting from a user who
      kept the default. It doesn't need to, because both read as 8,000.
   2. **Older apps:** they don't send it, so their `PUT` keeps it. Their ramp stays at 8,000, which
-     only matters for someone who chose another cap on a newer app.
+     only matters for someone who chose another cap on a newer app: a cap above 8,000 isn't
+     reached there, and **a cap below 8,000 can be passed**, because an older app may raise a
+     target that meets it (6,000 to 7,000, then 8,000) and write that back (QA 3 on #535). This is
+     accepted, since the owner uses the current app.
   3. **Offline:** a profile field, sent with the profile's usual write; the ramp runs on the phone.
   4. **Abuse:** a closed range of seven values, and it can't push a target past 12,000.
   5. **Privacy:** no new data beyond a preference; nothing is logged.

@@ -40,12 +40,15 @@ export function HeroCard({
   rate,
   units,
   onTrack,
+  atGoal,
 }: {
   stats: CheckInStats;
   rate: LossRateResult;
   units: Units;
   /** The decision found the pace steady (`offer.onTrack`, the optional line). */
   onTrack: boolean;
+  /** The trend is at or below the goal (`offer.atGoal`, Research #525): no change is suggested. */
+  atGoal?: boolean;
 }) {
   const { t } = useTheme();
   const change = stats.trendChangeKg;
@@ -75,6 +78,11 @@ export function HeroCard({
       ) : null}
       <Text style={[label, { color: t.muted }]}>{rateLine(rate, units)}</Text>
       {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
+      {atGoal ? (
+        <Text testID="checkin-at-goal" style={[label, { color: t.muted }]}>
+          {checkinCopy['offer.atGoal']}
+        </Text>
+      ) : null}
     </Card>
   );
 }

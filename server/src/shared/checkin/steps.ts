@@ -41,7 +41,20 @@ export type StepRampInput = {
   medicationMode: boolean;
   /** The last 2 complete weeks, oldest first. */
   lastTwoWeeks: StepWeek[];
+  /**
+   * The ramp's ceiling the user chose (profile.md, `stepRampCap`; Research #522, S3): 6,000–12,000,
+   * clamped to that range. Absent or null: 8,000, the default.
+   */
+  cap?: number | null;
 };
+
+/** The range a user's ramp ceiling may take (profile.md `stepRampCap`). */
+export const STEP_RAMP_CAP_MIN = 6000;
+export const STEP_RAMP_CAP_MAX = 12000;
+
+/** The ramp's ceiling for a check-in: the user's cap clamped to 6,000–12,000, or the default 8,000. */
+export const stepRampCapOf = (cap: number | null | undefined): number =>
+  typeof cap === 'number' && Number.isFinite(cap) ? Math.min(Math.max(cap, STEP_RAMP_CAP_MIN), STEP_RAMP_CAP_MAX) : C.stepRampCap;
 
 export type StepHoldReason =
   | 'baselineWeeks'
@@ -73,13 +86,15 @@ export type StepRampResult =
  * 3. A20: **each** week's average **more than** 1,500 under the target → `offerStepBack` to
  *    `max(target − 1,000, 2,000)` (an offer, also in medication mode); at 2,000 → hold `atMinimum`;
  * 4. the 2-week average, weighted by days with data, at or above the target → `raise` to
- *    `min(target + 1,000, 8,000)` with an undo (A19); at 8,000 or above → hold `atCap`; in
+ *    `min(target + 1,000, cap)` with an undo (A19); at the cap or above → hold `atCap`, so a cap
+ *    below the target never lowers it; in
  *    medication mode → hold `medicationMode` (A19: never an automatic raise);
  * 5. otherwise → hold `notMet`.
  * `twoWeekAvg` is reported rounded to a whole step; comparisons use the raw average.
  */
 export function stepRamp(input: StepRampInput): StepRampResult {
   const { stepsTarget: target, lastTwoWeeks: weeks } = input;
+  const cap = stepRampCapOf(input.cap);
   if (target === null || input.completeWeeks < BASELINE_WEEKS) {
     return { action: 'hold', reason: 'baselineWeeks', stepsTarget: target };
   }
@@ -102,11 +117,11 @@ export function stepRamp(input: StepRampInput): StepRampResult {
     };
   }
   if (avg >= target) {
-    if (target >= C.stepRampCap) return { action: 'hold', reason: 'atCap', stepsTarget: target, twoWeekAvg };
+    if (target >= cap) return { action: 'hold', reason: 'atCap', stepsTarget: target, twoWeekAvg };
     if (input.medicationMode) return { action: 'hold', reason: 'medicationMode', stepsTarget: target, twoWeekAvg };
     return {
       action: 'raise',
-      stepsTarget: Math.min(target + C.stepRampDelta, C.stepRampCap),
+      stepsTarget: Math.min(target + C.stepRampDelta, cap),
       twoWeekAvg,
       undo: { copyKey: 'steps.raise.undo', stepsTarget: target },
     };
