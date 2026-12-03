@@ -474,10 +474,13 @@ function GymDay({
     const from = g.rows[`${exId}/${rowOf(active)}`];
     const to = g.rows[`${exId}/${rowOf(working < 0 ? active : working)}`];
     if (!from || !to) return;
+    // A rest still running (a resume mid-rest) covers the list's end with the dock: wait for its height.
+    const dock = dockNow.current;
+    if (d.rest && !dock) return;
     firstRevealRef.current = null;
     firstRevealDone.add(d.clientId);
     const top = cardY + from.y;
-    const dy = revealBy(top, to.y + to.height - from.y, { offset: g.offset, height: g.height, cover: dockNow.current?.height ?? 0 }, CARD_TOP_GAP);
+    const dy = revealBy(top, to.y + to.height - from.y, { offset: g.offset, height: g.height, cover: dock?.height ?? 0 }, CARD_TOP_GAP);
     if (dy > 0) cardScroll.current?.scrollTo({ y: g.offset + dy, animated: !reduceMotion.current });
     firstFocusTimer.current = setTimeout(() => {
       firstFocusTimer.current = null;
@@ -594,8 +597,9 @@ function GymDay({
       const resting = draftRef.current.rest !== null;
       dockNow.current = { height: raw, resting };
       if (resting) revealPending(raw);
+      tryFirstReveal();
     },
-    [dockKey, revealPending, restBig],
+    [dockKey, revealPending, restBig, tryFirstReveal],
   );
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {

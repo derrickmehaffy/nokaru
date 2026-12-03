@@ -220,6 +220,24 @@ describe('a resume with warm-ups done (QA 1 on #564: the warm-ups row is laid ou
     expect(target()).toBe('toggle-leg-press-2');
   });
 
+  it('a resume mid-rest (warm-up 1 just ticked): Set 1 comes up clear of the rest bar, once the bar is laid out', async () => {
+    setDims({ ...COVER, fontScale: 1 });
+    const view = await openDay();
+    await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '100');
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    expect(loadDraft()!.rest).not.toBeNull();
+    await view.unmount();
+    scrollTo.mockClear();
+    setDims({ ...COVER, fontScale: 2 });
+    await openDay();
+    await layOutRamp();
+    // Not before the bar's height is known
+    expect(scrollTo).not.toHaveBeenCalled();
+    await layout('rest-dock', 0, 200);
+    // The warm-ups row and Set 1 (1000–1210) must end 8 dp above the bar (700 − 200 − 8 = 492)
+    expect(scrollTo).toHaveBeenCalledWith({ y: 1210 - 492, animated: true });
+  });
+
   it("rows not laid out in time don't use up the session's one reveal: the next open still does it", async () => {
     await rampWith(1);
     const view = await openDay();
