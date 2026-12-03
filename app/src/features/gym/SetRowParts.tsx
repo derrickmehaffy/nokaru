@@ -66,6 +66,7 @@ export function SetName({
   onPress,
   pressRef,
   spoken,
+  assisted = false,
 }: {
   exId: string;
   rowIndex: number | string;
@@ -81,8 +82,21 @@ export function SetName({
   pressRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The weight target's spoken label, when not "Set {n}, {weight}, change weight" (a warm-up's, in the edit). */
   spoken?: string;
+  /** An assisted lift: the weight is help, said so ("40 lb of help", "No help"), as the lift's own lines say it. */
+  assisted?: boolean;
 }) {
   const { t } = useTheme();
+  // An assisted lift's weight is help (QA 1 on #509): "40 lb of help", "No help", as its other lines
+  const shownWeight = !assisted
+    ? fmt('setWeight.value', { weight: formatWeight(weight), unit })
+    : weight > 0
+      ? fmt('lift.help', { weight: fmt('setWeight.value', { weight: formatWeight(weight), unit }) })
+      : capitalize(copy['lift.help.none']);
+  const weightWords = !assisted
+    ? spokenWeight(weight, unit)
+    : weight > 0
+      ? fmt('lift.help', { weight: spokenWeight(weight, unit) })
+      : copy['lift.help.none'];
   const nameText = (
     <Text
       testID={`set-label-${exId}-${rowIndex}`}
@@ -99,7 +113,7 @@ export function SetName({
       maxFontSizeMultiplier={1.5}
       style={[label, { color: t.accent, fontFamily: fonts.body600, textDecorationLine: 'underline' }]}
     >
-      {fmt('setWeight.value', { weight: formatWeight(weight), unit })}
+      {shownWeight}
     </Text>
   );
   const button = (children: ReactNode, style: ViewStyle) => (
@@ -107,7 +121,7 @@ export function SetName({
       ref={pressRef}
       testID={`row-weight-${exId}-${rowIndex}`}
       accessibilityRole="button"
-      accessibilityLabel={spoken ?? fmt('setWeight.a11y', { n, weight: spokenWeight(weight, unit) })}
+      accessibilityLabel={spoken ?? fmt('setWeight.a11y', { n, weight: weightWords })}
       accessibilityHint={copy['setWeight.a11y.hint']}
       onPress={onPress}
       disabled={!onPress}
@@ -133,3 +147,5 @@ export function SetName({
     { flex: 1, minWidth: SET_LABEL_MIN, minHeight: MIN_TARGET, alignSelf: 'stretch', justifyContent: 'center' },
   );
 }
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

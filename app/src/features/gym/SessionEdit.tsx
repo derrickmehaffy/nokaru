@@ -9,6 +9,7 @@
 import { useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { exerciseLoad } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -291,6 +292,7 @@ function SetRow({
           weight={s.weight}
           unit={s.unit}
           stacked={stacked}
+          assisted={exerciseLoad(lift.variant) === 'assisted'}
           spoken={s.warmup ? fmt('edit.warmupWeight.a11y', { n, weight: spokenWeight(s.weight, s.unit) }) : undefined}
           onPress={() => onWeight(s.key)}
         />

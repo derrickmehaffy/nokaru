@@ -10,12 +10,13 @@
 import { useState, type ComponentRef, type RefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import type { WeightUnit } from '@nokaru/shared';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { headline, label } from '@/theme/type';
 import { radii } from '@/theme/tokens';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { useKeyboardCover } from '@/ui/keyboard';
+import { KEYBOARD_GAP, useKeyboardCover } from '@/ui/keyboard';
 import { copy, fmt } from './copy';
 import { parseWeight, sanitizeWeightText } from './draft';
 import { formatWeight, spokenUnit, spokenWeight, weightStep, weightStepText } from './plan';
@@ -96,6 +97,22 @@ export function SetWeightControl({
   );
 }
 
+/** What AdaptiveSheet keeps under a sheet's content: the panel's bottom padding and the scroll content's. */
+export const SHEET_BOTTOM_PAD = 20 + 12;
+
+/**
+ * The room a weight sheet's content keeps at its end while the keyboard is up, so its last button
+ * sits KEYBOARD_GAP above the keyboard (the app is edge to edge: the window never resizes). What the
+ * keyboard covers (useKeyboardCover: its height and the navigation bar's inset), less what the sheet
+ * already keeps below its content there (the inset and SHEET_BOTTOM_PAD), which the keyboard covers
+ * anyway. 0 without a keyboard.
+ */
+export function useSheetKeyboardRoom(): number {
+  const insets = useSafeAreaInsets();
+  const cover = useKeyboardCover();
+  return cover > 0 ? Math.max(0, cover - insets.bottom - SHEET_BOTTOM_PAD + KEYBOARD_GAP) : 0;
+}
+
 /** "Use for the sets after this": one tap, then the sheet closes. */
 export function UseAfterButton({ testID, onPress }: { testID: string; onPress: () => void }) {
   const { t } = useTheme();
@@ -143,7 +160,7 @@ export interface SetWeightSheetProps {
 
 export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, onStep, onType, onUseAfter, onClose, returnFocusRef }: SetWeightSheetProps) {
   const { t } = useTheme();
-  const keyboard = useKeyboardCover();
+  const keyboard = useSheetKeyboardRoom();
   const name = warmup ? fmt('warmups.tick', { n }) : fmt('lift.set', { n });
   return (
     <AdaptiveSheet

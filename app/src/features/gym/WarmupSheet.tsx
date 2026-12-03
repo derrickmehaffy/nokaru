@@ -12,10 +12,9 @@ import type { WeightUnit } from '@nokaru/shared';
 import { useTheme } from '@/theme/ThemeProvider';
 import { headline, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { useKeyboardCover } from '@/ui/keyboard';
 import { copy, fmt } from './copy';
 import { formatWeight, spokenUnit, spokenWeight } from './plan';
-import { SetWeightControl, UseAfterButton } from './SetWeightSheet';
+import { SetWeightControl, UseAfterButton, useSheetKeyboardRoom } from './SetWeightSheet';
 import { GymButton, Muted, Stepper } from './ui';
 import { warmupSpoken, warmupValueText } from './warmup';
 
@@ -54,7 +53,10 @@ export function WarmupSheet({
   returnFocusRef,
 }: WarmupSheetProps) {
   const { t } = useTheme();
-  const keyboard = useKeyboardCover();
+  const keyboard = useSheetKeyboardRoom();
+  // While the weight is typed (keyboard up), the two lines that restate it step aside, so the field,
+  // the reps, "Use for the sets after this" and Done all fit above the keyboard at 1.0 (QA 1 on #509)
+  const typing = keyboard > 0;
   return (
     <AdaptiveSheet
       open
@@ -66,9 +68,11 @@ export function WarmupSheet({
       returnFocusRef={returnFocusRef}
     >
       <View testID="warmup-sheet-body" style={{ gap: 12 }}>
-        <Text testID="warmup-sheet-now" accessibilityLabel={warmupSpoken(n, weight, reps, unit)} style={[headline, { color: t.text }]}>
-          {warmupValueText(weight, reps)}
-        </Text>
+        {typing ? null : (
+          <Text testID="warmup-sheet-now" accessibilityLabel={warmupSpoken(n, weight, reps, unit)} style={[headline, { color: t.text }]}>
+            {warmupValueText(weight, reps)}
+          </Text>
+        )}
         <Text style={[label, { color: t.muted }]} accessibilityLabel={fmt('warmups.sheet.weight', { unit: spokenUnit(unit) })}>
           {fmt('warmups.sheet.weight', { unit })}
         </Text>
@@ -92,17 +96,19 @@ export function WarmupSheet({
             {reps}
           </Text>
         </Stepper>
-        <Muted
-          testID="warmup-sheet-note"
-          accessibilityLabel={fmt('warmups.sheet.note', { weight: spokenWeight(working, unit) })}
-        >
-          {fmt('warmups.sheet.note', { weight: `${formatWeight(working)} ${unit}` })}
-        </Muted>
+        {typing ? null : (
+          <Muted
+            testID="warmup-sheet-note"
+            accessibilityLabel={fmt('warmups.sheet.note', { weight: spokenWeight(working, unit) })}
+          >
+            {fmt('warmups.sheet.note', { weight: `${formatWeight(working)} ${unit}` })}
+          </Muted>
+        )}
         {onUseAfter ? <UseAfterButton testID="warmup-sheet-use-after" onPress={onUseAfter} /> : null}
         <GymButton testID="warmup-sheet-done" primary label={copy['warmups.sheet.done']} onPress={onClose} />
         {/* While the keyboard is up (a typed weight), the sheet grows by what it covers, so the field
             and the buttons sit above it (the app is edge to edge: the window never resizes). */}
-        {keyboard > 0 ? <View testID="warmup-sheet-keyboard-room" style={{ height: keyboard }} /> : null}
+        {typing ? <View testID="warmup-sheet-keyboard-room" style={{ height: keyboard }} /> : null}
       </View>
     </AdaptiveSheet>
   );

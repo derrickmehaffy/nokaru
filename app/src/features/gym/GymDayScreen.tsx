@@ -3037,6 +3037,7 @@ function MachineCard({
                 weight={setWeights?.[i] ?? 0}
                 unit={draft.unit}
                 stacked={stacked}
+                assisted={load === 'assisted'}
                 onPress={onAdjustSet ? () => onAdjustSet(i) : undefined}
                 pressRef={setRef}
               />

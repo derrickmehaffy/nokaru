@@ -301,10 +301,23 @@ it("the weight sheet grows by what the keyboard covers, so a typed weight stays 
   await act(async () => {
     DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
   });
+  // What the keyboard covers, less what the sheet keeps under its content anyway (32 dp), plus an 8 dp gap
   const room = StyleSheet.flatten(screen.getByTestId('set-weight-sheet-keyboard-room').props.style) as { height: number };
-  expect(room.height).toBeGreaterThanOrEqual(300);
+  expect(room.height).toBe(300 - 32 + 8);
   await act(async () => {
     DeviceEventEmitter.emit('keyboardDidHide', {});
   });
   expect(screen.queryByTestId('set-weight-sheet-keyboard-room')).toBeNull();
+});
+
+it("an assisted lift's sets read as help in the edit too (QA 1 on #509)", async () => {
+  db.update(workoutSessions)
+    .set({ sets: SETS.map((x) => (x.exerciseId === B ? { ...x, exerciseId: 'lat-pulldown', swapId: 'assisted-pullup', weight: 30 } : x)) })
+    .where(eq(workoutSessions.clientId, S1))
+    .run();
+  await openEdit();
+  expect(screen.getByTestId('row-weight-value-edit-o4')).toHaveTextContent('30 lb of help');
+  expect(screen.getByTestId('row-weight-edit-o4').props.accessibilityLabel).toBe('Set 1, 30 pounds of help, change weight');
+  // A loaded lift's stay plain
+  expect(screen.getByTestId('row-weight-value-edit-o2')).toHaveTextContent(/^90 lb$/);
 });
