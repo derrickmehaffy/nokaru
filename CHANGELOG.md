@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A recovery hint: after a rough night by your resting heart rate and HRV, Today and the gym day offer "Go lighter", which drops that day's optional sets (#493, #582).
 - Updated targets: an "Update my targets?" card offers new calorie and protein targets worked out from your profile (#539).
 - Choose a daily step ceiling in Settings, 8,000 by default (#550, #565).
-- A weekly average weight under Today's main figure, once you've weighed in on at least 3 of the last 7 days (#567).
+- Under Today's calories, your average over the past 7 days next to your target, once you've logged at least 3 of those days (#567).
 - When a meal photo guess isn't sure of an amount, the app asks how much instead of guessing (#561, #563).
 - Workouts from a watch that records only total calories now show their calories (#551).
 - Barcode scanning is switched on: scan a packaged food to look it up (live since 1.6 apps; privacy page updated).
