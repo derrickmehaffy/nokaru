@@ -22,6 +22,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { BARCODE_COPY, ODBL_URL, OFF_URL } from './copy';
 import { lookupBarcode, offProductUrl, type LookupResult, type PartialFood, type ScannedFood } from './lookup';
 import { setFoodPrefill } from '../prefill';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Route `/foods/barcode/[code]`: what a scanned barcode is, from Open Food Facts via our server. */
 export function BarcodeResultScreen({ code }: { code: string }) {
@@ -139,7 +140,7 @@ function Found({ food }: { food: ScannedFood }) {
       AccessibilityInfo.announceForAccessibility(`Added ${food.name} to ${SLOT_LABEL[slot]}`);
       leave();
     } catch (e) {
-      console.warn('barcode: could not log it', e instanceof Error ? e.message : e);
+      console.warn('barcode: could not log it', errorKind(e));
       setError(BARCODE_COPY.couldntLog);
       setBusy(null);
     }
@@ -165,7 +166,7 @@ function Found({ food }: { food: ScannedFood }) {
       AccessibilityInfo.announceForAccessibility(BARCODE_COPY.saved);
     } catch (e) {
       setError(e instanceof TooManyFoods ? BARCODE_COPY.tooManyFoods : BARCODE_COPY.couldntSave);
-      if (!(e instanceof TooManyFoods)) console.warn('barcode: could not save the food', e instanceof Error ? e.message : e);
+      if (!(e instanceof TooManyFoods)) console.warn('barcode: could not save the food', errorKind(e));
     }
     setBusy(null);
   };

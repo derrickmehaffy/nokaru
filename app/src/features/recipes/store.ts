@@ -10,6 +10,7 @@ import { create } from 'zustand';
 
 import { listRecipes } from '@/api/recipes';
 import { now } from '@/data/clock';
+import { errorKind } from '@/features/meal/logSafe';
 
 export const RECIPES_CACHE_KEY = 'recipes.cache';
 /** As long as the server's own Cache-Control (300 s). */
@@ -57,7 +58,7 @@ export function refreshRecipes(opts: { force?: boolean } = {}): Promise<void> {
         // only this run
       }
     } catch (e) {
-      console.warn('recipes: could not read the library', e instanceof Error ? e.message : e);
+      console.warn('recipes: could not read the library', errorKind(e));
       useRecipes.setState({ loading: false, failed: true });
     }
   })().finally(() => {
