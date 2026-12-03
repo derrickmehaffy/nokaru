@@ -430,17 +430,20 @@ function GymDay({
       fingerDown.current = false;
     },
   };
-  // Large text, the first open of a session's gym day (PM ruling on #564): the card's head, lines
-  // and weight row put the active set below the fold at 2.0, so once the open card and its rows are
-  // laid out the list scrolls the active set into view (with Set 1 under a warm-up row), the way
-  // GD5 brings the next set up, and the screen reader's focus goes to that set's tick. Once per
+  // The first open of a session's gym day (PM rulings on #564 and P11): the card's head, lines and
+  // weight row (and, at 1.0, a first-visit card's links or the recovery line above it) can put the
+  // active set below the fold, so once the open card and its rows are laid out the list scrolls the
+  // active set into view (with Set 1 under a warm-up row), the way GD5 brings the next set up: only
+  // as far as it takes to clear the fold, never snapped to the top, so what's above it (the recovery
+  // line) stays on screen where it fits. Nothing moves when it already shows. The screen reader's
+  // focus goes to that set's tick. Once per
   // session (firstRevealDone), counted once it has scrolled, found the set already in view, or a
   // finger has touched the list: then never again on a re-render, a return from a sheet, a fold or a
   // resume. Rows not laid out in time (2 s) end this open's try only, so the next open still does it
   // (QA 1). A jump, not an animation, under reduced motion.
-  // Armed at large text; the clock starts at the first layout. The draft is read as saved (initDraft
+  // Armed at every text size (P11; #564 armed it above 1.3 only); the clock starts at the first layout. The draft is read as saved (initDraft
   // saves a new one), since the screen's own draft state comes later in this component.
-  const firstRevealRef = useRef<{ until: number | null } | null>(largeText ? { until: null } : null);
+  const firstRevealRef = useRef<{ until: number | null } | null>({ until: null });
   const firstRevealCard = useRef<string | null>(null);
   const activeTick = useRef<ComponentRef<typeof View>>(null);
   const reduceMotion = useRef(false);

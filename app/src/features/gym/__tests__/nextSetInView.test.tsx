@@ -194,6 +194,10 @@ describe.each([
 
   it("the card's last set: nothing to bring up, so nothing moves", async () => {
     await openDay();
+    // A real tap on a tick reaches the list's onTouchStart first, which ends the first-open reveal
+    // (armed at every text size since P11); fireEvent.press doesn't, so the touch is sent here.
+    await fireEvent(screen.getByTestId(listId), 'touchStart');
+    await fireEvent(screen.getByTestId(listId), 'touchEnd');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     await layout(dockId, 0, 200);
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
