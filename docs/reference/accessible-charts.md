@@ -83,20 +83,20 @@ Every chart (P5, P10, P13 and the existing ones) renders inside one component:
 
 ## 4. Testing (QA 1 and QA 2, then the owner)
 
-The emulator can't drive TalkBack gestures, so the QA lanes check the **accessibility tree** instead, and real reading goes on the owner's list (corrected after QA 3 on #503). All adb goes through `app/scripts/adb-emu.sh` (COMMON §7).
+The emulator can't drive TalkBack gestures, so the QA lanes check the **accessibility tree** instead, and real reading goes on the owner's list (corrected after QA 3 on #503). All adb goes through `app/scripts/adb-emu.sh` (COMMON §7), with `ADB_EMU_SERIAL` set to your own emulator: the default, emulator-5554, may be another lane's, and these settings persist.
 
 **On the emulator, folded to the cover screen:**
 
 1. **Make the text and display bigger:**
-   - `app/scripts/adb-emu.sh shell settings put system font_scale 2.0`;
-   - `app/scripts/adb-emu.sh shell wm density` to note the current value, then `app/scripts/adb-emu.sh shell wm density <about 1.2× that>`.
-2. **Read the tree:** `app/scripts/adb-emu.sh exec-out uiautomator dump /dev/tty` on each Progress screen. Check:
+   - `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell settings put system font_scale 2.0`;
+   - `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell wm density` to note the current value, then `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell wm density <about 1.2× that>`.
+2. **Read the tree:** `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh exec-out uiautomator dump /dev/tty` on each Progress screen. Check:
    - **one node per chart**, with the summary as its content description, and no nodes for the SVG's parts;
    - the **visible summary** is its own text node, and nothing is cut off at 200% (compare with a screenshot);
    - **"Show as list"** is a clickable node at least **48 dp** in both directions (its bounds in px ÷ density/160);
    - after opening the list, **every value is its own text node**, in order.
 3. **Contrast,** in place of Accessibility Scanner (a Play app the QA AVDs can't install): check the chart colours in the design tokens, **in both themes**, at **3:1** for bars, lines and regions against the surface, and **4.5:1** for chart text.
-4. **Put it back:** `app/scripts/adb-emu.sh shell settings put system font_scale 1.0` and `app/scripts/adb-emu.sh shell wm density reset` (emulator settings persist between runs).
+4. **Put it back:** `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell settings put system font_scale 1.0` and `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell wm density reset` (emulator settings persist between runs).
 
 **Automated** (runnable as written):
 - RNTL: `getByRole('image', { name: /…/ })` for the summary, plus the list rows by text;
