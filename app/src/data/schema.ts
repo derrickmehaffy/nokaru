@@ -87,6 +87,11 @@ export interface MealItem {
    * app can rescale offline the way the server does; never sent.
    */
   perServing?: { kcal: number; proteinG: number; nutrients?: Nutrients | null } | null;
+  /**
+   * The estimator guessed this row's amount (portion-questions.md §1): the app asks "About how
+   * much?". Only `true` is stored; an answer sends `null`, which clears it on the server.
+   */
+  amountGuess?: true | null;
 }
 
 /** Label nutrients (my-foods.md §1): each a number ≥ 0, or absent. */

@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { REPO } from '../site';
 
-const updated = '2026-12-02';
+const updated = '2026-12-03';
 ---
 
 <Base
@@ -13,8 +13,8 @@ const updated = '2026-12-02';
   <article class="prose policy">
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
-    <p class="muted">Last updated <time datetime={updated}>2 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* This policy describes the app and server as of v1.6.0 (2026-12-02): GPS distance (#403, #413), scale weigh-ins (#423, #426, #446), sleep nights (#450, #453), recipe import from a photo (#456, #458) and from a link (#464, #506), body measurements (#468, #469), progress photos (#475, #485). */}
+    <p class="muted">Last updated <time datetime={updated}>3 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    {/* This policy describes the app and server as of v1.6.0 (2026-12-02): GPS distance (#403, #413), scale weigh-ins (#423, #426, #446), sleep nights (#450, #453), recipe import from a photo (#456, #458) and from a link (#464, #506), body measurements (#468, #469), progress photos (#475, #485). Barcode lookup at Open Food Facts (#406, #412, #416), live when a server turns it on, added 2026-12-03. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
@@ -56,7 +56,7 @@ const updated = '2026-12-02';
       <li><strong>Sign-in protection:</strong> the server counts recent sign-in and account requests by IP address, to slow down password guessing and abuse (rate limiting), and counts failed sign-ins per account to lock it briefly after too many. The sign-in limits keep a counter for each IP address and kind of request, with the address as sent; a counter starts again after a short window (seconds to 15 minutes), but it isn't deleted afterwards yet. The newer limits on account changes, re-entering your password and deleting your account store each IP address or account only as a keyed hash, never as sent, and delete the counts within about an hour of their expiring.</li>
       <li><strong>Profile:</strong> height, birth date, formula basis, your usual day (how active you are), start and goal weight, your calorie, protein and step targets, units, time zone and app preferences. Your height, birth date, formula basis and weights work out your targets; your usual day is kept for context only and does not change them. The <em>formula basis</em> (male, female or average) only picks the constant in the calorie formula and the minimum calorie target; it is not a record of your sex or gender, and, like the rest of your profile, it is never sent to Anthropic.</li>
       <li><strong>Food:</strong> each meal's description, its items with their amounts, calories and protein, any correction you type ("whole milk, not skim"), the names of items you removed (so a re-estimate doesn't bring them back), and, for a meal from a label, the label's numbers. A meal from a receipt is marked as one. Also your saved meals (<em>My usuals</em>, with how often and when you last logged each), leftovers (offered for 3 days, then deleted), recipe favourites and recipes you marked not for you.</li>
-      <li><strong>My foods:</strong> each food's name, serving size, calories and protein per serving, and the label's other nutrients (fat, carbs, sugar, fibre, sodium) when it came from a label.</li>
+      <li><strong>My foods:</strong> each food's name, serving size, calories and protein per serving, and the label's other nutrients (fat, carbs, sugar, fibre, sodium) when it came from a label, and, for a food you scanned, its barcode and that its data came from Open Food Facts.</li>
       <li><strong>My recipes:</strong> recipes you write yourself: the title, a short summary, ingredients with amounts, steps, servings, prep time, tags, and calories and protein per serving (estimated, or your own numbers), and where it came from, a note you can edit (such as "Imported from a photo"). They're private to you: never public, never cached, and not available to the Claude connector.</li>
       <li><strong>Meal photos:</strong> for a meal logged from a photo, a 512 px thumbnail, so you can see what the meal was; a receipt photo keeps none (details in <a href="#photos">Meal, label and receipt photos</a>).</li>
       <li><strong>Water:</strong> each drink's amount and when you logged it, and your daily water goal.</li>
@@ -127,6 +127,15 @@ const updated = '2026-12-02';
       <li><strong>You paste a link</strong> to a recipe page, and the app sends it once to Nokaru's server. Your phone never opens the page itself.</li>
       <li><strong>Nokaru's server fetches that one public page</strong> (following at most three redirects) to read the recipe, with no cookies and nothing about you. When the page has no recipe data, its visible text is sent to Anthropic to be read; that counts as one estimate.</li>
       <li><strong>The link isn't kept.</strong> Neither the link nor the page is stored or logged, on your phone or the server, and nothing about the page is saved unless you save the recipe. Its source then says only the site's name, such as "Imported from example.com", and you can edit it.</li>
+    </ul>
+
+    <h3 id="barcode">Scanning a barcode</h3>
+    <ul>
+      <li><strong>The barcode is read on your phone</strong> from a photo you take or pick, with no Google component. The photo is deleted straight away and never leaves your phone. Only the barcode's digits go to Nokaru's server.</li>
+      <li><strong>The server looks the digits up at <a href="https://world.openfoodfacts.org/">Open Food Facts</a></strong>, an open food database, and sends it nothing about you. Results are cached on the server by barcode only, with no link to you or your account, and no record pairs a barcode with you.</li>
+      <li><strong>Limits:</strong> the server counts your lookups to limit them, stored only as a keyed hash of your account, and deletes the counts within about an hour of their expiring.</li>
+      <li>Food data from Open Food Facts is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL)</a>. You review the food first, then log it as a meal or save it to My foods, stored like any other meal or food.</li>
+      <li>The scan button appears only when your server has barcode lookup turned on.</li>
     </ul>
 
     <h2 id="progress-photos">Progress photos</h2>
@@ -218,6 +227,7 @@ const updated = '2026-12-02';
       <li><strong>Your server's update check:</strong> the app asks your server, now and then, which app version is the oldest still supported. The answer is the same for everyone and the request carries no personal data. If an update is available, tapping it opens the release page on GitHub.</li>
       <li><strong>DuckDuckGo</strong>, only if you tap <em>What it looks like</em> on an exercise. It opens a DuckDuckGo image search in your browser, with a fixed search for that exercise, such as "lat pulldown machine". Nokaru sends no personal data with it: nothing about your account, workouts, gym or weights. DuckDuckGo sees the search like any website visit, under the <a href="https://duckduckgo.com/privacy">DuckDuckGo Privacy Policy</a>.</li>
       <li><strong>Recipe websites</strong>, only when you import a recipe from a link: Nokaru's server fetches the page, so the site sees a request from the server, not from your phone (see <a href="#recipe-link">Importing a recipe from a link</a>).</li>
+      <li><strong>Open Food Facts</strong>, only when you scan a barcode: Nokaru's server sends it only the barcode's digits, never anything about you (see <a href="#barcode">Scanning a barcode</a>).</li>
       <li><strong>Anthropic</strong>, for meal estimates, and, if you connect it, through your own Claude account, as described above.</li>
     </ul>
 

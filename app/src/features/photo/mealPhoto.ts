@@ -15,6 +15,7 @@ import { enqueue } from '@/data/outbox';
 import { deleteQueuedPhoto, writeQueuedPhoto } from '@/data/photoFiles';
 import { PHOTO_FILE, storeServerRow } from '@/data/sync';
 import { LABEL_READ_TIMEOUT_MS } from '@/features/meal/labelPhoto';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** At most this long, the note sent with a photo (the server's cap). */
 export const MAX_PHOTO_NOTE = 500;
@@ -90,7 +91,7 @@ export async function readMealPhoto(jpeg: Uint8Array, note: string, signal?: Abo
     };
   } catch (e) {
     // The error only: never the photo or what was read
-    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('meal photo: read failed', e instanceof Error ? e.message : e);
+    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('meal photo: read failed', errorKind(e));
     return { ok: false, message: mealPhotoMessage(e), ...(e instanceof ApiError && e.kind === 'offline' ? { offline: true } : {}) };
   }
 }
@@ -153,7 +154,7 @@ export async function saveMealPhoto(db: Db, jpeg: Uint8Array, meal: MealPhotoSav
     return { ok: true, clientId };
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) return { ok: true, clientId };
-    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('meal photo: save failed', e instanceof Error ? e.message : e);
+    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('meal photo: save failed', errorKind(e));
     return { ok: false, message: e instanceof ApiError && e.kind === 'offline' ? "Couldn't reach the server · try Save again" : "Couldn't save that · try again" };
   }
 }

@@ -10,6 +10,7 @@ import Barcode from '../../../../modules/nokaru-barcode';
 import { discardCachedPhoto, pickLabelPhoto, type LabelPhotoSource } from '@/features/meal/labelPhoto';
 
 import { isValidGtin } from './gtin';
+import { errorKind } from '@/features/meal/logSafe';
 
 export type ScanResult =
   | { ok: true; code: string }
@@ -36,7 +37,7 @@ export async function scanBarcode(source: LabelPhotoSource): Promise<ScanResult>
     const code = productCode(r.text);
     return code ? { ok: true, code } : { ok: false, reason: 'none' };
   } catch (e) {
-    console.warn('barcode: decode failed', e instanceof Error ? e.message : e);
+    console.warn('barcode: decode failed', errorKind(e));
     return { ok: false, reason: 'failed' };
   } finally {
     discardCachedPhoto(picked.uri);
