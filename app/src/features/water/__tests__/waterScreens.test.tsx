@@ -181,6 +181,8 @@ it('Settings › Water: a saved goal is sent at once when online, and left to sy
 
 it('Settings › Water: set the goal, add "Yeti, 26 oz", and move it first', async () => {
   await renderRouter(routes(), { initialUrl: '/settings/water' });
+  // What the goal is (Research #522 W1): a habit goal, and what changes how much you need
+  expect(screen.getByTestId('water-goal-info')).toHaveTextContent('A habit goal for drinks. Food adds water too, and you need more in heat or after exercise. Thirst is a good guide.');
   // The profile's bounds, in his unit (500–6,000 ml)
   await fireEvent.changeText(screen.getByTestId('water-goal-input'), '250');
   await fireEvent.press(screen.getByTestId('water-goal-save'));
