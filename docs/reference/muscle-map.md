@@ -94,7 +94,7 @@ A training display, not advice.
   - **primary** solid;
   - **secondary** light.
 
-  Below it is a one-line list: "Back · Chest · Front shoulders". On the cover screen the outline sits beside the list at about 96 dp, and the list carries the meaning for TalkBack.
+  Below it is a one-line list: "Back · Chest · Front shoulders". On the cover screen the outline sits beside the list, front and back at 64 dp per view (about 128 × 128 dp; [suggested-libraries.md](suggested-libraries.md)), and the list carries the meaning for TalkBack.
 - **Progress › This week's sets** (App 2): one horizontal bar per group with sets this week (fractional, to 0.5), sorted high to low.
   - **Cover screen:** the top 6 groups, "Show all" for the rest, at 200% text.
   - **No target line on the bars.**

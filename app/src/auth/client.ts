@@ -34,6 +34,8 @@ import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { clearHealthConnection } from '../features/health/healthState';
 import { clearBodyPhotos } from '../features/progress/body/photos/files';
+import { signOutLiveApi } from '../features/gym/live/api';
+import { endLiveForSignOut } from '../features/gym/live/session';
 import { afterSignIn, clearLocalSession, type AuthNotice, type AuthStatus } from './state';
 import { challengeCookieOf, clearChallenge, setChallenge } from './twoStepChallenge';
 
@@ -389,6 +391,14 @@ export async function signOut(notice: AuthNotice = null): Promise<void> {
   // them (auth/state.ts clearLocalSession).
   if (notice == null) clearBodyPhotos();
   // (The reminders are cleared by clearLocalSession below, as on every sign-out, forced ones too)
+  // Live gym logging (mcp-live-gym.md §4): the open session's voice commands are refused and its
+  // snapshot goes, while the token still works. After the photos (App 2): a 401 here must never
+  // run the forced path while photos exist. Capped inside, and never throws or blocks sign-out.
+  try {
+    await endLiveForSignOut(signOutLiveApi);
+  } catch {
+    // Signing out is what matters.
+  }
   try {
     await post('/sign-out', {}, { withToken: true });
   } catch {

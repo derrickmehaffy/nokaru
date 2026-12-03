@@ -106,7 +106,7 @@ Checked 2026-12-02. Labels:
 
 | Piece | Owner | Size |
 |---|---|---|
-| K1: a weekly average from logged days (unlogged days left out), with copy | App 2 | **S** |
+| K1: a weekly average from logged days (unlogged days left out), with copy that says how many days it covers (for example "average of 5 logged days") | App 2 | **S** |
 | K2: per-weekday targets in `computeTargets` with the floor per day, a profile field (a closed list of up to 2 days, and a bounded amount), the settings screen, and tests | Build: Server (shared, contract) + App 2 | **S–M** |
 
 - **Data:** K1 none; K2 one small profile field.
@@ -117,6 +117,14 @@ Checked 2026-12-02. Labels:
 1. **K1, the weekly view:** yes (recommended)?
 2. **K2, planned higher days:** offer it, off by default, or leave it out?
 3. **K3, automatic rollover:** confirm it's left out?
+
+**Decided (PM, 2026-12-02):**
+- **K1:** approved for the backlog.
+- **K3 and K4:** rejected.
+- **K2:** not decided. If it's built (Security):
+  - a closed weekday list (at most 2) and a bounded amount;
+  - the daily floor and medication mode enforced in the shared `computeTargets`, not only hidden in the UI;
+  - connector writes only through a confirm token, if ever added.
 
 ## Sources (read 2026-12-02; abstracts)
 

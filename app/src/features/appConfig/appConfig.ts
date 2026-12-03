@@ -73,7 +73,7 @@ interface AppConfigState {
   gymRepeats: boolean;
   /** The server imports recipes from a link (recipe-import.md §5, `POST /api/recipes/import`): only with `userRecipes`. */
   recipeImportUrl: boolean;
-  /** The server takes live gym commands (mcp-live-gym.md: `liveCommands`): only then the app asks Changes by Claude for gym items (§8a). */
+  /** The server takes live gym snapshots and voice commands (mcp-live-gym.md §4, §9: `liveCommands`): only then the gym day publishes and polls, and the app asks Changes by Claude for gym items (§8a). */
   liveCommands: boolean;
   /** The server stores a profile's `targetsVersion` (targets-v2.md §6): only then the app sends it, offers the update and sets new users up on version 2. */
   targetsVersion: boolean;
@@ -161,8 +161,6 @@ export const serverHasBodyMeasurements = (): boolean => useAppConfig.getState().
 /** Whether the server stores a session's repeat and routine fields (app-config `gymRepeats: true`), as last read. */
 export const serverHasGymRepeats = (): boolean => useAppConfig.getState().gymRepeats;
 
-/** Whether the server takes live gym commands (app-config `liveCommands: true`), as last read. */
-export const serverHasLiveCommands = (): boolean => useAppConfig.getState().liveCommands;
 /** Whether the server stores a profile's targets version (app-config `targetsVersion: true`), as last read. */
 export const serverHasTargetsVersion = (): boolean => useAppConfig.getState().targetsVersion;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
@@ -171,6 +169,8 @@ export const serverHasRecipeImportUrl = (): boolean => {
   return s.userRecipes && s.recipeImportUrl;
 };
 
+/** Whether the server takes live gym snapshots and voice commands (app-config `liveCommands: true`), as last read. */
+export const serverHasLiveCommands = (): boolean => useAppConfig.getState().liveCommands;
 /** Whether the server marks guessed item amounts (app-config `amountQuestions: true`), as last read. */
 export const serverHasAmountQuestions = (): boolean => useAppConfig.getState().amountQuestions;
 

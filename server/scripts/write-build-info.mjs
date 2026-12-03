@@ -5,12 +5,14 @@
  * Where the SHA comes from, first found wins:
  * 1. a commit variable of the build environment (Strapi Cloud documents none: the common names
  *    are tried, and the names of any commit-like variables present are logged, never their values);
- * 2. `git rev-parse --short HEAD`;
- * 3. the checkout's `.git` files read directly, for a build image that has the checkout but no git
+ * 2. `commit-archive.txt`, which `git archive` fills in (`export-subst` in .gitattributes), for a
+ *    build from a GitHub tarball or zip with no `.git`. In a checkout it holds the literal
+ *    placeholder, which isn't a SHA, so git answers. It comes before git because the git sources
+ *    walk up parent directories: an archive extracted inside some other checkout would otherwise
+ *    report that checkout's HEAD;
+ * 3. `git rev-parse --short HEAD`;
+ * 4. the checkout's `.git` files read directly, for a build image that has the checkout but no git
  *    binary (HEAD, then the branch's loose ref or `packed-refs`);
- * 4. `commit-archive.txt`, which `git archive` fills in (`export-subst` in .gitattributes), for a
- *    build from a GitHub tarball or zip with no `.git` at all. In a checkout it holds the literal
- *    placeholder, which isn't a SHA;
  * 5. "unknown".
  * It never fails the build: every error ends in "unknown" and exit code 0.
  */
@@ -102,6 +104,12 @@ export function resolveCommit(env = process.env, cwd = process.cwd()) {
     if (sha) return { commit: sha, source: `env ${name}` };
   }
   try {
+    const fromArchive = shortSha(readFileSync(path.join(cwd, ARCHIVE_FILE), 'utf8'));
+    if (fromArchive) return { commit: fromArchive, source: 'archive' };
+  } catch {
+    // no file
+  }
+  try {
     const out = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
     const sha = shortSha(out.toString());
     if (sha) return { commit: sha, source: 'git' };
@@ -110,12 +118,6 @@ export function resolveCommit(env = process.env, cwd = process.cwd()) {
   }
   const fromFiles = shortSha(readGitHead(cwd));
   if (fromFiles) return { commit: fromFiles, source: 'git files' };
-  try {
-    const fromArchive = shortSha(readFileSync(path.join(cwd, ARCHIVE_FILE), 'utf8'));
-    if (fromArchive) return { commit: fromArchive, source: 'archive' };
-  } catch {
-    // no file
-  }
   return { commit: 'unknown', source: 'none' };
 }
 

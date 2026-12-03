@@ -23,12 +23,14 @@ it existed):
 1. a commit variable of the build environment (`COMMIT_SHA`, `GIT_COMMIT_SHA`, `SOURCE_VERSION`,
    `GITHUB_SHA`, Koyeb's, and others). Strapi Cloud documents none, so the build log lists the
    names of any commit-like variables it saw;
-2. `git rev-parse --short HEAD`;
-3. the checkout's `.git` files, read without the git binary (#516);
-4. `server/commit-archive.txt`, which `git archive` fills in (`export-subst` in
+2. `server/commit-archive.txt`, which `git archive` fills in (`export-subst` in
    `server/.gitattributes`). GitHub's tarball and zip downloads are made by `git archive`, so a
    build from one, with no `.git` at all, still has its SHA. In a checkout the file holds the
-   literal placeholder `$Format:%H$`, which isn't a SHA and is ignored;
+   literal placeholder `$Format:%H$`, which isn't a SHA and is ignored. It comes before git
+   because the git sources walk up parent directories, so an archive extracted inside another
+   checkout would otherwise report that checkout's HEAD;
+3. `git rev-parse --short HEAD`;
+4. the checkout's `.git` files, read without the git binary (#516);
 5. `unknown`.
 
 It never fails the build. At runtime `/api/health` reads `build-info.json`, else
