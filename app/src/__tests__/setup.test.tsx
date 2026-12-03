@@ -36,14 +36,14 @@ const secure = SecureStore as unknown as { __store: Map<string, string> };
 
 // The fictional sample user (constraints.md); never a real person's stats.
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
-// `formulaBasis` is the app's name for the sample user's calorie-formula basis ('male').
+// `formulaBasis` is the app's name for the sample user's calorie-formula basis ('average').
 const SAMPLE = {
-  formulaBasis: 'male',
-  birthDate: '1990-03-10',
-  heightCm: 178,
-  weightKg: 100,
+  formulaBasis: 'average',
+  birthDate: '1968-11-23',
+  heightCm: 191,
+  weightKg: 88,
   activityLevel: 'sedentary',
-  goalWeightKg: 82,
+  goalWeightKg: 70,
 } as const;
 
 type Handler = (body: unknown) => Response | Promise<Response>;
@@ -122,12 +122,12 @@ async function pickBirthDate(month: string, day: string, year: string) {
   await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
 }
 
-/** The sample user's values in metric, so they're exact (178 cm, 100 kg, 82 kg). */
+/** The sample user's values in metric, so they're exact (191 cm, 88 kg, 70 kg). */
 async function fillSampleUser() {
   await fireEvent.press(screen.getByRole('radio', { name: 'Metric units' }));
   await fireEvent.changeText(screen.getByLabelText('Height in centimetres'), String(SAMPLE.heightCm));
-  await pickBirthDate('March', '10', '1990');
-  await fireEvent.press(screen.getByRole('radio', { name: 'Male-typical' }));
+  await pickBirthDate('November', '23', '1968');
+  await fireEvent.press(screen.getByRole('radio', { name: 'In between (average)' }));
   await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
   await fireEvent.press(continueButton());
   await waitFor(() => expect(screen).toHavePathname('/setup/2'));
@@ -139,7 +139,7 @@ async function fillSampleUser() {
 function seedAboutYou() {
   useSetupDraft.setState({
     units: 'metric',
-    heightCmText: '178',
+    heightCmText: '191',
     heightCm: SAMPLE.heightCm,
     birthDate: SAMPLE.birthDate,
     formulaBasis: SAMPLE.formulaBasis,
@@ -185,22 +185,22 @@ describe('setup', () => {
     expect(screen.getByRole('radio', { name: 'Imperial units' })).toBeChecked();
 
     expect(continueButton()).toBeDisabled();
-    await fireEvent.changeText(screen.getByLabelText('Height, feet'), '5');
-    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
+    await fireEvent.changeText(screen.getByLabelText('Height, feet'), '6');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '3');
     expect(continueButton()).toBeDisabled();
-    await pickBirthDate('March', '10', '1990');
-    expect(screen.getByRole('button', { name: /^Birth date, 10 March 1990/ })).toBeOnTheScreen();
+    await pickBirthDate('November', '23', '1968');
+    expect(screen.getByRole('button', { name: /^Birth date, 23 November 1968/ })).toBeOnTheScreen();
     expect(continueButton()).toBeDisabled();
-    await fireEvent.press(screen.getByRole('radio', { name: 'Male-typical' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'In between (average)' }));
     expect(continueButton()).toBeDisabled();
     await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
     expect(continueButton()).toBeEnabled();
 
-    // Stored metric, whole cm (ruling I1): 5′ 10″ is 178 cm.
+    // Stored metric, whole cm (ruling I1): 6′ 3″ is 191 cm.
     expect(useSetupDraft.getState()).toMatchObject({
-      heightCm: 178,
-      birthDate: '1990-03-10',
-      formulaBasis: 'male',
+      heightCm: 191,
+      birthDate: '1968-11-23',
+      formulaBasis: 'average',
       activityLevel: 'sedentary',
     });
 
@@ -209,36 +209,36 @@ describe('setup', () => {
     expect(continueButton()).toBeDisabled();
   });
 
-  it("with the sample user's values the reveal shows 1,830 kcal and 145 g", async () => {
+  it("with the sample user's values the reveal shows 1,550 kcal and 125 g", async () => {
     await startSetup();
     await screen.findByText('About you');
     await fillSampleUser();
 
-    expect(await screen.findByText('1,830')).toBeOnTheScreen();
-    expect(screen.getByText('145')).toBeOnTheScreen();
-    // proteinDayFor(145) = floor5(0.85 × 145) = 120.
-    expect(screen.getByText(/120 g counts as a protein day/)).toBeOnTheScreen();
+    expect(await screen.findByText('1,550')).toBeOnTheScreen();
+    expect(screen.getByText('125')).toBeOnTheScreen();
+    // proteinDayFor(125) = floor5(0.85 × 125) = 105.
+    expect(screen.getByText(/105 g counts as a protein day/)).toBeOnTheScreen();
     expect(screen.getByText(/A moderate deficit below a mostly sitting day/)).toBeOnTheScreen();
     // Steps have no number yet: "Your baseline" (cover) or "Baseline" (inner panel).
     expect(screen.getByText(/Baseline$/i)).toBeOnTheScreen();
     expect(continueButton()).toBeEnabled();
   });
 
-  it('imperial input 5′10″ shows 1,830 kcal and 145 g', async () => {
+  it('imperial input 6′3″ shows 1,550 kcal and 125 g', async () => {
     await startSetup();
-    await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '5');
-    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
-    await pickBirthDate('March', '10', '1990');
-    await fireEvent.press(screen.getByRole('radio', { name: 'Male-typical' }));
+    await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '6');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '3');
+    await pickBirthDate('November', '23', '1968');
+    await fireEvent.press(screen.getByRole('radio', { name: 'In between (average)' }));
     await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
     await fireEvent.press(continueButton());
     await waitFor(() => expect(screen).toHavePathname('/setup/2'));
-    // 100 kg and 82 kg in pounds, as a person would type them.
-    await fireEvent.changeText(screen.getByLabelText('Starting weight in pounds'), '220.5');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in pounds'), '180.8');
+    // 88 kg and 70 kg in pounds, as a person would type them.
+    await fireEvent.changeText(screen.getByLabelText('Starting weight in pounds'), '194');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in pounds'), '154.3');
 
-    expect(await screen.findByText('1,830')).toBeOnTheScreen();
-    expect(screen.getByText('145')).toBeOnTheScreen();
+    expect(await screen.findByText('1,550')).toBeOnTheScreen();
+    expect(screen.getByText('125')).toBeOnTheScreen();
   });
 
   it('a goal at or above the start weight shows a note and Continue stays enabled', async () => {
@@ -263,8 +263,8 @@ describe('setup', () => {
 
     seedAboutYou();
     await startSetup('/setup/2');
-    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '88');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '70');
     await fireEvent.press(await finishButton());
 
     await waitFor(() => expect(screen).toHavePathname('/'));
@@ -272,13 +272,13 @@ describe('setup', () => {
     expect(putCalls()).toHaveLength(1);
     expect(putCalls()[0].body).toEqual({
       data: {
-        heightCm: 178,
-        birthDate: '1990-03-10',
+        heightCm: 191,
+        birthDate: '1968-11-23',
         // formulaBasis only: never the deprecated `sex`.
-        formulaBasis: 'male',
+        formulaBasis: 'average',
         activityLevel: 'sedentary',
-        startWeightKg: 100,
-        goalWeightKg: 82,
+        startWeightKg: 88,
+        goalWeightKg: 70,
         // Noon UTC on the 28th is already the 29th in Auckland.
         startDate: '2026-11-29',
         units: 'metric',
@@ -300,12 +300,12 @@ describe('setup', () => {
     handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
     seedAboutYou();
     await startSetup('/setup/2');
-    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '88');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '70');
     await fireEvent.press(await finishButton());
     await waitFor(() => expect(screen).toHavePathname('/'));
     await waitFor(() => expect(db.select().from(weightEntries).all()).toHaveLength(1));
-    expect(db.select().from(weightEntries).all()[0]).toMatchObject({ weightKg: 100, localDate: '2026-11-29' });
+    expect(db.select().from(weightEntries).all()[0]).toMatchObject({ weightKg: 88, localDate: '2026-11-29' });
   });
 
   it('the start weight becomes the first weigh-in, only once', async () => {
@@ -315,16 +315,16 @@ describe('setup', () => {
       useSetupDraft.getState().setUnits('imperial');
       await startSetup('/setup/2');
       await fireEvent.changeText(await screen.findByLabelText('Starting weight in pounds'), startLb);
-      await fireEvent.changeText(screen.getByLabelText('Goal weight in pounds'), '181');
+      await fireEvent.changeText(screen.getByLabelText('Goal weight in pounds'), '154');
       await fireEvent.press(await finishButton());
       await waitFor(() => expect(screen).toHavePathname('/'));
     };
-    await finishWith('220.4');
+    await finishWith('194.1');
     const rows = db.select().from(weightEntries).all();
     expect(rows).toHaveLength(1);
     // The device's own date at the pinned clock (setup/2 dates it in deviceTimeZone()).
     const today = localDateOf(new Date(NOW_ISO), deviceTimeZone());
-    expect(rows[0]).toMatchObject({ weightKg: lbToKg(220.4), localDate: today, source: 'manual', externalId: null });
+    expect(rows[0]).toMatchObject({ weightKg: lbToKg(194.1), localDate: today, source: 'manual', externalId: null });
     expect(db.select().from(outbox).all()).toEqual([
       expect.objectContaining({ entity: 'weight_entries', op: 'create', clientId: rows[0].clientId }),
     ]);
@@ -333,7 +333,7 @@ describe('setup', () => {
     serverProfile = null;
     useAuth.getState().reset();
     useSetupDraft.getState().reset();
-    await finishWith('219.0');
+    await finishWith('193.0');
     expect(putCalls()).toHaveLength(2);
     expect(db.select().from(weightEntries).all()).toHaveLength(1);
   });
@@ -342,8 +342,8 @@ describe('setup', () => {
     handlers['PUT /api/me/profile'] = () => json(500, { error: { status: 500 } });
     seedAboutYou();
     await startSetup('/setup/2');
-    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '88');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '70');
     await fireEvent.press(await finishButton());
     expect(await screen.findByText('Couldn’t save. Try again.')).toBeOnTheScreen();
     expect(db.select().from(weightEntries).all()).toHaveLength(0);
@@ -354,8 +354,8 @@ describe('setup', () => {
 
     seedAboutYou();
     await startSetup('/setup/2');
-    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '88');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '70');
     await fireEvent.press(await finishButton());
 
     expect(await screen.findByText('Couldn’t save. Try again.')).toBeOnTheScreen();
@@ -363,7 +363,7 @@ describe('setup', () => {
     // Not kept for a later sync: setup waits for the server (no profile on the device yet)
     expect(Storage.getItemSync(PROFILE_PATCH_KEY)).toBeNull();
     // The inputs are kept (step 2 shows them again on Back)
-    expect(useSetupDraft.getState()).toMatchObject({ startWeightText: '100', goalWeightText: '82' });
+    expect(useSetupDraft.getState()).toMatchObject({ startWeightText: '88', goalWeightText: '70' });
 
     // Retry once the server is back.
     handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
@@ -386,8 +386,8 @@ describe('setup', () => {
 
     seedAboutYou();
     await startSetup('/setup/2');
-    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '88');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '70');
     await fireEvent.press(await finishButton());
 
     expect(await screen.findByText('Too small')).toBeOnTheScreen();
@@ -395,9 +395,9 @@ describe('setup', () => {
     expect(screen).toHavePathname('/setup/2');
     // The refused patch is discarded; the inputs stay in the draft
     expect(Storage.getItemSync(PROFILE_PATCH_KEY)).toBeNull();
-    expect(screen.getByLabelText('Goal weight in kilograms')).toHaveDisplayValue('82');
+    expect(screen.getByLabelText('Goal weight in kilograms')).toHaveDisplayValue('70');
     // Editing the field clears its error.
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '83');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '71');
     expect(screen.queryByText('Too small')).toBeNull();
   });
 
@@ -408,14 +408,14 @@ describe('setup', () => {
 
   it('the draft survives a remount (fold/unfold)', async () => {
     await startSetup();
-    await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '5');
-    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
+    await fireEvent.changeText(await screen.findByLabelText('Height, feet'), '6');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '3');
     await fireEvent.press(screen.getByRole('radio', { name: 'Female-typical' }));
     await act(async () => screen.unmount());
 
     await startSetup();
-    expect(await screen.findByLabelText('Height, feet')).toHaveDisplayValue('5');
-    expect(screen.getByLabelText('Height, inches')).toHaveDisplayValue('10');
+    expect(await screen.findByLabelText('Height, feet')).toHaveDisplayValue('6');
+    expect(screen.getByLabelText('Height, inches')).toHaveDisplayValue('3');
     expect(screen.getByRole('radio', { name: 'Female-typical' })).toBeChecked();
   });
 });
@@ -438,9 +438,9 @@ describe('formula basis (owner decision)', () => {
     expect(screen.queryByLabelText(/\bsex\b/i)).toBeNull();
 
     // Everything else filled: still no Continue without a basis.
-    await fireEvent.changeText(screen.getByLabelText('Height, feet'), '5');
-    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '10');
-    await pickBirthDate('March', '10', '1990');
+    await fireEvent.changeText(screen.getByLabelText('Height, feet'), '6');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '3');
+    await pickBirthDate('November', '23', '1968');
     await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
     expect(continueButton()).toBeDisabled();
     expect(useSetupDraft.getState().formulaBasis).toBeNull();
@@ -457,18 +457,18 @@ describe('formula basis (owner decision)', () => {
     handlers['PUT /api/me/profile'] = (body) => json(200, savedProfile(body));
     useSetupDraft.setState({
       units: 'metric',
-      heightCmText: '178',
+      heightCmText: '191',
       heightCm: SAMPLE.heightCm,
       birthDate: SAMPLE.birthDate,
       formulaBasis: 'average',
       activityLevel: 'sedentary',
     });
     await startSetup('/setup/2');
-    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
-    // Male 1,830, female 1,630; the midpoint constant gives 1,730.
-    expect(await screen.findByText('1,730')).toBeOnTheScreen();
-    expect(screen.getByText('145')).toBeOnTheScreen();
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '88');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '70');
+    // Male 1,650, female 1,450; the midpoint constant gives 1,550.
+    expect(await screen.findByText('1,550')).toBeOnTheScreen();
+    expect(screen.getByText('125')).toBeOnTheScreen();
 
     await fireEvent.press(await finishButton());
     await waitFor(() => expect(screen).toHavePathname('/'));
@@ -489,15 +489,15 @@ describe('formula basis (owner decision)', () => {
       });
     useSetupDraft.setState({
       units: 'metric',
-      heightCmText: '178',
+      heightCmText: '191',
       heightCm: SAMPLE.heightCm,
       birthDate: SAMPLE.birthDate,
       formulaBasis: 'average',
       activityLevel: 'sedentary',
     });
     await startSetup('/setup/2');
-    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '88');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '70');
     await fireEvent.press(await finishButton());
     expect(
       await screen.findByText(
@@ -511,16 +511,16 @@ describe('formula basis (owner decision)', () => {
   it('the usual day is label-only: Active keeps the ×1.2 target', async () => {
     useSetupDraft.setState({
       units: 'metric',
-      heightCmText: '178',
+      heightCmText: '191',
       heightCm: SAMPLE.heightCm,
       birthDate: SAMPLE.birthDate,
-      formulaBasis: 'male',
+      formulaBasis: 'average',
       activityLevel: 'moderate',
     });
     await startSetup('/setup/2');
-    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '100');
-    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '82');
-    expect(await screen.findByText('1,830')).toBeOnTheScreen();
+    await fireEvent.changeText(await screen.findByLabelText('Starting weight in kilograms'), '88');
+    await fireEvent.changeText(screen.getByLabelText('Goal weight in kilograms'), '70');
+    expect(await screen.findByText('1,550')).toBeOnTheScreen();
   });
 
   it("an older server's `sex` issue maps to the basis field", () => {

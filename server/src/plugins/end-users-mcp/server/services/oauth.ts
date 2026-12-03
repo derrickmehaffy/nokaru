@@ -39,6 +39,9 @@ type GrantRef = { id: number; revokedAt: string | Date | null; user?: { document
 type CodeRow = { id: number; clientId: string; redirectUri: string; codeChallenge: string; resource: string; scope: string; family: string | null; expiresAt: string | Date; usedAt: string | Date | null; grant: GrantRef };
 type TokenRow = { id: number; kind: string; family: string; clientId: string; resource: string; scope: string; expiresAt: string | Date; rotatedAt: string | Date | null; revokedAt: string | Date | null; grant: GrantRef };
 
+/** This server's resources a token may be issued for (each connector's; mcp-live-gym.md §7). */
+const resources = (expected: string | string[]): string[] => (Array.isArray(expected) ? expected : [expected]);
+
 const GRANT_POPULATE = { grant: { select: ['id', 'revokedAt'], populate: { user: { select: ['documentId'] } } } };
 
 /**
@@ -153,7 +156,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** grant_type=authorization_code. */
-    async exchangeCode(input: Record<string, unknown>, expectedResource: string, now = new Date()): Promise<TokenResponse> {
+    async exchangeCode(input: Record<string, unknown>, expectedResource: string | string[], now = new Date()): Promise<TokenResponse> {
       const { code, client_id: clientId, redirect_uri: redirectUri, code_verifier: verifier, resource } = input;
       if (typeof code !== 'string' || !code || code.length > 512) throw new GrantError('invalid_request', 'code is required');
       if (typeof clientId !== 'string' || !clientId) throw new GrantError('invalid_client', 'client_id is required');
@@ -170,7 +173,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (row.redirectUri !== redirectUri) throw new GrantError('invalid_grant', 'redirect_uri does not match');
       if (!verifyPkce(verifier, row.codeChallenge)) throw new GrantError('invalid_grant', 'PKCE verification failed');
       if (resource !== undefined && resource !== row.resource) throw new GrantError('invalid_target', 'resource does not match');
-      if (row.resource !== expectedResource) throw new GrantError('invalid_target', 'resource does not match');
+      if (!resources(expectedResource).includes(row.resource)) throw new GrantError('invalid_target', 'resource does not match');
       if (!row.grant || row.grant.revokedAt) throw new GrantError('invalid_grant', 'access was revoked');
       await standing(row.grant, now);
       const parts = row.scope.split(' ');
@@ -181,7 +184,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** grant_type=refresh_token: rotation, a grace window for a retry, reuse detection. */
-    async refresh(input: Record<string, unknown>, expectedResource: string, now = new Date()): Promise<TokenResponse> {
+    async refresh(input: Record<string, unknown>, expectedResource: string | string[], now = new Date()): Promise<TokenResponse> {
       const { refresh_token: raw, client_id: clientId, resource, scope: askedScope } = input;
       if (typeof raw !== 'string' || !raw || raw.length > 512) throw new GrantError('invalid_request', 'refresh_token is required');
       if (typeof clientId !== 'string' || !clientId) throw new GrantError('invalid_client', 'client_id is required');
@@ -192,7 +195,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (row.clientId !== clientId) throw new GrantError('invalid_grant', 'refresh token was issued to another client');
       if (new Date(row.expiresAt).getTime() <= now.getTime()) throw new GrantError('invalid_grant', 'refresh token expired');
       if (resource !== undefined && resource !== row.resource) throw new GrantError('invalid_target', 'resource does not match');
-      if (row.resource !== expectedResource) throw new GrantError('invalid_target', 'resource does not match');
+      if (!resources(expectedResource).includes(row.resource)) throw new GrantError('invalid_target', 'resource does not match');
       if (!row.grant || row.grant.revokedAt) throw new GrantError('invalid_grant', 'access was revoked');
       await standing(row.grant, now);
       const granted = row.scope.split(' ');

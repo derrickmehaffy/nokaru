@@ -82,6 +82,11 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::me.connected-apps.revokeAll'),
   route('api::me.claude-changes.list'),
   route('api::me.claude-changes.undo'),
+  // Live gym logging (mcp-live-gym.md §2–§3): the snapshot and the commands, the caller's own only
+  route('api::live-session.live.put'),
+  route('api::live-session.live.remove'),
+  route('api::live-session.live.pending'),
+  route('api::live-session.live.result'),
   route('api::me.me.patchProfile'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))

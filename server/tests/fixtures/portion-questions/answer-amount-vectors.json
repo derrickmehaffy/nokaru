@@ -1,0 +1,102 @@
+{
+  "version": "1.0",
+  "contract": "docs/contracts/portion-questions.md",
+  "factors": { "small": 0.6, "medium": 1, "large": 1.5 },
+  "answer": [
+    {
+      "note": "small, round numbers: × 0.6, the portion gets (small), the flag goes",
+      "input": { "item": { "name": "Rice", "portion": "1 bowl (about 1½ cups), assumed medium", "calories": 300, "proteinG": 6, "amountGuess": true }, "size": "small" },
+      "expected": { "name": "Rice", "portion": "1 bowl (about 1½ cups), assumed medium (small)", "calories": 180, "proteinG": 3.6 }
+    },
+    {
+      "note": "medium: the numbers and the portion unchanged, the flag goes",
+      "input": { "item": { "name": "Rice", "portion": "1 bowl (about 1½ cups), assumed medium", "calories": 300, "proteinG": 6, "amountGuess": true }, "size": "medium" },
+      "expected": { "name": "Rice", "portion": "1 bowl (about 1½ cups), assumed medium", "calories": 300, "proteinG": 6 }
+    },
+    {
+      "note": "large, round numbers: × 1.5, the portion gets (large)",
+      "input": { "item": { "name": "Rice", "portion": "1 bowl (about 1½ cups), assumed medium", "calories": 300, "proteinG": 6, "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Rice", "portion": "1 bowl (about 1½ cups), assumed medium (large)", "calories": 450, "proteinG": 9 }
+    },
+    {
+      "note": "small, odd numbers: 129 kcal, 2.58 g → 2.6 g",
+      "input": { "item": { "name": "Curry sauce", "portion": "about 1/2 cup, assumed medium", "calories": 215, "proteinG": 4.3, "amountGuess": true }, "size": "small" },
+      "expected": { "name": "Curry sauce", "portion": "about 1/2 cup, assumed medium (small)", "calories": 129, "proteinG": 2.6 }
+    },
+    {
+      "note": "large, odd numbers: 322.5 kcal rounds half-up to 323, 6.45 g to 6.5 g (exact, not float)",
+      "input": { "item": { "name": "Curry sauce", "portion": "about 1/2 cup, assumed medium", "calories": 215, "proteinG": 4.3, "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Curry sauce", "portion": "about 1/2 cup, assumed medium (large)", "calories": 323, "proteinG": 6.5 }
+    },
+    {
+      "note": "protein half-up at 0.1 g: 1.25 × 0.6 = 0.75 → 0.8",
+      "input": { "item": { "name": "Salad dressing", "portion": "2 tbsp, assumed medium", "calories": 140, "proteinG": 1.25, "amountGuess": true }, "size": "small" },
+      "expected": { "name": "Salad dressing", "portion": "2 tbsp, assumed medium (small)", "calories": 84, "proteinG": 0.8 }
+    },
+    {
+      "note": "zero stays zero",
+      "input": { "item": { "name": "Black coffee", "portion": "1 mug, assumed medium", "calories": 0, "proteinG": 0, "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Black coffee", "portion": "1 mug, assumed medium (large)", "calories": 0, "proteinG": 0 }
+    },
+    {
+      "note": "quantity scaled too (small), unit unchanged",
+      "input": { "item": { "name": "Pasta", "portion": "1 cup, assumed medium", "calories": 220, "proteinG": 8.1, "quantity": 1, "unit": "cup", "amountGuess": true }, "size": "small" },
+      "expected": { "name": "Pasta", "portion": "1 cup, assumed medium (small)", "calories": 132, "proteinG": 4.9, "quantity": 0.6, "unit": "cup" }
+    },
+    {
+      "note": "quantity scaled too (large): 12.15 g protein → 12.2",
+      "input": { "item": { "name": "Pasta", "portion": "1 cup, assumed medium", "calories": 220, "proteinG": 8.1, "quantity": 1, "unit": "cup", "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Pasta", "portion": "1 cup, assumed medium (large)", "calories": 330, "proteinG": 12.2, "quantity": 1.5, "unit": "cup" }
+    },
+    {
+      "note": "medium leaves quantity and unit as they are",
+      "input": { "item": { "name": "Pasta", "portion": "1 cup, assumed medium", "calories": 220, "proteinG": 8.1, "quantity": 1, "unit": "cup", "amountGuess": true }, "size": "medium" },
+      "expected": { "name": "Pasta", "portion": "1 cup, assumed medium", "calories": 220, "proteinG": 8.1, "quantity": 1, "unit": "cup" }
+    },
+    {
+      "note": "quantity to 3 decimals, half-up: 0.333 × 0.6 = 0.1998 → 0.2",
+      "input": { "item": { "name": "Rolled oats", "portion": "1/3 cup", "calories": 100, "proteinG": 3.5, "quantity": 0.333, "unit": "cup", "amountGuess": true }, "size": "small" },
+      "expected": { "name": "Rolled oats", "portion": "1/3 cup (small)", "calories": 60, "proteinG": 2.1, "quantity": 0.2, "unit": "cup" }
+    },
+    {
+      "note": "quantity to 3 decimals, half-up: 0.333 × 1.5 = 0.4995 → 0.5; 5.25 g protein → 5.3",
+      "input": { "item": { "name": "Rolled oats", "portion": "1/3 cup", "calories": 100, "proteinG": 3.5, "quantity": 0.333, "unit": "cup", "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Rolled oats", "portion": "1/3 cup (large)", "calories": 150, "proteinG": 5.3, "quantity": 0.5, "unit": "cup" }
+    },
+    {
+      "note": "grams scale like any unit",
+      "input": { "item": { "name": "Chicken thigh", "portion": "150 g, assumed medium", "calories": 315, "proteinG": 37.2, "quantity": 150, "unit": "g", "amountGuess": true }, "size": "small" },
+      "expected": { "name": "Chicken thigh", "portion": "150 g, assumed medium (small)", "calories": 189, "proteinG": 22.3, "quantity": 90, "unit": "g" }
+    },
+    {
+      "note": "a quantity the 10,000 cap would refuse drops quantity and unit (rescaling off), the numbers still scale",
+      "input": { "item": { "name": "Watermelon", "portion": "8000 g", "calories": 2400, "proteinG": 48.8, "quantity": 8000, "unit": "g", "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Watermelon", "portion": "8000 g (large)", "calories": 3600, "proteinG": 73.2 }
+    },
+    {
+      "note": "no quantity: none appears",
+      "input": { "item": { "name": "Stir-fry", "portion": "1 plate, assumed medium", "calories": 520, "proteinG": 24.4, "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Stir-fry", "portion": "1 plate, assumed medium (large)", "calories": 780, "proteinG": 36.6 }
+    },
+    {
+      "note": "the portion is trimmed before the suffix",
+      "input": { "item": { "name": "Soup", "portion": " 1 bowl ", "calories": 180, "proteinG": 7, "amountGuess": true }, "size": "small" },
+      "expected": { "name": "Soup", "portion": "1 bowl (small)", "calories": 108, "proteinG": 4.2 }
+    },
+    {
+      "note": "an empty portion becomes the size alone",
+      "input": { "item": { "name": "Soup", "portion": "", "calories": 180, "proteinG": 7, "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Soup", "portion": "large", "calories": 270, "proteinG": 10.5 }
+    },
+    {
+      "note": "a 200-character portion is cut so the result stays within 200",
+      "input": { "item": { "name": "Greens", "portion": "1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl o", "calories": 40, "proteinG": 3, "amountGuess": true }, "size": "large" },
+      "expected": { "name": "Greens", "portion": "1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, 1 bowl of mixed greens, (large)", "calories": 60, "proteinG": 4.5 }
+    },
+    {
+      "note": "an item without the flag answers the same way (the caller decides whether to ask)",
+      "input": { "item": { "name": "Toast", "portion": "1 slice", "calories": 80, "proteinG": 2.6 }, "size": "small" },
+      "expected": { "name": "Toast", "portion": "1 slice (small)", "calories": 48, "proteinG": 1.6 }
+    }
+  ]
+}

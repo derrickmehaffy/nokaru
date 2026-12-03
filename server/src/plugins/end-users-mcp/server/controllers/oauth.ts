@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 import type { Core } from '@strapi/strapi';
 
-import { PLUGIN_PATH, allScopes, endpoints } from '../config';
+import { MCP_CONNECTORS, PLUGIN_PATH, allScopes, connectorOfResource, endpoints, resourceNameOf, resourceOf, type McpConnector } from '../config';
 import { ClientError } from '../lib/cimd';
 import { isLoopback, isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
 import { translator, type CopyKey } from '../lib/copy';
@@ -105,6 +105,8 @@ interface AuthorizeRequest {
   state?: string;
   codeChallenge: string;
   resource: string;
+  /** The connector the resource names (mcp-live-gym.md §7): the main one, or the gym one. */
+  connector: McpConnector;
   scope: string;
   offline: boolean;
   /** The request's own parameters, to carry through the sign-in and consent forms. */
@@ -123,7 +125,7 @@ function redirectWith(redirectUri: string, params: Record<string, string | undef
 
 async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise<Parsed> {
   const config = pluginConfig();
-  const { issuer, resource } = endpoints(config, ctx.origin);
+  const { issuer } = endpoints(config, ctx.origin);
   let client: ResolvedClient;
   try {
     client = await svc('clients').resolve(input.client_id);
@@ -141,7 +143,10 @@ async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise
 
   if (input.response_type !== 'code') return fail('unsupported_response_type', 'response_type must be code');
   if (input.code_challenge_method !== 'S256' || !isPkceValue(input.code_challenge)) return fail('invalid_request', 'PKCE with S256 is required');
-  if (input.resource !== resource) return fail('invalid_target', 'resource must be this server’s MCP endpoint');
+  // One of this server's connectors, exactly: the grant and its tokens are bound to it
+  const connector = connectorOfResource(config, input.resource, ctx.origin);
+  if (!connector) return fail('invalid_target', 'resource must be this server’s MCP endpoint');
+  const resource = resourceOf(config, connector, ctx.origin);
   const scope = parseScope(input.scope, allScopes(config));
   if (!scope) return fail('invalid_scope', `only ${[...allScopes(config), 'offline_access'].join(', ')} can be granted`);
 
@@ -155,7 +160,7 @@ async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise
     scope: str(input.scope),
     state,
   };
-  return { ok: true, req: { client, redirectUri, state, codeChallenge: input.code_challenge as string, resource, scope: scope.scope, offline: scope.offline, params } };
+  return { ok: true, req: { client, redirectUri, state, codeChallenge: input.code_challenge as string, resource, connector, scope: scope.scope, offline: scope.offline, params } };
 }
 
 const authorizePath = `${PLUGIN_PATH}/authorize`;
@@ -192,7 +197,7 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
     consentPage(tr(), {
       action: `${authorizePath}/consent`,
       fields,
-      resourceName: config.resourceName,
+      resourceName: resourceNameOf(config, req.connector),
       // A metadata document is named by its client_id host; a registered client only by where this
       // request sends the code (SEC-024), so a claude.ai callback in its list can't lend it a name
       clientHost: req.client.kind === 'cimd' ? req.client.clientHost : toLoopback ? 'an app on this computer' : redirect.hostname,
@@ -202,8 +207,9 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
       loopbackOnly: toLoopback,
       redirectOrigin: redirect.origin,
       privacyPolicyUrl: config.privacyPolicyUrl,
-      areas: svc('registry').consentAreas(),
+      areas: svc('registry').consentAreas(req.connector),
       writeOffered: asksWrite(req.scope),
+      connector: req.connector,
     })
   );
 }
@@ -307,8 +313,9 @@ export default () => ({
     }
     // Per-area levels (M7a): exactly what this screen offered and the user picked; none registered
     // means the old screen and the legacy grant
-    const consentAreas = svc('registry').consentAreas() as ConsentArea[];
-    const areas = consentAreas.length > 0 ? levelsFromForm(form, consentAreas, form.decision, asksWrite(req.scope) ? WRITE_OFFER : READ_OFFER) : undefined;
+    // A connector offers only its own areas: a gym grant can hold nothing but `gym` (mcp-live-gym.md §7)
+    const consentAreas = svc('registry').consentAreas(req.connector) as ConsentArea[];
+    const areas = consentAreas.length > 0 || req.connector !== 'main' ? levelsFromForm(form, consentAreas, form.decision, asksWrite(req.scope) ? WRITE_OFFER : READ_OFFER) : undefined;
     // M7b: the write scope is granted only when the user picked at least one `write` level (never
     // on the old screen), whatever the client asked for
     const scope = grantedScope(req.scope, Boolean(areas && Object.values(areas).includes('write')));
@@ -320,8 +327,9 @@ export default () => ({
       clientId: req.client.clientId,
       clientHost: req.client.kind === 'cimd' ? req.client.clientHost : new URL(req.redirectUri).hostname,
       scope,
-      includeHealthConnect: areas ? areas.health_connect === 'read' : form.include_health_connect === '1',
+      includeHealthConnect: req.connector === 'main' && (areas ? areas.health_connect === 'read' : form.include_health_connect === '1'),
       areas,
+      connector: req.connector,
     });
     await svc('clients').touch(req.client.clientId);
     const code = await svc('oauth').createCode({
@@ -339,7 +347,8 @@ export default () => ({
   async token(ctx: Ctx) {
     if (await limited(ctx, 'token')) return;
     const form = formOf(ctx);
-    const { resource } = endpoints(pluginConfig(), ctx.origin);
+    // One authorization server for both connectors: a code or refresh token keeps its own resource
+    const resource = MCP_CONNECTORS.map((c) => resourceOf(pluginConfig(), c, ctx.origin));
     try {
       let answer;
       if (form.grant_type === 'authorization_code') answer = await svc('oauth').exchangeCode(form, resource);

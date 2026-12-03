@@ -3,7 +3,7 @@ import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
-import { labelRows, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
+import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
 import { plainText } from '../services/off';
 
@@ -53,6 +53,18 @@ const checkBody = (row: Record<string, unknown>) => {
   if (issue) refuse(issue.code, issue.path[0], issue.message);
 };
 const SESSION = 'api::workout-session.workout-session';
+/**
+ * eased-sets.md §1: a warm-up is never eased. `eased` is cleared on one, never refused, because older
+ * apps send it back unchanged and their user may mark that set as a warm-up.
+ */
+const clearEasedWarmups = (row: Record<string, unknown>) => {
+  if (!Array.isArray(row.sets)) return;
+  row.sets = (row.sets as Array<Record<string, unknown>>).map((set) => {
+    if (set?.warmup !== true || !('eased' in set)) return set;
+    const { eased: _eased, ...rest } = set;
+    return rest;
+  });
+};
 /** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
 const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
 /** gym-repeats.md §1: the first rule a session's repeat fields break, as its 400. Messages name the field only. */
@@ -163,6 +175,26 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
   };
 
   /**
+   * activity.md §2 (`totalKcal`, QA 3 on #511): an `enrichment` object that leaves out the
+   * `totalKcal` key, with no `activeKcal`, keeps the stored total. Apps 1.4–1.6 don't know the key:
+   * their re-read sends a whole new object without it, and nothing would read the total again.
+   * Current apps always send the key (`null` when there's none), so their read still replaces it.
+   */
+  const keepTotalKcal = (next: unknown, stored: unknown): unknown => {
+    if (!next || typeof next !== 'object' || 'totalKcal' in next) return next;
+    if ((next as { activeKcal?: unknown }).activeKcal != null) return next;
+    const total = stored && typeof stored === 'object' ? (stored as { totalKcal?: unknown }).totalKcal : undefined;
+    if (typeof total !== 'number') return next;
+    const merged = { ...(next as object), totalKcal: total } as { activeKcal?: unknown; totalKcal: number };
+    // The never-both rule on the merged object too (security on #511), not only on what was sent
+    if (merged.activeKcal != null) refuse('total_and_active_kcal', 'totalKcal', 'totalKcal only when activeKcal is null');
+    return merged;
+  };
+  /** Whether an `enrichment` value would take a stored total (keepTotalKcal). */
+  const mayKeepTotal = (next: unknown) =>
+    !!next && typeof next === 'object' && !('totalKcal' in next) && (next as { activeKcal?: unknown }).activeKcal == null;
+
+  /**
    * activity.md §2: the v1.4.0 gym-session fields a 1.3.0 app doesn't know. It replaces `sets` and
    * `cardio` whole, so a field it **omits** keeps the stored value, copied only from the caller's own
    * stored session; `null` clears it; with no stored match there is none.
@@ -177,9 +209,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     };
     const blocks = Array.isArray(kept.cardio) ? (kept.cardio as Array<Record<string, unknown>>) : null;
     const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
-    const needCardio = !!blocks?.some((_, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt'));
+    const needCardio = !!blocks?.some((b, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt') || mayKeepTotal(b.enrichment));
     const SET_KEPT = ['doneAt', 'hr'];
-    const needSets = !!sets?.some((set, i) => set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key)));
+    // eased-sets.md §2: `eased` is kept whether or not the set is done
+    const needSets = !!sets?.some((set, i) => (set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key))) || omits(raw.sets, i, 'eased'));
     if (!needCardio && !needSets) return;
     const row = await ownRow(ctx, ['cardio', 'sets']);
     if (!row) return;
@@ -190,17 +223,18 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         if (!before || before.kind !== block.kind) return block;
         const out = { ...block };
         for (const key of ['enrichment', 'startedAt']) if (omits(raw.cardio, i, key) && before[key] != null) out[key] = before[key];
+        if (!omits(raw.cardio, i, 'enrichment')) out.enrichment = keepTotalKcal(out.enrichment, before.enrichment);
         return out;
       });
     }
     if (sets && needSets) {
       const stored = Array.isArray(row.sets) ? (row.sets as Array<Record<string, unknown> | null>) : [];
       kept.sets = sets.map((set, i) => {
-        if (set.done !== true) return set;
         const before = stored.find((s) => s && s.exerciseId === set.exerciseId && s.setIndex === set.setIndex);
         if (!before) return set;
         const out = { ...set };
-        for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
+        if (set.done === true) for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
+        if (omits(raw.sets, i, 'eased') && typeof before.eased === 'boolean') out.eased = before.eased;
         return out;
       });
     }
@@ -243,6 +277,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         changed = true;
         const out = { ...stored };
         if (patch.enrichment === null) delete out.enrichment;
+        // A patch without the totalKcal key keeps the stored total through keepSessionExtras, which
+        // runs over the patched blocks right after this (QA 3 on #541): one place, not two
         else out.enrichment = patch.enrichment;
         return out;
       });
@@ -373,6 +409,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (hasItems && Array.isArray(created.items)) {
         const tidy = (created.items as Item[]).map(tidyItem);
         created.items = labelRows(tidy, { servings: Number(created.servings ?? 1) || 1, foods: await ownFoods(ctx, tidy) });
+        // portion-questions.md §1, §3: only the estimator sets the flag, so a create drops every
+        // client-sent one (App 3 and Security on #561: the app answers on the review before Save).
+        // The server's own estimate, which runs after this, sets them under the code limits
+        created.items = limitAmountGuesses(created.items as Item[], { none: true });
         checkItemNutrients(created.items);
       }
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
@@ -387,6 +427,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         checkFoodBarcode(created);
       }
       if (config.uid === USER_RECIPE) plainSource(created);
+      if (config.uid === SESSION) clearEasedWarmups(created);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
@@ -395,6 +436,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
+      // activity.md §2: a top-level enrichment without the totalKcal key keeps the stored total
+      if ((config.uid === ACTIVITY || config.uid === SESSION) && mayKeepTotal(kept.enrichment)) {
+        const stored = await ownRow(ctx, ['enrichment']);
+        if (stored) kept.enrichment = keepTotalKcal(kept.enrichment, stored.enrichment);
+      }
       // A correction re-estimates: it can't come with numbers of the user's own (meal-finetune.md §C)
       if (config.uid === MEAL && typeof kept.correction === 'string' && ['items', 'calories', 'proteinG'].some((key) => sent.has(key))) {
         refuse('correction_with_numbers', 'correction', 'A correction is sent without items, calories or proteinG');
@@ -410,6 +456,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           storedServings: stored?.servings ?? 1,
           foods: await ownFoods(ctx, merged),
         });
+        // portion-questions.md §3: the merge keeps or clears the flag, never adds it; a fixed row and
+        // a saved meal carry none
+        kept.items = limitAmountGuesses(kept.items as Item[], { none: config.uid === SAVED });
         checkItemNutrients(kept.items);
         // A food the user removed stays removed: a re-estimate won't bring it back (meal-finetune.md
         // §C addendum). Server-owned, never sent back in reads
@@ -473,6 +522,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         return lockedSession(ctx, async () => {
           await applyHeartRatePatches(ctx, kept);
           if (Array.isArray(kept.cardio) || Array.isArray(kept.sets)) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
+          clearEasedWarmups(kept);
           body.data = kept;
           await next();
         });
