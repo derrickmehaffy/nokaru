@@ -8,10 +8,16 @@
  * later, Start now, swaps, skipped slots, warm-ups first and a repeat's lifts all come from the same
  * code as the screen.
  *
- * A set's `setIndex` here is the live one (liveSetIndex): warm-up rows by their place among the
- * lift's warm-ups (0, 1, …), working sets from LIVE_WORKING_BASE up by their own number. The ramp
- * coming or going with the weight then never moves a working set's index, so a command sent against
- * an older snapshot can't land on another set.
+ * A set's `setIndex` here is its live key (contract §2, as #554 words it: warm-ups 0…8, working
+ * set n at 9 + n). Each row is given its key once, the first time it's published (stampLiveKeys),
+ * and keeps it through every edit that keeps the row: a warm-up made a working set keeps its own, and
+ * a working set renumbered behind it keeps its own. A key is never given to another row in the same
+ * session, even after its row is gone. So a command made against an older snapshot ticks the set it
+ * named, or names no set and is refused (`changed`), never a different set (Security on #554).
+ *
+ * Bounds (QA 3 on #554): every key is below 60 and unique within its lift. A row that can't get one
+ * (a 10th warm-up, or no key left under 60) makes its whole lift unkeyed: that lift is left out of
+ * the snapshot's queue and exercises, so voice can't target it, and the rest still publishes.
  */
 import { LiveExerciseId, LiveSnapshot, LIVE_MAX_EXERCISES, LIVE_MAX_QUEUE, LIVE_MAX_SETS_PER_EXERCISE, kgToLb, lbToKg, type LiveSetRef, type WeightUnit } from '@nokaru/shared';
 
@@ -21,8 +27,11 @@ import { MAX_WEIGHT } from '../plan';
 import type { PlateSetup } from '../plates';
 import { nextUndoneSet } from '../reveal';
 
-/** Working set n is live setIndex LIVE_WORKING_BASE + n − 1; warm-ups take 0 up to it. */
+/** Working set n's first-choice key is LIVE_WORKING_BASE + n − 1 (9 + n); warm-ups take 0…LIVE_MAX_WARMUP_KEY. */
 export const LIVE_WORKING_BASE = 10;
+export const LIVE_MAX_WARMUP_KEY = 8;
+/** Every key is below this (the shared setIndex bound). */
+export const LIVE_KEY_LIMIT = 60;
 /** The snapshot's reps bound (the shared WorkoutSet bound). */
 const MAX_REPS = 50;
 
@@ -34,12 +43,62 @@ export function liveExerciseId(x: Pick<SlotDraft, 'exercise'>, slot: SlotId): st
   return LiveExerciseId.safeParse(id).success ? id : 'user';
 }
 
-/** Row `row`'s live setIndex (see the top of this file). */
+/** Row `row`'s live key, or -1 while it has none (never published). */
 export function liveSetIndex(sets: readonly DraftSet[], row: number): number {
-  const s = sets[row];
-  if (s.warmup) return sets.slice(0, row).filter((o) => o.warmup).length;
-  return LIVE_WORKING_BASE + s.setIndex - 1;
+  return sets[row]?.liveKey ?? -1;
 }
+
+const firstFree = (taken: Set<number>, from: number, to: number): number | null => {
+  for (let k = from; k <= to; k++) if (!taken.has(k)) return k;
+  return null;
+};
+
+/**
+ * The draft with a live key on every row of the lifts done this session (see the top of this
+ * file): a row keeps its key; a new one takes its first choice (a warm-up the first free of
+ * 0…8, working set n 9 + n) when that key was never given in this lift, else the first free key
+ * from 10 up to 59, else none. `d` itself when nothing changes.
+ */
+export function stampLiveKeys(d: GymDraft): GymDraft {
+  let exercises: GymDraft['exercises'] | null = null;
+  let used: NonNullable<NonNullable<GymDraft['live']>['used']> | null = null;
+  for (const slot of possibleSlots(d)) {
+    const x = d.exercises[slot];
+    const taken = new Set(d.live?.used?.[slot] ?? []);
+    const seen = new Set<number>();
+    let changed = false;
+    const sets = x.sets.map((row) => {
+      const k = row.liveKey;
+      if (k !== undefined && !seen.has(k)) {
+        seen.add(k);
+        taken.add(k);
+        return row;
+      }
+      const natural = row.warmup ? null : LIVE_WORKING_BASE + row.setIndex - 1;
+      const key = row.warmup
+        ? firstFree(taken, 0, LIVE_MAX_WARMUP_KEY)
+        : natural !== null && natural < LIVE_KEY_LIMIT && !taken.has(natural)
+          ? natural
+          : firstFree(taken, LIVE_WORKING_BASE, LIVE_KEY_LIMIT - 1);
+      changed = true;
+      const { liveKey: _old, ...rest } = row;
+      if (key === null) return rest;
+      seen.add(key);
+      taken.add(key);
+      return { ...rest, liveKey: key };
+    });
+    if (!changed) continue;
+    exercises ??= { ...d.exercises };
+    exercises[slot] = { ...x, sets };
+    used ??= { ...d.live?.used };
+    used[slot] = [...taken].sort((a, b) => a - b);
+  }
+  if (!exercises) return d;
+  return { ...d, exercises, live: { ...d.live, used: used! } };
+}
+
+/** Every row of the lift has its key (else the lift is left out of the snapshot). */
+export const liftKeyed = (d: GymDraft, slot: SlotId): boolean => d.exercises[slot].sets.every((s) => s.liveKey !== undefined);
 
 /** The set as the snapshot names it. */
 export function liveRef(d: GymDraft, slot: SlotId, row: number): LiveSetRef {
@@ -56,7 +115,7 @@ export function findLiveSet(d: GymDraft, ref: LiveSetRef): { slot: SlotId; row: 
   for (const slot of possibleSlots(d)) {
     const x = d.exercises[slot];
     if (liveExerciseId(x, slot) !== ref.exerciseId) continue;
-    const row = x.sets.findIndex((_, i) => liveSetIndex(x.sets, i) === ref.setIndex);
+    const row = x.sets.findIndex((r) => r.liveKey !== undefined && r.liveKey === ref.setIndex);
     if (row >= 0) found.push({ slot, row });
   }
   return found.length === 1 ? found[0] : null;
@@ -119,9 +178,13 @@ function planned(d: GymDraft, slot: SlotId, row: number, units: WeightUnit, plat
  * The snapshot for the draft, or null when it doesn't pass the shared schema (it never should: the
  * values are clamped to its bounds and the lists cut to its lengths).
  */
-export function buildSnapshot(d: GymDraft, input: SnapshotInput): LiveSnapshot | null {
+export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapshot | null {
   const { units, platesOf } = input;
-  const order = liveQueue(d).slice(0, LIVE_MAX_QUEUE);
+  // Keys as publishDraft stores them (it stamps the same way first, so these are the stored ones).
+  const d = stampLiveKeys(draft);
+  const order = liveQueue(d)
+    .filter((o) => liftKeyed(d, o.slot))
+    .slice(0, LIVE_MAX_QUEUE);
   const queue = order.map(({ slot, row }) => liveRef(d, slot, row));
 
   let current: LiveSnapshot['current'] = null;
@@ -156,7 +219,7 @@ export function buildSnapshot(d: GymDraft, input: SnapshotInput): LiveSnapshot |
   const rest = d.rest && d.rest.endAt > input.now ? new Date(d.rest.endAt).toISOString() : null;
 
   const exercises = slotOrder(d)
-    .filter((slot) => possibleSlots(d).includes(slot))
+    .filter((slot) => possibleSlots(d).includes(slot) && liftKeyed(d, slot))
     .slice(0, LIVE_MAX_EXERCISES)
     .map((slot) => {
       const x = d.exercises[slot];

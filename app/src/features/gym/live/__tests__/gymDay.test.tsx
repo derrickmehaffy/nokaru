@@ -19,7 +19,7 @@ import { listSessions } from '../../data';
 import { DRAFT_KEY, loadDraft, saveDraft, type GymDraft } from '../../draft';
 import { GymDayScreen } from '../../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../../readiness';
-import { LIVE_OUTBOX_KEY } from '../outbox';
+import { LIVE_OUTBOX_KEY, liveFlushing } from '../outbox';
 import { findLiveSet, LIVE_WORKING_BASE } from '../snapshot';
 import { resetLiveState } from '../session';
 import { createFakeLiveServer, doLaterCmd, liveDraft, OTHER_SESSION, SESSION, setDone, T0, uuid, type FakeLiveServer } from '../testing';
@@ -64,7 +64,8 @@ let server: FakeLiveServer;
 let db: Db;
 let appHandlers: ((s: AppStateStatus) => void)[];
 
-beforeEach(() => {
+beforeEach(async () => {
+  await liveFlushing();
   setClock(() => NOW);
   db = createDb('memory');
   server = createFakeLiveServer();
@@ -139,7 +140,7 @@ describe('publishing', () => {
     await fireEvent.press(screen.getByTestId(`toggle-leg-press-0`));
     await settle();
     expect(server.state.calls).toEqual([]);
-    expect(stored().live).toBeUndefined();
+    expect(stored().live?.version).toBeUndefined();
   });
 
   it('offline: only the newest snapshot goes once the network is back', async () => {
@@ -163,11 +164,13 @@ describe('polling and applying', () => {
     await waitFor(() => expect(server.statusOf(uuid(1))).toEqual({ status: 'applied', refusal: null }));
     const row = legRow();
     expect(stored().exercises['leg-press'].sets[row]).toMatchObject({ done: true, reps: 9, byVoice: true });
-    expect(screen.getByTestId(`voice-leg-press-${row}`)).toBeTruthy();
+    expect(screen.getByTestId(`voice-leg-press-${row}`, { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByLabelText(`Leg press ${fmt('lift.set', { n: 1 })}${copy['live.byVoice.a11y']}`)).toBeTruthy();
-    expect(screen.getByTestId('toast')).toHaveTextContent(fmt('live.added', { n: 1, setsWord: 'set' }));
-    // The rest started from `at`
-    expect(stored().rest?.endAt).toBe(NOW - 20_000 + 90_000);
+    expect(screen.getByTestId('toast')).toHaveTextContent(fmt('live.added', { n: 1, setsWord: 'set' }), { exact: false });
+    expect(screen.getByLabelText(copy['live.undo'])).toBeTruthy();
+    // The rest started from `at` (20 s ago on the rest timer's clock)
+    expect(stored().rest!.endAt - Date.now()).toBeLessThanOrEqual(70_000);
+    expect(stored().rest!.endAt - Date.now()).toBeGreaterThan(60_000);
     // Republished: the set is no longer queued
     await waitFor(() => expect(puts()[puts().length - 1].queue).not.toContainEqual(LEG_SET1));
   });
@@ -179,7 +182,7 @@ describe('polling and applying', () => {
     const row = legRow();
     await fireEvent.press(screen.getByLabelText(copy['live.undo']));
     expect(stored().exercises['leg-press'].sets[row].done).toBe(false);
-    expect(screen.queryByTestId(`voice-leg-press-${row}`)).toBeNull();
+    expect(screen.queryByTestId(`voice-leg-press-${row}`, { includeHiddenElements: true })).toBeNull();
     await waitFor(() => expect(puts()[puts().length - 1].queue).toContainEqual(LEG_SET1));
     expect(server.statusOf(uuid(1))?.status).toBe('applied');
   });
@@ -211,7 +214,9 @@ describe('polling and applying', () => {
       expect(gets()).toBe(2);
       await appTo('active');
       expect(gets()).toBe(3);
-      view.unmount();
+      await act(async () => {
+        await view.unmount();
+      });
       await act(async () => {
         jest.advanceTimersByTime(20_000);
       });
@@ -228,6 +233,7 @@ describe('polling and applying', () => {
     server.add({ ...setDone(1, LEG_SET1), reps: 99 });
     server.add(setDone(2, LEG_SET1));
     server.add(doLaterCmd(3));
+    await appTo('background');
     await appTo('active');
     await waitFor(() => expect(server.statusOf(uuid(3))?.status).toBe('applied'));
     expect(server.statusOf(uuid(1))).toEqual({ status: 'refused', refusal: 'invalid' });

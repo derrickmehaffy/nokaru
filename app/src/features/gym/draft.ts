@@ -61,6 +61,12 @@ export interface DraftSet {
    * Device-only: toSessionInput never sends it.
    */
   byVoice?: true;
+  /**
+   * The set's key in the live snapshot (live/snapshot.ts stampLiveKeys), given once when it's first
+   * published and kept through every edit that keeps the row (a warm-up made a working set keeps
+   * its own). Device-only: toSessionInput never sends it.
+   */
+  liveKey?: number;
 }
 
 /**
@@ -317,6 +323,8 @@ export interface LiveDraft {
   results?: Record<string, LiveResult>;
   /** Each applied set_done, by its clientId (for undo). */
   ticks?: Record<string, LiveTick>;
+  /** Per slot, every live key ever given this session: a key is never reused for another row. */
+  used?: Partial<Record<SlotId, number[]>>;
 }
 
 /** Weights for a repeat: the usual suggestion per exercise, or that session's own top working weight. */
@@ -953,11 +961,13 @@ function cleanSet(s: DraftSet): DraftSet {
   const okWeight = s.weight === undefined || (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0);
   const okAdjusted = s.adjusted === undefined || s.adjusted === true;
   const okVoice = s.byVoice === undefined || s.byVoice === true;
-  if (okWeight && okAdjusted && okVoice) return s;
+  const okKey = s.liveKey === undefined || (Number.isInteger(s.liveKey) && s.liveKey >= 0 && s.liveKey < 60);
+  if (okWeight && okAdjusted && okVoice && okKey) return s;
   const out = { ...s };
   if (!okWeight) delete out.weight;
   if (!okAdjusted) delete out.adjusted;
   if (!okVoice) delete out.byVoice;
+  if (!okKey) delete out.liveKey;
   return out;
 }
 const cleanSets = (sets: DraftSet[]): DraftSet[] => (sets.every((s) => cleanSet(s) === s) ? sets : sets.map(cleanSet));
@@ -997,6 +1007,12 @@ function liveDraftOf(v: unknown): LiveDraft | null {
   if (typeof v.version === 'number' && Number.isInteger(v.version) && v.version >= 0) out.version = v.version;
   if (v.held === true) out.held = true;
   if (isObj(v.results)) out.results = Object.fromEntries(Object.entries(v.results).filter(([, r]) => isResult(r))) as Record<string, LiveResult>;
+  if (isObj(v.used)) {
+    const used = Object.entries(v.used).filter(
+      ([slot, keys]) => (SLOTS as readonly string[]).includes(slot) && Array.isArray(keys) && keys.every((k) => Number.isInteger(k) && k >= 0 && k < 60),
+    );
+    out.used = Object.fromEntries(used) as LiveDraft['used'];
+  }
   if (isObj(v.ticks)) out.ticks = Object.fromEntries(Object.entries(v.ticks).filter(([, t]) => isTick(t))) as Record<string, LiveTick>;
   return out;
 }

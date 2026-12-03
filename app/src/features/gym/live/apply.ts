@@ -24,6 +24,8 @@ import { findLiveSet, liveRef, type PlatesOf } from './snapshot';
 export interface ApplyContext {
   /** The app clock now: doneAt is never later. */
   now: number;
+  /** Date.now(), the rest timer's clock (timer.ts); defaults to `now`. */
+  wallNow?: number;
   platesOf?: PlatesOf;
 }
 
@@ -102,10 +104,13 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): { draft: 
   // running that started later (a tap since) stays.
   const after_ = { afterSlot: slot, afterIndex: slotOrder(next).indexOf(slot) };
   const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : undefined;
-  const rest = newRest(doneAt, nextLabelAfter(next, slot, after_.afterIndex), seconds, after_);
   const running = next.rest;
   const runningStart = running ? running.endAt - running.durationMs : -Infinity;
-  if (rest.endAt > ctx.now && doneAt >= runningStart) next = { ...next, rest };
+  // The rest runs on the rest timer's clock: `at` is placed on it by its distance from now.
+  const wall = ctx.wallNow ?? ctx.now;
+  const restAt = wall - (ctx.now - doneAt);
+  const rest = newRest(restAt, nextLabelAfter(next, slot, after_.afterIndex), seconds, after_);
+  if (rest.endAt > wall && restAt >= runningStart) next = { ...next, rest };
   return { draft: next, result: applied, tick: { slot, ref: liveRef(d, slot, row), before, after } };
 }
 

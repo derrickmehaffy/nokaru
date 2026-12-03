@@ -10,7 +10,7 @@ import { loadDraft, saveDraft, type GymDraft, type LiveResult } from '../draft';
 import { liveApi, type LiveApi } from './api';
 import { applyLiveCommands, type ApplyContext, type ApplyOutcome } from './apply';
 import { clearLiveOutbox, enqueueDelete, enqueuePut, enqueueResults, flushLive, onPutAnswer } from './outbox';
-import { buildSnapshot, snapshotKey, type SnapshotInput } from './snapshot';
+import { buildSnapshot, snapshotKey, stampLiveKeys, type SnapshotInput } from './snapshot';
 
 /** How long Finish, discard and sign-out wait on the server before going ahead without it. */
 export const LIVE_WAIT_MS = 4_000;
@@ -70,14 +70,16 @@ const lastKey = new Map<string, string>();
  */
 export function publishDraft(d: GymDraft, input: Omit<SnapshotInput, 'version'>): GymDraft {
   if (!serverHasLiveCommands() || d.live?.held) return d;
-  const version = d.live?.version === undefined ? 0 : d.live.version + 1;
-  const snapshot = buildSnapshot(d, { ...input, version });
+  // Each row's key is given once and kept in the draft (snapshot.ts stampLiveKeys)
+  const stamped = stampLiveKeys(d);
+  const version = stamped.live?.version === undefined ? 0 : stamped.live.version + 1;
+  const snapshot = buildSnapshot(stamped, { ...input, version });
   if (!snapshot) return d;
   const key = snapshotKey(snapshot);
-  if (lastKey.get(d.clientId) === key) return d;
+  if (lastKey.get(d.clientId) === key) return stamped;
   lastKey.set(d.clientId, key);
   enqueuePut(snapshot);
-  return { ...d, live: { ...d.live, version } };
+  return { ...stamped, live: { ...stamped.live, version } };
 }
 
 // --- polling -----------------------------------------------------------------------------------

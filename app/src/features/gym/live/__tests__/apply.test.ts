@@ -75,10 +75,10 @@ describe('set_done', () => {
 
   it('…or to the plates the gym has for that machine (at or below)', () => {
     const plates: PlateSetup = { family: 'leg-press', base: 100, available: [45, 25, 10], unit: 'lb', unitMismatch: false };
-    // 100 kg = 220.5 lb; sled 100 + 2×(45+10) = 210 is the most at or below
-    expect(liftWeight(100, 'kg', 'lb', plates)).toBe(210);
+    // 100 kg = 220.5 lb; sled 100 + 2×(25+25+10) = 220 is the most at or below
+    expect(liftWeight(100, 'kg', 'lb', plates)).toBe(220);
     const out = applyLiveCommands(liveDraft(), [setDone(1, LEG_SET1, { weight: 100, unit: 'kg' })], { ...ctx, platesOf: (s: SlotId) => (s === 'leg-press' ? plates : null) });
-    expect(setAt(out.draft, LEG_SET1).weight).toBe(210);
+    expect(setAt(out.draft, LEG_SET1).weight).toBe(220);
   });
 
   it('a converted weight past 2000 is invalid', () => {

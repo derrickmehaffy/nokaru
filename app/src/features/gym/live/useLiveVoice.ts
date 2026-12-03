@@ -7,7 +7,7 @@
  *  - applies them (live/apply.ts), shows "{n} sets added by voice" with Undo, and republishes;
  *  - stops for good when a later session holds voice logging, saying so once.
  */
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import type { WeightUnit } from '@nokaru/shared';
 
@@ -38,6 +38,9 @@ export interface LiveVoiceOptions {
   api?: LiveApi;
 }
 
+/** Only the background and the brief inactive state stop polling (an unknown state doesn't). */
+const inForeground = (s: string | null | undefined): boolean => s !== 'background' && s !== 'inactive';
+
 /** The user's unit (the profile's), the snapshot's. */
 export function userUnit(units: string | undefined): WeightUnit {
   return units === 'metric' ? 'kg' : 'lb';
@@ -55,12 +58,8 @@ export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, 
   const units = userUnit(useProfile((s) => s.profile?.units));
   const session = draft.clientId;
   const held = draft.live?.held === true;
-  const [voice, setVoice] = useState(() => voiceOn(session));
-  useEffect(() => {
-    setVoice(voiceOn(session));
-    return onVoiceChange(() => setVoice(voiceOn(session)));
-  }, [session]);
-  const [foreground, setForeground] = useState(() => AppState.currentState === 'active' || AppState.currentState == null);
+  const voice = useSyncExternalStore(onVoiceChange, () => voiceOn(session));
+  const [foreground, setForeground] = useState(() => inForeground(AppState.currentState));
 
   // The latest of everything the callbacks read, so the timers never hold an old draft.
   const live = useRef({ platesOf, onRest, units, api });
@@ -74,8 +73,9 @@ export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, 
     const d = draftRef.current;
     const next = publishDraft(d, { units, now: clockNow(), platesOf: live.current.platesOf });
     if (next === d) return;
-    update((x) => (x.clientId === next.clientId ? { ...x, live: { ...x.live, version: next.live!.version } } : x));
-    void flushLive(live.current.api);
+    // The same draft still (publishDraft ran on it just now): keep its keys and version.
+    update((x) => (x === d ? next : x));
+    if (next.live?.version !== d.live?.version) void flushLive(live.current.api);
   }, [flag, open, held, draft, units, draftRef, update]);
 
   // --- a later session took over: stop, and say so once -----------------------------------------
@@ -102,7 +102,7 @@ export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, 
     if (!canPollRef.current) return Promise.resolve();
     if (polling.current) return polling.current;
     const run = (async () => {
-      const out = await pollLive(session, () => draftRef.current, () => ({ now: clockNow(), platesOf: live.current.platesOf }), live.current.api);
+      const out = await pollLive(session, () => draftRef.current, () => ({ now: clockNow(), wallNow: Date.now(), platesOf: live.current.platesOf }), live.current.api);
       if (!out) return;
       const before = draftRef.current;
       if (out.draft !== before) {
@@ -126,27 +126,26 @@ export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, 
   // The app's own state: polling only in the foreground; once on every return to it.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s: AppStateStatus) => {
-      const fg = s === 'active';
+      const fg = inForeground(s);
+      // Back in the foreground: the poll below (on `foreground`) runs once.
       setForeground(fg);
-      if (!fg) return;
-      if (liveOutboxPending()) void flushLive(live.current.api);
-      void poll();
+      if (fg && liveOutboxPending()) void flushLive(live.current.api);
     });
     return () => sub.remove();
-  }, [poll]);
+  }, []);
 
   // Every 5 s while the screen is mounted (and anything queued is retried on the same beat).
   useEffect(() => {
     if (!flag || !open || !foreground) return;
     const id = setInterval(() => {
-      if (AppState.currentState != null && AppState.currentState !== 'active') return;
+      if (!inForeground(AppState.currentState)) return;
       if (liveOutboxPending()) void flushLive(live.current.api);
       void poll();
     }, LIVE_POLL_MS);
     return () => clearInterval(id);
   }, [flag, open, foreground, poll]);
 
-  // A first poll as soon as voice is known to be on.
+  // A first poll as soon as voice is known to be on, and once on every return to the foreground.
   useEffect(() => {
     if (canPoll && foreground) void poll();
   }, [canPoll, foreground, poll]);

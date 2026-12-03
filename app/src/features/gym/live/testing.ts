@@ -11,6 +11,7 @@ import type { GymRow } from '@/features/gyms/schema';
 import type { SlotId } from '../library';
 import { syncWarmups } from '../warmupSync';
 import type { LiveApi } from './api';
+import { stampLiveKeys } from './snapshot';
 
 export const T0 = Date.parse('2026-12-02T18:00:00.000Z');
 export const SESSION = 'c0000000-0000-4000-8000-000000000001';
@@ -28,13 +29,14 @@ const NO_LAST_USED: Record<SlotId, string | null> = {
 
 export const bigBox = (): GymRow => ({ clientId: 'g-big', equipment: PRESETS['big-box'] }) as unknown as GymRow;
 
-/** Session 1 at the big-box gym, every lift at `weight` lb (leg press 100), warm-ups synced (auto). */
+/** Session 4 (plan week 2: two working sets a lift) at the big-box gym, every lift at `weight` lb (leg press 100), warm-ups synced (auto), keys stamped. */
 export function liveDraft(o: { weight?: Partial<Record<SlotId, string>>; clientId?: string } = {}): GymDraft {
-  const d = createDraft({ clientId: o.clientId ?? SESSION, sequenceNo: 1, localDate: '2026-12-02', now: T0, gym: bigBox(), lastUsed: NO_LAST_USED, last: {} });
+  const d = createDraft({ clientId: o.clientId ?? SESSION, sequenceNo: 4, localDate: '2026-12-02', now: T0, gym: bigBox(), lastUsed: NO_LAST_USED, last: {} });
   const weights: Record<string, string> = { 'leg-press': '100', 'chest-press': '50', 'seated-row': '60', 'lat-pulldown': '70', 'seated-leg-curl': '40', 'shoulder-press': '30', ...o.weight };
   const exercises = { ...d.exercises };
   for (const slot of Object.keys(exercises) as SlotId[]) exercises[slot] = { ...exercises[slot], weightText: weights[slot] ?? '' };
-  return syncWarmups({ ...d, exercises }, { mode: 'auto' });
+  // As published once: every row has its live key (snapshot.ts stampLiveKeys)
+  return stampLiveKeys(syncWarmups({ ...d, exercises }, { mode: 'auto' }));
 }
 
 /** A set_done command as the server stores it. */
