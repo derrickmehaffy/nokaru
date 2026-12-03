@@ -32,12 +32,15 @@ describe('MCP tool lint rules', () => {
     ['updateWeight', "export const f = (w: any) => w.updateWeight({});\n"],
     ['deleteDayOff', "export const f = (w: any) => w.deleteDayOff({});\n"],
     ['removeWeighIn', "export const removeWeighIn = () => 1;\n"],
-  ])('M7b req. 11: naming %s (weights and days off are insert-only) fails lint', async (_name, code) => {
+    ['deleteWater', "export const f = (w: any) => w.deleteWater({});\n"],
+    ['updateDrink', "export const updateDrink = () => 1;\n"],
+  ])('M7b req. 11: naming %s (weights, days off and water are insert-only) fails lint', async (_name, code) => {
     expect(await lint(code)).toContain('no-restricted-syntax');
   });
 
   it('M7b: the insert-only writers pass lint', async () => {
     expect(await lint("export const f = (w: { logWeight(): Promise<void>; markDayOff(): Promise<void> }) => w.logWeight().then(() => w.markDayOff());\n")).not.toContain('no-restricted-syntax');
+    expect(await lint("export const f = (w: { logWater(): Promise<void> }) => w.logWater();\n")).not.toContain('no-restricted-syntax');
   });
 
   it('fetch, and the http modules, are refused', async () => {

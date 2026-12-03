@@ -203,8 +203,8 @@ export interface WriteAnswer {
 
 /**
  * The writes an MCP write tool gets (M7b, lib/mcp-write.ts): each bound to the verified grant, and
- * a tool gets **only its own** (the others are absent). Weights and days off are insert-only: there
- * is no update or delete for them (mcp-write.md requirement 11).
+ * a tool gets **only its own** (the others are absent). Weights, days off and water are insert-only:
+ * there is no update or delete for them (mcp-write.md requirement 11).
  */
 export interface OwnedWriters {
   logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
@@ -214,10 +214,17 @@ export interface OwnedWriters {
   updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
   /** A tombstone, as the app's delete (req. 10). */
   deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+  /** One drink, in ml (food-ideas.md, MCP parity): insert-only, as a weigh-in. */
+  logWater?(input: { clientId: string; amountMl: number; localDate?: string }): Promise<WaterAnswer>;
   /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
   logSet?(input: LogSetInput): Promise<LiveAnswer>;
   doLater?(input: { clientId: string }): Promise<LiveAnswer>;
   undoLast?(input: { clientId: string }): Promise<LiveAnswer>;
+}
+
+/** What `log_water` answers: the entry, and the amount stored (null on a retry, which never re-reads it). */
+export interface WaterAnswer extends WriteAnswer {
+  amountMl: number | null;
 }
 
 /** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */

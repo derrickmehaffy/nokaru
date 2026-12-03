@@ -244,10 +244,10 @@ describe('mark_day_off (req. 11, 14)', () => {
 });
 
 describe('insert-only (req. 11)', () => {
-  it('no writer can update or delete a weigh-in or a day off', () => {
+  it('no writer can update or delete a weigh-in, a day off or a drink of water', () => {
     const methods = writerMethods();
-    expect(methods.sort()).toEqual(['deleteMeal', 'logMeal', 'logWeight', 'markDayOff', 'updateMeal']);
-    for (const m of methods) expect(m).not.toMatch(/^(update|delete|remove|edit|patch|set|restore|undo|upsert).*(Weight|WeighIn|DayOff|DaysOff)/i);
+    expect(methods.sort()).toEqual(['deleteMeal', 'logMeal', 'logWater', 'logWeight', 'markDayOff', 'updateMeal']);
+    for (const m of methods) expect(m).not.toMatch(/^(update|delete|remove|edit|patch|set|restore|undo|upsert).*(Weight|WeighIn|DayOff|DaysOff|Water|Drink)/i);
   });
 
   it('a tool gets only its own writer; an unknown tool gets none', () => {
@@ -323,6 +323,7 @@ describe('the marker is server-owned (C6, req. 18 and 21)', () => {
   it.each([
     ['weight-entries', { measuredAt: new Date().toISOString(), localDate: '2026-02-01', weightKg: 80, source: 'manual', externalId: null }],
     ['day-offs', { localDate: '2026-02-02', note: null }],
+    ['water-entries', { loggedAt: new Date().toISOString(), localDate: '2026-02-04', amountMl: 250, source: 'manual' }],
     ['meal-entries', { localDate: '2026-02-03', eatenAt: new Date().toISOString(), slot: 'lunch', description: 'Soup', calories: 300, proteinG: 10, source: 'manual', items: [] }],
   ])('the app’s create and update (the sync push, an outbox replay) can’t set the marker on %s', async (path, data) => {
     const u = await seed(`Marker ${path}`);
@@ -336,7 +337,7 @@ describe('the marker is server-owned (C6, req. 18 and 21)', () => {
     expect(updated.body.data).toMatchObject({ addedBy: null, lastEditedBy: null, byClient: null });
     // A replay of the same create changes nothing either
     await request().post(`/api/${path}`).set(as(u.token)).send({ data: { clientId, ...data, ...MARKER } });
-    const uid = { 'weight-entries': WEIGHT, 'day-offs': DAY_OFF, 'meal-entries': 'api::meal-entry.meal-entry' }[path] as string;
+    const uid = { 'weight-entries': WEIGHT, 'day-offs': DAY_OFF, 'meal-entries': 'api::meal-entry.meal-entry', 'water-entries': 'api::water-entry.water-entry' }[path] as string;
     const stored = await q(uid).findOne({ where: { clientId } });
     expect(stored).toMatchObject({ addedBy: null, lastEditedBy: null, byClient: null });
   });

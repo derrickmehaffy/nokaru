@@ -4,7 +4,7 @@
  */
 import { randomBytes } from 'node:crypto';
 
-import { AREAS, HEALTH_AREAS, UID_AREA, effectiveAreas, legacyAreas, unmappedUids } from '../../src/lib/mcp-areas';
+import { AREAS, HEALTH_AREAS, NOT_IN_LEGACY, UID_AREA, effectiveAreas, legacyAreas, unmappedUids } from '../../src/lib/mcp-areas';
 import { AreaDenied, listOwned } from '../../src/lib/owned';
 import { TOOL_AREAS } from '../../src/lib/mcp-tool-areas';
 import { nokaruTools } from '../../src/mcp-tools';
@@ -76,10 +76,13 @@ afterAll(async () => {
 });
 
 
-/** Every read tool (a write tool needs the write scope and a `write` level, M7b). */
-// The main connector's read tools: workout_status is the gym connector's (mcp-live-gym.md §7)
+/**
+ * Every read tool a legacy grant sees (a write tool needs the write scope and a `write` level, M7b):
+ * the main connector's (workout_status is the gym connector's, mcp-live-gym.md §7), less those that
+ * need an area the legacy wording never named (list_water)
+ */
 const READ_TOOLS = Object.entries(TOOL_AREAS)
-  .filter(([name, needs]) => !needs.write && name !== 'workout_status')
+  .filter(([name, needs]) => !needs.write && name !== 'workout_status' && !(needs.all ?? []).some((a) => NOT_IN_LEGACY.includes(a)))
   .map(([name]) => name)
   .sort();
 

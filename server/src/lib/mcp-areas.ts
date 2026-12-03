@@ -27,7 +27,9 @@ export const AREAS = {
   gym: 'read',
   checkins: 'read',
   steps: 'read',
-  water: 'read',
+  // food-ideas.md, MCP parity: `log_water` (an insert, marked and undoable as a weigh-in). A grant
+  // stored at read stays at read: write needs a fresh consent; legacy grants never hold water
+  water: 'write',
   targets: 'read',
   health_connect: 'read',
   hurt_reports: 'read',
@@ -93,7 +95,7 @@ export type Areas = Partial<Record<Area, Level>>;
  * explicit allowlist (the version strings don't sort). A grant on any other version, or none, reads
  * no activity sessions even with `gym` at read: its screen said "gym sessions and gyms".
  */
-export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = ['draft-B-areas-2026-12-01', 'draft-B-areas-write-2026-12-01'];
+export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = ['draft-B-areas-2026-12-01', 'draft-B-areas-write-2026-12-01', 'draft-C-areas-write-2026-12-03'];
 
 /**
  * The gym connector's consent wording (mcp-live-gym.md §7): the only one that named "the workout you

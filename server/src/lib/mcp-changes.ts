@@ -16,16 +16,25 @@ export const CHANGE_RETENTION_DAYS = 30;
 export const MAX_PAGE = 50;
 const DAY = 24 * 60 * 60 * 1000;
 
-const UID_OF: Record<string, MarkedUid> = { meal: 'api::meal-entry.meal-entry', weight: 'api::weight-entry.weight-entry', day_off: 'api::day-off.day-off' };
-/** The types an app that didn't ask for gym items gets (older apps parse only these: mcp-live-gym.md §8a). */
-const ENTRY_TYPES = Object.keys(UID_OF);
+const UID_OF: Record<string, MarkedUid> = {
+  meal: 'api::meal-entry.meal-entry',
+  weight: 'api::weight-entry.weight-entry',
+  day_off: 'api::day-off.day-off',
+  water: 'api::water-entry.water-entry',
+};
+/**
+ * The types every app gets (older apps parse only these: mcp-live-gym.md §8a). Water items come only
+ * with `?include=water` (mcp-write.md req. 22), as gym ones with `?include=gym`.
+ */
+const ENTRY_TYPES = ['meal', 'weight', 'day_off'];
+type ChangeType = 'meal' | 'weight' | 'day_off' | 'water';
 
 /** A row of the change log, as stored. */
 type ChangeRow = {
   id: number;
   createdAt: string | Date;
   tool: string;
-  type: 'meal' | 'weight' | 'day_off' | 'gym';
+  type: ChangeType | 'gym';
   entryDocumentId: string;
   entryClientId: string | null;
   byClient: string | null;
@@ -43,7 +52,7 @@ export interface ChangeItem {
   id: number;
   at: string;
   tool: string;
-  type: 'meal' | 'weight' | 'day_off';
+  type: ChangeType;
   documentId: string;
   clientId: string | null;
   byClient: string | null;
@@ -118,14 +127,14 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
  * caller's, another user's, unknown) gives an ordinary page of the caller's own rows. A value that
  * isn't a positive whole number is ignored (the first page).
  *
- * Gym items (mcp-live-gym.md §8a) only with `gym: true` (the controller's `?include=gym`); without
- * it they're left out in the query itself, before the page is cut, so an older app never gets a
- * short or empty page after a long voice session.
+ * Gym items (mcp-live-gym.md §8a) only with `gym: true` (the controller's `?include=gym`), and water
+ * items only with `water: true` (`?include=water`); without them they're left out in the query
+ * itself, before the page is cut, so an older app never gets a short or empty page.
  */
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -136,7 +145,7 @@ export async function listChanges(
       owner: { id: userId },
       createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) },
       ...(before !== null ? { id: { $lt: before } } : {}),
-      ...(opts.gym === true ? {} : { type: { $in: ENTRY_TYPES } }),
+      type: { $in: [...ENTRY_TYPES, ...(opts.water === true ? ['water'] : []), ...(opts.gym === true ? ['gym'] : [])] },
     },
     select: SELECT,
     orderBy: [{ id: 'desc' }],
@@ -163,6 +172,7 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
   'api::meal-entry.meal-entry': ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient'],
   'api::weight-entry.weight-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::day-off.day-off': ['deletedAt', 'lastEditedBy', 'byClient'],
+  'api::water-entry.water-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
 };
 
 /**
@@ -230,6 +240,6 @@ export async function purgeChanges(strapi: Core.Strapi, now = new Date()): Promi
 }
 
 /** Deletes the changes of an entry that is itself deleted for good (req. 19: "deleted with the entry"). */
-export async function deleteChangesOf(strapi: Core.Strapi, type: 'meal' | 'weight' | 'day_off', documentId: string): Promise<void> {
+export async function deleteChangesOf(strapi: Core.Strapi, type: ChangeType, documentId: string): Promise<void> {
   await strapi.db.query(CHANGE).deleteMany({ where: { type, entryDocumentId: documentId } });
 }

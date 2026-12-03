@@ -7,10 +7,10 @@ import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
 import { isRefusal, reserve, settle } from '../services/ledger';
 import { applyEstimate } from '../middlewares/meal-estimate';
 import { defaultSlot, localDateOf } from '../shared/dates';
-import { DayOffInput, IsoDateTime, LocalDate, MealEntryInput, WeightEntryInput } from '../shared/schemas';
+import { DayOffInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, WaterEntryInput, WeightEntryInput } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
-import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type WriteAnswer } from './owned';
+import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type WaterAnswer, type WriteAnswer } from './owned';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 
 /**
@@ -26,13 +26,14 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  *    log row (`mcp-change`) in one transaction, under the owner's lock.
  * The registry has already reserved the write against the daily caps and audits it.
  *
- * **Weights and days off are insert-only** (requirement 11): there is no update or delete for those
- * types here, and a lint rule and a test keep it so.
+ * **Weights, days off and water are insert-only** (requirement 11): there is no update or delete for
+ * those types here, and a lint rule and a test keep it so.
  */
 
 const WEIGHT = 'api::weight-entry.weight-entry';
 const DAY_OFF = 'api::day-off.day-off';
 const MEAL = 'api::meal-entry.meal-entry';
+const WATER = 'api::water-entry.water-entry';
 const CHANGE = 'api::mcp-change.mcp-change';
 
 /**
@@ -59,10 +60,11 @@ const NO_SUCH_MEAL = 'No such meal.';
 export const MAX_DAYS_BACK = 30;
 
 /** The type of each marked uid, as the change log and the app's history name it. */
-export const CHANGE_TYPE: Record<MarkedUid, 'meal' | 'weight' | 'day_off'> = {
+export const CHANGE_TYPE: Record<MarkedUid, 'meal' | 'weight' | 'day_off' | 'water'> = {
   'api::meal-entry.meal-entry': 'meal',
   'api::weight-entry.weight-entry': 'weight',
   'api::day-off.day-off': 'day_off',
+  'api::water-entry.water-entry': 'water',
 };
 
 /** Which writer each write tool gets, and the area it writes. */
@@ -72,6 +74,7 @@ export const TOOL_WRITERS = {
   log_meal: { method: 'logMeal', area: 'meals' },
   update_meal: { method: 'updateMeal', area: 'meals' },
   delete_meal: { method: 'deleteMeal', area: 'meals' },
+  log_water: { method: 'logWater', area: 'water' },
 } as const satisfies Record<string, { method: keyof OwnedWriters; area: Area }>;
 type WriteTool = keyof typeof TOOL_WRITERS;
 
@@ -237,6 +240,35 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         if (sameDay.rows.length > 0) throw new ToolError(`${localDate} is already a day off. Nothing was saved.`, 'conflict');
       });
       return { ...created, localDate, status: 'created' };
+    },
+
+    async logWater(input): Promise<WaterAnswer> {
+      must('water');
+      const timezone = await timezoneOf(strapi, grant);
+      const at = now();
+      const localDate = writeDate(input.localDate, timezone, at);
+      // Today's drink is now; an earlier day's is that day's noon (as a weigh-in)
+      const parsed = WaterEntryInput.safeParse({
+        clientId: input.clientId,
+        loggedAt: (localDate === localDateOf(at, timezone) ? at : zonedNoon(localDate, timezone)).toISOString(),
+        localDate,
+        amountMl: input.amountMl,
+        source: 'manual',
+        timeZone: timezone,
+      });
+      if (!parsed.success) throw new ToolError('The amount must be above 0 and at most 5000 ml, with at most one decimal. Nothing was saved.');
+      const found = await existing(strapi, WATER, parsed.data.clientId, grant.userId);
+      if (found) return { documentId: found.documentId, clientId: found.clientId, localDate, status: 'existing', amountMl: null };
+      // The app's 100 a day (water.md) is the document cap (water-cap.ts), inside the same lock
+      try {
+        const created = await createMarked(strapi, grant, 'log_water', WATER, parsed.data, async () => undefined);
+        return { ...created, localDate, status: 'created', amountMl: parsed.data.amountMl };
+      } catch (error) {
+        if ((error as { details?: { code?: string } }).details?.code === 'too_many_water_entries') {
+          throw new ToolError(`${localDate} already has ${MAX_WATER_ENTRIES_PER_DAY} drinks, the most Nokaru keeps a day. Nothing was saved.`, 'conflict');
+        }
+        throw error;
+      }
     },
 
     async logMeal(input): Promise<MealAnswer> {

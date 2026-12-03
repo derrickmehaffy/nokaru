@@ -54,7 +54,8 @@ const listAs = async (areas: Record<string, string> | null, version: string | nu
 };
 
 it('the allowlist is exactly the plugin’s current per-area wording versions', () => {
-  expect([...ACTIVITY_CONSENT_VERSIONS].sort()).toEqual([CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION].sort());
+  // The older write wording (draft-B, before water) named activities too, so it stays
+  expect([...ACTIVITY_CONSENT_VERSIONS].sort()).toEqual([CONSENT_AREAS_WORDING_VERSION, 'draft-B-areas-write-2026-12-01', CONSENT_WRITE_WORDING_VERSION].sort());
 });
 
 it.each([
