@@ -133,7 +133,7 @@ describe('the warm-ups row', () => {
     await openDay();
     await typeWeight('100');
     const row = screen.getByTestId('set-leg-press-0');
-    expect(textOf(row).replace(/radio_button_unchecked/g, '')).toBe('Warm-up50 × 8→75 × 4');
+    expect(textOf(row).replace(/radio_button_unchecked|more_horiz/g, '')).toBe('Warm-up50 × 8→75 × 4');
     for (const i of [0, 1]) {
       const tick = within(row).getByTestId(`toggle-leg-press-${i}`);
       expect(flat(tick).minHeight).toBeGreaterThanOrEqual(48);
@@ -170,7 +170,7 @@ describe('the warm-ups row', () => {
     expect(screen.getByTestId('warmup-sheet-title')).toHaveTextContent('Leg press · Warm-up 1');
     await fireEvent.press(within(sheet).getByLabelText('Warm-up 1 weight up 5 pounds'));
     await fireEvent.press(within(sheet).getByLabelText('Warm-up 1 reps down'));
-    expect(screen.getByTestId('warmup-sheet-weight')).toHaveTextContent('55');
+    expect(screen.getByTestId('warmup-sheet-weight').props.value).toBe('55');
     expect(screen.getByTestId('warmup-sheet-reps')).toHaveTextContent('7');
     const [w1, w2, s1] = legs().sets;
     expect(w1).toMatchObject({ weight: 55, reps: 7, adjusted: true, done: false });

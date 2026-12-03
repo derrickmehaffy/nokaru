@@ -5,6 +5,8 @@
 import { router, Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { SLOTS, type Profile } from '@nokaru/shared';
+import { StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HistoryDayRoute from '@/app/history/[date]';
 import SessionReviewRoute from '@/app/history/session/[clientId]';
@@ -151,6 +153,22 @@ it('after Finish (?done=1) it has Done, which leaves for Move', async () => {
   expect(screen.queryByLabelText('Back')).toBeNull();
   await fireEvent.press(screen.getByTestId('session-review-done'));
   expect(screen).toHavePathname('/move');
+});
+
+it('cover, 3-button navigation: the frame clears the navigation bar, so Done is never under it', async () => {
+  // Full screen over the tabs: a 48 dp bottom inset pads the frame, so the scroll stops above the bar.
+  const NAV_BAR = 48;
+  const metrics = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: NAV_BAR } };
+  const NavBarRoot = () => (
+    <SafeAreaProvider initialMetrics={metrics}>
+      <Root />
+    </SafeAreaProvider>
+  );
+  await renderRouter({ ...routes, _layout: NavBarRoot }, { initialUrl: '/move' });
+  await act(async () => router.push(`/history/session/${S1}?done=1`));
+  const frame = await screen.findByTestId('session-review');
+  expect(StyleSheet.flatten(frame.props.style).paddingBottom).toBe(NAV_BAR);
+  expect(frame).toContainElement(screen.getByTestId('session-review-done'));
 });
 
 it('a walk session lists only its cardio', async () => {

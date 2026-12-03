@@ -10,7 +10,7 @@ import { ApiError } from '@/api/client';
 
 import { recipeDraft } from '../../mine/form';
 import { IMPORT_COPY } from '../copy';
-import { prefillOf, readRecipePhoto, trimRead } from '../read';
+import { linkMessage, linkToSend, prefillOf, readRecipeLink, readRecipePhoto, trimRead } from '../read';
 
 // What trimRead takes, loosened: these cases go past the shared schema's caps on purpose
 const ANSWER: Parameters<typeof trimRead>[0] = {
@@ -29,7 +29,7 @@ const ANSWER: Parameters<typeof trimRead>[0] = {
   truncated: { ingredients: 0, steps: 0 },
 };
 // As a server answers it: within the shared schema
-const CLEAN = { ...ANSWER, ingredients: ANSWER.ingredients.slice(0, 2), steps: ['Brown the chicken.', 'Simmer 30 minutes.'], tags: ['dinner', 'meal-prep'] };
+const CLEAN = { ...ANSWER, ingredients: ANSWER.ingredients.slice(0, 2), steps: ['Brown the chicken.', 'Simmer 30 minutes.'], tags: ['dinner', 'meal-prep'] as Parameters<typeof trimRead>[0]['tags'] };
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 
 let api: jest.SpyInstance;
@@ -145,5 +145,69 @@ describe('prefillOf', () => {
     expect(prefillOf(trimRead({ ...ANSWER, ingredients: many, truncated: { ingredients: 0, steps: 2 } })!).banner).toBe(
       "Imported from a photo · check everything before saving. 1 more ingredient and 2 more steps didn't fit and weren't imported."
     );
+  });
+});
+
+describe('import from a link (recipe-import.md §5)', () => {
+  const LINK_ANSWER = { ...CLEAN, site: 'example.com' };
+
+  it('linkToSend: https web addresses only, trimmed; anything else is said here, never sent', () => {
+    expect(linkToSend('  https://example.com/chili  ')).toEqual({ ok: true, url: 'https://example.com/chili' });
+    expect(linkToSend('HTTPS://Example.com/a?b=c')).toEqual({ ok: true, url: 'HTTPS://Example.com/a?b=c' });
+    for (const bad of ['', '   ', 'http://example.com/chili', 'example.com/chili', 'ftp://example.com', 'https://', 'https://exa mple.com', 'javascript:alert(1)', `https://example.com/${'a'.repeat(2_100)}`]) {
+      expect([bad.slice(0, 30), linkToSend(bad)]).toEqual([bad.slice(0, 30), { ok: false, message: IMPORT_COPY.linkNotHttps }]);
+    }
+  });
+
+  it('sends the link once, in a JSON body to /api/recipes/import, and reads the answer with its site', async () => {
+    api.mockResolvedValueOnce({ data: LINK_ANSWER });
+    const r = await readRecipeLink('https://example.com/chili');
+    expect(r).toMatchObject({ ok: true, site: 'example.com', read: { title: 'Weeknight chicken chili' } });
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(api.mock.calls[0][0]).toBe('/api/recipes/import');
+    expect(api.mock.calls[0][1]).toMatchObject({ method: 'POST' });
+    expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({ data: { url: 'https://example.com/chili' } });
+  });
+
+  it('no recipe on the page, and a malformed answer', async () => {
+    api.mockResolvedValueOnce({ data: { kind: 'unknown', wanted: 'recipe', site: 'example.com' } });
+    expect(await readRecipeLink('https://example.com/')).toEqual({ ok: false, message: IMPORT_COPY.linkNoRecipe, noRecipe: true });
+    api.mockResolvedValueOnce({ data: { ...LINK_ANSWER, site: 'Example.com:443' } });
+    expect(await readRecipeLink('https://example.com/')).toEqual({ ok: false, message: IMPORT_COPY.linkFailed });
+    api.mockResolvedValueOnce({ data: { ...LINK_ANSWER, servings: 0 } });
+    expect(await readRecipeLink('https://example.com/')).toEqual({ ok: false, message: IMPORT_COPY.linkFailed });
+  });
+
+  const err = (status: number, code: string, retryAfterS?: number) => new ApiError('server', { status, body: { error: { details: { code } } }, ...(retryAfterS != null ? { retryAfterS } : {}) });
+  it('a clear message for each refusal (§5.1), never naming the link', async () => {
+    const cases: [unknown, string][] = [
+      [new ApiError('offline'), IMPORT_COPY.linkOffline],
+      [err(422, 'import_failed'), IMPORT_COPY.linkFailed],
+      [err(400, 'invalid_url'), IMPORT_COPY.linkInvalid],
+      [err(503, 'import_unavailable', 60), IMPORT_COPY.linkBusy],
+      [err(429, 'too_many_imports', 40), IMPORT_COPY.linkTooFast],
+      [err(429, 'too_many_imports', 50_000), IMPORT_COPY.tooManyImports],
+      [err(429, 'too_many_imports'), IMPORT_COPY.tooManyImports],
+      [err(429, 'daily_limit'), "Today's estimates are used up · type the recipe instead"],
+      [err(502, 'estimate_failed'), IMPORT_COPY.linkFailed],
+      [new Error('boom'), IMPORT_COPY.linkFailed],
+    ];
+    const warn = console.warn as jest.Mock;
+    for (const [e, message] of cases) {
+      expect(linkMessage(e)).toBe(message);
+      api.mockRejectedValueOnce(e);
+      expect(await readRecipeLink('https://secret.example/private-page')).toMatchObject({ ok: false, message });
+    }
+    for (const call of warn.mock.calls) expect(JSON.stringify(call)).not.toContain('secret.example');
+  });
+
+  it('prefill: Source and the banner name the site, or "a link" when there is none; never the link', () => {
+    const r = trimRead(CLEAN)!;
+    const withSite = prefillOf(r, 'example.com');
+    expect(withSite.fields.source).toBe('Imported from example.com');
+    expect(withSite.banner).toBe('Imported from example.com · check everything before saving.');
+    expect(prefillOf(r, IMPORT_COPY.fromLink).fields.source).toBe('Imported from a link');
+    // The longest site (100) still fits Source's 120
+    expect(prefillOf(r, 'a'.repeat(100)).fields.source.length).toBeLessThanOrEqual(C.source);
   });
 });

@@ -1,14 +1,14 @@
-import { PLUGIN_PATH, PRM_PATH, allScopes, endpoints, type McpPluginConfig } from '../config';
+import { CONNECTOR_PATHS, PLUGIN_PATH, allScopes, endpoints, resourceNameOf, resourceOf, type McpConnector, type McpPluginConfig } from '../config';
 
-/** RFC 9728 protected-resource metadata for the MCP endpoint. */
-export function protectedResourceMetadata(config: McpPluginConfig, requestOrigin?: string) {
-  const { issuer, resource } = endpoints(config, requestOrigin);
+/** RFC 9728 protected-resource metadata for a connector's MCP endpoint (the main one by default). */
+export function protectedResourceMetadata(config: McpPluginConfig, requestOrigin?: string, connector: McpConnector = 'main') {
+  const { issuer } = endpoints(config, requestOrigin);
   return {
-    resource,
+    resource: resourceOf(config, connector, requestOrigin),
     authorization_servers: [issuer],
     scopes_supported: allScopes(config),
     bearer_methods_supported: ['header'],
-    resource_name: config.resourceName,
+    resource_name: resourceNameOf(config, connector),
   };
 }
 
@@ -39,9 +39,9 @@ export function authorizationServerMetadata(config: McpPluginConfig, requestOrig
 }
 
 /** The `WWW-Authenticate` challenge that sends a client to the metadata (RFC 9728 §5.1). */
-export function bearerChallenge(config: McpPluginConfig, requestOrigin: string | undefined, error?: 'invalid_token' | 'insufficient_scope') {
+export function bearerChallenge(config: McpPluginConfig, requestOrigin: string | undefined, error?: 'invalid_token' | 'insufficient_scope', connector: McpConnector = 'main') {
   const { issuer } = endpoints(config, requestOrigin);
-  const parts = [`resource_metadata="${issuer}${PRM_PATH}"`, `scope="${allScopes(config).join(' ')}"`];
+  const parts = [`resource_metadata="${issuer}/.well-known/oauth-protected-resource${CONNECTOR_PATHS[connector]}"`, `scope="${allScopes(config).join(' ')}"`];
   if (error) parts.push(`error="${error}"`);
   return `Bearer ${parts.join(', ')}`;
 }

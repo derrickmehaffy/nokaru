@@ -9,7 +9,7 @@
 - **one Android channel per kind;**
 - **one Nokaru reminder visible at a time.**
 
-New "every N weeks" nudges (waist, photos) **ride inside the Monday check-in** instead of sending their own notification. **Water drops from about 6 a day to at most 3.**
+New "every N weeks" nudges (waist, photos) **ride inside the Monday check-in** instead of sending their own notification. **Water drops from up to 7 a day to at most 3.**
 
 Checked 2026-12-02. Labels:
 - **peer-reviewed:** a paper or abstract read.
@@ -85,7 +85,7 @@ Checked 2026-12-02. Labels:
 |---|---|---|
 | Evening check | 1 a day at the chosen time, only if nothing logged | Unchanged; the **evening** window |
 | Monday check-in | Mondays at the chosen time | Unchanged. **Waist** (every other week, P10) and **photos** (monthly) appear **inside** the check-in, never as their own push |
-| Water | about every 2 h between 09:00 and 21:00 (**up to about 6 a day**) | **At most one per window (≤ 3 a day)**, still skipped after logging. The rest of the day relies on the water card. **This is the main change.** |
+| Water | about every 2 h between 09:00 and 21:00 (09:00 to 21:00 inclusive, so **up to 7 a day**) | **At most one per window (≤ 3 a day)**, still skipped after logging. The rest of the day relies on the water card. **This is the main change.** |
 | Weigh-in (new, optional) | none | **Morning** window, skipped if a weight is already in. Off by default (the daily-weighing evidence supports offering it) |
 | Gym day (new, optional) | none | "Today's workout is ready", on plan days, the user picks the window. It combines with others in that window |
 | Sleep timing (proposed, brief 02) | none | **No push**: a bedtime nudge is a notification about sleep, which health-copy.md §7 rules out. Shown in-app only, if ever |

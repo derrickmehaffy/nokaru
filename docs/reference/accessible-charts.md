@@ -81,34 +81,47 @@ Every chart (P5, P10, P13 and the existing ones) renders inside one component:
 - The `Svg` root passes view props through to the native view: source inspection, unverified. Today's code relies on that.
 - **Safer:** put `accessible`, the role and the label on a wrapping `View`, and hide the `Svg`'s descendants (unverified pattern from other libraries, inference).
 
-## 4. Testing (QA 1 and QA 2)
+## 4. Testing (QA 1 and QA 2, then the owner)
 
-- **Manual, on the folded cover screen:**
-  - TalkBack on, **font size at maximum** and **display size larger**;
-  - each chart reads its summary as one stop;
-  - "Show as list" is reachable and reads every value;
-  - nothing is cut off at 200%.
-- **Accessibility Scanner** on each Progress screen: contrast and touch targets (vendor-doc).
-- **Automated:**
-  - RNTL: `getByRole('image', { name: /…/ })` for the summary, plus the list rows by text;
-  - a test that the summary `Text` has **no** `maxFontSizeMultiplier`;
-  - optionally **eslint-plugin-react-native-a11y** (its `all` config) on new chart code (review; check it's still maintained before adding it).
+The emulator can't drive TalkBack gestures, so the QA lanes check the **accessibility tree** instead, and real reading goes on the owner's list (corrected after QA 3 on #503). All adb goes through `app/scripts/adb-emu.sh` (COMMON §7), with `ADB_EMU_SERIAL` set to your own emulator: the default, emulator-5554, may be another lane's, and these settings persist.
+
+**On the emulator, folded to the cover screen:**
+
+1. **Make the text and display bigger:**
+   - `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell settings put system font_scale 2.0`;
+   - `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell wm density` to note the current value, then `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell wm density <about 1.2× that>`.
+2. **Read the tree:** `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh exec-out uiautomator dump /dev/tty` on each Progress screen. Check:
+   - **one node per chart**, with the summary as its content description, and no nodes for the SVG's parts;
+   - the **visible summary** is its own text node, and nothing is cut off at 200% (compare with a screenshot);
+   - **"Show as list"** is a clickable node at least **48 dp** in both directions (its bounds in px ÷ density/160);
+   - after opening the list, **every value is its own text node**, in order.
+3. **Contrast,** in place of Accessibility Scanner (a Play app the QA AVDs can't install): check the chart colours in the design tokens, **in both themes**, at **3:1** for bars, lines and regions against the surface, and **4.5:1** for chart text.
+4. **Put it back:** `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell settings put system font_scale 1.0` and `ADB_EMU_SERIAL=emulator-<port> app/scripts/adb-emu.sh shell wm density reset` (emulator settings persist between runs).
+
+**Automated** (runnable as written):
+- RNTL: `getByRole('image', { name: /…/ })` for the summary, plus the list rows by text;
+- a test that the summary `Text` has **no** `maxFontSizeMultiplier`.
+
+**The owner's post-install list** (on the real Fold, cover screen, TalkBack on, largest font):
+- each chart reads its summary as one stop;
+- "Show as list" is reachable and reads every value in order;
+- nothing is cut off.
 
 ## 5. Proposal summary
 
 | Item | Value |
 |---|---|
 | **What changes** | A shared `ChartFrame` (header, chart as one image, a visible uncapped summary, "Show as list"); direct labels; no colour-only meaning; a required text list beside the muscle map; optional point stepping on trend lines. |
-| **Where first** | New 1.6/1.7 charts (muscle map, effort, waist) use it from the start. Existing Progress charts move to it next. |
+| **Where first** | New charts from 1.7 (muscle map, effort, waist) use it from the start (§6). Existing Progress charts move to it next. |
 | **Data and permissions** | None. |
 | **Owners** | App 2 (Progress: `ChartFrame`, the existing charts, effort, waist) and App 1 (the session-review muscle outline). QA 1 and QA 2 test per §4. |
 | **Size** | **S–M**: the component S; migrating the existing charts S; QA checks per chart. |
 
-## 6. Open questions for the PM
+## 6. Decisions (PM, 2026-12-02)
 
-1. **`ChartFrame` as the required pattern** for all new charts from 1.6 (recommended)?
-2. **Point stepping (adjustable) on the weight and waist trends:** now, or later?
-3. **Add eslint-plugin-react-native-a11y** to the app's lint? It touches the CI and tooling lane.
+1. **`ChartFrame` is required** for every new chart from **1.7**.
+2. **Point stepping** (adjustable) on the weight and waist trends: **later**.
+3. **eslint-plugin-react-native-a11y:** goes to the CI and tooling lane.
 
 ## Sources (read 2026-12-02)
 
@@ -118,7 +131,7 @@ Every chart (P5, P10, P13 and the existing ones) renders inside one component:
 | standard | Understanding 1.4.1 Use of colour: https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html · 1.4.11 Non-text contrast: https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html · 2.5.8 Target size: https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html |
 | vendor-doc | Android: custom-view accessibility, https://developer.android.com/guide/topics/ui/accessibility/views/custom-views · making apps accessible, https://developer.android.com/guide/topics/ui/accessibility/apps · Android 14 nonlinear font scaling, https://developer.android.com/about/versions/14/features |
 | vendor-doc | React Native: accessibility, https://reactnative.dev/docs/accessibility · Text (`allowFontScaling`, `maxFontSizeMultiplier`), https://reactnative.dev/docs/text · react-native-svg usage, https://github.com/software-mansion/react-native-svg/blob/main/USAGE.md |
-| vendor-doc | Google: TalkBack, https://support.google.com/accessibility/android/answer/6283677 · Accessibility Scanner, https://support.google.com/accessibility/android/answer/6376570 |
+| vendor-doc | Google: TalkBack, https://support.google.com/accessibility/android/answer/6283677 · Accessibility Scanner (not used: a Play app), https://support.google.com/accessibility/android/answer/6376570 |
 | review | UK Government Analysis Function, data visualisation (charts): https://analysisfunction.civilservice.gov.uk/policy-store/data-visualisation-charts/ · Highcharts accessibility module: https://www.highcharts.com/docs/accessibility/accessibility-module · Chartability: https://chartability.github.io/POUR-CAF/ · Fossheim, accessible data visualisation: https://fossheim.io/writing/posts/accessible-dataviz-design/ |
 | review | React Native Testing Library queries: https://oss.callstack.com/react-native-testing-library/docs/api/queries · eslint-plugin-react-native-a11y: https://github.com/FormidableLabs/eslint-plugin-react-native-a11y |
 | unverified | react-native-svg `Svg.tsx` (props passed to the native root), issue #1404 (no `<title>` support) |
