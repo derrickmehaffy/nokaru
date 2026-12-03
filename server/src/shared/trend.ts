@@ -1,37 +1,70 @@
 import { kgToLb, lbToKg } from './units';
 
-export type WeighIn = { localDate: string; weightKg: number };
+/**
+ * One weigh-in. `measuredAt` (ISO) and `manual` let the trend pick one per day (docs/reference/
+ * weight-trend.md, A2): a manual entry beats imports, then the earliest of the day.
+ */
+export type WeighIn = { localDate: string; weightKg: number; measuredAt?: string; manual?: boolean };
 export type TrendPoint = { localDate: string; trendKg: number };
+
+/**
+ * Whether a weigh-in counts as "manual" for the day's pick (A2): anything the user entered
+ * themselves, by hand or from a photo; only a Health Connect import isn't. The one definition the
+ * app and the connector both use.
+ */
+export const isManualWeighIn = (source: string | null | undefined): boolean => source !== 'health_connect';
 
 /** How many weigh-ins seed the trend with their running mean before the EMA takes over. */
 const SEED_POINTS = 3;
+const DAY_MS = 86_400_000;
+
+/** Whole days from `a` to `b`, both YYYY-MM-DD. */
+const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+
+/** Whether `a` is the day's weigh-in rather than `b` (A2): manual first, then the earlier `measuredAt`. */
+const beats = (a: WeighIn, b: WeighIn): boolean => {
+  if ((a.manual === true) !== (b.manual === true)) return a.manual === true;
+  if (a.measuredAt && b.measuredAt) return Date.parse(a.measuredAt) < Date.parse(b.measuredAt);
+  return false;
+};
+
+/**
+ * One weigh-in per `localDate`, sorted by date (weight-trend.md A2): a manual entry beats imports,
+ * then the earliest `measuredAt`; without `measuredAt`, the first in input order. The weight trend
+ * and the check-in's rate both read this, so the two never pick different weigh-ins.
+ */
+export function dailyWeighIns<T extends WeighIn>(points: readonly T[]): T[] {
+  const byDate = new Map<string, T>();
+  for (const p of points) {
+    const held = byDate.get(p.localDate);
+    if (!held || beats(p, held)) byDate.set(p.localDate, p);
+  }
+  return [...byDate.values()].sort((a, b) => (a.localDate < b.localDate ? -1 : a.localDate > b.localDate ? 1 : 0));
+}
 
 /**
  * The weight trend:
- * 1. one weigh-in per `localDate` (when a date appears twice, the later entry in the input wins),
- *    sorted by date;
+ * 1. one weigh-in per `localDate` (`dailyWeighIns`), sorted by date;
  * 2. points 1–3 are the running mean of the weigh-ins so far (point 3 is the mean of the first 3);
- * 3. from point 4, an exponential moving average: `trend = prev + alpha × (weight − prev)`.
- * Days without a weigh-in are skipped: a gap is one step to the next weigh-in, with no decay and no
- * interpolation.
+ * 3. from point 4, an exponential moving average that's time-aware (weight-trend.md B2): after a gap
+ *    of Δ days the step is `1 − (1 − alpha)^Δ`, so one day is `alpha` and a long gap catches up
+ *    instead of counting as one step. Missing days are never interpolated.
  */
 export function emaTrend(points: WeighIn[], alpha = 0.1): TrendPoint[] {
-  const byDate = new Map<string, number>();
-  for (const p of points) byDate.set(p.localDate, p.weightKg);
-
-  const dates = [...byDate.keys()].sort();
   const out: TrendPoint[] = [];
   let trend = 0;
   let sum = 0;
-  for (const [i, localDate] of dates.entries()) {
-    const weight = byDate.get(localDate) as number;
+  let prevDate = '';
+  for (const [i, p] of dailyWeighIns(points).entries()) {
     if (i < SEED_POINTS) {
-      sum += weight;
+      sum += p.weightKg;
       trend = sum / (i + 1);
     } else {
-      trend = trend + alpha * (weight - trend);
+      const step = 1 - Math.pow(1 - alpha, Math.max(1, daysBetween(prevDate, p.localDate)));
+      trend = trend + step * (p.weightKg - trend);
     }
-    out.push({ localDate, trendKg: trend });
+    prevDate = p.localDate;
+    out.push({ localDate: p.localDate, trendKg: trend });
   }
   return out;
 }
