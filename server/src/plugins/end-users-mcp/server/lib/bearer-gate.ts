@@ -1,4 +1,4 @@
-import { endpoints, type McpPluginConfig } from '../config';
+import { resourceOf, type McpConnector, type McpPluginConfig } from '../config';
 import { bearerChallenge } from './metadata';
 import type { AccessGrant } from '../services/tokens';
 
@@ -18,26 +18,27 @@ type Ctx = {
  * `ctx.state.mcpGrant`.
  */
 export const bearerGate =
-  (getConfig: () => McpPluginConfig, verify: (raw: string, resource: string) => Promise<AccessGrant | null>) =>
+  (getConfig: () => McpPluginConfig, verify: (raw: string, resource: string) => Promise<AccessGrant | null>, connector: McpConnector = 'main') =>
   async (ctx: Ctx, next: () => Promise<void>) => {
     const config = getConfig();
     const header = ctx.request.headers.authorization;
     const match = typeof header === 'string' ? /^Bearer ([A-Za-z0-9\-._~+/]+=*)$/.exec(header.trim()) : null;
     if (!match) {
-      ctx.set('WWW-Authenticate', bearerChallenge(config, ctx.origin, header === undefined ? undefined : 'invalid_token'));
+      ctx.set('WWW-Authenticate', bearerChallenge(config, ctx.origin, header === undefined ? undefined : 'invalid_token', connector));
       ctx.status = 401;
       ctx.body = { error: header === undefined ? 'unauthorized' : 'invalid_token' };
       return;
     }
-    const grant = await verify(match[1], endpoints(config, ctx.origin).resource);
+    // A token is bound to the connector it was issued for: the other connector's is unknown here
+    const grant = await verify(match[1], resourceOf(config, connector, ctx.origin));
     if (!grant) {
-      ctx.set('WWW-Authenticate', bearerChallenge(config, ctx.origin, 'invalid_token'));
+      ctx.set('WWW-Authenticate', bearerChallenge(config, ctx.origin, 'invalid_token', connector));
       ctx.status = 401;
       ctx.body = { error: 'invalid_token' };
       return;
     }
     if (!grant.scope.includes(config.scope)) {
-      ctx.set('WWW-Authenticate', bearerChallenge(config, ctx.origin, 'insufficient_scope'));
+      ctx.set('WWW-Authenticate', bearerChallenge(config, ctx.origin, 'insufficient_scope', connector));
       ctx.status = 403;
       ctx.body = { error: 'insufficient_scope' };
       return;

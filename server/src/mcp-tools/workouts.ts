@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, progressionHint, selectExercise, setsFor, slotOf, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
-import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, SessionEffort, WorkoutSet } from '../shared/schemas';
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, normalSessions, progressionHint, selectExercise, sessionKind, setsFor, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SessionEffort, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
@@ -12,7 +12,7 @@ export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'mo
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
 /** The session fields the connector reads (`startedAt` only to order sessions that share a sequenceNo; never in a tool's output). Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment'];
+export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName'];
 
 /**
  * Latest session first: the highest sequenceNo, and among sessions that share one (a repeat of the
@@ -22,7 +22,7 @@ export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'startedAt', 'planWeek
 export const latestSessionFirst = (a: Record<string, unknown>, b: Record<string, unknown>): number =>
   Number(b.sequenceNo) - Number(a.sequenceNo) || (Date.parse(String(b.startedAt)) || 0) - (Date.parse(String(a.startedAt)) || 0);
 
-type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
+type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; eased?: boolean; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
 /**
  * SEC-035: stored JSON is re-parsed on read. A set that isn't a valid WorkoutSet with library
  * exercise ids (written past the API, say) is left out, never returned raw.
@@ -46,14 +46,22 @@ const inLibrary = (id: string) => LIBRARY_IDS.has(id);
 const round = (n: number, places: number) => Math.round((n + Number.EPSILON) * 10 ** places) / 10 ** places;
 
 /** Health Connect numbers as the connector shows them (never `from`: package names stay in the app). */
-export const EnrichmentSummary = z.object({ avgHr: z.number().nullable(), maxHr: z.number().nullable(), activeKcal: z.number().nullable(), distanceKm: z.number().nullable() }).nullable();
+export const EnrichmentSummary = z
+  .object({
+    avgHr: z.number().nullable(),
+    maxHr: z.number().nullable(),
+    activeKcal: z.number().nullable(),
+    totalKcal: z.number().nullable().describe('Total calories over the workout, including resting energy: only when no active calories were recorded. Not active calories.'),
+    distanceKm: z.number().nullable(),
+  })
+  .nullable();
 
 /** SEC-035: stored JSON is re-parsed; anything that isn't a valid enrichment reads as none. Already null without `health_connect` (lib/owned.ts). */
 const enrichmentOf = (raw: unknown): z.infer<typeof EnrichmentSummary> => {
   if (raw == null) return null;
   const e = ActivityEnrichment.safeParse(raw);
   if (!e.success) return null;
-  return { avgHr: e.data.avgHr ?? null, maxHr: e.data.maxHr ?? null, activeKcal: e.data.activeKcal ?? null, distanceKm: e.data.distanceM == null ? null : round(e.data.distanceM / 1000, 2) };
+  return { avgHr: e.data.avgHr ?? null, maxHr: e.data.maxHr ?? null, activeKcal: e.data.activeKcal ?? null, totalKcal: e.data.totalKcal ?? null, distanceKm: e.data.distanceM == null ? null : round(e.data.distanceM / 1000, 2) };
 };
 
 /** A set's heart-rate summary as the connector shows it (null without `health_connect`). */
@@ -118,7 +126,7 @@ export const SessionSummary = z.object({
       /** SEC-036: an id that isn't in the library, returned only as user data. */
       userExercise: z.string().nullable(),
       slot: z.string().nullable(),
-      sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), hr: SetHrSummary })),
+      sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), eased: z.boolean().describe('A lighter set the user chose; not a drop in strength.'), hr: SetHrSummary })),
     })
   ),
   cardio: z.array(z.object({ kind: z.string(), minutes: z.number(), inclinePct: z.number().nullable(), speed: z.number().nullable(), enrichment: EnrichmentSummary })),
@@ -127,9 +135,27 @@ export const SessionSummary = z.object({
   userNote: z.string().nullable(),
   /** The whole session's Health Connect numbers (null without `health_connect`, lib/owned.ts). */
   enrichment: EnrichmentSummary,
+  /** gym-repeats.md §5: a plan session, a repeat ("Do this again") or a session from a saved routine. */
+  kind: z.enum(['plan', 'repeat', 'routine']),
+  /** A repeat's source session number; null when it isn't one of the user's live sessions. */
+  repeatOfSession: z.number().nullable(),
+  /** A routine session's name, as the user wrote it (user data). */
+  routineName: z.string().nullable(),
 });
 
-export function sessionSummary(row: Record<string, unknown>): z.infer<typeof SessionSummary> {
+/**
+ * gym-repeats.md §3: the session numbers of these rows' `repeatOf` sources, found only among the
+ * owner's own live sessions through the owner's reader (never a raw query by clientId, never a
+ * tombstone). A source that isn't found has no entry, and its repeat reads as plain "Repeat".
+ */
+export async function repeatSources(ctx: Ctx, rows: Array<Record<string, unknown>>): Promise<Map<string, number>> {
+  const ids = [...new Set(rows.map((r) => r.repeatOf).filter((v): v is string => typeof v === 'string'))];
+  if (ids.length === 0) return new Map();
+  const found = await ctx.read.list(SESSION, { fields: ['clientId', 'sequenceNo'], where: { clientId: { $in: ids } }, limit: ids.length });
+  return new Map(found.rows.map((r) => [String(r.clientId), Number(r.sequenceNo)]));
+}
+
+export function sessionSummary(row: Record<string, unknown>, sources: ReadonlyMap<string, number> = new Map()): z.infer<typeof SessionSummary> {
   const byExercise = new Map<string, StoredSet[]>();
   for (const s of [...setsOf(row)].sort((a, b) => a.setIndex - b.setIndex)) {
     const id = doneId(s);
@@ -144,28 +170,35 @@ export function sessionSummary(row: Record<string, unknown>): z.infer<typeof Ses
       exercise: inLibrary(id) ? id : null,
       userExercise: inLibrary(id) ? null : id,
       slot: slotOf(id),
-      sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
+      sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true, hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
     })),
     cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null, enrichment: enrichmentOf(c.enrichment) })),
     effort: effortOf(row.effort),
     userNote: userText(row.notes),
     enrichment: enrichmentOf(row.enrichment),
+    ...labelOf(row, sources),
   };
 }
 
-const topWorking = (sets: StoredSet[]) => {
-  const working = sets.filter((s) => s.done && !s.warmup);
-  if (working.length === 0) return null;
-  const toKg = (s: StoredSet) => (s.unit === 'lb' ? s.weight * 0.45359237 : s.weight);
-  const top = working.reduce((a, b) => (toKg(b) > toKg(a) ? b : a));
-  return { weight: top.weight, unit: top.unit };
+const idOrNull = (v: unknown) => (typeof v === 'string' ? v : null);
+/** gym-repeats.md §5: a session's kind and its label fields. */
+const labelOf = (row: Record<string, unknown>, sources: ReadonlyMap<string, number>) => {
+  const kind = sessionKind({ repeatOf: idOrNull(row.repeatOf), routineId: idOrNull(row.routineId) });
+  return {
+    kind,
+    repeatOfSession: kind === 'repeat' ? (sources.get(row.repeatOf as string) ?? null) : null,
+    routineName: kind === 'routine' ? userText(row.routineName, ROUTINE_NAME_MAX) : null,
+  };
 };
+
+/** A stored set as the shared progression rules read it, `eased` included (eased-sets.md §3). */
+const logged = (s: StoredSet): LoggedSet => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true });
 
 export const workoutTools = () => [
   {
     name: 'list_workouts',
     title: 'Workouts',
-    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. When only a total was recorded, \`totalKcal\` holds it instead: it includes resting energy, so it isn't active calories. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),
@@ -178,8 +211,9 @@ export const workoutTools = () => [
       const activities = args.cursor
         ? undefined
         : await granted(() => ctx.read.list(ACTIVITY, { fields: ACTIVITY_FIELDS, where: { localDate: { $gte: args.from, $lte: args.to } }, orderBy: 'startedAt', limit: MAX_LISTED_ACTIVITIES }));
+      const sources = await repeatSources(ctx, page.rows);
       return {
-        sessions: page.rows.map(sessionSummary),
+        sessions: page.rows.map((row) => sessionSummary(row, sources)),
         nextCursor: page.next ? ctx.cursor(page.next) : null,
         activities: (activities?.rows ?? []).map(activitySummary),
         activitiesTruncated: Boolean(activities?.next),
@@ -215,7 +249,9 @@ export const workoutTools = () => [
       const gyms = await ctx.read.list(GYM, { fields: ['name', 'equipment'], where: { isDefault: true }, limit: 1 });
       const gym = gyms.rows[0];
       const equipment = gym ? EquipmentProfile.safeParse(gym.equipment ?? {}) : null;
-      const next = (sessions[0] ? Number(sessions[0].sequenceNo) : 0) + 1;
+      // gym-repeats.md §2: the next plan number counts plan sessions only (no repeatOf, no routineId)
+      const plan = await ctx.read.list(SESSION, { fields: ['sequenceNo'], where: { repeatOf: null, routineId: null }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
+      const next = (plan.rows[0] ? Number(plan.rows[0].sequenceNo) : 0) + 1;
       const week = weekOf(next);
       const defaultUnit: WeightUnit = setup.units === 'metric' ? 'kg' : 'lb';
 
@@ -225,13 +261,15 @@ export const workoutTools = () => [
         if (!selection.exercise) return { slot, exercise: null, status: selection.status, requiredSets: null, optionalSets: null, hint: null };
         const exercise = selection.exercise;
         const sets = setsFor({ planWeek: week.planWeek, exercise, lighterWeek: false });
-        const history = sessions.map((s) => setsOf(s).filter((x) => doneId(x) === exercise)).filter((x) => x.length > 0);
+        // eased-sets.md §3: "last time" is the last session with a completed working set that isn't
+        // eased, and the previous top weight the one before it, as the app reads them
+        const history = normalSessions(sessions.map((s) => setsOf(s).filter((x) => doneId(x) === exercise).map(logged)).filter((x) => x.length > 0));
         const last = history[0] ?? null;
         const unit = last?.[0]?.unit ?? defaultUnit;
         const hint = progressionHint({
-          lastSessionSets: last ? last.map((s): LoggedSet => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup })) : null,
+          lastSessionSets: last,
           increment: { value: unit === 'lb' ? 5 : 2.5, unit },
-          previousTopWeight: history[1] ? topWorking(history[1]) : null,
+          previousTopWeight: history[1] ? topWorkingWeight(history[1]) : null,
         });
         const { copyKey: _copyKey, ...hintData } = hint as Record<string, unknown> & { copyKey: string };
         return { slot, exercise, status: selection.status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hintData as { type: string } };

@@ -6,7 +6,7 @@
  * The server trims to the user-recipe caps and the shared schema checks them; blank lines and
  * repeated tags are dropped here too, so the form never starts with what the outbox would refuse.
  */
-import { RecipePhotoEstimate, RecipeTag as RecipeTagSchema, USER_RECIPE_LIMITS as C } from '@nokaru/shared';
+import { RecipeImportResult, RecipePhotoEstimate, RecipeTag as RecipeTagSchema, USER_RECIPE_LIMITS as C } from '@nokaru/shared';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
@@ -105,7 +105,7 @@ export async function readRecipePhoto(jpeg: Uint8Array, signal?: AbortSignal): P
  * asks (servings has no default here: "1" would be a guess). Printed numbers become the user's own;
  * none, and the server estimates them on save.
  */
-export function prefillOf(read: RecipeRead): RecipePrefill {
+export function prefillOf(read: RecipeRead, from: string = IMPORT_COPY.fromPhoto): RecipePrefill {
   const fields: RecipeFields = {
     title: read.title,
     summary: '',
@@ -116,8 +116,70 @@ export function prefillOf(read: RecipeRead): RecipePrefill {
     steps: read.steps.length ? [...read.steps] : [''],
     calories: read.perServing ? String(read.perServing.kcal) : '',
     protein: read.perServing ? String(read.perServing.proteinG) : '',
-    source: IMPORT_COPY.sourcePhoto,
+    source: IMPORT_COPY.source(from).slice(0, C.source),
   };
   const cut = read.cut.ingredients || read.cut.steps ? ` ${IMPORT_COPY.cut(read.cut.ingredients, read.cut.steps)}` : '';
-  return { fields, banner: `${IMPORT_COPY.banner}.${cut}` };
+  return { fields, banner: `${IMPORT_COPY.banner(from)}.${cut}` };
+}
+
+/** The longest link sent (recipe-import.md §5.1: 400 `invalid_url` past it). */
+export const MAX_LINK = 2_048;
+
+/**
+ * The link as it's sent, or why it can't be: trimmed, https only, an absolute address with a host
+ * (Security: checked here too, so a typo never reaches the server). The server checks everything
+ * again (§5.2–§5.4); this is only the user's first answer.
+ */
+export function linkToSend(text: string): { ok: true; url: string } | { ok: false; message: string } {
+  const url = text.trim();
+  if (!url || url.length > MAX_LINK || /\s/.test(url) || !/^https:\/\//i.test(url)) return { ok: false, message: IMPORT_COPY.linkNotHttps };
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || !parsed.hostname) return { ok: false, message: IMPORT_COPY.linkNotHttps };
+  } catch {
+    return { ok: false, message: IMPORT_COPY.linkNotHttps };
+  }
+  return { ok: true, url };
+}
+
+/** Why a link import failed, in the import's words (§5.1). Never names the link. */
+export function linkMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.kind === 'offline') return IMPORT_COPY.linkOffline;
+    if (e.code === 'import_failed') return IMPORT_COPY.linkFailed;
+    if (e.code === 'invalid_url') return IMPORT_COPY.linkInvalid;
+    if (e.code === 'import_unavailable') return IMPORT_COPY.linkBusy;
+    // The day's 20 and the minute's 5 share the code (§5.5): a short wait is the minute's
+    if (e.code === 'too_many_imports') return e.retryAfterS != null && e.retryAfterS <= 120 ? IMPORT_COPY.linkTooFast : IMPORT_COPY.tooManyImports;
+    if (e.code === 'daily_limit' || e.code === 'budget' || e.code === 'user_budget') return importMessage(e);
+  }
+  return IMPORT_COPY.linkFailed;
+}
+
+export type LinkReadResult = { ok: true; read: RecipeRead; site: string | null } | { ok: false; message: string; noRecipe?: boolean; offline?: boolean };
+
+const LinkResponse = z.object({ data: z.union([RecipeImportResult, z.object({ kind: z.string() }).loose()]) });
+
+/**
+ * A recipe from a link (recipe-import.md §5): the server fetches and reads the page. The link is
+ * sent once, in the body (never a URL parameter), and never logged or kept here. Never throws.
+ */
+export async function readRecipeLink(url: string, signal?: AbortSignal): Promise<LinkReadResult> {
+  try {
+    const raw = await apiFetch('/api/recipes/import', { method: 'POST', body: JSON.stringify({ data: { url } }), signal, timeoutMs: LABEL_READ_TIMEOUT_MS });
+    const parsed = LinkResponse.safeParse(raw);
+    if (!parsed.success) return { ok: false, message: IMPORT_COPY.linkFailed };
+    const est = parsed.data.data;
+    // A malformed answer is a failed read, never a half-filled form
+    if ((est.kind === 'recipe' || est.kind === 'unknown') && !RecipeImportResult.safeParse(est).success) return { ok: false, message: IMPORT_COPY.linkFailed };
+    if (est.kind !== 'recipe') return { ok: false, message: IMPORT_COPY.linkNoRecipe, noRecipe: true };
+    const answer = est as Extract<RecipeImportResult, { kind: 'recipe' }>;
+    const read = trimRead(answer);
+    if (!read) return { ok: false, message: IMPORT_COPY.linkNoRecipe, noRecipe: true };
+    return { ok: true, read, site: answer.site };
+  } catch (e) {
+    // The error's kind only: never the link
+    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('recipe link: import failed', e instanceof ApiError ? e.kind : 'error');
+    return { ok: false, message: linkMessage(e), ...(e instanceof ApiError && e.kind === 'offline' ? { offline: true } : {}) };
+  }
 }

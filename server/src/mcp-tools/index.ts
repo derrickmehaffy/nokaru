@@ -1,5 +1,6 @@
 import { dayOffTools } from './days-off';
 import { gymTools } from './gym';
+import { liveGymTools } from './live-gym';
 import { mealWriteTools } from './meals-write';
 import { nutritionTools } from './nutrition';
 import { weightTools } from './weights';
@@ -12,5 +13,6 @@ import { workoutTools } from './workouts';
  * Connect). Lint is the backstop. src/index.ts registers them with the plugin's registry.
  */
 export function nokaruTools() {
-  return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools(), ...mealWriteTools()];
+  // The gym connector's tools (mcp-live-gym.md §6) carry `connector: 'gym'`: only it serves them
+  return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools(), ...mealWriteTools(), ...liveGymTools()];
 }

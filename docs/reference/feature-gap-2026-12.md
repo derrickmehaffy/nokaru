@@ -245,7 +245,7 @@ Each proposal follows the research role's shape. **New Health Connect permission
 - **What the user sees:** on gym days, if overnight resting heart rate is well above the user's own 30-day baseline, the readiness check offers a gentle "lighter session?" note, the same as the existing lighter-week path. Always optional.
 - **Why:** [brief 03](../health-connect/briefs/03-recovery-hint.md). Samsung's Energy Score, Garmin's Training Readiness, Zepp's HybridCharge and Oura's Readiness all turn overnight signals into a daily push-or-rest call (vendor-doc, each). Nokaru already has a readiness check to hang it on.
 - **Data and permissions:** `READ_RESTING_HEART_RATE`, `READ_HEART_RATE_VARIABILITY`. Computed on the device; no server change in v1.
-- **Health Connect:** `RestingHeartRateRecord`, `HeartRateVariabilityRmssdRecord` (read). Whether Zepp writes them is **unverified** (strength-hr.md §3).
+- **Health Connect:** `RestingHeartRateRecord`, `HeartRateVariabilityRmssdRecord` (read). **Zepp writes resting HR but not HRV**, per Google's per-partner list (vendor-doc, checked 2026-12-01); see [brief 03](../health-connect/briefs/03-recovery-hint.md#1-user-value-and-who-gets-it), which supersedes this line. For the owner, the hint runs on resting HR alone.
 - **Owner:** App 1 (readiness).
 - **Size:** **S–M**.
 - **Privacy:** no score, no diagnosis, compare only with the user's own baseline.

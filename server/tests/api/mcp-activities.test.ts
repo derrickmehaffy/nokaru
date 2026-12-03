@@ -84,7 +84,7 @@ it('the 1.4.0 wording: Nokaru activities listed, the Health Connect import hidde
 it('with health_connect: the import is listed and enrichment shows heart rate, kcal and distance', async () => {
   const out = await listAs({ ...READ_ALL, health_connect: 'read' }, 'draft-B-areas-write-2026-12-01', true);
   expect(out.activities.map((a: { type: string }) => a.type)).toEqual(['walk', 'ride']);
-  const summary = { avgHr: 118, maxHr: 151, activeKcal: 212.5, distanceKm: 3.15 };
+  const summary = { avgHr: 118, maxHr: 151, activeKcal: 212.5, totalKcal: null, distanceKm: 3.15 };
   expect(out.activities[0].enrichment).toEqual(summary);
   expect(out.sessions[0].cardio[0].enrichment).toEqual(summary);
   expect(out.sessions[0].enrichment).toEqual(summary);
