@@ -5,6 +5,8 @@
 import { router, Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { SLOTS, type Profile } from '@nokaru/shared';
+import { StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HistoryDayRoute from '@/app/history/[date]';
 import SessionReviewRoute from '@/app/history/session/[clientId]';
@@ -153,6 +155,22 @@ it('after Finish (?done=1) it has Done, which leaves for Move', async () => {
   expect(screen).toHavePathname('/move');
 });
 
+it('cover, 3-button navigation: the frame clears the navigation bar, so Done is never under it', async () => {
+  // Full screen over the tabs: a 48 dp bottom inset pads the frame, so the scroll stops above the bar.
+  const NAV_BAR = 48;
+  const metrics = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: NAV_BAR } };
+  const NavBarRoot = () => (
+    <SafeAreaProvider initialMetrics={metrics}>
+      <Root />
+    </SafeAreaProvider>
+  );
+  await renderRouter({ ...routes, _layout: NavBarRoot }, { initialUrl: '/move' });
+  await act(async () => router.push(`/history/session/${S1}?done=1`));
+  const frame = await screen.findByTestId('session-review');
+  expect(StyleSheet.flatten(frame.props.style).paddingBottom).toBe(NAV_BAR);
+  expect(frame).toContainElement(screen.getByTestId('session-review-done'));
+});
+
 it('a walk session lists only its cardio', async () => {
   await renderRouter(routes, { initialUrl: `/history/session/${S2}` });
   await screen.findByTestId('session-review-totals');
@@ -186,7 +204,7 @@ it('shows each set’s heart rate and the session’s numbers once Health Connec
   setHcForTests(null);
 });
 
-it('writes only the effort rating: no inputs, and no other session or outbox writes', () => {
+it('writes only the effort rating and, through its edit state, the sets: no inputs, and no other session or outbox writes', () => {
   const fs = jest.requireActual<typeof import('fs')>('fs');
   const path = jest.requireActual<typeof import('path')>('path');
   for (const f of ['SessionReview.tsx', 'SessionRows.tsx', 'review.ts', 'reviewData.ts']) {
@@ -199,6 +217,18 @@ it('writes only the effort rating: no inputs, and no other session or outbox wri
   const review = fs.readFileSync(path.join(__dirname, '..', 'SessionReview.tsx'), 'utf8');
   expect(review.match(/rereadGymNumbers\(/g)).toHaveLength(1);
   expect(review.match(/setSessionEffort\(/g)).toHaveLength(1);
+  // Fixing the sets (spec 2026-12-02 §4): the review only switches to its edit state (one SessionEdit),
+  // which writes through saveSessionEdit alone (one call, on Save), and that is one outbox update
+  // carrying `sets` and nothing else: never the times, the plan fields, cardio or the effort
+  expect(review.match(/<SessionEdit\b/g)).toHaveLength(1);
+  expect(review).not.toMatch(/saveSessionEdit/);
+  const edit = fs.readFileSync(path.join(__dirname, '..', 'SessionEdit.tsx'), 'utf8');
+  expect(edit).not.toMatch(/\.insert\(|\.update\(|\.delete\(|enqueue|saveSession\(|setSessionEffort|rereadGymNumbers/);
+  expect(edit.match(/saveSessionEdit\(/g)).toHaveLength(1);
+  const save = fs.readFileSync(path.join(__dirname, '..', 'sessionEdit.ts'), 'utf8');
+  expect(save).not.toMatch(/\.insert\(|\.update\(|\.delete\(|saveSession\(/);
+  expect(save.match(/enqueue\(/g)).toHaveLength(1);
+  expect(save).toMatch(/op: 'update', payload: \{ sets \} \}/);
 });
 
 describe('effort (P13): "How hard was it overall?"', () => {

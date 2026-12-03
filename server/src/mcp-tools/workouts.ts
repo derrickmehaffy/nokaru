@@ -46,14 +46,22 @@ const inLibrary = (id: string) => LIBRARY_IDS.has(id);
 const round = (n: number, places: number) => Math.round((n + Number.EPSILON) * 10 ** places) / 10 ** places;
 
 /** Health Connect numbers as the connector shows them (never `from`: package names stay in the app). */
-export const EnrichmentSummary = z.object({ avgHr: z.number().nullable(), maxHr: z.number().nullable(), activeKcal: z.number().nullable(), distanceKm: z.number().nullable() }).nullable();
+export const EnrichmentSummary = z
+  .object({
+    avgHr: z.number().nullable(),
+    maxHr: z.number().nullable(),
+    activeKcal: z.number().nullable(),
+    totalKcal: z.number().nullable().describe('Total calories over the workout, including resting energy: only when no active calories were recorded. Not active calories.'),
+    distanceKm: z.number().nullable(),
+  })
+  .nullable();
 
 /** SEC-035: stored JSON is re-parsed; anything that isn't a valid enrichment reads as none. Already null without `health_connect` (lib/owned.ts). */
 const enrichmentOf = (raw: unknown): z.infer<typeof EnrichmentSummary> => {
   if (raw == null) return null;
   const e = ActivityEnrichment.safeParse(raw);
   if (!e.success) return null;
-  return { avgHr: e.data.avgHr ?? null, maxHr: e.data.maxHr ?? null, activeKcal: e.data.activeKcal ?? null, distanceKm: e.data.distanceM == null ? null : round(e.data.distanceM / 1000, 2) };
+  return { avgHr: e.data.avgHr ?? null, maxHr: e.data.maxHr ?? null, activeKcal: e.data.activeKcal ?? null, totalKcal: e.data.totalKcal ?? null, distanceKm: e.data.distanceM == null ? null : round(e.data.distanceM / 1000, 2) };
 };
 
 /** A set's heart-rate summary as the connector shows it (null without `health_connect`). */
@@ -190,7 +198,7 @@ export const workoutTools = () => [
   {
     name: 'list_workouts',
     title: 'Workouts',
-    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. When only a total was recorded, \`totalKcal\` holds it instead: it includes resting energy, so it isn't active calories. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),

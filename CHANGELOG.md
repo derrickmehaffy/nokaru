@@ -5,6 +5,33 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-03
+
+### Added
+
+- **GPS distance for outdoor workouts.** Track a walk or run with your phone's location, only while that workout is open, with live pace (#413).
+- **Weigh-ins from a smart scale.** Weigh-ins from Health Connect appear in your weight history; you pick which app's readings to use (#426, #446, #448).
+- **Sleep in the check-in.** Your recent nights' sleep from Health Connect shows as one line in the weekly check-in (#450, #453, #460).
+- **How hard was it?** Rate a gym session's effort on the review; History shows it, and Progress shows your weekly effort (#449, #452, #484).
+- **Import a recipe.** From a photo of a printed recipe, or by pasting a link to a recipe page (#455, #456, #458, #462, #464, #477, #506, #543).
+- **Sets per muscle.** This week's working sets for each muscle group on Progress, with a body map (#461, #463, #474).
+- **Body measurements.** Log waist and other measurements on Progress and in the check-in (#467, #468, #469).
+- **Progress photos.** Take them in Nokaru's own camera view or pick them; they stay on your phone (#475, #485).
+- **Warm-up sets** with their own lighter weight before your working sets (#466).
+- **Do this again.** Repeat a past gym session's lifts without moving your 12-week plan (#471, #472, #482, #486, #504).
+- **A weight for every set.** Each set, warm-up included, has its own weight, with "Use for the sets after this" (#509).
+- **Fix a saved session.** Correct the weights, reps and done sets of a finished workout from its review (#544).
+
+### Fixed
+
+- The widget's actions work on the first tap after an app update (#502).
+- Bottom buttons stay above the navigation bar on the cover screen (#534).
+- Smaller fixes to the recipe import screen offline and the sets-per-muscle info sheet (#474, #543).
+
+### Security
+
+- Server hardening for recipe links and repeated requests (#479, #500).
+
 ## [1.5.0] - 2026-12-02
 
 ### Added
@@ -165,6 +192,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.6.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.2.1...v1.3.0
