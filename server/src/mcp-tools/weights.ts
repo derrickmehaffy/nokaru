@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { emaTrend } from '../shared/trend';
+import { emaTrend, isManualWeighIn } from '../shared/trend';
 import { ClientIdArg, LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, ToolError, WRITE_SCOPE, daysBetween, round1, type Ctx } from './common';
 
 const WEIGHT = 'api::weight-entry.weight-entry';
@@ -28,7 +28,13 @@ export const weightTools = () => [
         orderBy: 'measuredAt',
         max: 2000,
       });
-      const points = rows.map((r) => ({ localDate: r.localDate as string, weightKg: Number(r.weightKg) }));
+      // weight-trend.md A2: the day's pick, as in the app (manual beats an import, then the earliest)
+      const points = rows.map((r) => ({
+        localDate: r.localDate as string,
+        weightKg: Number(r.weightKg),
+        measuredAt: r.measuredAt instanceof Date ? r.measuredAt.toISOString() : (r.measuredAt as string | undefined),
+        manual: isManualWeighIn(r.source as string),
+      }));
       const inRange = rows.filter((r) => (r.localDate as string) >= args.from);
       return {
         entries: inRange.map((r) => ({ date: r.localDate as string, weightKg: round1(Number(r.weightKg)), source: r.source as string })),

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
@@ -66,6 +66,8 @@ import { recipeMeal } from '@/features/recipes/logic';
 import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
+import { offerDue } from '@/features/targetsUpdate/model';
+import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 
 export function TodayScreen() {
   const { t } = useTheme();
@@ -313,6 +315,16 @@ export function TodayScreen() {
       .catch((e: unknown) => console.warn('today: could not change the day off', e));
   };
 
+  // --- "Update my targets?" (targets-v2.md §3): a banner while due, its sheet at screen level ----
+  const targetsUpdate = useTargetsUpdate();
+  const [targetsDue, setTargetsDue] = useState(() => offerDue(now()));
+  const [targetsSheet, setTargetsSheet] = useState(false);
+  const targetsBannerRef = useRef<ComponentRef<typeof View>>(null);
+  const closeTargets = () => {
+    setTargetsSheet(false);
+    setTargetsDue(offerDue(now()));
+  };
+
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
   const unreachable = useSyncStatus((s) => s.unreachable);
@@ -336,6 +348,7 @@ export function TodayScreen() {
   const checkInEl = (
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {targetsUpdate && targetsDue ? <TargetsUpdateBanner openRef={targetsBannerRef} onOpen={() => setTargetsSheet(true)} /> : null}
       {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
       <UpdatePrompt />
       {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
@@ -452,6 +465,9 @@ export function TodayScreen() {
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
       <FailedOpsSheet db={db} visible={sheet} onClose={() => setSheet(false)} />
+      {targetsSheet && targetsUpdate ? (
+        <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
+      ) : null}
     </View>
   );
 }

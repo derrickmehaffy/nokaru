@@ -1,6 +1,6 @@
 {
- "version": "1.4",
- "date": "2026-11-29",
+ "version": "1.5",
+ "date": "2026-12-03",
  "sources": [
   "spec §8.4, §8.5, §8.6, §10",
   "spec-decision-memo.md items 7–12",
@@ -760,7 +760,7 @@
    }
   },
   {
-   "name": "duplicate day: later entry wins and counts once",
+   "name": "duplicate day: the first entry wins and counts once (weight-trend.md A2)",
    "input": {
     "startDate": "2026-12-07",
     "asOf": "2027-01-04",
@@ -849,10 +849,10 @@
      4
     ],
     "n": 12,
-    "meanKg": 85.41,
-    "slopeKgPerDay": -0.07874,
-    "lossKgPerWeek": 0.551,
-    "lossPctPerWeek": 0.645
+    "meanKg": 85.419,
+    "slopeKgPerDay": -0.0794,
+    "lossKgPerWeek": 0.556,
+    "lossPctPerWeek": 0.651
    }
   },
   {
@@ -6656,6 +6656,13 @@
   }
  ],
  "changelog": [
+  {
+   "version": "1.5",
+   "date": "2026-12-03",
+   "changes": [
+    "lossRate \"duplicate day\": the first entry of a day wins, not the later one (weight-trend.md A2, #537); the case's name and its meanKg, slopeKgPerDay, lossKgPerWeek and lossPctPerWeek change. Still 129 cases"
+   ]
+  },
   {
    "version": "1.4",
    "date": "2026-12-03",

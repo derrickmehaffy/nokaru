@@ -1,6 +1,9 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MealRow } from '@/data/queries';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { AMOUNT_COPY } from '@/features/meal/copy';
+import { guessCount } from '@/features/meal/logic';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { caption, fonts, label, sectionLabel } from '@/theme/type';
@@ -40,6 +43,8 @@ export function MealList({
 }) {
   const { t } = useTheme();
   const tints = [t.seg1, t.seg2, t.seg3, t.seg4];
+  // Guessed amounts waiting for "About how much?" (portion-questions.md): a quiet line, asked on the meal itself
+  const amountOn = useAppConfig((st) => st.amountQuestions);
   return (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
       <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
@@ -51,7 +56,8 @@ export function MealList({
       {meals.map((m, i) => {
         const status = mealStatus(m, offline);
         const eaten = eatenText(m.servings);
-        const line = eaten ? `${statusLine(status, m)} · ${eaten}` : statusLine(status, m);
+        const toCheck = amountOn ? guessCount(m.items) : 0;
+        const line = [statusLine(status, m), eaten, toCheck > 0 ? AMOUNT_COPY.toCheck(toCheck) : null].filter(Boolean).join(' · ');
         const when = `${SLOT_LABEL[m.slot]} · ${timeLabel(m.eatenAt, tz)}`;
         const approx = status === 'estimated' || status === 'low';
         const kcal = m.calories != null ? `${approx ? '~' : ''}${groupThousands(m.calories)}` : null;
