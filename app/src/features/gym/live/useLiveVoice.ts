@@ -123,8 +123,10 @@ export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, 
     return run;
   }, [session, draftRef, update]);
 
-  // The app's own state: polling only in the foreground; once on every return to it.
+  // The app's own state: polling only in the foreground; once on every return to it. Without the
+  // flag nothing listens at all.
   useEffect(() => {
+    if (!flag) return;
     const sub = AppState.addEventListener('change', (s: AppStateStatus) => {
       const fg = inForeground(s);
       // Back in the foreground: the poll below (on `foreground`) runs once.
@@ -132,7 +134,7 @@ export function useLiveVoice({ draft, draftRef, update, open, platesOf, onRest, 
       if (fg && liveOutboxPending()) void flushLive(live.current.api);
     });
     return () => sub.remove();
-  }, []);
+  }, [flag]);
 
   // Every 5 s while the screen is mounted (and anything queued is retried on the same beat).
   useEffect(() => {
