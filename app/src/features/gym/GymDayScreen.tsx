@@ -328,8 +328,10 @@ function GymDay({
   // large-text layout (the warm-up words over their buttons, the Start now cue as an icon) and the
   // pane's rest bar is the one-row bar.
   const narrowPanes = wide && listWidth < LIST_PANE_DP;
+  // The frame pads the navigation bar's inset (as #534's frames), so the list and the dock end above
+  // the bar: the dock's room no longer counts it.
   const dockRoom = Math.max(
-    wide ? paneFooterEstimate(fontScale, insets.bottom, width) : restDockEstimate(fontScale, insets.bottom),
+    wide ? paneFooterEstimate(fontScale, 0, width) : restDockEstimate(fontScale, 0),
     dockMeasured[dockKey],
   );
 
@@ -379,11 +381,11 @@ function GymDay({
   const revealWeight = useCallback(() => {
     const exId = weightFocus.current;
     if (!exId || keyboardHeight.current <= 0) return;
-    // Android's keyboard height leaves out the navigation bar under it; the list runs under both
-    // (edge to edge, the window doesn't resize), so the bar's inset is added back.
-    const cover = Math.max(keyboardHeight.current + insets.bottom, dockNow.current?.height ?? 0);
+    // Android's keyboard height leaves out the navigation bar under it, and the list ends above the
+    // bar (the frame pads its inset): the keyboard covers its own height of the list.
+    const cover = Math.max(keyboardHeight.current, dockNow.current?.height ?? 0);
     revealRow(exId, 'weight', cover, KEYBOARD_GAP);
-  }, [revealRow, insets.bottom]);
+  }, [revealRow]);
   const cardScrollProps = {
     ref: attachCardScroll,
     scrollEventThrottle: 16,
@@ -958,7 +960,7 @@ function GymDay({
 
   if (saved) {
     return (
-      <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
         <ScrollView contentContainerStyle={[{ padding: 20, gap: 16 }, column]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Text accessibilityRole="header" style={[headline, { color: t.text, flex: 1 }]}>
@@ -1080,15 +1082,15 @@ function GymDay({
       onDone={() => markCardioDone('finisher')}
     />
   );
-  // Out of the list's flow: absolutely placed at the bottom of the screen, above the navigation
-  // bar's inset, over the end of the list.
+  // Out of the list's flow: absolutely placed at the bottom of the frame (which ends above the
+  // navigation bar), over the end of the list.
   const dockStyle = {
     position: 'absolute' as const,
     left: 0,
     right: 0,
     bottom: 0,
     paddingTop: DOCK_PAD,
-    paddingBottom: DOCK_PAD + insets.bottom,
+    paddingBottom: DOCK_PAD,
     backgroundColor: t.gymBg,
   };
   const finishButton = (
@@ -1422,7 +1424,9 @@ function GymDay({
   })();
 
   return (
-    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+    // The frame, not the list, clears the navigation bar (as #534's frames): on the cover the list
+    // ran under the bar, so at first open the "Up next" row sat under it and a tap there went Home.
+    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
       <View style={{ flex: 1 }}>
         {/* Task COVER: a slim top bar, one line, the stop-signs button inside it (nothing floats over
             the content). Two panes use the whole width; one column stays centred. */}
@@ -1466,7 +1470,7 @@ function GymDay({
               testID="gym-day-list"
               keyboardShouldPersistTaps="handled"
               style={{ width: listWidth, flexGrow: 0, flexShrink: 0 }}
-              contentContainerStyle={{ paddingTop: 8, gap: 8, paddingBottom: PANE_BOTTOM + insets.bottom }}
+              contentContainerStyle={{ paddingTop: 8, gap: 8, paddingBottom: PANE_BOTTOM }}
             >
               {gymSection}
               {warmupRow}
@@ -1686,7 +1690,7 @@ const CARD_HEAD = 64;
 const CARD_TOP_GAP = 8;
 /** How long a card-into-view request waits for the card's layout before it's dropped. */
 const CARD_TOP_WAIT_MS = 1000;
-/** The rest dock's padding above and below the bar (the bottom inset is added under it). */
+/** The rest dock's padding above and below the bar (the frame pads the bottom inset under it). */
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
 const KEYBOARD_GAP = 8;
@@ -2725,6 +2729,45 @@ function MachineCard({
     </Text>
   );
 
+  // How to set up and What it looks like, with the tips when open. At large text they follow the
+  // sets (cover first): above Set 1 they took two 48 dp lines at 2.0, which with the card's head,
+  // lines and weight row pushed Set 1 below the fold at first open. The words and order stay.
+  const links = (
+    <>
+      {/* How to set up, then What it looks like (an image search for what's done here, the swap when
+          swapped) on one line (task COVER: they stood on two rows with a gap between them). */}
+      <View testID={`card-links-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 }}>
+        <Pressable
+          testID={`howto-${e.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={setupWords}
+          accessibilityState={{ expanded: setupOpen }}
+          accessibilityHint={fmt('lift.howTo.a11y.hint', { machine: name })}
+          onPress={() => setSetupPick({ variant: variantId, open: !setupOpen })}
+          style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
+        >
+          <Icon name={setupOpen ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
+          <Text style={[label, { color: t.accent, flexShrink: 1 }]}>{setupWords}</Text>
+        </Pressable>
+        <ImageSearchLink exerciseId={variantId} name={name} testID={`look-${e.id}`} />
+      </View>
+      {setupOpen ? (
+        <View testID={`setup-${e.id}`} style={{ gap: 12 }}>
+          {cues.map((c) => (
+            <Text key={c} style={[body, { color: t.text }]}>
+              {c}
+            </Text>
+          ))}
+          {e.warmupSet ? (
+            <Muted testID={`warmup-note-${e.id}`}>
+              {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
+            </Muted>
+          ) : null}
+        </View>
+      ) : null}
+    </>
+  );
+
   return (
     <Card dense testID={testID ?? `machine-${e.id}`} onLayout={(ev) => onCardLayout?.(e.id, ev.nativeEvent.layout.y)}>
       <View testID={`card-head-${e.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -2832,38 +2875,8 @@ function MachineCard({
           </Text>
         </View>
       ) : null}
-      {/* How to set up, then What it looks like (an image search for what's done here, the swap when
-          swapped) on one line (task COVER: they stood on two rows with a gap between them). */}
-      <View testID={`card-links-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 }}>
-        <Pressable
-          testID={`howto-${e.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={setupWords}
-          accessibilityState={{ expanded: setupOpen }}
-          accessibilityHint={fmt('lift.howTo.a11y.hint', { machine: name })}
-          onPress={() => setSetupPick({ variant: variantId, open: !setupOpen })}
-          style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
-        >
-          <Icon name={setupOpen ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
-          <Text style={[label, { color: t.accent, flexShrink: 1 }]}>{setupWords}</Text>
-        </Pressable>
-        <ImageSearchLink exerciseId={variantId} name={name} testID={`look-${e.id}`} />
-      </View>
-      {setupOpen ? (
-        <View testID={`setup-${e.id}`} style={{ gap: 12 }}>
-          {cues.map((c) => (
-            <Text key={c} style={[body, { color: t.text }]}>
-              {c}
-            </Text>
-          ))}
-          {e.warmupSet ? (
-            <Muted testID={`warmup-note-${e.id}`}>
-              {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
-            </Muted>
-          ) : null}
-        </View>
-      ) : null}
-
+      {/* At normal text the links sit above the weight; at large text they follow the sets. */}
+      {stacked ? null : links}
       {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
       <View testID={`weight-row-${e.id}`} onLayout={(ev) => onRowLayout?.(e.id, 'weight', boxOf(ev))} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         {onOpenPlates ? (
@@ -3072,6 +3085,7 @@ function MachineCard({
         );
       })}
       {canAdd ? <GymButton testID={`add-set-${e.id}`} icon="add" label={optionalLabel} onPress={onAddSet} /> : null}
+      {stacked ? links : null}
     </Card>
   );
 }
