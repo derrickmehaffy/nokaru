@@ -63,7 +63,7 @@ Related briefs, linked rather than repeated: [weight-trend.md](weight-trend.md) 
 - **Synthetic example** (inference, least-squares over 21 days):
   - Someone at 70 kg loses a steady 0.25 kg a week, about **0.36%/week**, so the check-in says "on track".
   - Add a **+0.45 kg period bump** over the last 5 days, and the slope reads **0.12%/week**, which gets the slow offer.
-  - Add instead **+0.86 kg from creatine** started in week 2, and the window reads as a **gain**.
+  - Add instead **+0.86 kg from creatine** started in week 2, building up over 3–4 weeks as the evidence describes, and the slope reads about **+0.07%/week**: a slight gain, so the slow offer again. (Only if the whole 0.86 kg arrived at once would the window read as a larger gain.)
 - **The offer is only an offer** ("offers, never automatic"). That's why the weigh-in tags were rejected for v1 (spec decision memo item 23, 2026-11-28). The harm is a wrong suggestion, not a wrong change.
 
 ### Evidence it helps
@@ -212,7 +212,7 @@ Recommend (a), asked of Security with the contract.
 ### MCP parity
 | Tool | Area | Level | Notes |
 |---|---|---|---|
-| `get_targets` | `targets` | read | When `hideProteinTarget` is on, **leave out** `proteinGoalG` and `proteinFloorG`, so Claude doesn't push a hidden target. The flag itself stays hidden. |
+| `get_targets`, `get_today`, `get_days` | `targets`, `meals` | read | When `hideProteinTarget` is on, **leave out every protein target field**: `proteinGoalG`, `proteinFloorG`, the older `proteinG` and `proteinDayG` targets, and `remaining.proteinG`, so Claude doesn't push a hidden target. Logged protein in meals stays. The flag itself stays hidden. |
 | `get_health_notes` | new `health_notes` (health) | read | Only if the owner wants parity here |
 | (no write tool) | — | — | **Recommend an exception to parity:** a voice command shouldn't switch off safety offers. Medication mode has no write tool either. Owner decision. |
 
@@ -408,6 +408,18 @@ Each question is marked **(owner)** or **(routine)**: the PM decides the routine
 6. **(owner) Parity exception:** no connector write for health notes, the medication switch or (maybe) the goal, because they switch safety offers?
 7. **(routine) Goal choice:** fold into the maintenance-mode contract, with one `goal` field (the same as #525's `phase`) and a nullable `goalWeightKg`?
 8. **(owner) Cycle tracking from Health Connect:** defer (C)?
+
+## Decisions and build notes (after #572 merged)
+
+**Security's positions** (review of #572, 2026-12-03). The owner still decides the questions marked (owner):
+- **Q2, tags on the connector: split the tags.**
+  - Neutral tags go in a writable non-health area, under the MCP parity rules.
+  - Sensitive tags go in the `day_tags` health area, read-only in v1. Writes come only under the health-write conditions, with their own review.
+  - A tag never suppresses a safety message.
+- **Q4, the Period tag:** phone-only. The offer hold is worked out on the device, with a generic `contextTag` reason, never written to check-in stats.
+- **Q5–Q6:** no connector write for health notes or `medicationMode`.
+- **`set_goal`:** only through a confirm token or an offer the app confirms, with the calorie floor enforced on the server.
+- **Q8, cycle tracking:** defer; phone-only if ever built.
 
 ## Sources
 
