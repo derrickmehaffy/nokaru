@@ -8,7 +8,10 @@
  * 2. `git rev-parse --short HEAD`;
  * 3. the checkout's `.git` files read directly, for a build image that has the checkout but no git
  *    binary (HEAD, then the branch's loose ref or `packed-refs`);
- * 4. "unknown".
+ * 4. `commit-archive.txt`, which `git archive` fills in (`export-subst` in .gitattributes), for a
+ *    build from a GitHub tarball or zip with no `.git` at all. In a checkout it holds the literal
+ *    placeholder, which isn't a SHA;
+ * 5. "unknown".
  * It never fails the build: every error ends in "unknown" and exit code 0.
  */
 import { execFileSync } from 'node:child_process';
@@ -36,6 +39,9 @@ export const shortSha = (value) => {
 };
 
 const HEX40 = /^[0-9a-f]{40}$/;
+
+/** Filled in by `git archive` (export-subst); the literal `$Format:%H$` placeholder in a checkout. */
+export const ARCHIVE_FILE = 'commit-archive.txt';
 
 /** The `.git` directory of the checkout holding `cwd` (a worktree's `gitdir:` file is followed), or null. */
 const findGitDir = (cwd) => {
@@ -104,6 +110,12 @@ export function resolveCommit(env = process.env, cwd = process.cwd()) {
   }
   const fromFiles = shortSha(readGitHead(cwd));
   if (fromFiles) return { commit: fromFiles, source: 'git files' };
+  try {
+    const fromArchive = shortSha(readFileSync(path.join(cwd, ARCHIVE_FILE), 'utf8'));
+    if (fromArchive) return { commit: fromArchive, source: 'archive' };
+  } catch {
+    // no file
+  }
   return { commit: 'unknown', source: 'none' };
 }
 

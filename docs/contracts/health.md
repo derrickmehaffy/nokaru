@@ -24,7 +24,13 @@ it existed):
    `GITHUB_SHA`, Koyeb's, and others). Strapi Cloud documents none, so the build log lists the
    names of any commit-like variables it saw;
 2. `git rev-parse --short HEAD`;
-3. `unknown`.
+3. the checkout's `.git` files, read without the git binary (#516);
+4. `server/commit-archive.txt`, which `git archive` fills in (`export-subst` in
+   `server/.gitattributes`). GitHub's tarball and zip downloads are made by `git archive`, so a
+   build from one, with no `.git` at all, still has its SHA. In a checkout the file holds the
+   literal placeholder `$Format:%H$`, which isn't a SHA and is ignored;
+5. `unknown`.
 
-It never fails the build. A server started without building (local `develop`) also answers
-`unknown`.
+It never fails the build. At runtime `/api/health` reads `build-info.json`, else
+`commit-archive.txt`, else a commit variable of the running environment, else `unknown`. A server
+started without building (local `develop`) answers `unknown`.
