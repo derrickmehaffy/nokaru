@@ -629,6 +629,16 @@ export const copy = {
   // App copy, new for sign-off
   'setWeight.useAfter.hint': "The sets after this one that aren't done take this weight",
 
+  // Live gym logging by voice (docs/contracts/mcp-live-gym.md §4).
+  // App copy, new for sign-off: the toast after voice commands were applied, "2 sets added by voice".
+  'live.added': '{n} {setsWord} added by voice',
+  // App copy, new for sign-off: the toast's action.
+  'live.undo': 'Undo',
+  // App copy, new for sign-off: once, when a later session holds voice logging (contract §2).
+  'live.held': 'Voice logging is on your other session',
+  // App copy, new for sign-off: appended to a voice-logged set's spoken label.
+  'live.byVoice.a11y': ', logged by voice',
+
   // Fixing a saved session (spec 2026-12-02-per-set-weight-and-edit-design.md §4).
   // App copy, new for sign-off: the session review's button (finished sessions only).
   'edit.open': 'Edit sets',
@@ -656,6 +666,11 @@ export const copy = {
   'edit.warmupWeight.a11y': 'Warm-up {n}, {weight}, change weight',
   // App copy, new for sign-off: each set's ⋯, spoken ("Bench press, Set 2, more options").
   'edit.more.a11y': '{machine}, {set}, more options',
+  // App copy, new for sign-off: a weighted set's weight target also opens its ⋯ actions (#544
+  // follow-up), said after its label ("Set 2, 90 pounds, change weight, more options").
+  'edit.weightMore.a11y': ', more options',
+  // App copy, new for sign-off
+  'edit.weightMore.hint': "Opens a sheet to change this set's weight, with its other options",
   // App copy, new for sign-off: the set's menu title.
   'edit.more.title': '{machine} · {set}',
   // App copy, new for sign-off

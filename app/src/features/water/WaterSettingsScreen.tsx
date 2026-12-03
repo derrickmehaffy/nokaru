@@ -2,10 +2,9 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { SwitchRow } from '@/features/gyms/ui';
-import { reminderCopy, rfmt } from '@/features/reminders/copy';
+import { reminderCopy, rfmt, windowName } from '@/features/reminders/copy';
 import { askReminderPermission } from '@/features/reminders/notify';
-import { setWaterReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
-import { TimeSheet } from '@/features/reminders/RemindersRows';
+import { setReminderPref, timeLabel, useReminderPrefs, WINDOW_KEYS } from '@/features/reminders/prefs';
 import { Section, SettingsScreen } from '@/features/settings/ui';
 import { useDb } from '@/data/DbProvider';
 import { flushProfileNow } from '@/features/checkin/profileSync';
@@ -37,6 +36,8 @@ export const waterSettingsCopy = {
   goal: 'Daily goal',
   goalLabel: 'Goal ({unit} a day)',
   goalNote: 'A starting point: change it to whatever suits you.',
+  // Research #522 W1 (PM): the goal stays 64 oz; say what it is, plainly (health copy #491)
+  goalInfo: 'A habit goal for drinks. Food adds water too, and you need more in heat or after exercise. Thirst is a good guide.',
   goalSaved: 'Goal saved',
   // The profile's bounds (500–6,000 ml), in the user's unit
   goalBad: 'Enter {min} to {max} {unit}.',
@@ -120,6 +121,9 @@ export function WaterSettingsScreen() {
           <Text testID="water-goal-note" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
             {goalNote ?? waterSettingsCopy.goalNote}
           </Text>
+          <Text testID="water-goal-info" style={[caption, { color: t.muted }]}>
+            {waterSettingsCopy.goalInfo}
+          </Text>
         </View>
       </Section>
 
@@ -189,69 +193,55 @@ export function WaterSettingsScreen() {
 }
 
 /**
- * The water reminder (off by default): every 2 h within his window, skipped right after a drink.
- * Turning it on asks for the notification permission (the reminders' own ask); ReminderSync
- * schedules it locally. The notification says only "Time for some water?".
+ * The water reminder (off by default), under the reminder budget (#495): at most one in each chosen
+ * window (so at most 3 a day), skipped right after a drink, combined with any other reminder due in
+ * the same window. Turning it on asks for the notification permission (the reminders' own ask);
+ * ReminderSync plans it locally. The notification says only "Time for some water?". The windows'
+ * times are set in Settings › Reminders.
  */
 function WaterReminderSection() {
   const { t } = useTheme();
   const water = useReminderPrefs((s) => s.prefs.water);
+  const times = useReminderPrefs((s) => s.prefs.times);
   const [denied, setDenied] = useState(false);
-  const [picking, setPicking] = useState<'from' | 'to' | null>(null);
-  // A window that would end before it starts is refused: say so instead of doing nothing (QA 2)
-  const [backwards, setBackwards] = useState(false);
   const toggle = async (on: boolean) => {
     if (!on) {
-      setWaterReminderPref({ on: false });
+      setReminderPref('water', { on: false });
       return;
     }
     const ok = await askReminderPermission();
     setDenied(!ok);
-    if (ok) setWaterReminderPref({ on: true });
+    if (ok) setReminderPref('water', { on: true });
   };
+  const list = WINDOW_KEYS.filter((w) => water.windows.includes(w))
+    .map((w) => timeLabel(times[w]))
+    .join(', ');
   return (
     <Section title={reminderCopy['water.title']}>
       <View style={styles.pad}>
-        <SwitchRow
-          testID="water-reminder"
-          title={reminderCopy['water.title']}
-          sub={rfmt('water.row', { from: timeLabel(water.from), to: timeLabel(water.to) })}
-          on={water.on}
-          onChange={(on) => void toggle(on)}
-        />
+        <SwitchRow testID="water-reminder" title={reminderCopy['water.title']} sub={rfmt('water.row', { windows: list })} on={water.on} onChange={(on) => void toggle(on)} />
         {denied ? (
           <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
             {reminderCopy.denied}
           </Text>
         ) : null}
         {water.on ? (
-          <View style={styles.inline}>
-            <SmallButton testID="water-reminder-from" text={`${reminderCopy['water.from']} ${timeLabel(water.from)}`} onPress={() => setPicking('from')} />
-            <SmallButton testID="water-reminder-to" text={`${reminderCopy['water.to']} ${timeLabel(water.to)}`} onPress={() => setPicking('to')} />
+          <View accessibilityLabel={reminderCopy['water.windows']} style={styles.inline}>
+            {WINDOW_KEYS.map((w) => {
+              const sel = water.windows.includes(w);
+              return (
+                <SmallButton
+                  key={w}
+                  testID={`water-reminder-${w}`}
+                  text={`${sel ? '✓ ' : ''}${windowName(w)}`}
+                  onPress={() => setReminderPref('water', { windows: sel ? water.windows.filter((x) => x !== w) : WINDOW_KEYS.filter((x) => x === w || water.windows.includes(x)) })}
+                />
+              );
+            })}
           </View>
-        ) : null}
-        {backwards && water.on ? (
-          <Text testID="water-reminder-backwards" accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
-            {reminderCopy['water.backwards']}
-          </Text>
         ) : null}
         <Text style={[caption, { color: t.muted }]}>{reminderCopy.tz}</Text>
       </View>
-      <TimeSheet
-        visible={picking !== null}
-        value={picking === 'to' ? water.to : water.from}
-        title={picking === 'to' ? reminderCopy['water.to'] : reminderCopy['water.from']}
-        onPick={(time) => {
-          if (picking) {
-            const next = { ...water, [picking]: time };
-            const bad = next.from >= next.to;
-            setBackwards(bad);
-            if (!bad) setWaterReminderPref({ [picking]: time });
-          }
-          setPicking(null);
-        }}
-        onClose={() => setPicking(null)}
-      />
     </Section>
   );
 }

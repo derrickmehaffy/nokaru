@@ -15,6 +15,8 @@
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
+import { clearRecovery } from './recovery/store';
+
 export const HC_STATE_KEY = 'health.state';
 
 export interface HcState {
@@ -148,6 +150,8 @@ export function clearHealthConnection(): void {
     console.warn('health: could not clear the connection state', e);
   }
   useHealthState.setState({ ...EMPTY });
+  // The recovery hint's nights and switch (P11) go with the connection: sign-out and every wipe
+  clearRecovery();
 }
 
 /** Tests: re-read the stored state (after clearing the kv key). */

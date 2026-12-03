@@ -93,6 +93,11 @@
       "min": 500,
       "max": 6000
     },
+    "stepRampCap": {
+      "type": "integer",
+      "min": 6000,
+      "max": 12000
+    },
     "targetsVersion": {
       "type": "integer",
       "min": 1,

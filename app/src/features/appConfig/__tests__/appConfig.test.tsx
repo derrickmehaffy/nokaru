@@ -18,7 +18,10 @@ import {
   refreshAppConfig,
   resetAppConfig,
   serverHasGymRepeats,
+  serverHasLiveCommands,
+  serverHasTargetsVersion,
   serverHasRecipeImportPhoto,
+  serverHasAmountQuestions,
   serverHasRecipeImportUrl,
   serverHasRecipeSource,
   showUpdatePrompt,
@@ -84,7 +87,7 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, fetchedAt: NOW, cachedFor: 2 });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, fetchedAt: NOW, cachedFor: 2 });
   });
 
   it('gymHrPatch only when the server says exactly true (activity.md §2; QA 2 on #357)', async () => {
@@ -277,6 +280,59 @@ describe('refreshAppConfig', () => {
     expect(loaded).toEqual([true, false, false, false]);
   });
 
+  it('liveCommands only when the server says exactly true, and from the cache only when literally true (mcp-live-gym.md)', async () => {
+    expect(serverHasLiveCommands()).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, liveCommands: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().liveCommands).toBe(true);
+    expect(serverHasLiveCommands()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ liveCommands: true });
+    for (const v of [1, 'true', {}, null, undefined]) {
+      answer = { status: 200, body: { minVersionCode: 10200, liveCommands: v } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasLiveCommands()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, liveCommands: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().liveCommands);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false]);
+  });
+
+  it('targetsVersion only when the server says exactly true, and from the cache only when literally true (targets-v2.md §6)', async () => {
+    expect(serverHasTargetsVersion()).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, targetsVersion: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().targetsVersion).toBe(true);
+    expect(serverHasTargetsVersion()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ targetsVersion: true });
+    for (const v of [1, 'true', {}, null, undefined]) {
+      answer = { status: 200, body: { minVersionCode: 10200, targetsVersion: v } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasTargetsVersion()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, targetsVersion: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().targetsVersion);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false]);
+  });
+
+
   it('recipeImportPhoto only when the server says exactly true, and counts only with userRecipes (recipe import design)', async () => {
     answer = { status: 200, body: { minVersionCode: 10200, recipeImportPhoto: true } };
     await refreshAppConfig();
@@ -342,6 +398,33 @@ describe('refreshAppConfig', () => {
         loaded.push(mod.useAppConfig.getState().recipeImportUrl);
         mod.resetAppConfig();
         loaded.push(mod.useAppConfig.getState().recipeImportUrl);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false, false, false, false, false]);
+  });
+
+  it('amountQuestions only when the server says exactly true, fresh and cached (portion-questions.md §3)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, amountQuestions: true } };
+    await refreshAppConfig();
+    expect(serverHasAmountQuestions()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ amountQuestions: true });
+    for (const odd of ['true', 1, {}, null]) {
+      resetAppConfig();
+      answer = { status: 200, body: { minVersionCode: 10200, amountQuestions: odd } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasAmountQuestions()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, amountQuestions: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.serverHasAmountQuestions());
+        mod.resetAppConfig();
+        loaded.push(mod.serverHasAmountQuestions());
       });
     }
     expect(loaded).toEqual([true, false, false, false, false, false, false, false]);

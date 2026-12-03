@@ -20,8 +20,10 @@ import { clearProfile, setProfile } from '../state/profile';
 import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
 import { clearReminders } from '../features/reminders/notify';
+import { resetTargetsOffer } from '../features/targetsUpdate/offer';
 import { resetWidgetForSignOut } from '../features/widget/store';
 import { clearBodyPhotosForced, clearPhotosRemovedNotice } from '../features/progress/body/photos/files';
+import { clearRecovery } from '../features/health/recovery/store';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -265,10 +267,17 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   // chosen one already has (auth/client.ts signOut, after the warning). A forced one (a 401, which
   // can't tell expiry from a revoke; a reset password; a failed local check) deletes them here, and
   // the sign-in screen says so. Only "two-step now required" keeps them: the same person returns.
-  if (notice !== 'twoFactorRequired') clearBodyPhotosForced();
+  // The recovery hint's overnight heart-rate nights follow the same rule (PM, #493): a chosen
+  // sign-out already cleared them with the Health Connect connection.
+  if (notice !== 'twoFactorRequired') {
+    clearBodyPhotosForced();
+    clearRecovery();
+  }
   // The reminders are this account's: nothing fires for a signed-out phone. Here, so every way of
   // signing out clears them: the Sign out button, and a forced one (401: expired or revoked session)
   clearReminders();
+  // "Update my targets?" was asked of this account: the next one is asked afresh (targets-v2.md §3)
+  resetTargetsOffer();
   // The quick-log widget: a new token (no tap drawn for this session is trusted again) and the
   // signed-out face at once. Here, so every sign-out does it: the button, a 401, account delete
   // and a server switch (both end in this call).

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputInstance, View, useWindowDimensions } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -22,6 +22,9 @@ import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { isFromReceipt, RECEIPT_COPY } from '@/features/photo/receipt';
+import type { AmountSize } from '@nokaru/shared';
+import { AmountQuestion } from '@/features/meal/AmountQuestion';
+import { AMOUNT_COPY } from '@/features/meal/copy';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
@@ -41,7 +44,10 @@ import {
   applyLabel,
   blankItem,
   clearCorrection,
+  answerItem,
+  askAmount,
   buildUpdate,
+  editItem,
   clearLabel,
   isLabelExact,
   labelDraftFrom,
@@ -246,6 +252,10 @@ function MealEditor({
   // "Add from My foods": the picker open under the items
   const [foodPicker, setFoodPicker] = useState(false);
   const myFoodsOn = useAppConfig((st) => st.myFoods);
+  // "About how much?" on guessed items (portion-questions.md): only once the server announces it
+  const amountOn = useAppConfig((st) => st.amountQuestions);
+  // Each row's amount field, for "I'll type it"
+  const portionRefs = useRef<(TextInputInstance | null)[]>([]);
   // Change an item's amount: the row as it was when its portion got focus, the line shown under
   // each row about its numbers, and a large rescale waiting for a yes.
   // A ref, not state: Enter and the blur that follows both end the edit, and only the first may act.
@@ -275,8 +285,9 @@ function MealEditor({
     setError(null);
     setEdit({ ...draft, ...patch });
   };
+  // A real change to a guessed row drops its mark (editItem), as the server would
   const changeItem = (i: number, patch: Partial<ItemDraft>) =>
-    change({ items: draft.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
+    change({ items: draft.items.map((it, j) => (j === i ? editItem(it, patch) : it)) });
 
   // Remove an item: gone from the draft at once, "Removed … · Undo", saved with the rest on Save.
   const { toast, show: showToast, undo } = useUndoToast();
@@ -308,6 +319,33 @@ function MealEditor({
     showToast(`Removed ${name}`, () => {
       setEdit((d) => withItemBack(d ?? draftFrom(base), item, i));
     });
+  };
+
+  // An answer to "About how much?": one tap saves it when nothing else is being edited; otherwise
+  // it joins the unsaved edits and goes with Save.
+  const answer = (i: number, size: AmountSize) => {
+    const item = draft.items[i];
+    if (!item) return;
+    const next = { ...draft, items: draft.items.map((it, j) => (j === i ? answerItem(it, size) : it)) };
+    const said = AMOUNT_COPY.answered(item.name.trim() || `Item ${i + 1}`, AMOUNT_COPY[size]);
+    setError(null);
+    if (edit !== null || quickLog) {
+      setEdit(next);
+      AccessibilityInfo.announceForAccessibility(`${said}. Save to keep it.`);
+      return;
+    }
+    const parsed = parseDraft(next);
+    if (!parsed.ok) {
+      setEdit(next);
+      return;
+    }
+    const update = buildUpdate(meal, next, parsed);
+    (Object.keys(update).length > 0 ? saveMealEdit(db, meal.clientId, update) : Promise.resolve())
+      .then(() => AccessibilityInfo.announceForAccessibility(said))
+      .catch((e: unknown) => {
+        console.warn('meal: could not save the amount', e instanceof Error ? e.message : e);
+        setError("Couldn't save that. Try again.");
+      });
   };
 
   const note = (i: number, text: string | null) =>
@@ -617,6 +655,9 @@ function MealEditor({
                         style={[styles.nameInput, { color: t.text }]}
                       />
                       <TextInput
+                        ref={(r) => {
+                          portionRefs.current[i] = r;
+                        }}
                         accessibilityLabel={`${name}, portion`}
                         value={it.portion}
                         placeholder="Portion"
@@ -648,6 +689,9 @@ function MealEditor({
                       <Icon name="close" size={20} color={t.muted} />
                     </Pressable>
                   </View>
+                  {askAmount(it, amountOn) ? (
+                    <AmountQuestion testID={`amount-question-${i}`} item={name} onAnswer={(size) => answer(i, size)} onType={() => portionRefs.current[i]?.focus()} />
+                  ) : null}
                   {pendingRescale?.i === i ? (
                     // Right under the row it asks about, so it's on screen where the edit was made.
                     <Confirm
