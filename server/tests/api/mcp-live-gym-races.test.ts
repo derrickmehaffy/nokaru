@@ -91,6 +91,11 @@ it('first write wins on a result, under parallel posts', async () => {
   for (const a of answers) expect(a.body).toEqual({ clientId, status: stored.status, refusal: stored.refusal ?? null });
   // Its change row (mcp-live-gym.md §8a) took only the winner's status (QA 3 on #547)
   expect((await q('api::mcp-change.mcp-change').findOne({ where: { type: 'gym', entryDocumentId: clientId } })).liveStatus).toBe(stored.status);
+  // A later result with the other status changes nothing, on the command or on its change row: the row
+  // follows only an update that changed the command (QA 3 on #555), whichever result won the race
+  const late = stored.status === 'applied' ? { status: 'refused', refusal: 'changed' } : { status: 'applied' };
+  expect((await request().post(`/api/me/live-commands/${clientId}/result`).set(as(u.token)).send(late)).body).toEqual({ clientId, status: stored.status, refusal: stored.refusal ?? null });
+  expect((await q('api::mcp-change.mcp-change').findOne({ where: { type: 'gym', entryDocumentId: clientId } })).liveStatus).toBe(stored.status);
 });
 
 it('50 pending holds under parallel commands', async () => {

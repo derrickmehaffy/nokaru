@@ -1,5 +1,5 @@
 /** The §E item merge (docs/contracts/meal-finetune.md): what a PUT that leaves out the new fields keeps. */
-import { mergeItems, tidyItem, type Item } from '../../src/lib/item-merge';
+import { limitAmountGuesses, MAX_AMOUNT_GUESSES, mergeItems, tidyItem, type Item } from '../../src/lib/item-merge';
 import { MealItem } from '../../src/shared/schemas';
 
 const rice: Item = { name: 'Rice', portion: '1 cup', calories: 205, proteinG: 4.3, quantity: 1, unit: 'cup' };
@@ -84,5 +84,81 @@ describe('MealItem: the new fields', () => {
   });
   it('a row stored before the fields still parses', () => {
     expect(MealItem.parse(base)).toEqual(base);
+  });
+});
+
+describe('amountGuess (portion-questions.md §3): kept or cleared, never added', () => {
+  const guessed: Item = { name: 'Pasta', portion: '1 plate, assumed medium', calories: 600, proteinG: 21, amountGuess: true };
+  const plain: Item = { name: 'Salad', portion: '1 bowl', calories: 150, proteinG: 4 };
+  it('left out (an older app): the match keeps it', () => {
+    expect(mergeItems([bare(guessed)], [guessed])).toEqual([guessed]);
+  });
+  it('true: kept on a match that has it', () => {
+    expect(mergeItems([guessed], [guessed])).toEqual([guessed]);
+  });
+  it('true never adds: not on a match without it, not with no match, not with nothing stored', () => {
+    expect(mergeItems([{ ...plain, amountGuess: true }], [plain])).toEqual([plain]);
+    expect(mergeItems([{ ...plain, amountGuess: true }], [guessed])).toEqual([plain]);
+    expect(mergeItems([{ ...plain, amountGuess: true }], null)).toEqual([plain]);
+  });
+  it('null clears it (Medium)', () => {
+    expect(mergeItems([{ ...guessed, amountGuess: null }], [guessed])).toEqual([bare(guessed)]);
+  });
+  it('a changed portion (Small, Large) makes no match, so it goes', () => {
+    const small = { ...bare(guessed), portion: '1 plate, assumed medium (small)', calories: 360, proteinG: 12.6 };
+    expect(mergeItems([{ ...small, amountGuess: true }], [guessed])).toEqual([small]);
+  });
+  it('a hand edit drops it: fixed hand sent, or numbers changed with fixed left out', () => {
+    expect(mergeItems([{ ...guessed, fixed: 'hand' }], [guessed])).toEqual([{ ...bare(guessed), fixed: 'hand' }]);
+    expect(mergeItems([{ ...bare(guessed), calories: 500 }], [guessed])).toEqual([{ ...bare(guessed), calories: 500, fixed: 'hand' }]);
+  });
+  it('stale (QA 3): changed numbers with the same name and portion drop it, left out or true, fixed or not', () => {
+    // an older app's calorie edit: §E makes it a hand row
+    expect(mergeItems([{ ...bare(guessed), calories: 650 }], [guessed])).toEqual([{ ...bare(guessed), calories: 650, fixed: 'hand' }]);
+    // "I'll type it" with the portion text unchanged
+    expect(mergeItems([{ ...guessed, calories: 520, proteinG: 18, quantity: 250, unit: 'g', fixed: 'hand' }], [guessed])).toEqual([{ ...bare(guessed), calories: 520, proteinG: 18, quantity: 250, unit: 'g', fixed: 'hand' }]);
+    // changed numbers with fixed sent as null and true sent: still dropped
+    expect(mergeItems([{ ...guessed, proteinG: 22, fixed: null }], [guessed])).toEqual([{ ...bare(guessed), proteinG: 22 }]);
+    // the same numbers but fixed sent: dropped
+    expect(mergeItems([{ ...guessed, fixed: 'hand' }], [guessed])[0]).not.toHaveProperty('amountGuess');
+  });
+  it('tidyItem keeps only true', () => {
+    expect(tidyItem(guessed)).toEqual(guessed);
+    expect(tidyItem({ ...guessed, amountGuess: null })).toEqual(bare(guessed));
+  });
+});
+
+describe('limitAmountGuesses (portion-questions.md §1, the code limits)', () => {
+  const row = (name: string, calories: number, over: Partial<Item> = {}): Item => ({ name, portion: '1', calories, proteinG: 1, amountGuess: true, ...over });
+  const flagged = (items: Item[]) => items.filter((i) => i.amountGuess === true).map((i) => i.name);
+  it(`at most ${MAX_AMOUNT_GUESSES}: the most calories keep it, ties broken by order`, () => {
+    expect(MAX_AMOUNT_GUESSES).toBe(3);
+    const items = [row('a', 50), row('b', 400), row('c', 200), row('d', 200), row('e', 300)];
+    const out = limitAmountGuesses(items);
+    expect(flagged(out)).toEqual(['b', 'c', 'e']);
+    // the dropped rows carry no key at all, and the order of the rows is unchanged
+    expect(out.map((i) => i.name)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(out[3]).not.toHaveProperty('amountGuess');
+    expect(out[0]).not.toHaveProperty('amountGuess');
+  });
+  it('3 or fewer: all kept', () => {
+    expect(flagged(limitAmountGuesses([row('a', 1), row('b', 2), row('c', 3)]))).toEqual(['a', 'b', 'c']);
+  });
+  it('never on a fixed row, and a fixed row does not use up the limit', () => {
+    const out = limitAmountGuesses([row('hand', 900, { fixed: 'hand' }), row('label', 800, { fixed: 'label' }), row('a', 10), row('b', 20), row('c', 30)]);
+    expect(flagged(out)).toEqual(['a', 'b', 'c']);
+    expect(out[0]).not.toHaveProperty('amountGuess');
+  });
+  it('none: on no row (a label-exact meal, a receipt, a saved meal)', () => {
+    expect(flagged(limitAmountGuesses([row('a', 1), row('b', 2)], { none: true }))).toEqual([]);
+  });
+  it.each([false, 'true', 1, null, {}])('a non-literal value (%j) is dropped', (value) => {
+    const out = limitAmountGuesses([row('a', 1, { amountGuess: value as never })]);
+    expect(out[0]).not.toHaveProperty('amountGuess');
+  });
+  it('never changes the rows it is given', () => {
+    const items = [row('a', 1), row('b', 2), row('c', 3), row('d', 4)];
+    limitAmountGuesses(items, { none: true });
+    expect(flagged(items)).toEqual(['a', 'b', 'c', 'd']);
   });
 });

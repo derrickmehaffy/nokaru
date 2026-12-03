@@ -296,6 +296,18 @@ describe('sharing off or out of good standing stops pending commands (§3, Secur
     expect((await rowOf(id)).liveStatus).toBe('refused');
   });
 
+  it('PUT /api/me/mcp-sharing off refuses at once even with no grant left to revoke (QA 3 on #555)', async () => {
+    const { u, g } = await inWorkout('Sid Sharingnone');
+    const id = await doLater(g);
+    // The grant ends straight in the database, so no refusal runs and the command is still pending
+    await q(GRANT).update({ where: { id: g.grantId }, data: { revokedAt: new Date() } });
+    expect(await commandOf(id)).toMatchObject({ status: 'pending' });
+    expect((await request().put('/api/me/mcp-sharing').set(as(u.token)).send({ enabled: false })).status).toBe(200);
+    // Read straight from the table, with no list or result in between
+    expect(await commandOf(id)).toMatchObject({ status: 'refused', refusal: 'invalid' });
+    expect((await rowOf(id)).liveStatus).toBe('refused');
+  });
+
   it('a banned user’s pending commands are not returned or applied, and are refused invalid', async () => {
     const { u, g, s } = await inWorkout('Ben Bannedlive');
     const a = await doLater(g);
