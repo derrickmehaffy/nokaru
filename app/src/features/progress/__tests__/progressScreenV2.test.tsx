@@ -198,6 +198,10 @@ describe('Progress v2', () => {
     await renderProgress();
     await layoutChart();
     expect(screen.getByTestId('staircase-next')).toHaveTextContent(/^Next 205 · /);
+    // The time-aware trend (weight-trend.md B2) is back at 211 after October's gap, so the 30-day
+    // range sits too far above 205 to draw it; 90 days reach September's lows and mark it
+    await fireEvent.press(screen.getByRole('radio', { name: 'Last 90 days' }));
+    await layoutChart();
     expect(screen.getByLabelText(/; next milestone 205 marked$/)).toBeOnTheScreen();
     expect(screen.queryByLabelText(/next milestone 210/)).toBeNull();
   });
