@@ -11,6 +11,7 @@ import { useProfile } from '@/state/profile';
 
 import { useMyRecipes } from './mine/use';
 import { refreshRecipes, useRecipes } from './store';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** The server's cap on each list. */
 export const MAX_RECIPE_IDS = 500;
@@ -34,7 +35,7 @@ function save(patch: { favoriteRecipes?: string[]; hiddenRecipes?: string[] }): 
     queueProfilePatch(patch);
     return true;
   } catch (e) {
-    console.warn('recipes: could not save the change', e instanceof Error ? e.message : e);
+    console.warn('recipes: could not save the change', errorKind(e));
     return false;
   }
 }

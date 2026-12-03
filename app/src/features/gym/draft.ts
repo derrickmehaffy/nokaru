@@ -56,6 +56,17 @@ export interface DraftSet {
   weight?: number;
   /** Changed on its own (a sheet, or "Use for the sets after this"): it keeps its own weight. */
   adjusted?: true;
+  /**
+   * Ticked by a voice command (mcp-live-gym.md §4): the row shows a mic until the session ends.
+   * Device-only: toSessionInput never sends it.
+   */
+  byVoice?: true;
+  /**
+   * The set's key in the live snapshot (live/snapshot.ts stampLiveKeys), given once when it's first
+   * published and kept through every edit that keeps the row (a warm-up made a working set keeps
+   * its own). Device-only: toSessionInput never sends it.
+   */
+  liveKey?: number;
 }
 
 /**
@@ -279,6 +290,43 @@ export interface GymDraft {
   repeatOf?: string;
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
+  /**
+   * Live gym logging (mcp-live-gym.md §2, §4): the snapshot version and what was done with each
+   * voice command. Device-only: toSessionInput never sends it, and it goes with the draft.
+   */
+  live?: LiveDraft;
+}
+
+/** A voice-ticked set (set_done applied): where it is, and the row before and after, for an undo. */
+export interface LiveTick {
+  slot: SlotId;
+  /** The set as the snapshot names it (live/snapshot.ts liveRef). */
+  ref: { exerciseId: string; setIndex: number };
+  before: DraftSet;
+  after: DraftSet;
+  /** Unticked on the phone (the toast's Undo): a voice undo of it then has nothing left to do. */
+  undone?: true;
+  /** The end of the rest this tick started, if it started one: the toast's Undo ends that rest too. */
+  restEndAt?: number;
+}
+
+/** The result posted for a command (the shared LiveCommandResult's shape). */
+export interface LiveResult {
+  status: 'applied' | 'refused';
+  refusal?: 'already_done' | 'changed' | 'session_closed' | 'not_this_session' | 'invalid';
+}
+
+export interface LiveDraft {
+  /** The last published snapshot's version (absent: none published yet; the first is 0). */
+  version?: number;
+  /** A later session took voice logging over (409 held_by_other_session): no more publishing or polling. */
+  held?: true;
+  /** Each command handled so far, by its clientId: a re-poll posts the same result and changes nothing. */
+  results?: Record<string, LiveResult>;
+  /** Each applied set_done, by its clientId (for undo). */
+  ticks?: Record<string, LiveTick>;
+  /** Per slot, every live key ever given this session: a key is never reused for another row. */
+  used?: Partial<Record<SlotId, number[]>>;
 }
 
 /** Weights for a repeat: the usual suggestion per exercise, or that session's own top working weight. */
@@ -295,6 +343,11 @@ export interface RepeatPlan {
   sets: Partial<Record<SlotId, number>>;
   /** Per exercise (swap id when swapped): its top done working weight that session ('same' pre-fills it). */
   weights: Record<string, { weight: number; unit: WeightUnit }>;
+  /**
+   * Per exercise (swap id when swapped): each working set's own weight that session, in set order
+   * ('same' gives each working set its own). Absent in drafts from before per-set weights.
+   */
+  setWeights?: Record<string, { weights: number[]; unit: WeightUnit }>;
 }
 
 export interface StartNow {
@@ -485,13 +538,38 @@ function slotFor(
 ): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
   const w = repeat ? repeatWeight(repeat, last, sel.exercise, holdIncrease) : prefill(last, sel.exercise, holdIncrease);
+  const sets = freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined);
   return {
     exercise: sel.exercise,
     status: sel.status,
     weightText: w.weightText,
     unit: w.unit ?? 'lb',
-    sets: freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined),
+    sets: repeat ? withRepeatSetWeights(sets, repeat, sel.exercise, w) : sets,
   };
+}
+
+/**
+ * A 'same' repeat: each working set takes its own weight from the repeated session (per-set
+ * weights), as its own (`adjusted`), where it differs from the lift's pre-filled top weight; the
+ * others follow the lift's weight as usual. Only while the lift is pre-filled with that session's
+ * top weight in its unit (not a readiness hold's lower suggestion, nor a re-pick of another exercise).
+ */
+function withRepeatSetWeights(
+  sets: DraftSet[],
+  repeat: Pick<RepeatPlan, 'fill' | 'weights' | 'setWeights'>,
+  exercise: string,
+  w: { weightText: string; unit: WeightUnit | null },
+): DraftSet[] {
+  const same = repeat.fill === 'same' ? repeat.weights[exercise] : undefined;
+  const own = repeat.fill === 'same' ? repeat.setWeights?.[exercise] : undefined;
+  if (!same || !own || own.unit !== same.unit || w.unit !== same.unit || w.weightText !== formatWeight(same.weight)) return sets;
+  const lift = same.weight;
+  let k = 0;
+  return sets.map((s) => {
+    if (s.warmup) return s;
+    const weight = own.weights[k++];
+    return weight === undefined || weight === lift ? s : { ...s, weight, adjusted: true as const };
+  });
 }
 
 /**
@@ -594,12 +672,17 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
   }
   const weights: RepeatPlan['weights'] = {};
+  const setWeights: NonNullable<RepeatPlan['setWeights']> = {};
   for (const [key, list] of byVariant) {
     const top = topWorkingWeight(list, exerciseLoad(key));
-    if (top) weights[key] = { weight: top.weight, unit: top.unit };
+    if (!top) continue;
+    weights[key] = { weight: top.weight, unit: top.unit };
+    // Each working set's own, in set order (a set logged in another unit keeps the lift's top)
+    const working = list.filter((x) => !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+    setWeights[key] = { weights: working.map((x) => (x.unit === top.unit ? x.weight : top.weight)), unit: top.unit };
   }
   for (const slot of SLOTS as readonly SlotId[]) if (!order.includes(slot)) order.push(slot);
-  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights }, order };
+  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights }, order };
 }
 
 /**
@@ -914,10 +997,14 @@ const isSets = (v: unknown): v is DraftSet[] => Array.isArray(v) && v.every((s) 
 function cleanSet(s: DraftSet): DraftSet {
   const okWeight = s.weight === undefined || (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0);
   const okAdjusted = s.adjusted === undefined || s.adjusted === true;
-  if (okWeight && okAdjusted) return s;
+  const okVoice = s.byVoice === undefined || s.byVoice === true;
+  const okKey = s.liveKey === undefined || (Number.isInteger(s.liveKey) && s.liveKey >= 0 && s.liveKey < 60);
+  if (okWeight && okAdjusted && okVoice && okKey) return s;
   const out = { ...s };
   if (!okWeight) delete out.weight;
   if (!okAdjusted) delete out.adjusted;
+  if (!okVoice) delete out.byVoice;
+  if (!okKey) delete out.liveKey;
   return out;
 }
 const cleanSets = (sets: DraftSet[]): DraftSet[] => (sets.every((s) => cleanSet(s) === s) ? sets : sets.map(cleanSet));
@@ -937,6 +1024,36 @@ const isRepeatPlan = (v: unknown): v is RepeatPlan =>
   Object.values(v.weights).every((w) => isObj(w) && typeof w.weight === 'number' && (w.unit === 'lb' || w.unit === 'kg'));
 const isStartNow = (v: unknown): v is StartNow =>
   isObj(v) && (SLOTS as readonly string[]).includes(v.slot as string) && (v.exercise === null || typeof v.exercise === 'string');
+
+const RESULT_REFUSALS = new Set(['already_done', 'changed', 'session_closed', 'not_this_session', 'invalid']);
+const isResult = (v: unknown): v is LiveResult =>
+  isObj(v) && (v.status === 'applied' ? v.refusal === undefined : v.status === 'refused' && RESULT_REFUSALS.has(v.refusal as string));
+const isTick = (v: unknown): v is LiveTick =>
+  isObj(v) &&
+  (SLOTS as readonly string[]).includes(v.slot as string) &&
+  isObj(v.ref) &&
+  typeof v.ref.exerciseId === 'string' &&
+  typeof v.ref.setIndex === 'number' &&
+  isSets([v.before, v.after]) &&
+  (v.undone === undefined || v.undone === true) &&
+  (v.restEndAt === undefined || (typeof v.restEndAt === 'number' && Number.isFinite(v.restEndAt)));
+
+/** A stored draft's live state, keeping only well-formed parts (a bad one is dropped, never the draft). */
+function liveDraftOf(v: unknown): LiveDraft | null {
+  if (!isObj(v)) return null;
+  const out: LiveDraft = {};
+  if (typeof v.version === 'number' && Number.isInteger(v.version) && v.version >= 0) out.version = v.version;
+  if (v.held === true) out.held = true;
+  if (isObj(v.results)) out.results = Object.fromEntries(Object.entries(v.results).filter(([, r]) => isResult(r))) as Record<string, LiveResult>;
+  if (isObj(v.used)) {
+    const used = Object.entries(v.used).filter(
+      ([slot, keys]) => (SLOTS as readonly string[]).includes(slot) && Array.isArray(keys) && keys.every((k) => Number.isInteger(k) && k >= 0 && k < 60),
+    );
+    out.used = Object.fromEntries(used) as LiveDraft['used'];
+  }
+  if (isObj(v.ticks)) out.ticks = Object.fromEntries(Object.entries(v.ticks).filter(([, t]) => isTick(t))) as Record<string, LiveTick>;
+  return out;
+}
 
 /**
  * A stored draft as v2, or null when it isn't one (it is then dropped: the screen starts
@@ -974,9 +1091,11 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
         ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
       };
     }
-    const { startNow: storedChoice, repeatOf, repeat, ...v2 } = raw;
+    const { startNow: storedChoice, repeatOf, repeat, live, ...v2 } = raw;
+    const liveState = liveDraftOf(live);
     return {
       ...(v2 as unknown as GymDraft),
+      ...(liveState ? { live: liveState } : {}),
       ...(isStartNow(storedChoice) ? { startNow: { slot: storedChoice.slot, exercise: storedChoice.exercise } } : {}),
       // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),

@@ -5,7 +5,7 @@ import { localDateOf } from '@nokaru/shared';
 
 import { Banner, Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
-import { deviceTimeZone } from '@/setup/profile';
+import { deviceTimeZone, setupTargetsVersion } from '@/setup/profile';
 import { milestoneCount, milestoneLine, revealTargets } from '@/setup/targets';
 import {
   CardLabel,
@@ -47,6 +47,7 @@ export default function SetupGoal() {
       goalWeightKg: draft.goalWeightKg!,
       units: draft.units,
       asOf: localDateOf(new Date(now()), deviceTimeZone()),
+      targetsVersion: setupTargetsVersion(),
     });
   }, [ready, draft.formulaBasis, draft.birthDate, draft.heightCm, draft.startWeightKg, draft.goalWeightKg, draft.units]);
 

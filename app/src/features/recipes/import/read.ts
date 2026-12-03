@@ -17,6 +17,7 @@ import type { RecipeTag } from '../logic';
 import type { RecipeFields } from '../mine/form';
 import { IMPORT_COPY } from './copy';
 import type { RecipePrefill } from './prefill';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** What a recipe photo read gives, trimmed to the caps. */
 export interface RecipeRead {
@@ -95,7 +96,7 @@ export async function readRecipePhoto(jpeg: Uint8Array, signal?: AbortSignal): P
     if (!read) return { ok: false, message: IMPORT_COPY.notRecipe, notRecipe: true };
     return { ok: true, read };
   } catch (e) {
-    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('recipe photo: read failed', e instanceof Error ? e.message : e);
+    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('recipe photo: read failed', errorKind(e));
     return { ok: false, message: importMessage(e), ...(e instanceof ApiError && e.kind === 'offline' ? { offline: true } : {}) };
   }
 }
@@ -179,7 +180,7 @@ export async function readRecipeLink(url: string, signal?: AbortSignal): Promise
     return { ok: true, read, site: answer.site };
   } catch (e) {
     // The error's kind only: never the link
-    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('recipe link: import failed', e instanceof ApiError ? e.kind : 'error');
+    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('recipe link: import failed', errorKind(e));
     return { ok: false, message: linkMessage(e), ...(e instanceof ApiError && e.kind === 'offline' ? { offline: true } : {}) };
   }
 }

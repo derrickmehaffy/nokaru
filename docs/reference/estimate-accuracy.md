@@ -87,7 +87,10 @@ Most studies tested earlier models. Only one tested a current Claude model, on t
 1. **The "estimated" label is right, and the photo range is about right.** ±20–25%, or ±30–40% at low confidence, matches the 30–36% photo error. **Typed meals show no range today**, though text estimates of mixed dishes are similarly uncertain.
 2. **The ×1.2 photo factor points the right way** (portions and fat are under-read), but the evidence says the bias **grows with portion size**. A flat factor overcorrects small snacks and undercorrects large plates.
 3. **The cheapest accuracy gain is an amount.** Adding amounts more than halved photo error, and the app already skips the factor when the note states an amount. Asking for an amount on low-confidence, large or mixed items would do more than any factor.
-4. **Stable estimates matter.** Re-running gives different numbers, so an estimate shouldn't change unless the user edits the meal (today's behaviour: re-estimate on edit only; to confirm in the contract).
+4. **Stable estimates matter.** Re-running gives different numbers, so an estimate should change only when the user asks. That's today's behaviour (corrected 2026-12-03 from the contracts):
+   - **A hand edit doesn't re-estimate.** Edited calories, protein or items are stored as typed, and `estimateStatus` doesn't change (`sync.md`, "Meal entries edited by hand").
+   - **Only two things re-estimate:** setting `restaurantPortion: true` (once) and a `correction` (`meal-finetune.md` §C). Both count toward the daily limit and the budget.
+   - **The connector never re-estimates:** `update_meal` doesn't call the model (`mcp-write.md`).
 5. **The weekly target is robust to steady bias**, provided logging is **consistent**. The check-in already requires at least 5 logged days a week. Missing meals, not wrong numbers, are the bigger risk to the target. The maintenance estimate in goal-and-maintenance.md (C1) inherits that: it's an estimate, refined by the band.
 6. **Labels aren't exact either** (up to 20% under is legal), but they're the best input there is. Keep `estimateExact` and the "as read" wording.
 
@@ -108,6 +111,12 @@ Most studies tested earlier models. Only one tested a current Claude model, on t
 1. **E1 + E5 now** (recommended)?
 2. **E4, the accuracy test:** it spends a little API money, so it's the owner's OK. If yes, run it before changing the photo factor (E3).
 3. **E2:** show a range on typed meals?
+
+**Decided (PM and the owner, 2026-12-02):**
+- **E1 and E5:** approved for the backlog.
+- **E3:** waits for E4's results.
+- **E4:** approved at a **hard $25 cap**. The owner runs it by hand on the owner's own machine with a separate, non-production API key; no session, CI job or server sees the key ([the run guide](../ops/estimate-accuracy-e4.md)).
+- **E2:** not decided.
 
 ## Sources (read 2026-12-02; mostly abstracts)
 

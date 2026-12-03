@@ -8,6 +8,7 @@ import * as apiClient from '@/api/client';
 import { ApiError } from '@/api/client';
 import MealPhotoRoute from '@/app/photo';
 import { setClock } from '@/data/clock';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import type { Db } from '@/data/db';
 import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
@@ -246,6 +247,62 @@ it('offline: the buttons stay, and say the photo is estimated later (queueing: o
   expect(screen.getByRole('button', { name: 'Take a photo' })).toBeEnabled();
   expect(screen.getByText(/estimated when you're back online/)).toBeOnTheScreen();
   await act(async () => undefined);
+});
+
+describe('"About how much?" on the review (portion-questions.md)', () => {
+  const GUESSED = { ...MEAL, items: [MEAL.items[0], { ...MEAL.items[1], amountGuess: true }] };
+  beforeEach(() => useAppConfig.setState({ amountQuestions: true }));
+  afterEach(() => useAppConfig.setState({ amountQuestions: false }));
+
+  it('asks inline on the guessed row; Small rescales it; the save carries no mark', async () => {
+    await openAndRead({ data: GUESSED });
+    await screen.findByTestId('photo-total');
+    expect(screen.queryByTestId('photo-amount-question-0')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Rice, about how much: Small' }));
+    expect(screen.queryByTestId('photo-amount-question-1')).toBeNull();
+    expect(screen.getByText('1 cup (small)')).toBeOnTheScreen();
+    expect(screen.getByTestId('photo-total')).toHaveTextContent('451 kcal');
+
+    const append = jest.spyOn(FormData.prototype, 'append');
+    api.mockResolvedValueOnce({ data: null });
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+    const sent = JSON.parse(append.mock.calls.find(([k]) => k === 'data')![1] as unknown as string);
+    expect(sent.items[1]).toEqual({ name: 'Rice', portion: '1 cup (small)', calories: 151, proteinG: 2.6 });
+    // An answered size is the user's own estimate: no adjustment hint stored (PM on E1)
+    expect(append.mock.calls.find(([k]) => k === 'adjustment')).toBeUndefined();
+  });
+
+  it('a row left unanswered saves as estimated (Medium), without the mark, and is not an edit: the hint and range stay', async () => {
+    await openAndRead({ data: GUESSED });
+    await screen.findByTestId('photo-total');
+    expect(screen.getByTestId('photo-amount-question-1')).toBeOnTheScreen();
+    expect(screen.getByTestId('photo-range')).toHaveTextContent('Likely 442–690 kcal');
+    expect(screen.getByTestId('photo-adjustment')).toBeOnTheScreen();
+    const append = jest.spyOn(FormData.prototype, 'append');
+    api.mockResolvedValueOnce({ data: null });
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+    const sent = JSON.parse(append.mock.calls.find(([k]) => k === 'data')![1] as unknown as string);
+    expect(sent.items[1]).toEqual({ name: 'Rice', portion: '1 cup', calories: 252, proteinG: 4.3 });
+    // As the preview said: its adjustment is stored with the meal
+    expect(append.mock.calls.find(([k]) => k === 'adjustment')?.[1]).toBe('1.2');
+  });
+
+  it('typing a number on the row settles it; no flag, no question', async () => {
+    await openAndRead({ data: GUESSED });
+    await screen.findByTestId('photo-total');
+    await fireEvent.changeText(screen.getByLabelText('Rice, calories'), '240');
+    expect(screen.queryByTestId('photo-amount-question-1')).toBeNull();
+    useAppConfig.setState({ amountQuestions: false });
+  });
+
+  it('never asks without amountQuestions', async () => {
+    useAppConfig.setState({ amountQuestions: false });
+    await openAndRead({ data: GUESSED });
+    await screen.findByTestId('photo-total');
+    expect(screen.queryByTestId('photo-amount-question-1')).toBeNull();
+  });
 });
 
 describe('logic', () => {

@@ -577,6 +577,26 @@ describe('hero and stats', () => {
 });
 
 describe('the adaptive offer', () => {
+  it.each([
+    ['slow', 0.1],
+    ['gaining', -0.2],
+  ])('at or below the goal weight: a %s week offers no cut and no steps, and says why (Research #525)', async (_kind, kgPerWeek) => {
+    // The trend is near 88 kg: a goal of 89 puts it at or below the goal
+    useProfile.setState({ profile: { ...SAM, goalWeightKg: 89 } });
+    seedWeeks({ kgPerWeek });
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.getByTestId('checkin-at-goal')).toHaveTextContent(checkinCopy['offer.atGoal']);
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })?.decision.noOfferReason).toBe('atGoal');
+  });
+
+  it('above the goal the slow offer is unchanged', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    expect(screen.getByTestId('card-offer')).toBeOnTheScreen();
+    expect(screen.queryByTestId('checkin-at-goal')).toBeNull();
+  });
+
   it('the slow offer shows "Eat 150 less a day (1,400 kcal)"; Accept changes the profile, never silently', async () => {
     seedWeeks({ kgPerWeek: 0.1 });
     await openSheet();
@@ -635,6 +655,18 @@ describe('the adaptive offer', () => {
     const next = (date: string) => buildCheckInWeek(db, { today: date, profile: SAM, timeZone: undefined });
     expect(next('2026-12-07')?.decision.noOfferReason).toBe('declinedRecently');
     expect(next('2026-12-14')?.decision.offer?.key).toBe('offer.slow');
+  });
+
+  it('the check-in’s TDEE (the "eat about 200 more" cap) follows the targets version (targets-v2.md §1)', () => {
+    seedWeeks({ kgPerWeek: 0.1, weeks: 5 });
+    const spy = jest.spyOn(inputsModule, 'assembleInputs');
+    resetCheckInWeekCache();
+    buildCheckInWeek(db, { today: '2026-12-07', profile: SAM });
+    resetCheckInWeekCache();
+    buildCheckInWeek(db, { today: '2026-12-07', profile: { ...SAM, targetsVersion: 2 } });
+    const [v1, v2] = spy.mock.calls.map((c) => c[1].targets.tdee);
+    expect(v2 / v1).toBeCloseTo(1.4 / 1.2, 6);
+    spy.mockRestore();
   });
 
   it('Ask me next week records nothing and re-asks at the next check-in', async () => {
@@ -792,6 +824,15 @@ describe('the adaptive offer', () => {
     expect(screen.getByText("You've been meeting 4,600 steps, so your target is now 5,600.")).toBeOnTheScreen();
     await press('Keep 4,600');
     expect(onKeep).toHaveBeenCalledWith(4600);
+  });
+
+  it('at the ceiling the card names the user\'s own (Research #522 S3), not a fixed 8,000', async () => {
+    await render(
+      <ThemeProvider>
+        <StepsCard view={{ kind: 'atCap', cap: 10_000 }} />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("You're at 10,000 or more a day, your step ceiling. The target stays here.")).toBeOnTheScreen();
   });
 });
 

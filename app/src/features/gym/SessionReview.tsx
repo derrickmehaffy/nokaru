@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ActivityEnrichment as SharedEnrichment } from '@nokaru/shared';
@@ -37,13 +37,16 @@ import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
 import { setSessionEffort } from './sessionEffort';
+import { SessionEdit } from './SessionEdit';
 import { GymButton } from './ui';
 
 /**
  * The gym session review: shown after Finish, and from a gym day in History. Built from the saved
  * row only (review.ts says what that can and can't tell). `onDone` adds the Done button (after
- * Finish); from History the header's Back is enough. What was logged is read-only; the one thing
- * set here is the session's effort (P13), while the server announces it.
+ * Finish); from History the header's Back is enough. What was logged is read-only here; the one
+ * thing set here is the session's effort (P13), while the server announces it. "Edit sets" (a
+ * finished session with sets) turns the screen into its edit state (SessionEdit), which writes the
+ * sets on Save and comes back here.
  */
 export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: string; onDone?: () => void }) {
   const { t } = useTheme();
@@ -64,6 +67,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
   const effortOn = useAppConfig((c) => c.sessionEffort);
   const repeat = useRepeatAction(db, row);
+  const [editing, setEditing] = useState(false);
   // Heart rate (design goal 6): asked for the first time here if a workout summary hasn't yet, then
   // this session read at once (the band may have synced since)
   const finished = !!row?.endedAt;
@@ -100,6 +104,9 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const eyebrow = [longDay(r.localDate), savedRepeatTitle(row, source) ?? rfmt('eyebrow.session', { n: r.sequenceNo, week: r.week })].join(' · ');
   let n = 0;
 
+  // The same screen in its edit state (the row stays live behind it, so Save shows at once here)
+  if (editing && finished && !r.walkOnly) return <SessionEdit db={db} row={row} eyebrow={eyebrow} onClose={() => setEditing(false)} />;
+
   return (
     <View testID="session-review" style={{ flex: 1, backgroundColor: t.bg, paddingBottom: insets.bottom }}>
       <ScreenHeader title={r.walkOnly ? reviewCopy['title.walk'] : reviewCopy.title} eyebrow={eyebrow} back={!onDone} />
@@ -128,6 +135,15 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           />
         ))}
 
+        {finished && !r.walkOnly ? (
+          <GymButton
+            testID="session-review-edit"
+            icon="edit"
+            label={gymCopy['edit.open']}
+            accessibilityHint={gymCopy['edit.open.hint']}
+            onPress={() => setEditing(true)}
+          />
+        ) : null}
         {repeat.button}
         {onDone ? (
           <>

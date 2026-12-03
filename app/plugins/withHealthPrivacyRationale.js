@@ -40,8 +40,10 @@ const WRITE_STEPS = 'android.permission.health.WRITE_STEPS';
 const WRITE_WEIGHT = 'android.permission.health.WRITE_WEIGHT';
 /** Dev-only too (P7): the sample nights writer, under the same opt-in and in the debug manifest only. */
 const WRITE_SLEEP = 'android.permission.health.WRITE_SLEEP';
+/** Dev-only too (P11): the sample resting heart rates, under the same opt-in, debug manifest only. */
+const WRITE_RESTING_HEART_RATE = 'android.permission.health.WRITE_RESTING_HEART_RATE';
 /** Every dev-only write permission, in the order they're written. */
-const DEV_WRITES = [WRITE_STEPS, WRITE_WEIGHT, WRITE_SLEEP];
+const DEV_WRITES = [WRITE_STEPS, WRITE_WEIGHT, WRITE_SLEEP, WRITE_RESTING_HEART_RATE];
 /** Every Health Connect permission the app declares (all reads). The privacy page names these. */
 const HEALTH_READS = [
   READ_STEPS,
@@ -56,6 +58,9 @@ const HEALTH_READS = [
   'android.permission.health.READ_WEIGHT',
   // Sleep nights (P7): asked only when the user turns on Sleep from your watch
   'android.permission.health.READ_SLEEP',
+  // The recovery hint (P11): asked only when the user turns it on; either alone is enough
+  'android.permission.health.READ_RESTING_HEART_RATE',
+  'android.permission.health.READ_HEART_RATE_VARIABILITY',
 ];
 const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
 
@@ -203,3 +208,4 @@ module.exports.HEALTH_READS = HEALTH_READS;
 module.exports.WRITE_STEPS = WRITE_STEPS;
 module.exports.WRITE_WEIGHT = WRITE_WEIGHT;
 module.exports.WRITE_SLEEP = WRITE_SLEEP;
+module.exports.WRITE_RESTING_HEART_RATE = WRITE_RESTING_HEART_RATE;

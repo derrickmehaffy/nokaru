@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { defaultSlot, localDateOf, type MealItem } from '@nokaru/shared';
+import { answerAmount, defaultSlot, localDateOf, type AmountSize, type MealItem } from '@nokaru/shared';
 
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
@@ -10,6 +10,8 @@ import { useDb } from '@/data/DbProvider';
 import type { Slot } from '@/data/schema';
 import { gramsInput, kcalInput } from '@/features/meal/logic';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { AmountQuestion } from '@/features/meal/AmountQuestion';
+import { AMOUNT_COPY } from '@/features/meal/copy';
 import { pickLabelPhoto, prepareLabelPhoto, type LabelPhotoSource } from '@/features/meal/labelPhoto';
 import { groupThousands, SLOT_LABEL, SLOTS } from '@/features/today/logic';
 import { deviceTimeZone } from '@/setup/profile';
@@ -25,12 +27,15 @@ import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
 import { adjustmentText, MAX_PHOTO_NOTE, queueMealPhoto, readMealPhoto, sameNumbers, saveMealPhoto, type MealRead } from './mealPhoto';
 import { MAX_PLACE, readReceiptPhoto, RECEIPT_COPY, receiptDescription, saveReceiptMeal, type PhotoKind } from './receipt';
+import { errorKind } from '@/features/meal/logSafe';
 
 interface RowDraft {
   name: string;
   portion: string;
   kcal: string;
   protein: string;
+  /** The estimate guessed this row's amount (portion-questions.md): asked here, before Save. */
+  guess?: boolean;
 }
 /**
  * A food photo's review keeps the photo (it is saved with the meal as a thumbnail). A receipt's
@@ -48,7 +53,25 @@ type Stage =
   | ({ kind: 'saving' } & Reviewed);
 
 const rowsOf = (items: MealItem[]): RowDraft[] =>
-  items.map((it) => ({ name: it.name, portion: it.portion, kcal: String(it.calories), protein: String(Math.round(it.proteinG * 10) / 10) }));
+  items.map((it) => ({
+    name: it.name,
+    portion: it.portion,
+    kcal: String(it.calories),
+    protein: String(Math.round(it.proteinG * 10) / 10),
+    ...(it.amountGuess === true && !it.fixed ? { guess: true } : {}),
+  }));
+
+/**
+ * An answer to "About how much?" on a reviewed row, with the shared rule (§2). The row then saves
+ * like any other: a create never carries the mark, and a row left unanswered counts as Medium.
+ */
+export function answerRow(r: RowDraft, size: AmountSize): RowDraft {
+  const kcal = Number.parseInt(r.kcal, 10);
+  const protein = Number.parseFloat(r.protein);
+  const out = answerAmount({ name: r.name, portion: r.portion, calories: Number.isFinite(kcal) ? kcal : 0, proteinG: Number.isFinite(protein) ? protein : 0 }, size);
+  if (size === 'medium') return { ...r, guess: false };
+  return { ...r, portion: out.portion, kcal: String(out.calories), protein: String(out.proteinG), guess: false };
+}
 
 /** The reviewed rows as items, or the first problem. */
 export function itemsOf(rows: RowDraft[]): { ok: true; items: MealItem[] } | { ok: false; message: string } {
@@ -85,6 +108,8 @@ export function MealPhotoScreen() {
   const [note, setNote] = useState('');
   // Food | Receipt, offered only when the server reads receipts (app-config `receiptPhoto`)
   const receiptOn = useAppConfig((s) => s.receiptPhoto);
+  // "About how much?" on guessed rows (portion-questions.md), only once the server announces it
+  const amountOn = useAppConfig((s) => s.amountQuestions);
   const [choice, setChoice] = useState<PhotoKind>('food');
   const photoKind: PhotoKind = receiptOn ? choice : 'food';
   // The restaurant as read, editable in the review (it goes in the description)
@@ -109,7 +134,7 @@ export function MealPhotoScreen() {
       AccessibilityInfo.announceForAccessibility('Saved. It will be estimated when you are back online.');
       leave();
     } catch (e) {
-      console.warn('meal photo: could not queue the photo', e instanceof Error ? e.message : e);
+      console.warn('meal photo: could not queue the photo', errorKind(e));
       say("Couldn't save that photo · try again or type the meal");
     }
   };
@@ -134,7 +159,7 @@ export function MealPhotoScreen() {
     try {
       jpeg = await prepareLabelPhoto(picked);
     } catch (e) {
-      console.warn('meal photo: could not prepare the photo', e);
+      console.warn('meal photo: could not prepare the photo', errorKind(e));
       say("Couldn't use that photo · try another");
       return;
     }
@@ -200,7 +225,7 @@ export function MealPhotoScreen() {
         await saveReceiptMeal(db, { description: receiptDescription(place, parsed.items), items: parsed.items, slot, tz, at: at.getTime() });
         leave();
       } catch (e) {
-        console.warn('receipt photo: could not save', e instanceof Error ? e.message : e);
+        console.warn('receipt photo: could not save', errorKind(e));
         setStage({ ...stage, kind: 'review' });
         setError("Couldn't save that · try again");
       }
@@ -224,9 +249,17 @@ export function MealPhotoScreen() {
     setError(result.message);
   };
 
+  // A hand change to a row settles its amount too: it stops asking
   const changeRow = (i: number, patch: Partial<RowDraft>) => {
     setError(null);
-    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch, guess: false } : r)));
+  };
+  const answerRowAt = (i: number, size: AmountSize) => {
+    const r = rows[i];
+    if (!r) return;
+    setError(null);
+    setRows((rs) => rs.map((x, j) => (j === i ? answerRow(x, size) : x)));
+    AccessibilityInfo.announceForAccessibility(AMOUNT_COPY.answered(r.name.trim() || `Item ${i + 1}`, AMOUNT_COPY[size]));
   };
   const removeRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
   const addRow = () => setRows((rs) => [...rs, { name: '', portion: '', kcal: '', protein: '' }]);
@@ -427,6 +460,9 @@ export function MealPhotoScreen() {
                       </Pressable>
                     </View>
                     {r.portion ? <Text style={[caption, { color: t.muted }]}>{r.portion}</Text> : null}
+                    {amountOn && r.guess && !stage.receipt ? (
+                      <AmountQuestion testID={`photo-amount-question-${i}`} item={name} onAnswer={(size) => answerRowAt(i, size)} />
+                    ) : null}
                     <View style={styles.itemRow}>
                       <Cell label={`${name}, calories`} unit="kcal" value={r.kcal} integer onChange={(v) => changeRow(i, { kcal: kcalInput(v) })} />
                       <Cell label={`${name}, protein`} unit="g protein" value={r.protein} onChange={(v) => changeRow(i, { protein: gramsInput(v) })} />
