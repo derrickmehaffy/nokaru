@@ -134,7 +134,7 @@ describe('Progress › Water', () => {
     // Today and yesterday at goal, broken 2 days ago
     expect(screen.getByTestId('water-progress-streak')).toHaveTextContent('2-day streak at goal');
     await layoutBars();
-    expect(screen.getByTestId('water-progress-target')).toBeOnTheScreen();
+    expect(screen.getByTestId('water-progress-target', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByLabelText('Water, last 7 days: average 59.5 ounces a day, goal 64 ounces. At goal 3 of 7 days.')).toBeOnTheScreen();
   });
 

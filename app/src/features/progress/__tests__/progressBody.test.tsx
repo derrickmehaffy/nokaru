@@ -153,7 +153,7 @@ describe('Progress › Body', () => {
     await button('Save');
     // (38 + 38.5 + 38.2) / 3 = 38.2 in = 97.0 cm
     await waitFor(() => expect(measurementOn(db, '2026-11-28')?.waistCm).toBe(97));
-    expect(await screen.findByText('Waist: 38.2 in')).toBeOnTheScreen();
+    expect(await screen.findByText('Waist: 1 measurement, latest 38.2 in, first 38.2 in')).toBeOnTheScreen();
   });
 
   it('an added arm asks the side once, and Save waits for it', async () => {

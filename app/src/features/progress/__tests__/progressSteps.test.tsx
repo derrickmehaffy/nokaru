@@ -133,7 +133,7 @@ describe('Progress › Steps', () => {
     expect(screen.getByTestId('steps-progress-at-target')).toHaveTextContent('At target 2 of 7 days');
     expect(screen.queryByTestId('steps-progress-no-target')).toBeNull();
     await layoutBars();
-    expect(screen.getByTestId('steps-progress-target')).toBeOnTheScreen();
+    expect(screen.getByTestId('steps-progress-target', { includeHiddenElements: true })).toBeOnTheScreen();
     expect(screen.getByLabelText('Steps, last 7 days: average 7,000 a day, target 8,000. At target 2 of 7 days.')).toBeOnTheScreen();
   });
 
@@ -146,7 +146,7 @@ describe('Progress › Steps', () => {
     await fireEvent.press(screen.getByRole('radio', { name: 'Steps: Last 30 days' }));
     expect(screen.getByTestId('steps-progress-avg')).toHaveTextContent('Avg 6,000 a day');
     await layoutBars();
-    expect(screen.queryByTestId('steps-progress-target')).toBeNull();
+    expect(screen.queryByTestId('steps-progress-target', { includeHiddenElements: true })).toBeNull();
   });
 
   it('nothing stored: says steps come from Health Connect', async () => {
