@@ -164,7 +164,7 @@ From the README screenshots and the source (inference; **not run on a device**):
 **Decided (the owner, through the PM, 2026-12-03):**
 - **free-exercise-db: rejected.** Exercise pictures stay at option A, the image search link.
 - **Body outline: M1, the library as a dependency.** If the drawing's origin is ever challenged, swap in our own drawing (M3) inside the one wrapper component.
-- **The user picks the male or female body** (a setting).
+- **The user picks the male or female body** (a setting). It's a display preference only (Security, #574): keep it in device storage, or in a neutral `bodyFigure` field if it must sync. Never tie it to the formula basis, and keep it off the connector.
 - **Size:** build to **64 dp per view**, front and back side by side (about 128 × 128 dp), beside the muscle list on the cover screen. This replaces muscle-map.md's "about 96 dp".
 
 **Security's conditions for M1:**
