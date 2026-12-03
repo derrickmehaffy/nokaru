@@ -150,7 +150,7 @@ import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
 import { closeLiveSession, discardLiveSession } from './live/session';
 import { useLiveVoice } from './live/useLiveVoice';
-import { MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
+import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
@@ -330,8 +330,10 @@ function GymDay({
   // large-text layout (the warm-up words over their buttons, the Start now cue as an icon) and the
   // pane's rest bar is the one-row bar.
   const narrowPanes = wide && listWidth < LIST_PANE_DP;
+  // The frame pads the navigation bar's inset (as #534's frames), so the list and the dock end above
+  // the bar: the dock's room no longer counts it.
   const dockRoom = Math.max(
-    wide ? paneFooterEstimate(fontScale, insets.bottom, width) : restDockEstimate(fontScale, insets.bottom),
+    wide ? paneFooterEstimate(fontScale, 0, width) : restDockEstimate(fontScale, 0),
     dockMeasured[dockKey],
   );
 
@@ -381,11 +383,11 @@ function GymDay({
   const revealWeight = useCallback(() => {
     const exId = weightFocus.current;
     if (!exId || keyboardHeight.current <= 0) return;
-    // Android's keyboard height leaves out the navigation bar under it; the list runs under both
-    // (edge to edge, the window doesn't resize), so the bar's inset is added back.
-    const cover = Math.max(keyboardHeight.current + insets.bottom, dockNow.current?.height ?? 0);
+    // Android's keyboard height leaves out the navigation bar under it, and the list ends above the
+    // bar (the frame pads its inset): the keyboard covers its own height of the list.
+    const cover = Math.max(keyboardHeight.current, dockNow.current?.height ?? 0);
     revealRow(exId, 'weight', cover, KEYBOARD_GAP);
-  }, [revealRow, insets.bottom]);
+  }, [revealRow]);
   const cardScrollProps = {
     ref: attachCardScroll,
     scrollEventThrottle: 16,
@@ -402,12 +404,15 @@ function GymDay({
     },
     onLayout: (e: LayoutChangeEvent) => {
       geom.current.height = e.nativeEvent.layout.height;
+      tryFirstReveal();
     },
     onTouchStart: () => {
       fingerDown.current = true;
+      tryFirstReveal();
     },
     onScrollBeginDrag: () => {
       fingerDown.current = true;
+      tryFirstReveal();
     },
     onTouchEnd: () => {
       fingerDown.current = false;
@@ -419,6 +424,83 @@ function GymDay({
       fingerDown.current = false;
     },
   };
+  // Large text, the first open of a session's gym day (PM ruling on #564): the card's head, lines
+  // and weight row put the active set below the fold at 2.0, so once the open card and its rows are
+  // laid out the list scrolls the active set into view (with Set 1 under a warm-up row), the way
+  // GD5 brings the next set up, and the screen reader's focus goes to that set's tick. Once per
+  // session (firstRevealDone), counted once it has scrolled, found the set already in view, or a
+  // finger has touched the list: then never again on a re-render, a return from a sheet, a fold or a
+  // resume. Rows not laid out in time (2 s) end this open's try only, so the next open still does it
+  // (QA 1). A jump, not an animation, under reduced motion.
+  // Armed at large text; the clock starts at the first layout. The draft is read as saved (initDraft
+  // saves a new one), since the screen's own draft state comes later in this component.
+  const firstRevealRef = useRef<{ until: number | null } | null>(largeText ? { until: null } : null);
+  const firstRevealCard = useRef<string | null>(null);
+  const activeTick = useRef<ComponentRef<typeof View>>(null);
+  const reduceMotion = useRef(false);
+  const firstFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tryFirstReveal = useCallback(() => {
+    const p = firstRevealRef.current;
+    const exId = firstRevealCard.current;
+    if (!p) return;
+    const d = loadDraft();
+    if (!d || firstRevealDone.has(d.clientId)) {
+      firstRevealRef.current = null;
+      return;
+    }
+    // The clock starts at this mount's first layout.
+    if (p.until === null) p.until = Date.now() + FIRST_REVEAL_WAIT_MS;
+    if (fingerDown.current) {
+      firstRevealDone.add(d.clientId);
+      firstRevealRef.current = null;
+      return;
+    }
+    if (Date.now() > p.until) {
+      firstRevealRef.current = null;
+      return;
+    }
+    const g = geom.current;
+    const cardY = exId ? g.card[exId] : undefined;
+    const slot = SLOT_EXERCISES.find((x) => x.id === exId)?.slot;
+    if (!exId || !slot || cardY === undefined || g.height <= 0) return;
+    const sets = d.exercises[slot].sets;
+    const active = sets.findIndex((x) => !x.done);
+    if (active < 0) {
+      firstRevealRef.current = null;
+      return;
+    }
+    // A warm-up's row comes with the first working set under it (Set 1 on screen, PM). All warm-ups
+    // share one row, laid out under the first one's index, whichever of them is active (QA 1).
+    const rowOf = (i: number) => (sets[i].warmup ? sets.findIndex((x) => x.warmup) : i);
+    const working = sets[active].warmup ? sets.findIndex((x, i) => i > active && !x.warmup && !x.done) : active;
+    const from = g.rows[`${exId}/${rowOf(active)}`];
+    const to = g.rows[`${exId}/${rowOf(working < 0 ? active : working)}`];
+    if (!from || !to) return;
+    // A rest still running (a resume mid-rest) covers the list's end with the dock: wait for its height.
+    const dock = dockNow.current;
+    if (d.rest && !dock) return;
+    firstRevealRef.current = null;
+    firstRevealDone.add(d.clientId);
+    const top = cardY + from.y;
+    const dy = revealBy(top, to.y + to.height - from.y, { offset: g.offset, height: g.height, cover: dock?.height ?? 0 }, CARD_TOP_GAP);
+    if (dy > 0) cardScroll.current?.scrollTo({ y: g.offset + dy, animated: !reduceMotion.current });
+    firstFocusTimer.current = setTimeout(() => {
+      firstFocusTimer.current = null;
+      if (activeTick.current) AccessibilityInfo.sendAccessibilityEvent(activeTick.current, 'focus');
+    }, CARD_FOCUS_DELAY_MS);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((on) => {
+        if (live) reduceMotion.current = on;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      if (firstFocusTimer.current) clearTimeout(firstFocusTimer.current);
+    };
+  }, []);
   // After Start now, Busy or Do later (task QW): the newly current card's top is brought into view
   // once that card is laid out, below the sticky header and above the rest bar, the way GD5 brings
   // the next set up. Never with a finger on the list. The request expires, so a later layout of the
@@ -426,6 +508,9 @@ function GymDay({
   const pendingCardTop = useRef<{ exId: string; until: number } | null>(null);
   const onCardLayout = useCallback((exId: string, y: number) => {
     geom.current.card[exId] = y;
+    // The first open's card is the first one laid out (only the open card reports its layout).
+    if (firstRevealRef.current && firstRevealCard.current === null) firstRevealCard.current = exId;
+    tryFirstReveal();
     const p = pendingCardTop.current;
     if (!p || p.exId !== exId) return;
     pendingCardTop.current = null;
@@ -435,10 +520,14 @@ function GymDay({
     const cover = dockNow.current?.height ?? 0;
     const to = cardTopTarget(y, { offset: g.offset, height: g.height, cover }, CARD_HEAD, CARD_TOP_GAP);
     if (to !== null) cardScroll.current?.scrollTo({ y: to, animated: true });
-  }, []);
-  const onRowLayout = useCallback((exId: string, row: string, box: Box) => {
-    geom.current.rows[`${exId}/${row}`] = box;
-  }, []);
+  }, [tryFirstReveal]);
+  const onRowLayout = useCallback(
+    (exId: string, row: string, box: Box) => {
+      geom.current.rows[`${exId}/${row}`] = box;
+      tryFirstReveal();
+    },
+    [tryFirstReveal],
+  );
   const onWeightFocus = useCallback(
     (exId: string | null) => {
       weightFocus.current = exId;
@@ -510,8 +599,9 @@ function GymDay({
       const resting = draftRef.current.rest !== null;
       dockNow.current = { height: raw, resting };
       if (resting) revealPending(raw);
+      tryFirstReveal();
     },
-    [dockKey, revealPending, restBig],
+    [dockKey, revealPending, restBig, tryFirstReveal],
   );
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {
@@ -981,7 +1071,7 @@ function GymDay({
 
   if (saved) {
     return (
-      <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View testID="gym-summary" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
         <ScrollView contentContainerStyle={[{ padding: 20, gap: 16 }, column]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Text accessibilityRole="header" style={[headline, { color: t.text, flex: 1 }]}>
@@ -1103,15 +1193,15 @@ function GymDay({
       onDone={() => markCardioDone('finisher')}
     />
   );
-  // Out of the list's flow: absolutely placed at the bottom of the screen, above the navigation
-  // bar's inset, over the end of the list.
+  // Out of the list's flow: absolutely placed at the bottom of the frame (which ends above the
+  // navigation bar), over the end of the list.
   const dockStyle = {
     position: 'absolute' as const,
     left: 0,
     right: 0,
     bottom: 0,
     paddingTop: DOCK_PAD,
-    paddingBottom: DOCK_PAD + insets.bottom,
+    paddingBottom: DOCK_PAD,
     backgroundColor: t.gymBg,
   };
   const finishButton = (
@@ -1250,6 +1340,7 @@ function GymDay({
           if (s && !s.warmup) setSetFor({ slot: cardEx.slot, setIndex: s.setIndex });
         }}
         setRef={setButton}
+        activeTickRef={activeTick}
         onWarmupMore={() => setWarmupMenuFor(cardEx.slot)}
         warmupMoreRef={warmupMenuButton}
         onCardLayout={onCardLayout}
@@ -1445,7 +1536,9 @@ function GymDay({
   })();
 
   return (
-    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+    // The frame, not the list, clears the navigation bar (as #534's frames): on the cover the list
+    // ran under the bar, so at first open the "Up next" row sat under it and a tap there went Home.
+    <View testID="gym-day" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
       <View style={{ flex: 1 }}>
         {/* Task COVER: a slim top bar, one line, the stop-signs button inside it (nothing floats over
             the content). Two panes use the whole width; one column stays centred. */}
@@ -1489,7 +1582,7 @@ function GymDay({
               testID="gym-day-list"
               keyboardShouldPersistTaps="handled"
               style={{ width: listWidth, flexGrow: 0, flexShrink: 0 }}
-              contentContainerStyle={{ paddingTop: 8, gap: 8, paddingBottom: PANE_BOTTOM + insets.bottom }}
+              contentContainerStyle={{ paddingTop: 8, gap: 8, paddingBottom: PANE_BOTTOM }}
             >
               {gymSection}
               {warmupRow}
@@ -1720,7 +1813,15 @@ const CARD_HEAD = 64;
 const CARD_TOP_GAP = 8;
 /** How long a card-into-view request waits for the card's layout before it's dropped. */
 const CARD_TOP_WAIT_MS = 1000;
-/** The rest dock's padding above and below the bar (the bottom inset is added under it). */
+/** How long the first open's reveal waits for the open card and its rows to be laid out. */
+const FIRST_REVEAL_WAIT_MS = 2000;
+/** Sessions whose gym day has had its first-open reveal, for this runtime (see tryFirstReveal). */
+const firstRevealDone = new Set<string>();
+/** Tests only: forget which sessions had their first-open reveal (a new runtime). */
+export function resetFirstRevealForTests(): void {
+  firstRevealDone.clear();
+}
+/** The rest dock's padding above and below the bar (the frame pads the bottom inset under it). */
 const DOCK_PAD = 8;
 /** Room left between the weight field and the keyboard (or the dock) when it's brought into view. */
 const KEYBOARD_GAP = 8;
@@ -2445,7 +2546,12 @@ function WarmupRow({
   onLayout,
   onMore,
   moreRef,
+  activeSet,
+  activeTickRef,
 }: {
+  /** The card's active set (its first not done) and its tick's ref, for the first open's focus. */
+  activeSet?: number;
+  activeTickRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The label's menu (Make it a working set, Remove this warm-up). */
   onMore?: () => void;
   moreRef?: RefObject<ComponentRef<typeof View> | null>;
@@ -2566,6 +2672,7 @@ function WarmupRow({
               </Pressable>
               <GymButton
                 testID={`toggle-${exId}-${i}`}
+                buttonRef={i === activeSet ? activeTickRef : undefined}
                 iconOnly
                 compact={two}
                 icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
@@ -2581,18 +2688,6 @@ function WarmupRow({
       </View>
     </View>
   );
-}
-
-/**
- * The warm-up label's slop at large text: half of what its line is short of MIN_TARGET, plus 1 dp,
- * above and below (at least 6 dp each; 10 before the line is measured). On the device the 2.0 line
- * is 30 dp: 10 dp above (the weight row is 12 dp up) and 8 dp usable below (to the targets'
- * buttons) make 48.
- */
-export function labelSlop(height: number | null): { top: number; bottom: number } {
-  // 1 dp more than half each side: below, the targets' own buttons start a little inside the slop.
-  const half = height === null ? 10 : Math.max(6, Math.ceil((MIN_TARGET - height) / 2) + 1);
-  return { top: half, bottom: half };
 }
 
 function MachineCard({
@@ -2628,9 +2723,12 @@ function MachineCard({
   setWeights,
   onAdjustSet,
   setRef,
+  activeTickRef,
   onWarmupMore,
   warmupMoreRef,
 }: {
+  /** The active set's tick (the first set not done), for the screen reader's focus at first open. */
+  activeTickRef?: RefObject<ComponentRef<typeof View> | null>;
   /** Each set's warm-up weight as shown (its own, else the suggestion); 0 for working sets. */
   warmupWeights?: number[];
   /** Each set's weight as shown and saved (setWeight): a working set's own, else the lift's. */
@@ -2699,6 +2797,7 @@ function MachineCard({
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
+  const activeSet = draft.sets.findIndex((s) => !s.done);
   const canAdd = working < plan.maxSets;
   const variantId = draft.exercise ?? e.id;
   // Weight per set: every working set shows its weight on its row, except where a move has none
@@ -2771,6 +2870,45 @@ function MachineCard({
     >
       {fmt('lift.weight', { unit: draft.unit })}
     </Text>
+  );
+
+  // How to set up and What it looks like, with the tips when open. At large text they follow the
+  // sets (cover first): above Set 1 they took two 48 dp lines at 2.0, which with the card's head,
+  // lines and weight row pushed Set 1 below the fold at first open. The words and order stay.
+  const links = (
+    <>
+      {/* How to set up, then What it looks like (an image search for what's done here, the swap when
+          swapped) on one line (task COVER: they stood on two rows with a gap between them). */}
+      <View testID={`card-links-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 }}>
+        <Pressable
+          testID={`howto-${e.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={setupWords}
+          accessibilityState={{ expanded: setupOpen }}
+          accessibilityHint={fmt('lift.howTo.a11y.hint', { machine: name })}
+          onPress={() => setSetupPick({ variant: variantId, open: !setupOpen })}
+          style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
+        >
+          <Icon name={setupOpen ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
+          <Text style={[label, { color: t.accent, flexShrink: 1 }]}>{setupWords}</Text>
+        </Pressable>
+        <ImageSearchLink exerciseId={variantId} name={name} testID={`look-${e.id}`} />
+      </View>
+      {setupOpen ? (
+        <View testID={`setup-${e.id}`} style={{ gap: 12 }}>
+          {cues.map((c) => (
+            <Text key={c} style={[body, { color: t.text }]}>
+              {c}
+            </Text>
+          ))}
+          {e.warmupSet ? (
+            <Muted testID={`warmup-note-${e.id}`}>
+              {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
+            </Muted>
+          ) : null}
+        </View>
+      ) : null}
+    </>
   );
 
   return (
@@ -2880,38 +3018,8 @@ function MachineCard({
           </Text>
         </View>
       ) : null}
-      {/* How to set up, then What it looks like (an image search for what's done here, the swap when
-          swapped) on one line (task COVER: they stood on two rows with a gap between them). */}
-      <View testID={`card-links-${e.id}`} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 }}>
-        <Pressable
-          testID={`howto-${e.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={setupWords}
-          accessibilityState={{ expanded: setupOpen }}
-          accessibilityHint={fmt('lift.howTo.a11y.hint', { machine: name })}
-          onPress={() => setSetupPick({ variant: variantId, open: !setupOpen })}
-          style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
-        >
-          <Icon name={setupOpen ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
-          <Text style={[label, { color: t.accent, flexShrink: 1 }]}>{setupWords}</Text>
-        </Pressable>
-        <ImageSearchLink exerciseId={variantId} name={name} testID={`look-${e.id}`} />
-      </View>
-      {setupOpen ? (
-        <View testID={`setup-${e.id}`} style={{ gap: 12 }}>
-          {cues.map((c) => (
-            <Text key={c} style={[body, { color: t.text }]}>
-              {c}
-            </Text>
-          ))}
-          {e.warmupSet ? (
-            <Muted testID={`warmup-note-${e.id}`}>
-              {exerciseLoad(variantId) === 'external' ? copy['lift.warmup'] : copy['lift.warmup.easy']}
-            </Muted>
-          ) : null}
-        </View>
-      ) : null}
-
+      {/* At normal text the links sit above the weight; at large text they follow the sets. */}
+      {stacked ? null : links}
       {/* One row: the label inline, then the stepper. Large text puts the label on its own line. */}
       <View testID={`weight-row-${e.id}`} onLayout={(ev) => onRowLayout?.(e.id, 'weight', boxOf(ev))} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         {onOpenPlates ? (
@@ -3037,6 +3145,8 @@ function MachineCard({
               adjustRef={warmupRef}
               onMore={onWarmupMore}
               moreRef={warmupMoreRef}
+              activeSet={activeSet}
+              activeTickRef={activeTickRef}
               onLayout={(ev) => onRowLayout?.(e.id, String(i), boxOf(ev))}
             />
           );
@@ -3112,6 +3222,7 @@ function MachineCard({
                 the checked state, never by colour alone. */}
             <GymButton
               testID={`toggle-${e.id}-${i}`}
+              buttonRef={i === activeSet ? activeTickRef : undefined}
               iconOnly
               icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
               iconFilled={s.done}
@@ -3124,6 +3235,7 @@ function MachineCard({
         );
       })}
       {canAdd ? <GymButton testID={`add-set-${e.id}`} icon="add" label={optionalLabel} onPress={onAddSet} /> : null}
+      {stacked ? links : null}
     </Card>
   );
 }

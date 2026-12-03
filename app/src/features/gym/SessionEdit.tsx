@@ -1,12 +1,15 @@
 /**
  * Fixing a saved session's sets (spec 2026-12-02-per-set-weight-and-edit-design.md §4): the session
  * review in its edit state, opened by its "Edit sets" button (finished sessions only). The gym day's
- * set rows: each set's weight (its sheet, at screen level), reps, done, and a ⋯ menu with warm-up ⇄
- * working and remove; "Add a set" under each lift. Save and Cancel are pinned at the bottom. Cancel
+ * set rows: each set's weight (its sheet, at screen level), reps, done, and its ⋯ actions (warm-up ⇄
+ * working, remove); "Add a set" under each lift. The ⋯ sits in the label's column, so it adds no
+ * target to the row and the row stays one line on the 360 dp cover at 1× (#544 follow-up): a
+ * weighted set's weight target opens its sheet with the ⋯ actions under the weight; a set with no
+ * weight has its label as the ⋯ target, as the gym day's warm-up row. Save and Cancel are pinned at the bottom. Cancel
  * (or Back) with changes asks once. Nothing is written until Save, which is one outbox update with
  * the whole `sets` (sessionEdit.ts), offline too.
  */
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { exerciseLoad } from '@nokaru/shared';
@@ -40,7 +43,7 @@ import {
   type SessionEdit as Edit,
 } from './sessionEdit';
 import type { WorkoutSessionRow } from './schema';
-import { MenuItem, SET_LABEL_MIN, SetName } from './SetRowParts';
+import { labelSlop, MenuItem, SET_LABEL_MIN, SetName } from './SetRowParts';
 import { SetWeightSheet } from './SetWeightSheet';
 import { GymButton, MIN_TARGET, Stepper } from './ui';
 
@@ -119,6 +122,34 @@ export function SessionEdit({
   };
 
   // --- the sheets, at screen level (COMMON §3) -------------------------------
+  // A set's ⋯ actions: in its weight sheet (a weighted lift) or in its own menu. Each closes the sheet.
+  const actions = (key: string, close: () => void): ReactNode => {
+    const s = setOf(key)!;
+    const act = (f: (e: Edit, key: string) => Edit) => {
+      close();
+      change((e) => f(e, key));
+    };
+    return (
+      <>
+        <MenuItem
+          testID={`edit-kind-${key}`}
+          icon={s.warmup ? 'fitness_center' : 'self_improvement'}
+          text={s.warmup ? copy['warmups.more.working'] : copy['edit.toWarmup']}
+          hint={s.warmup ? copy['warmups.more.working.hint'] : copy['edit.toWarmup.hint']}
+          onPress={() => act(toggleEditWarmup)}
+        />
+        {canRemove(edit, key) ? (
+          <MenuItem
+            testID={`edit-remove-${key}`}
+            icon="remove_circle"
+            text={copy['edit.remove']}
+            hint={copy['warmups.more.remove.hint']}
+            onPress={() => act(removeEditSet)}
+          />
+        ) : null}
+      </>
+    );
+  };
   const wSet = setOf(weightFor);
   const wLift = liftOf(weightFor);
   const weightSheet =
@@ -132,17 +163,14 @@ export function SessionEdit({
         onStep={(dir) => change((e) => setEditWeight(e, wSet.key, stepWeight(setOfIn(e, wSet.key).weight, dir, wSet.unit, MAX_WEIGHT)))}
         onType={(weight) => change((e) => setEditWeight(e, wSet.key, weight))}
         onClose={() => setWeightFor(null)}
-      />
+      >
+        {actions(wSet.key, () => setWeightFor(null))}
+      </SetWeightSheet>
     ) : null;
 
   const mSet = setOf(menuFor);
   const mLift = liftOf(menuFor);
   const mName = mSet && mLift ? namesOf(mLift).get(mSet.key)!.name : '';
-  const menuAction = (f: (e: Edit, key: string) => Edit) => {
-    const key = menuFor!;
-    setMenuFor(null);
-    change((e) => f(e, key));
-  };
   const menu = (
     <AdaptiveSheet
       open={!!mSet && !!mLift}
@@ -154,22 +182,7 @@ export function SessionEdit({
     >
       {mSet ? (
         <View style={{ gap: 8 }}>
-          <MenuItem
-            testID={`edit-kind-${mSet.key}`}
-            icon={mSet.warmup ? 'fitness_center' : 'self_improvement'}
-            text={mSet.warmup ? copy['warmups.more.working'] : copy['edit.toWarmup']}
-            hint={mSet.warmup ? copy['warmups.more.working.hint'] : copy['edit.toWarmup.hint']}
-            onPress={() => menuAction(toggleEditWarmup)}
-          />
-          {canRemove(edit, mSet.key) ? (
-            <MenuItem
-              testID={`edit-remove-${mSet.key}`}
-              icon="remove_circle"
-              text={copy['edit.remove']}
-              hint={copy['warmups.more.remove.hint']}
-              onPress={() => menuAction(removeEditSet)}
-            />
-          ) : null}
+          {actions(mSet.key, () => setMenuFor(null))}
           <GymButton testID="edit-menu-close" label={copy['lift.more.close']} onPress={() => setMenuFor(null)} />
         </View>
       ) : null}
@@ -279,6 +292,8 @@ function SetRow({
 }) {
   const { t } = useTheme();
   const shownName = s.warmup ? copy['lift.warmupSet.short'] : name;
+  // The label line's laid-out height at large text: its slop makes up the rest of 48 dp.
+  const [labelH, setLabelH] = useState<number | null>(null);
   return (
     <View testID={`edit-set-${s.key}`} style={[styles.row, { backgroundColor: s.done ? t.surfaceHi : t.surface2 }]}>
       {weighted ? (
@@ -294,16 +309,32 @@ function SetRow({
           stacked={stacked}
           assisted={exerciseLoad(lift.variant) === 'assisted'}
           spoken={s.warmup ? fmt('edit.warmupWeight.a11y', { n, weight: spokenWeight(s.weight, s.unit) }) : undefined}
+          more
           onPress={() => onWeight(s.key)}
         />
       ) : (
-        <Text
-          testID={`set-label-edit-${s.key}`}
-          accessibilityLabel={name}
-          style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
+        // The label is the ⋯ target, in its own place (the gym day's warm-up row): at 1× the label's
+        // column at the row's height, the ⋯ under the word (so "Warm-up" never breaks); at large text
+        // its own line, the ⋯ after the word, with a measured slop to 48 dp.
+        <Pressable
+          testID={`edit-more-${s.key}`}
+          accessibilityRole="button"
+          accessibilityLabel={fmt('edit.more.a11y', { machine: lift.name, set: name })}
+          onPress={() => onMore(s.key)}
+          hitSlop={stacked ? labelSlop(labelH) : undefined}
+          onLayout={stacked ? (ev) => setLabelH(ev.nativeEvent.layout.height) : undefined}
+          style={({ pressed }) => [
+            stacked
+              ? { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 4 }
+              : { flex: 1, minWidth: SET_LABEL_MIN, alignSelf: 'stretch', minHeight: MIN_TARGET, justifyContent: 'center' },
+            { opacity: pressed ? 0.7 : 1 },
+          ]}
         >
-          {shownName}
-        </Text>
+          <Text testID={`set-label-edit-${s.key}`} accessibilityLabel={name} style={[label, { color: t.muted, flexShrink: 1 }]}>
+            {shownName}
+          </Text>
+          <Icon name="more_horiz" size={18} color={t.muted} />
+        </Pressable>
       )}
       <Stepper compact minusLabel={`${name} reps down`} plusLabel={`${name} reps up`} onMinus={() => onReps(s.key, -1)} onPlus={() => onReps(s.key, 1)}>
         <Text
@@ -326,15 +357,6 @@ function SetRow({
         accessibilityState={{ checked: s.done }}
         onPress={() => onDone(s.key)}
       />
-      <Pressable
-        testID={`edit-more-${s.key}`}
-        accessibilityRole="button"
-        accessibilityLabel={fmt('edit.more.a11y', { machine: lift.name, set: name })}
-        onPress={() => onMore(s.key)}
-        style={({ pressed }) => [styles.more, { opacity: pressed ? 0.7 : 1 }]}
-      >
-        <Icon name="more_horiz" size={22} color={t.muted} />
-      </Pressable>
     </View>
   );
 }
@@ -343,7 +365,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
   card: { borderRadius: radii.lg, padding: 12, gap: 8 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, padding: 4, paddingLeft: 8, borderRadius: radii.md },
-  more: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md },
   bar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 8 },
   barButton: { flexGrow: 1, flexBasis: 120 },
 });

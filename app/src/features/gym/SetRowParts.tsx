@@ -17,6 +17,18 @@ import { GYM_TARGET, MIN_TARGET } from './ui';
 /** A set row's label at normal text: "Warm-up" or "Set 2" whole, at Label size. */
 export const SET_LABEL_MIN = 60;
 
+/**
+ * A set label's slop at large text (the gym day's warm-up row, the edit's set rows): half of what
+ * its line is short of MIN_TARGET, plus 1 dp, above and below (at least 6 dp each; 10 before the
+ * line is measured). On the device the 2.0 line is 30 dp: 10 dp above (the weight row is 12 dp up)
+ * and 8 dp usable below (to the targets' buttons) make 48.
+ */
+export function labelSlop(height: number | null): { top: number; bottom: number } {
+  // 1 dp more than half each side: below, the targets' own buttons start a little inside the slop.
+  const half = height === null ? 10 : Math.max(6, Math.ceil((MIN_TARGET - height) / 2) + 1);
+  return { top: half, bottom: half };
+}
+
 /** One ⋯ menu row: icon and words, a 56 dp target. */
 export function MenuItem({ testID, icon, text, hint, onPress }: { testID: string; icon: string; text: string; hint: string; onPress: () => void }) {
   const { t } = useTheme();
@@ -68,6 +80,7 @@ export function SetName({
   spoken,
   assisted = false,
   byVoice = false,
+  more = false,
 }: {
   exId: string;
   rowIndex: number | string;
@@ -87,6 +100,8 @@ export function SetName({
   assisted?: boolean;
   /** Ticked by voice (mcp-live-gym.md §4): a mic after the name, no line added. */
   byVoice?: boolean;
+  /** The edit's rows (#544 follow-up): the target also opens the set's other actions, a ⋯ after the weight. */
+  more?: boolean;
 }) {
   const { t } = useTheme();
   // An assisted lift's weight is help (QA 1 on #509): "40 lb of help", "No help", as its other lines
@@ -111,7 +126,7 @@ export function SetName({
       {optionalLabel ? `\n${optionalLabel}` : ''}
     </Text>
   );
-  const value = (
+  const weightText = (
     <Text
       testID={`row-weight-value-${exId}-${rowIndex}`}
       maxFontSizeMultiplier={1.5}
@@ -120,13 +135,23 @@ export function SetName({
       {shownWeight}
     </Text>
   );
+  // In the label's column, so the ⋯ adds no target of its own to the row (cover first). A long
+  // weight ("102.5 lb") keeps its line and the ⋯ wraps under it, still inside the row's height.
+  const value = more ? (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 }}>
+      {weightText}
+      <Icon testID={`row-weight-more-${exId}-${rowIndex}`} name="more_horiz" size={18} color={t.muted} />
+    </View>
+  ) : (
+    weightText
+  );
   const button = (children: ReactNode, style: ViewStyle) => (
     <Pressable
       ref={pressRef}
       testID={`row-weight-${exId}-${rowIndex}`}
       accessibilityRole="button"
-      accessibilityLabel={spoken ?? fmt('setWeight.a11y', { n, weight: weightWords })}
-      accessibilityHint={copy['setWeight.a11y.hint']}
+      accessibilityLabel={(spoken ?? fmt('setWeight.a11y', { n, weight: weightWords })) + (more ? copy['edit.weightMore.a11y'] : '')}
+      accessibilityHint={copy[more ? 'edit.weightMore.hint' : 'setWeight.a11y.hint']}
       onPress={onPress}
       disabled={!onPress}
       style={({ pressed }) => [style, { opacity: pressed ? 0.7 : 1 }]}
