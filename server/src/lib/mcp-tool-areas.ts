@@ -1,4 +1,4 @@
-import { allows, effectiveAreas, type Area } from './mcp-areas';
+import { allows, connectorOf, effectiveAreas, type Area } from './mcp-areas';
 
 /**
  * The areas each Nokaru connector tool reads (mcp-write.md §1, §2.4). Kept out of src/mcp-tools:
@@ -23,13 +23,19 @@ export const TOOL_AREAS: Record<string, { all?: Area[]; any?: Area[]; write?: Ar
   log_meal: { write: ['meals'] },
   update_meal: { write: ['meals'] },
   delete_meal: { write: ['meals'] },
+  // mcp-live-gym.md §6: the gym connector's tools (the registry lists them only there)
+  workout_status: { all: ['gym'] },
+  log_set: { write: ['gym'] },
+  do_later: { write: ['gym'] },
+  undo_last: { write: ['gym'] },
 };
 
 /** Whether a grant sees a tool: its areas, as stored on the grant this call verified. */
-export function toolVisible(tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown }): boolean {
+export function toolVisible(tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown; connector?: string }): boolean {
   if (!Object.prototype.hasOwnProperty.call(TOOL_AREAS, tool.name)) return false;
   const needs = TOOL_AREAS[tool.name];
-  const areas = effectiveAreas(grant.areas, grant.includeHealthConnect);
+  // The levels on the grant's own connector: gym write exists only on the gym one (mcp-live-gym.md §7)
+  const areas = effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector));
   if (needs.all && !needs.all.every((a) => allows(areas, a, 'read'))) return false;
   if (needs.any && !needs.any.some((a) => allows(areas, a, 'read'))) return false;
   if (needs.write && !needs.write.every((a) => allows(areas, a, 'write'))) return false;

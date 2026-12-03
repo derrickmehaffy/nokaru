@@ -224,6 +224,47 @@ export function scalePortion<T extends MeasuredItem>(item: T, quantity: number, 
   };
 }
 
+/** The answers to "About how much?" (portion-questions.md §2). */
+export const AMOUNT_SIZES = ['small', 'medium', 'large'] as const;
+export type AmountSize = (typeof AMOUNT_SIZES)[number];
+/** The factor of each answer: a starting point, tuned later through this helper and its vectors only. */
+export const AMOUNT_FACTORS: Record<AmountSize, number> = { small: 0.6, medium: 1, large: 1.5 };
+const AMOUNT_FRACS: Record<AmountSize, Frac> = { small: frac(3n, 5n), medium: frac(1n), large: frac(3n, 2n) };
+/** The longest `portion` a row may have (the MealItem schema's bound). */
+const MAX_PORTION = 200;
+
+/**
+ * An answer to "About how much?" on a guessed row (portion-questions.md §2), without a model call:
+ * - `small` × 0.6 and `large` × 1.5 on calories (half-up to a whole number), protein (to 0.1 g) and
+ *   `quantity` when the row has one (to 3 decimals, `unit` unchanged; a quantity the cap would
+ *   refuse drops `quantity` and `unit` both, so the row stays valid with rescaling off);
+ * - `portion` gets the size in brackets at its end: "1 bowl, assumed medium" → "1 bowl, assumed
+ *   medium (small)" ("small" alone for an empty portion; a long portion is cut to fit 200);
+ * - `medium` keeps the numbers and the portion;
+ * - every answer removes `amountGuess`.
+ */
+export function answerAmount<T extends MeasuredItem>(item: T, size: AmountSize): T {
+  const { amountGuess: _guess, ...rest } = item;
+  const out = { ...rest } as T;
+  if (size === 'medium') return out;
+  const f = AMOUNT_FRACS[size];
+  const record = out as MeasuredItem;
+  record.calories = roundTo(mul(fromNumber(item.calories), f), 0);
+  record.proteinG = roundTo(mul(fromNumber(item.proteinG), f), 1);
+  if (item.quantity != null) {
+    const quantity = q3(mul(fromNumber(item.quantity), f));
+    if (quantity > 0 && quantity <= MAX_QUANTITY) record.quantity = quantity;
+    else {
+      delete record.quantity;
+      delete record.unit;
+    }
+  }
+  const suffix = ` (${size})`;
+  const base = item.portion.trim();
+  record.portion = base ? `${base.slice(0, MAX_PORTION - suffix.length).trimEnd()}${suffix}` : size;
+  return out;
+}
+
 const FRACTIONS: Array<[Frac, string]> = [
   [frac(0n), ''],
   [frac(1n, 8n), '1/8'],

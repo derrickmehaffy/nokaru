@@ -63,6 +63,14 @@
     "write": {
       "type": "boolean",
       "default": false
+    },
+    "live": {
+      "type": "boolean",
+      "default": false
+    },
+    "revertedId": {
+      "type": "string",
+      "maxLength": 64
     }
   },
   "indexes": [

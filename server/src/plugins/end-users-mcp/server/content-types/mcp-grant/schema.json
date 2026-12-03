@@ -64,6 +64,10 @@
     },
     "consentedAt": {
       "type": "datetime"
+    },
+    "connector": {
+      "type": "string",
+      "maxLength": 16
     }
   },
   "indexes": [

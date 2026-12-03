@@ -17,13 +17,15 @@ export const MAX_PAGE = 50;
 const DAY = 24 * 60 * 60 * 1000;
 
 const UID_OF: Record<string, MarkedUid> = { meal: 'api::meal-entry.meal-entry', weight: 'api::weight-entry.weight-entry', day_off: 'api::day-off.day-off' };
+/** The types an app that didn't ask for gym items gets (older apps parse only these: mcp-live-gym.md §8a). */
+const ENTRY_TYPES = Object.keys(UID_OF);
 
 /** A row of the change log, as stored. */
 type ChangeRow = {
   id: number;
   createdAt: string | Date;
   tool: string;
-  type: 'meal' | 'weight' | 'day_off';
+  type: 'meal' | 'weight' | 'day_off' | 'gym';
   entryDocumentId: string;
   entryClientId: string | null;
   byClient: string | null;
@@ -31,6 +33,9 @@ type ChangeRow = {
   entryUpdatedAt: string | Date;
   undoneAt: string | Date | null;
   grantId: number | null;
+  /** Gym rows only (§8a): the command's last status (null once purged unsettled), and its session. */
+  liveStatus?: 'pending' | 'applied' | 'refused' | null;
+  liveSessionClientId?: string | null;
 };
 
 /** One item of the list (req. 22): ids, times and the host. Never the entry's text or numbers. */
@@ -46,9 +51,27 @@ export interface ChangeItem {
   undoneAt: string | null;
 }
 
+/**
+ * A live gym command's item (mcp-live-gym.md §8a), only with `?include=gym`: the usual shape with
+ * `documentId: null`, the command's `clientId`, never undoable here, and `live`. Ids and an enum
+ * only: no numbers, no exercise, no text.
+ */
+export interface GymChangeItem {
+  id: number;
+  at: string;
+  tool: string;
+  type: 'gym';
+  documentId: null;
+  clientId: string;
+  byClient: string | null;
+  undoable: false;
+  undoneAt: null;
+  live: { sessionClientId: string | null; status: 'pending' | 'applied' | 'refused' | null };
+}
+
 const iso = (v: string | Date | null) => (v === null ? null : new Date(v).toISOString());
 const sameTime = (a: string | Date | null | undefined, b: string | Date | null | undefined) => !!a && !!b && new Date(a).getTime() === new Date(b).getTime();
-const SELECT = ['id', 'createdAt', 'tool', 'type', 'entryDocumentId', 'entryClientId', 'byClient', 'entryUpdatedAt', 'undoneAt', 'grantId'];
+const SELECT = ['id', 'createdAt', 'tool', 'type', 'entryDocumentId', 'entryClientId', 'byClient', 'entryUpdatedAt', 'undoneAt', 'grantId', 'liveStatus', 'liveSessionClientId'];
 
 /** The entries behind `rows`, by type: their `updatedAt` (the owner's rows only). */
 async function entriesOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[]): Promise<Map<string, string | Date>> {
@@ -62,11 +85,25 @@ async function entriesOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[])
   return found;
 }
 
+const gymItemOf = (row: ChangeRow): GymChangeItem => ({
+  id: row.id,
+  at: iso(row.createdAt) as string,
+  tool: row.tool,
+  type: 'gym',
+  documentId: null,
+  clientId: row.entryDocumentId,
+  byClient: row.byClient,
+  undoable: false,
+  undoneAt: null,
+  // From the row, so it survives the command's 7-day purge (null: purged unsettled)
+  live: { sessionClientId: row.liveSessionClientId ?? null, status: row.liveStatus ?? null },
+});
+
 const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): ChangeItem => ({
   id: row.id,
   at: iso(row.createdAt) as string,
   tool: row.tool,
-  type: row.type,
+  type: row.type as ChangeItem['type'],
   documentId: row.entryDocumentId,
   clientId: row.entryClientId,
   byClient: row.byClient,
@@ -80,13 +117,27 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
  * is compared inside the owner-scoped query (`id < before`) and never looked up, so any value (the
  * caller's, another user's, unknown) gives an ordinary page of the caller's own rows. A value that
  * isn't a positive whole number is ignored (the first page).
+ *
+ * Gym items (mcp-live-gym.md §8a) only with `gym: true` (the controller's `?include=gym`); without
+ * it they're left out in the query itself, before the page is cut, so an older app never gets a
+ * short or empty page after a long voice session.
  */
-export async function listChanges(strapi: Core.Strapi, userId: number, opts: { before?: unknown; limit?: unknown }, now = new Date()): Promise<{ changes: ChangeItem[]; nextBefore: number | null }> {
+export async function listChanges(
+  strapi: Core.Strapi,
+  userId: number,
+  opts: { before?: unknown; limit?: unknown; gym?: boolean },
+  now = new Date()
+): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
   const asked = typeof opts.limit === 'string' && /^\d{1,6}$/.test(opts.limit) ? Number(opts.limit) : MAX_PAGE;
   const limit = Math.min(MAX_PAGE, Math.max(1, asked));
   const rows = (await strapi.db.query(CHANGE).findMany({
-    where: { owner: { id: userId }, createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) }, ...(before !== null ? { id: { $lt: before } } : {}) },
+    where: {
+      owner: { id: userId },
+      createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) },
+      ...(before !== null ? { id: { $lt: before } } : {}),
+      ...(opts.gym === true ? {} : { type: { $in: ENTRY_TYPES } }),
+    },
     select: SELECT,
     orderBy: [{ id: 'desc' }],
     limit: limit + 1,
@@ -94,7 +145,7 @@ export async function listChanges(strapi: Core.Strapi, userId: number, opts: { b
   const page = rows.slice(0, limit);
   const entries = await entriesOf(strapi, userId, page);
   return {
-    changes: page.map((r) => itemOf(r, entries.get(`${r.type}:${r.entryDocumentId}`))),
+    changes: page.map((r) => (r.type === 'gym' ? gymItemOf(r) : itemOf(r, entries.get(`${r.type}:${r.entryDocumentId}`)))),
     nextBefore: rows.length > limit ? page[page.length - 1].id : null,
   };
 }

@@ -60,9 +60,9 @@ const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00
 const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
   startWeightKg: lbToKg(225),
   goalWeightKg: lbToKg(182),

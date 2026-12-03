@@ -22,6 +22,9 @@ import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
+/** The drawing's parts are hidden from TalkBack (ChartFrame): one image, its summary as the label. */
+const HIDDEN = { includeHiddenElements: true } as const;
+
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
@@ -58,9 +61,9 @@ const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00
 const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
   startWeightKg: lbToKg(225),
   goalWeightKg: lbToKg(182),
@@ -127,10 +130,10 @@ describe('Progress v2', () => {
     await renderProgress();
     await layoutChart();
     const hero = screen.getByTestId('weight-hero').props.children as string;
-    expect(screen.getAllByTestId('chart-dot')).toHaveLength(10);
-    expect(screen.getByTestId('chart-trend')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('chart-dot', HIDDEN)).toHaveLength(10);
+    expect(screen.getByTestId('chart-trend', HIDDEN)).toBeOnTheScreen();
     expect(screen.getByLabelText(`Weigh-ins from 225.0 down to 222.0 lb since Nov 2; trend weight ${hero}; next milestone 220 marked`)).toBeOnTheScreen();
-    expect(screen.getByTestId('chart-milestone')).toBeOnTheScreen();
+    expect(screen.getByTestId('chart-milestone', HIDDEN)).toBeOnTheScreen();
   });
 
   it('ranges: 30d shows the last 30 days, All the whole history with the end still the hero value (Q2)', async () => {
@@ -142,12 +145,12 @@ describe('Progress v2', () => {
     await layoutChart();
     const hero = screen.getByTestId('weight-hero').props.children as string;
     expect(screen.getByText('Last 30 days')).toBeOnTheScreen();
-    expect(screen.getAllByTestId('chart-dot')).toHaveLength(30);
+    expect(screen.getAllByTestId('chart-dot', HIDDEN)).toHaveLength(30);
 
     await fireEvent.press(screen.getByRole('radio', { name: 'All time' }));
     await layoutChart();
     expect(screen.getByText('All time')).toBeOnTheScreen();
-    expect(screen.getAllByTestId('chart-dot')).toHaveLength(65);
+    expect(screen.getAllByTestId('chart-dot', HIDDEN)).toHaveLength(65);
     expect(screen.getByLabelText(new RegExp(`since Aug 1; trend weight ${hero.replace('.', '\\.')}`))).toBeOnTheScreen();
     expect(screen.getByRole('radio', { name: 'All time' })).toHaveProp('accessibilityState', expect.objectContaining({ checked: true }));
   });
@@ -165,7 +168,7 @@ describe('Progress v2', () => {
     await weighInsFrom('2026-09-01', Array.from({ length: 30 }, () => 217));
     await weighInsFrom('2026-11-10', Array.from({ length: 19 }, () => 221.5));
     await renderProgress();
-    expect(screen.getAllByTestId('stair-done')).toHaveLength(1);
+    expect(screen.getAllByTestId('stair-done', HIDDEN)).toHaveLength(1);
     expect(screen.getByText(/^Best so far 21\d(\.\d)? lb$/)).toBeOnTheScreen();
   });
 
@@ -227,13 +230,13 @@ describe('Progress v2', () => {
     await weighInsFrom('2026-11-20', [224, 223.4, 223.2]);
     setDims({ fontScale: 2 });
     await renderProgress();
-    expect(StyleSheet.flatten(screen.getByTestId('chart-head').props.style)).toMatchObject({ flexDirection: 'column' });
+    expect(StyleSheet.flatten(screen.getByTestId('weight-card-head').props.style)).toMatchObject({ flexDirection: 'column' });
     for (const name of ['Last 30 days', 'Last 90 days', 'All time']) expect(screen.getByRole('radio', { name })).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('radio', { name: 'All time' }));
     expect(screen.getByRole('radio', { name: 'All time' })).toHaveProp('accessibilityState', expect.objectContaining({ checked: true }));
 
     await act(async () => setDims({ fontScale: 1 }));
-    expect(StyleSheet.flatten(screen.getByTestId('chart-head').props.style)).toMatchObject({ flexDirection: 'row' });
+    expect(StyleSheet.flatten(screen.getByTestId('weight-card-head').props.style)).toMatchObject({ flexDirection: 'row' });
   });
 
   it('TalkBack: "Trend weight" is a header; the field is named and reads its error (accessibility sweep)', async () => {

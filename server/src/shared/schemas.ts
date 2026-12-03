@@ -115,6 +115,11 @@ export const MealItem = z
     food: DocumentId.nullable().optional(),
     /** Label nutrients for the whole row, only on a `fixed: "label"` row (my-foods.md §1). */
     nutrients: NutrientsRow.nullable().optional(),
+    /**
+     * The estimator guessed this row's amount (portion-questions.md §1): only the literal `true`,
+     * never `false`; an answered or edited row drops the key. On an update `null` clears it.
+     */
+    amountGuess: z.literal(true).nullable().optional(),
   })
   .refine((i) => (i.quantity != null) === (i.unit != null), {
     message: 'quantity and unit come together',
@@ -697,11 +702,17 @@ export const ActivityEnrichment = z
     avgHr: Nullable(z.int().min(20).max(250)),
     maxHr: Nullable(z.int().min(20).max(250)),
     activeKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
+    /**
+     * Total energy over the window, including resting (1.7, activity.md §2): only when there's no
+     * `activeKcal`, for watches that write only a total. Never added back to "eaten".
+     */
+    totalKcal: Nullable(z.number().min(0).max(10_000).refine(oneDecimal, 'At most 1 decimal')),
     distanceM: Nullable(z.number().min(0).max(1_000_000).refine(oneDecimal, 'At most 1 decimal')),
     from: z.array(PackageName).max(10).default([]),
     readAt: IsoDateTime,
   })
-  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' });
+  .refine((e) => e.avgHr == null || e.maxHr == null || e.maxHr >= e.avgHr, { path: ['maxHr'], message: 'maxHr is at least avgHr' })
+  .refine((e) => e.activeKcal == null || e.totalKcal == null, { path: ['totalKcal'], message: 'totalKcal only when activeKcal is null' });
 export type ActivityEnrichment = z.infer<typeof ActivityEnrichment>;
 
 /** The kinds of activity session (v1.4.0). */
@@ -1320,6 +1331,11 @@ const ProfileBase = z.object({
    * `targetsVersion` flag.
    */
   targetsVersion: Nullable(z.union([z.literal(1), z.literal(2)])),
+  /**
+   * The steps ramp's ceiling the user chose (profile.md `stepRampCap`): 6,000–12,000 in steps of
+   * 1,000, or null (= 8,000). Left out of a PUT: unchanged. Never coerced.
+   */
+  stepRampCap: Nullable(z.int().min(6000).max(12000).multipleOf(1000)),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */

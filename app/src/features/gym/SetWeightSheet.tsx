@@ -7,15 +7,16 @@
  * cover screen, a side sheet at 600 dp and up (AdaptiveSheet). The warm-up sheet uses the same
  * weight control (SetWeightControl).
  */
-import { useState, type ComponentRef, type RefObject } from 'react';
+import { useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import type { WeightUnit } from '@nokaru/shared';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { headline, label } from '@/theme/type';
 import { radii } from '@/theme/tokens';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { useKeyboardCover } from '@/ui/keyboard';
+import { KEYBOARD_GAP, useKeyboardCover } from '@/ui/keyboard';
 import { copy, fmt } from './copy';
 import { parseWeight, sanitizeWeightText } from './draft';
 import { formatWeight, spokenUnit, spokenWeight, weightStep, weightStepText } from './plan';
@@ -96,6 +97,22 @@ export function SetWeightControl({
   );
 }
 
+/** What AdaptiveSheet keeps under a sheet's content: the panel's bottom padding and the scroll content's. */
+export const SHEET_BOTTOM_PAD = 20 + 12;
+
+/**
+ * The room a weight sheet's content keeps at its end while the keyboard is up, so its last button
+ * sits KEYBOARD_GAP above the keyboard (the app is edge to edge: the window never resizes). What the
+ * keyboard covers (useKeyboardCover: its height and the navigation bar's inset), less what the sheet
+ * already keeps below its content there (the inset and SHEET_BOTTOM_PAD), which the keyboard covers
+ * anyway. 0 without a keyboard.
+ */
+export function useSheetKeyboardRoom(): number {
+  const insets = useSafeAreaInsets();
+  const cover = useKeyboardCover();
+  return cover > 0 ? Math.max(0, cover - insets.bottom - SHEET_BOTTOM_PAD + KEYBOARD_GAP) : 0;
+}
+
 /** "Use for the sets after this": one tap, then the sheet closes. */
 export function UseAfterButton({ testID, onPress }: { testID: string; onPress: () => void }) {
   const { t } = useTheme();
@@ -129,27 +146,31 @@ export interface SetWeightSheetProps {
   n: number;
   weight: number;
   unit: WeightUnit;
-  /** The lift's weight, unchanged by this sheet (said so). */
-  lift: number;
+  /** The lift's weight, unchanged by this sheet (said so). Absent: no lift weight to mention (a saved session's edit). */
+  lift?: number;
+  /** A warm-up's sheet (a saved session's edit): "Warm-up {n}" in place of "Set {n}". */
+  warmup?: boolean;
   onStep: (dir: 1 | -1) => void;
   onType: (weight: number) => void;
   /** Absent when no set after this one is left to do. */
   onUseAfter?: () => void;
   onClose: () => void;
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** The set's other actions, under the weight (a saved session's edit: its ⋯ actions). */
+  children?: ReactNode;
 }
 
-export function SetWeightSheet({ machine, n, weight, unit, lift, onStep, onType, onUseAfter, onClose, returnFocusRef }: SetWeightSheetProps) {
+export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, onStep, onType, onUseAfter, onClose, returnFocusRef, children }: SetWeightSheetProps) {
   const { t } = useTheme();
-  const keyboard = useKeyboardCover();
-  const name = fmt('lift.set', { n });
+  const keyboard = useSheetKeyboardRoom();
+  const name = warmup ? fmt('warmups.tick', { n }) : fmt('lift.set', { n });
   return (
     <AdaptiveSheet
       open
       onClose={onClose}
       cover="bottom"
       inner="side"
-      title={fmt('setWeight.sheet.title', { machine, n })}
+      title={warmup ? `${fmt('warmups.more.title', { machine })} ${n}` : fmt('setWeight.sheet.title', { machine, n })}
       testID="set-weight-sheet"
       returnFocusRef={returnFocusRef}
     >
@@ -162,14 +183,17 @@ export function SetWeightSheet({ machine, n, weight, unit, lift, onStep, onType,
           weight={weight}
           unit={unit}
           name={name}
-          fieldLabel={fmt('setWeight.sheet.field.a11y', { n, unit: spokenUnit(unit) })}
+          fieldLabel={fmt(warmup ? 'warmups.sheet.field.a11y' : 'setWeight.sheet.field.a11y', { n, unit: spokenUnit(unit) })}
           onStep={onStep}
           onType={onType}
         />
-        <Muted testID="set-weight-sheet-note" accessibilityLabel={fmt('setWeight.sheet.note', { weight: spokenWeight(lift, unit) })}>
-          {fmt('setWeight.sheet.note', { weight: `${formatWeight(lift)} ${unit}` })}
-        </Muted>
+        {lift !== undefined ? (
+          <Muted testID="set-weight-sheet-note" accessibilityLabel={fmt('setWeight.sheet.note', { weight: spokenWeight(lift, unit) })}>
+            {fmt('setWeight.sheet.note', { weight: `${formatWeight(lift)} ${unit}` })}
+          </Muted>
+        ) : null}
         {onUseAfter ? <UseAfterButton testID="set-weight-sheet-use-after" onPress={onUseAfter} /> : null}
+        {children}
         <GymButton testID="set-weight-sheet-done" primary label={copy['warmups.sheet.done']} onPress={onClose} />
         {/* While the keyboard is up (a typed weight), the sheet grows by what it covers, so the field
             and the buttons sit above it (the app is edge to edge: the window never resizes). */}

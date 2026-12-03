@@ -452,6 +452,9 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       ...(rampResult
         ? { stepRampAction: rampResult.action, stepsTwoWeekAvg: 'twoWeekAvg' in rampResult ? rampResult.twoWeekAvg : null }
         : {}),
+      // Research #525 A1: at or below the goal, a slow or gaining week never offers a cut or more steps
+      goalWeightKg: profile.goalWeightKg,
+      trendKg: current,
     },
     steps: { baseline, ramp },
     stats: {

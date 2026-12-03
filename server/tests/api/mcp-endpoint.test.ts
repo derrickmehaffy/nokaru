@@ -192,13 +192,14 @@ describe('the registry', () => {
       expect(ctx.write).toBeUndefined();
       expect(Object.isFrozen(ctx)).toBe(true);
       const read = ctx.read as Record<string, unknown>;
-      expect(Object.keys(read).sort()).toEqual(['get', 'list', 'listAll', 'profile']);
+      // liveStatus: the gym connector's projection (mcp-live-gym.md §5), bound to the grant like the rest
+      expect(Object.keys(read).sort()).toEqual(['get', 'list', 'listAll', 'liveStatus', 'profile']);
       expect(Object.isFrozen(read)).toBe(true);
       expect(Object.values(read).every((v) => typeof v === 'function')).toBe(true);
       // Nothing reachable in the context is strapi or a query handle
       const reachable = [ctx, read, ctx.grant];
       for (const o of reachable) for (const key of ['strapi', 'db', 'documents', 'query', 'entityService']) expect(key in (o as object)).toBe(false);
-      expect(Object.keys(ctx.grant as object).sort()).toEqual(['areas', 'clientHost', 'clientId', 'consentVersion', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
+      expect(Object.keys(ctx.grant as object).sort()).toEqual(['areas', 'clientHost', 'clientId', 'connector', 'consentVersion', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
     } finally {
       registry().unregisterTool('test_context');
     }

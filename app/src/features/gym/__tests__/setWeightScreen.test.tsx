@@ -16,7 +16,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { DRAFT_KEY, loadDraft } from '../draft';
-import { GymDayScreen, labelSlop } from '../GymDayScreen';
+import { GymDayScreen } from '../GymDayScreen';
+import { labelSlop } from '../SetRowParts';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { sessionById } from '../reviewData';
 import { SETUP_SEEN_KEY } from '../setupSeen';
@@ -293,8 +294,9 @@ describe('the keyboard', () => {
     await act(async () => {
       DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
     });
-    // The keyboard's height plus the navigation bar's inset (48 here).
-    expect(flat(screen.getByTestId('set-weight-sheet-keyboard-room')).height).toBe(348);
+    // What the keyboard covers (its height plus the navigation bar's 48 dp inset), less what the sheet
+    // already keeps under its content there (the inset and 32 dp), plus an 8 dp gap above the keyboard.
+    expect(flat(screen.getByTestId('set-weight-sheet-keyboard-room')).height).toBe(348 - 48 - 32 + 8);
     await act(async () => {
       DeviceEventEmitter.emit('keyboardDidHide', {});
     });
@@ -304,6 +306,34 @@ describe('the keyboard', () => {
     await act(async () => {
       DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
     });
-    expect(flat(screen.getByTestId('warmup-sheet-keyboard-room')).height).toBe(348);
+    expect(flat(screen.getByTestId('warmup-sheet-keyboard-room')).height).toBe(348 - 48 - 32 + 8);
+  });
+
+  it('the warm-up sheet at 1.0 with the keyboard up: the lines that restate the weight step aside, so "Use for the sets after this" and Done sit above it (QA 1 on #509)', async () => {
+    // No keyboard left up by an earlier test
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidHide', {});
+    });
+    await openDay();
+    await typeWeight('90');
+    await fireEvent.press(screen.getByTestId('warmup-adjust-leg-press-0'));
+    expect(screen.getByTestId('warmup-sheet-now')).toBeOnTheScreen();
+    expect(screen.getByTestId('warmup-sheet-note')).toBeOnTheScreen();
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
+    });
+    expect(screen.queryByTestId('warmup-sheet-now')).toBeNull();
+    expect(screen.queryByTestId('warmup-sheet-note')).toBeNull();
+    // The field, the reps and both buttons stay, then the room for the keyboard, last
+    const body = screen.getByTestId('warmup-sheet-body');
+    const order = body.props.children.flat().filter(Boolean).map((c: { props: { testID?: string } }) => c.props.testID ?? null);
+    expect(order.slice(-3)).toEqual(['warmup-sheet-use-after', 'warmup-sheet-done', 'warmup-sheet-keyboard-room']);
+    expect(screen.getByTestId('warmup-sheet-weight')).toBeOnTheScreen();
+    expect(screen.getByTestId('warmup-sheet-reps')).toBeOnTheScreen();
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidHide', {});
+    });
+    expect(screen.getByTestId('warmup-sheet-note')).toBeOnTheScreen();
+    expect(screen.queryByTestId('warmup-sheet-keyboard-room')).toBeNull();
   });
 });

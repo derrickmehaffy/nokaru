@@ -49,6 +49,16 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
   which the tools call "this exercise". Anything else is 400.
 - **The shapes are shared** (`LiveSnapshot` in `@nokaru/shared`), with the bounds of `WorkoutSet`:
   reps 0–50, weight 0–2000, the unit enum, `setIndex` below 60.
+- **`setIndex` is a stable per-exercise key chosen by the app** (App 1), not the saved set's index.
+  It stays the same for a set while the session is open, so a command made against an older
+  snapshot never ticks a different set when warm-ups come and go (#466). App 1's key is 0, 1… for
+  warm-ups and 9 + n for working set n. The server only compares keys for equality and sorts by
+  them within an exercise, so they must:
+  - be below 60;
+  - be unique within an exercise;
+  - sort in the order the sets are done, warm-ups first.
+
+  They don't have to be contiguous. `setNo` and `warmup` carry what the agent says.
 - **Endpoints:** for the app only (an app session; an MCP token is 401):
   - `PUT /api/me/live-session`: creates or replaces it;
   - `DELETE /api/me/live-session`: called at Finish, at discard and at sign-out.
@@ -263,8 +273,63 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   Each answer is a sayable error, never a value: "That's the limit for now. Log the rest in the
   app."
 - **The audit:** every command writes an `mcp-audit` row: grant, tool, `live_command` and its
-  `clientId`, the result, and the time. **No numbers and no exercise.** "Recent changes by Claude"
-  lists them as "Logged a set by voice", undone in the app by unticking.
+  `clientId`, the result, and the time. **No numbers and no exercise.**
+- **"Recent changes by Claude"** (§8a) lists them: a release condition (Security on #545).
+
+## 8a. Live commands in "Recent changes by Claude"
+
+Security's condition on #545, which must land before the app release that publishes snapshots ships:
+the user sees what the voice connector did, in the same list as Claude's other changes
+([`mcp-write.md`](mcp-write.md) requirement 22).
+
+- **One row per command.** Every live command the server stores also writes an `mcp-change` row:
+  - `type: "gym"` (a new value);
+  - `tool`: `log_set`, `do_later` or `undo_last`;
+  - the grant and the time;
+  - `entryDocumentId`: the command's `clientId`.
+
+  There's **no snapshot**: a live command never changes a stored record, so there's nothing to
+  restore. The 30-day purge covers these rows like the others.
+- **The row keeps the command's last status** (QA 3 on #547). Commands are purged at 7 days, but
+  change rows live 30, so the row carries a `liveStatus` copy:
+  - it's set to `pending` when the row is written;
+  - it's updated in the same write whenever the command's status changes: the phone's result, or
+    the server refusing it (takeover, `session_closed`, a dead grant);
+  - so on days 8–30 the list still shows `applied` or `refused`;
+  - a command purged while still `pending`, so never settled, has its row's `liveStatus` set to
+    `null` at the purge: unknown.
+- **The list:** `GET /api/me/claude-changes` returns gym items **only when the app asks** with
+  `?include=gym`. Older apps parse `type` as `meal`, `weight` or `day_off` only, so an unrequested
+  gym item would break their list.
+  - `include` accepts only the literal `gym` (Security on #547): any other value is 400.
+  - **Without it, gym rows are left out in the query itself, before the page of 50 is cut**
+    (QA 3), so an older app never gets a short or empty page after a long voice session. A gym item has the usual shape, `{ id, at, tool, type,
+  documentId, clientId, byClient, undoable, undoneAt }`:
+  - `type: "gym"`;
+  - `documentId: null`;
+  - `clientId`: the command's `clientId`;
+  - `undoable: false` and `undoneAt: null`, always;
+  - plus **`live: { sessionClientId, status }`**, where `status` is the command's `pending`,
+    `applied` or `refused` (from the row's `liveStatus`, so it survives the command's purge), or
+    `null` when it was purged unsettled. So the app can show "logged by voice" next to the set, or
+    "your phone already had it".
+
+  There are still no numbers, no exercise and no text. The paging is unchanged (`?before`, at most
+  50), and gym items page with the rest.
+- **Undo:** never through `POST /api/me/claude-changes/:id/undo` (a gym item answers 404 there). The
+  app undoes a voice-logged set by unticking it while the session is open, the toast's Undo (§4).
+  After Finish, the session is an ordinary saved session, edited in the app.
+- **Tests:**
+  - a gym item appears only with `?include=gym`, with the fields above and no values;
+  - `include` with any other value is 400;
+  - it pages with meal items;
+  - without `include`, 60 gym rows newer than 5 meal rows still give a first page with the 5 meals
+    (filtered in the query);
+  - the status survives the command's purge (`applied` on day 10), and a purged `pending` reads
+    `null`;
+  - undo on it is 404;
+  - the purge;
+  - an older-app request (no `include`) never sees one.
 
 ## 9. Compatibility, export and privacy
 

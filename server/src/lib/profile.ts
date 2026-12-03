@@ -40,6 +40,7 @@ export const PROFILE_FIELDS = [
   'medicationMode',
   'medicationStartDate',
   'targetsVersion',
+  'stepRampCap',
 ] as const;
 
 /** What /api/me reads of a profile: its fields plus documentId, updatedAt and the server's own. */
@@ -87,6 +88,8 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     medicationStartDate: row.medicationStartDate ? day(row.medicationStartDate) : null,
     // targets-v2.md: 1 or 2, else null (version 1)
     targetsVersion: row.targetsVersion === 1 || row.targetsVersion === 2 ? row.targetsVersion : null,
+    // profile.md: the ramp's ceiling, or null (8,000)
+    stepRampCap: typeof row.stepRampCap === 'number' ? row.stepRampCap : null,
     stepsChangedWeekOf: (row.stepsChangedWeekOf as string | null | undefined) ?? null,
     updatedAt: iso(row.updatedAt),
   };
