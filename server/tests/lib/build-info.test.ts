@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { buildCommit, COMMIT_VARIABLES, resetBuildCommit, shortSha } from '../../src/lib/build-info';
+import { ARCHIVE_FILE, buildCommit, COMMIT_VARIABLES, resetBuildCommit, shortSha } from '../../src/lib/build-info';
 
 const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'write-build-info.mjs');
 
@@ -54,6 +54,23 @@ describe('buildCommit (what /api/health reads)', () => {
     resetBuildCommit();
     rmSync(path.join(dir, 'build-info.json'));
     expect(buildCommit(dir, { COMMIT_SHA: 'secret-token-value', GIT_COMMIT: '<b>x</b>' })).toBe('unknown');
+  });
+
+  it('else commit-archive.txt (a GitHub archive), before a variable; its checkout placeholder is never a SHA', () => {
+    writeFileSync(path.join(dir, ARCHIVE_FILE), 'ABCDEF1234567890abcdef1234567890abcdef12\n');
+    expect(buildCommit(dir, { COMMIT_SHA: '1aba4b0' })).toBe('abcdef1');
+    resetBuildCommit();
+    writeFileSync(path.join(dir, ARCHIVE_FILE), '$Format:%H$\n');
+    expect(buildCommit(dir, { COMMIT_SHA: '1aba4b0' })).toBe('1aba4b0');
+    resetBuildCommit();
+    expect(buildCommit(dir, {})).toBe('unknown');
+  });
+
+  it('the repo\'s own commit-archive.txt is the placeholder, marked export-subst', () => {
+    const root = path.join(__dirname, '..', '..');
+    expect(readFileSync(path.join(root, ARCHIVE_FILE), 'utf8')).toBe('$Format:%H$\n');
+    expect(readFileSync(path.join(root, '.gitattributes'), 'utf8')).toMatch(/^commit-archive\.txt export-subst$/m);
+    expect(readFileSync(SCRIPT, 'utf8')).toContain(`const ARCHIVE_FILE = '${ARCHIVE_FILE}'`);
   });
 
   it('checks the same variables as the build script', () => {
@@ -148,6 +165,41 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       expect(out).toContain('(git files)');
     } finally {
       rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('else commit-archive.txt as `git archive` writes it, with no .git at all', () => {
+    const base = mkdtempSync(path.join(tmpdir(), 'nokaru-arch-'));
+    try {
+      const repo = path.join(base, 'repo');
+      const out = path.join(base, 'out');
+      execFileSync('mkdir', ['-p', repo, out]);
+      const root = path.join(__dirname, '..', '..');
+      writeFileSync(path.join(repo, ARCHIVE_FILE), readFileSync(path.join(root, ARCHIVE_FILE)));
+      writeFileSync(path.join(repo, '.gitattributes'), readFileSync(path.join(root, '.gitattributes')));
+      execFileSync('git', ['init', '-q'], { cwd: repo });
+      execFileSync('git', ['add', '.'], { cwd: repo });
+      execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=t', 'commit', '-q', '-m', 'x'], { cwd: repo });
+      const expected = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: repo }).toString().trim();
+      const tar = path.join(base, 'src.tar');
+      execFileSync('git', ['archive', '-o', tar, 'HEAD'], { cwd: repo });
+      execFileSync('tar', ['-xf', tar, '-C', out]);
+      expect(existsSync(path.join(out, '.git'))).toBe(false);
+      const { out: log, info } = runFilesOnly(out);
+      expect(info.commit).toBe(expected);
+      expect(log).toContain('(archive)');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('the checkout placeholder alone gives "unknown"', () => {
+    const appDir = mkdtempSync(path.join(tmpdir(), 'nokaru-app-'));
+    try {
+      writeFileSync(path.join(appDir, ARCHIVE_FILE), '$Format:%H$\n');
+      expect(runFilesOnly(appDir).info.commit).toBe('unknown');
+    } finally {
+      rmSync(appDir, { recursive: true, force: true });
     }
   });
 
