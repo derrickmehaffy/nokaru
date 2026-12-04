@@ -185,6 +185,39 @@ describe('the Recipes screen over a paged library', () => {
     expect(useRecipes.getState().recipes).toHaveLength(250);
   });
 
+  it('a first run that fails after page 1 says the list is partial; "Load the rest" finishes it (QA 2 on #603)', async () => {
+    let down = true;
+    list.mockImplementation(async (o) => {
+      const start = o?.start ?? 0;
+      if (start > 0 && down) throw new Error('Network request failed');
+      return pages[start / RECIPE_PAGE_SIZE] ?? [];
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByText('Only some recipes loaded.')).toBeOnTheScreen();
+    expect(screen.getByText('Lunch 000')).toBeOnTheScreen();
+    expect(useRecipes.getState()).toMatchObject({ incomplete: true, fetchedAt: null });
+    expect(Storage.getItemSync(RECIPES_CACHE_KEY)).toBeNull();
+    down = false;
+    await fireEvent.press(screen.getByRole('button', { name: 'Load the rest' }));
+    await waitFor(() => expect(screen.queryByTestId('recipes-incomplete')).toBeNull());
+    expect(useRecipes.getState()).toMatchObject({ incomplete: false });
+    expect(useRecipes.getState().recipes).toHaveLength(250);
+    warn.mockRestore();
+  });
+
+  it('a complete library never shows the partial line, even offline later', async () => {
+    servePages([[OATS, LASAGNA]]);
+    await act(() => refreshRecipes());
+    setClock(() => at('08:10') + RECIPES_FRESH_MS + 1);
+    list.mockRejectedValue(new Error('Network request failed'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByText(/Offline · showing the recipes saved/)).toBeOnTheScreen();
+    expect(screen.queryByTestId('recipes-incomplete')).toBeNull();
+    warn.mockRestore();
+  });
+
   it('is windowed: a library of 250 doesn\'t render every row', async () => {
     servePages(pages);
     await renderRouter(routes, { initialUrl: '/' });
