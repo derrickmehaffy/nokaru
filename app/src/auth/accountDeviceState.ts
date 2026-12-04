@@ -15,11 +15,14 @@
  *   out. Sign-out does it too (auth/state.ts clearLocalSession).
  * - the Recipes list's search, filters and sort (features/recipes/browse/store.ts, kv
  *   `recipes.browse.sort`): the next account starts from the defaults (QA 2 on #629).
+ * - the food profile's copy and pending answers (features/foodProfile/store.ts): private, and
+ *   the next account's own.
  * Device-level keys (notification asks, the sample-steps dev record handled by wipeLocal) stay.
  */
 import { clearActivityAccountState } from '../features/activity/accountState';
 import { clearGymAccountState } from '../features/gym/accountState';
 import { clearStepsAutoMarks } from '../features/checkin/stepsTarget';
+import { clearFoodProfileLocal } from '../features/foodProfile/store';
 import { clearHealthConnection } from '../features/health/healthState';
 import { resetBrowse } from '../features/recipes/browse/store';
 import { clearReminders } from '../features/reminders/notify';
@@ -33,4 +36,5 @@ export function clearAccountDeviceState(): void {
   clearStepsAutoMarks();
   resetWidgetForSignOut();
   resetBrowse();
+  clearFoodProfileLocal();
 }

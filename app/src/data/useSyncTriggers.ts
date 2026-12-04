@@ -24,6 +24,7 @@ import { addNetworkStateListener, type NetworkState } from 'expo-network';
 
 import { apiFetch } from '../api/client';
 import { flushProfileChanges } from '../features/checkin/profileSync';
+import { flushFoodProfileIfOn } from '../features/foodProfile/store';
 import { useSession } from '../state/session';
 import { UNREACHABLE_STOPS, useSyncStatus } from '../state/syncStatus';
 import type { Db } from './db';
@@ -31,7 +32,11 @@ import { onEnqueued } from './outbox';
 import { setBeforeFlush, syncAll, type Api, type SyncOptions } from './sync';
 import { readStepsBeforeSync } from '../features/health/readSteps';
 
-setBeforeFlush((db, api, opts) => flushProfileChanges(db, api, opts.onForbidden));
+// The profile first, then the food profile's pending answers (features/foodProfile/store.ts)
+setBeforeFlush(async (db, api, opts) => {
+  await flushProfileChanges(db, api, opts.onForbidden);
+  await flushFoodProfileIfOn(api, opts.onForbidden);
+});
 
 export const ENQUEUE_DEBOUNCE_MS = 500;
 export const FOREGROUND_INTERVAL_MS = 5 * 60_000;
