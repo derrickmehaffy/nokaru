@@ -13,7 +13,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { useGymsNotice } from '@/features/gyms/notice';
+import { UNDO_TOAST_MS, useGymsNotice } from '@/features/gyms/notice';
 import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
@@ -216,6 +216,27 @@ describe('a press, the gym day open', () => {
     expect(legSets()[1].fromNotification).toBeUndefined();
     expect(loadDraft()!.rest).toBeNull();
     expect(readRestAction()).toBeNull();
+  });
+});
+
+describe("the toast's time (UNDO_TOAST_MS)", () => {
+  it('"1 set logged from the notification" with Undo is still up at 9.9 s, and gone after 10 s', async () => {
+    expect(UNDO_TOAST_MS).toBe(10_000);
+    const c = await tapFirst();
+    await act(() => handleRestActionResponse(press(c.data)));
+    await flush();
+    expect(screen.getByTestId('toast')).toHaveTextContent(fmt('rest.action.logged', { n: 1, setsWord: 'set' }), { exact: false });
+    await act(async () => {
+      jest.advanceTimersByTime(9_900);
+    });
+    await flush();
+    expect(screen.getByTestId('toast')).toHaveTextContent(fmt('rest.action.logged', { n: 1, setsWord: 'set' }), { exact: false });
+    expect(screen.getByLabelText(copy['rest.action.undo'])).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    await flush();
+    expect(screen.queryByTestId('toast')).toBeNull();
   });
 });
 
