@@ -42,6 +42,7 @@ import { Icon } from '@/ui/Icon';
 import { body, label, title } from '@/theme/type';
 import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
+import { EXTRA_MINUTES } from './extra';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { isOpenDraft, loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
@@ -54,6 +55,7 @@ import { profileToday, useProfileToday } from './profileDate';
 import { getReadiness, holdRecheckDue, holdsIncrease, isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { ReadinessFlow, WalkingCard } from './ReadinessGate';
 import { repeatSourceOf, type RepeatSourceRef } from './repeat';
+import { sessionsOn } from './reviewData';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 // Done working sets, as the review and History count them (setCount.ts): warm-ups don't count
@@ -210,6 +212,7 @@ export function MoveSummary({
   onPlan,
   onAddGym,
   onWalk,
+  onExtra,
   refreshKey,
   focused = true,
 }: {
@@ -221,6 +224,11 @@ export function MoveSummary({
   onWalk?: () => void;
   /** "+ Add a gym" in the picker: open Add a gym (the picker reopens on return). */
   onAddGym?: () => void;
+  /**
+   * The optional core and stretch extra (gym-extras.md §1): its entry on a day with no gym session
+   * (extraOffered). No entry without it.
+   */
+  onExtra?: () => void;
   /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
   refreshKey?: unknown;
   /** Whether the host is the focused screen (the picker reopens after Add a gym only then). */
@@ -247,6 +255,13 @@ export function MoveSummary({
     return p.at.kind === 'walk' ? { min: p.at.durationMin } : { min: null };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a saved walk, a pain answer)
   }, [db, next, gym, onWalk, version, refreshKey]);
+
+  // A day with no gym session: none open (Resume) and no strength session saved on the profile's day.
+  const strengthToday = useMemo(
+    () => sessionsOn(db, today).some((s) => s.sets.length > 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a session saved)
+    [db, today, version, refreshKey],
+  );
 
   const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
@@ -374,6 +389,15 @@ export function MoveSummary({
           onPress={onWalk}
         />
       ) : null}
+      {onExtra && extraOffered({ cleared, resuming, strengthToday }) ? (
+        <WalkCard
+          testID="move-extra"
+          icon="self_improvement"
+          text={fmt('extra.row', { min: EXTRA_MINUTES })}
+          accessibilityLabel={fmt('extra.row.a11y', { min: EXTRA_MINUTES })}
+          onPress={onExtra}
+        />
+      ) : null}
       <SectionLabel>{copy['move.recent']}</SectionLabel>
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
@@ -408,17 +432,41 @@ export function MoveSummary({
 }
 
 /**
+ * Whether Move offers the core and stretch extra: on a day with no gym session, which is no session
+ * open (Resume) and no strength session (one with sets) saved on the profile's day. The app has no
+ * weekday schedule, so "a plan session today" is one done today. Only once the readiness check is
+ * cleared, as the bonus walk.
+ */
+export function extraOffered({ cleared, resuming, strengthToday }: { cleared: boolean; resuming: boolean; strengthToday: boolean }): boolean {
+  return cleared && !resuming && !strengthToday;
+}
+
+/**
  * The walk card: the bonus offer ("Optional: incline walk · ~{min} min"), or the walk in
  * progress (`active`: outlined, and its words say Resume, so state isn't colour alone). The
  * whole card opens the walk.
  */
-function WalkCard({ testID, text, active = false, onPress }: { testID: string; text: string; active?: boolean; onPress: () => void }) {
+function WalkCard({
+  testID,
+  text,
+  active = false,
+  onPress,
+  icon = 'directions_walk',
+  accessibilityLabel,
+}: {
+  testID: string;
+  text: string;
+  active?: boolean;
+  onPress: () => void;
+  icon?: string;
+  accessibilityLabel?: string;
+}) {
   const { t } = useTheme();
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={text}
+      accessibilityLabel={accessibilityLabel ?? text}
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: GYM_TARGET,
@@ -433,7 +481,7 @@ function WalkCard({ testID, text, active = false, onPress }: { testID: string; t
         opacity: pressed ? 0.8 : 1,
       })}
     >
-      <Icon name="directions_walk" color={t.accent} />
+      <Icon name={icon} color={t.accent} />
       <Text style={[body, { color: t.text, flex: 1 }]}>{text}</Text>
       <Icon name="chevron_right" color={t.muted} />
     </Pressable>

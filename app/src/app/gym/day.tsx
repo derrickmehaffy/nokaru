@@ -39,6 +39,8 @@ export default function GymDayRoute() {
       askNotifications
       onAddGym={() => router.push('/settings/gyms/add')}
       onOpenGymEquipment={(clientId) => router.push(`/settings/gyms/${clientId}/equipment`)}
+      // The optional core and stretch extra: its own route over the gym day, which stays as it is.
+      onOpenExtra={() => router.push('/gym/extra?from=day')}
     />
   );
 }
