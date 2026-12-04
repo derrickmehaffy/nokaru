@@ -18,6 +18,7 @@ import { AppState } from 'react-native';
 import { copy, fmt } from './copy';
 import { loadDraft, type RestState } from './draft';
 import { installForegroundHandler, onRestNotificationReceived, setRestNotification } from './notify';
+import type { RestActionPlan } from './restAction';
 import { clearRestCountdown, showRestCountdown } from './restCountdown';
 
 const doneTitle = () => copy['rest.notif.title'];
@@ -47,12 +48,23 @@ export interface RestAlerts {
   ended: () => void;
 }
 
-export function useRestAlerts(getRest: () => RestState | null, onActive?: () => void): RestAlerts {
+/**
+ * `getAction`: the "Log as planned" the gym day offers on "Rest done" for this rest (restAction.ts
+ * restActionPlan), or null; without it the notification has no action. Every (re)schedule makes a
+ * new nonce, and every cancel clears it (notify.ts setRestNotification).
+ */
+export function useRestAlerts(
+  getRest: () => RestState | null,
+  onActive?: () => void,
+  getAction?: (rest: RestState) => RestActionPlan | null,
+): RestAlerts {
   const getRestRef = useRef(getRest);
   const onActiveRef = useRef(onActive);
+  const getActionRef = useRef(getAction);
   useEffect(() => {
     getRestRef.current = getRest;
     onActiveRef.current = onActive;
+    getActionRef.current = getAction;
   });
 
   useEffect(() => {
@@ -66,7 +78,7 @@ export function useRestAlerts(getRest: () => RestState | null, onActive?: () => 
         // The screen shows the timer: drop the pending notification.
         void setRestNotification(null);
       } else if (state === 'background' && r && r.endAt > Date.now()) {
-        void setRestNotification(r.endAt, doneTitle(), nextLine(r));
+        void setRestNotification(r.endAt, doneTitle(), nextLine(r), getActionRef.current?.(r) ?? null);
         showRestCountdown(r.endAt, copy['rest.title'], nextLine(r));
       }
     });
@@ -80,11 +92,12 @@ export function useRestAlerts(getRest: () => RestState | null, onActive?: () => 
 
   const started = useCallback((rest: RestState) => {
     // The notifier cancels any previous rest notification first. Nothing is asked here.
-    void setRestNotification(rest.endAt, doneTitle(), nextLine(rest));
+    void setRestNotification(rest.endAt, doneTitle(), nextLine(rest), getActionRef.current?.(rest) ?? null);
   }, []);
 
+  // +30 s, −15 s or a rename: a new notification, and a new nonce (the old one is dead).
   const changed = useCallback((rest: RestState) => {
-    void setRestNotification(rest.endAt, doneTitle(), nextLine(rest));
+    void setRestNotification(rest.endAt, doneTitle(), nextLine(rest), getActionRef.current?.(rest) ?? null);
   }, []);
 
   const ended = useCallback(() => {

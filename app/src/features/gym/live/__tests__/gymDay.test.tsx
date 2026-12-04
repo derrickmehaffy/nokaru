@@ -11,7 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { useGymsNotice } from '@/features/gyms/notice';
+import { UNDO_TOAST_MS, useGymsNotice } from '@/features/gyms/notice';
 import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../../copy';
@@ -195,6 +195,31 @@ describe('polling and applying', () => {
     expect(screen.queryByTestId(`voice-leg-press-${row}`, { includeHiddenElements: true })).toBeNull();
     await waitFor(() => expect(puts()[puts().length - 1].queue).toContainEqual(LEG_SET1));
     expect(server.statusOf(uuid(1))?.status).toBe('applied');
+  });
+
+  it('the voice toast with Undo is still up at 9.9 s, and gone after 10 s (UNDO_TOAST_MS)', async () => {
+    expect(UNDO_TOAST_MS).toBe(10_000);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      server.add(setDone(1, LEG_SET1, { at: new Date(NOW - 20_000).toISOString() }));
+      await open();
+      await settle();
+      await waitFor(() => expect(screen.getByTestId('toast')).toBeTruthy());
+      expect(screen.getByTestId('toast')).toHaveTextContent(fmt('live.added', { n: 1, setsWord: 'set' }), { exact: false });
+      await act(async () => {
+        jest.advanceTimersByTime(9_900);
+      });
+      await settle();
+      expect(screen.getByTestId('toast')).toHaveTextContent(fmt('live.added', { n: 1, setsWord: 'set' }), { exact: false });
+      expect(screen.getByLabelText(copy['live.undo'])).toBeTruthy();
+      await act(async () => {
+        jest.advanceTimersByTime(100);
+      });
+      await settle();
+      expect(screen.queryByTestId('toast')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('voice off: published, never polled', async () => {
