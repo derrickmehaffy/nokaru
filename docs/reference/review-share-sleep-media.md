@@ -77,7 +77,7 @@ Nothing new is user-editable, so parity only asks for a read:
 ### What the user sees on the cover screen
 
 - A **"December in review"** card at the top of Progress for the first 7 days of a new month, and **"2026 in review"** in early January; afterwards it sits under the consistency calendar as a **"Month in review"** row that opens the month shown in the calendar.
-- Content, one line each, plain words with icons (synthetic example): "Workouts on 11 days", "3 personal bests: leg press, seated row, chest press", "Trend: down 0.9 kg", "Most logged: oat porridge (14), chicken rice bowl (9)".
+- Content, one line each, plain words with icons (synthetic example): "Workouts on 11 days", "3 personal bests: leg press, seated row, chest press", "Trend: down 0.9 kg". No most-logged meals (decided 2026-12-03).
 - No "best month", no "longest streak", no "vs last month". An empty part is left out, never "0 workouts".
 - The trend line follows the weight-trend rules and units. It's absent with too few weigh-ins.
 - Rows are 48 dp or more and wrap at 200% text; icons carry no meaning alone; one TalkBack label per row. Gold only on the personal-best icon (spec §15).
