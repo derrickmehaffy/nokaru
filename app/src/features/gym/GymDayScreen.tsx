@@ -960,21 +960,18 @@ function GymDay({
     ]);
   };
 
-  const discard = () => {
-    Alert.alert(copy['lift.discard.confirm'], undefined, [
-      { text: copy['lift.finish.no'], style: 'cancel' },
-      {
-        text: copy['lift.discard.yes'],
-        style: 'destructive',
-        onPress: () => {
-          restEnded();
-          // Voice commands still pending are refused (session_closed) and the snapshot goes.
-          void discardLiveSession(draftRef.current);
-          clearDraft();
-          onDone?.();
-        },
-      },
-    ]);
+  // Discard asks first in the app's own sheet (QA 2's audit: the stock Android alert, and a 56 dp
+  // button under Finish one slip away): "Discard this session? Nothing is saved." Keep going / Discard.
+  const [discardAsk, setDiscardAsk] = useState(false);
+  const discardLink = useRef<ComponentRef<typeof View>>(null);
+  const discard = () => setDiscardAsk(true);
+  const discardNow = () => {
+    setDiscardAsk(false);
+    restEnded();
+    // Voice commands still pending are refused (session_closed) and the snapshot goes.
+    void discardLiveSession(draftRef.current);
+    clearDraft();
+    onDone?.();
   };
 
   // --- the session's gym ---------------------------------------------------
@@ -1295,7 +1292,18 @@ function GymDay({
   const finishBlock = (
     <>
       {wide ? null : finishButton}
-      <GymButton testID="discard" label={copy['lift.discard']} onPress={discard} />
+      {/* A small text link, lighter than Finish and set apart from it (as Workout done's Discard),
+          still a 48 dp target; it asks first, in the sheet below. */}
+      <Pressable
+        ref={discardLink}
+        testID="discard"
+        accessibilityRole="button"
+        accessibilityLabel={copy['lift.discard']}
+        onPress={discard}
+        style={{ minHeight: MIN_TARGET, minWidth: MIN_TARGET, marginTop: 16, justifyContent: 'center', alignItems: 'center', alignSelf: 'center', paddingHorizontal: 16 }}
+      >
+        <Text style={[label, { color: t.muted, textAlign: 'center' }]}>{copy['lift.discard']}</Text>
+      </Pressable>
       {needsRecheck(readiness, today) ? <Muted testID="recheck-due">{copy['ready.recheck']}</Muted> : null}
       <Pressable
         testID="readiness-open"
@@ -1782,6 +1790,20 @@ function GymDay({
       {warmupSheet}
       {setWeightSheet}
       {warmupMenu}
+      <AdaptiveSheet
+        open={discardAsk}
+        onClose={() => setDiscardAsk(false)}
+        cover="bottom"
+        inner="side"
+        title={copy['lift.discard.confirm']}
+        testID="discard-sheet"
+        returnFocusRef={discardLink}
+      >
+        <View style={{ gap: 8 }}>
+          <GymButton testID="discard-keep" label={copy['lift.finish.no']} onPress={() => setDiscardAsk(false)} />
+          <GymButton testID="discard-yes" label={copy['lift.discard.yes']} onPress={discardNow} />
+        </View>
+      </AdaptiveSheet>
       {/* The recovery hint's "Why?" (COMMON §3: at screen level, never in the list). */}
       {recoveryShown ? <RecoveryInfoSheet hint={recoveryShown} visible={recoveryWhy} onClose={() => setRecoveryWhy(false)} /> : null}
       {/* Above the rest bar (or the pane's footer), never over it: the voice toast's Undo sat on the

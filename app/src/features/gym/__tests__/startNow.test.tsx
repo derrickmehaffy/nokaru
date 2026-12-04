@@ -295,13 +295,11 @@ describe('Start now on the gym day', () => {
   });
 
   it('discarding clears the choice with the draft', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.();
-    });
     const first = await openDay();
     await fireEvent.press(screen.getByTestId('row-chest-press'));
     expect(loadDraft()!.startNow?.slot).toBe('chest-press');
     await fireEvent.press(screen.getByTestId('discard'));
+    await fireEvent.press(screen.getByTestId('discard-yes'));
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     await first.unmount();
     await openDay();

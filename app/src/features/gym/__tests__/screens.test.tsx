@@ -860,11 +860,9 @@ describe('rest countdown notification (background only)', () => {
 
   it('discard clears it', async () => {
     await startRestOnGymDay();
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.();
-    });
     countdown.clearRestCountdown.mockClear();
     await fireEvent.press(screen.getByTestId('discard'));
+    await fireEvent.press(screen.getByTestId('discard-yes'));
     expect(countdown.clearRestCountdown).toHaveBeenCalled();
   });
 

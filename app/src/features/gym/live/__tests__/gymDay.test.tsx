@@ -324,7 +324,9 @@ describe('Finish and discard', () => {
     await waitFor(() => expect(puts().length).toBe(1));
     server.add(setDone(1, LEG_SET1));
     await fireEvent.press(screen.getByTestId('discard'));
-    await pressAlertButton(copy['lift.discard.yes']);
+    // The app's own confirm sheet (no stock alert).
+    await fireEvent.press(screen.getByTestId('discard-yes'));
+    await settle();
     await waitFor(() => expect(server.count('DELETE')).toBe(1));
     expect(server.statusOf(uuid(1))).toEqual({ status: 'refused', refusal: 'session_closed' });
     expect(server.state.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
