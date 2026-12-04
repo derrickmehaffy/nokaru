@@ -231,6 +231,19 @@ const SHIPPED_TITLES: readonly string[] = [
   "Steak and pepper quesadilla",
   "Beef and potato hash with fried eggs",
   "Sirloin cheesesteak with peppers",
+  "Turkey patty, egg and cheese muffins",
+  "Steak and egg breakfast tacos",
+  "Egg white, spinach and feta wrap",
+  "Cottage cheese oat pancakes",
+  "Vanilla protein French toast",
+  "Egg and potato breakfast bake",
+  "Turkey and pepper scramble with toast",
+  "Peanut butter protein waffles",
+  "Black bean and egg breakfast quesadilla",
+  "Chocolate peanut butter protein shake",
+  "Turkey, egg and cheese bagel",
+  "Cottage cheese with pineapple and almonds",
+  "Breakfast fried rice with turkey and peas",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
