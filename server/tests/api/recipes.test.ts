@@ -120,9 +120,9 @@ describe('seed data conventions', () => {
     expect(by['Protein fruit smoothie']).toMatchObject({ caloriesPerServing: 300, proteinPerServing: 33 });
   });
 
-  // Deli meats are sold cooked, so they are weighed as packaged
+  // Deli meats and jerky are sold ready to eat, so they are weighed as packaged
   it('every meat ingredient states its raw weight', () => {
-    const lines = seed.flatMap((r) => r.ingredients.filter((i) => MEAT.test(i.name) && !/broth|stock|\bdeli\b/i.test(i.name)));
+    const lines = seed.flatMap((r) => r.ingredients.filter((i) => MEAT.test(i.name) && !/broth|stock|\bdeli\b|jerky/i.test(i.name)));
     expect(lines.length).toBeGreaterThan(5);
     for (const line of lines) expect(`${line.qty} ${line.name}`).toMatch(/raw weight/);
   });
