@@ -194,7 +194,7 @@ describe('the Recipes screen over a paged library', () => {
     });
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     await renderRouter(routes, { initialUrl: '/' });
-    expect(await screen.findByText('Only some recipes loaded. The rest need a connection.')).toBeOnTheScreen();
+    expect(await screen.findByText('Only some recipes loaded.')).toBeOnTheScreen();
     expect(screen.getByText('Lunch 000')).toBeOnTheScreen();
     expect(useRecipes.getState()).toMatchObject({ incomplete: true, fetchedAt: null });
     expect(Storage.getItemSync(RECIPES_CACHE_KEY)).toBeNull();

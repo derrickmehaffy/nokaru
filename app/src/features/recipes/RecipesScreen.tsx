@@ -133,7 +133,7 @@ function RecipeLibrary() {
             // A first run that lost the connection partway: say the list is partial and offer the rest
             <View testID="recipes-incomplete" style={{ gap: 8 }}>
               <Text accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
-                Only some recipes loaded. The rest need a connection.
+                Only some recipes loaded.
               </Text>
               <Button variant="secondary" title="Load the rest" onPress={() => void refreshRecipes({ force: true })} />
             </View>
