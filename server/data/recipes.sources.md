@@ -1032,3 +1032,144 @@ The spice line is counted at paprika values.
 | **Total (whole recipe)** | | **2384.76** | **207.23** | |
 
 The spice line is counted at chili-powder values.
+
+## Batch 7: breakfasts and snacks (recipes 101–113)
+
+Same method as batch 1: USDA FoodData Central SR Legacy per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Beef jerky, cheddar and apple snack plate: 280 kcal · 16 g protein per serving · 3 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 oz beef jerky | 28 | 115 | 9.3 | 167536 |
+| 1 oz cheddar, sliced | 28 | 113 | 6.4 | 173414 |
+| 1/2 apple, sliced | 90 | 51 | 0.3 | 168202 |
+| **Total** | | **278.94** | **15.95** | |
+
+### Tuna-stuffed mini sweet peppers: 200 kcal · 30 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) light tuna in water, drained | 113 | 131 | 28.8 | 171986 |
+| 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
+| 1 tsp lemon juice | 5 | 1 | 0.0 | 167747 |
+| 6 mini sweet peppers, halved and seeded | 120 | 31 | 1.2 | 170108 |
+| **Total** | | **199.08** | **30.09** | |
+
+Mini sweet peppers are counted as red bell pepper.
+
+### Salted edamame with a cheese stick: 200 kcal · 20 g protein per serving · 4 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup frozen shelled edamame | 118 | 129 | 13.2 | 168410 |
+| 1 part-skim mozzarella string cheese (1 oz) | 28 | 71 | 6.8 | 170847 |
+| **Total** | | **199.74** | **20.03** | |
+
+### Cottage cheese ranch dip with crunchy vegetables: 260 kcal · 20 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3/4 cup 2% cottage cheese | 170 | 138 | 17.8 | 172182 |
+| 1 tbsp ranch dressing | 15 | 64 | 0.2 | 173592 |
+| 1/4 tsp garlic powder + 1/4 tsp dried dill | 1 | 3 | 0.2 | 171325 |
+| 1 carrot, cut into sticks | 60 | 25 | 0.6 | 170393 |
+| 1/2 cucumber, sliced | 80 | 12 | 0.5 | 168409 |
+| 1/2 red bell pepper, sliced | 60 | 16 | 0.6 | 170108 |
+| **Total** | | **257.71** | **19.80** | |
+
+The seasoning line is counted at garlic-powder values.
+
+### Strawberry banana protein smoothie: 350 kcal · 34 g protein per serving · 3 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
+| 1 cup frozen strawberries | 150 | 52 | 0.6 | 168173 |
+| 1/2 banana | 59 | 53 | 0.6 | 173944 |
+| **Total** | | **349.45** | **33.78** | |
+
+### Greek yogurt deviled eggs: 240 kcal · 23 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 large eggs, hard-boiled | 150 | 214 | 18.8 | 171287 |
+| 2 tbsp plain nonfat Greek yogurt | 35 | 21 | 3.6 | 170894 |
+| 1 tsp yellow mustard | 5 | 3 | 0.2 | 172234 |
+| **Total** | | **238.15** | **22.59** | |
+
+Eggs counted raw (171287); boiling does not change them. Time assumes the eggs are already boiled.
+
+### Chocolate protein mug cake: 240 kcal · 32 g protein per serving · 4 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
+| 1 large egg | 50 | 72 | 6.3 | 171287 |
+| 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
+| 2 tbsp 2% milk | 30 | 15 | 1.0 | 170870 |
+| 1/2 tsp baking powder | 2 | 1 | 0.0 | 172804 |
+| 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
+| **Total** | | **238.33** | **32.39** | |
+
+### Turkey and cheese snack quesadilla: 290 kcal · 20 g protein per serving · 6 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 8" flour tortilla | 49 | 150 | 4.0 | 175037 |
+| 2 oz deli turkey breast | 56 | 59 | 8.3 | 172941 |
+| 1 oz part-skim mozzarella, shredded | 28 | 71 | 6.8 | 170847 |
+| 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
+| **Total** | | **289.70** | **19.59** | |
+
+### Sage turkey breakfast patties with eggs and toast: 410 kcal · 38 g protein per serving · 20 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
+| 1 tsp ground sage + 1 tsp smoked paprika | 4 | 13 | 0.4 | 170935 |
+| 1/2 tsp garlic powder | 1.5 | 5 | 0.2 | 171325 |
+| 8 large eggs | 400 | 572 | 50.2 | 171287 |
+| 4 slices whole-wheat bread | 128 | 323 | 15.9 | 172688 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1632.90** | **151.88** | |
+
+The spice line is counted at sage values.
+
+### Blueberry protein muffins: 270 kcal · 23 g protein per serving · 35 min · 6 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 cups rolled oats, blended to flour | 160 | 606 | 21.0 | 173904 |
+| 3 scoops vanilla whey protein | 93 | 360 | 72.0 | label value (check yours) |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 1 cup plain nonfat Greek yogurt | 280 | 165 | 28.5 | 170894 |
+| 1/2 cup unsweetened applesauce | 122 | 51 | 0.2 | 171695 |
+| 1/4 cup maple syrup | 80 | 208 | 0.0 | 169661 |
+| 2 tsp baking powder | 8 | 4 | 0.0 | 172804 |
+| 1 cup blueberries (frozen is fine) | 148 | 84 | 1.1 | 171711 |
+| **Total (whole recipe)** | | **1622.28** | **135.47** | |
+
+### Turkey and pepper jack omelet with toast: 500 kcal · 38 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 large eggs | 150 | 214 | 18.8 | 171287 |
+| 2 oz deli turkey breast, chopped | 56 | 59 | 8.3 | 172941 |
+| 1 oz pepper jack, shredded | 28 | 104 | 6.9 | 170844 |
+| 1/4 red bell pepper, diced | 30 | 8 | 0.3 | 170108 |
+| 1 slice whole-wheat bread | 32 | 81 | 4.0 | 172688 |
+| 1 tsp butter | 5 | 36 | 0.0 | 173410 |
+| **Total** | | **502.59** | **38.31** | |
+
+Pepper jack is counted as Monterey Jack.
+
+### Egg white and turkey English muffin sandwich: 330 kcal · 32 g protein per serving · 7 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 whole-wheat English muffin | 66 | 134 | 5.8 | 172762 |
+| 1/2 cup liquid egg whites | 122 | 63 | 13.3 | 172183 |
+| 2 oz deli turkey breast | 56 | 59 | 8.3 | 172941 |
+| 1 slice cheddar (2/3 oz) | 19 | 77 | 4.3 | 173414 |
+| **Total** | | **333.35** | **31.74** | |
+
+### Black bean and egg breakfast tostadas: 490 kcal · 35 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 corn tostada shells | 26 | 123 | 1.6 | 167525 |
+| 1/2 cup black beans, drained and mashed | 86 | 114 | 7.6 | 173735 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 1/2 cup 2% cottage cheese | 113 | 92 | 11.8 | 172182 |
+| 1/4 cup salsa | 65 | 19 | 1.0 | 174524 |
+| 1/4 tsp ground cumin | 0.5 | 2 | 0.1 | 170923 |
+| **Total** | | **492.01** | **34.66** | |

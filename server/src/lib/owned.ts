@@ -186,6 +186,26 @@ export const PROFILE_NEVER_ON_CONNECTOR = ['eatingDisorderSafe'];
 /** Every profile field the connector may ever read (Security on #579): anything else is refused. */
 export const PROFILE_CONNECTOR_FIELDS: readonly string[] = [...PROFILE_PREFERENCES, ...PROFILE_TARGET_FIELDS];
 
+/** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
+export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
+/** At most this many library recipes per read: a guard, well above the library's size. */
+export const MAX_LIBRARY_READ = 2000;
+
+/**
+ * The shared recipe library (`api::recipe.recipe`, not per-user): for a grant with `recipes` at
+ * read only (mcp-recipes.md §1), and only the listed fields.
+ */
+async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
+  if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
+  if (!Array.isArray(fields) || fields.length === 0 || fields.some((f) => !LIBRARY_RECIPE_FIELDS.includes(f))) throw new Error('owned: not a library recipe field');
+  return (await strapi.db.query('api::recipe.recipe').findMany({
+    select: [...new Set(['id', 'documentId', ...fields])],
+    where: documentId === undefined ? {} : { documentId },
+    orderBy: [{ id: 'asc' }],
+    limit: documentId === undefined ? MAX_LIBRARY_READ : 1,
+  })) as Record<string, unknown>[];
+}
+
 /** The user's own profile fields (the end-users profile), or null before setup. */
 export async function getOwnProfile(strapi: Core.Strapi, userDocumentId: string, fields: string[]): Promise<Record<string, unknown> | null> {
   return (await strapi.plugin('end-users').service('profile').findForUser(userDocumentId, { fields })) as Record<string, unknown> | null;
@@ -202,6 +222,10 @@ export interface OwnedReaders {
   get<T extends Record<string, unknown>>(uid: string, documentId: string, fields: string[]): Promise<T | null>;
   /** The user's own profile fields. */
   profile(fields: string[]): Promise<Record<string, unknown> | null>;
+  /** The shared recipe library (mcp-recipes.md §2): needs `recipes` at read; only LIBRARY_RECIPE_FIELDS. */
+  library(fields: string[]): Promise<Record<string, unknown>[]>;
+  /** One library recipe by documentId, or null. Same rules as `library`. */
+  libraryRecipe(documentId: string, fields: string[]): Promise<Record<string, unknown> | null>;
   /**
    * The workout open on the phone, from the projection (mcp-live-gym.md §5–§6): only for a gym
    * connector grant with `gym` at read on the gym wording, else refused.
@@ -267,6 +291,8 @@ export const ownedReaders =
         if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
         return getOwnProfile(strapi, grant.userDocumentId, fields);
       },
+      library: (fields) => readLibrary(strapi, reader, fields),
+      libraryRecipe: async (documentId, fields) => (await readLibrary(strapi, reader, fields, documentId))[0] ?? null,
       liveStatus: liveReader(strapi, grant as AccessGrant),
     } as OwnedReaders);
   };
