@@ -624,7 +624,7 @@ Eggs counted raw (171287); boiling does not change them. Time assumes the eggs a
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 3/4 cup plain nonfat Greek yogurt | 170 | 100 | 17.3 | 170894 |
-| 1/2 scoop PEScience vanilla protein powder | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
 | 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
 | 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
 | **Total** | | **190.81** | **30.38** | |
@@ -670,7 +670,7 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 1.5 cups rolled oats | 120 | 455 | 15.8 | 173904 |
-| 4 scoops PEScience vanilla protein powder | 124 | 480 | 96.0 | label value (check yours) |
+| 4 scoops vanilla whey protein | 124 | 480 | 96.0 | label value (check yours) |
 | 1/2 cup peanut butter | 128 | 765 | 28.4 | 172470 |
 | 3 tbsp honey | 63 | 192 | 0.2 | 169640 |
 | 2 tbsp unsweetened cocoa powder | 11 | 25 | 2.2 | 169593 |
@@ -704,7 +704,7 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
-| 1/2 scoop PEScience vanilla protein powder | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
 | 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
 | 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
 | **Total** | | **214.95** | **21.55** | |
