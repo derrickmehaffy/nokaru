@@ -22,27 +22,41 @@ later and is sketched in §9.
   app shows no entry point, no form, no ranking by the profile and no "Matches what you like"
   line. This is #601's `tasteProfile` kind. The stored answers stay, untouched, until the user
   deletes them or turns the setting off.
+- **That setting is app-only in v1.** The server doesn't refuse `GET`, `PATCH` or `DELETE` while
+  `eatingDisorderSafe` is on: a user who turns the setting off later still has their answers, and
+  "Clear my answers" needs `DELETE` either way. Only the later connector tools (§7) answer as if
+  the area were off.
+- **The app side ships after #601**, which adds the `tasteProfile` kind. The server side doesn't
+  depend on it.
 
 ## 2. The `food-profile` type
 
-One per user (owner-scoped, a singleton like the profile), stored on the server so every device
-ranks the same way.
+One per user, stored on the server so every device ranks the same way. **The database enforces
+it:** the type has a unique `ownerId`, as `live-session` does ("one per owner"). When two devices'
+first `PATCH`es race, the create that loses re-reads and applies its patch to the winner's row, so
+there's never a second row.
 
 | Field | Type | Rules |
 |---|---|---|
 | `cuisines` | `Cuisine[]` or null | Q1. At most 12, no duplicates |
 | `proteins` | `{ item: Protein, rating: Rating }[]` or null | Q2. One entry per item, at most 12 |
 | `dairy` | `{ item: Dairy, rating: Rating }[]` or null | Q3. One entry per item, at most 6 |
-| `avoid` | `{ item: string, scope: AvoidScope }[]` or null | Q4. At most 20. `item` is plain text, 1–40 chars, trimmed, unique ignoring case |
+| `avoid` | `{ item: string, scope: AvoidScope }[]` or null | Q4. At most 20. `item` is plain text (below), 1–40 chars, unique (below) |
 | `textures` | `Texture[]` or null | Q5. Textures to avoid, at most 6 |
 | `spice` | `'none' \| 'mild' \| 'medium' \| 'hot'` or null | Q6 |
 | `weeknightMinutes` | `15 \| 30 \| 45 \| 60` or null | Q7. The longest a weeknight dinner should take; 60 means "an hour or more is fine" |
 | `equipment` | `Equipment[]` or null | Q8. At most 10 |
 | `batchStyle` | `'fresh' \| 'components' \| 'mealPrep' \| 'mix'` or null | Q9 |
 | `lunchRepeat` | `'same' \| 'some' \| 'varied'` or null | Q10 |
-| `notes` | string or null | "Anything else?", plain text, at most 300 chars |
+| `notes` | string or null | "Anything else?", plain text (below) on a single line, at most 300 chars |
 | `answeredAt` | ISO datetime or null | Server-set: when the form was last finished. Never sent by the app |
 | `updatedAt` | ISO datetime | Server-set |
+
+**Plain text** (`avoid[].item` and `notes`) follows the rule `RoutineName` already uses in
+`@nokaru/shared`: trimmed, with no control characters, bidi overrides or line separators, so
+`notes` is a single line. The caps count the trimmed text. Two `avoid` items are duplicates when
+they're equal after trimming and Unicode lowercasing (`toLocaleLowerCase('und')`), on the app and
+the server alike.
 
 **Closed sets** (in `@nokaru/shared`, so the app and the server agree):
 
@@ -122,15 +136,24 @@ calls a recipe safe.
   - Each field is validated as in §2; `null` clears a field (back to "skipped").
   - **Unknown keys are refused** (400), as on the profile PATCH. `answeredAt` and `updatedAt`
     are refused too.
-  - `finished: true` (optional, not stored) sets `answeredAt` to now: the app sends it when the
-    user reaches the end of the form.
-  - `{}` changes nothing.
-- **`DELETE /api/me/food-profile`** (Member) removes it ("Clear my answers"). It answers 204, and
-  204 again if there's nothing to delete.
+  - **An array field is replaced whole**, never merged item by item: a `PATCH` with `proteins`
+    replaces the whole `proteins` list. The last write wins per field.
+  - The server applies a patch in **one transaction**: read the row, merge the patch, validate the
+    merged row, write. So two patches to different fields from two devices both land.
+  - `finished: true` (optional, not stored) sets `answeredAt` from the server's own clock: the app
+    sends it when the user reaches the end of the form. An offline patch carrying it stamps the
+    time it reaches the server, not the time the user finished; nothing ranks by it.
+    `{ "finished": true }` on its own is valid and only sets `answeredAt`. Only the literal `true`
+    is accepted: `finished: false` is a 400.
+  - `{}` changes nothing. With no profile yet, it creates nothing and answers `{ data: null }`.
+- **`DELETE /api/me/food-profile`** (Member) removes it ("Clear my answers"). It's a **hard delete**
+  of the row, not a tombstone; nothing syncs on it. It answers 204, and 204 again if there's
+  nothing to delete.
 - Errors are as for the profile: 400 `ValidationError` with `error.details.issues[]`, 401, and
   403 for a non-Member.
-- **Rate:** the standard per-user write limit. The form sends one PATCH per finished question at
-  most, and offline it sends one merged PATCH.
+- **No rate limit of its own**, like the profile `PATCH`: it overwrites one capped row and makes
+  no model call. The form sends one PATCH per finished question at most, and offline it sends one
+  merged PATCH.
 
 ## 5. Ranking (the app's job)
 
@@ -153,7 +176,8 @@ testable, and nothing more about the user goes to the server:
 
 - `GET /api/app-config` answers **`foodProfile: true`** (literal `true`) on a server with the
   type. Without it, the app shows no entry point and never calls the endpoints. On a self-hosted or
-  older server, nothing changes.
+  older server, nothing changes. The pinned app-config tests (notices, admin notices) are updated
+  in the build PR.
 - **Older apps** never call the new endpoints, and no existing request or response changes.
 - **No change to the profile type**, so the profile's connector allow-list is untouched.
 
@@ -174,20 +198,25 @@ testable, and nothing more about the user goes to the server:
    these" is `[]`, which isn't the same as skipped.
 2. **Older apps:** §6. No old request changes shape, and no old response gains anything.
 3. **Offline:** the app keeps the answers on the phone and a pending patch, like the profile patch.
-   Answers apply to ranking at once, offline too. The patch merges field by field, and a second
-   device's change to a different field isn't overwritten. For the same field, the last write wins.
+   Answers apply to ranking at once, offline too. The patch carries only changed fields, and an
+   array field is replaced whole (§4), so a second device's change to a different field isn't
+   overwritten. For the same field, the last write wins.
 4. **Abuse:**
    - one profile per user, owner-scoped, never public;
-   - every array capped and every string capped and plain text;
+   - one row per user, enforced by a unique `ownerId` (§2);
+   - every array capped and every string capped and plain text (§2);
    - closed sets wherever possible, and free text only in `avoid[].item` (40 chars) and `notes`
      (300);
-   - the standard write limit;
    - no Claude call, so there's no cost to run up.
 5. **Privacy:**
    - **New data stored:** food preferences, including avoided foods, which can hint at
-     religion, ethics or a health reason. Treat it as private user text: in account export and
-     deletion, never logged (counts only), never cached outside the user's own phone, never sent to
-     the model provider in v1.
+     religion, ethics or a health reason. Treat it as private user text: never logged (counts
+     only), never cached outside the user's own phone, never sent to the model provider in v1.
+   - **Deletion:** the type joins `OWNED_UIDS` in `server/src/lib/account-data.ts` and is
+     hard-deleted with the account.
+   - **Export:** there's no server export. The app builds it from what it has synced (my-foods.md
+     §4), so the app's export includes the food profile from `GET`. That's in App 3's part of the
+     build.
    - **Site privacy page:** this line, under what's stored, **live before the app release that
      shows the form** (as #595 is for #601). Site words it; the facts it must keep are:
 
@@ -199,6 +228,22 @@ testable, and nothing more about the user goes to the server:
      When §7's connector area ships, the "aren't shared with Claude" part changes to "shared with
      Claude only if you allow food preferences in Claude access", in the same release.
    - **Eating-disorder setting:** hides everything (§1), on the app and later on the connector.
+
+## 8a. Build conditions (Security, on #669)
+
+- **Owner-scoped**, on the account-deletion list (`OWNED_UIDS`) and in the app's export (§8.5),
+  with tests for all three.
+- **Ranking matches on tokens, or escapes any RegExp it builds from an `avoid` item**, so a user's
+  text is never a pattern.
+- **No control characters in `avoid[].item` or `notes`.** Per Server, the server refuses them
+  (400) with `RoutineName`'s rule (§2) rather than stripping them, and the caps count the trimmed
+  text. The app strips them from what the user types before sending, so a user never meets the 400.
+- **A later `food_profile` connector area** (§7) is its own PR, and only if it:
+  - is its own area, outside every preset, with sensitive-data consent wording;
+  - is refused on the server while `eatingDisorderSafe` is on;
+  - puts `update_food_profile` behind the confirm token, the mcp-write marker and Undo;
+  - marks `avoid[].item` and `notes` as `TEXT_NOTE` (free text from the user);
+  - has its privacy-page line live first (§8.5's "shared with Claude only if you allow it").
 
 ## 9. Later (not this contract)
 
@@ -215,7 +260,9 @@ testable, and nothing more about the user goes to the server:
 |---|---|
 | No profile yet, `GET` | 200 `{ data: null }` |
 | An unknown key, `answeredAt` or `updatedAt` in a `PATCH` | 400 |
-| A value outside a closed set, an over-long string or array, or a duplicate | 400, with `issues[]` |
+| A value outside a closed set, an over-long string or array, a control character, bidi override or line separator, or a duplicate | 400, with `issues[]` |
+| `finished` that isn't the literal `true` | 400 |
+| `{}` with no profile yet | 200 `{ data: null }`, nothing created |
 | Not a Member | 403 |
 | `DELETE` with nothing stored | 204 |
 | A server without the type | 404; the app never calls it without `foodProfile: true` |
