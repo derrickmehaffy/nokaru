@@ -163,6 +163,7 @@ import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
 import { MusicRow } from './MusicRow';
 import { useMusicButtons } from './musicButtons';
+import { setTickHaptic } from './haptics';
 import { RecoveryLine, recoveryLineShows, workingSetDoneOn } from './RecoveryLine';
 import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
@@ -1151,6 +1152,9 @@ function GymDay({
     // suggestion from it.
     const lifted = setWeight(draftRef.current.exercises[e.slot], setIdx, platesSetupOf(e.slot));
     patchExercise(e.slot, (x) => ({ ...x, sets: tickSet(x.sets, setIdx, at, lifted) }));
+    // One light pulse for a working set ticked by tap: never a warm-up or an untick. Voice and
+    // "Log as planned" ticks don't come through here (no touch to confirm), nor do SessionEdit's.
+    if (nowDone && !cur.warmup) setTickHaptic();
     if (nowDone) {
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
