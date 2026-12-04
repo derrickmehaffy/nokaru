@@ -5229,5 +5229,649 @@
       "breakfast",
       "quick"
     ]
+  },
+  {
+    "title": "Beef stroganoff skillet with egg noodles",
+    "summary": "Lean beef in a creamy paprika sauce over egg noodles, made in one pan. The creaminess comes from Greek yogurt stirred in off the heat.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "6 oz",
+        "name": "dry egg noodles"
+      },
+      {
+        "qty": "1 cup",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "Worcestershire sauce"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "smoked paprika"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "garlic powder and onion powder"
+      },
+      {
+        "qty": "1 cup",
+        "name": "low-sodium beef broth"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "cornstarch"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Cook the noodles in salted water; drain.",
+      "Brown the beef with the paprika, garlic and onion powder, 7 minutes.",
+      "Stir the cornstarch into the broth and Worcestershire, add to the pan and simmer until glossy, 2 minutes.",
+      "Off the heat, stir in the yogurt, then toss with the noodles."
+    ],
+    "prepMinutes": 25,
+    "servings": 4,
+    "caloriesPerServing": 400,
+    "proteinPerServing": 38,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "One-pot turkey chili mac",
+    "summary": "Turkey chili and macaroni cooked together in one pot and finished with cheddar. Kid-friendly and ready in 25 minutes.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "8 oz",
+        "name": "dry elbow macaroni"
+      },
+      {
+        "qty": "1 can (15 oz)",
+        "name": "kidney beans, drained and rinsed"
+      },
+      {
+        "qty": "1 can (14.5 oz)",
+        "name": "diced tomatoes with their juice"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "ground cumin"
+      },
+      {
+        "qty": "2.5 cups",
+        "name": "water or low-sodium broth"
+      },
+      {
+        "qty": "3 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Brown the turkey with the chili powder and cumin in a large pot, 6 minutes.",
+      "Add the tomatoes, beans, water and macaroni; simmer, stirring often, until the pasta is tender, 10–12 minutes.",
+      "Season, stir in half the cheese, and top with the rest."
+    ],
+    "prepMinutes": 25,
+    "servings": 4,
+    "caloriesPerServing": 570,
+    "proteinPerServing": 40,
+    "tags": [
+      "dinner",
+      "quick",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Black pepper beef with snap peas",
+    "summary": "Thin-sliced sirloin seared hot with snap peas in a peppery soy glaze, over rice. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "top sirloin steak, raw weight, sliced thin"
+      },
+      {
+        "qty": "8 oz",
+        "name": "snap peas"
+      },
+      {
+        "qty": "2 cups",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "3 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "honey"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "coarse black pepper"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "cornstarch"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "oil"
+      }
+    ],
+    "steps": [
+      "Toss the beef with the cornstarch and pepper.",
+      "Sear in the oil in a very hot pan in two batches, 2 minutes each; set aside.",
+      "Stir-fry the snap peas and garlic 2 minutes, add the soy and honey and the beef, and toss until glossy.",
+      "Serve over the rice."
+    ],
+    "prepMinutes": 20,
+    "servings": 3,
+    "caloriesPerServing": 540,
+    "proteinPerServing": 37,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Cajun turkey and rice skillet",
+    "summary": "Smoky, spicy turkey with peppers, tomatoes and rice simmered in one skillet.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "dry long-grain white rice"
+      },
+      {
+        "qty": "1 can (14.5 oz)",
+        "name": "diced tomatoes with their juice"
+      },
+      {
+        "qty": "2",
+        "name": "bell peppers, diced"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "Cajun seasoning (or smoked paprika plus a pinch of cayenne)"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "garlic powder"
+      },
+      {
+        "qty": "1.5 cups",
+        "name": "water"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Brown the turkey and peppers in the oil with the seasoning and garlic powder, 7 minutes.",
+      "Stir in the rice, tomatoes and water; bring to a boil.",
+      "Cover and simmer on low until the rice is tender, 18 minutes. Rest 5 minutes and fluff."
+    ],
+    "prepMinutes": 30,
+    "servings": 3,
+    "caloriesPerServing": 460,
+    "proteinPerServing": 34,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Italian beef, white bean and spinach skillet",
+    "summary": "Garlicky beef, white beans and tomatoes with wilted spinach and parmesan. Bread on the side is optional.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "1 can (15 oz)",
+        "name": "white beans (cannellini), drained"
+      },
+      {
+        "qty": "1 can (14.5 oz)",
+        "name": "diced tomatoes with their juice"
+      },
+      {
+        "qty": "4 cups",
+        "name": "baby spinach"
+      },
+      {
+        "qty": "1 oz",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "Italian seasoning"
+      },
+      {
+        "qty": "3 cloves",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Brown the beef with the garlic and Italian seasoning, 7 minutes.",
+      "Add the beans and tomatoes and simmer 8 minutes.",
+      "Stir in the spinach until wilted, season, and finish with the parmesan."
+    ],
+    "prepMinutes": 20,
+    "servings": 3,
+    "caloriesPerServing": 400,
+    "proteinPerServing": 43,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Cheesy beef and potato tacos",
+    "summary": "Crispy diced potatoes and taco-spiced beef in warm corn tortillas with melted cheese and salsa.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "12 oz",
+        "name": "russet potato, diced small"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "ground cumin"
+      },
+      {
+        "qty": "9",
+        "name": "corn tortillas"
+      },
+      {
+        "qty": "3 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "salsa"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Microwave the potato, covered, 4 minutes, then crisp in the oil in a large pan, 6 minutes.",
+      "Add the beef and spices and cook through, 6 minutes.",
+      "Warm the tortillas, fill, and top with the cheese and salsa. Three tacos each."
+    ],
+    "prepMinutes": 25,
+    "servings": 3,
+    "caloriesPerServing": 670,
+    "proteinPerServing": 46,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Tuna and pea skillet pasta",
+    "summary": "A pantry dinner: pasta tossed with tuna, peas, lemon and a quick parmesan-yogurt sauce.",
+    "ingredients": [
+      {
+        "qty": "8 oz",
+        "name": "dry short pasta"
+      },
+      {
+        "qty": "2 cans (5 oz each)",
+        "name": "light tuna in water, drained"
+      },
+      {
+        "qty": "1 cup",
+        "name": "frozen peas"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1 oz",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "lemon juice, plus zest"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "garlic powder"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Cook the pasta, adding the peas for the last 2 minutes; save 1/2 cup of the water and drain.",
+      "Whisk the yogurt, parmesan, lemon, garlic powder and a splash of the pasta water.",
+      "Toss everything with the tuna off the heat, loosening with more water as needed."
+    ],
+    "prepMinutes": 20,
+    "servings": 3,
+    "caloriesPerServing": 480,
+    "proteinPerServing": 39,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Turkey shepherd's pie skillet",
+    "summary": "Savory turkey and vegetables in gravy, topped with fluffy mashed potatoes and browned under the broiler.",
+    "ingredients": [
+      {
+        "qty": "1.25 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1.5 lb",
+        "name": "russet potatoes, cubed"
+      },
+      {
+        "qty": "2 cups",
+        "name": "frozen peas and carrots"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "Worcestershire sauce"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "tomato paste"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "cornstarch"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "garlic powder and onion powder"
+      },
+      {
+        "qty": "1 cup",
+        "name": "low-sodium beef broth"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Boil the potatoes until soft, 12 minutes; mash with the milk and season.",
+      "Meanwhile brown the turkey in an ovenproof skillet with the garlic and onion powder, 7 minutes.",
+      "Stir in the tomato paste, Worcestershire, the broth mixed with the cornstarch, and the vegetables; simmer 3 minutes.",
+      "Spread the mash on top, sprinkle with cheddar, and broil until golden, 4–5 minutes."
+    ],
+    "prepMinutes": 30,
+    "servings": 4,
+    "caloriesPerServing": 470,
+    "proteinPerServing": 38,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Turkey pesto panini",
+    "summary": "Deli turkey, mozzarella and tomato pressed in whole-wheat bread with a thin layer of pesto.",
+    "ingredients": [
+      {
+        "qty": "2 slices",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "4 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1 oz",
+        "name": "part-skim mozzarella, sliced"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "basil pesto"
+      },
+      {
+        "qty": "3 slices",
+        "name": "tomato"
+      }
+    ],
+    "steps": [
+      "Spread the pesto on the bread.",
+      "Layer the turkey, mozzarella and tomato.",
+      "Press in a hot pan under a heavy pan, 3 minutes a side, until golden and melted."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 400,
+    "proteinPerServing": 33,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Steak gyro plates with tzatziki",
+    "summary": "Oregano-lemon steak strips with warm pita, tomato, cucumber and a garlicky yogurt sauce. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "top sirloin steak, raw weight"
+      },
+      {
+        "qty": "3",
+        "name": "whole-wheat pitas (6.5\")"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "plain nonfat Greek yogurt (for the sauce)"
+      },
+      {
+        "qty": "1",
+        "name": "cucumber (half grated for the sauce, half diced)"
+      },
+      {
+        "qty": "1 cup",
+        "name": "cherry tomatoes, halved"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "lemon juice"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "dried oregano and garlic powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Rub the steak with the oil, oregano, half the garlic powder, salt and pepper; sear 4–5 minutes a side, rest 5 minutes and slice.",
+      "Squeeze the grated cucumber dry and stir it into the yogurt with the rest of the garlic and the lemon juice.",
+      "Warm the pitas and plate with the steak, tomatoes, diced cucumber and sauce. One pita each."
+    ],
+    "prepMinutes": 20,
+    "servings": 3,
+    "caloriesPerServing": 560,
+    "proteinPerServing": 45,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Cajun chicken and pepper pasta",
+    "summary": "Spicy Cajun chicken and peppers in a light, cheesy tomato cream sauce over penne.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "boneless, skinless chicken breast, raw weight, cubed"
+      },
+      {
+        "qty": "8 oz",
+        "name": "dry penne"
+      },
+      {
+        "qty": "2",
+        "name": "bell peppers, sliced"
+      },
+      {
+        "qty": "1 can (14.5 oz)",
+        "name": "diced tomatoes with their juice"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1 oz",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "Cajun seasoning (or smoked paprika plus cayenne)"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Cook the pasta; drain.",
+      "Toss the chicken in the seasoning and brown in the oil, 6–7 minutes, until cooked through; add the peppers for the last 3.",
+      "Add the tomatoes and simmer 3 minutes; off the heat, stir in the yogurt and parmesan.",
+      "Toss with the pasta."
+    ],
+    "prepMinutes": 25,
+    "servings": 4,
+    "caloriesPerServing": 450,
+    "proteinPerServing": 40,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Garlic butter steak and broccoli bites",
+    "summary": "Seared sirloin cubes and charred broccoli tossed in garlic butter, with rice to soak it up. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "top sirloin steak, raw weight, cubed"
+      },
+      {
+        "qty": "12 oz",
+        "name": "broccoli florets"
+      },
+      {
+        "qty": "2 cups",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "butter"
+      },
+      {
+        "qty": "4 cloves",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Char the broccoli in the oil in a very hot pan, 5 minutes; set aside.",
+      "Season and sear the steak in one layer, 3–4 minutes, turning once.",
+      "Add the butter and garlic for the last minute, return the broccoli and toss.",
+      "Serve over the rice."
+    ],
+    "prepMinutes": 20,
+    "servings": 3,
+    "caloriesPerServing": 550,
+    "proteinPerServing": 37,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
   }
 ]
