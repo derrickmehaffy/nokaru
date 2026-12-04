@@ -22,7 +22,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, TAG_LABEL } from './logic';
 import { hideRecipe, toggleFavorite, useFavoriteIds } from './prefs';
-import { LOG_COPY } from './copy';
+import { CLAUDE_COPY, LOG_COPY } from './copy';
 import { LogBar, SheetConfirm } from './LogBar';
 import { useLeftToday } from './RecipesScreen';
 import { deleteMyRecipe, isMine, reestimateMyRecipe, reestimateState } from './mine/data';
@@ -170,6 +170,12 @@ function Detail({ recipe }: { recipe: Recipe }) {
                 <Text style={[caption, { color: t.text }]}>{TAG_LABEL[tag]}</Text>
               </View>
             ))}
+          </View>
+        ) : null}
+        {own?.byClaude ? (
+          <View testID="recipe-added-by" style={[styles.byClaude, { backgroundColor: t.surface2 }]}>
+            <Icon name="auto_awesome" size={16} color={t.accent} />
+            <Text style={[caption, { color: t.text }]}>{CLAUDE_COPY.addedBy}</Text>
           </View>
         ) : null}
         {recipe.summary ? <Text style={[body, { color: t.text }]}>{recipe.summary}</Text> : null}
@@ -393,6 +399,7 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 12, paddingBottom: 24 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tag: { borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4 },
+  byClaude: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4 },
   stats: { flexDirection: 'row', borderRadius: radii.lg, padding: 12 },
   stat: { flex: 1, alignItems: 'center', gap: 2 },
   statValue: { fontFamily: fonts.numeral700, fontSize: 24, lineHeight: 30, fontVariant: ['tabular-nums'] },
