@@ -6,8 +6,9 @@
  *
  * - **Default male:** the library's own default, and its complete drawing (the female back view
  *   misses an ankle path upstream, #104). One tap changes it.
- * - **Kept on sign-out,** like the other gym display preferences (onePage.ts, warmupSetting.ts): it
- *   isn't account data, so clearGymAccountState leaves it.
+ * - **Cleared on sign-out** (Security and the PM on #592): unlike the other gym display preferences,
+ *   male or female says something about the person, so the next account on this phone doesn't
+ *   inherit it. clearGymAccountState calls clearBodyFigure.
  */
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
@@ -36,6 +37,16 @@ export function setBodyFigure(body: BodyFigureBody): void {
     // A storage failure only loses the preference; the figure still follows the choice this run.
   }
   useStore.setState({ body });
+}
+
+/** Sign-out and every account wipe: forget the choice, back to the default. */
+export function clearBodyFigure(): void {
+  try {
+    Storage.removeItemSync(BODY_FIGURE_KEY);
+  } catch {
+    // ignore
+  }
+  useStore.setState({ body: DEFAULT_BODY_FIGURE });
 }
 
 /** Tests: re-read the value from storage. */

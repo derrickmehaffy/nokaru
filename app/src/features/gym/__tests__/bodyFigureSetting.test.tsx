@@ -2,11 +2,11 @@
  * Settings › Gym › Body figure (P5; suggested-libraries.md "Decided", Security #574): male or
  * female, a display preference kept in this device's kv storage. Changing it changes the figure's
  * body; it's never an outbox op, never synced, never on the connector, never the formula basis, and
- * it survives an account clear like the other gym display preferences.
+ * an account clear forgets it (Security and the PM on #592).
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 
 import { createMemoryDb } from '@/data/db.memory';
@@ -14,7 +14,7 @@ import { listOps } from '@/data/outbox';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { clearGymAccountState } from '../accountState';
 import { BodyFigureRow } from '../BodyFigureRow';
-import { BODY_FIGURE_KEY, DEFAULT_BODY_FIGURE, resetBodyFigureCache, setBodyFigure } from '../bodyFigureSetting';
+import { BODY_FIGURE_KEY, DEFAULT_BODY_FIGURE, resetBodyFigureCache, setBodyFigure, useBodyFigure } from '../bodyFigureSetting';
 import { SessionMusclesCard } from '../SessionMuscles';
 import type { WorkoutSet } from '../schema';
 
@@ -100,10 +100,14 @@ it('an unknown stored value falls back to the default', async () => {
   expect([checked('body-figure-male'), checked('body-figure-female')]).toEqual([true, false]);
 });
 
-it('is a device display preference: an account clear keeps it', () => {
+it('an account clear (sign-out, a wipe) forgets it: storage and the figure go back to the default', async () => {
   setBodyFigure('female');
   clearGymAccountState();
-  expect(Storage.getItemSync(BODY_FIGURE_KEY)).toBe('female');
+  expect(Storage.getItemSync(BODY_FIGURE_KEY)).toBeNull();
+  expect((await renderHook(() => useBodyFigure())).result.current).toBe(DEFAULT_BODY_FIGURE);
+  // And after a relaunch (re-read from storage)
+  resetBodyFigureCache();
+  expect((await renderHook(() => useBodyFigure())).result.current).toBe(DEFAULT_BODY_FIGURE);
 });
 
 it('is never sent: the outbox, sync, profile, auth and connector code never name it', () => {
