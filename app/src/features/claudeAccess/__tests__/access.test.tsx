@@ -7,7 +7,7 @@
  */
 import { breakableHost } from '../copy';
 import * as SecureStore from 'expo-secure-store';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setClock } from '@/data/clock';
@@ -314,6 +314,28 @@ describe('the Recipes area (mcpRecipesArea)', () => {
     const raises = raisesBetween({ ...READ_ALL }, { ...READ_ALL, recipes: 'read' });
     expect(raises).toEqual([{ id: 'recipes', level: 'read' }]);
     expect(raiseWords(raises, 'claude.ai')).toBe('claude.ai will be able to see your recipes and the recipe library.');
+  });
+
+  it('preset matching: a recipes level the app can’t show never makes a preset look Custom; with the flag it counts', () => {
+    // The server already has the area (its levels carry recipes) but this app hasn't read the flag yet
+    const levels: Levels = { ...READ_ALL, recipes: 'none' };
+    expect(currentOption(levels, WITH_RECIPES)).toBe('read_only');
+    expect(currentOption({ ...levels, meals: 'write', weights: 'write', days_off: 'write' }, WITH_RECIPES)).toBe('read_write_all');
+    // Once the app shows Recipes, Read only means recipes read too
+    useAppConfig.setState({ mcpRecipesArea: true });
+    expect(currentOption(levels, WITH_RECIPES)).toBe('custom');
+    expect(currentOption({ ...levels, recipes: 'read' }, WITH_RECIPES)).toBe('read_only');
+  });
+
+  it('the Recipes row appears when app-config turns the flag on while Claude access is open', async () => {
+    server.apps = [app('g1', { ...READ_ALL }, WITH_RECIPES)];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-advanced-g1'));
+    expect(screen.queryByTestId('claude-area-recipes-read')).toBeNull();
+    await act(async () => {
+      useAppConfig.setState({ mcpRecipesArea: true });
+    });
+    expect(await screen.findByTestId('claude-area-recipes-read')).toBeOnTheScreen();
   });
 
   it('without the flag: no Recipes row, and a preset sends no recipes key', async () => {
