@@ -1,4 +1,4 @@
-import { Recipe } from '../../src/shared/schemas';
+import { Recipe, RecipeTag } from '../../src/shared/schemas';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
@@ -22,9 +22,13 @@ it('seed creates every recipe of data/recipes.json', () => {
   expect(rows.length).toBe(SEED.length);
 });
 
-it('at most 3 recipe titles or ingredients mention chicken', () => {
+it('chicken stays a small share: at most 8 recipes, and never chicken-and-rice meal prep', () => {
   const chicken = rows.filter((r) => /chicken/i.test(r.title) || r.ingredients.some((i) => /chicken/i.test(i.name)));
-  expect(chicken.length).toBeLessThanOrEqual(3);
+  expect(chicken.length).toBeLessThanOrEqual(8);
+  for (const r of chicken) {
+    const rice = r.ingredients.some((i) => /\brice\b/i.test(i.name));
+    expect({ title: r.title, chickenRiceMealPrep: rice && r.tags.includes('meal-prep') }).toEqual({ title: r.title, chickenRiceMealPrep: false });
+  }
 });
 
 it('every recipe has caloriesPerServing>0 and proteinPerServing>=15', () => {
@@ -207,5 +211,58 @@ describe('the seed reaches installs that already have recipes', () => {
     // The next boot matches the one it did create by title and finishes the rest
     expect(await seedRecipes(strapi, [...SEED, later('Seed test: works'), later('Seed test: fails')])).toBe(1);
     expect(await recipeQuery().count({ where: { title: 'Seed test: works' } })).toBe(1);
+  });
+});
+
+describe('seed library growth (batches after the first 25)', () => {
+  const seed = SEED as unknown as Array<{
+    title: string;
+    summary: string;
+    steps: string[];
+    tags: string[];
+    caloriesPerServing: number;
+    proteinPerServing: number;
+    servings: number;
+    ingredients: Array<{ qty: string; name: string }>;
+  }>;
+  const added = seed.slice(25);
+
+  it('every recipe has the shared tags and caps', () => {
+    for (const r of seed) {
+      expect(r.title.length).toBeLessThanOrEqual(120);
+      expect(r.ingredients.length).toBeGreaterThan(0);
+      expect(r.steps.length).toBeGreaterThan(0);
+      expect(r.servings).toBeGreaterThan(0);
+      for (const t of r.tags) expect(RecipeTag.safeParse(t).success).toBe(true);
+      expect(new Set(r.tags).size).toBe(r.tags.length);
+    }
+  });
+
+  it('added recipes leave out the library-wide avoids', () => {
+    const AVOID = /\b(pork|bacon|ham|sausage|shrimp|prawns?|mushrooms?|avocados?|guacamole|cream cheese|cod|tilapia)\b/i;
+    for (const r of added) {
+      for (const i of r.ingredients) {
+        expect(`${r.title}: ${i.name}`).not.toMatch(AVOID);
+        // Onion only as powder (no visible pieces)
+        if (/\bonions?\b/i.test(i.name)) expect(`${r.title}: ${i.name}`).toMatch(/onion powder/i);
+      }
+    }
+  });
+
+  it('added recipes stay in the meal bands and use no food-judging words', () => {
+    const JUDGING = /\b(healthy|unhealthy|guilt-free|clean eating|cheat|junk|burn it off|earn it)\b/i;
+    for (const r of added) {
+      expect(r.caloriesPerServing).toBeGreaterThanOrEqual(150);
+      expect(r.caloriesPerServing).toBeLessThanOrEqual(750);
+      expect(JSON.stringify([r.title, r.summary, r.steps])).not.toMatch(JUDGING);
+    }
+  });
+
+  it('carry the batch 1 values (spot checks against recipes.sources.md)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(seed.length).toBeGreaterThanOrEqual(37);
+    expect(by['Filet with garlic mashed potatoes and asparagus']).toMatchObject({ caloriesPerServing: 590, proteinPerServing: 47 });
+    expect(by['Cheeseburger skillet macaroni']).toMatchObject({ caloriesPerServing: 620, proteinPerServing: 52, servings: 4 });
+    expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 39, servings: 4 });
   });
 });
