@@ -74,7 +74,7 @@ export function RecipesScreen() {
 function RecipeLibrary() {
   const { t } = useTheme();
   const router = useRouter();
-  const { recipes: library, loading, paging, failed, fetchedAt } = useRecipes();
+  const { recipes: library, loading, paging, incomplete, failed, fetchedAt } = useRecipes();
   // Your own recipes beside the library (user-recipes.md), when the server has them
   const mine = useMyRecipes();
   const mineOn = useMyRecipesOn();
@@ -129,6 +129,15 @@ function RecipeLibrary() {
         // The card's top: the list's rows follow inside the same card
         <View style={[styles.cardTop, { backgroundColor: t.surface }]}>
           {failed && fetchedAt ? <Text style={[caption, { color: t.muted }]}>Offline · showing the recipes saved on this phone</Text> : null}
+          {incomplete && !loading ? (
+            // A first run that lost the connection partway: say the list is partial and offer the rest
+            <View testID="recipes-incomplete" style={{ gap: 8 }}>
+              <Text accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
+                Only some recipes loaded. The rest need a connection.
+              </Text>
+              <Button variant="secondary" title="Load the rest" onPress={() => void refreshRecipes({ force: true })} />
+            </View>
+          ) : null}
           {shown.length === 0 ? (
             <Text accessibilityLiveRegion="polite" style={[body, { color: t.muted }]}>
               {fitsToday ? 'Nothing here fits what is left today. Turn off "Fits today" to see them all.' : 'No recipe has all of these tags.'}
