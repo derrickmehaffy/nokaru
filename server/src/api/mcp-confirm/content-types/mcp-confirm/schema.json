@@ -1,0 +1,71 @@
+{
+  "kind": "collectionType",
+  "collectionName": "mcp_confirms",
+  "info": {
+    "singularName": "mcp-confirm",
+    "pluralName": "mcp-confirms",
+    "displayName": "MCP confirm",
+    "description": "A pending confirmation of one change Claude previewed (mcp-write.md §6a): only the SHA-256 of the single-use token, bound to the grant, tool, arguments and the entry's updatedAt. Owner-only, no Content API routes, private. Expires after 2 minutes; deleted on revoke, sharing off and account deletion."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "tokenHash": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "maxLength": 64,
+      "private": true
+    },
+    "grantId": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "tool": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "argsHash": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64,
+      "private": true
+    },
+    "entryDocumentId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "entryUpdatedAt": {
+      "type": "string",
+      "required": true,
+      "maxLength": 32
+    },
+    "expiresAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "usedAt": {
+      "type": "datetime"
+    }
+  }
+}
