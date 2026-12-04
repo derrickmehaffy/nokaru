@@ -30,6 +30,22 @@ export function LogBar({ action, summary, notice, testID }: { action: ReactNode;
   );
 }
 
+/**
+ * Space under a log sheet's confirm button, so it sits above where the tab bar is on other screens
+ * (BottomTabs is 80 dp tall). Two habitual taps, the Today spot and then the Recipes spot, then land
+ * on the bar's text and on this empty space, never on the confirm (QA 2 on #621).
+ */
+export const SHEET_TAB_CLEARANCE = 80;
+
+/** The confirm row at the end of a log sheet, lifted clear of the tab-bar spot. */
+export function SheetConfirm({ children }: { children: ReactNode }) {
+  return (
+    <View testID="log-sheet-confirm" style={{ paddingBottom: SHEET_TAB_CLEARANCE }}>
+      {children}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   bar: { paddingHorizontal: 16, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },

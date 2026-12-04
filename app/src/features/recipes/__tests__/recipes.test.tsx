@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
+import { StyleSheet } from 'react-native';
 import type { Profile, Recipe } from '@nokaru/shared';
 
 import { listRecipes } from '@/api/recipes';
@@ -11,6 +12,7 @@ import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { outbox } from '@/data/schema';
+import { SHEET_TAB_CLEARANCE } from '@/features/recipes/LogBar';
 import { RecipesScreen } from '@/features/recipes/RecipesScreen';
 import { RECIPES_CACHE_KEY, RECIPES_FRESH_MS, refreshRecipes, resetRecipes, useRecipes } from '@/features/recipes/store';
 import { useNetwork } from '@/state/network';
@@ -173,6 +175,10 @@ describe('Recipes tab', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     expect(await screen.findByRole('button', { name: 'I made this' })).toBeOnTheScreen();
     expect(db.select().from(outbox).all()).toHaveLength(0);
+    // The confirm sits above the tab-bar spot (QA 2 on #621): Today-spot then Recipes-spot can't log
+    const confirm = screen.getByTestId('log-sheet-confirm');
+    expect(StyleSheet.flatten(confirm.props.style).paddingBottom).toBeGreaterThanOrEqual(SHEET_TAB_CLEARANCE);
+    expect(within(confirm).getByRole('button', { name: 'I made this' })).toBeOnTheScreen();
   });
 
   it('logs in the meal for the time of day, whatever the tags', async () => {
