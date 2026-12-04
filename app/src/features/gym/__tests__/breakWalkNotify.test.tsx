@@ -185,6 +185,20 @@ describe('the walk-end notification', () => {
     expect(notif.presentNotificationAsync).not.toHaveBeenCalled();
   });
 
+  it('screen on: the JS timer fires ~50 ms late (as on a device) with the notification pending, and the screen still buzzes once', async () => {
+    await open();
+    await start();
+    // A busy JS thread: the clock is 50 ms ahead of the timer when it fires.
+    jest.setSystemTime(T0 + 50);
+    await act(async () => {
+      jest.advanceTimersByTime(WALK_MS);
+    });
+    expect(Date.now() - (T0 + WALK_MS)).toBe(50);
+    expect(screen.getByTestId('break-extras')).toBeOnTheScreen();
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(vibrate).toHaveBeenCalledWith(END_VIBRATION);
+  });
+
   it('screen off: the JS timer runs 2 min late with the notification pending, so no second buzz', async () => {
     await open();
     await start();

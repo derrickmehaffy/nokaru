@@ -102,7 +102,9 @@ export const recipeTools = () => [
       const pool: Listed[] = [];
       if (from !== 'mine') pool.push(...(await ctx.read.library(LIBRARY_FIELDS)).map((r) => listed(r, 'library')));
       if (from !== 'library') pool.push(...(await ctx.read.listAll<Row>(MINE, { fields: MINE_FIELDS, orderBy: 'id', max: MAX_USER_RECIPES + 50 })).map((r) => listed(r, 'mine')));
-      let hits = filterRecipes(pool, filter);
+      // The user's hidden recipes are left out, as in the app's lists; the list itself never leaves
+      const isHidden = await ctx.read.hiddenRecipes();
+      let hits = filterRecipes(pool.filter((r) => !isHidden(r.documentId)), filter);
       if (onlyMade && made) hits = hits.filter((r) => made.has(r.documentId));
       return {
         recipes: hits.slice(0, limit).map((r) => {

@@ -17,10 +17,12 @@ import { distanceText as gpsDistanceText, isGpsType, paceText, type GpsType } fr
 import type { WorkoutLocationSnapshot } from '../../../modules/nokaru-rest-countdown';
 import { askLocation, disclosed, gpsOffered, gpsPreferred, locationHeld, openAppSettings, setGpsPreferred, startTracking, stopTracking, trackedNow, useTracked } from './gps/tracking';
 import { EFFORT_CHIPS, effortCopy } from './effort';
-import { ensurePermission } from '@/features/gym/notify';
-import { askWorkoutReadsOnce, readEnrichment } from './enrichment';
+import { ensurePermission, notificationsNotNow, shouldAskNotifications } from '@/features/gym/notify';
+import { PermissionReason } from '@/ui/PermissionReason';
+import { readEnrichment } from './enrichment';
+import { WorkoutReadsAsk } from './WorkoutReadsAsk';
 import { EnrichmentLine } from './EnrichmentLine';
-import { clearWorkoutNotification } from './notification';
+import { clearWorkoutNotification, showWorkoutNotification } from './notification';
 import type { ActivityEnrichment } from './schema';
 import {
   ACTIVITY_TYPES,
@@ -65,9 +67,8 @@ export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
           // GPS starts here, from the open app (Security §10). Refused (no permission, say): no GPS
           const tracking = gps && startTracking(d, true, units, at);
           update(tracking ? d : { ...d, gps: undefined });
-          // The ongoing notification needs POST_NOTIFICATIONS (Android 13+). Asked here, at first
-          // use, and only once: the same ask (and "asked" flag) as the gym rest timer's.
-          void ensurePermission();
+          // The ongoing notification needs POST_NOTIFICATIONS (Android 13+): asked on the live
+          // screen, after its one line on why (NotifReason, UX audit), never straight from here.
         }}
       />
     );
@@ -226,6 +227,50 @@ function GpsStart({ type, onBack, onStart }: { type: ActivityType; onBack: () =>
   );
 }
 
+/**
+ * The ongoing workout notification's ask: one line on why, then Continue (the system sheet, once,
+ * the same "asked" flag as the gym rest timer's) or Not now. Nothing when there's nothing to ask.
+ */
+function NotifReason({ draft }: { draft: ActivityDraft }) {
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void shouldAskNotifications().then((ask) => {
+      if (live) setShow(ask);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!show) return null;
+  return (
+    <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+      <PermissionReason
+        testID="activity-notif-ask"
+        line={activityCopy.notifWhy}
+        busy={busy}
+        onContinue={() => {
+          if (busy) return;
+          setBusy(true);
+          void ensurePermission()
+            .then((granted) => {
+              if (granted) showWorkoutNotification(draft, clockNow());
+            })
+            .finally(() => {
+              setShow(false);
+              setBusy(false);
+            });
+        }}
+        onNotNow={() => {
+          notificationsNotNow();
+          setShow(false);
+        }}
+      />
+    </View>
+  );
+}
+
 function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: ActivityDraft) => void }) {
   const { t } = useTheme();
   const [now, setNow] = useState(clockNow());
@@ -264,6 +309,7 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
   return (
     <View testID="activity-live" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title={typeName(draft.type)} eyebrow={activityCopy.inProgress} />
+      <NotifReason draft={draft} />
       <View style={styles.live}>
         <Text style={[sectionLabel, { color: t.muted }]}>{paused ? activityCopy.pausedLabel : activityCopy.moving}</Text>
         <Text
@@ -387,20 +433,20 @@ function Summary({
   onDiscard: () => void;
 }) {
   const { t } = useTheme();
-  // Health Connect's numbers for the window (asked for the first time here, §4). null: none granted.
+  // Health Connect's numbers for the window (§4). null: none granted. Asked for the first time here,
+  // only from the one-line reason's Continue (WorkoutReadsAsk, UX audit), then read again.
   const [enrichment, setEnrichment] = useState<ActivityEnrichment | null>(null);
+  const [reads, setReads] = useState(0);
   useEffect(() => {
     let live = true;
     const endedAt = draft.endedAt ?? clockNow();
-    void (async () => {
-      await askWorkoutReadsOnce();
-      const e = await readEnrichment(draft.startedAt, endedAt, clockNow());
+    void readEnrichment(draft.startedAt, endedAt, clockNow()).then((e) => {
       if (live) setEnrichment(e);
-    })();
+    });
     return () => {
       live = false;
     };
-  }, [draft.startedAt, draft.endedAt]);
+  }, [draft.startedAt, draft.endedAt, reads]);
   const [feel, setFeel] = useState<Feel | null>(null);
   // Session effort (P13): with the server's sessionEffort, the four effort chips ask "how hard
   // overall?" instead of the three feel chips; the choice also sets `feel` (Easy→easy, OK→ok,
@@ -431,6 +477,7 @@ function Summary({
           </Text>
           {enrichment ? <EnrichmentLine e={enrichment} units={units} /> : null}
         </View>
+        <WorkoutReadsAsk onAsked={() => setReads((n) => n + 1)} />
 
         <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{distanceLabel}</Text>
         <TextInput
