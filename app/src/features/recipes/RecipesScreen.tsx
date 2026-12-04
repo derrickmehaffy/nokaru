@@ -27,6 +27,7 @@ import { useFavoriteIds, useHiddenIds } from './prefs';
 import { refreshRecipes, useRecipes } from './store';
 import { FILL_COPY } from './fill/copy';
 import { BROWSE_COPY } from './browse/copy';
+import { CLAUDE_COPY } from './copy';
 import { FiltersSheet, RemovableChip } from './browse/FiltersSheet';
 import { useMadeCounts } from './browse/made';
 import { activeFilters, browse, defaultSort, freesMost, MEALS, sheetCount, SORTS, sortLabel, timeLabel, type BrowseContext, type SortKey } from './browse/model';
@@ -375,7 +376,7 @@ function RecipeRow({ recipe: r, left, favorite: fav, made }: { recipe: Recipe; l
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${r.title}${own ? ', your recipe' : ''}${fav ? ', favorite' : ''}, ${numbers}${known ? ' a serving' : ''}${fit ? `, ${fit}` : ''}${made > 0 ? `, made ${made} ${made === 1 ? 'time' : 'times'}` : ''}`}
+      accessibilityLabel={`${r.title}${own ? ', your recipe' : ''}${own?.byClaude ? `, ${CLAUDE_COPY.addedByLabel}` : ''}${fav ? ', favorite' : ''}, ${numbers}${known ? ' a serving' : ''}${fit ? `, ${fit}` : ''}${made > 0 ? `, made ${made} ${made === 1 ? 'time' : 'times'}` : ''}`}
       onPress={() => router.push(`/recipe/${r.documentId}` as Href)}
       style={[styles.row, { backgroundColor: t.surface }]}
     >
@@ -383,7 +384,7 @@ function RecipeRow({ recipe: r, left, favorite: fav, made }: { recipe: Recipe; l
         <Text numberOfLines={2} style={[styles.title, { color: t.text }]}>
           {r.title}
         </Text>
-        {own ? <Text style={[caption, { color: t.accent }]}>Your recipe</Text> : null}
+        {own ? <Text style={[caption, { color: t.accent }]}>{own.byClaude ? `Your recipe · ${CLAUDE_COPY.addedBy}` : 'Your recipe'}</Text> : null}
         <Text style={[caption, { color: t.muted }]}>{numbers}</Text>
         {extra ? <Text style={[caption, { color: t.text }]}>{extra}</Text> : null}
       </View>

@@ -10,3 +10,10 @@ export const LOG_COPY = {
   made: 'I made this',
   added: (slot: string) => `Added to ${slot}`,
 } as const;
+
+/** A recipe Claude added through the connector (mcp-recipes.md §4: `addedBy: 'mcp'`). */
+export const CLAUDE_COPY = {
+  addedBy: 'Added by Claude',
+  /** Read aloud after the title on a recipe row. */
+  addedByLabel: 'added by Claude',
+} as const;
