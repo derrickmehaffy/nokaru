@@ -391,14 +391,14 @@ Swapped out: Mealime closed in October 2026 (vendor-doc). MacroFactor has no bro
    - Each chip is 48 dp tall, with a checkmark and the "on" colour when selected, so state never relies on colour alone.
 3. **Status line:** "**42 recipes** · Sort: Most protein per 100 kcal ▾". Sheet filters show as input chips with ✕, plus **Clear all**.
 4. **List:** compact rows, as today: title (up to 2 lines), then "25 min · 480 kcal · 38 g protein", then Fits or Over by. Add a small ★ for favourites and "Made 3×" for made before. No photos in the list for now; the library has none (internal).
-5. **Above the list,** New recipe, Import and Fill move into one **"Add or fill"** overflow (⋯) in the header, so the first recipe shows sooner. The "left today" line stays (inference; N3).
+5. **Above the list,** New recipe and Import move into an overflow (⋯) in the header, so the first recipe shows sooner. **Fill stays visible** with the "left today" line, because it's the daily entry point (decided, R-Q3).
 
 **The Filters sheet** (modal bottom sheet; button: **Show N recipes**):
 - **Meal type:** Breakfast, Lunch, Dinner, Snack (match any).
 - **Time:** 15 min or less, 30 or less, 45 or less, any.
 - **Calories per serving:** up to 300, 300–500, 500–700, 700+.
 - **Protein per serving:** 20 g or more, 30 or more, 40 or more.
-- **High protein:** at least 8 g of protein per 100 kcal. The threshold is open question R-Q1.
+- **High protein:** at least 8 g of protein per 100 kcal (decided, R-Q1).
 - **Includes:** ingredients typed as chips, for example "chicken". **Leave out:** the same. Matched against ingredient names. The taste profile's dislikes ([food-ideas.md](food-ideas.md)) can pre-fill "Leave out" later.
 - **Good for:** Meal prep, Protein powder.
 - **Mine:** Favourites, Made before, My recipes.
@@ -457,16 +457,16 @@ Swapped out: Mealime closed in October 2026 (vendor-doc). MacroFactor has no bro
 
 ## Open questions for the PM, then the owner
 
-**Decided (2026-12-03), the PM:** Q1, rank by severity, then by how often the screen is used; Q4, keep the tap targets (now seven). The owner questions (Q2, Q3, Q5, R-Q2) go to the owner with the findings report.
+**Decided (2026-12-03), the PM:** Q1, rank by severity, then by how often the screen is used; Q4, keep the tap targets (now seven); R-Q1, "High protein" is at least 8 g of protein per 100 kcal; R-Q3, New recipe and Import go in the header overflow while Fill stays visible. The owner questions (Q2, Q3, Q5, R-Q2) go to the owner with the findings report.
 
 1. **(routine)** Should the PM's report rank by severity first, then by screen frequency (gym and Today first), as §1 proposes?
 2. **(owner)** Is **Flex mode** (half-folded, phone on a bench) worth designing for on the gym screen? It's Tier 1 and optional, so F5 is scored S3 unless the owner wants it.
 3. **(owner)** Should logging a set or a meal give **one short confirm haptic** (off in settings)? Android supports it if subtle; today there's none.
 4. **(routine)** Are the §3 tap targets right for the report, or should QA just record counts without targets?
 5. **(owner)** Would an **in-app text size** setting (like Cronometer's) help, given the system font setting already scales? We lean no: the system setting is enough if Y1 passes (inference).
-6. **(routine) R-Q1:** the "High protein" threshold for recipes (§6).
+6. **(routine) R-Q1:** the "High protein" threshold for recipes (§6). Decided: at least 8 g per 100 kcal.
 7. **(owner) R-Q2:** add equipment and "keeps N days / freezes well" to recipes (§6)?
-8. **(routine) R-Q3:** move New recipe, Import and Fill into a header overflow on Recipes (§6)?
+8. **(routine) R-Q3:** move New recipe, Import and Fill into a header overflow on Recipes (§6)? Decided: New recipe and Import only; Fill stays visible.
 
 ## Sources
 
