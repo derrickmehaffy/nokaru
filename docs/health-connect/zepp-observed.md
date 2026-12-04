@@ -21,7 +21,8 @@ This page records what the Zepp app wrote to Health Connect on one real phone, a
 - **Once linked, it writes sleep with stages, minute-by-minute heart rate, overnight HRV and respiratory rate, a daily resting heart rate, steps, distance and total calories.** (observed)
 - **It writes HRV.** That corrects [brief 3](briefs/03-recovery-hint.md), which said Zepp doesn't share HRV with Health Connect, based on Google's partner list. (observed)
 - **It wrote no SpO₂, no active calories and no exercise sessions** in the data checked. It holds the permissions for all three. There was no workout yet, so the exercise check is still open. (observed)
-- **Nokaru 1.7.0 can already read Zepp's sleep, heart rate, steps and distance.** HRV, resting heart rate, respiratory rate and total calories need new read permissions (§5). (observed)
+- **Nokaru 1.7.0 already holds the reads for Zepp's sleep, heart rate, steps and distance.** It also declares HRV, resting heart rate and total calories. Those are granted when the user turns on the feature that uses them: the recovery hint for HRV and resting HR, and workout calories for total calories. Only respiratory rate is not declared (§5). (observed, plus the app's code)
+- **1.7.0 can't keep up with Zepp's HRV density.** The recovery hint's reader stops at 1,000 vitals, oldest first. At about one HRV reading a minute through each night, that cap is reached within a few nights, so the most recent nights are missed. App 1 has a fix planned for 1.8 (§5).
 
 ## 1. Record types Zepp wrote
 
@@ -31,18 +32,18 @@ All records carry `recordingMethod` = automatically recorded and a `clientRecord
 |---|---|---|---|
 | `SleepSessionRecord` | interval with stages | One session per night, with `title` set and `notes` empty. About 25–30 stages a night. The stage types used are **awake, light, deep, REM** only; never "sleeping", "out of bed" or "unknown". | Yes (`READ_SLEEP`) |
 | `HeartRateRecord` | series | **One sample per record, one record per minute**, all day: about 1,440 records a day. | Yes (`READ_HEART_RATE`) |
-| `HeartRateVariabilityRmssdRecord` | instant | About one a minute, **only during sleep**. | **No** |
-| `RespiratoryRateRecord` | instant | About one a minute, only during sleep, at the same times as HRV. | **No** |
-| `RestingHeartRateRecord` | instant | **One a day.** | **No** |
+| `HeartRateVariabilityRmssdRecord` | instant | About one a minute, **only during sleep**. | Declared; granted when the recovery hint is turned on |
+| `RespiratoryRateRecord` | instant | About one a minute, only during sleep, at the same times as HRV. | **No**: not declared |
+| `RestingHeartRateRecord` | instant | **One a day.** | Declared; granted when the recovery hint is turned on |
 | `StepsRecord` | interval | Fixed **10-minute** buckets. | Yes (`READ_STEPS`) |
 | `DistanceRecord` | interval | Short intervals of a few minutes to about half an hour, paired one-to-one with the calorie records below. They look like activity bouts (inference). | Yes (`READ_DISTANCE`) |
-| `TotalCaloriesBurnedRecord` | interval | The same intervals as distance. | **No** |
+| `TotalCaloriesBurnedRecord` | interval | The same intervals as distance. | Declared; asked for as a workout-calorie fallback when no active calories exist |
 
 **Permitted but not seen:**
 
 | Record type | Notes |
 |---|---|
-| `ActiveCaloriesBurnedRecord` | Nokaru reads active calories only, so it currently gets **no calories from Zepp**. |
+| `ActiveCaloriesBurnedRecord` | Nokaru reads active calories first, so for Zepp it relies on the total-calories fallback. |
 | `OxygenSaturationRecord` (SpO₂) | Not written, although the permission is granted. It may need SpO₂ tracking switched on in Zepp (inference). |
 | `ExerciseSessionRecord` | No workout had been recorded yet (§4). |
 | `Vo2MaxRecord` | Zepp 10.11 did not request this permission. |
@@ -76,12 +77,12 @@ For comparison, the one other writer of exercise sessions on this phone, a gym-e
 
 ## 5. What Nokaru would need
 
-| To use… | Add read permission | Note |
+| To use… | Read permission | Status in 1.7.0 and note |
 |---|---|---|
-| Overnight HRV (the [recovery hint](briefs/03-recovery-hint.md)) | `READ_HEART_RATE_VARIABILITY` | Zepp writes it during sleep only. Take the night's median or mean, not a single reading (inference). |
-| Resting heart rate (recovery hint) | `READ_RESTING_HEART_RATE` | One a day. |
-| Calories from Zepp | `READ_TOTAL_CALORIES_BURNED` | Zepp writes total calories, not active. The app reads active calories only today. Total calories include resting burn (record-types.md), so they can't be dropped in as active calories. |
-| Respiratory rate | `READ_RESPIRATORY_RATE` | Optional; no feature uses it yet. |
+| Overnight HRV (the [recovery hint](briefs/03-recovery-hint.md)) | `READ_HEART_RATE_VARIABILITY` | **Declared** (#493). Granted when the user turns on Settings › Health Connect › Recovery hint. Zepp writes it during sleep only, about one a minute. The reader's 1,000-record cap, oldest first, misses recent nights at this density; a fix is planned for 1.8. Take the night's median or mean, not a single reading (inference). |
+| Resting heart rate (recovery hint) | `READ_RESTING_HEART_RATE` | **Declared** (#493), granted with the recovery hint. One a day. |
+| Calories from Zepp | `READ_TOTAL_CALORIES_BURNED` | **Declared.** Asked for as a workout-calorie fallback when there are no active calories. Zepp writes total, not active. Total calories include resting burn (record-types.md), so they can't be dropped in as active calories. |
+| Respiratory rate | `READ_RESPIRATORY_RATE` | **Not declared.** Optional; no feature uses it yet. |
 
 **How to read it:**
 - **Sleep** needs no new permission. Map the four stage types Zepp uses, and don't expect "sleeping" or "unknown" from Zepp.
