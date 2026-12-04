@@ -206,6 +206,16 @@ describe('delete_recipe (confirmed)', () => {
     const found = okOf(await callTool(token, 'find_recipes', { search: 'doomed', from: 'mine' }));
     expect(found.recipes).toEqual([]);
   });
+
+  it('an app edit after the preview: changed_since, and the recipe stays live with the app’s edit', async () => {
+    const r = await created({ title: 'Test kept stew' });
+    const { confirmToken } = okOf(await callTool(token, 'delete_recipe', { documentId: r.documentId }));
+    await new Promise((res) => setTimeout(res, 5));
+    const put = await request().put(`/api/user-recipes/${r.documentId}`).set(as(alice.token)).send({ data: { title: 'App kept stew' } });
+    expect(put.status).toBe(200);
+    expect(errorOf(await callTool(token, 'delete_recipe', { documentId: r.documentId, confirmToken }))).toBe(CONFIRM_ERRORS.changed_since);
+    expect(await stored(r.documentId)).toMatchObject({ title: 'App kept stew', deletedAt: null });
+  });
 });
 
 describe('Changes by Claude and Undo', () => {
