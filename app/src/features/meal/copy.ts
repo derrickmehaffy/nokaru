@@ -15,3 +15,10 @@ export const AMOUNT_COPY = {
   /** Under a meal on Today, while some of its items are guesses. */
   toCheck: (n: number) => (n === 1 ? '1 item to check' : `${n} items to check`),
 } as const;
+
+/** Recent meals in Today's meal box: one tap logs one again (the owner's UX fixes, item 1). */
+export const RECENT_COPY = {
+  label: 'Recent',
+  /** Spoken for a chip: what a tap does, then the meal. */
+  a11y: (description: string, kcal: string | null) => `Log again: ${description}${kcal ? `, ${kcal} kcal` : ''}`,
+} as const;

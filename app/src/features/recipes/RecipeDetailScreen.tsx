@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { defaultSlot, type Recipe } from '@nokaru/shared';
 
@@ -17,6 +17,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
+import { WIDE_MIN_DP } from '@/ui/layout';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, TAG_LABEL } from './logic';
@@ -75,6 +76,11 @@ function Detail({ recipe }: { recipe: Recipe }) {
   const reestimate = useLive(() => (own ? reestimateState(db, own.clientId) : 'none'), [db, own?.clientId], ['outbox']);
   const at = recipeAt(recipe, servings);
   const fit = left ? fitOf(recipe, left, servings) : null;
+  // The inner screen (UX fixes, item 3): ingredients beside the steps, so both stay in view while
+  // cooking. Only with room for both: steps to show, and the width still wide at this text size,
+  // so large text keeps the one column (and the cover always does).
+  const { width, fontScale } = useWindowDimensions();
+  const sideBySide = recipe.steps.length > 0 && width / Math.max(fontScale, 1) >= WIDE_MIN_DP;
 
   const made = async () => {
     setBusy(true);
@@ -202,32 +208,34 @@ function Detail({ recipe }: { recipe: Recipe }) {
           </View>
         )}
 
-        <View style={[styles.card, { backgroundColor: t.surface }]}>
-          <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
-            {`Ingredients · makes ${servingsText(recipe.servings)} ${recipe.servings === 1 ? 'serving' : 'servings'}`}
-          </Text>
-          {recipe.ingredients.map((i, n) => (
-            <View key={n} style={styles.ingredient}>
-              <Text style={[body, styles.qty, { color: t.muted }]}>{i.qty}</Text>
-              <Text style={[body, { color: t.text, flex: 1 }]}>{i.name}</Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Steps are optional on your own recipes: no empty card (QA 2) */}
-        {recipe.steps.length > 0 ? (
-          <View style={[styles.card, { backgroundColor: t.surface }]}>
+        <View testID="recipe-columns" style={sideBySide ? styles.columns : styles.stack}>
+          <View testID="recipe-ingredients" style={[styles.card, sideBySide && styles.ingredientsCol, { backgroundColor: t.surface }]}>
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
-              Steps
+              {`Ingredients · makes ${servingsText(recipe.servings)} ${recipe.servings === 1 ? 'serving' : 'servings'}`}
             </Text>
-            {recipe.steps.map((step, n) => (
-              <View key={n} style={styles.step}>
-                <Text style={[label, styles.stepN, { color: t.accent, fontFamily: fonts.body600 }]}>{n + 1}</Text>
-                <Text style={[body, { color: t.text, flex: 1 }]}>{step}</Text>
+            {recipe.ingredients.map((i, n) => (
+              <View key={n} style={styles.ingredient}>
+                <Text style={[body, styles.qty, { color: t.muted }]}>{i.qty}</Text>
+                <Text style={[body, { color: t.text, flex: 1 }]}>{i.name}</Text>
               </View>
             ))}
           </View>
-        ) : null}
+
+          {/* Steps are optional on your own recipes: no empty card (QA 2) */}
+          {recipe.steps.length > 0 ? (
+            <View testID="recipe-steps" style={[styles.card, sideBySide && styles.stepsCol, { backgroundColor: t.surface }]}>
+              <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+                Steps
+              </Text>
+              {recipe.steps.map((step, n) => (
+                <View key={n} style={styles.step}>
+                  <Text style={[label, styles.stepN, { color: t.accent, fontFamily: fonts.body600 }]}>{n + 1}</Text>
+                  <Text style={[body, { color: t.text, flex: 1 }]}>{step}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
 
         {own ? (
           <View style={{ gap: 8 }}>
@@ -389,6 +397,11 @@ const styles = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center', gap: 2 },
   statValue: { fontFamily: fonts.numeral700, fontSize: 24, lineHeight: 30, fontVariant: ['tabular-nums'] },
   card: { borderRadius: radii.lg, padding: 16, gap: 8 },
+  stack: { gap: 12 },
+  // Top-aligned, so a short list doesn't stretch to the steps' height
+  columns: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  ingredientsCol: { flex: 2 },
+  stepsCol: { flex: 3 },
   ingredient: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   qty: { width: 88 },
   step: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },

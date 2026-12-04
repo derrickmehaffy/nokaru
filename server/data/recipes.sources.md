@@ -260,7 +260,7 @@ The spice line is counted at paprika values (171329); onion powder is within 1 k
 
 ## Batch 2: breakfasts (recipes 38–50)
 
-Same method as batch 1. Protein powder uses the label value (120 kcal / 24 g per 31 g scoop), as in the earlier entries. Frozen peas use the cooked-from-frozen entry (170017).
+Same method as batch 1. Protein powder uses a label value of about 120 kcal and 24 g protein per scoop, as in the earlier entries. Frozen peas use the cooked-from-frozen entry (170017).
 
 ### Turkey patty, egg and cheese muffins: 430 kcal · 36 g protein per serving · 30 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |

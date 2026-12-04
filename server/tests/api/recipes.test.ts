@@ -152,6 +152,7 @@ describe('seed data conventions', () => {
       expect(r.summary).not.toMatch(/unverified|assume/i);
     }
   });
+
 });
 
 describe('ingredient wording changed after it was seeded', () => {

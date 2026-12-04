@@ -35,6 +35,9 @@ jest.mock('expo-network', () => ({
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
 jest.mock('@/features/gyms/locale', () => ({ ...jest.requireActual('@/features/gyms/locale'), uses24hClock: () => true }));
+// The set-tick haptic (gym/haptics.ts) is the gym day's: SessionEdit's ticks never ask for one.
+jest.mock('../haptics', () => ({ setTickHaptic: jest.fn() }));
+const setTickHaptic = (jest.requireMock('../haptics') as { setTickHaptic: jest.Mock }).setTickHaptic;
 
 const PROFILE = { timezone: 'America/Los_Angeles', units: 'imperial', theme: 'dark' } as unknown as Profile;
 const S0 = 'b4000000-0000-4000-8000-000000000000';
@@ -211,6 +214,8 @@ it('tick and untick: a newly done set takes the session’s end as doneAt; an un
   const sent = sentSets();
   expect(sent[3]).toEqual({ ...SETS[3], done: true, reps: 9, doneAt: ENDED, hr: null });
   expect(sent[1]).toEqual({ ...SETS[1], done: false, reps: null, doneAt: null, hr: null });
+  // A working set ticked (o3) and one unticked (o1) in SessionEdit: no haptic.
+  expect(setTickHaptic).not.toHaveBeenCalled();
 });
 
 it('Cancel with no changes leaves at once; with changes it asks once, and Discard writes nothing', async () => {
