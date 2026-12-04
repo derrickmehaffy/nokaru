@@ -15,7 +15,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
  * Move tab: the next gym session (Start or Resume) and the last sessions. Start opens
  * the gym day route (app/gym/day.tsx), which runs the readiness check first if needed; "See the
  * plan" opens the plan preview (app/gym/plan.tsx); from week 5 the bonus walk card opens
- * app/gym/walk.tsx. The widget's "Start workout" (nokaru://move?action=start) opens this tab, or
+ * app/gym/walk.tsx; the desk break (every day) opens app/gym/break.tsx. The widget's "Start workout" (nokaru://move?action=start) opens this tab, or
  * the gym day to resume a session in progress; it never starts one (features/widget/startLink.ts).
  */
 export default function Move() {
@@ -44,6 +44,7 @@ export default function Move() {
           onPlan={() => router.push('/gym/plan')}
           onWalk={() => router.push('/gym/walk')}
           onExtra={() => router.push('/gym/extra?from=move')}
+          onBreak={() => router.push('/gym/break')}
           onAddGym={() => router.push('/settings/gyms/add')}
         />
         <View style={{ marginTop: 12 }}>
