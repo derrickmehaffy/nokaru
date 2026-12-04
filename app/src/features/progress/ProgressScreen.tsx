@@ -1,6 +1,6 @@
-import { useMemo, useState, type ComponentProps } from 'react';
+import { useMemo, useRef, useState, type ComponentProps } from 'react';
 import { emaTrend } from '@nokaru/shared';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 import { Button } from '@/auth/ui/kit';
@@ -56,6 +56,16 @@ export function ProgressScreen() {
   const { t } = useTheme();
   const db = useDb();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  // Section chips (cover only): where each group starts in the scroll, measured as it lays out
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const offsets = useRef<Partial<Record<SectionId, number>>>({});
+  const measured = (id: SectionId, e: { nativeEvent: { layout: { y: number } } }) => {
+    offsets.current[id] = e.nativeEvent.layout.y;
+  };
+  const jump = (id: SectionId) => {
+    const y = offsets.current[id];
+    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+  };
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
@@ -287,7 +297,8 @@ export function ProgressScreen() {
   return (
     <View testID="progress" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title="Progress" eyebrow={dateLabel(now(), tz)} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      {wide ? null : <SectionChips onJump={jump} />}
+      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {wide ? (
           <View testID="progress-wide" style={styles.columns}>
             <View style={styles.column}>
@@ -312,21 +323,32 @@ export function ProgressScreen() {
           </View>
         ) : (
           <>
-            {hero}
-            {chart}
-            {bodyEl}
+            {/* The section chips jump to these groups (UX audit: ~8 cover screens with no way to jump) */}
+            <View testID="progress-section-weight" style={styles.group} onLayout={(e) => measured('weight', e)}>
+              {hero}
+              {chart}
+            </View>
+            <View testID="progress-section-body" style={styles.group} onLayout={(e) => measured('body', e)}>
+              {bodyEl}
+            </View>
             {consistencyEl}
             {stairsEl}
             {nutritionEl}
             {waterEl}
-            {stepsEl}
-            {activeEl}
-            {effortEl}
-            {musclesEl}
-            {liftsEl}
-            {historyEl}
-            <HeldWeighIns />
-            {list}
+            <View testID="progress-section-activity" style={styles.group} onLayout={(e) => measured('activity', e)}>
+              {stepsEl}
+              {activeEl}
+              {effortEl}
+            </View>
+            <View testID="progress-section-lifts" style={styles.group} onLayout={(e) => measured('lifts', e)}>
+              {musclesEl}
+              {liftsEl}
+            </View>
+            <View testID="progress-section-history" style={styles.group} onLayout={(e) => measured('history', e)}>
+              {historyEl}
+              <HeldWeighIns />
+              {list}
+            </View>
           </>
         )}
       </ScrollView>
@@ -336,6 +358,49 @@ export function ProgressScreen() {
       {/* P5: last in the screen, so it covers the screen, not the muscle-sets card (QA 2, #473) */}
       {typicalFrom ? <TypicalSheet from={typicalFrom} onClose={() => setTypicalFrom(null)} /> : null}
     </View>
+  );
+}
+
+export const SECTIONS = [
+  { id: 'weight', label: 'Weight' },
+  { id: 'body', label: 'Body' },
+  { id: 'activity', label: 'Activity' },
+  { id: 'lifts', label: 'Lifts' },
+  { id: 'history', label: 'History' },
+] as const;
+export type SectionId = (typeof SECTIONS)[number]['id'];
+
+/**
+ * One row of chips under the header on the cover: each jumps to its section of the long Progress
+ * scroll. Scrolls sideways when the text is large; 48 dp tall, 8 dp apart (rubric T1).
+ */
+function SectionChips({ onJump }: { onJump: (id: SectionId) => void }) {
+  const { t } = useTheme();
+  return (
+    <ScrollView
+      testID="progress-sections"
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      // A horizontal ScrollView shrinks by default (flexShrink 1), which clipped the chips under
+      // 48 dp on the cover (QA 2 on #641): the row keeps its content's height.
+      style={{ flexGrow: 0, flexShrink: 0 }}
+      contentContainerStyle={styles.chips}
+      accessibilityLabel="Jump to a section"
+    >
+      {SECTIONS.map((s) => (
+        <Pressable
+          key={s.id}
+          testID={`progress-chip-${s.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={s.label}
+          accessibilityHint="Scrolls to this section"
+          onPress={() => onJump(s.id)}
+          style={({ pressed }) => [styles.chip, { backgroundColor: pressed ? t.surfaceHi : t.surface2, borderColor: t.border }]}
+        >
+          <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{s.label}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -359,6 +424,9 @@ const styles = StyleSheet.create({
   heroHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   week: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   column: { flex: 1, gap: 12 },
+  group: { gap: 12 },
+  chips: { paddingHorizontal: 16, paddingBottom: 8, gap: 8 },
+  chip: { flexShrink: 0, minHeight: 48, paddingHorizontal: 16, borderRadius: radii.full, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   hero: { borderRadius: radii.lg, borderWidth: 1, padding: 18, gap: 8 },
