@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { TEST_PASSWORD, as, createUser } from '../helpers/users';
 import { listTools } from '../helpers/mcp';
+import { CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 
 const HOST = 'localhost:1337';
 const ORIGIN = `http://${HOST}`;
@@ -123,7 +124,7 @@ describe('the consent screen (Draft A) and the sharing consent', () => {
     await connect();
     expect((await apps()).sharing).toBe(true);
     const grant = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null } });
-    expect(grant.consentVersion).toBe('draft-B-areas-2026-12-01');
+    expect(grant.consentVersion).toBe(CONSENT_AREAS_WORDING_VERSION);
     expect(grant.consentedAt).toBeTruthy();
   });
 
@@ -231,7 +232,7 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     expect(g.areas).toMatchObject({ health_connect: 'none', hurt_reports: 'none' });
     expect(g.ceiling).toEqual(g.areas);
     expect(g.scope).toBe('nokaru.read nokaru.write');
-    expect(g.consentVersion).toBe('draft-B-areas-write-2026-12-01');
+    expect(g.consentVersion).toBe(CONSENT_WRITE_WORDING_VERSION);
     expect(await codeScope()).toBe('nokaru.read nokaru.write offline_access');
   });
 
@@ -240,7 +241,7 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     const g = await grantNow();
     expect(JSON.stringify(g.areas)).not.toContain('write');
     expect(g.scope).toBe('nokaru.read');
-    expect(g.consentVersion).toBe('draft-B-areas-2026-12-01');
+    expect(g.consentVersion).toBe(CONSENT_AREAS_WORDING_VERSION);
     expect(await codeScope()).toBe('nokaru.read offline_access');
   });
 

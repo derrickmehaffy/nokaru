@@ -49,7 +49,9 @@ import { offContact } from '../../../services/off';
  *   (`amountGuess`, portion-questions.md) and its writes keep the flag, so the app may ask "About
  *   how much?";
  * - `eatingDisorderSafe`: the profile stores the eating-disorder setting with omit-keeps on PUT
- *   (profile.md), so the app may offer it.
+ *   (profile.md), so the app may offer it;
+ * - `mcpRecipesArea`: this server has the connector's `recipes` area (mcp-recipes.md §1), so the app
+ *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key).
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -76,6 +78,7 @@ export default {
       amountQuestions: true,
       stepRampCap: true,
       eatingDisorderSafe: true,
+      mcpRecipesArea: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
