@@ -81,7 +81,7 @@ interface AppConfigState {
   amountQuestions: boolean;
   /** The server stores the user's steps-ramp ceiling (profile.md `stepRampCap`): only then Settings offers it and the app sends it. */
   stepRampCap: boolean;
-  /** Claude can add, edit and delete the user's own recipes (mcp-recipes.md §4: `mcpRecipes`): only then a recipe's `addedBy` is pulled. */
+  /** The connector can write the user's own recipes (#650): only then Changes by Claude asks for recipe changes (?include=recipes; an older server answers 400). */
   mcpRecipes: boolean;
   fetchedAt: number | null;
   /**
@@ -171,11 +171,9 @@ export const serverHasGymRepeats = (): boolean => useAppConfig.getState().gymRep
 export const serverHasTargetsVersion = (): boolean => useAppConfig.getState().targetsVersion;
 /** Whether the server stores the steps-ramp ceiling (app-config `stepRampCap: true`), as last read. */
 export const serverHasStepRampCap = (): boolean => useAppConfig.getState().stepRampCap;
-/** Whether Claude can change the user's own recipes (app-config `mcpRecipes: true`, with `userRecipes`), as last read. */
-export function serverHasMcpRecipes(): boolean {
-  const s = useAppConfig.getState();
-  return s.userRecipes && s.mcpRecipes;
-}
+
+/** Whether the connector writes the user's own recipes (app-config `mcpRecipes: true`), as last read. */
+export const serverHasMcpRecipes = (): boolean => useAppConfig.getState().mcpRecipes;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
 export const serverHasRecipeImportUrl = (): boolean => {
   const s = useAppConfig.getState();

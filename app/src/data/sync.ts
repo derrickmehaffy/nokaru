@@ -181,7 +181,7 @@ const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => b
   activity_sessions: { distanceSource: serverHasGpsDistance, effort: serverHasSessionEffort },
   // Source: where a recipe came from (recipe-import.md §1). Off, a recipe keeps its Source on this phone only.
   // addedBy: Claude added it (mcp-recipes.md §4); a server without the tools refuses the key in fields[]
-  user_recipes: { source: serverHasRecipeSource, addedBy: serverHasMcpRecipes },
+  user_recipes: { source: serverHasRecipeSource, addedBy: () => serverHasUserRecipes() && serverHasMcpRecipes() },
 };
 const flaggedOff = (entity: EntityName, key: string): boolean => {
   const on = FLAGGED_FIELDS[entity]?.[key];

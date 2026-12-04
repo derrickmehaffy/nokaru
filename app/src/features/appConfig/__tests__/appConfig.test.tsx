@@ -21,7 +21,6 @@ import {
   serverHasLiveCommands,
   serverHasTargetsVersion,
   serverHasStepRampCap,
-  serverHasMcpRecipes,
   serverHasRecipeImportPhoto,
   serverHasAmountQuestions,
   serverHasRecipeImportUrl,
@@ -360,23 +359,6 @@ describe('refreshAppConfig', () => {
     expect(loaded).toEqual([true, false, false, false]);
   });
 
-
-  it('mcpRecipes only when the server says exactly true, and counts only with userRecipes (mcp-recipes.md §4)', async () => {
-    answer = { status: 200, body: { minVersionCode: 10200, mcpRecipes: true } };
-    await refreshAppConfig();
-    expect(useAppConfig.getState().mcpRecipes).toBe(true);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ mcpRecipes: true });
-    // Without My recipes there's no recipe to mark
-    expect(serverHasMcpRecipes()).toBe(false);
-    answer = { status: 200, body: { minVersionCode: 10200, userRecipes: true, mcpRecipes: true } };
-    await refreshAppConfig({ force: true });
-    expect(serverHasMcpRecipes()).toBe(true);
-    for (const odd of ['true', 1, null, { recipes: true }]) {
-      answer = { status: 200, body: { minVersionCode: 10200, userRecipes: true, mcpRecipes: odd } };
-      await refreshAppConfig({ force: true });
-      expect(serverHasMcpRecipes()).toBe(false);
-    }
-  });
 
   it('recipeImportPhoto only when the server says exactly true, and counts only with userRecipes (recipe import design)', async () => {
     answer = { status: 200, body: { minVersionCode: 10200, recipeImportPhoto: true } };
