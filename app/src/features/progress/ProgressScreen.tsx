@@ -59,8 +59,13 @@ export function ProgressScreen() {
   // Section chips (cover only): where each group starts in the scroll, measured as it lays out
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const offsets = useRef<Partial<Record<SectionId, number>>>({});
-  const measured = (id: SectionId, e: { nativeEvent: { layout: { y: number } } }) => {
+  // A section with nothing in it (Lifts with no workouts, say) lays out 0 tall: its chip is hidden,
+  // so it never lands on the next section (QA 2 on #641)
+  const [empty, setEmpty] = useState<Partial<Record<SectionId, boolean>>>({});
+  const measured = (id: SectionId, e: { nativeEvent: { layout: { y: number; height: number } } }) => {
     offsets.current[id] = e.nativeEvent.layout.y;
+    const none = e.nativeEvent.layout.height < 1;
+    setEmpty((cur) => (cur[id] === none ? cur : { ...cur, [id]: none }));
   };
   const jump = (id: SectionId) => {
     const y = offsets.current[id];
@@ -297,7 +302,7 @@ export function ProgressScreen() {
   return (
     <View testID="progress" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title="Progress" eyebrow={dateLabel(now(), tz)} />
-      {wide ? null : <SectionChips onJump={jump} />}
+      {wide ? null : <SectionChips hidden={empty} onJump={jump} />}
       <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {wide ? (
           <View testID="progress-wide" style={styles.columns}>
@@ -374,7 +379,7 @@ export type SectionId = (typeof SECTIONS)[number]['id'];
  * One row of chips under the header on the cover: each jumps to its section of the long Progress
  * scroll. Scrolls sideways when the text is large; 48 dp tall, 8 dp apart (rubric T1).
  */
-function SectionChips({ onJump }: { onJump: (id: SectionId) => void }) {
+function SectionChips({ hidden, onJump }: { hidden: Partial<Record<SectionId, boolean>>; onJump: (id: SectionId) => void }) {
   const { t } = useTheme();
   return (
     <ScrollView
@@ -387,7 +392,7 @@ function SectionChips({ onJump }: { onJump: (id: SectionId) => void }) {
       contentContainerStyle={styles.chips}
       accessibilityLabel="Jump to a section"
     >
-      {SECTIONS.map((s) => (
+      {SECTIONS.filter((s) => !hidden[s.id]).map((s) => (
         <Pressable
           key={s.id}
           testID={`progress-chip-${s.id}`}

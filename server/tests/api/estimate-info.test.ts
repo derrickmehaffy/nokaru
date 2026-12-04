@@ -2,7 +2,7 @@
  * GET /api/meal-entries/:documentId/estimate-info (developer options, spec §8.8), and the meal_photos
  * owner lookup indexes (QA carry-forward from #12).
  */
-import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { getStrapi, pgSchema, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -80,6 +80,6 @@ it('meal_photos owner lookups are indexed (the relation link table) and the meal
   const names =
     getStrapi().db.dialect.client === 'sqlite'
       ? ((await knex.raw("select name from sqlite_master where type = 'index'")) as Array<{ name: string }>).map((r) => r.name)
-      : ((await knex.raw('select indexname as name from pg_indexes')) as { rows: Array<{ name: string }> }).rows.map((r) => r.name);
+      : ((await knex.raw('select indexname as name from pg_indexes where schemaname = ?', [pgSchema()])) as { rows: Array<{ name: string }> }).rows.map((r) => r.name);
   expect(names).toEqual(expect.arrayContaining(['meal_photos_owner_lnk_fk', 'meal_photos_owner_lnk_ifk', 'meal_photos_meal_entry_uq', 'meal_photos_sync_cursor_idx']));
 });

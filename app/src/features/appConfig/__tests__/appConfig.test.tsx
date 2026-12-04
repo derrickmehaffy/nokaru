@@ -21,6 +21,7 @@ import {
   serverHasLiveCommands,
   serverHasTargetsVersion,
   serverHasStepRampCap,
+  serverHasMcpRecipes,
   serverHasRecipeImportPhoto,
   serverHasAmountQuestions,
   serverHasRecipeImportUrl,
@@ -354,6 +355,32 @@ describe('refreshAppConfig', () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
         const mod = require('../appConfig') as typeof import('../appConfig');
         loaded.push(mod.useAppConfig.getState().stepRampCap);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false]);
+  });
+
+  it('mcpRecipes only when the server says exactly true, and from the cache only when literally true (#650 recipe writes)', async () => {
+    expect(serverHasMcpRecipes()).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, mcpRecipes: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().mcpRecipes).toBe(true);
+    expect(serverHasMcpRecipes()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ mcpRecipes: true });
+    for (const v of [1, 'true', {}, null, undefined]) {
+      answer = { status: 200, body: { minVersionCode: 10200, mcpRecipes: v } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasMcpRecipes()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, mcpRecipes: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().mcpRecipes);
       });
     }
     expect(loaded).toEqual([true, false, false, false]);
