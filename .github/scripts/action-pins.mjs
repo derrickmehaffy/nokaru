@@ -7,8 +7,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// `uses:` as a YAML key, with or without a list dash, quoted or not; a trailing `# vX.Y.Z` is fine
-const USES = /^\s*(?:-\s+)?uses:\s*(['"]?)([^'"#\s]*)\1\s*(?:#.*)?$/;
+// `uses:` as a YAML key, with or without a list dash, the key and the value each quoted or not; a
+// trailing `# vX.Y.Z` is fine. Groups: indent, the key's quote, the value's quote, the value.
+const USES = /^(\s*(?:-\s+)?)(['"]?)uses\2\s*:\s*(['"]?)([^'"#\s]*)\3\s*(?:#.*)?$/;
 const PINNED = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/;
 const DOCKER_PINNED = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
 
@@ -20,15 +21,18 @@ export function isPinned(ref) {
 
 /**
  * The unpinned `uses:` lines in one YAML file's text, as `{ line, ref }` (1-based line numbers).
- * Comment lines are skipped. A `uses:` the pattern can't read (flow style, an expression, empty) is
- * reported too, so the check fails closed instead of passing what it doesn't understand.
+ * Comment lines are skipped. Any other line mentioning `uses` that the pattern can't read (flow
+ * style, an expression, empty) is reported too, so the check fails closed instead of passing what it
+ * doesn't understand.
  */
 export function unpinned(text) {
   const found = [];
   text.split(/\r?\n/).forEach((raw, i) => {
-    if (/^\s*#/.test(raw) || !/\buses\s*:/.test(raw)) return;
+    // Any non-comment line mentioning `uses` (SEC-075): a quoted key ("uses": …) or a flow mapping
+    // ({uses: …}) the pattern can't read is reported, never skipped
+    if (/^\s*#/.test(raw) || !/\buses\b/.test(raw)) return;
     const m = USES.exec(raw);
-    const ref = m ? m[2] : raw.trim();
+    const ref = m ? m[4] : raw.trim();
     if (!m || !isPinned(ref)) found.push({ line: i + 1, ref });
   });
   return found;
@@ -51,9 +55,9 @@ export function checkoutProblems(text) {
   lines.forEach((raw, i) => {
     if (/^\s*#/.test(raw)) return;
     const m = USES.exec(raw);
-    if (!m || !/^actions\/checkout@/.test(m[2])) return;
-    const dash = /^(\s*)-\s+uses:/.exec(raw);
-    const keyIndent = dash ? raw.indexOf('uses:') : indentOf(raw);
+    if (!m || !/^actions\/checkout@/.test(m[4])) return;
+    const dash = /-\s+$/.test(m[1]);
+    const keyIndent = m[1].length; // where the (maybe quoted) key starts
     if (keyIndent < 2) return found.push({ line: i + 1, problem: 'is not inside a steps list' });
     const stepStart = (line) => new RegExp(`^\\s{${keyIndent - 2}}-\\s`).test(line) && indentOf(line) === keyIndent - 2;
     let start = i;

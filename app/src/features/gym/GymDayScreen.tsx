@@ -150,6 +150,8 @@ import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
+import { MusicRow } from './MusicRow';
+import { useMusicButtons } from './musicButtons';
 import { RecoveryLine, recoveryLineShows, workingSetDoneOn } from './RecoveryLine';
 import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
@@ -337,10 +339,13 @@ function GymDay({
   // large-text layout (the warm-up words over their buttons, the Start now cue as an icon) and the
   // pane's rest bar is the one-row bar.
   const narrowPanes = wide && listWidth < LIST_PANE_DP;
+  // Music buttons on (Settings › Gym): the rest bar has a row of three 56 dp buttons under it, so the
+  // dock is taller and its estimate counts the row from the start.
+  const music = useMusicButtons();
   // The frame pads the navigation bar's inset (as #534's frames), so the list and the dock end above
   // the bar: the dock's room no longer counts it.
   const dockRoom = Math.max(
-    wide ? paneFooterEstimate(fontScale, 0, width) : restDockEstimate(fontScale, 0),
+    wide ? paneFooterEstimate(fontScale, 0, width, music) : restDockEstimate(fontScale, 0, music),
     dockMeasured[dockKey],
   );
 
@@ -1885,32 +1890,38 @@ const KEYBOARD_SETTLE_IDLE_MS = 120;
  * A guess on the high side; the measured height replaces it once it's larger (see GymDay).
  */
 /** The right pane's footer before it has been measured: the rest dock plus Finish and save (64 dp, its words one line). */
-export function paneFooterEstimate(fontScale: number, bottomInset: number, width = Infinity): number {
+export function paneFooterEstimate(fontScale: number, bottomInset: number, width = Infinity, music = false): number {
   // Narrower than full width, the pane's rest bar is the one-row bar.
   const compact = paneLayout(width).listWidth < LIST_PANE_DP;
-  const bar = compact ? restDockEstimate(fontScale, bottomInset) : restBarEstimate(fontScale, bottomInset);
+  const bar = compact ? restDockEstimate(fontScale, bottomInset, music) : restBarEstimate(fontScale, bottomInset, music);
   return bar + 8 + Math.ceil(Math.max(64, 24 * fontScale + 16));
 }
 
 /** The full rest bar (the inner pane's footer, or the cover's bar opened): the 88 time, the words and buttons. */
-function restBarEstimate(fontScale: number, bottomInset: number): number {
+function restBarEstimate(fontScale: number, bottomInset: number, music = false): number {
   const large = fontScale > 1.3;
   const time = 96 * Math.min(fontScale, 1.6);
   const buttons = Math.max(GYM_TARGET, 24 * fontScale * (large ? 2 : 1) + 16);
   const words = large ? 8 + 40 * fontScale * 1.5 : 0;
-  return Math.ceil(2 + 16 + time + 8 + buttons + words + 2 * DOCK_PAD + bottomInset);
+  return Math.ceil(2 + 16 + time + 8 + buttons + words + musicRowEstimate(music, 8) + 2 * DOCK_PAD + bottomInset);
 }
 
 /**
  * The cover's dock (task COVER): the one-row rest bar. One 48 dp row at normal text; at large text
- * the words take their own line over the buttons. Its border and padding, the dock's padding and
+ * the words take their own line over the buttons. With music buttons on, their 56 dp row goes under
+ * it (icons only: the same height at any text size). Its border and padding, the dock's padding and
  * the bottom inset on top. On the high side; a larger measure replaces it.
  */
-export function restDockEstimate(fontScale: number, bottomInset: number): number {
+export function restDockEstimate(fontScale: number, bottomInset: number, music = false): number {
   const large = fontScale > 1.3;
   const buttons = Math.max(MIN_TARGET, 18 * fontScale + 16);
   const words = large ? Math.max(MIN_TARGET, 24 * Math.min(fontScale, 1.6), 18 * fontScale) + 4 : 0;
-  return Math.ceil(2 + 8 + words + buttons + 2 * DOCK_PAD + bottomInset);
+  return Math.ceil(2 + 8 + words + buttons + musicRowEstimate(music, 4) + 2 * DOCK_PAD + bottomInset);
+}
+
+/** The music row in a rest bar: its 56 dp buttons and the bar's row gap above them; nothing when off. */
+function musicRowEstimate(music: boolean, rowGap: number): number {
+  return music ? GYM_TARGET + rowGap : 0;
 }
 
 /** When a rest started (+30 s moves its end and its length together, never this). */
@@ -2045,6 +2056,9 @@ function RestBar({
         <Muted>{`${fmt('rest.bar.of', { total })} · ${next}`}</Muted>
       </View>
       {buttonsFirst ? null : buttons}
+      {/* Music buttons (Settings › Gym), when on: their own row at the bar's bottom, under the time
+          and its buttons, where the one-row bar has them too. Nothing when off. */}
+      <MusicRow testID="rest-music" />
     </View>
   );
 }
@@ -2142,6 +2156,9 @@ function CompactRestBar({
           onLongPress={onSkip}
         />
       </View>
+      {/* Music buttons (Settings › Gym), when on: a row of their own under the line, centred (three 56 dp
+          buttons take about 184 dp of the cover's 328). The line's +30 s and Skip keep their 48 dp. */}
+      <MusicRow testID="rest-music" />
     </View>
   );
 }
@@ -2249,6 +2266,8 @@ function CardioRow({
           <GymButton testID={`${testID}-done`} iconOnly icon="check" label={copy['cardio.markDone']} onPress={onDone} />
         )}
       </View>
+      {/* Music buttons (Settings › Gym), when on: while it runs, under the countdown and Stop. */}
+      {running ? <MusicRow testID={`${testID}-music`} style={{ paddingRight: 12, paddingBottom: 4 }} /> : null}
       {open ? (
         <View testID={`${testID}-lines`} style={{ gap: 8, paddingBottom: 12, paddingRight: 12 }}>
           {lines.map((l) => (

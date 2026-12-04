@@ -84,6 +84,21 @@ describe('unpinned', () => {
     assert.equal(unpinned(`  - uses: actions/checkout@${SHA} trailing`).length, 1);
   });
 
+  it('SEC-075: reads a quoted key (double or single), and still refuses a tag there', () => {
+    for (const key of ['"uses"', "'uses'"]) {
+      assert.deepEqual(unpinned(`  - ${key}: actions/foo@v1`), [{ line: 1, ref: 'actions/foo@v1' }], key);
+      assert.deepEqual(unpinned(`  ${key}: "actions/foo@v1"`), [{ line: 1, ref: 'actions/foo@v1' }], `${key}, value quoted`);
+      assert.deepEqual(unpinned(`  - ${key}: actions/checkout@${SHA} # v5`), [], `${key} pinned`);
+    }
+    assert.equal(unpinned(`  - "uses': actions/checkout@${SHA}`).length, 1, 'mismatched quotes: unreadable, so reported even when pinned');
+  });
+
+  it('SEC-075: fails closed on flow mappings with a quoted key, and on any line mentioning uses it cannot read', () => {
+    for (const line of ['  - {"uses": actions/foo@v1}', "  - {'uses': actions/foo@v1}", '  - {uses: actions/foo@v1}', '  - name: x, uses: actions/foo@v1', '  - "uses" : ']) {
+      assert.equal(unpinned(line).length, 1, line);
+    }
+  });
+
   it('handles CRLF line endings', () => {
     assert.deepEqual(unpinned(`steps:\r\n  - uses: actions/checkout@v4\r\n  - uses: actions/checkout@${SHA}\r\n`), [{ line: 2, ref: 'actions/checkout@v4' }]);
   });
@@ -167,6 +182,15 @@ describe('checkoutProblems (persist-credentials, OA-002)', () => {
   it('passes a checkout with persist-credentials: false, with or without a comment', () => {
     assert.deepEqual(checkoutProblems(steps(`      - uses: ${co}`, '        with:', '          persist-credentials: false')), []);
     assert.deepEqual(checkoutProblems(steps(`      - uses: ${co}`, '        with:', '          fetch-depth: 0', '          persist-credentials: false # no token in .git')), []);
+  });
+
+  it('SEC-075: checks a checkout written with a quoted key', () => {
+    for (const key of ['"uses"', "'uses'"]) {
+      assert.deepEqual(checkoutProblems(steps(`      - ${key}: ${co}`, '        with:', '          persist-credentials: false')), [], key);
+      assert.equal(checkoutProblems(steps(`      - ${key}: ${co}`)).length, 1, `${key} without persist-credentials`);
+      assert.equal(checkoutProblems(steps('      - name: get', `        ${key}: ${co}`)).length, 1, `${key} after name, no persist`);
+      assert.deepEqual(checkoutProblems(steps('      - name: get', `        ${key}: ${co}`, '        with:', '          persist-credentials: false')), [], `${key} after name`);
+    }
   });
 
   it('passes true only with a same-line "# persist: <reason>"', () => {

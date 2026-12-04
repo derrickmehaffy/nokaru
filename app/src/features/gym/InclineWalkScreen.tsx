@@ -62,6 +62,7 @@ import {
 import { formatClock, shortDate } from './plan';
 import { ReadinessGate } from './ReadinessGate';
 import { Card, GymButton, Muted, StopSignsIconButton } from './ui';
+import { MusicRow } from './MusicRow';
 
 const TICK_MS = 250;
 const CHANGE_VIBRATION = [0, 400, 200, 400];
@@ -468,6 +469,8 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
             <GymButton testID="walk-skip" label={copy['cardio.skip']} onLongPress={skip} style={{ flexGrow: 1, flexBasis: half }} />
           ) : null}
         </View>
+        {/* Music buttons (Settings › Gym), when on: between Pause and End, away from the big numbers. */}
+        <MusicRow testID="walk-music" />
         <GymButton testID="walk-end" label={copy['cardio.end']} onPress={endEarly} />
       </View>
     );
