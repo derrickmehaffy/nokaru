@@ -3,7 +3,7 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type ReactElement, type RefObject } from 'react';
 import {
   AccessibilityInfo,
   Alert,
@@ -115,6 +115,8 @@ import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
 import { lastUsedBySlot, type GymKey } from './lastUsed';
 import { useRestAlerts } from './restAlerts';
+import { ensurePermission, notificationsNotNow, shouldAskNotifications } from './notify';
+import { PlanPreview } from './PlanPreview';
 import { exerciseInfo, rirFor, SLOT_EXERCISES, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
@@ -177,11 +179,8 @@ const MAX_WAIT_MS = 30_000;
  * draft. The screen then consumes the pick, after rendering (the Move card listens to it).
  */
 export function initDraft(db: Db, repeat: RepeatRequest | null = null): GymDraft {
-  const next = nextSequenceNo(db);
-  const saved = loadDraft();
-  // A repeat keeps the plan's number, so a saved one is told apart by its clientId (a kill between
-  // its save and clearing the draft).
-  if (saved && isOpenDraft(saved, next) && !(saved.repeatOf && sessionById(db, saved.clientId))) return saved;
+  const saved = openDraft(db);
+  if (saved) return saved;
   // "Do this again": built here, after the readiness gate, from the same inputs as a plan session.
   const again = repeat ? buildRepeatDraft(db, repeat) : null;
   if (again) {
@@ -193,6 +192,15 @@ export function initDraft(db: Db, repeat: RepeatRequest | null = null): GymDraft
   const draft = createDraft({ clientId: newId(), ...inputs });
   saveDraft(draft);
   return draft;
+}
+
+/** The session in progress (the stored draft, when it is still open), else null. */
+export function openDraft(db: Db): GymDraft | null {
+  const saved = loadDraft();
+  // A repeat keeps the plan's number, so a saved one is told apart by its clientId (a kill between
+  // its save and clearing the draft).
+  if (saved && isOpenDraft(saved, nextSequenceNo(db)) && !(saved.repeatOf && sessionById(db, saved.clientId))) return saved;
+  return null;
 }
 
 /** The session's gym as its sessions name it; a removed gym still matches its own history. */
@@ -262,6 +270,19 @@ export interface GymDayScreenProps {
   onOpenGymEquipment?: (gymClientId: string) => void;
   /** "Do this again" (startRepeat): with no session open, the new session repeats this saved one. */
   repeat?: RepeatRequest | null;
+  /**
+   * Whether the user asked to start (Move's Start, the plan preview's Start session, Do this again:
+   * sessionStart.ts). Without it and with no session in progress (a link, a reminder, a widget),
+   * nothing is created: the plan preview shows, and its Start session starts. A session in progress
+   * resumes either way. Default true (the screen alone, as in tests); the route passes its own.
+   */
+  start?: boolean;
+  /**
+   * Ask for notifications as a new session starts (after the readiness check, before the sets show):
+   * the app's own line first, then the system request; skippable. Never asked over a set. The route
+   * turns it on; default off.
+   */
+  askNotifications?: boolean;
 }
 
 /** The keep-awake tag: only the gym day holds it. */
@@ -282,20 +303,137 @@ function useGymKeepAwake(active: boolean) {
  * The gym day, gated by the readiness check inside the screen itself, so no
  * host wiring can open the plan while it's held.
  */
-export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment, repeat = null }: GymDayScreenProps) {
+export function GymDayScreen({
+  db,
+  onDone,
+  onSaved,
+  onExit,
+  keepAwake = true,
+  focused = true,
+  onAddGym,
+  onOpenGymEquipment,
+  repeat = null,
+  start = true,
+  askNotifications = false,
+}: GymDayScreenProps) {
   return (
     <ReadinessGate onExit={onExit ?? onDone} db={db}>
-      <GymDay
-        db={db}
-        onDone={onDone}
-        onSaved={onSaved}
-        keepAwake={keepAwake}
-        focused={focused}
-        onAddGym={onAddGym}
-        onOpenGymEquipment={onOpenGymEquipment}
-        repeat={repeat}
-      />
+      <SessionEntry db={db} start={start} askNotifications={askNotifications} onLeave={onExit ?? onDone} onAddGym={onAddGym}>
+        {(fromPreview) => (
+          <GymDay
+            db={db}
+            onDone={onDone}
+            onSaved={onSaved}
+            keepAwake={keepAwake}
+            focused={focused}
+            onAddGym={onAddGym}
+            onOpenGymEquipment={onOpenGymEquipment}
+            // Started from the plan preview shown here: the plan session it showed, not a repeat.
+            repeat={fromPreview ? null : repeat}
+          />
+        )}
+      </SessionEntry>
     </ReadinessGate>
+  );
+}
+
+type EntryPhase = 'preview' | 'checking' | 'ask' | 'day';
+
+/**
+ * What comes before the gym day's sets (QA 2's audit), inside the readiness gate so the check and its
+ * holds still come first:
+ * - a session in progress: the gym day, as before (a link resumes it);
+ * - no session and no Start tap (`start` false: a link, a reminder, a widget): the plan preview, with
+ *   its Start session; nothing is created until that tap;
+ * - a Start: with `askNotifications`, the one in-app line about the rest timer, then the system
+ *   request (only when not granted, not permanently denied, never asked and not put off); then the
+ *   gym day, which creates the session (initDraft).
+ */
+function SessionEntry({
+  db,
+  start,
+  askNotifications,
+  onLeave,
+  onAddGym,
+  children,
+}: {
+  db: Db;
+  start: boolean;
+  askNotifications: boolean;
+  onLeave?: () => void;
+  onAddGym?: () => void;
+  children: (fromPreview: boolean) => ReactElement;
+}) {
+  const { t } = useTheme();
+  // Decided once, as the screen opens: a session in progress opens as it is.
+  const [phase, setPhase] = useState<EntryPhase>(() =>
+    openDraft(db) !== null ? 'day' : !start ? 'preview' : askNotifications ? 'checking' : 'day',
+  );
+  const [fromPreview, setFromPreview] = useState(false);
+  useEffect(() => {
+    if (phase !== 'checking') return;
+    let live = true;
+    void shouldAskNotifications().then((ask) => {
+      if (live) setPhase(ask ? 'ask' : 'day');
+    });
+    return () => {
+      live = false;
+    };
+  }, [phase]);
+  if (phase === 'preview') {
+    return (
+      <PlanPreview
+        db={db}
+        onStart={() => {
+          setFromPreview(true);
+          setPhase(askNotifications ? 'checking' : 'day');
+        }}
+        onBack={() => onLeave?.()}
+        // Nothing to preview after all (another session opened meanwhile): leave, never start one.
+        onUnavailable={() => onLeave?.()}
+        onAddGym={onAddGym}
+      />
+    );
+  }
+  if (phase === 'checking') return <View testID="gym-starting" style={{ flex: 1, backgroundColor: t.gymBg }} />;
+  if (phase === 'ask') return <NotifAsk onDone={() => setPhase('day')} />;
+  return children(fromPreview);
+}
+
+/**
+ * The ask at Start: one line on why (the rest timer on the lock screen, a buzz when the rest ends),
+ * Continue (then the system request) or Not now (no rest notification; not offered again). Either way
+ * the gym day opens next.
+ */
+function NotifAsk({ onDone }: { onDone: () => void }) {
+  const { t } = useTheme();
+  const insets = useSafeAreaInsets();
+  const busy = useRef(false);
+  const go = () => {
+    if (busy.current) return;
+    busy.current = true;
+    void ensurePermission().finally(onDone);
+  };
+  const notNow = () => {
+    if (busy.current) return;
+    busy.current = true;
+    notificationsNotNow();
+    onDone();
+  };
+  return (
+    <View testID="gym-notif-ask" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+        <Card>
+          <View style={{ gap: 16 }}>
+            <Text testID="gym-notif-why" style={[body, { color: t.text }]}>
+              {copy['start.notif.why']}
+            </Text>
+            <GymButton testID="gym-notif-continue" primary label={copy['start.notif.continue']} onPress={go} />
+            <GymButton testID="gym-notif-not-now" label={copy['start.notif.notNow']} onPress={notNow} />
+          </View>
+        </Card>
+      </ScrollView>
+    </View>
   );
 }
 

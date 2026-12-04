@@ -389,6 +389,12 @@ export const copy = {
   'stop.summary': 'Stop and rest if you feel chest pain, dizziness or unusual breathlessness',
   'stop.open': 'Stop signs',
 
+  // App copy, new for sign-off (QA 2's audit): the ask at Start, before the sets show (the gym
+  // day's own card), then the system's notifications dialog. Not now: no rest notification.
+  'start.notif.why': 'The rest timer can show on your lock screen and buzz when your rest ends.',
+  'start.notif.continue': 'Continue',
+  'start.notif.notNow': 'Not now',
+
   // Summary
   'summary.title': 'Session saved',
   'summary.stats': '{min} min · {sets} {setsWord}',

@@ -973,6 +973,8 @@ describe('stale countdown (app swiped away mid-rest)', () => {
 });
 
 describe('first-rest prompts never overlap (Android)', () => {
+  // The notification permission is asked at Start (gymDayStart.test.tsx), never on a set tick (QA 2's
+  // audit): the first rest only checks it, and the Alarms & reminders sheet opens only when granted.
   beforeEach(() => {
     jest.replaceProperty(Platform, 'OS', 'android');
     setReadiness(CLEARED);
@@ -984,40 +986,28 @@ describe('first-rest prompts never overlap (Android)', () => {
     notif.requestPermissionsAsync.mockResolvedValue({ granted: true });
   });
 
-  function deferred<T>() {
-    let resolve!: (v: T) => void;
-    const promise = new Promise<T>((r) => (resolve = r));
-    return { promise, resolve };
-  }
-
-  it('asks notifications first, once; the Alarms & reminders sheet opens only after a yes', async () => {
-    const answer = deferred<{ granted: boolean }>();
-    notif.requestPermissionsAsync.mockReset().mockReturnValue(answer.promise);
+  it('granted (at Start): the first rest opens the Alarms & reminders sheet, and never asks for notifications', async () => {
+    notif.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
+    notif.requestPermissionsAsync.mockClear();
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
     await expand('chest-press');
     // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
     await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
-    await flush();
-    await flush();
-    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    notif.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
-    await act(async () => answer.resolve({ granted: true }));
     await flush();
     await flush();
     expect(screen.getByTestId('exact-alarm-sheet')).toBeTruthy();
-    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(notif.requestPermissionsAsync).not.toHaveBeenCalled();
   });
 
-  it('notifications denied: no exact-alarm sheet, and the ask stays unanswered for later', async () => {
-    notif.requestPermissionsAsync.mockReset().mockResolvedValue({ granted: false });
+  it('notifications not granted: a set tick asks nothing, no exact-alarm sheet, and that ask stays unanswered for later', async () => {
+    notif.requestPermissionsAsync.mockClear();
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
     await expand('chest-press');
     // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
     await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     await flush();
     await flush();
-    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(notif.requestPermissionsAsync).not.toHaveBeenCalled();
     expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
     expect(notif.getExactAlarmPermissionsAsync).not.toHaveBeenCalled();
     expect(Storage.getItemSync(EXACT_ASK_KEY)).toBeNull();

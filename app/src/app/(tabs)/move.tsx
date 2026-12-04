@@ -7,6 +7,7 @@ import { onPulled } from '@/data/sync';
 import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
 import { MoveSummary } from '@/features/gym';
 import { notifySessionsChanged } from '@/features/gym/data';
+import { requestStart } from '@/features/gym/sessionStart';
 import { useWidgetStartLink } from '@/features/widget/startLink';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -40,7 +41,11 @@ export default function Move() {
           db={db}
           refreshKey={focused}
           focused={focused}
-          onStart={() => router.push('/gym/day')}
+          // Start (or Resume): an explicit tap, so the gym day may create the session.
+          onStart={() => {
+            requestStart();
+            router.push('/gym/day');
+          }}
           onPlan={() => router.push('/gym/plan')}
           onWalk={() => router.push('/gym/walk')}
           onAddGym={() => router.push('/settings/gyms/add')}

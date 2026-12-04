@@ -21,7 +21,7 @@ import { body } from '@/theme/type';
 import { copy, fmt } from './copy';
 import { loadDraft, type RestState } from './draft';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
-import { ensurePermission, installForegroundHandler, onRestNotificationReceived, setRestNotification } from './notify';
+import { installForegroundHandler, mayNotify, onRestNotificationReceived, setRestNotification } from './notify';
 import { clearRestCountdown, showRestCountdown } from './restCountdown';
 import { GymButton } from './ui';
 
@@ -92,11 +92,11 @@ export function useRestAlerts(getRest: () => RestState | null, onActive?: () => 
     void setRestNotification(rest.endAt, doneTitle(), nextLine(rest));
     if (askedRef.current) return;
     askedRef.current = true;
-    // One prompt at a time: the notification permission first (the same in-flight request
-    // the scheduler awaits), and only after a yes the Alarms & reminders sheet. With
-    // notifications denied there is nothing to deliver on time: skip it, kv left unset.
+    // The notification permission is asked at Start, never here over a set (QA 2's audit): only
+    // with it granted does the Alarms & reminders sheet open. With notifications off there is
+    // nothing to deliver on time: skip it, kv left unset.
     void (async () => {
-      if (!(await ensurePermission())) return;
+      if (!(await mayNotify())) return;
       if (await shouldAskExactAlarm()) setAskOpen(true);
     })();
   }, []);
