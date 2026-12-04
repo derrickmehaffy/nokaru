@@ -116,13 +116,16 @@ describe('Recipes tab', () => {
     expect(screen.getByText('Over by 500 kcal')).toBeOnTheScreen();
   });
 
-  it('filters by tag and by what fits today', async () => {
+  it('filters by meal and by what fits today', async () => {
     await renderRouter(routes, { initialUrl: '/' });
     await screen.findByText('Protein oats');
+    // Meal ▾ opens a small menu of meals (any of them)
+    await fireEvent.press(screen.getByRole('button', { name: 'Meal' }));
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Dinner' }));
     await waitFor(() => expect(screen.queryByText('Protein oats')).toBeNull());
     expect(screen.getByText('Big lasagna')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Dinner' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Close the menu' }));
     await screen.findByText('Protein oats');
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Fits today' }));
     await waitFor(() => expect(screen.queryByText('Big lasagna')).toBeNull());

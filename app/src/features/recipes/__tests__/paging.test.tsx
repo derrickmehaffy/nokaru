@@ -226,10 +226,11 @@ describe('the Recipes screen over a paged library', () => {
     expect(screen.queryAllByText(/^Lunch \d{3}$/).length).toBeLessThan(250);
   });
 
-  it('a tag filter searches the whole library: the one snack is on page 3', async () => {
+  it('a meal filter searches the whole library: the one snack is on page 3', async () => {
     servePages(pages);
     await renderRouter(routes, { initialUrl: '/' });
     await waitFor(() => expect(useRecipes.getState().recipes).toHaveLength(250));
+    await fireEvent.press(screen.getByRole('button', { name: 'Meal' }));
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Snack' }));
     expect(await screen.findByText('Cottage cheese bowl')).toBeOnTheScreen();
     expect(screen.queryByText('Lunch 000')).toBeNull();
