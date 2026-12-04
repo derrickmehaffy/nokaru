@@ -4,6 +4,7 @@
  */
 import { Stack } from 'expo-router';
 import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
 import type { Profile } from '@nokaru/shared';
 
 import { setClock } from '@/data/clock';
@@ -111,6 +112,9 @@ it('one tap logs a recent meal again into the current slot, exact; Undo takes it
     'Log again: Greek yogurt and berries, 260 kcal',
     'Log again: Chicken bowl, 520 kcal',
   ]);
+  // 48 dp, with room above and below the text when it wraps at large text (QA 2 on #647)
+  const chip = StyleSheet.flatten(recent.getByRole('button', { name: 'Log again: Chicken bowl, 520 kcal' }).props.style);
+  expect(chip).toMatchObject({ minHeight: 48, paddingVertical: 8 });
 
   await fireEvent.press(recent.getByRole('button', { name: 'Log again: Chicken bowl, 520 kcal' }));
   await waitFor(() => expect(liveToday()).toHaveLength(1));

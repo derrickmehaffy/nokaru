@@ -69,5 +69,6 @@ const styles = StyleSheet.create({
   // chips tall ovals that spilled out of the box (device check on the cover). Only as tall as a chip.
   scroll: { flexGrow: 0 },
   row: { gap: 8, paddingRight: 8, alignItems: 'center' },
-  chip: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: radii.full },
+  // Room above and below a two-line chip at large text (QA 2 on #647); a one-line chip stays 48 dp
+  chip: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.full },
 });
