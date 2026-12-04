@@ -103,6 +103,7 @@ describe('seed data conventions', () => {
     caloriesPerServing: number;
     proteinPerServing: number;
     ingredients: Array<{ qty: string; name: string }>;
+    tags: string[];
   }>;
   const MEAT = /(steak|beef|chicken|sirloin|ribeye|filet|flank|skirt)/i;
 
@@ -134,10 +135,15 @@ describe('seed data conventions', () => {
     for (const r of steak) expect(r.summary).toMatch(/Swap the cut/);
   });
 
-  it('the protein powder is given per 31 g scoop with a label check, and is not marked unverified', () => {
-    const powder = seed.filter((r) => r.ingredients.some((i) => /protein powder/.test(i.name)));
+  it('the protein powder is given per scoop with a label check, and is not marked unverified', () => {
+    const powder = seed.filter(
+      (r) => r.tags.includes('protein-powder') || r.ingredients.some((i) => /protein powder|whey protein/.test(i.name)),
+    );
+    expect(powder.length).toBeGreaterThanOrEqual(3);
     for (const r of powder) {
-      expect(r.summary).toMatch(/120 kcal and 24 g protein per 31 g scoop/);
+      const text = JSON.stringify([r.summary, r.ingredients]);
+      expect(text).toMatch(/per (\d+ g )?scoop|check your scoop's label/);
+      expect(text).toMatch(/check your (tub|scoop)'s label/);
       expect(r.summary).not.toMatch(/unverified|assume/i);
     }
   });

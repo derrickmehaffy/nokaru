@@ -682,6 +682,32 @@ export const copy = {
   // App copy, new for sign-off: Save refused (should not happen; the edit stays open).
   'edit.failed': "Couldn't save that. Your changes are still here.",
 
+  // P5, the muscle map in the session review (muscle-map.md §3). The group names are Progress ›
+  // This week's sets' own (progress/MuscleSets.tsx), so the two screens say the same thing.
+  // App copy, new for sign-off: the card's heading, over the figure and the list.
+  'muscles.title': 'Muscles worked',
+  // App copy, new for sign-off: spoken, the groups drawn solid ("mainly Back, Chest").
+  'muscles.a11y.primary': 'mainly {list}',
+  // App copy, new for sign-off: spoken, the groups drawn light ("also Biceps, Rear shoulders").
+  'muscles.a11y.secondary': 'also {list}',
+  'muscle.back': 'Back',
+  'muscle.chest': 'Chest',
+  'muscle.front_shoulders': 'Front shoulders',
+  'muscle.rear_shoulders': 'Rear shoulders',
+  'muscle.biceps': 'Biceps',
+  'muscle.triceps': 'Triceps',
+  'muscle.quads': 'Quads',
+  'muscle.glutes': 'Glutes',
+  'muscle.hamstrings': 'Hamstrings',
+  'muscle.inner_thighs': 'Inner thighs',
+  // App copy, new for sign-off: Settings › Gym, the figure's body (a display preference, bodyFigureSetting.ts).
+  'settings.bodyFigure': 'Body figure',
+  // App copy, new for sign-off: under it.
+  'settings.bodyFigure.sub': 'The outline in your session review',
+  // App copy, new for sign-off: the two choices.
+  'settings.bodyFigure.male': 'Male',
+  'settings.bodyFigure.female': 'Female',
+
   // The recovery hint's line on the gym day and Today's gym card (P11; the line, "Go lighter today",
   // "Why?" and "Not today" are App 2's recoveryCopy). Words only: no numbers, scores or diagnosis.
   'recovery.lighter.on': 'Going lighter today: a set fewer on each lift. The plan stays as it is.',
@@ -690,6 +716,16 @@ export const copy = {
   'recovery.lighter.a11y.hint': 'Takes a set off each lift today only. The plan stays as it is.',
   'recovery.why.a11y.hint': 'Opens what this hint compares',
   'recovery.notToday.a11y.hint': 'Hides this until tomorrow',
+
+  // Music buttons (media controls level 1): a device setting, off by default; three icon-only
+  // buttons in the rest bar, a running warm-up or finisher, and the incline walk.
+  // App copy, new for sign-off: the Settings › Gym switch and its one-line description.
+  'settings.music': 'Music buttons on gym screens',
+  'settings.music.sub': "Play, pause and skip for the music app you're using",
+  // App copy, new for sign-off: the buttons' spoken labels (they show only an icon).
+  'music.previous': 'Previous track',
+  'music.playPause': 'Play or pause',
+  'music.next': 'Next track',
 } as const;
 
 export type CopyKey = keyof typeof copy;

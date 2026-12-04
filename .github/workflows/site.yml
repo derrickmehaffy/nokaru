@@ -3,13 +3,20 @@ name: site
 # Builds site/ (Astro, static) and deploys it to GitHub Pages at https://nokaru.app.
 # Actions are pinned by commit SHA (version in the comment); Dependabot or a manual bump updates both.
 # Only this workflow is path-filtered: app-checks and server-checks keep running on every PR.
+#
+# Which branch deploys (docs/ops/production-branch.md §2): the repository variable PAGES_BRANCH,
+# `main` when unset. Pushes to both branches build; only the deploy branch deploys. The owner switches
+# it in one sitting: Settings → Environments → github-pages → deployment branches (add production,
+# remove main), then Settings → Secrets and variables → Actions → Variables → PAGES_BRANCH =
+# production. Until then nothing changes: main deploys as before, and production only builds. The
+# environment's branch rule still refuses any other branch, whatever the variable says.
 on:
   push:
-    branches: [main]
+    branches: [main, production]
     paths:
       - 'site/**'
       - '.github/workflows/site.yml'
-  # PRs run the build job only (astro build, then scripts/check-static.mjs); deploy stays main-only.
+  # PRs run the build job only (astro build, then scripts/check-static.mjs); they never deploy.
   pull_request:
     paths:
       - 'site/**'
@@ -48,7 +55,8 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request'
+    # Only the deploy branch, and never a PR (a PR's ref is refs/pull/N/merge, so this holds anyway)
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', vars.PAGES_BRANCH || 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
