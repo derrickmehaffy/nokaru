@@ -4701,5 +4701,533 @@
       "dinner",
       "meal-prep"
     ]
+  },
+  {
+    "title": "Beef jerky, cheddar and apple snack plate",
+    "summary": "A no-cook snack plate: chewy beef jerky, sharp cheddar and crisp apple slices.",
+    "ingredients": [
+      {
+        "qty": "1 oz",
+        "name": "beef jerky"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, sliced"
+      },
+      {
+        "qty": "1/2",
+        "name": "apple, sliced"
+      }
+    ],
+    "steps": [
+      "Slice the apple and the cheese.",
+      "Plate with the jerky; packs well in a lunch box."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 280,
+    "proteinPerServing": 16,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Tuna-stuffed mini sweet peppers",
+    "summary": "Halved mini peppers filled with a lemony tuna salad. Crunchy, bright and ready in five minutes.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "light tuna in water, drained"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "lemon juice"
+      },
+      {
+        "qty": "6",
+        "name": "mini sweet peppers, halved and seeded"
+      },
+      {
+        "qty": "",
+        "name": "pepper and a pinch of paprika"
+      }
+    ],
+    "steps": [
+      "Mix the tuna, mayo, lemon juice and pepper.",
+      "Spoon into the pepper halves and dust with paprika."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 200,
+    "proteinPerServing": 30,
+    "tags": [
+      "snack",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Salted edamame with a cheese stick",
+    "summary": "A bowl of warm salted edamame with a mozzarella stick on the side.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "frozen shelled edamame"
+      },
+      {
+        "qty": "1",
+        "name": "part-skim mozzarella string cheese (1 oz)"
+      },
+      {
+        "qty": "",
+        "name": "flaky salt"
+      }
+    ],
+    "steps": [
+      "Microwave the edamame with a splash of water, covered, 2–3 minutes; drain.",
+      "Salt and eat warm with the cheese stick."
+    ],
+    "prepMinutes": 4,
+    "servings": 1,
+    "caloriesPerServing": 200,
+    "proteinPerServing": 20,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Cottage cheese ranch dip with crunchy vegetables",
+    "summary": "Cottage cheese blended smooth with ranch seasoning into a thick dip, with carrots, cucumber and peppers.",
+    "ingredients": [
+      {
+        "qty": "3/4 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "ranch dressing"
+      },
+      {
+        "qty": "1/4 tsp each",
+        "name": "garlic powder and dried dill"
+      },
+      {
+        "qty": "1",
+        "name": "carrot, cut into sticks"
+      },
+      {
+        "qty": "1/2",
+        "name": "cucumber, sliced"
+      },
+      {
+        "qty": "1/2",
+        "name": "red bell pepper, sliced"
+      }
+    ],
+    "steps": [
+      "Blend the cottage cheese, ranch, garlic powder and dill until completely smooth.",
+      "Serve with the vegetables; the dip keeps 3 days chilled."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 260,
+    "proteinPerServing": 20,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Strawberry banana protein smoothie",
+    "summary": "Thick and fruity: frozen strawberries, banana, milk and vanilla protein. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1 scoop",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1 cup",
+        "name": "frozen strawberries"
+      },
+      {
+        "qty": "1/2",
+        "name": "banana"
+      },
+      {
+        "qty": "",
+        "name": "ice"
+      }
+    ],
+    "steps": [
+      "Blend everything until smooth, adding ice for a thicker shake."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 350,
+    "proteinPerServing": 34,
+    "tags": [
+      "snack",
+      "breakfast",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Greek yogurt deviled eggs",
+    "summary": "Classic deviled eggs with the filling made from yolks, Greek yogurt and mustard. Six halves.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs, hard-boiled"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "yellow mustard"
+      },
+      {
+        "qty": "",
+        "name": "paprika, salt and pepper"
+      }
+    ],
+    "steps": [
+      "Halve the peeled eggs and pop the yolks into a bowl.",
+      "Mash the yolks with the yogurt, mustard, salt and pepper until smooth.",
+      "Spoon or pipe back into the whites and dust with paprika."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 240,
+    "proteinPerServing": 23,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Chocolate protein mug cake",
+    "summary": "A warm, fudgy single-serve cake from the microwave in about a minute. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 scoop",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "unsweetened cocoa powder"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "baking powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "maple syrup"
+      }
+    ],
+    "steps": [
+      "Whisk everything in a large greased mug until smooth.",
+      "Microwave 60–75 seconds, until just set in the middle.",
+      "Rest 1 minute before eating."
+    ],
+    "prepMinutes": 4,
+    "servings": 1,
+    "caloriesPerServing": 240,
+    "proteinPerServing": 32,
+    "tags": [
+      "snack",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Turkey and cheese snack quesadilla",
+    "summary": "A small, crisp quesadilla with deli turkey and melted mozzarella, with salsa to dip.",
+    "ingredients": [
+      {
+        "qty": "1",
+        "name": "8\" flour tortilla"
+      },
+      {
+        "qty": "2 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1 oz",
+        "name": "part-skim mozzarella, shredded"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      }
+    ],
+    "steps": [
+      "Fill half the tortilla with the turkey and cheese and fold.",
+      "Toast in a dry pan 2 minutes a side until crisp and melted.",
+      "Cut in wedges and dip in the salsa."
+    ],
+    "prepMinutes": 6,
+    "servings": 1,
+    "caloriesPerServing": 290,
+    "proteinPerServing": 20,
+    "tags": [
+      "snack",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Sage turkey breakfast patties with eggs and toast",
+    "summary": "Homemade sage-and-paprika turkey patties with two eggs and toast. Make the patties ahead: they keep 4 days.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "ground sage and smoked paprika"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "garlic powder"
+      },
+      {
+        "qty": "8",
+        "name": "large eggs"
+      },
+      {
+        "qty": "4 slices",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Mix the turkey with the sage, paprika, garlic powder, salt and pepper; shape 8 thin patties.",
+      "Cook in the oil over medium-high heat, 3 minutes a side, to 165°F (74°C).",
+      "Fry or scramble 2 eggs per serving and toast the bread.",
+      "Serve 2 patties, 2 eggs and a slice of toast each."
+    ],
+    "prepMinutes": 20,
+    "servings": 4,
+    "caloriesPerServing": 410,
+    "proteinPerServing": 38,
+    "tags": [
+      "breakfast",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Blueberry protein muffins",
+    "summary": "Twelve soft oat muffins with blueberries and vanilla protein. Freeze well; two make a breakfast. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "2 cups",
+        "name": "rolled oats, blended to flour"
+      },
+      {
+        "qty": "3 scoops",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1 cup",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "unsweetened applesauce"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "maple syrup"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "baking powder"
+      },
+      {
+        "qty": "1 cup",
+        "name": "blueberries (frozen is fine)"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 350°F (175°C) and line a 12-cup muffin tin.",
+      "Stir the oat flour, protein powder and baking powder together.",
+      "Whisk the eggs, yogurt, applesauce and maple syrup, then fold into the dry mix with the blueberries.",
+      "Fill the cups and bake until a toothpick comes out clean, 20–22 minutes. Two muffins per serving."
+    ],
+    "prepMinutes": 35,
+    "servings": 6,
+    "caloriesPerServing": 270,
+    "proteinPerServing": 23,
+    "tags": [
+      "breakfast",
+      "snack",
+      "meal-prep",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Turkey and pepper jack omelet with toast",
+    "summary": "A three-egg omelet with deli turkey, peppers and melted Monterey Jack, with a slice of toast.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs"
+      },
+      {
+        "qty": "2 oz",
+        "name": "deli turkey breast, chopped"
+      },
+      {
+        "qty": "1 oz",
+        "name": "pepper jack, shredded"
+      },
+      {
+        "qty": "1/4",
+        "name": "red bell pepper, diced"
+      },
+      {
+        "qty": "1 slice",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Soften the pepper in the butter for 2 minutes.",
+      "Pour in the beaten eggs and cook, lifting the edges, until nearly set.",
+      "Add the turkey and cheese to one half, fold, and cook 1 minute more.",
+      "Serve with the toast."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 500,
+    "proteinPerServing": 38,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Egg white and turkey English muffin sandwich",
+    "summary": "A drive-through-style breakfast sandwich at home: fluffy egg whites, deli turkey and cheddar on a toasted English muffin.",
+    "ingredients": [
+      {
+        "qty": "1",
+        "name": "whole-wheat English muffin"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "liquid egg whites"
+      },
+      {
+        "qty": "2 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1 slice",
+        "name": "cheddar (2/3 oz)"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Toast the muffin.",
+      "Cook the egg whites in a small greased pan or a mug in the microwave until set, about 2 minutes.",
+      "Warm the turkey in the pan for 30 seconds.",
+      "Stack the eggs, turkey and cheese in the muffin."
+    ],
+    "prepMinutes": 7,
+    "servings": 1,
+    "caloriesPerServing": 330,
+    "proteinPerServing": 32,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Black bean and egg breakfast tostadas",
+    "summary": "Crisp tostadas with mashed black beans, fried eggs, cottage cheese crumbles and salsa.",
+    "ingredients": [
+      {
+        "qty": "2",
+        "name": "corn tostada shells"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "black beans, drained and mashed"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "salsa"
+      },
+      {
+        "qty": "1/4 tsp",
+        "name": "ground cumin"
+      }
+    ],
+    "steps": [
+      "Warm the beans with the cumin and mash roughly.",
+      "Fry the eggs to your liking.",
+      "Spread the beans on the tostadas, top each with an egg, the cottage cheese and salsa."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 490,
+    "proteinPerServing": 35,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
   }
 ]

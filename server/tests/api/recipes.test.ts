@@ -295,6 +295,19 @@ const SHIPPED_TITLES: readonly string[] = [
   "Salmon cakes with lemon dill sauce",
   "Turkey and sweet potato hash",
   "Flank steak, black bean and pepper burrito bowls",
+  "Beef jerky, cheddar and apple snack plate",
+  "Tuna-stuffed mini sweet peppers",
+  "Salted edamame with a cheese stick",
+  "Cottage cheese ranch dip with crunchy vegetables",
+  "Strawberry banana protein smoothie",
+  "Greek yogurt deviled eggs",
+  "Chocolate protein mug cake",
+  "Turkey and cheese snack quesadilla",
+  "Sage turkey breakfast patties with eggs and toast",
+  "Blueberry protein muffins",
+  "Turkey and pepper jack omelet with toast",
+  "Egg white and turkey English muffin sandwich",
+  "Black bean and egg breakfast tostadas",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
@@ -384,5 +397,12 @@ describe('seed library growth (batches after the first 25)', () => {
     const batch6 = seed.slice(88, 100);
     expect(batch6).toHaveLength(12);
     for (const r of batch6) expect(r.tags).toContain('meal-prep');
+  });
+
+  it('carry the batch 7 values (spot checks against recipes.sources.md)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(by['Tuna-stuffed mini sweet peppers']).toMatchObject({ caloriesPerServing: 200, proteinPerServing: 30 });
+    expect(by['Blueberry protein muffins']).toMatchObject({ caloriesPerServing: 270, proteinPerServing: 23, servings: 6 });
+    expect(by['Egg white and turkey English muffin sandwich']).toMatchObject({ caloriesPerServing: 330, proteinPerServing: 32 });
   });
 });
