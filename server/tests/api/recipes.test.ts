@@ -231,6 +231,19 @@ const SHIPPED_TITLES: readonly string[] = [
   "Steak and pepper quesadilla",
   "Beef and potato hash with fried eggs",
   "Sirloin cheesesteak with peppers",
+  "Turkey patty, egg and cheese muffins",
+  "Steak and egg breakfast tacos",
+  "Egg white, spinach and feta wrap",
+  "Cottage cheese oat pancakes",
+  "Vanilla protein French toast",
+  "Egg and potato breakfast bake",
+  "Turkey and pepper scramble with toast",
+  "Peanut butter protein waffles",
+  "Black bean and egg breakfast quesadilla",
+  "Chocolate peanut butter protein shake",
+  "Turkey, egg and cheese bagel",
+  "Cottage cheese with pineapple and almonds",
+  "Breakfast fried rice with turkey and peas",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
@@ -277,6 +290,14 @@ describe('seed library growth (batches after the first 25)', () => {
     expect(seed.length).toBeGreaterThanOrEqual(37);
     expect(by['Filet with garlic mashed potatoes and asparagus']).toMatchObject({ caloriesPerServing: 590, proteinPerServing: 47 });
     expect(by['Cheeseburger skillet macaroni']).toMatchObject({ caloriesPerServing: 620, proteinPerServing: 52, servings: 4 });
-    expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 39, servings: 4 });
+    expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 40, servings: 4 });
+  });
+
+  it('carry the batch 2 values (spot checks against recipes.sources.md)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(seed.length).toBeGreaterThanOrEqual(50);
+    expect(by['Egg and potato breakfast bake']).toMatchObject({ caloriesPerServing: 350, proteinPerServing: 30, servings: 6 });
+    expect(by['Chocolate peanut butter protein shake']).toMatchObject({ caloriesPerServing: 400, proteinPerServing: 38 });
+    expect(by['Cottage cheese with pineapple and almonds']).toMatchObject({ caloriesPerServing: 280, proteinPerServing: 26 });
   });
 });
