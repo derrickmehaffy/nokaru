@@ -146,6 +146,13 @@ describe('movePaneLayout: the gym day rule on the tab width', () => {
     expect(movePaneLayout(COVER).wide).toBe(false);
     expect(movePaneLayout(540).wide).toBe(false);
   });
+
+  it('600–643 dp: the rail shows from 600, so its 88 dp leave too little for two panes (QA 1 on #649)', () => {
+    // 600 - 88 = 512 and 643 - 88 = 555, both under the 556 dp two panes need; 644 is the first that fits
+    expect(movePaneLayout(600).wide).toBe(false);
+    expect(movePaneLayout(643).wide).toBe(false);
+    expect(movePaneLayout(644).wide).toBe(true);
+  });
 });
 
 describe('the Move tab', () => {
