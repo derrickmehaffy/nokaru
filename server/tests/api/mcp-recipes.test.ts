@@ -66,12 +66,12 @@ afterAll(async () => {
 });
 
 describe('the recipes area', () => {
-  it('is its own area, read only for now, outside the legacy grant, and on the consent screen', () => {
-    expect(AREAS.recipes).toBe('read');
+  it('is its own area, up to write (mcp-recipes.md §4), outside the legacy grant, and on the consent screen', () => {
+    expect(AREAS.recipes).toBe('write');
     expect(UID_AREA[MINE]).toBe('recipes');
     expect(NOT_IN_LEGACY).toContain('recipes');
     expect(legacyAreas(true).recipes).toBeUndefined();
-    expect(CONSENT_AREAS.find((a) => a.key === 'recipes')).toMatchObject({ highest: 'read', health: false });
+    expect(CONSENT_AREAS.find((a) => a.key === 'recipes')).toMatchObject({ highest: 'write', health: false });
   });
 
   it('the tools are listed only with recipes granted: not for a legacy grant, nor for meals alone', async () => {

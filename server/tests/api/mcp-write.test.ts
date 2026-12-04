@@ -246,7 +246,7 @@ describe('mark_day_off (req. 11, 14)', () => {
 describe('insert-only (req. 11)', () => {
   it('no writer can update or delete a weigh-in or a day off', () => {
     const methods = writerMethods();
-    expect(methods.sort()).toEqual(['deleteMeal', 'logMeal', 'logWeight', 'markDayOff', 'updateMeal']);
+    expect(methods.sort()).toEqual(['createRecipe', 'deleteMeal', 'deleteRecipe', 'logMeal', 'logWeight', 'markDayOff', 'updateMeal', 'updateRecipe']);
     for (const m of methods) expect(m).not.toMatch(/^(update|delete|remove|edit|patch|set|restore|undo|upsert).*(Weight|WeighIn|DayOff|DaysOff)/i);
   });
 
