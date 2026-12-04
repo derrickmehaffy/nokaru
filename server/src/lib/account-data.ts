@@ -14,10 +14,11 @@ export { TOMBSTONE_RETENTION_DAYS };
  *   month's budget is the sum of its costs;
  * - the profile and the sign-in rows are the end-users plugin's (deleted with the user);
  * - the Claude connector's grants, codes and tokens: hard-deleted; its audit rows: kept, anonymised;
+ * - the food profile (food-profile.md §8.5): hard-deleted; the app's export reads it from `GET`;
  * - live gym logging's snapshot and commands (mcp-live-gym.md §9): hard-deleted. They're transient,
  *   so they're in no export.
  */
-export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo', 'api::mcp-change.mcp-change', 'api::mcp-confirm.mcp-confirm', ...LIVE_UIDS] as const;
+export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo', 'api::mcp-change.mcp-change', 'api::mcp-confirm.mcp-confirm', 'api::food-profile.food-profile', ...LIVE_UIDS] as const;
 const USAGE = 'api::ai-usage.ai-usage';
 
 type Knex = Core.Strapi['db']['connection'];

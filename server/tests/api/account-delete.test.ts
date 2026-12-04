@@ -57,6 +57,8 @@ async function seed(user: U) {
   await strapi.db.query('api::mcp-confirm.mcp-confirm').create({
     data: { owner: id, tokenHash: uuid().replace(/-/g, '').padEnd(64, '0'), grantId: 1, tool: 'delete_meal', argsHash: '0'.repeat(64), entryDocumentId: 'x', entryUpdatedAt: '0', expiresAt: new Date(Date.now() + 60_000) },
   });
+  // The food profile (food-profile.md §8.5): hard-deleted with the account
+  await strapi.db.query('api::food-profile.food-profile').create({ data: { owner: id, ownerId: id, cuisines: ['thai'], notes: 'Test note' } });
   return id;
 }
 

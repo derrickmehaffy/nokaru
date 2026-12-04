@@ -183,6 +183,10 @@ its tests:
   and cream cheese; `yogurt` excludes Greek yogurt; `beans` excludes green beans).
 - **`minor`:** phrases where the item is only a small part (`beef` → beef broth; `eggs` → egg
   noodles, mayo; `fish` → fish sauce). A minor match sorts lower and never leaves a recipe out.
+- **The order** (QA 3 on #669): remove the `exclude` phrases, then match and remove the `minor`
+  phrases, then match `include` on what's left. "Dry egg noodles" is only a minor `eggs` match
+  although "egg" is an include word, while "beef chuck and beef broth" is still a full `beef` match.
+  `matchLine` in `@nokaru/shared` does this, on words rather than patterns.
 - Phrases match as **whole words**, ignoring case, with an optional plural `s`/`es` on each word.
   A line is lowercased and folded (`toLocaleLowerCase('und')`) first.
 - The first table, checked against today's library (150 recipes):
@@ -236,7 +240,10 @@ as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
 ## 6. App-config and older apps
 
 - `GET /api/app-config` answers **`foodProfile: true`** (literal `true`) on a server with the
-  type. Without it, the app shows no entry point and never calls the endpoints. On a self-hosted or
+  type **and the feature switched on** (`NOKARU_FOOD_PROFILE`, `server/.env.example`). It stays
+  off until Site's privacy line is live (§8.5); while it's off, the flag is absent and the three
+  endpoints answer 404, as on a server without the type. Without the flag, the app shows no entry
+  point and never calls the endpoints. On a self-hosted or
   older server, nothing changes. The pinned app-config tests (notices, admin notices) are updated
   in the build PR.
 - **Older apps** never call the new endpoints, and no existing request or response changes.

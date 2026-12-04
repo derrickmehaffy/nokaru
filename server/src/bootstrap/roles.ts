@@ -88,6 +88,10 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::live-session.live.pending'),
   route('api::live-session.live.result'),
   route('api::me.me.patchProfile'),
+  // The food profile (food-profile.md §4): the caller's own row only; 404 while it's off
+  route('api::food-profile.food-profile.find'),
+  route('api::food-profile.food-profile.patch'),
+  route('api::food-profile.food-profile.remove'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
   ),
