@@ -407,3 +407,172 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
 | 1/4 tsp garlic powder | 1 | 3 | 0.2 | 171325 |
 | **Total** | | **472** | **31.8** | |
+
+## Batch 3: lunches (recipes 51–63)
+
+Same method as batch 1: USDA FoodData Central SR Legacy per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Tuna melt on whole wheat: 450 kcal · 44 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) light tuna in water, drained | 113 | 131 | 28.8 | 171986 |
+| 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
+| 1 tsp yellow mustard | 5 | 3 | 0.2 | 172234 |
+| 1 stalk celery, finely diced | 30 | 4 | 0.2 | 169988 |
+| 2 slices whole-wheat bread | 64 | 161 | 7.9 | 172688 |
+| 1 oz cheddar, sliced | 28 | 113 | 6.4 | 173414 |
+| **Total** | | **448** | **43.6** | |
+
+### Crispy salmon patties with side salad: 410 kcal · 45 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) pink salmon, drained, skinless and boneless | 142 | 193 | 34.9 | 173724 |
+| 1 large egg | 50 | 72 | 6.3 | 171287 |
+| 2 tbsp quick or rolled oats | 10 | 38 | 1.3 | 173904 |
+| 1 tsp lemon juice | 5 | 1 | 0.0 | 167747 |
+| 1/4 tsp garlic powder + 1/4 tsp onion powder | 1.5 | 5 | 0.2 | 171325 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| 3 oz romaine, chopped | 85 | 14 | 1.0 | 169247 |
+| 1/2 cup cherry tomatoes, halved | 75 | 14 | 0.7 | 170457 |
+| 1 tbsp Italian dressing | 15 | 36 | 0.1 | 171019 |
+| **Total** | | **412** | **44.6** | |
+
+### Turkey club wrap: 490 kcal · 35 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz deli turkey breast | 142 | 151 | 21.0 | 172941 |
+| 1 large (10") flour tortilla | 72 | 220 | 5.9 | 175037 |
+| 1 oz part-skim mozzarella, sliced | 28 | 71 | 6.8 | 170847 |
+| 1 cup shredded romaine | 30 | 5 | 0.4 | 169247 |
+| 1/2 tomato, sliced | 50 | 9 | 0.4 | 170457 |
+| 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
+| **Total** | | **492** | **34.6** | |
+
+### Roast beef and cheddar sandwich: 420 kcal · 40 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz deli roast beef | 142 | 163 | 26.4 | 174570 |
+| 2 slices whole-wheat bread | 64 | 161 | 7.9 | 172688 |
+| 1 slice cheddar (2/3 oz) | 19 | 77 | 4.4 | 173414 |
+| 2 tsp yellow or spicy brown mustard | 10 | 6 | 0.4 | 172234 |
+| 1/2 tomato, sliced | 50 | 9 | 0.4 | 170457 |
+| 1 leaf romaine | 20 | 3 | 0.2 | 169247 |
+| **Total** | | **420** | **39.8** | |
+
+### Steak cobb-style salad with ranch: 550 kcal · 43 g protein per serving · 20 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz top sirloin steak, raw weight | 142 | 285 | 28.8 | 168726 |
+| 1 large egg, hard-boiled | 50 | 72 | 6.3 | 171287 |
+| 5 oz romaine, chopped | 150 | 26 | 1.8 | 169247 |
+| 1/2 cup cherry tomatoes, halved | 75 | 14 | 0.7 | 170457 |
+| 1/2 cucumber, diced | 80 | 12 | 0.5 | 168409 |
+| 1/4 cup corn kernels | 36 | 31 | 1.2 | 169998 |
+| 1/2 oz cheddar, shredded | 14 | 56 | 3.2 | 173414 |
+| 2 tbsp light ranch dressing | 30 | 59 | 0.4 | 173593 |
+| **Total** | | **554** | **42.9** | |
+
+Hard-boiling a batch of eggs ahead keeps this at 20 minutes. The egg is counted raw (171287); boiling does not change it.
+
+### Greek beef rice bowl with tzatziki: 520 kcal · 45 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz 93% lean ground beef, raw weight | 142 | 216 | 29.5 | 173110 |
+| 3/4 cup cooked white rice | 119 | 155 | 3.2 | 168878 |
+| 1/2 cucumber (half grated for the sauce, half diced) | 80 | 12 | 0.5 | 168409 |
+| 1/2 cup cherry tomatoes, halved | 75 | 14 | 0.7 | 170457 |
+| 1 oz feta, crumbled | 28 | 74 | 4.0 | 173420 |
+| 1/4 cup plain nonfat Greek yogurt (for the sauce) | 70 | 41 | 7.1 | 170894 |
+| 1 clove garlic, grated | 3 | 4 | 0.2 | 169230 |
+| 1 tsp lemon juice | 5 | 1 | 0.0 | 167747 |
+| **Total** | | **517** | **45.2** | |
+
+Dried oregano (1 g, about 3 kcal) is left out of the total.
+
+### Tuna pasta salad with peas: 410 kcal · 35 g protein per serving · 20 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 cans (5 oz each) light tuna in water, drained | 340 | 394 | 86.7 | 171986 |
+| 8 oz dry short pasta (rotini or shells) | 227 | 842 | 29.5 | 169736 |
+| 1 cup frozen peas | 145 | 113 | 7.5 | 170017 |
+| 2 stalks celery, diced | 100 | 14 | 0.7 | 169988 |
+| 1/3 cup light mayonnaise | 80 | 190 | 0.3 | 173594 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
+| 2 tsp yellow mustard | 10 | 6 | 0.4 | 172234 |
+| **Total (whole recipe)** | | **1646** | **139.4** | |
+
+### Tuna and white bean salad: 390 kcal · 40 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) light tuna in water, drained | 113 | 131 | 28.8 | 171986 |
+| 1/2 cup white beans (cannellini), rinsed | 130 | 148 | 9.4 | 175204 |
+| 1/2 cucumber, diced | 80 | 12 | 0.5 | 168409 |
+| 1/2 cup cherry tomatoes, halved | 75 | 14 | 0.7 | 170457 |
+| 2 tbsp fresh parsley, chopped | 8 | 3 | 0.2 | 170416 |
+| 2 tsp olive oil | 9 | 80 | 0.0 | 171413 |
+| 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
+| **Total** | | **391** | **39.7** | |
+
+White beans use the canned entry (175204), drained.
+
+### BBQ turkey burger with crunchy slaw: 470 kcal · 33 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz 93% lean ground turkey, raw weight | 142 | 213 | 26.6 | 172850 |
+| 1 hamburger bun | 50 | 140 | 4.9 | 172796 |
+| 2 tbsp barbecue sauce | 34 | 58 | 0.3 | 174523 |
+| 1 cup shredded cabbage (coleslaw mix) | 100 | 25 | 1.3 | 169975 |
+| 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
+| 1 tsp cider vinegar | 5 | 1 | 0.0 | 173469 |
+| **Total** | | **473** | **33.1** | |
+
+### Turkey and provolone hoagie: 530 kcal · 36 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz deli turkey breast | 142 | 151 | 21.0 | 172941 |
+| 1 hoagie or French roll (about 3 oz) | 85 | 235 | 7.3 | 172795 |
+| 1 oz provolone | 28 | 98 | 7.2 | 170850 |
+| 1 cup shredded romaine | 30 | 5 | 0.4 | 169247 |
+| 1/2 tomato, sliced | 50 | 9 | 0.4 | 170457 |
+| 1 tbsp Italian dressing | 15 | 36 | 0.1 | 171019 |
+| **Total** | | **534** | **36.4** | |
+
+### Sriracha ranch chicken wrap: 540 kcal · 39 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz boneless, skinless chicken breast, raw weight, sliced thin | 142 | 170 | 31.9 | 171077 |
+| 1 tbsp sriracha | 16 | 15 | 0.3 | 171186 |
+| 1 tsp honey | 7 | 21 | 0.0 | 169640 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| 1 large (10") flour tortilla | 72 | 220 | 5.9 | 175037 |
+| 1 cup shredded romaine | 40 | 7 | 0.5 | 169247 |
+| 1 stalk celery, thinly sliced | 30 | 4 | 0.2 | 169988 |
+| 2 tbsp light ranch dressing | 30 | 59 | 0.4 | 173593 |
+| **Total** | | **536** | **39.3** | |
+
+### Extra-protein egg salad sandwich: 470 kcal · 38 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 large eggs, hard-boiled | 150 | 214 | 18.9 | 171287 |
+| 2 extra hard-boiled egg whites | 66 | 34 | 7.2 | 172183 |
+| 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
+| 2 tbsp plain nonfat Greek yogurt | 35 | 21 | 3.6 | 170894 |
+| 1 tsp yellow mustard | 5 | 3 | 0.2 | 172234 |
+| 1 stalk celery, finely diced | 30 | 4 | 0.2 | 169988 |
+| 2 slices whole-wheat bread | 64 | 161 | 7.9 | 172688 |
+| **Total** | | **474** | **38.0** | |
+
+Uses pre-boiled eggs; 10 minutes assumes they are cooked. Eggs are counted raw (171287, 172183).
+
+### Beef and cheddar loaded baked potato: 570 kcal · 40 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 large russet potato (about 9 oz) | 250 | 198 | 5.3 | 170027 |
+| 4 oz 93% lean ground beef, raw weight | 113 | 172 | 23.5 | 173110 |
+| 1 tsp chili powder | 2.7 | 8 | 0.4 | 171319 |
+| 1 oz cheddar, shredded | 28 | 113 | 6.4 | 173414 |
+| 3.5 oz broccoli florets | 100 | 34 | 2.8 | 170379 |
+| 2 tbsp reduced-fat sour cream | 30 | 40 | 0.9 | 171256 |
+| 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
+| **Total** | | **573** | **39.8** | |
