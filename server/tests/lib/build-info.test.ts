@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ARCHIVE_FILE, buildCommit, COMMIT_VARIABLES, resetBuildCommit, shortSha } from '../../src/lib/build-info';
 
 const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'write-build-info.mjs');
+const FINGERPRINT_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'source-fingerprint.mjs');
 /** A test identity, with signing and hooks off so a developer's global git config can't fail a test commit. */
 const GIT_ID = ['-c', 'user.email=t@example.test', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
 
@@ -95,6 +96,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
     const scripts = path.join(appDir, 'scripts');
     execFileSync('mkdir', ['-p', scripts]);
     writeFileSync(path.join(scripts, 'write-build-info.mjs'), readFileSync(SCRIPT));
+    writeFileSync(path.join(scripts, 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
     if (withGit) {
       execFileSync('git', ['init', '-q'], { cwd: appDir });
       execFileSync('git', [...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: appDir });
@@ -141,6 +143,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
     const scripts = path.join(appDir, 'scripts');
     execFileSync('mkdir', ['-p', scripts]);
     writeFileSync(path.join(scripts, 'write-build-info.mjs'), readFileSync(SCRIPT));
+    writeFileSync(path.join(scripts, 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
     const out = execFileSync(process.execPath, [path.join(scripts, 'write-build-info.mjs')], { cwd: appDir, env: { PATH: '', HOME: process.env.HOME ?? '' } }).toString();
     return { out, info: JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { commit: string } };
   };
@@ -212,6 +215,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       const outerSha = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: outer }).toString().trim();
       writeFileSync(path.join(appDir, ARCHIVE_FILE), 'abcdef1234567890abcdef1234567890abcdef12\n');
       writeFileSync(path.join(appDir, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      writeFileSync(path.join(appDir, 'scripts', 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
       const log = execFileSync(process.execPath, [path.join(appDir, 'scripts', 'write-build-info.mjs')], {
         cwd: appDir,
         env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GIT_CEILING_DIRECTORIES: base },
@@ -234,6 +238,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       execFileSync('git', [...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: base });
       const expected = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: base }).toString().trim();
       writeFileSync(path.join(base, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      writeFileSync(path.join(base, 'scripts', 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
       const log = execFileSync(process.execPath, [path.join(base, 'scripts', 'write-build-info.mjs')], {
         cwd: base,
         env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GIT_CEILING_DIRECTORIES: path.dirname(base) },
