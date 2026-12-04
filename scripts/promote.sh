@@ -15,7 +15,8 @@
 #     The promotion check accepts exactly that shape.
 #   A conflict with production (a rollback, then a change to the same lines on main) also gets the
 #   sync form: its merge into production is trivial, so nothing is ever resolved by hand.
-# The PR is merged by hand, with a merge commit, once the `promotion` status is green.
+# The PM merges it with scripts/promote-merge.sh <PR> once `promotion` is green: that checks the
+# status came from production's promotion.yml, then merges with a merge commit pinned to the head.
 #
 # NOKARU_REPO overrides the repository (default derrickmehaffy/nokaru).
 # Tested by scripts/promote.test.mjs (node --test scripts/promote.test.mjs).
@@ -84,7 +85,7 @@ trap 'rm -f "$BODY"' EXIT
   [ "$KIND" = sync ] && echo "
 Production had a rollback, so an ordinary merge would keep part of the revert. The head is a sync commit: main's tree, with parents \`$SHA\` and production's head \`$PROD\`."
   echo "
-Merge by hand **with a merge commit** once \`promotion\` is green. Then watch production-verify.
+Merge with \`scripts/promote-merge.sh <this PR>\` once \`promotion\` is green (a merge commit pinned to this head, only if the status came from production's promotion.yml). Then watch production-verify.
 
 Since the last promotion (server and site first):
 

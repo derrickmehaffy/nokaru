@@ -193,12 +193,12 @@ describe('pm-automerge.sh', () => {
     }
   });
 
-  it('refuses any PR into production (exit 6), pointing at --merge, before any other check', () => {
+  it('refuses any PR into production (exit 6), pointing at promote-merge.sh, before any other check', () => {
     for (const [branch, title] of [['promote/abc1234', 'chore(release): promote abc1234 to production'], ['rollback/abc1234', 'revert: x'], ['feature', 'docs: x']]) {
       const r = run({ base: 'production', branch, title });
       assert.equal(r.status, 6, `${branch} / ${title}`);
       assert.match(r.stderr, /into production/);
-      assert.match(r.stderr, /gh pr merge 42 --repo derrickmehaffy\/nokaru --merge/);
+      assert.match(r.stderr, /scripts\/promote-merge\.sh 42 /);
       assert.ok(!r.merged);
       assert.doesNotMatch(r.calls, /\/files\?per_page/, 'refused before listing files');
     }

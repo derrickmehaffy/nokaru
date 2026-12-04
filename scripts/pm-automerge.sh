@@ -32,7 +32,7 @@ HEAD=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
 # A PR into production is a deploy: always by hand, with a merge commit (checked before anything else)
 BASE=$(gh pr view "$N" --repo "$R" --json baseRefName --jq .baseRefName)
 if [ "$BASE" = production ]; then
-  echo "REFUSED: #$N is into production, which deploys. Merge it by hand with a merge commit once promotion is green: gh pr merge $N --repo $R --merge" >&2
+  echo "REFUSED: #$N is into production, which deploys. Merge it with scripts/promote-merge.sh $N once promotion is green (it checks the status is genuine, then merges with a merge commit pinned to the head)." >&2
   exit 6
 fi
 # Release PRs merge with a merge commit (docs/release-github.md), never a squash
