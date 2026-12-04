@@ -39,8 +39,10 @@ export function FoodsScreen() {
     setHidden((h) => new Set(h).add(id));
     showToast('Food deleted', unhide, () => {
       deleteFood(db, id)
-        .catch((e: unknown) => console.warn('foods: could not delete', errorKind(e)))
-        .finally(unhide);
+        .catch((e: unknown) => {
+          console.warn('foods: could not delete', errorKind(e));
+          unhide();
+        });
     });
   };
   const removeRef = useRef(remove);
