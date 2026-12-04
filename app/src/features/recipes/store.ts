@@ -36,6 +36,8 @@ interface RecipesState {
   loading: boolean;
   /** A first read is still fetching pages: what shows is the start of the library. */
   paging: boolean;
+  /** A first read failed after some pages: what shows is only part of the library (not cached). */
+  incomplete: boolean;
   /** The last read failed (offline, or the server). What is cached still shows. */
   failed: boolean;
 }
@@ -50,7 +52,7 @@ function load(): Pick<RecipesState, 'recipes' | 'fetchedAt'> {
   }
 }
 
-export const useRecipes = create<RecipesState>()(() => ({ ...load(), loading: false, paging: false, failed: false }));
+export const useRecipes = create<RecipesState>()(() => ({ ...load(), loading: false, paging: false, incomplete: false, failed: false }));
 
 let inFlight: Promise<void> | null = null;
 
@@ -76,7 +78,7 @@ export function refreshRecipes(opts: { force?: boolean } = {}): Promise<void> {
       }
       if (page === MAX_RECIPE_PAGES) console.warn('recipes: stopped at the page bound (MAX_RECIPE_PAGES); the rest of the library is not read');
       const recipes = [...byId.values()];
-      useRecipes.setState({ recipes, fetchedAt: t, loading: false, paging: false, failed: false });
+      useRecipes.setState({ recipes, fetchedAt: t, loading: false, paging: false, incomplete: false, failed: false });
       try {
         Storage.setItemSync(RECIPES_CACHE_KEY, JSON.stringify({ fetchedAt: t, recipes }));
       } catch {
@@ -85,7 +87,7 @@ export function refreshRecipes(opts: { force?: boolean } = {}): Promise<void> {
     } catch (e) {
       console.warn('recipes: could not read the library', errorKind(e));
       // A first run keeps the pages it got on screen (not cached: the next open reads again)
-      useRecipes.setState({ loading: false, paging: false, failed: true, ...(showPages && byId.size > 0 ? { recipes: [...byId.values()] } : {}) });
+      useRecipes.setState({ loading: false, paging: false, failed: true, ...(showPages && byId.size > 0 ? { recipes: [...byId.values()], incomplete: true } : {}) });
     }
   })().finally(() => {
     inFlight = null;
@@ -105,5 +107,5 @@ export function resetRecipes(): void {
     // ignore
   }
   inFlight = null;
-  useRecipes.setState({ recipes: [], fetchedAt: null, loading: false, paging: false, failed: false });
+  useRecipes.setState({ recipes: [], fetchedAt: null, loading: false, paging: false, incomplete: false, failed: false });
 }
