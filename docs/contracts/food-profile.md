@@ -68,7 +68,8 @@ the server alike.
   `lentils`, `proteinPowder`, `jerky`.
 - `Dairy`: `milk`, `cheese`, `greekYogurt`, `yogurt`, `cottageCheese`, `butter`.
 - `AvoidScope`: `any` (none at all), `visible` (fine blended or powdered), `plain` (fine cooked
-  into something).
+  into something). Each name says **when the item is avoided**: `any` always; `visible` only when
+  you can see it; `plain` only on its own.
 - `Texture`: `mushy`, `slimy`, `chewy`, `crunchy`, `creamy`, `gritty`.
 - `Equipment`: `stovetop`, `oven`, `airFryer`, `microwave`, `slowCooker`, `pressureCooker`,
   `grill`, `blender`, `riceCooker`, `sheetPan`.
@@ -119,7 +120,11 @@ One question per screen, at least 48 dp rows, with **Skip** the same size as **N
 9. How do you like to cook: fresh each time, batch the parts, full meal prep, or a mix?
 10. Is the same lunch most days fine?
 
-Then "Anything else?", free text, optional. The app copy follows health-copy.md: no "healthy",
+Then "Anything else?", free text, optional.
+
+**Left out on purpose, compared with food-ideas.md §1:** eating out (nothing in v1 ranks by it,
+since recipes are home cooking) and the **form** of each protein (deferred to §9). The privacy line
+in §8.5 leaves both out too. The app copy follows health-copy.md: no "healthy",
 "good" or "bad" food, no "eat better". "We'll show recipes that suit you first" is fine.
 
 **No allergy question.** A free-text avoid list can't promise anything about ingredients, traces
@@ -160,10 +165,66 @@ calls a recipe safe.
 The server only stores and returns the profile. The app ranks, so every rule is local and
 testable, and nothing more about the user goes to the server:
 
-- **Left out:** a recipe with an ingredient matching an `avoid` item with scope `any`, or a
-  protein or dairy item rated `avoid`. Matching is whole-word and ignores case and plurals.
-- **Lower:** a match with scope `visible` or `plain`, or `hiddenOnly`. The app can't tell how an
-  ingredient is used, so it doesn't drop those, only sorts them after the rest.
+- **Left out:** a recipe with a **full** match (below) for a protein or dairy item rated `avoid`,
+  or for an `avoid` item with scope `any`.
+- **Lower:** a **minor** match for an item rated `avoid` or an `avoid` item with scope `any`; any
+  match for scope `visible` or `plain`; any match for an item rated `hiddenOnly`. The app can't
+  tell how an ingredient is used, so it doesn't drop those, only sorts them after the rest.
+
+**Matching an ingredient line.** The closed item names (`fish`, `butter`) mostly don't appear in
+ingredient lines ("light tuna in water", "peanut butter"), so each `Protein` and `Dairy` item has a
+word table in `@nokaru/shared` (`PROTEIN_WORDS`, `DAIRY_WORDS`), shared by the app's ranking and
+its tests:
+
+- **`include`:** phrases that mean the item (`fish` → fish, tuna, salmon, cod, tilapia, halibut,
+  trout, sardine, anchovy).
+- **`exclude`:** phrases removed from the line before matching, because they mean something else
+  (`butter` excludes peanut, almond, nut, apple and cocoa butter; `cheese` excludes cottage cheese
+  and cream cheese; `yogurt` excludes Greek yogurt; `beans` excludes green beans).
+- **`minor`:** phrases where the item is only a small part (`beef` → beef broth; `eggs` → egg
+  noodles, mayo; `fish` → fish sauce). A minor match sorts lower and never leaves a recipe out.
+- Phrases match as **whole words**, ignoring case, with an optional plural `s`/`es` on each word.
+  A line is lowercased and folded (`toLocaleLowerCase('und')`) first.
+- The first table, checked against today's library (150 recipes):
+
+| Item | include | exclude | minor |
+|---|---|---|---|
+| `chicken` | chicken | | chicken broth, chicken stock |
+| `beef` | beef, steak, sirloin, ribeye, filet mignon, brisket, chuck roast | salmon steak, tuna steak, cauliflower steak | beef broth, beef stock |
+| `pork` | pork, ham, bacon, prosciutto, chorizo | turkey bacon, turkey ham | |
+| `turkey` | turkey | | |
+| `fish` | fish, tuna, salmon, cod, tilapia, halibut, trout, sardine, anchovy, anchovies | shellfish | fish sauce |
+| `shellfish` | shellfish, shrimp, prawn, crab, lobster, scallop, mussel, clam, oyster | | oyster sauce |
+| `eggs` | egg, egg white, egg yolk | | egg noodles, mayo, mayonnaise |
+| `tofu` | tofu | | |
+| `beans` | bean, black beans, kidney beans, pinto beans, white beans, cannellini, chickpea, garbanzo, edamame | green beans, vanilla bean, coffee beans, jelly beans | |
+| `lentils` | lentil | | |
+| `proteinPowder` | protein powder, whey protein, casein protein, plant protein | | |
+| `jerky` | jerky | | |
+| `milk` | milk, buttermilk | almond, oat, soy, coconut and rice milk | |
+| `cheese` | cheese, cheddar, mozzarella, parmesan, feta, ricotta, pepper jack | cottage cheese, cream cheese | |
+| `greekYogurt` | greek yogurt, skyr | | |
+| `yogurt` | yogurt | greek yogurt | |
+| `cottageCheese` | cottage cheese | | |
+| `butter` | butter, ghee | peanut, almond, nut, apple, cocoa and sunflower seed butter | |
+
+- Sour cream, cream and kefir are in no Dairy item, so no dairy answer touches them.
+- **Tests (in the build, against `server/data/recipes.json`):**
+  - every recipe has at least one full match for some `Protein` or `Dairy` item (today, all 150
+    do; the 7 without a `Protein` match are cottage cheese and Greek yogurt recipes);
+  - QA 3's cases: "peanut butter" matches no `butter`; "2% cottage cheese" matches `cottageCheese`
+    and not `cheese`; "nonfat Greek yogurt" matches `greekYogurt` and not `yogurt`; "dry egg
+    noodles" is only a minor `eggs` match; tuna and salmon lines match `fish`;
+  - a watch-list of protein words the table doesn't cover yet (lamb, bison, venison, duck, goat,
+    seitan, tempeh) fails if a library recipe uses one, so a new recipe batch can't add an
+    unmapped protein quietly. Recipes is told when it lands.
+- The table can grow like a closed set (§2): a new phrase changes ranking only, not the stored data,
+  so it needs no flag.
+
+**Free-text `avoid` items** use plain token matching (§8a): the item's words, whole-word, ignoring
+case and a plural `s`/`es`, with no exclusions. One exception: when the folded item equals a table
+item's name or one of its `include` phrases, the app uses that table row instead. So "fish" typed
+as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
 - **Higher:** proteins rated `love` or `like`, and `prepMinutes` within `weeknightMinutes`.
 - **Not used yet:** `cuisines`, `equipment`, `spice` and `textures`. Recipes have no such tags
   today; the 1.9 recipe fields (equipment, keeps N days) and later tagging will use them. They're
@@ -201,6 +262,14 @@ testable, and nothing more about the user goes to the server:
    Answers apply to ranking at once, offline too. The patch carries only changed fields, and an
    array field is replaced whole (§4), so a second device's change to a different field isn't
    overwritten. For the same field, the last write wins.
+   **After "Clear my answers":** `DELETE` is a hard delete and a `PATCH` creates the profile, so
+   another device's pending patch would bring back a partial profile. To stop that, before sending
+   a pending patch the app reads `GET`. If it answers `{ data: null }` while this device holds a
+   profile it once synced from the server, the profile was cleared elsewhere: the app drops the
+   pending patch and its local copy. A device that never synced one sends its patch as usual. A
+   clear landing between that `GET` and the `PATCH` can still recreate a partial profile; that
+   narrow race is accepted in v1. "Clear my answers" itself needs the network, since it waits for
+   `DELETE`.
 4. **Abuse:**
    - one profile per user, owner-scoped, never public;
    - one row per user, enforced by a unique `ownerId` (§2);
