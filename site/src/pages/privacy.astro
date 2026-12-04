@@ -14,7 +14,7 @@ const updated = '2026-12-04';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>4 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* This policy describes the app and server as of v1.7.0 (2026-12-03): the recovery hint (#493), total calories when no active calories are recorded (#551), logging sets by voice through the gym connector (#545, #562). Barcode lookup at Open Food Facts (#406, #412, #416) since 2026-12-03, live when a server turns it on. The Recipes connector area (#627) since 2026-12-04, with adding, editing and deleting your own recipes (#650) live when that server release deploys. */}
+    {/* This policy describes the app and server as of v1.7.0 (2026-12-03): the recovery hint (#493), total calories when no active calories are recorded (#551), logging sets by voice through the gym connector (#545, #562). Barcode lookup at Open Food Facts (#406, #412, #416) since 2026-12-03, live when a server turns it on. The Recipes connector area, read only (#627), since 2026-12-04. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
@@ -150,6 +150,7 @@ const updated = '2026-12-04';
       <li><strong>They're lost if the phone is lost or reset,</strong> since they're kept nowhere else.</li>
     </ul>
 
+    {/* HELD: Claude adding, editing and deleting your own recipes (server #650). Live at the 1.8 cut, before the app release with recipe rows in Changes by Claude and before #650 deploys. */}
     <h2 id="connector">The Claude connector</h2>
     <p>
       You can connect Claude to your Nokaru account, so you can ask it about your progress (for
