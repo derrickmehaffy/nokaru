@@ -214,6 +214,28 @@ describe('preview, then confirm (§6a)', () => {
     expect(answers.filter((a) => a.result?.isError).map(errorOf)).toEqual([CONFIRM_ERRORS.confirm_invalid]);
   });
 
+  it('a token is bound to its tool: the same arguments on another tool are confirm_invalid, and it stays pending for its own', async () => {
+    const { grantId } = await issueGrant(alice, WRITE_ALL);
+    const meal = await mealOf(alice);
+    const args = { documentId: meal.documentId, description: 'Tool-bound soup' };
+    const { confirmToken } = await issueConfirm(getStrapi(), { userId: alice.id, grantId, tool: TOOL }, args, meal);
+    await expect(claimConfirm(getStrapi(), { userId: alice.id, grantId, tool: 'another_tool' }, confirmToken, args)).rejects.toThrow(CONFIRM_ERRORS.confirm_invalid);
+    expect((await q(CONFIRM).findOne({ where: { tokenHash: sha256(confirmToken) } })).usedAt).toBeNull();
+    await expect(claimConfirm(getStrapi(), { userId: alice.id, grantId, tool: TOOL }, confirmToken, args)).resolves.toMatchObject({ entryDocumentId: meal.documentId });
+  });
+
+  it('two claims of one token at once: exactly one resolves (lib, no write to stop the second)', async () => {
+    const { grantId } = await issueGrant(alice, WRITE_ALL);
+    const meal = await mealOf(alice);
+    const scope = { userId: alice.id, grantId, tool: TOOL };
+    const args = { documentId: meal.documentId, description: 'Raced soup' };
+    const { confirmToken } = await issueConfirm(getStrapi(), scope, args, meal);
+    const results = await Promise.allSettled([claimConfirm(getStrapi(), scope, confirmToken, args), claimConfirm(getStrapi(), scope, confirmToken, args)]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(rejected.map((r) => (r.reason as Error).message)).toEqual([CONFIRM_ERRORS.confirm_invalid]);
+  });
+
   it('the claim is burned in its own step, before the write (lib)', async () => {
     const { grantId } = await issueGrant(alice, WRITE_ALL);
     const meal = await mealOf(alice);
