@@ -4,12 +4,13 @@
  * app was opened with). Only `gym-rest-done` / `log-planned` is handled; every other category or
  * action is left alone, untouched and not dismissed.
  *
- * Quiet by rule (Security): no network, no error notification, no logging of ids or numbers (one
+ * A signed-out phone refuses (the nonce is used up, as for every refusal). Quiet by rule (Security): no network, no error notification, no logging of ids or numbers (one
  * fixed line if something throws). It never creates or starts a session: with no matching draft it
  * does nothing. Ours is always dismissed after handling, whatever the outcome (one tick per
  * notification).
  */
 import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
 import { AppState } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
@@ -25,10 +26,25 @@ import {
   parseResponse,
   readRestAction,
   restActionPlan,
+  TOKEN_KEY,
 } from './restAction';
 import { showRestCountdown } from './restCountdown';
 
 export type RestActionOutcome = 'ignored' | 'refused' | 'ticked';
+
+/**
+ * Someone is signed in: the session token is in SecureStore, as the API client reads it. Sign-out
+ * keeps the draft and auth.userId (the same account comes back to them), so this is what tells a
+ * signed-out phone apart. Only whether it exists; the token itself isn't used. A failed read is
+ * signed out.
+ */
+async function signedIn(): Promise<boolean> {
+  try {
+    return !!(await SecureStore.getItemAsync(TOKEN_KEY));
+  } catch {
+    return false;
+  }
+}
 
 async function dismiss(identifier: string | null): Promise<void> {
   if (!identifier) return;
@@ -49,11 +65,14 @@ export async function handleRestActionResponse(raw: unknown): Promise<RestAction
   if (!isLogPlanned(r)) return 'ignored';
   let ticked: GymDraft | null = null;
   try {
+    // Read first: from here to the save nothing awaits, so a second delivery of this press finds
+    // the nonce used up.
+    const session = await signedIn();
     const pending = readRestAction();
     if (pending && r.data && r.data.nonce === pending.nonce) {
       // Single use: consumed by this press, whatever the checks say.
       clearRestAction();
-      ticked = logPlannedTick(loadDraft(), pending, r.data, { now: clockNow(), wallNow: Date.now(), account: currentAccount() });
+      ticked = logPlannedTick(loadDraft(), pending, r.data, { now: clockNow(), wallNow: Date.now(), account: currentAccount(), signedIn: session });
     }
     if (ticked) {
       saveDraft(ticked);

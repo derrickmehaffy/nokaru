@@ -29,10 +29,12 @@ import { ACCOUNT_KEY, LOG_PLANNED_ACTION, readRestAction, REST_DONE_CATEGORY, ty
 import { handleRestActionResponse, resetRestActionListener } from '../restActionHandler';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
+/** Signed in: the session token exists (a test signs out by clearing it). */
+const mockSecure = new Map<string, string>([['auth.token', 'test-session-token']]);
 jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn(async () => null),
-  setItemAsync: jest.fn(async () => undefined),
-  deleteItemAsync: jest.fn(async () => undefined),
+  getItemAsync: jest.fn(async (k: string) => mockSecure.get(k) ?? null),
+  setItemAsync: jest.fn(async (k: string, v: string) => void mockSecure.set(k, v)),
+  deleteItemAsync: jest.fn(async (k: string) => void mockSecure.delete(k)),
 }));
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -81,6 +83,7 @@ let appHandlers: ((s: AppStateStatus) => void)[];
 let appState: AppStateStatus;
 
 beforeEach(() => {
+  mockSecure.set('auth.token', 'test-session-token');
   jest.useFakeTimers({ now: NOW });
   db = createDb('memory');
   mockServer.current = createFakeLiveServer();

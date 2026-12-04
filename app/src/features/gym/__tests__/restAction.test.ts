@@ -5,6 +5,7 @@
  * (warm-ups first, #620's rule), quiet handling (no request, no new draft), the lock-screen flag and
  * the fallback flag, and the background task's registration.
  */
+import { Platform } from 'react-native';
 import Storage from 'expo-sqlite/kv-store';
 
 import { setClock } from '@/data/clock';
@@ -31,7 +32,6 @@ import { resetRestDoneCategory, setRestNotification } from '../notify';
 import {
   ACCOUNT_KEY,
   LOG_PLANNED_ACTION,
-  LOG_PLANNED_NEEDS_UNLOCK,
   LOG_PLANNED_OPENS_APP,
   logPlannedTick,
   plannedNextSet,
@@ -40,6 +40,7 @@ import {
   restActionPlan,
   setKeyOf,
   STALE_GRACE_MS,
+  TOKEN_KEY,
   undoNotifTicks,
   unshownNotifTicks,
   type RestActionData,
@@ -48,11 +49,14 @@ import { handleLastRestActionResponse, handleRestActionResponse } from '../restA
 import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
 import { USER_ID_KEY } from '@/auth/accountGuard';
+import { AUTH_TOKEN_KEY } from '@/api/client';
 
+/** Signed in: the session token exists (a test signs out by clearing it). */
+const mockSecure = new Map<string, string>([['auth.token', 'test-session-token']]);
 jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn(async () => null),
-  setItemAsync: jest.fn(async () => undefined),
-  deleteItemAsync: jest.fn(async () => undefined),
+  getItemAsync: jest.fn(async (k: string) => mockSecure.get(k) ?? null),
+  setItemAsync: jest.fn(async (k: string, v: string) => void mockSecure.set(k, v)),
+  deleteItemAsync: jest.fn(async (k: string) => void mockSecure.delete(k)),
 }));
 let mockBytes = 0;
 jest.mock('expo-crypto', () => ({
@@ -93,6 +97,7 @@ let wall = END;
 let fetchSpy: jest.SpyInstance;
 
 beforeEach(() => {
+  mockSecure.set('auth.token', 'test-session-token');
   resetRestDoneCategory();
   wall = END - 60_000;
   jest.spyOn(Date, 'now').mockImplementation(() => wall);
@@ -176,16 +181,26 @@ describe('what the notification carries', () => {
     expect(readRestAction()).toBeNull();
   });
 
-  it('the category: one action, "Log as planned", not opening the app, the unlock flag pinned', async () => {
+  it('the category: one action, "Log as planned", not opening the app, no unlock flag (Android ignores it)', async () => {
     await schedule(restingDraft());
     const [id, actions] = notif.setNotificationCategoryAsync.mock.calls.at(-1)!;
     expect(id).toBe('gym-rest-done');
-    expect(actions).toEqual([
-      { identifier: 'log-planned', buttonTitle: 'Log as planned', options: { opensAppToForeground: false, isAuthenticationRequired: true } },
-    ]);
-    // The PM's choice (Security's default): one line to flip, pinned here.
-    expect(LOG_PLANNED_NEEDS_UNLOCK).toBe(true);
+    expect(actions).toEqual([{ identifier: 'log-planned', buttonTitle: 'Log as planned', options: { opensAppToForeground: false } }]);
     expect(LOG_PLANNED_OPENS_APP).toBe(false);
+  });
+
+  it('the lock screen: nothing makes "Rest done" public, so Android\'s default PRIVATE redacts it (no button) on a secure lock screen', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const { content } = await schedule(restingDraft());
+    // The channel sets no lock-screen visibility (an app-created channel can't anyway), so it isn't PUBLIC
+    const channel = notif.setNotificationChannelAsync.mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined;
+    expect(channel).toBeDefined();
+    expect(channel).not.toHaveProperty('lockscreenVisibility');
+    // The notification sets none either, nor a public version, and stays on the private gym-timer channel
+    expect(Object.keys(content).sort()).toEqual(['body', 'categoryIdentifier', 'data', 'title']);
+    const trigger = notif.scheduleNotificationAsync.mock.calls.at(-1)![0].trigger as Record<string, unknown>;
+    expect(trigger.channelId).toBe('gym-timer');
+    expect(JSON.stringify(notif.scheduleNotificationAsync.mock.calls.at(-1)![0])).not.toMatch(/visibility|PUBLIC/i);
   });
 
   it('the account key is the account guard\'s', () => {
@@ -317,6 +332,23 @@ describe('refused, silently', () => {
     await refused(() => saveDraft(restingDraft({ clientId: OTHER_SESSION })));
   });
 
+  it('signed out (the same account\'s draft still here): refused, and the nonce is used up', async () => {
+    const d = restingDraft();
+    const { data } = await schedule(d);
+    mockSecure.delete('auth.token');
+    expect(await handleRestActionResponse(press(data))).toBe('refused');
+    expect(readRestAction()).toBeNull();
+    expect(notif.dismissNotificationAsync).toHaveBeenCalledWith('n-1');
+    // Signed back in: that notification is still dead
+    mockSecure.set('auth.token', 'test-session-token');
+    expect(await handleRestActionResponse(press(data))).toBe('refused');
+    expect(doneCount(loadDraft())).toBe(doneCount(d));
+  });
+
+  it('the token key is the API client\'s', () => {
+    expect(TOKEN_KEY).toBe(AUTH_TOKEN_KEY);
+  });
+
   it('another account signed in (and its wipe clears the binding)', async () => {
     await refused(() => Storage.setItemSync(ACCOUNT_KEY, 'u-account-2'));
     const { data } = await schedule(restingDraft());
@@ -363,7 +395,7 @@ describe('refused, silently', () => {
     const d = restingDraft();
     const { data } = await schedule(d);
     const p = readRestAction()!;
-    const ctx = { now: wall, wallNow: wall, account: ACCOUNT };
+    const ctx = { now: wall, wallNow: wall, account: ACCOUNT, signedIn: true };
     expect(logPlannedTick(loadDraft(), p, data as unknown as RestActionData, ctx)).not.toBeNull();
     expect(logPlannedTick(loadDraft(), p, { ...(data as unknown as RestActionData), nonce: 'f'.repeat(32) }, ctx)).toBeNull();
     expect(logPlannedTick(loadDraft(), { ...p, nonce: 'f'.repeat(32) }, { ...(data as unknown as RestActionData), nonce: 'f'.repeat(32) }, ctx)).not.toBeNull();

@@ -8,10 +8,11 @@
  *   values (weight, reps, the lift, the rest) are kept device-only under REST_ACTION_KEY, beside the
  *   draft and cleared with it: never in the notification (other apps with notification access can
  *   read its extras), never synced.
+ * - **The lock screen:** see below LOG_PLANNED_ACTION (no unlock is enforced; PRIVATE hides it).
  * - **Single use.** The nonce is consumed by a press, and replaced or cleared whenever the rest is
  *   rescheduled (+30 s, −15 s, a rename), skipped, cancelled or ended, and with the draft (finish,
  *   discard, an account wipe): every call to setRestNotification clears it first.
- * - **The checks** (logPlannedTick): the draft, its clientId, this account, the nonce, the set still
+ * - **The checks** (logPlannedTick): signed in, the draft, its clientId, this account, the nonce, the set still
  *   there and undone, its planned weight and reps unchanged, and not stale (more than the rest's
  *   length plus 10 minutes after its scheduled end). Anything else does nothing, silently.
  *
@@ -47,12 +48,15 @@ import { warmupRestSeconds } from './warmup';
 export const REST_DONE_CATEGORY = 'gym-rest-done';
 /** The action's identifier. */
 export const LOG_PLANNED_ACTION = 'log-planned';
-/**
- * The action asks for the device to be unlocked first (PM's choice, Security's default). One line
- * to flip, pinned by a test. NOTE: expo-notifications 58 passes this to iOS only; on Android the
- * category's actions carry no authentication flag (see the PR body).
+/*
+ * The lock screen (PM's decision, 2026-12-04, Security's acceptable case): no unlock is asked for.
+ * expo-notifications 58 has no Android "authentication required" for an action (its
+ * isAuthenticationRequired is iOS-only), so none is set. What hides the button on a secure lock
+ * screen is the notification's visibility: "Rest done" sets none, so Android's default PRIVATE
+ * shows the redacted version there, without actions. With full lock-screen content turned on by the
+ * user, the button shows and works while locked: it can only tick the planned set, it's undoable,
+ * and the toast says so.
  */
-export const LOG_PLANNED_NEEDS_UNLOCK = true;
 /**
  * The fallback (off): the action opens the app, and the same handler runs on the response there.
  * It never ticks on the opening alone (a plain tap on the notification is not the action).
@@ -63,6 +67,11 @@ export const STALE_GRACE_MS = 10 * 60_000;
 
 /** The kv key the account guard records the signed-in account under (auth/accountGuard.ts USER_ID_KEY). */
 export const ACCOUNT_KEY = 'auth.userId';
+/**
+ * The SecureStore key of the session token (api/client.ts AUTH_TOKEN_KEY): present only while
+ * someone is signed in (every sign-out deletes it, auth/state.ts clearLocalSession).
+ */
+export const TOKEN_KEY = 'auth.token';
 
 /** What the notification carries: ids only, never a weight or reps. */
 export interface RestActionData {
@@ -271,8 +280,10 @@ export interface TickContext {
   now: number;
   /** Date.now(), the rest timer's clock. */
   wallNow: number;
-  /** The signed-in account now. */
+  /** The account recorded on this device now (auth.userId; kept through a sign-out). */
   account: string | null;
+  /** Someone is signed in now (the session token exists). A signed-out phone never ticks. */
+  signedIn: boolean;
 }
 
 /**
@@ -286,6 +297,7 @@ export function logPlannedTick(d: GymDraft | null, p: PendingRestAction | null, 
   if (data.nonce !== p.nonce) return null;
   if (data.draftClientId !== p.draftClientId || d.clientId !== p.draftClientId) return null;
   if (data.setKey !== p.setKey) return null;
+  if (!ctx.signedIn) return null;
   if (!ctx.account || ctx.account !== p.account) return null;
   if (!(ctx.wallNow <= p.scheduledEnd + p.restSeconds * 1000 + STALE_GRACE_MS)) return null;
   const at = findSetByKey(d, p.setKey);

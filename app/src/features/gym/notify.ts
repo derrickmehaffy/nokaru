@@ -21,7 +21,6 @@ import {
   armRestAction,
   clearRestAction,
   LOG_PLANNED_ACTION,
-  LOG_PLANNED_NEEDS_UNLOCK,
   LOG_PLANNED_OPENS_APP,
   REST_DONE_CATEGORY,
   type RestActionData,
@@ -173,13 +172,17 @@ function writeId(id: string | null): void {
   }
 }
 
-/** The action "Rest done" offers: its label is app copy; the two options are restAction.ts's flags. */
+/**
+ * The action "Rest done" offers: its label is app copy. No unlock is asked for: expo-notifications
+ * 58 ignores an action's authentication flag on Android, so none is set (restAction.ts, the lock
+ * screen). Opening the app is the fallback flag.
+ */
 export function restDoneActions() {
   return [
     {
       identifier: LOG_PLANNED_ACTION,
       buttonTitle: copy['rest.action.logPlanned'],
-      options: { opensAppToForeground: LOG_PLANNED_OPENS_APP, isAuthenticationRequired: LOG_PLANNED_NEEDS_UNLOCK },
+      options: { opensAppToForeground: LOG_PLANNED_OPENS_APP },
     },
   ];
 }
