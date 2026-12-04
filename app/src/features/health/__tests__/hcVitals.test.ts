@@ -29,6 +29,8 @@ type Rec = { time: string; zoneOffset: { totalSeconds: number }; metadata: { id:
 let store: Record<string, Rec[]>;
 let calls: { recordType: string; start: string; end: string; pageSize: number }[];
 let n = 0;
+/** A provider that returns a reading on a window's end time too (both ends inclusive). */
+let inclusiveEnd = false;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
 
 /** One HRV a minute from 23:00 to 06:30 local (450 readings) for each night ending on `wakeMs`'s day. */
@@ -46,6 +48,7 @@ beforeEach(() => {
   m.getSdkStatus.mockResolvedValue(3);
   m.initialize.mockResolvedValue(true);
   calls = [];
+  inclusiveEnd = false;
   store = { HeartRateVariabilityRmssd: [], RestingHeartRate: [] };
   // 35 nights, waking 06:30 local (12:30 UTC) on 29 Oct … 2 Dec; each night's RMSSD is 20 + its index
   for (let i = 0; i < 35; i++) {
@@ -59,7 +62,7 @@ beforeEach(() => {
     calls.push({ recordType, start: o.timeRangeFilter.startTime, end: o.timeRangeFilter.endTime, pageSize });
     const s = Date.parse(o.timeRangeFilter.startTime);
     const e = Date.parse(o.timeRangeFilter.endTime);
-    const all = store[recordType].filter((r) => Date.parse(r.time) >= s && Date.parse(r.time) < e);
+    const all = store[recordType].filter((r) => Date.parse(r.time) >= s && (inclusiveEnd ? Date.parse(r.time) <= e : Date.parse(r.time) < e));
     all.sort((a, b) => (o.ascendingOrder === false ? -1 : 1) * (Date.parse(a.time) - Date.parse(b.time)));
     const at = o.pageToken ? Number(o.pageToken) : 0;
     const records = all.slice(at, at + pageSize);
@@ -114,4 +117,36 @@ it('reads newest night first, one day window at a time, with large pages', async
 it('resting heart rate, one a day, still comes back whole', async () => {
   const vs = await restingHrReadings(new Date(START).toISOString(), new Date(NOW).toISOString());
   expect(vs).toHaveLength(35);
+});
+
+// QA 1's mutations on #658 (M2, M5, M9, M10)
+const hrvAt = (ms: number, rmssd: number): Rec => ({ time: new Date(ms).toISOString(), zoneOffset: { totalSeconds: -6 * 3600 }, metadata: { id: id(), dataOrigin: ZEPP }, heartRateVariabilityMillis: rmssd });
+
+it('windows touch with no gap: a reading just before a day boundary and one on it both come back', async () => {
+  store.HeartRateVariabilityRmssd = [hrvAt(NOW - DAY - 1, 101), hrvAt(NOW - DAY, 102), hrvAt(NOW - 2 * DAY - 1, 103)];
+  const vs = await hrvReadings(new Date(NOW - 3 * DAY).toISOString(), new Date(NOW).toISOString());
+  expect(vs.map((v) => v.value)).toEqual([103, 101, 102]);
+});
+
+it('a reading on a boundary that both day windows return is counted once', async () => {
+  inclusiveEnd = true;
+  store.HeartRateVariabilityRmssd = [hrvAt(NOW - DAY, 111), hrvAt(NOW - DAY + MIN, 112)];
+  const vs = await hrvReadings(new Date(NOW - 2 * DAY).toISOString(), new Date(NOW).toISOString());
+  expect(vs.map((v) => v.value)).toEqual([111, 112]);
+});
+
+it('a day with more than one page of readings (one a minute all day: 1,440) is read whole', async () => {
+  store.HeartRateVariabilityRmssd = [];
+  for (let t = NOW - DAY; t < NOW; t += MIN) store.HeartRateVariabilityRmssd.push(hrvAt(t, 60));
+  const vs = await hrvReadings(new Date(NOW - DAY).toISOString(), new Date(NOW).toISOString());
+  expect(vs).toHaveLength(1440);
+  // Two pages for the one window
+  expect(calls.filter((c) => c.recordType === 'HeartRateVariabilityRmssd')).toHaveLength(2);
+});
+
+it('Health Connect not usable: no readings and no read at all', async () => {
+  m.getSdkStatus.mockResolvedValue(1);
+  setHcForTests(null);
+  await expect(hrvReadings(new Date(START).toISOString(), new Date(NOW).toISOString())).resolves.toEqual([]);
+  expect(m.readRecords).not.toHaveBeenCalled();
 });
