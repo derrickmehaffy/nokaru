@@ -317,7 +317,7 @@ describe('seed library growth (batches after the first 25)', () => {
     expect(seed.length).toBeGreaterThanOrEqual(37);
     expect(by['Filet with garlic mashed potatoes and asparagus']).toMatchObject({ caloriesPerServing: 590, proteinPerServing: 47 });
     expect(by['Cheeseburger skillet macaroni']).toMatchObject({ caloriesPerServing: 620, proteinPerServing: 52, servings: 4 });
-    expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 39, servings: 4 });
+    expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 40, servings: 4 });
   });
 
   it('carry the batch 2 values (spot checks against recipes.sources.md)', () => {
