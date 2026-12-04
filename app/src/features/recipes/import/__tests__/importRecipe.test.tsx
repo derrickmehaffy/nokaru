@@ -6,6 +6,7 @@
  */
 import { Stack } from 'expo-router';
 import { File } from 'expo-file-system';
+import { Alert, BackHandler } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
 
@@ -215,6 +216,76 @@ describe('importing', () => {
     await fireEvent.press(screen.getByText(IMPORT_COPY.camera));
     expect(api).not.toHaveBeenCalled();
     expect(File).not.toHaveBeenCalled();
+  });
+});
+
+describe('Back on an imported recipe asks first (the owner\'s UX fixes)', () => {
+  // Android's BackHandler: the newest handler is asked first, and the first to return true wins
+  type Handler = () => boolean | null | undefined;
+  let handlers: Handler[] = [];
+  beforeEach(() => {
+    handlers = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as Handler);
+      return { remove: () => void (handlers = handlers.filter((x) => x !== h)) };
+    });
+  });
+  const pressAndroidBack = async () => {
+    let taken = false;
+    await act(async () => {
+      taken = [...handlers].reverse().some((h) => h() === true);
+    });
+    return taken;
+  };
+  const imported = async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    await openMore();
+    await fireEvent.press(await importEntry());
+    api.mockResolvedValueOnce({ data: ANSWER });
+    await fireEvent.press(await screen.findByText(IMPORT_COPY.camera));
+    await screen.findByTestId('recipe-import-banner');
+  };
+  const choose = (alert: jest.SpyInstance, text: string) =>
+    alert.mockImplementationOnce((_t, _m, buttons?: { text?: string; onPress?: () => void }[]) => buttons?.find((b) => b.text === text)?.onPress?.());
+
+  it('header Back: "Discard this recipe?"; Keep editing stays with everything, Discard leaves and saves nothing', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    await imported();
+    choose(alert, IMPORT_COPY.discardNo);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(alert).toHaveBeenCalledWith(IMPORT_COPY.discardTitle, IMPORT_COPY.discardBody, expect.any(Array));
+    expect(screen.getByTestId('recipe-title')).toHaveProp('value', 'Weeknight chicken chili');
+
+    choose(alert, IMPORT_COPY.discardYes);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(db.select().from(outbox).all()).toHaveLength(0);
+  });
+
+  it('Android Back asks the same', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    await imported();
+    choose(alert, IMPORT_COPY.discardNo);
+    expect(await pressAndroidBack()).toBe(true);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('recipe-form')).toBeOnTheScreen();
+    choose(alert, IMPORT_COPY.discardYes);
+    expect(await pressAndroidBack()).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
+    expect(db.select().from(outbox).all()).toHaveLength(0);
+  });
+
+  it('a New recipe typed by hand leaves without asking', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    await renderRouter(routes, { initialUrl: '/' });
+    await openMore();
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'New recipe' }));
+    await fireEvent.changeText(await screen.findByTestId('recipe-title'), 'Toast');
+    expect(await pressAndroidBack()).toBe(false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
+    expect(alert).not.toHaveBeenCalled();
   });
 });
 
