@@ -132,7 +132,10 @@ export function fingerprintAt(git, ref) {
 
 /** Runs server/scripts/source-fingerprint.mjs in a checkout `root`; returns its one line, checked. */
 export function fingerprintOf(root) {
-  const out = execFileSync(process.execPath, [path.join(root, 'server/scripts/source-fingerprint.mjs'), path.join(root, 'server')], { encoding: 'utf8' });
+  // PATH only: no GH_TOKEN or other job secret reaches the script (release-publish's tag job can write)
+  const out = execFileSync(process.execPath, [path.join(root, 'server/scripts/source-fingerprint.mjs'), path.join(root, 'server')], {
+    encoding: 'utf8', env: { PATH: process.env.PATH ?? '' }, cwd: root,
+  });
   const value = out.trim();
   if (!FINGERPRINT.test(value) || out !== `${value}\n`) throw new Error(`source-fingerprint printed ${JSON.stringify(out)}, not one sha256:<64 hex> line`);
   return value;

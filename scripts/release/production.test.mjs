@@ -73,6 +73,10 @@ const server = ({ source, appConfig = 200, health = 200 } = {}) => {
 };
 
 describe('knownTree (Security condition (b))', () => {
+  it('reaches back 500 main and 50 production first-parent commits (Security\'s numbers)', () => {
+    assert.deepEqual([MAIN_DEPTH, PROD_DEPTH], [500, 50]);
+  });
+
   let t, m1, m2;
   beforeEach(() => {
     t = setup();
@@ -255,6 +259,16 @@ describe('fingerprintAt', () => {
     assert.equal(fingerprintAt(t.git, c1), fp('v1\n'));
     assert.equal(fingerprintAt(t.git, 'HEAD'), fp('v2\n'), 'the working tree does not count');
   });
+  it('runs the script without the job\'s token in its environment', () => {
+    const t = setup();
+    const c = t.commit('leaky', { 'server/scripts/source-fingerprint.mjs': `process.stdout.write(process.env.GH_TOKEN ? 'leaked\\n' : 'sha256:' + 'a'.repeat(64) + '\\n')` });
+    process.env.GH_TOKEN = 'test-token';
+    try {
+      assert.equal(fingerprintAt(t.git, c), `sha256:${'a'.repeat(64)}`);
+    } finally {
+      delete process.env.GH_TOKEN;
+    }
+  });
   it('refuses a commit without the script, and output that is not one fingerprint line', () => {
     const t = setup();
     const c1 = t.commit('one', { 'server/src/app.ts': 'v1\n' });
@@ -306,6 +320,7 @@ describe('gate', () => {
   });
 
   it('uses --branch when given', async () => {
+    t.g('update-ref', '-d', 'refs/remotes/origin/release/v1.8.0');
     const r = await run({ branch: 'origin/main' });
     assert.equal(r.ok, true, r.message);
   });
@@ -341,6 +356,18 @@ describe('CLI', () => {
     assert.equal(bad.status, 1);
     const badRepo = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r;x'], { cwd: t.work, encoding: 'utf8' });
     assert.equal(badRepo.status, 1);
+  });
+
+  it('gate exits 1 when it refuses', () => {
+    const t = setup();
+    const c0 = t.commit('init', { 'server/scripts/source-fingerprint.mjs': FINGERPRINT_SCRIPT, 'server/src/app.ts': 'v1\n' });
+    t.set('production', c0);
+    const cut = t.commit('feat: not promoted', { 'server/src/app.ts': 'v2\n' });
+    t.set('main', cut);
+    t.set('release/v1.8.0', cut);
+    const r = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8' });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /::error::The server for v1\.8\.0 isn't promoted/);
   });
 
   it('verify refuses an unknown production tree before polling anything', () => {
