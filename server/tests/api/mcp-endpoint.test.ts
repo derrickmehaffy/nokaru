@@ -193,7 +193,7 @@ describe('the registry', () => {
       expect(Object.isFrozen(ctx)).toBe(true);
       const read = ctx.read as Record<string, unknown>;
       // liveStatus: the gym connector's projection (mcp-live-gym.md §5), bound to the grant like the rest
-      expect(Object.keys(read).sort()).toEqual(['get', 'library', 'libraryRecipe', 'list', 'listAll', 'liveStatus', 'profile']);
+      expect(Object.keys(read).sort()).toEqual(['get', 'hiddenRecipes', 'library', 'libraryRecipe', 'list', 'listAll', 'liveStatus', 'profile']);
       expect(Object.isFrozen(read)).toBe(true);
       expect(Object.values(read).every((v) => typeof v === 'function')).toBe(true);
       // Nothing reachable in the context is strapi or a query handle

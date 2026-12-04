@@ -1173,3 +1173,168 @@ Pepper jack is counted as Monterey Jack.
 | 1/4 cup salsa | 65 | 19 | 1.0 | 174524 |
 | 1/4 tsp ground cumin | 0.5 | 2 | 0.1 | 170923 |
 | **Total** | | **492.01** | **34.66** | |
+
+## Batch 8: quick dinners (recipes 114–125)
+
+Same method as batch 1: USDA FoodData Central SR Legacy per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Beef stroganoff skillet with egg noodles: 400 kcal · 38 g protein per serving · 25 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 6 oz dry egg noodles | 170 | 653 | 24.1 | 169731 |
+| 1 cup plain nonfat Greek yogurt | 280 | 165 | 28.5 | 170894 |
+| 1 tbsp Worcestershire sauce | 17 | 13 | 0.0 | 171610 |
+| 2 tsp smoked paprika | 4.6 | 13 | 0.7 | 171329 |
+| 1 tsp garlic powder + 1 tsp onion powder | 5 | 17 | 0.8 | 171325 |
+| 1 cup low-sodium beef broth | 240 | 14 | 2.9 | 171179 |
+| 1 tbsp cornstarch | 8 | 30 | 0.0 | 169698 |
+| **Total (whole recipe)** | | **1595.57** | **151.64** | |
+
+Adding the yogurt off the heat keeps the sauce smooth.
+
+### One-pot turkey chili mac: 570 kcal · 40 g protein per serving · 25 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
+| 8 oz dry elbow macaroni | 227 | 842 | 29.6 | 169736 |
+| 1 can (15 oz) kidney beans, drained and rinsed | 258 | 320 | 20.6 | 174285 |
+| 1 can (14.5 oz) diced tomatoes with their juice | 411 | 66 | 3.2 | 170051 |
+| 1 tbsp chili powder | 8 | 23 | 1.1 | 171319 |
+| 1 tsp ground cumin | 2 | 8 | 0.4 | 170923 |
+| 3 oz cheddar, shredded | 85 | 343 | 19.4 | 173414 |
+| **Total (whole recipe)** | | **2281.46** | **159.34** | |
+
+### Black pepper beef with snap peas: 540 kcal · 37 g protein per serving · 20 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb top sirloin steak, raw weight, sliced thin | 454 | 913 | 92.2 | 168726 |
+| 8 oz snap peas | 227 | 95 | 6.4 | 170010 |
+| 2 cups cooked white rice | 316 | 411 | 8.5 | 168878 |
+| 3 tbsp soy sauce | 48 | 25 | 3.9 | 174277 |
+| 1 tbsp honey | 21 | 64 | 0.1 | 169640 |
+| 1 tsp coarse black pepper | 2.3 | 6 | 0.2 | 170931 |
+| 1 tbsp cornstarch | 8 | 30 | 0.0 | 169698 |
+| 2 cloves garlic, minced | 6 | 9 | 0.4 | 169230 |
+| 2 tsp oil | 9 | 80 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1632.71** | **111.63** | |
+
+### Cajun turkey and rice skillet: 460 kcal · 34 g protein per serving · 30 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
+| 3/4 cup dry long-grain white rice | 139 | 507 | 9.9 | 169756 |
+| 1 can (14.5 oz) diced tomatoes with their juice | 411 | 66 | 3.2 | 170051 |
+| 2 bell peppers, diced | 240 | 62 | 2.4 | 170108 |
+| 2 tsp Cajun seasoning (or smoked paprika plus a pinch of cayenne) | 5 | 14 | 0.7 | 171329 |
+| 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1380.32** | **101.77** | |
+
+The seasoning is counted at paprika values. Dry rice uses the raw long-grain entry (169756).
+
+### Italian beef, white bean and spinach skillet: 400 kcal · 43 g protein per serving · 20 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 1 can (15 oz) white beans (cannellini), drained | 262 | 299 | 19.0 | 175204 |
+| 1 can (14.5 oz) diced tomatoes with their juice | 411 | 66 | 3.2 | 170051 |
+| 4 cups baby spinach | 120 | 28 | 3.4 | 168462 |
+| 1 oz grated parmesan | 28 | 118 | 8.0 | 171247 |
+| 3 cloves garlic, minced | 9 | 13 | 0.6 | 169230 |
+| **Total (whole recipe)** | | **1213.13** | **128.89** | |
+
+Italian seasoning (about 3 kcal) is left out.
+
+### Cheesy beef and potato tacos: 670 kcal · 46 g protein per serving · 25 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 12 oz russet potato, diced small | 340 | 269 | 7.3 | 170027 |
+| 1 tbsp chili powder | 8 | 23 | 1.1 | 171319 |
+| 1 tsp ground cumin | 2 | 8 | 0.4 | 170923 |
+| 9 corn tortillas | 234 | 510 | 13.3 | 175036 |
+| 3 oz cheddar, shredded | 85 | 343 | 19.4 | 173414 |
+| 1/2 cup salsa | 130 | 38 | 2.0 | 174524 |
+| 1 tbsp oil | 13.5 | 119 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1998.45** | **138.12** | |
+
+### Tuna and pea skillet pasta: 480 kcal · 39 g protein per serving · 20 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 8 oz dry short pasta | 227 | 842 | 29.6 | 169736 |
+| 2 cans (5 oz each) light tuna in water, drained | 226 | 262 | 57.7 | 171986 |
+| 1 cup frozen peas | 145 | 113 | 7.5 | 170017 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1 oz grated parmesan | 28 | 118 | 8.0 | 171247 |
+| 2 tbsp lemon juice, plus zest | 30 | 7 | 0.1 | 167747 |
+| 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
+| **Total (whole recipe)** | | **1434.16** | **117.55** | |
+
+### Turkey shepherd's pie skillet: 470 kcal · 38 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.25 lb 93% lean ground turkey, raw weight | 567 | 850 | 106.2 | 172850 |
+| 1.5 lb russet potatoes, cubed | 680 | 537 | 14.6 | 170027 |
+| 2 cups frozen peas and carrots (counted as peas) | 280 | 218 | 14.4 | 170017 |
+| 1/2 cup 2% milk | 122 | 62 | 4.2 | 170870 |
+| 1 tbsp Worcestershire sauce | 17 | 13 | 0.0 | 171610 |
+| 2 tbsp tomato paste | 32 | 26 | 1.4 | 170459 |
+| 1 tbsp cornstarch | 8 | 30 | 0.0 | 169698 |
+| 1 tsp garlic powder + 1 tsp onion powder | 5 | 17 | 0.8 | 171325 |
+| 1 cup low-sodium beef broth | 240 | 14 | 2.9 | 171179 |
+| 1 oz cheddar, shredded | 28 | 113 | 6.4 | 173414 |
+| **Total (whole recipe)** | | **1881.92** | **150.93** | |
+
+The frozen peas and carrots are counted as peas.
+
+### Turkey pesto panini: 400 kcal · 33 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 slices whole-wheat bread | 64 | 161 | 8.0 | 172688 |
+| 4 oz deli turkey breast | 113 | 120 | 16.7 | 172941 |
+| 1 oz part-skim mozzarella, sliced | 28 | 71 | 6.8 | 170847 |
+| 2 tsp basil pesto | 10 | 42 | 1.0 | 171579 |
+| 3 slices tomato | 60 | 11 | 0.5 | 170457 |
+| **Total** | | **404.78** | **33.01** | |
+
+### Steak gyro plates with tzatziki: 560 kcal · 45 g protein per serving · 20 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb top sirloin steak, raw weight | 454 | 913 | 92.2 | 168726 |
+| 3 whole-wheat pitas (6.5") | 192 | 503 | 18.8 | 174916 |
+| 3/4 cup plain nonfat Greek yogurt (for the sauce) | 210 | 124 | 21.4 | 170894 |
+| 1 cucumber (half grated for the sauce, half diced) | 300 | 45 | 1.9 | 168409 |
+| 1 cup cherry tomatoes, halved | 150 | 27 | 1.3 | 170457 |
+| 2 tbsp lemon juice | 30 | 7 | 0.1 | 167747 |
+| 1 tsp dried oregano + 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
+| 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
+| **Total (whole recipe)** | | **1667.79** | **136.25** | |
+
+The spice line is counted at garlic-powder values.
+
+### Cajun chicken and pepper pasta: 450 kcal · 40 g protein per serving · 25 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb boneless, skinless chicken breast, raw weight, cubed | 454 | 545 | 102.2 | 171077 |
+| 8 oz dry penne | 227 | 842 | 29.6 | 169736 |
+| 2 bell peppers, sliced | 240 | 62 | 2.4 | 170108 |
+| 1 can (14.5 oz) diced tomatoes with their juice | 411 | 66 | 3.2 | 170051 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1 oz grated parmesan | 28 | 118 | 8.0 | 171247 |
+| 1 tbsp Cajun seasoning (or smoked paprika plus cayenne) | 7 | 20 | 1.0 | 171329 |
+| 2 tsp oil | 9 | 80 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1814.63** | **160.59** | |
+
+The seasoning is counted at paprika values.
+
+### Garlic butter steak and broccoli bites: 550 kcal · 37 g protein per serving · 20 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb top sirloin steak, raw weight, cubed | 454 | 913 | 92.2 | 168726 |
+| 12 oz broccoli florets | 340 | 116 | 9.6 | 170379 |
+| 2 cups cooked white rice | 316 | 411 | 8.5 | 168878 |
+| 1 tbsp butter | 14 | 100 | 0.1 | 173410 |
+| 4 cloves garlic, minced | 12 | 18 | 0.8 | 169230 |
+| 2 tsp oil | 9 | 80 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1636.76** | **111.13** | |

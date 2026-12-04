@@ -398,6 +398,18 @@ const SHIPPED_TITLES: readonly string[] = [
   "Turkey and pepper jack omelet with toast",
   "Egg white and turkey English muffin sandwich",
   "Black bean and egg breakfast tostadas",
+  "Beef stroganoff skillet with egg noodles",
+  "One-pot turkey chili mac",
+  "Black pepper beef with snap peas",
+  "Cajun turkey and rice skillet",
+  "Italian beef, white bean and spinach skillet",
+  "Cheesy beef and potato tacos",
+  "Tuna and pea skillet pasta",
+  "Turkey shepherd's pie skillet",
+  "Turkey pesto panini",
+  "Steak gyro plates with tzatziki",
+  "Cajun chicken and pepper pasta",
+  "Garlic butter steak and broccoli bites",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {

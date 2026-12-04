@@ -116,6 +116,7 @@ beforeEach(() => {
   secure.setItemAsync.mockClear();
   secure.deleteItemAsync.mockClear();
   Storage.removeItemSync('auth.me');
+  Storage.removeItemSync('auth.signedInBefore');
   Storage.removeItemSync(USER_ID_KEY);
   testGuard = undefined;
   calls.length = 0;
@@ -337,10 +338,33 @@ describe('auth', () => {
     expect(useSession.getState().role).toBe('Member');
   });
 
-  it('no token routes to login', async () => {
+  it('no token on a fresh install routes to login, which says "Sign in": never "Welcome back" or "Session expired"', async () => {
+    // A 401 before any account has signed in here (a wrong password, say) isn't an expired session
+    useSession.getState().setExpired(true);
+    await renderRouter(routes, { initialUrl: '/' });
+    await waitFor(() => expect(screen).toHavePathname('/login'));
+    expect(screen.getByRole('header', { name: 'Sign in' })).toBeOnTheScreen();
+    expect(screen.queryByText('Welcome back')).toBeNull();
+    expect(screen.queryByText('Session expired, sign in again')).toBeNull();
+    useSession.getState().setExpired(false);
+  });
+
+  it('a sign-in on this install is remembered (kept across sign-outs)', async () => {
+    secure.__store.set('auth.token', TOKEN);
+    handlers['GET /api/me'] = () => me('Member');
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText('Today screen');
+    expect(Storage.getItemSync('auth.signedInBefore')).toBe('1');
+  });
+
+  it('once an account has signed in here, sign-in says "Welcome back", and a 401 says "Session expired"', async () => {
+    Storage.setItemSync('auth.signedInBefore', '1');
+    useSession.getState().setExpired(true);
     await renderRouter(routes, { initialUrl: '/' });
     await waitFor(() => expect(screen).toHavePathname('/login'));
     expect(screen.getByText('Welcome back')).toBeOnTheScreen();
+    expect(screen.getByText('Session expired, sign in again')).toBeOnTheScreen();
+    useSession.getState().setExpired(false);
   });
 
   it('sign-up always shows "Check your email", and the checklist gates the button', async () => {
