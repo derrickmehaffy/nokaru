@@ -228,6 +228,11 @@ export interface OwnedReaders {
   /** One library recipe by documentId, or null. Same rules as `library`. */
   libraryRecipe(documentId: string, fields: string[]): Promise<Record<string, unknown> | null>;
   /**
+   * Whether the user hid a recipe (mcp-recipes.md §2–§3): a test, never the list, so a tool can leave
+   * hidden recipes out without being able to answer them. Needs `recipes` at read.
+   */
+  hiddenRecipes(): Promise<(documentId: string) => boolean>;
+  /**
    * The workout open on the phone, from the projection (mcp-live-gym.md §5–§6): only for a gym
    * connector grant with `gym` at read on the gym wording, else refused.
    */
@@ -298,6 +303,12 @@ export const ownedReaders =
       },
       library: (fields) => readLibrary(strapi, reader, fields),
       libraryRecipe: async (documentId, fields) => (await readLibrary(strapi, reader, fields, documentId))[0] ?? null,
+      hiddenRecipes: async () => {
+        if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
+        const row = await getOwnProfile(strapi, grant.userDocumentId, ['hiddenRecipes']);
+        const hidden = new Set(Array.isArray(row?.hiddenRecipes) ? (row.hiddenRecipes as unknown[]).filter((id): id is string => typeof id === 'string') : []);
+        return (documentId: string) => hidden.has(documentId);
+      },
       liveStatus: liveReader(strapi, grant as AccessGrant),
     } as OwnedReaders);
   };
