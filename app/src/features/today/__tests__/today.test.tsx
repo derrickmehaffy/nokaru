@@ -417,7 +417,7 @@ describe('Today', () => {
     expect(await screen.findByText("↻ Yesterday's dinner")).toBeOnTheScreen();
   });
 
-  it('chip tap logs exact numbers and shows Undo for 5 s; Undo removes it', async () => {
+  it('chip tap logs exact numbers and shows Undo for 10 s; Undo removes it', async () => {
     await seedMeal({ calories: 620, proteinG: 32, slot: 'dinner', date: YESTERDAY, description: 'Curry and rice' });
     await renderToday();
     await fireEvent.press(screen.getByRole('button', { name: "↻ Yesterday's dinner" }));
@@ -430,13 +430,13 @@ describe('Today', () => {
     expect(db.select().from(outbox).where(eq(outbox.clientId, meal.clientId)).all()).toEqual([]);
     await waitFor(() => expect(screen.queryByText('Curry and rice')).toBeNull());
 
-    // The toast goes after 5 s, and the meal stays.
+    // The toast goes after 10 s (the app-wide toast time), and the meal stays.
     jest.useFakeTimers();
     await fireEvent.press(screen.getByRole('button', { name: "↻ Yesterday's dinner" }));
     [meal] = liveMeals();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
     await act(async () => {
-      jest.advanceTimersByTime(4900);
+      jest.advanceTimersByTime(9900);
     });
     expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
     await act(async () => {
