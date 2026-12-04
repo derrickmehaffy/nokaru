@@ -327,8 +327,10 @@ describe('on by default, at 360 dp (the cover)', () => {
     expect(alert).toHaveBeenCalledTimes(1);
     expect(alert.mock.calls[0][0]).toBe(fmt('lift.finish.confirm', { n: 6, setsWord: 'sets' }));
     await fireEvent.press(screen.getByTestId('discard'));
-    expect(alert).toHaveBeenCalledTimes(2);
-    expect(alert.mock.calls[1][0]).toBe(copy['lift.discard.confirm']);
+    // Discard asks in the app's own sheet, not a stock alert; Keep going closes it.
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('discard-keep'));
     expect(screen.getByTestId('readiness-open')).toBeOnTheScreen();
     expect(screen.getByTestId('stop-signs-button')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('more-leg-press'));

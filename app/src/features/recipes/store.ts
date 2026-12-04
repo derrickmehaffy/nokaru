@@ -19,6 +19,8 @@ import { listRecipes } from '@/api/recipes';
 import { now } from '@/data/clock';
 import { errorKind } from '@/features/meal/logSafe';
 
+import { resetBrowse } from './browse/store';
+
 export const RECIPES_CACHE_KEY = 'recipes.cache';
 /** As long as the server's own Cache-Control (300 s). */
 export const RECIPES_FRESH_MS = 5 * 60_000;
@@ -99,8 +101,9 @@ export function recipeById(documentId: string): Recipe | undefined {
   return useRecipes.getState().recipes.find((r) => r.documentId === documentId);
 }
 
-/** Tests: forget the cache. */
+/** Tests: forget the cache, and the list's search, filters and sort. */
 export function resetRecipes(): void {
+  resetBrowse();
   try {
     Storage.removeItemSync(RECIPES_CACHE_KEY);
   } catch {
