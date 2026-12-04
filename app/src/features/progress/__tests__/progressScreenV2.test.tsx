@@ -271,6 +271,9 @@ describe('section chips', () => {
     const chips = screen.getAllByRole('button').filter((b) => /^progress-chip-/.test(b.props.testID ?? ''));
     expect(chips.map((c) => c.props.accessibilityLabel)).toEqual(['Weight', 'Body', 'Activity', 'Lifts', 'History']);
     expect(StyleSheet.flatten(screen.getByTestId('progress-chip-body').props.style).minHeight).toBe(48);
+    // The row never shrinks below its chips (QA 2 on #641: clipped pills under 48 dp)
+    expect(StyleSheet.flatten(screen.getByTestId('progress-sections').props.style)).toMatchObject({ flexGrow: 0, flexShrink: 0 });
+    expect(StyleSheet.flatten(screen.getByTestId('progress-chip-body').props.style).flexShrink).toBe(0);
     const ys = { weight: 0, body: 900, activity: 2600, lifts: 3900, history: 5200 };
     for (const [id, y] of Object.entries(ys)) {
       await fireEvent(screen.getByTestId(`progress-section-${id}`), 'layout', { nativeEvent: { layout: { x: 0, y, width: 328, height: 400 } } });

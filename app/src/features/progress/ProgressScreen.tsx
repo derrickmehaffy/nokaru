@@ -381,7 +381,9 @@ function SectionChips({ onJump }: { onJump: (id: SectionId) => void }) {
       testID="progress-sections"
       horizontal
       showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0 }}
+      // A horizontal ScrollView shrinks by default (flexShrink 1), which clipped the chips under
+      // 48 dp on the cover (QA 2 on #641): the row keeps its content's height.
+      style={{ flexGrow: 0, flexShrink: 0 }}
       contentContainerStyle={styles.chips}
       accessibilityLabel="Jump to a section"
     >
@@ -424,7 +426,7 @@ const styles = StyleSheet.create({
   column: { flex: 1, gap: 12 },
   group: { gap: 12 },
   chips: { paddingHorizontal: 16, paddingBottom: 8, gap: 8 },
-  chip: { minHeight: 48, paddingHorizontal: 16, borderRadius: radii.full, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  chip: { flexShrink: 0, minHeight: 48, paddingHorizontal: 16, borderRadius: radii.full, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   hero: { borderRadius: radii.lg, borderWidth: 1, padding: 18, gap: 8 },
