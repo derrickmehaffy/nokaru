@@ -1446,10 +1446,10 @@ export const HealthResponse = z.object({
    */
   commit: z.string().regex(/^([0-9a-f]{7}|unknown)$/).optional(),
   /**
-   * The build's source fingerprint (64 hex characters, docs/ops/production-branch.md §3a), or
+   * The build's source fingerprint (`sha256:` and 64 hex characters, docs/ops/production-branch.md §3a), or
    * "unknown". Always sent; optional for servers deployed before it existed.
    */
-  source: z.string().regex(/^([0-9a-f]{64}|unknown)$/).optional(),
+  source: z.string().regex(/^(sha256:[0-9a-f]{64}|unknown)$/).optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 

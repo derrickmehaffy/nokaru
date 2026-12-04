@@ -9,7 +9,7 @@ Owner: Server session.
 built before they existed):
 
 ```json
-{ "ok": true, "strapiVersion": "0.0.0-experimental.…", "serverTime": "2026-11-29T08:00:00.000Z", "commit": "1aba4b0", "source": "3f…64 hex…" }
+{ "ok": true, "strapiVersion": "0.0.0-experimental.…", "serverTime": "2026-11-29T08:00:00.000Z", "commit": "1aba4b0", "source": "sha256:3f…(64 hex)" }
 ```
 
 | Key | Meaning |
@@ -18,7 +18,7 @@ built before they existed):
 | `strapiVersion` | the Strapi core version |
 | `serverTime` | the server's clock (ISO, UTC); the app can compare it with its own |
 | `commit` | **the short git SHA (7 characters) of the running build**, or `"unknown"` when the build couldn't tell. The repository is public, so this reveals nothing private. Compare it with `main` to know whether a deploy has landed |
-| `source` | **the server's source fingerprint**: 64 lower-case hex characters, or `"unknown"` when the build couldn't compute it. production-verify compares it with the value it computes from the promoted commit (docs/ops/production-branch.md §3a); `"unknown"` or a missing key fails that check |
+| `source` | **the server's source fingerprint**: `sha256:` and 64 lower-case hex characters, or `"unknown"` when the build couldn't compute it. production-verify compares it with the value it computes from the promoted commit (docs/ops/production-branch.md §3a); `"unknown"` or a missing key fails that check |
 
 **Where `commit` comes from:** `scripts/write-build-info.mjs` runs in `prebuild` and writes
 `server/build-info.json` (git-ignored). It takes, first found:
@@ -48,7 +48,10 @@ One script computes it on both sides: `server/scripts/source-fingerprint.mjs`.
   cached); it never walks the source tree per request.
 - **In CI:** from a checkout of the promoted commit, `node server/scripts/source-fingerprint.mjs`
   (or `node scripts/source-fingerprint.mjs [server folder]` from `server/`) prints the value and a
-  newline, nothing else. The same tree gives the same value.
+  newline, nothing else, and exits 0; any error exits non-zero. It uses Node built-ins only, so
+  it needs no `npm install`. The same tree gives the same value, from a git checkout or an
+  extracted GitHub tarball (`commit-archive.txt`, the one file `git archive` rewrites, is outside
+  the include list).
 
 **The input is an include list**, relative to `server/`: `src/`, `config/`, `database/`,
 `providers/`, `data/`, `package.json`, `package-lock.json`, `tsconfig.json`. Nothing outside it
@@ -57,7 +60,7 @@ Inside those folders, `node_modules`, `dist`, `build`, `.cache`, `.strapi` and `
 skipped, and symlinks are skipped, never followed. A test checks that the files it hashes are
 exactly the files git tracks under the list.
 
-**The value:** SHA-256 (hex) of the lines `<path>\0<SHA-256 hex of the file's bytes>\n`, one per
+**The value:** `sha256:` and the SHA-256 (hex) of the lines `<path>\0<SHA-256 hex of the file's bytes>\n`, one per
 file, paths with `/`, sorted by code unit. File modes and times don't
 change it; any byte of an included file, a new file or a rename does. A server started without
 building (local `develop`) answers `unknown`.

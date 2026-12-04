@@ -14,7 +14,7 @@
  * included folders, build output folders (SKIP_DIRS) are left out, and symlinks are skipped (never
  * followed). A test checks that every file it hashes is tracked by git.
  *
- * The value: SHA-256 (hex) of the sorted lines `<path>\0<sha256 of the bytes>\n`, paths relative to
+ * The value: `sha256:` and the SHA-256 (hex) of the sorted lines `<path>\0<sha256 of the bytes>\n`, paths relative to
  * the server folder with `/`. File modes and times don't change it; the bytes (as checked out)
  * do.
  */
@@ -58,10 +58,12 @@ export function sourceFiles(root) {
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
-/** The fingerprint of the server folder `root`: 64 lower-case hex characters. */
+/** The fingerprint of the server folder `root`: `sha256:` and 64 lower-case hex characters. */
 export function sourceFingerprint(root) {
+  // A wrong folder must fail, not print the fingerprint of nothing
+  if (!lstatSync(path.join(root, 'package.json')).isFile()) throw new Error(`${root}: package.json is not a file`);
   const lines = sourceFiles(root).map((rel) => `${rel}\0${sha256(readFileSync(path.join(root, rel)))}\n`);
-  return sha256(lines.join(''));
+  return `sha256:${sha256(lines.join(''))}`;
 }
 
 /** The server folder this script lives in. */
@@ -69,6 +71,7 @@ export const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.u
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  // `node scripts/source-fingerprint.mjs [server folder]`: prints the fingerprint, nothing else
+  // `node scripts/source-fingerprint.mjs [server folder]`: prints the fingerprint, nothing else; any
+  // error (an unreadable file) throws, so the exit code is non-zero
   process.stdout.write(`${sourceFingerprint(path.resolve(process.argv[2] ?? SERVER_ROOT))}\n`);
 }

@@ -18,7 +18,7 @@ beforeAll(async () => {
   mod = (await import(SCRIPT)) as Mod;
 });
 
-const HEX64 = /^[0-9a-f]{64}$/;
+const FORMAT = /^sha256:[0-9a-f]{64}$/;
 
 /** A small server folder: an included file in each kind of place, and things that must not count. */
 function fixture(): string {
@@ -41,9 +41,9 @@ describe('the fingerprint', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('is 64 hex characters, and the same every time', () => {
+  it('is sha256: and 64 hex characters, and the same every time', () => {
     const one = mod.sourceFingerprint(dir);
-    expect(one).toMatch(HEX64);
+    expect(one).toMatch(FORMAT);
     expect(mod.sourceFingerprint(dir)).toBe(one);
   });
 
@@ -87,6 +87,14 @@ describe('the fingerprint', () => {
     expect(execFileSync(process.execPath, [SCRIPT, dir]).toString().trim()).toBe(mod.sourceFingerprint(dir));
     expect(execFileSync(process.execPath, [SCRIPT]).toString().trim()).toBe(mod.sourceFingerprint(SERVER));
   });
+
+  it('a folder that is not a server folder fails, with a non-zero exit, rather than hashing nothing', () => {
+    const empty = mkdtempSync(path.join(tmpdir(), 'nokaru-empty-'));
+    expect(() => mod.sourceFingerprint(empty)).toThrow();
+    expect(() => execFileSync(process.execPath, [SCRIPT, empty], { stdio: 'pipe' })).toThrow();
+    expect(() => execFileSync(process.execPath, [SCRIPT, path.join(empty, 'missing')], { stdio: 'pipe' })).toThrow();
+    rmSync(empty, { recursive: true, force: true });
+  });
 });
 
 describe('this repository', () => {
@@ -127,15 +135,15 @@ describe('buildSource (what /api/health reads)', () => {
   });
 
   it('reads the value the build stored, once', () => {
-    const value = 'a'.repeat(64);
+    const value = `sha256:${'a'.repeat(64)}`;
     writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ commit: 'unknown', source: value }));
     expect(buildSource(dir)).toBe(value);
     // Read once: a later change to the file isn't seen until a restart
-    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ source: 'b'.repeat(64) }));
+    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ source: `sha256:${'b'.repeat(64)}` }));
     expect(buildSource(dir)).toBe(value);
   });
 
-  it.each([['no file', null], ['broken JSON', '{nope'], ['no source', '{"commit":"1aba4b0"}'], ['not 64 hex', '{"source":"ABC"}'], ['upper case', `{"source":"${'A'.repeat(64)}"}`]])(
+  it.each([['no file', null], ['broken JSON', '{nope'], ['no source', '{"commit":"1aba4b0"}'], ['not 64 hex', '{"source":"ABC"}'], ['upper case', `{"source":"sha256:${'A'.repeat(64)}"}`], ['no prefix', `{"source":"${'a'.repeat(64)}"}`]])(
     '"unknown" with %s',
     (_label, body) => {
       if (body !== null) writeFileSync(path.join(dir, 'build-info.json'), body);
