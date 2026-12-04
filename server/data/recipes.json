@@ -2948,5 +2948,490 @@
       "dinner",
       "quick"
     ]
+  },
+  {
+    "title": "Savory cottage cheese bowl with cucumber and tomato",
+    "summary": "Cottage cheese as a savory snack: crisp cucumber, sweet tomatoes, black pepper and a pinch of everything seasoning.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1/2",
+        "name": "cucumber, diced"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "cherry tomatoes, halved"
+      },
+      {
+        "qty": "",
+        "name": "black pepper and everything-bagel seasoning"
+      }
+    ],
+    "steps": [
+      "Spoon the cottage cheese into a bowl.",
+      "Top with the cucumber and tomatoes and season generously."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 210,
+    "proteinPerServing": 25,
+    "tags": [
+      "snack",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Eggs and string cheese snack plate",
+    "summary": "Two hard-boiled eggs and a cheese stick: a grab-and-go snack from the fridge.",
+    "ingredients": [
+      {
+        "qty": "2",
+        "name": "large eggs, hard-boiled"
+      },
+      {
+        "qty": "1",
+        "name": "part-skim mozzarella string cheese (1 oz)"
+      },
+      {
+        "qty": "",
+        "name": "salt, pepper or hot sauce"
+      }
+    ],
+    "steps": [
+      "Boil a batch of eggs ahead: 11 minutes from a boil, then into cold water.",
+      "Peel two, season, and eat with the cheese stick."
+    ],
+    "prepMinutes": 2,
+    "servings": 1,
+    "caloriesPerServing": 210,
+    "proteinPerServing": 19,
+    "tags": [
+      "snack",
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Spicy tuna cucumber bites",
+    "summary": "Sriracha tuna piled on thick cucumber rounds. Crunchy, spicy and done in five minutes.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "light tuna in water, drained"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "sriracha"
+      },
+      {
+        "qty": "1",
+        "name": "cucumber, cut into thick rounds"
+      }
+    ],
+    "steps": [
+      "Mix the tuna, mayo and sriracha.",
+      "Spoon onto the cucumber rounds."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 180,
+    "proteinPerServing": 30,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Turkey and provolone roll-ups",
+    "summary": "Deli turkey rolled around provolone and crisp lettuce with a swipe of mustard.",
+    "ingredients": [
+      {
+        "qty": "3 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1 slice",
+        "name": "provolone (2/3 oz), cut in strips"
+      },
+      {
+        "qty": "3 leaves",
+        "name": "romaine"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "yellow mustard"
+      }
+    ],
+    "steps": [
+      "Lay out the turkey slices and brush each with a little mustard.",
+      "Add a strip of cheese and a piece of lettuce, and roll up."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 160,
+    "proteinPerServing": 18,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Chocolate protein pudding",
+    "summary": "Thick, chocolatey and spoonable: Greek yogurt blended with cocoa and vanilla protein so it tastes like pudding. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "3/4 cup",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1/2 scoop",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "unsweetened cocoa powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "maple syrup"
+      },
+      {
+        "qty": "2–3 tbsp",
+        "name": "milk or water, to loosen"
+      }
+    ],
+    "steps": [
+      "Whisk or blend everything until smooth and glossy, adding milk or water a spoonful at a time.",
+      "Chill 10 minutes if you like it colder."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 190,
+    "proteinPerServing": 30,
+    "tags": [
+      "snack",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Roast beef and cheddar lettuce wraps",
+    "summary": "Deli roast beef and sharp cheddar wrapped in crisp romaine with spicy mustard.",
+    "ingredients": [
+      {
+        "qty": "3 oz",
+        "name": "deli roast beef"
+      },
+      {
+        "qty": "1/2 oz",
+        "name": "cheddar, sliced thin"
+      },
+      {
+        "qty": "3 large leaves",
+        "name": "romaine"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "spicy brown or yellow mustard"
+      }
+    ],
+    "steps": [
+      "Spread a little mustard on each lettuce leaf.",
+      "Fill with the roast beef and cheddar and roll up."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 170,
+    "proteinPerServing": 20,
+    "tags": [
+      "snack",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Egg white mug omelet with cheddar",
+    "summary": "A fluffy two-minute microwave omelet in a mug, topped with salsa.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "liquid egg whites"
+      },
+      {
+        "qty": "1/2 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "1 handful",
+        "name": "baby spinach"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Spray a large mug, add the egg whites, spinach, salt and pepper.",
+      "Microwave 1 minute, stir, then 45–60 seconds more until set.",
+      "Top with the cheddar and salsa."
+    ],
+    "prepMinutes": 4,
+    "servings": 1,
+    "caloriesPerServing": 200,
+    "proteinPerServing": 31,
+    "tags": [
+      "snack",
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Cottage cheese with strawberries and honey",
+    "summary": "Sweet cottage cheese with strawberries and a drizzle of honey. No cooking.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "strawberries, sliced (thawed frozen is fine)"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "honey"
+      }
+    ],
+    "steps": [
+      "Top the cottage cheese with the strawberries and drizzle with the honey."
+    ],
+    "prepMinutes": 2,
+    "servings": 1,
+    "caloriesPerServing": 230,
+    "proteinPerServing": 24,
+    "tags": [
+      "snack",
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Turkey, cheddar and pineapple snack box",
+    "summary": "A packable snack box: rolled turkey, cheddar cubes, pineapple and a few almonds.",
+    "ingredients": [
+      {
+        "qty": "3 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1/2 oz",
+        "name": "cheddar, cubed"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "pineapple chunks"
+      },
+      {
+        "qty": "10",
+        "name": "almonds"
+      }
+    ],
+    "steps": [
+      "Pack everything into a small container; keeps chilled for 2 days."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 260,
+    "proteinPerServing": 19,
+    "tags": [
+      "snack",
+      "lunch",
+      "quick",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "No-bake chocolate peanut protein bars",
+    "summary": "Eight chewy bars from one bowl: oats, peanut butter, protein powder and cocoa, set in the fridge. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1.5 cups",
+        "name": "rolled oats"
+      },
+      {
+        "qty": "4 scoops",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "peanut butter"
+      },
+      {
+        "qty": "3 tbsp",
+        "name": "honey"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "unsweetened cocoa powder"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "2% milk"
+      }
+    ],
+    "steps": [
+      "Stir the oats, protein powder and cocoa together.",
+      "Warm the peanut butter and honey for 30 seconds and stir in with the milk until a stiff dough forms.",
+      "Press into a lined 8×8\" pan and chill at least 1 hour; cut into 8 bars.",
+      "Keep chilled up to a week, or freeze."
+    ],
+    "prepMinutes": 15,
+    "servings": 8,
+    "caloriesPerServing": 250,
+    "proteinPerServing": 18,
+    "tags": [
+      "snack",
+      "meal-prep",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Lemon salmon salad on cucumber rounds",
+    "summary": "Canned salmon brightened with lemon and celery, spooned onto cool cucumber.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "pink salmon, drained, skinless and boneless"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "lemon juice"
+      },
+      {
+        "qty": "1/2 stalk",
+        "name": "celery, finely diced"
+      },
+      {
+        "qty": "1",
+        "name": "cucumber, cut into thick rounds"
+      },
+      {
+        "qty": "",
+        "name": "pepper"
+      }
+    ],
+    "steps": [
+      "Mash the salmon with the mayo, lemon juice, celery and pepper.",
+      "Spoon onto the cucumber rounds."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 240,
+    "proteinPerServing": 36,
+    "tags": [
+      "snack",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Spinach and cheese egg white bites",
+    "summary": "Oven egg bites with cottage cheese blended in for a creamy texture. Twelve bites, three snacks.",
+    "ingredients": [
+      {
+        "qty": "2 cups",
+        "name": "liquid egg whites"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "2 oz",
+        "name": "part-skim mozzarella, shredded"
+      },
+      {
+        "qty": "2 cups",
+        "name": "baby spinach, chopped"
+      },
+      {
+        "qty": "1/2",
+        "name": "red bell pepper, diced"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "garlic powder"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 350°F (175°C) and grease a 12-cup muffin tin.",
+      "Blend the egg whites, cottage cheese, garlic powder, salt and pepper until smooth.",
+      "Divide the spinach, pepper and mozzarella among the cups and pour the egg mix over.",
+      "Bake until set in the centre, 20–22 minutes. Four bites per snack; keeps 4 days chilled."
+    ],
+    "prepMinutes": 30,
+    "servings": 3,
+    "caloriesPerServing": 170,
+    "proteinPerServing": 27,
+    "tags": [
+      "snack",
+      "breakfast",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Vanilla protein hot cocoa",
+    "summary": "A mug of rich cocoa with protein stirred in. Warm milk, cocoa and vanilla powder. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1/2 scoop",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "unsweetened cocoa powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "maple syrup"
+      }
+    ],
+    "steps": [
+      "Warm the milk until steaming, without boiling.",
+      "Whisk in the cocoa, maple syrup and protein powder off the heat until smooth."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 210,
+    "proteinPerServing": 22,
+    "tags": [
+      "snack",
+      "quick",
+      "protein-powder"
+    ]
   }
 ]

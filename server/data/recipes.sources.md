@@ -104,7 +104,7 @@ Using 1 tbsp light mayo instead of yogurt adds about 30–40 kcal (label-depende
 
 From batch 1 on, per-100 g values come from the FoodData Central SR Legacy CSV download (April 2018 release, the same data the FDC API serves), read by FDC id.
 
-Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat and vegetables (cooked weights only where the line says cooked: rice, pasta). Per-serving values are the total divided by the servings, kcal to the nearest 10 and protein to the nearest 1 g. Salt, pepper and water count as zero. Totals are the exact sums, shown to two decimals, so the rounding can be checked: for example 2499.95 kcal over 4 servings is 624.99, which rounds to 620.
+Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat and vegetables (cooked weights only where the line says cooked: rice, pasta). Per-serving values are the total divided by the servings, kcal to the nearest 10 and protein to the nearest 1 g. Salt, pepper and water count as zero. Totals are the exact sums, shown to two decimals (more where two would hide the rounding), so the rounding can be checked: for example 2499.95 kcal over 4 servings is 624.99, which rounds to 620.
 
 ### Filet with garlic mashed potatoes and asparagus: 590 kcal · 47 g protein per serving · 30 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -206,7 +206,7 @@ Italian seasoning (about 1 g) is counted inside the garlic-powder line; its shar
 | 1 tsp chili powder | 2.7 | 8 | 0.4 | 171319 |
 | 1/2 tsp ground cumin | 1 | 4 | 0.2 | 170923 |
 | 1 cup shredded romaine | 50 | 8 | 0.6 | 169247 |
-| **Total** | | **573.45** | **43.50** | |
+| **Total** | | **573.45** | **43.497** | |
 
 Black beans use the cooked-from-dry entry (173735); canned and rinsed are within a few kcal.
 
@@ -578,3 +578,135 @@ Uses pre-boiled eggs; 10 minutes assumes they are cooked. Eggs are counted raw (
 | 2 tbsp reduced-fat sour cream | 30 | 40 | 0.9 | 171256 |
 | 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
 | **Total** | | **573.49** | **39.87** | |
+
+## Batch 4: snacks (recipes 64–76)
+
+Same method as batch 1: FoodData Central SR Legacy per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Savory cottage cheese bowl with cucumber and tomato: 210 kcal · 25 g protein per serving · 3 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
+| 1/2 cucumber, diced | 80 | 12 | 0.5 | 168409 |
+| 1/2 cup cherry tomatoes, halved | 75 | 14 | 0.7 | 170457 |
+| **Total** | | **208.56** | **24.80** | |
+
+A pinch of everything seasoning (under 1 g) is left out of the total.
+
+### Eggs and string cheese snack plate: 210 kcal · 19 g protein per serving · 2 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 large eggs, hard-boiled | 100 | 143 | 12.6 | 171287 |
+| 1 part-skim mozzarella string cheese (1 oz) | 28 | 71 | 6.8 | 170847 |
+| **Total** | | **214.12** | **19.35** | |
+
+Eggs counted raw (171287); boiling does not change them. Time assumes the eggs are already boiled.
+
+### Spicy tuna cucumber bites: 180 kcal · 30 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) light tuna in water, drained | 113 | 131 | 28.8 | 171986 |
+| 2 tsp light mayonnaise | 10 | 24 | 0.0 | 173594 |
+| 1 tsp sriracha | 5 | 5 | 0.1 | 171186 |
+| 1 cucumber, cut into thick rounds | 150 | 22 | 1.0 | 168409 |
+| **Total** | | **182.03** | **29.93** | |
+
+### Turkey and provolone roll-ups: 160 kcal · 18 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 oz deli turkey breast | 85 | 90 | 12.6 | 172941 |
+| 1 slice provolone (2/3 oz), cut in strips | 19 | 67 | 4.9 | 170850 |
+| 3 leaves romaine | 30 | 5 | 0.4 | 169247 |
+| 1 tsp yellow mustard | 5 | 3 | 0.2 | 172234 |
+| **Total** | | **164.89** | **18.00** | |
+
+### Chocolate protein pudding: 190 kcal · 30 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3/4 cup plain nonfat Greek yogurt | 170 | 100 | 17.3 | 170894 |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
+| 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
+| **Total** | | **190.81** | **30.38** | |
+
+The splash of water is counted as zero; with milk add about 10 kcal.
+
+### Roast beef and cheddar lettuce wraps: 170 kcal · 20 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 oz deli roast beef | 85 | 98 | 15.8 | 174570 |
+| 1/2 oz cheddar, sliced thin | 14 | 56 | 3.2 | 173414 |
+| 3 large leaves romaine | 45 | 8 | 0.6 | 169247 |
+| 2 tsp spicy brown or yellow mustard | 10 | 6 | 0.4 | 172234 |
+| **Total** | | **167.82** | **19.96** | |
+
+### Egg white mug omelet with cheddar: 200 kcal · 31 g protein per serving · 4 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup liquid egg whites | 243 | 126 | 26.5 | 172183 |
+| 1/2 oz cheddar, shredded | 14 | 56 | 3.2 | 173414 |
+| 1 handful baby spinach | 15 | 3 | 0.4 | 168462 |
+| 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
+| **Total** | | **195.51** | **30.60** | |
+
+### Cottage cheese with strawberries and honey: 230 kcal · 24 g protein per serving · 2 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
+| 1/2 cup strawberries, sliced (thawed frozen is fine) | 75 | 26 | 0.3 | 168173 |
+| 1 tsp honey | 7 | 21 | 0.0 | 169640 |
+| **Total** | | **230.59** | **23.96** | |
+
+### Turkey, cheddar and pineapple snack box: 260 kcal · 19 g protein per serving · 3 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 oz deli turkey breast | 85 | 90 | 12.6 | 172941 |
+| 1/2 oz cheddar, cubed | 14 | 56 | 3.2 | 173414 |
+| 1/2 cup pineapple chunks | 82 | 41 | 0.4 | 169124 |
+| 10 almonds | 12 | 69 | 2.5 | 170567 |
+| **Total** | | **257.00** | **18.77** | |
+
+### No-bake chocolate peanut protein bars: 250 kcal · 18 g protein per serving · 15 min · 8 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.5 cups rolled oats | 120 | 455 | 15.8 | 173904 |
+| 4 scoops vanilla whey protein | 124 | 480 | 96.0 | label value (check yours) |
+| 1/2 cup peanut butter | 128 | 765 | 28.4 | 172470 |
+| 3 tbsp honey | 63 | 192 | 0.2 | 169640 |
+| 2 tbsp unsweetened cocoa powder | 11 | 25 | 2.2 | 169593 |
+| 1/2 cup 2% milk | 122 | 62 | 4.2 | 170870 |
+| **Total (whole recipe)** | | **1979.06** | **146.80** | |
+
+15 minutes of hands-on time, plus at least 1 hour in the fridge.
+
+### Lemon salmon salad on cucumber rounds: 240 kcal · 36 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) pink salmon, drained, skinless and boneless | 142 | 193 | 35.0 | 173724 |
+| 2 tsp light mayonnaise | 10 | 24 | 0.0 | 173594 |
+| 1 tsp lemon juice | 5 | 1 | 0.0 | 167747 |
+| 1/2 stalk celery, finely diced | 20 | 3 | 0.1 | 169988 |
+| 1 cucumber, cut into thick rounds | 150 | 22 | 1.0 | 168409 |
+| **Total** | | **243.32** | **36.13** | |
+
+### Spinach and cheese egg white bites: 170 kcal · 27 g protein per serving · 30 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 cups liquid egg whites | 486 | 253 | 53.0 | 172183 |
+| 1/2 cup 2% cottage cheese | 113 | 92 | 11.8 | 172182 |
+| 2 oz part-skim mozzarella, shredded | 56 | 142 | 13.6 | 170847 |
+| 2 cups baby spinach, chopped | 60 | 14 | 1.7 | 168462 |
+| 1/2 red bell pepper, diced | 60 | 16 | 0.6 | 170108 |
+| 1/2 tsp garlic powder | 1.5 | 5 | 0.2 | 171325 |
+| **Total (whole recipe)** | | **520.86** | **80.93** | |
+
+### Vanilla protein hot cocoa: 210 kcal · 22 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
+| 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
+| **Total** | | **214.95** | **21.55** | |
+
+Adding the powder off the heat keeps it from clumping.
