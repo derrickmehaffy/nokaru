@@ -142,7 +142,9 @@ describe('promotion: an ordinary promotion of a main commit', () => {
     ['security never said GO', (h, v) => [v(1, `QA: APPROVED ${h}`)]],
     ['the verdicts name another head', (h, v) => [v(1, `QA: APPROVED ${'c'.repeat(40)}`), v(2, `SECURITY: GO ${'c'.repeat(40)}`)]],
     ['the verdicts came from another account', (h, v) => [v(1, `QA: APPROVED ${h}`, 1), v(2, `SECURITY: GO ${h}`, 1)]],
-    ['the comments are gone', () => []],
+    ['the comments are gone (deleted verdicts count as missing)', () => []],
+    ['the QA verdict was edited after posting', (h, v) => [{ ...v(1, `QA: APPROVED ${h}`), updated_at: '2026-12-04T01:00:00Z' }, v(2, `SECURITY: GO ${h}`)]],
+    ['the head was stamped, then more was pushed before merging (verdicts name the earlier head)', (h, v) => [v(1, `QA: APPROVED ${'e'.repeat(40)}`), v(2, `SECURITY: GO ${'e'.repeat(40)}`)]],
   ]) {
     it(`fails (b) when ${what}, even with a qa-gate: success status (the status alone isn't bound to the head)`, () => {
       f.stamp(c1, { comments });
