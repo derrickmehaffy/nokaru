@@ -80,7 +80,7 @@ describe('promote.sh', () => {
     assert.deepEqual(r.gh.slice(0, 11), ['pr', 'create', '--repo', 'derrickmehaffy/nokaru', '--base', 'production',
       '--head', `promote/${c2.slice(0, 7)}`, '--title', `chore(release): promote ${c2.slice(0, 7)} to production`, '--body-file']);
     assert.match(r.body, /ordinary promotion/);
-    assert.match(r.body, /with a merge commit/);
+    assert.match(r.body, /scripts\/promote-merge\.sh/);
     // server and site first, then the rest
     const items = r.body.split('\n').filter((l) => l.startsWith('- '));
     assert.deepEqual(items, ['- feat(server): one (#1) (server)', '- feat(app): two (#2) (app)']);

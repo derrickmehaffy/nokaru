@@ -1056,5 +1056,626 @@
       "lunch",
       "quick"
     ]
+  },
+  {
+    "title": "Filet with garlic mashed potatoes and asparagus",
+    "summary": "A steakhouse plate on a weeknight: a lean filet, skin-on garlic mash and crisp asparagus. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "6 oz",
+        "name": "filet mignon (beef tenderloin steak), raw weight"
+      },
+      {
+        "qty": "7 oz",
+        "name": "russet potato, cubed, skin on"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic"
+      },
+      {
+        "qty": "5 oz",
+        "name": "asparagus, woody ends snapped off"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Boil the potato cubes and garlic in salted water until soft, about 15 minutes.",
+      "Meanwhile, pat the filet dry, season, and sear in a hot pan 4–5 minutes a side for medium-rare; rest 5 minutes.",
+      "Toss the asparagus in the oil and cook in the same pan, 4–5 minutes, turning once.",
+      "Drain the potatoes and mash with the garlic, butter and milk; season.",
+      "Slice the filet and plate everything together."
+    ],
+    "prepMinutes": 30,
+    "servings": 1,
+    "caloriesPerServing": 590,
+    "proteinPerServing": 47,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Sweet soy beef bowl with cucumber",
+    "summary": "Lean ground beef in a sweet garlic-ginger soy glaze over rice, with cool cucumber. Doubles well for lunches.",
+    "ingredients": [
+      {
+        "qty": "6 oz",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "1 cup",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "brown sugar"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "sesame oil"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "fresh ginger, grated"
+      },
+      {
+        "qty": "1/2",
+        "name": "cucumber, sliced"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "sriracha (optional)"
+      }
+    ],
+    "steps": [
+      "Brown the beef in a hot pan, breaking it up, 5–6 minutes; pour off any fat.",
+      "Add the garlic and ginger for 30 seconds, then the soy, brown sugar and sesame oil; stir until glossy, 1 minute.",
+      "Spoon over the rice with the cucumber, and the sriracha if you like heat."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 570,
+    "proteinPerServing": 42,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Cheeseburger skillet macaroni",
+    "summary": "One pot, four servings: lean beef, pasta and cheddar in a creamy tomato sauce. Reheats well.",
+    "ingredients": [
+      {
+        "qty": "1.5 lb",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "8 oz",
+        "name": "dry elbow macaroni"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "tomato paste"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "onion powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "garlic powder"
+      },
+      {
+        "qty": "3 cups",
+        "name": "water"
+      },
+      {
+        "qty": "1 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "4 oz",
+        "name": "sharp cheddar, shredded"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Brown the beef in a large deep skillet or pot, 6–8 minutes; pour off any fat.",
+      "Stir in the tomato paste, onion powder and garlic powder for 1 minute.",
+      "Add the water, milk and macaroni; bring to a simmer and cook, stirring often, until the pasta is tender and the sauce thick, 10–12 minutes.",
+      "Take off the heat, stir in the cheddar until melted, and season.",
+      "Split into 4 containers if prepping."
+    ],
+    "prepMinutes": 25,
+    "servings": 4,
+    "caloriesPerServing": 620,
+    "proteinPerServing": 52,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Ribeye with sweet potato wedges and broccoli",
+    "summary": "A rich ribeye balanced by roasted sweet potato and plenty of broccoli. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "6 oz",
+        "name": "boneless ribeye steak, raw weight"
+      },
+      {
+        "qty": "7 oz",
+        "name": "sweet potato, cut in wedges"
+      },
+      {
+        "qty": "5 oz",
+        "name": "broccoli florets"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "",
+        "name": "salt, pepper and smoked paprika"
+      }
+    ],
+    "steps": [
+      "Heat the oven or air fryer to 425°F (220°C).",
+      "Toss the wedges with the oil, salt and paprika; roast 20–25 minutes, adding the broccoli for the last 10.",
+      "Meanwhile, season the ribeye and sear in a very hot pan 3–4 minutes a side; rest 5 minutes.",
+      "Slice and serve with the wedges and broccoli."
+    ],
+    "prepMinutes": 30,
+    "servings": 1,
+    "caloriesPerServing": 650,
+    "proteinPerServing": 40,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Chimichurri flank steak with rice and green beans",
+    "summary": "Seared flank under a fast parsley-garlic sauce, with rice and green beans. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "6.5 oz",
+        "name": "flank steak, raw weight"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "3.5 oz",
+        "name": "green beans"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "fresh parsley, finely chopped"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "cider or red wine vinegar"
+      },
+      {
+        "qty": "1 clove",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "",
+        "name": "red pepper flakes, salt and pepper"
+      }
+    ],
+    "steps": [
+      "Stir the parsley, oil, vinegar, garlic, a pinch of pepper flakes and salt together; set aside.",
+      "Season the flank and sear in a very hot pan 4–5 minutes a side; rest 5 minutes.",
+      "Steam-fry the green beans in the same pan with a splash of water, 4 minutes.",
+      "Slice the steak thinly across the grain and spoon the chimichurri over it. Serve with the rice and beans."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 560,
+    "proteinPerServing": 45,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Teriyaki sirloin and green bean stir-fry",
+    "summary": "A quick homemade teriyaki glaze over sirloin strips and snappy green beans, with rice. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "6 oz",
+        "name": "top sirloin steak, raw weight, sliced into strips"
+      },
+      {
+        "qty": "5 oz",
+        "name": "green beans, halved"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "honey"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "cornstarch"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "fresh ginger, grated"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "canola oil"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "water"
+      }
+    ],
+    "steps": [
+      "Whisk the soy, honey, cornstarch, ginger and water.",
+      "Stir-fry the beef in the oil over high heat until browned, 2 minutes; set aside.",
+      "Add the green beans and a splash of water, cover and cook 3–4 minutes.",
+      "Return the beef, pour in the sauce and toss until it thickens, about 1 minute. Serve over the rice."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 620,
+    "proteinPerServing": 42,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Turkey meatballs in marinara with zucchini",
+    "summary": "Parmesan turkey meatballs baked, then simmered in marinara over sautéed zucchini. Four servings for the week.",
+    "ingredients": [
+      {
+        "qty": "1.5 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "1/3 cup",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "1/3 cup",
+        "name": "quick or rolled oats"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "garlic powder and Italian seasoning"
+      },
+      {
+        "qty": "2 cups",
+        "name": "marinara"
+      },
+      {
+        "qty": "2 medium",
+        "name": "zucchini, sliced into half-moons"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 400°F (200°C).",
+      "Mix the turkey, egg, parmesan, oats, garlic powder, Italian seasoning, salt and pepper; roll into about 20 meatballs.",
+      "Bake on a lined tray until cooked through (165°F / 74°C inside), 15–18 minutes.",
+      "Meanwhile, cook the zucchini in a dry nonstick pan until browned, 5–6 minutes.",
+      "Warm the marinara, add the meatballs, and serve over the zucchini."
+    ],
+    "prepMinutes": 30,
+    "servings": 4,
+    "caloriesPerServing": 410,
+    "proteinPerServing": 39,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Turkey burrito bowl with black beans and corn",
+    "summary": "Chili-spiced turkey over rice with beans, corn, salsa and cheddar. Builds in one pan and packs well.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1/3 cup",
+        "name": "black beans, rinsed"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "corn kernels (frozen is fine)"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "salsa"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "ground cumin"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded romaine"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Brown the turkey with the chili powder, cumin and salt, 6–7 minutes.",
+      "Add the beans and corn for the last 2 minutes to warm through.",
+      "Layer the rice, lettuce and turkey mixture; top with the salsa and cheddar."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 570,
+    "proteinPerServing": 43,
+    "tags": [
+      "lunch",
+      "dinner",
+      "quick",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Beef enchilada skillet",
+    "summary": "All the enchilada flavour with no rolling: beef, beans, corn and tortilla strips under melted cheddar. Four servings.",
+    "ingredients": [
+      {
+        "qty": "1.25 lb",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "1 can (15 oz)",
+        "name": "black beans, drained and rinsed"
+      },
+      {
+        "qty": "1 cup",
+        "name": "corn kernels"
+      },
+      {
+        "qty": "1.5 cups",
+        "name": "salsa"
+      },
+      {
+        "qty": "6",
+        "name": "corn tortillas, cut into strips"
+      },
+      {
+        "qty": "4 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "ground cumin"
+      }
+    ],
+    "steps": [
+      "Brown the beef with the chili powder and cumin in a large oven-safe skillet, 7–8 minutes; pour off any fat.",
+      "Stir in the beans, corn, salsa and tortilla strips; simmer 5 minutes until the strips soften.",
+      "Scatter the cheddar over the top, cover until melted (or broil 2 minutes).",
+      "Cut into 4 portions."
+    ],
+    "prepMinutes": 25,
+    "servings": 4,
+    "caloriesPerServing": 560,
+    "proteinPerServing": 47,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Steak and pepper quesadilla",
+    "summary": "Crisp tortilla, thin-sliced flank and sweet peppers with a little mozzarella. Salsa on the side. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "flank steak, raw weight, thinly sliced"
+      },
+      {
+        "qty": "1",
+        "name": "large (10\") flour tortilla"
+      },
+      {
+        "qty": "1/2",
+        "name": "red bell pepper, sliced"
+      },
+      {
+        "qty": "1 oz",
+        "name": "part-skim mozzarella, shredded"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa, for dipping"
+      }
+    ],
+    "steps": [
+      "Toss the steak with the chili powder and a pinch of salt.",
+      "Stir-fry the steak and pepper in the oil over high heat, 3 minutes; tip out of the pan.",
+      "Lay the tortilla in the pan, fill one half with the cheese and steak, fold, and cook 2 minutes a side until crisp.",
+      "Cut into wedges and serve with the salsa."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 580,
+    "proteinPerServing": 44,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Beef and potato hash with fried eggs",
+    "summary": "Crispy potatoes, lean beef and green pepper with two runny eggs on top. Works for dinner or a late breakfast.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "7 oz",
+        "name": "russet potato, diced small"
+      },
+      {
+        "qty": "1/2",
+        "name": "green bell pepper, diced"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "canola oil"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1/2 tsp each",
+        "name": "smoked paprika and onion powder"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Microwave the diced potato in a covered bowl for 4 minutes to par-cook.",
+      "Brown the beef in a large skillet, 4 minutes; push it aside, add the oil, potatoes and pepper.",
+      "Season with the paprika, onion powder, salt and pepper; cook, turning now and then, until the potatoes crisp, 8–10 minutes.",
+      "Make two wells, crack in the eggs, cover and cook until the whites set, 3 minutes."
+    ],
+    "prepMinutes": 25,
+    "servings": 1,
+    "caloriesPerServing": 570,
+    "proteinPerServing": 47,
+    "tags": [
+      "dinner",
+      "breakfast"
+    ]
+  },
+  {
+    "title": "Sirloin cheesesteak with peppers",
+    "summary": "Thin-sliced sirloin and green pepper on a toasted roll under melted provolone. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "top sirloin steak, raw weight, sliced paper-thin"
+      },
+      {
+        "qty": "1",
+        "name": "hoagie or French roll (about 3 oz)"
+      },
+      {
+        "qty": "1 oz",
+        "name": "provolone (about 1.5 slices)"
+      },
+      {
+        "qty": "1/2",
+        "name": "green bell pepper, thinly sliced"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Tip: 15 minutes in the freezer makes the steak easy to slice thin.",
+      "Cook the pepper in the oil over high heat, 3 minutes; add the steak, season, and cook 2 minutes, chopping it with the spatula.",
+      "Gather it into a strip the length of the roll, lay the provolone on top and cover for 1 minute to melt.",
+      "Slide it into the split, toasted roll."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 670,
+    "proteinPerServing": 44,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
   }
 ]
