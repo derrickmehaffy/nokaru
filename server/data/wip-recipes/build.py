@@ -1,6 +1,9 @@
 """Build recipe JSON + sources markdown from a batch spec. Usage: build.py spec.py out_prefix"""
 import json,sys,math,runpy
 c=json.load(open('fdc/cache.json'))
+import os
+IDX='/home/dmehaffy/Documents/Lifestyle/.claude/worktrees/unruffled-hermann-287d4e/server/.tmp/fdc-sr-legacy/index.json'
+if os.path.exists(IDX): c={**json.load(open(IDX)),**c}
 spec=runpy.run_path(sys.argv[1])
 SWAP="Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal)."
 POWDER="Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label."
