@@ -131,6 +131,13 @@ export const copy = {
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
+  // App copy, new for sign-off (QA 1 on #620, PM): the sheet's Discard is press and hold, the workout
+  // screen's "Hold to finish" pattern, so no tap (a second tap on the link) can discard. Its words once
+  // held, then its spoken label and hint (as Hold to finish's "Finish workout" / "Press and hold to finish").
+  'lift.discard.hold': 'Hold to discard',
+  'lift.discard.release': 'Release to discard',
+  'lift.discard.hold.a11y': 'Discard this session',
+  'lift.discard.hold.hint': 'Press and hold to discard',
   // Copy deck "Compact gym-day layout": the setup text behind a tap ({machine} is the card's name).
   'lift.howTo.collapsed': 'How to set up',
   'lift.howTo.expanded': 'Hide setup',
@@ -389,9 +396,19 @@ export const copy = {
   'stop.summary': 'Stop and rest if you feel chest pain, dizziness or unusual breathlessness',
   'stop.open': 'Stop signs',
 
+  // App copy, new for sign-off (QA 2's audit): the ask at Start, before the sets show (the gym
+  // day's own card), then the system's notifications dialog. Not now: no rest notification.
+  'start.notif.why': 'The rest timer can show on your lock screen and buzz when your rest ends.',
+  'start.notif.continue': 'Continue',
+  'start.notif.notNow': 'Not now',
+
   // Summary
   'summary.title': 'Session saved',
   'summary.stats': '{min} min · {sets} {setsWord}',
+  // App copy, new for sign-off (QA 2's audit): warm-ups done, said apart from the working sets, after
+  // a sets count ("52 min · 4 sets · 2 warm-ups", the review's "4 of 12 sets · 2 warm-ups"). Shown
+  // only when one was done. A non-breaking hyphen (U+2011), so it never breaks "warm / -ups" at 200%.
+  'count.warmups': '{n} {warmupWord}',
   'summary.saved.offline': "Saved on your phone. It'll sync when you're back online.",
   // added
   'summary.done': 'Done',
@@ -830,6 +847,16 @@ export function plural(n: number, one: string, many: string): string {
 /** `{liftWord}` for summary.skipped: "1 lift" / "2 lifts" (brief §4.4, same helper as `{setsWord}`). */
 export function liftWord(n: number): string {
   return plural(n, 'lift', 'lifts');
+}
+
+/** `{warmupWord}` for count.warmups: "1 warm‑up" / "2 warm‑ups" (non-breaking hyphens). */
+export function warmupWord(n: number): string {
+  return plural(n, 'warm\u2011up', 'warm\u2011ups');
+}
+
+/** A sets line with the warm-ups done after it ("4 of 12 sets · 2 warm-ups"); the line alone with none. */
+export function withWarmups(line: string, warmups: number): string {
+  return warmups > 0 ? `${line} · ${fmt('count.warmups', { n: warmups, warmupWord: warmupWord(warmups) })}` : line;
 }
 
 /** Fill `{name}` placeholders. */

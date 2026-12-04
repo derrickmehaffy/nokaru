@@ -99,6 +99,18 @@ describe('the extra route', () => {
     expect(screen).toHavePathname('/gym/day');
   });
 
+  it("from the gym day's row: the end's Back says Back to the gym day and goes there (QA 1 on #624)", async () => {
+    await renderRouter(routes, { initialUrl: '/move' });
+    await fireEvent.press(screen.getByTestId('move-start'));
+    const draft = Storage.getItemSync(DRAFT_KEY);
+    await fireEvent.press(screen.getByTestId('extra-row'));
+    for (let i = 0; i < 6; i++) await fireEvent.press(screen.getByTestId('extra-next'));
+    expect(screen.getByTestId('extra-back')).toHaveTextContent('Back to the gym day');
+    await fireEvent.press(screen.getByTestId('extra-back'));
+    expect(screen).toHavePathname('/gym/day');
+    expect(Storage.getItemSync(DRAFT_KEY)).toBe(draft);
+  });
+
   it("from Move: the end's Back says Back to Move and goes there", async () => {
     await renderRouter(routes, { initialUrl: '/move' });
     await fireEvent.press(screen.getByTestId('move-extra'));

@@ -202,6 +202,16 @@ describe('on by default, at 360 dp (the cover)', () => {
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Lat pulldown · 2 more', { exact: true });
   });
 
+  it('the core and stretch extra row hides with the finisher while paging; "Show all" shows it after the finisher (QA 1 on #624)', async () => {
+    await render(wrap(<GymDayScreen db={db} onOpenExtra={jest.fn()} />));
+    expect(screen.queryByTestId('extra-row')).toBeNull();
+    expect(screen.queryByTestId('finisher-card')).toBeNull();
+    await fireEvent.press(screen.getByTestId('up-next'));
+    const ids = listIds();
+    expect(ids).toContain('extra-row');
+    expect(ids.indexOf('extra-row')).toBe(ids.indexOf('finisher-card') + 1);
+  });
+
   it('a skipped lift and a moved (later) lift are hidden while paging; "Show all" shows them where they were', async () => {
     await withDraft((d) => ({
       ...d,
@@ -317,8 +327,10 @@ describe('on by default, at 360 dp (the cover)', () => {
     expect(alert).toHaveBeenCalledTimes(1);
     expect(alert.mock.calls[0][0]).toBe(fmt('lift.finish.confirm', { n: 6, setsWord: 'sets' }));
     await fireEvent.press(screen.getByTestId('discard'));
-    expect(alert).toHaveBeenCalledTimes(2);
-    expect(alert.mock.calls[1][0]).toBe(copy['lift.discard.confirm']);
+    // Discard asks in the app's own sheet, not a stock alert; Keep going closes it.
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('discard-keep'));
     expect(screen.getByTestId('readiness-open')).toBeOnTheScreen();
     expect(screen.getByTestId('stop-signs-button')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('more-leg-press'));

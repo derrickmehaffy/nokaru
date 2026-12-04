@@ -4037,5 +4037,1197 @@
       "dinner",
       "quick"
     ]
+  },
+  {
+    "title": "Big-batch beef and bean chili",
+    "summary": "A thick, smoky chili for six: lean beef, kidney beans and tomatoes, topped with cheddar. Better on day two, and it freezes well.",
+    "ingredients": [
+      {
+        "qty": "2 lb",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "2 cans (15 oz)",
+        "name": "kidney beans, drained and rinsed"
+      },
+      {
+        "qty": "1 can (14.5 oz)",
+        "name": "diced tomatoes with their juice"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "tomato paste"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "ground cumin"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "onion powder and garlic powder"
+      },
+      {
+        "qty": "1.5 cups",
+        "name": "water"
+      },
+      {
+        "qty": "3 oz",
+        "name": "cheddar, shredded, to serve"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Brown the beef in a large pot, 8 minutes; pour off any fat.",
+      "Stir in the tomato paste and spices for 1 minute.",
+      "Add the beans, tomatoes and water; simmer, partly covered, 25 minutes, stirring now and then.",
+      "Season, portion into 6, and top each with cheddar. Keeps 4 days chilled or 3 months frozen."
+    ],
+    "prepMinutes": 40,
+    "servings": 6,
+    "caloriesPerServing": 420,
+    "proteinPerServing": 43,
+    "tags": [
+      "dinner",
+      "lunch",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "White bean turkey chili",
+    "summary": "A lighter green chili with turkey, white beans, mild green chiles and corn, finished with lime. Six portions.",
+    "ingredients": [
+      {
+        "qty": "2 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "2 cans (15 oz)",
+        "name": "white beans (cannellini), drained"
+      },
+      {
+        "qty": "1 can (4 oz)",
+        "name": "diced mild green chiles"
+      },
+      {
+        "qty": "1 cup",
+        "name": "corn kernels"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "ground cumin"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "garlic powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "dried oregano"
+      },
+      {
+        "qty": "3 cups",
+        "name": "water or low-sodium broth"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "lime juice"
+      },
+      {
+        "qty": "3 oz",
+        "name": "pepper jack or cheddar, shredded, to serve"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Brown the turkey with the cumin, garlic powder and oregano, 8 minutes.",
+      "Add the beans, chiles, corn and water; simmer 20 minutes.",
+      "Mash a cup of the beans against the pot to thicken, stir in the lime juice and season.",
+      "Portion into 6 and top with the cheese. Keeps 4 days chilled or 3 months frozen."
+    ],
+    "prepMinutes": 35,
+    "servings": 6,
+    "caloriesPerServing": 410,
+    "proteinPerServing": 39,
+    "tags": [
+      "dinner",
+      "lunch",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Slow-cooker salsa shredded beef",
+    "summary": "Lean chuck roast cooked low in salsa and spices until it shreds. Six servings for tacos, bowls or salads, counted here with two corn tortillas each.",
+    "ingredients": [
+      {
+        "qty": "3 lb",
+        "name": "beef chuck roast, trimmed of visible fat, raw weight"
+      },
+      {
+        "qty": "2 cups",
+        "name": "salsa"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "ground cumin"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "garlic powder"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "lime juice"
+      },
+      {
+        "qty": "12",
+        "name": "corn tortillas, to serve"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Rub the beef with the spices and salt and put it in the slow cooker; pour the salsa over.",
+      "Cook on low 8 hours (or high 5) until it pulls apart easily.",
+      "Shred with two forks in the juices and stir in the lime juice.",
+      "Portion with the juices into 6; warm 2 tortillas per serving."
+    ],
+    "prepMinutes": 20,
+    "servings": 6,
+    "caloriesPerServing": 460,
+    "proteinPerServing": 53,
+    "tags": [
+      "dinner",
+      "lunch",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Beef, bean and cheese freezer burritos",
+    "summary": "Eight foil-wrapped burritos for the freezer: seasoned beef, black beans, rice, salsa and cheddar. Microwave from frozen.",
+    "ingredients": [
+      {
+        "qty": "2 lb",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "1 can (15 oz)",
+        "name": "black beans, drained and rinsed"
+      },
+      {
+        "qty": "2 cups",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1 cup",
+        "name": "salsa"
+      },
+      {
+        "qty": "6 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "ground cumin"
+      },
+      {
+        "qty": "8",
+        "name": "large (10\") flour tortillas"
+      }
+    ],
+    "steps": [
+      "Brown the beef with the chili powder and cumin, 8 minutes; drain any fat.",
+      "Stir in the beans, rice and salsa; cool for 10 minutes.",
+      "Divide among the tortillas, top with cheese, fold in the sides and roll tightly.",
+      "Wrap each in foil and freeze. To eat: unwrap, wrap in a damp paper towel, microwave 2–3 minutes, turning once."
+    ],
+    "prepMinutes": 35,
+    "servings": 8,
+    "caloriesPerServing": 590,
+    "proteinPerServing": 39,
+    "tags": [
+      "lunch",
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "BBQ turkey meatloaf muffins with mashed potatoes",
+    "summary": "Mini meatloaves baked in a muffin tin with a barbecue glaze, packed with skin-on mash. Four meals.",
+    "ingredients": [
+      {
+        "qty": "1.25 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "quick or rolled oats"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "barbecue sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "onion powder"
+      },
+      {
+        "qty": "1.75 lb",
+        "name": "russet potatoes, cubed"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "butter"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 375°F (190°C). Mix the turkey, egg, oats, onion powder, half the barbecue sauce, salt and pepper.",
+      "Pack into 8 muffin cups, brush with the rest of the sauce, and bake until 165°F (74°C) inside, 20–22 minutes.",
+      "Meanwhile, boil the potatoes until soft, 15 minutes; mash with the milk and butter and season.",
+      "Pack 2 muffins with a quarter of the mash per container."
+    ],
+    "prepMinutes": 40,
+    "servings": 4,
+    "caloriesPerServing": 500,
+    "proteinPerServing": 35,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Sesame ginger beef with sweet potato and green beans",
+    "summary": "Four meal-prep boxes: ginger-soy beef over roasted sweet potato with crisp green beans.",
+    "ingredients": [
+      {
+        "qty": "1.5 lb",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "1.75 lb",
+        "name": "sweet potatoes, cubed"
+      },
+      {
+        "qty": "1 lb",
+        "name": "green beans"
+      },
+      {
+        "qty": "3 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "honey"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "sesame oil"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "fresh ginger, grated"
+      },
+      {
+        "qty": "4 cloves",
+        "name": "garlic, minced"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 425°F (220°C). Roast the sweet potato on a lined tray until tender, 25 minutes, adding the green beans for the last 10.",
+      "Meanwhile, brown the beef with the garlic and ginger, 7 minutes.",
+      "Stir in the soy, honey and sesame oil and simmer 1 minute.",
+      "Divide the vegetables and beef among 4 containers."
+    ],
+    "prepMinutes": 35,
+    "servings": 4,
+    "caloriesPerServing": 510,
+    "proteinPerServing": 42,
+    "tags": [
+      "dinner",
+      "lunch",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Turkey baked ziti with ricotta",
+    "summary": "A crowd-pleasing pasta bake: ziti, turkey marinara, creamy ricotta and melted mozzarella. Six portions.",
+    "ingredients": [
+      {
+        "qty": "12 oz",
+        "name": "dry ziti or penne"
+      },
+      {
+        "qty": "1.25 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "3 cups",
+        "name": "marinara"
+      },
+      {
+        "qty": "1 cup",
+        "name": "part-skim ricotta"
+      },
+      {
+        "qty": "4 oz",
+        "name": "part-skim mozzarella, shredded"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "garlic powder and Italian seasoning"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 375°F (190°C). Cook the pasta 2 minutes short of the packet time; drain.",
+      "Brown the turkey with the garlic powder and Italian seasoning, 7 minutes; stir in the marinara.",
+      "Toss the pasta with the sauce, spread half in a 9×13\" dish, dot with the ricotta, and top with the rest.",
+      "Cover with the mozzarella and parmesan and bake until bubbling, 20 minutes. Cut into 6."
+    ],
+    "prepMinutes": 45,
+    "servings": 6,
+    "caloriesPerServing": 540,
+    "proteinPerServing": 37,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Freezer breakfast burritos with turkey and potato",
+    "summary": "Six grab-and-go burritos: scrambled eggs, seasoned turkey, crisp potato and cheddar. Straight from freezer to microwave.",
+    "ingredients": [
+      {
+        "qty": "10",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "10 oz",
+        "name": "russet potato, diced small"
+      },
+      {
+        "qty": "4 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "6",
+        "name": "large (10\") flour tortillas"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "ground sage and smoked paprika"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Microwave the potato, covered, 4 minutes; crisp in the oil in a large pan, 6 minutes.",
+      "Add the turkey with the sage, paprika, salt and pepper; cook through, 7 minutes. Tip out.",
+      "Softly scramble the eggs in the same pan.",
+      "Divide everything among the tortillas, add the cheese, roll tightly and wrap in foil. Freeze; microwave unwrapped in a damp paper towel 2–3 minutes."
+    ],
+    "prepMinutes": 35,
+    "servings": 6,
+    "caloriesPerServing": 580,
+    "proteinPerServing": 36,
+    "tags": [
+      "breakfast",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Beef and potato stew",
+    "summary": "A hearty stew of tender chuck, potatoes, carrots and peas in a rich tomato gravy. Five big portions; freezes well.",
+    "ingredients": [
+      {
+        "qty": "2 lb",
+        "name": "beef chuck roast, trimmed, cut into 1\" cubes, raw weight"
+      },
+      {
+        "qty": "1.5 lb",
+        "name": "potatoes, cut in chunks"
+      },
+      {
+        "qty": "4",
+        "name": "carrots, thickly sliced"
+      },
+      {
+        "qty": "1 cup",
+        "name": "frozen peas"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "tomato paste"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "cornstarch"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "garlic powder and onion powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "dried thyme"
+      },
+      {
+        "qty": "4 cups",
+        "name": "water or low-sodium beef broth"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Season the beef and brown it in batches in a heavy pot, 6–8 minutes.",
+      "Stir in the tomato paste, garlic powder, onion powder and thyme, then the water; simmer, covered, 1 hour.",
+      "Add the potatoes and carrots and simmer until tender, 30 minutes.",
+      "Stir the cornstarch into 3 tbsp cold water, add with the peas, and simmer 3 minutes to thicken."
+    ],
+    "prepMinutes": 120,
+    "servings": 5,
+    "caloriesPerServing": 450,
+    "proteinPerServing": 44,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Salmon cakes with lemon dill sauce",
+    "summary": "Eight golden salmon cakes from canned salmon, with a lemon-dill yogurt sauce. Four meals or eight snacks.",
+    "ingredients": [
+      {
+        "qty": "4 cans (5 oz each)",
+        "name": "pink salmon, drained, skinless and boneless"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "quick or rolled oats"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "lemon juice, plus zest"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "onion powder"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "oil, for the pan"
+      },
+      {
+        "qty": "1 cup",
+        "name": "plain nonfat Greek yogurt (for the sauce)"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "fresh dill, chopped"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Mash the salmon with the eggs, oats, half the lemon juice and zest, onion powder and pepper; shape 8 cakes and chill 10 minutes if you have time.",
+      "Fry in the oil over medium-high heat, 3–4 minutes a side, until crisp and hot through.",
+      "Stir the yogurt with the dill, the rest of the lemon and a pinch of salt.",
+      "Pack 2 cakes with a quarter of the sauce per container."
+    ],
+    "prepMinutes": 30,
+    "servings": 4,
+    "caloriesPerServing": 390,
+    "proteinPerServing": 47,
+    "tags": [
+      "lunch",
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Turkey and sweet potato hash",
+    "summary": "Smoky turkey, crisp sweet potato, peppers and spinach in one big pan. Four lunches.",
+    "ingredients": [
+      {
+        "qty": "2 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "2 lb",
+        "name": "sweet potatoes, diced small"
+      },
+      {
+        "qty": "2",
+        "name": "bell peppers, diced"
+      },
+      {
+        "qty": "4 cups",
+        "name": "baby spinach"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "2 tsp each",
+        "name": "smoked paprika and garlic powder"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Microwave the sweet potato, covered, 6 minutes to par-cook.",
+      "Brown it in the oil in a very large pan until crisp at the edges, 8 minutes; add the peppers for 3 more.",
+      "Push aside, brown the turkey with the paprika, garlic powder and salt, 8 minutes.",
+      "Stir in the spinach until wilted and portion into 4."
+    ],
+    "prepMinutes": 35,
+    "servings": 4,
+    "caloriesPerServing": 620,
+    "proteinPerServing": 48,
+    "tags": [
+      "lunch",
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Flank steak, black bean and pepper burrito bowls",
+    "summary": "Four burrito bowls: chili-lime flank steak, black beans, rice and charred peppers with salsa. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "1.5 lb",
+        "name": "flank steak, raw weight"
+      },
+      {
+        "qty": "2 cans (15 oz)",
+        "name": "black beans, drained and rinsed"
+      },
+      {
+        "qty": "2 cups",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "3",
+        "name": "bell peppers, sliced"
+      },
+      {
+        "qty": "1 cup",
+        "name": "salsa"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "lime juice"
+      },
+      {
+        "qty": "2 tsp each",
+        "name": "chili powder and ground cumin"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Rub the steak with the spices and salt; sear in a very hot pan 4–5 minutes a side, rest 10 minutes and slice thin.",
+      "Char the peppers in the oil in the same pan, 5 minutes.",
+      "Warm the beans with the lime juice.",
+      "Divide the rice, beans, peppers and steak among 4 containers; add the salsa when serving."
+    ],
+    "prepMinutes": 30,
+    "servings": 4,
+    "caloriesPerServing": 600,
+    "proteinPerServing": 52,
+    "tags": [
+      "lunch",
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Beef jerky, cheddar and apple snack plate",
+    "summary": "A no-cook snack plate: chewy beef jerky, sharp cheddar and crisp apple slices.",
+    "ingredients": [
+      {
+        "qty": "1 oz",
+        "name": "beef jerky"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, sliced"
+      },
+      {
+        "qty": "1/2",
+        "name": "apple, sliced"
+      }
+    ],
+    "steps": [
+      "Slice the apple and the cheese.",
+      "Plate with the jerky; packs well in a lunch box."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 280,
+    "proteinPerServing": 16,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Tuna-stuffed mini sweet peppers",
+    "summary": "Halved mini peppers filled with a lemony tuna salad. Crunchy, bright and ready in five minutes.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "light tuna in water, drained"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "lemon juice"
+      },
+      {
+        "qty": "6",
+        "name": "mini sweet peppers, halved and seeded"
+      },
+      {
+        "qty": "",
+        "name": "pepper and a pinch of paprika"
+      }
+    ],
+    "steps": [
+      "Mix the tuna, mayo, lemon juice and pepper.",
+      "Spoon into the pepper halves and dust with paprika."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 200,
+    "proteinPerServing": 30,
+    "tags": [
+      "snack",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Salted edamame with a cheese stick",
+    "summary": "A bowl of warm salted edamame with a mozzarella stick on the side.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "frozen shelled edamame"
+      },
+      {
+        "qty": "1",
+        "name": "part-skim mozzarella string cheese (1 oz)"
+      },
+      {
+        "qty": "",
+        "name": "flaky salt"
+      }
+    ],
+    "steps": [
+      "Microwave the edamame with a splash of water, covered, 2–3 minutes; drain.",
+      "Salt and eat warm with the cheese stick."
+    ],
+    "prepMinutes": 4,
+    "servings": 1,
+    "caloriesPerServing": 200,
+    "proteinPerServing": 20,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Cottage cheese ranch dip with crunchy vegetables",
+    "summary": "Cottage cheese blended smooth with ranch seasoning into a thick dip, with carrots, cucumber and peppers.",
+    "ingredients": [
+      {
+        "qty": "3/4 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "ranch dressing"
+      },
+      {
+        "qty": "1/4 tsp each",
+        "name": "garlic powder and dried dill"
+      },
+      {
+        "qty": "1",
+        "name": "carrot, cut into sticks"
+      },
+      {
+        "qty": "1/2",
+        "name": "cucumber, sliced"
+      },
+      {
+        "qty": "1/2",
+        "name": "red bell pepper, sliced"
+      }
+    ],
+    "steps": [
+      "Blend the cottage cheese, ranch, garlic powder and dill until completely smooth.",
+      "Serve with the vegetables; the dip keeps 3 days chilled."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 260,
+    "proteinPerServing": 20,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Strawberry banana protein smoothie",
+    "summary": "Thick and fruity: frozen strawberries, banana, milk and vanilla protein. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1 scoop",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1 cup",
+        "name": "frozen strawberries"
+      },
+      {
+        "qty": "1/2",
+        "name": "banana"
+      },
+      {
+        "qty": "",
+        "name": "ice"
+      }
+    ],
+    "steps": [
+      "Blend everything until smooth, adding ice for a thicker shake."
+    ],
+    "prepMinutes": 3,
+    "servings": 1,
+    "caloriesPerServing": 350,
+    "proteinPerServing": 34,
+    "tags": [
+      "snack",
+      "breakfast",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Greek yogurt deviled eggs",
+    "summary": "Classic deviled eggs with the filling made from yolks, Greek yogurt and mustard. Six halves.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs, hard-boiled"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "yellow mustard"
+      },
+      {
+        "qty": "",
+        "name": "paprika, salt and pepper"
+      }
+    ],
+    "steps": [
+      "Halve the peeled eggs and pop the yolks into a bowl.",
+      "Mash the yolks with the yogurt, mustard, salt and pepper until smooth.",
+      "Spoon or pipe back into the whites and dust with paprika."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 240,
+    "proteinPerServing": 23,
+    "tags": [
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Chocolate protein mug cake",
+    "summary": "A warm, fudgy single-serve cake from the microwave in about a minute. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 scoop",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "unsweetened cocoa powder"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "baking powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "maple syrup"
+      }
+    ],
+    "steps": [
+      "Whisk everything in a large greased mug until smooth.",
+      "Microwave 60–75 seconds, until just set in the middle.",
+      "Rest 1 minute before eating."
+    ],
+    "prepMinutes": 4,
+    "servings": 1,
+    "caloriesPerServing": 240,
+    "proteinPerServing": 32,
+    "tags": [
+      "snack",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Turkey and cheese snack quesadilla",
+    "summary": "A small, crisp quesadilla with deli turkey and melted mozzarella, with salsa to dip.",
+    "ingredients": [
+      {
+        "qty": "1",
+        "name": "8\" flour tortilla"
+      },
+      {
+        "qty": "2 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1 oz",
+        "name": "part-skim mozzarella, shredded"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      }
+    ],
+    "steps": [
+      "Fill half the tortilla with the turkey and cheese and fold.",
+      "Toast in a dry pan 2 minutes a side until crisp and melted.",
+      "Cut in wedges and dip in the salsa."
+    ],
+    "prepMinutes": 6,
+    "servings": 1,
+    "caloriesPerServing": 290,
+    "proteinPerServing": 20,
+    "tags": [
+      "snack",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Sage turkey breakfast patties with eggs and toast",
+    "summary": "Homemade sage-and-paprika turkey patties with two eggs and toast. Make the patties ahead: they keep 4 days.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "ground sage and smoked paprika"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "garlic powder"
+      },
+      {
+        "qty": "8",
+        "name": "large eggs"
+      },
+      {
+        "qty": "4 slices",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Mix the turkey with the sage, paprika, garlic powder, salt and pepper; shape 8 thin patties.",
+      "Cook in the oil over medium-high heat, 3 minutes a side, to 165°F (74°C).",
+      "Fry or scramble 2 eggs per serving and toast the bread.",
+      "Serve 2 patties, 2 eggs and a slice of toast each."
+    ],
+    "prepMinutes": 20,
+    "servings": 4,
+    "caloriesPerServing": 410,
+    "proteinPerServing": 38,
+    "tags": [
+      "breakfast",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Blueberry protein muffins",
+    "summary": "Twelve soft oat muffins with blueberries and vanilla protein. Freeze well; two make a breakfast. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "2 cups",
+        "name": "rolled oats, blended to flour"
+      },
+      {
+        "qty": "3 scoops",
+        "name": "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1 cup",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "unsweetened applesauce"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "maple syrup"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "baking powder"
+      },
+      {
+        "qty": "1 cup",
+        "name": "blueberries (frozen is fine)"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 350°F (175°C) and line a 12-cup muffin tin.",
+      "Stir the oat flour, protein powder and baking powder together.",
+      "Whisk the eggs, yogurt, applesauce and maple syrup, then fold into the dry mix with the blueberries.",
+      "Fill the cups and bake until a toothpick comes out clean, 20–22 minutes. Two muffins per serving."
+    ],
+    "prepMinutes": 35,
+    "servings": 6,
+    "caloriesPerServing": 270,
+    "proteinPerServing": 23,
+    "tags": [
+      "breakfast",
+      "snack",
+      "meal-prep",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Turkey and pepper jack omelet with toast",
+    "summary": "A three-egg omelet with deli turkey, peppers and melted Monterey Jack, with a slice of toast.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs"
+      },
+      {
+        "qty": "2 oz",
+        "name": "deli turkey breast, chopped"
+      },
+      {
+        "qty": "1 oz",
+        "name": "pepper jack, shredded"
+      },
+      {
+        "qty": "1/4",
+        "name": "red bell pepper, diced"
+      },
+      {
+        "qty": "1 slice",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Soften the pepper in the butter for 2 minutes.",
+      "Pour in the beaten eggs and cook, lifting the edges, until nearly set.",
+      "Add the turkey and cheese to one half, fold, and cook 1 minute more.",
+      "Serve with the toast."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 500,
+    "proteinPerServing": 38,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Egg white and turkey English muffin sandwich",
+    "summary": "A drive-through-style breakfast sandwich at home: fluffy egg whites, deli turkey and cheddar on a toasted English muffin.",
+    "ingredients": [
+      {
+        "qty": "1",
+        "name": "whole-wheat English muffin"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "liquid egg whites"
+      },
+      {
+        "qty": "2 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1 slice",
+        "name": "cheddar (2/3 oz)"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Toast the muffin.",
+      "Cook the egg whites in a small greased pan or a mug in the microwave until set, about 2 minutes.",
+      "Warm the turkey in the pan for 30 seconds.",
+      "Stack the eggs, turkey and cheese in the muffin."
+    ],
+    "prepMinutes": 7,
+    "servings": 1,
+    "caloriesPerServing": 330,
+    "proteinPerServing": 32,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Black bean and egg breakfast tostadas",
+    "summary": "Crisp tostadas with mashed black beans, fried eggs, cottage cheese crumbles and salsa.",
+    "ingredients": [
+      {
+        "qty": "2",
+        "name": "corn tostada shells"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "black beans, drained and mashed"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "salsa"
+      },
+      {
+        "qty": "1/4 tsp",
+        "name": "ground cumin"
+      }
+    ],
+    "steps": [
+      "Warm the beans with the cumin and mash roughly.",
+      "Fry the eggs to your liking.",
+      "Spread the beans on the tostadas, top each with an egg, the cottage cheese and salsa."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 490,
+    "proteinPerServing": 35,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
   }
 ]

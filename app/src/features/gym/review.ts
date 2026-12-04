@@ -12,6 +12,7 @@ import { exerciseLoad, sessionKind, SLOTS, type SetHeartRate } from '@nokaru/sha
 
 import { effortCopy } from '@/features/activity/effort';
 
+import { withWarmups } from './copy';
 import { doneWorkingSets } from './setCount';
 import { exerciseInfo, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
@@ -109,7 +110,8 @@ export interface SessionReview {
   items: ReviewItem[];
   /** The user's own 0–10 rating (P13, session-effort.md), or null: not rated (or not a whole 0–10). */
   effort: number | null;
-  totals: { exercisesDone: number; exercisesTotal: number; setsDone: number; setsTotal: number; cardio: { kind: WorkoutCardio['kind']; minutes: number }[] };
+  /** setsDone/setsTotal: working sets only; warmupsDone: warm-up sets done, said apart ("· 2 warm-ups"). */
+  totals: { exercisesDone: number; exercisesTotal: number; setsDone: number; setsTotal: number; warmupsDone: number; cardio: { kind: WorkoutCardio['kind']; minutes: number }[] };
 }
 
 const nameOf = (id: string) => exerciseInfo(id)?.name ?? id;
@@ -165,6 +167,7 @@ export function buildReview(
   let exercisesDone = 0;
   let setsDone = 0;
   let setsTotal = 0;
+  let warmupsDone = 0;
   const known = new Set<string>(SLOTS);
   // Program order, then any slot this app doesn't know (a newer library), in saved order.
   const all = [...SLOTS, ...[...new Set(sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))] as SlotId[];
@@ -202,6 +205,7 @@ export function buildReview(
       if (done > 0) exercisesDone++;
       setsDone += done;
       setsTotal += working.length;
+      warmupsDone += rows.filter((r) => r.warmup && r.done).length;
     }
   }
 
@@ -223,6 +227,7 @@ export function buildReview(
       exercisesTotal: walkOnly ? 0 : slots.length,
       setsDone,
       setsTotal,
+      warmupsDone,
       // As the list shows them: the warm-up first, then the rest as saved
       cardio: [...cardio.filter((c) => c.kind === 'warmup'), ...cardio.filter((c) => c.kind !== 'warmup')].map((c) => ({
         kind: c.kind,
@@ -234,12 +239,15 @@ export function buildReview(
 
 const minutesText = (m: number) => formatWeight(Math.round(m * 10) / 10);
 
-/** "5 of 6 exercises · 15 of 17 sets · Warm-up 5 min · Finisher 8 min" (a walk: just its cardio). */
+/**
+ * "5 of 6 exercises · 15 of 17 sets · 2 warm-ups · Warm-up 5 min · Finisher 8 min" (a walk: just its
+ * cardio). The sets count working sets only; warm-up sets done are said apart, and only when any were.
+ */
 export function totalsLine(r: SessionReview): string {
   const parts: string[] = [];
   if (!r.walkOnly) {
     parts.push(rfmt('totals.exercises', { done: r.totals.exercisesDone, total: r.totals.exercisesTotal }));
-    parts.push(rfmt('totals.sets', { done: r.totals.setsDone, total: r.totals.setsTotal }));
+    parts.push(withWarmups(rfmt('totals.sets', { done: r.totals.setsDone, total: r.totals.setsTotal }), r.totals.warmupsDone));
   }
   for (const c of r.totals.cardio) {
     parts.push(rfmt('totals.cardio', { kind: reviewCopy[`cardio.${c.kind}`], min: minutesText(c.minutes) }));
