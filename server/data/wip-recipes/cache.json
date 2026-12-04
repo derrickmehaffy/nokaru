@@ -8,7 +8,7 @@
 "173735": {
 "d": "Beans, black, mature seeds, cooked, boiled, without salt",
 "t": "SR Legacy",
-"kcal": 132,
+"kcal": 132.0,
 "p": 8.86
 },
 "170379": {
@@ -20,13 +20,13 @@
 "173414": {
 "d": "Cheese, cheddar (Includes foods for USDA's Food Distribution Program)",
 "t": "SR Legacy",
-"kcal": 403,
-"p": 22.9
+"kcal": 403.0,
+"p": 22.87
 },
 "170851": {
 "d": "Cheese, ricotta, whole milk",
 "t": "SR Legacy",
-"kcal": 150,
+"kcal": 150.0,
 "p": 7.54
 },
 "169998": {
@@ -44,13 +44,13 @@
 "171413": {
 "d": "Oil, olive, salad or cooking",
 "t": "SR Legacy",
-"kcal": 884,
+"kcal": 884.0,
 "p": 0.0
 },
 "171016": {
 "d": "Oil, sesame, salad or cooking",
 "t": "SR Legacy",
-"kcal": 884,
+"kcal": 884.0,
 "p": 0.0
 },
 "170416": {
@@ -62,8 +62,8 @@
 "169736": {
 "d": "Pasta, dry, enriched",
 "t": "SR Legacy",
-"kcal": 371,
-"p": 13.0
+"kcal": 371.0,
+"p": 13.04
 },
 "170427": {
 "d": "Peppers, sweet, green, raw",
@@ -80,19 +80,19 @@
 "171325": {
 "d": "Spices, garlic powder",
 "t": "SR Legacy",
-"kcal": 331,
-"p": 16.6
+"kcal": 331.0,
+"p": 16.55
 },
 "171326": {
 "d": "Spices, nutmeg, ground",
 "t": "SR Legacy",
-"kcal": 525,
+"kcal": 525.0,
 "p": 5.84
 },
 "168833": {
 "d": "Sugars, brown",
 "t": "SR Legacy",
-"kcal": 380,
+"kcal": 380.0,
 "p": 0.12
 },
 "168482": {
@@ -110,7 +110,7 @@
 "175036": {
 "d": "Tortillas, ready-to-bake or -fry, corn",
 "t": "SR Legacy",
-"kcal": 218,
+"kcal": 218.0,
 "p": 5.7
 },
 "173469": {
@@ -122,43 +122,43 @@
 "171324": {
 "d": "Spices, fenugreek seed",
 "t": "SR Legacy",
-"kcal": 323,
+"kcal": 323.0,
 "p": 23.0
 },
 "170847": {
 "d": "Cheese, mozzarella, part skim milk",
 "t": "SR Legacy",
-"kcal": 254,
-"p": 24.3
+"kcal": 254.0,
+"p": 24.26
 },
 "170850": {
 "d": "Cheese, provolone",
 "t": "SR Legacy",
-"kcal": 351,
-"p": 25.6
+"kcal": 351.0,
+"p": 25.58
 },
 "169698": {
 "d": "Cornstarch",
 "t": "SR Legacy",
-"kcal": 381,
+"kcal": 381.0,
 "p": 0.26
 },
 "172742": {
 "d": "Crackers, matzo, whole-wheat",
 "t": "SR Legacy",
-"kcal": 351,
+"kcal": 351.0,
 "p": 13.1
 },
 "174990": {
 "d": "Doughnuts, cake-type, plain (includes unsugared, old-fashioned)",
 "t": "SR Legacy",
-"kcal": 434,
+"kcal": 434.0,
 "p": 5.31
 },
 "169640": {
 "d": "Honey",
 "t": "SR Legacy",
-"kcal": 304,
+"kcal": 304.0,
 "p": 0.3
 },
 "168156": {
@@ -170,25 +170,25 @@
 "172336": {
 "d": "Oil, canola",
 "t": "SR Legacy",
-"kcal": 884,
+"kcal": 884.0,
 "p": 0.0
 },
 "169737": {
 "d": "Pasta, cooked, enriched, without added salt",
 "t": "SR Legacy",
-"kcal": 158,
+"kcal": 158.0,
 "p": 5.8
 },
 "169704": {
 "d": "Rice, brown, long-grain, cooked (Includes foods for USDA's Food Distribution Program)",
 "t": "SR Legacy",
-"kcal": 123,
+"kcal": 123.0,
 "p": 2.74
 },
 "168878": {
 "d": "Rice, white, long-grain, regular, enriched, cooked",
 "t": "SR Legacy",
-"kcal": 130,
+"kcal": 130.0,
 "p": 2.69
 },
 "171192": {
@@ -212,20 +212,20 @@
 "171319": {
 "d": "Spices, chili powder",
 "t": "SR Legacy",
-"kcal": 282,
-"p": 13.5
+"kcal": 282.0,
+"p": 13.46
 },
 "170923": {
 "d": "Spices, cumin seed",
 "t": "SR Legacy",
-"kcal": 375,
-"p": 17.8
+"kcal": 375.0,
+"p": 17.81
 },
 "171329": {
 "d": "Spices, paprika",
 "t": "SR Legacy",
-"kcal": 282,
-"p": 14.1
+"kcal": 282.0,
+"p": 14.14
 },
 "169291": {
 "d": "Squash, summer, zucchini, includes skin, raw",
@@ -236,14 +236,14 @@
 "175037": {
 "d": "Tortillas, ready-to-bake or -fry, flour, refrigerated",
 "t": "SR Legacy",
-"kcal": 306,
+"kcal": 306.0,
 "p": 8.2
 },
 "173110": {
 "d": "Beef, ground, 93% lean meat / 7% fat, raw",
 "t": "SR Legacy",
-"kcal": 152,
-"p": 20.8
+"kcal": 152.0,
+"p": 20.85
 },
 "169961": {
 "d": "Beans, snap, green, raw",
@@ -254,44 +254,44 @@
 "169563": {
 "d": "Beef, flank, steak, separable lean and fat, trimmed to 0\" fat, all grades, raw",
 "t": "SR Legacy",
-"kcal": 155,
-"p": 21.2
+"kcal": 155.0,
+"p": 21.22
 },
 "173988": {
 "d": "Beef, loin, tenderloin steak, boneless, separable lean and fat, trimmed to 0\" fat, all grades, raw",
 "t": "SR Legacy",
-"kcal": 147,
-"p": 21.7
+"kcal": 147.0,
+"p": 21.72
 },
 "173402": {
 "d": "Beef, rib eye steak, boneless, lip off, separable lean and fat, trimmed to 0\" fat, all grades, raw",
 "t": "SR Legacy",
-"kcal": 228,
-"p": 19.3
+"kcal": 228.0,
+"p": 19.26
 },
 "168726": {
 "d": "Beef, top sirloin, steak, separable lean and fat, trimmed to 1/8\" fat, all grades, raw",
 "t": "SR Legacy",
-"kcal": 201,
+"kcal": 201.0,
 "p": 20.3
 },
 "173410": {
 "d": "Butter, salted",
 "t": "SR Legacy",
-"kcal": 717,
+"kcal": 717.0,
 "p": 0.85
 },
 "173904": {
 "d": "Cereals, oats, regular and quick, not fortified, dry",
 "t": "SR Legacy",
-"kcal": 379,
-"p": 13.2
+"kcal": 379.0,
+"p": 13.15
 },
 "171247": {
 "d": "Cheese, parmesan, grated",
 "t": "SR Legacy",
-"kcal": 420,
-"p": 28.4
+"kcal": 420.0,
+"p": 28.42
 },
 "168409": {
 "d": "Cucumber, with peel, raw",
@@ -302,7 +302,7 @@
 "169230": {
 "d": "Garlic, raw",
 "t": "SR Legacy",
-"kcal": 149,
+"kcal": 149.0,
 "p": 6.36
 },
 "169247": {
@@ -332,38 +332,38 @@
 "172850": {
 "d": "Turkey, ground, 93% lean, 7% fat, raw",
 "t": "SR Legacy",
-"kcal": 150,
-"p": 18.7
+"kcal": 150.0,
+"p": 18.73
 },
 "172795": {
 "d": "Rolls, french",
 "t": "SR Legacy",
-"kcal": 277,
+"kcal": 277.0,
 "p": 8.6
 },
 "171327": {
 "d": "Spices, onion powder",
 "t": "SR Legacy",
-"kcal": 341,
-"p": 10.4
+"kcal": 341.0,
+"p": 10.41
 },
 "172796": {
 "d": "Rolls, hamburger or hotdog, plain",
 "t": "SR Legacy",
-"kcal": 279,
+"kcal": 279.0,
 "p": 9.77
 },
 "171287": {
 "d": "Egg, whole, raw, fresh",
 "t": "SR Legacy",
-"kcal": 143,
-"p": 12.6
+"kcal": 143.0,
+"p": 12.56
 },
 "172182": {
 "d": "Cheese, cottage, lowfat, 2% milkfat",
 "t": "SR Legacy",
 "kcal": 81.0,
-"p": 10.4
+"p": 10.45
 },
 "173944": {
 "d": "Bananas, raw",
@@ -374,37 +374,37 @@
 "174914": {
 "d": "Bread, multi-grain, toasted (includes whole-grain)",
 "t": "SR Legacy",
-"kcal": 288,
-"p": 14.5
+"kcal": 288.0,
+"p": 14.52
 },
 "172676": {
 "d": "Bread, oat bran",
 "t": "SR Legacy",
-"kcal": 236,
+"kcal": 236.0,
 "p": 10.4
 },
 "172688": {
 "d": "Bread, whole-wheat, commercially prepared",
 "t": "SR Legacy",
-"kcal": 252,
-"p": 12.4
+"kcal": 252.0,
+"p": 12.45
 },
 "173420": {
 "d": "Cheese, feta",
 "t": "SR Legacy",
-"kcal": 265,
-"p": 14.2
+"kcal": 265.0,
+"p": 14.21
 },
 "169593": {
 "d": "Cocoa, dry powder, unsweetened",
 "t": "SR Legacy",
-"kcal": 228,
+"kcal": 228.0,
 "p": 19.6
 },
 "174948": {
 "d": "Cookies, brownies, dry mix, regular",
 "t": "SR Legacy",
-"kcal": 434,
+"kcal": 434.0,
 "p": 4.0
 },
 "172183": {
@@ -422,8 +422,8 @@
 "170567": {
 "d": "Nuts, almonds",
 "t": "SR Legacy",
-"kcal": 579,
-"p": 21.2
+"kcal": 579.0,
+"p": 21.15
 },
 "170101": {
 "d": "Onions, frozen, chopped, cooked, boiled, drained, with salt",
@@ -434,8 +434,8 @@
 "172470": {
 "d": "Peanut butter, smooth style, without salt",
 "t": "SR Legacy",
-"kcal": 598,
-"p": 22.2
+"kcal": 598.0,
+"p": 22.21
 },
 "169124": {
 "d": "Pineapple, raw, all varieties",
@@ -446,14 +446,14 @@
 "171320": {
 "d": "Spices, cinnamon, ground",
 "t": "SR Legacy",
-"kcal": 247,
+"kcal": 247.0,
 "p": 3.99
 },
 "170935": {
 "d": "Spices, sage, ground",
 "t": "SR Legacy",
-"kcal": 315,
-"p": 10.6
+"kcal": 315.0,
+"p": 10.63
 },
 "168462": {
 "d": "Spinach, raw",
@@ -470,43 +470,43 @@
 "169661": {
 "d": "Syrups, maple",
 "t": "SR Legacy",
-"kcal": 260,
+"kcal": 260.0,
 "p": 0.04
 },
 "174516": {
 "d": "Turkey, retail parts, breast, meat only, cooked, roasted",
 "t": "SR Legacy",
-"kcal": 136,
-"p": 29.5
+"kcal": 136.0,
+"p": 29.51
 },
 "172941": {
 "d": "Turkey breast, sliced, prepackaged",
 "t": "SR Legacy",
-"kcal": 106,
-"p": 14.8
+"kcal": 106.0,
+"p": 14.81
 },
 "174994": {
 "d": "Muffins, English, plain, enriched, with ca prop (includes sourdough)",
 "t": "SR Legacy",
-"kcal": 227,
+"kcal": 227.0,
 "p": 8.87
 },
 "174899": {
-"d": "Bagels, plain, enriched, with calcium propionate",
+"d": "Bagels, plain, enriched, with calcium propionate (includes onion, poppy, sesame)",
 "t": "SR Legacy",
-"kcal": 264,
-"p": 10.6
+"kcal": 264.0,
+"p": 10.56
 },
 "170017": {
 "d": "Peas, green, frozen, cooked, boiled, drained, without salt",
 "t": "SR Legacy",
-"kcal": 78,
+"kcal": 78.0,
 "p": 5.15
 },
 "174915": {
 "d": "Bread, pita, white, enriched",
 "t": "SR Legacy",
-"kcal": 275,
+"kcal": 275.0,
 "p": 9.1
 },
 "170457": {
@@ -518,8 +518,8 @@
 "171986": {
 "d": "Fish, tuna, light, canned in water, without salt, drained solids",
 "t": "SR Legacy",
-"kcal": 116,
-"p": 25.5
+"kcal": 116.0,
+"p": 25.51
 },
 "173505": {
 "d": "Babyfood, vegetables, beets, strained",
@@ -554,32 +554,32 @@
 "171077": {
 "d": "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw",
 "t": "SR Legacy",
-"kcal": 120,
+"kcal": 120.0,
 "p": 22.5
 },
 "171257": {
 "d": "Cream, sour, cultured",
 "t": "SR Legacy",
-"kcal": 198,
+"kcal": 198.0,
 "p": 2.44
 },
 "172184": {
 "d": "Egg, yolk, raw, fresh",
 "t": "SR Legacy",
-"kcal": 322,
-"p": 15.9
+"kcal": 322.0,
+"p": 15.86
 },
 "173724": {
 "d": "Fish, Salmon, pink, canned, drained solids, without skin and bones",
 "t": "SR Legacy",
-"kcal": 136,
-"p": 24.6
+"kcal": 136.0,
+"p": 24.62
 },
 "174375": {
 "d": "Lamb, loin, separable lean and fat, trimmed to 1/8\" fat, choice, cooked, broiled",
 "t": "SR Legacy",
-"kcal": 297,
-"p": 26.1
+"kcal": 297.0,
+"p": 26.06
 },
 "167747": {
 "d": "Lemon juice, raw",
@@ -590,13 +590,13 @@
 "174587": {
 "d": "Luncheon sausage, pork and beef",
 "t": "SR Legacy",
-"kcal": 260,
-"p": 15.4
+"kcal": 260.0,
+"p": 15.38
 },
 "173589": {
 "d": "Margarine Spread, 40-49% fat, tub",
 "t": "SR Legacy",
-"kcal": 401,
+"kcal": 401.0,
 "p": 0.27
 },
 "172234": {
@@ -608,25 +608,25 @@
 "172041": {
 "d": "PIZZA HUT 12\" Cheese Pizza, Pan Crust",
 "t": "SR Legacy",
-"kcal": 280,
-"p": 11.7
+"kcal": 280.0,
+"p": 11.73
 },
 "168917": {
 "d": "Quinoa, cooked",
 "t": "SR Legacy",
-"kcal": 120,
+"kcal": 120.0,
 "p": 4.4
 },
 "171019": {
 "d": "Salad dressing, italian dressing, commercial, regular",
 "t": "SR Legacy",
-"kcal": 240,
+"kcal": 240.0,
 "p": 0.41
 },
 "171187": {
 "d": "Sauce, hot chile, sriracha, CHA! BY TEXAS PETE",
 "t": "SR Legacy",
-"kcal": 108,
+"kcal": 108.0,
 "p": 2.02
 },
 "171182": {
@@ -638,43 +638,43 @@
 "173594": {
 "d": "Salad dressing, mayonnaise, light",
 "t": "SR Legacy",
-"kcal": 238,
+"kcal": 238.0,
 "p": 0.37
 },
 "173593": {
 "d": "Salad dressing, ranch dressing, reduced fat",
 "t": "SR Legacy",
-"kcal": 196,
+"kcal": 196.0,
 "p": 1.25
 },
 "171256": {
 "d": "Cream, sour, reduced fat, cultured",
 "t": "SR Legacy",
-"kcal": 135,
+"kcal": 135.0,
 "p": 2.94
 },
 "174570": {
 "d": "Roast beef, deli style, prepackaged, sliced",
 "t": "SR Legacy",
-"kcal": 115,
-"p": 18.6
+"kcal": 115.0,
+"p": 18.62
 },
 "174523": {
 "d": "Sauce, barbecue",
 "t": "SR Legacy",
-"kcal": 172,
+"kcal": 172.0,
 "p": 0.82
 },
 "175204": {
 "d": "Beans, white, mature seeds, canned",
 "t": "SR Legacy",
-"kcal": 114,
+"kcal": 114.0,
 "p": 7.26
 },
 "170894": {
 "d": "Yogurt, Greek, plain, nonfat (Includes foods for USDA's Food Distribution Program)",
 "t": "SR Legacy",
 "kcal": 59.0,
-"p": 10.2
+"p": 10.19
 }
 }
