@@ -7,9 +7,10 @@ import { radii } from '@/theme/tokens';
 import { body, fonts, label } from '@/theme/type';
 import { useAnnounceUnderSheet, useCoveredBySheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
+import { UNDO_TOAST_MS } from '@/ui/toast';
 
-/** How long an Undo stays on screen. */
-export const UNDO_MS = 5000;
+/** How long an Undo stays on screen: the app-wide toast-with-an-action time (10 s). */
+export const UNDO_MS = UNDO_TOAST_MS;
 /** The shortest Undo window while a screen reader is on. */
 export const SCREEN_READER_UNDO_MS = 15_000;
 
