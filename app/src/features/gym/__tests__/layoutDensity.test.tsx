@@ -102,8 +102,6 @@ async function openDay() {
 
 const finishOnConfirm = () =>
   jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
-const discardOnConfirm = () =>
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Discard')?.onPress?.());
 
 describe('B. setup behind "How to set up"', () => {
   // Task COVER: closed by default, the first time too (open, it pushed the sets off the cover); the
@@ -154,9 +152,12 @@ describe('B. setup behind "How to set up"', () => {
   });
 
   it('a discarded first visit still says first time', async () => {
-    discardOnConfirm();
     const view = await openDay();
     await fireEvent.press(screen.getByTestId('discard'));
+    // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+    await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
     expect(setupSeen().size).toBe(0);
     await view.unmount();
     await openDay();

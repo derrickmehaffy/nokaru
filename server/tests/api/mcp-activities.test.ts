@@ -53,8 +53,10 @@ const listAs = async (areas: Record<string, string> | null, version: string | nu
   return okOf(await callTool(g.raw, 'list_workouts', { from: '2026-11-27', to: '2026-11-29' }));
 };
 
-it('the allowlist is exactly the plugin’s current per-area wording versions', () => {
-  expect([...ACTIVITY_CONSENT_VERSIONS].sort()).toEqual([CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION].sort());
+it('the allowlist holds the plugin’s current per-area wording versions, and every earlier one that named activities', () => {
+  expect(ACTIVITY_CONSENT_VERSIONS).toEqual(expect.arrayContaining([CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION]));
+  // draft-B named activities first; draft-C added the Recipes row (mcp-recipes.md §1). Nothing else
+  expect([...ACTIVITY_CONSENT_VERSIONS].sort()).toEqual(['draft-B-areas-2026-12-01', 'draft-B-areas-write-2026-12-01', 'draft-C-areas-2026-12-04', 'draft-C-areas-write-2026-12-04']);
 });
 
 it.each([

@@ -1,6 +1,6 @@
 import type { Recipe } from '@nokaru/shared';
 
-import { fitOf, fitText, recipeAt, servingsText, shownRecipes } from '../logic';
+import { fitOf, fitText, FORM_TAG_CHIPS, quickFromMinutes, recipeAt, servingsText } from '../logic';
 
 const r = (over: Partial<Recipe>): Recipe => ({
   documentId: 'r1',
@@ -32,17 +32,11 @@ describe('recipe logic', () => {
     expect(fitOf(r({ caloriesPerServing: 300 }), { calories: 500, proteinG: 0 }, 2)).toEqual({ fits: false, overBy: 100 });
   });
 
-  it('filters by every chosen tag, and sorts what fits by protein', () => {
-    const list = [
-      r({ documentId: 'a', title: 'Bowl', tags: ['lunch', 'quick'], proteinPerServing: 20 }),
-      r({ documentId: 'b', title: 'Apple oats', tags: ['breakfast', 'quick'], proteinPerServing: 40 }),
-      r({ documentId: 'c', title: 'Chili', tags: ['dinner'], caloriesPerServing: 900, proteinPerServing: 60 }),
-    ];
-    const none = new Set<never>();
-    expect(shownRecipes(list, { tags: none, fitsToday: false, left: null }).map((x) => x.documentId)).toEqual(['b', 'a', 'c']);
-    expect(shownRecipes(list, { tags: new Set(['quick', 'lunch'] as const), fitsToday: false, left: null }).map((x) => x.documentId)).toEqual(['a']);
-    expect(shownRecipes(list, { tags: none, fitsToday: true, left: { calories: 500, proteinG: 50 } }).map((x) => x.documentId)).toEqual(['b', 'a']);
-    // Without targets "Fits today" can't filter.
-    expect(shownRecipes(list, { tags: none, fitsToday: true, left: null })).toHaveLength(3);
+  it('works out quick from the prep minutes', () => {
+    expect(quickFromMinutes(['dinner'], 30)).toEqual(['dinner', 'quick']);
+    expect(quickFromMinutes(['quick', 'dinner'], 31)).toEqual(['dinner']);
+    // No minutes (0) is not quick
+    expect(quickFromMinutes(['quick'], 0)).toEqual([]);
+    expect(FORM_TAG_CHIPS.map((c) => c.tag)).not.toContain('quick');
   });
 });

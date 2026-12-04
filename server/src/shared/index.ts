@@ -3,6 +3,7 @@ export * from './dates';
 export * from './gym';
 export * from './label';
 export * from './portion';
+export * from './recipe-filter';
 export * from './schemas';
 export * from './sync';
 export * from './targets';

@@ -1,6 +1,7 @@
 /**
- * Writes build-info.json at the app root: the short commit SHA this build is from, read by
- * GET /api/health (`commit`). Runs before `strapi build` (`prebuild`).
+ * Writes build-info.json at the app root: the short commit SHA this build is from, and the source
+ * fingerprint (scripts/source-fingerprint.mjs), read by GET /api/health (`commit`, `source`). Runs
+ * before `strapi build` (`prebuild`).
  *
  * Where the SHA comes from, first found wins:
  * 1. a commit variable of the build environment (Strapi Cloud documents none: the common names
@@ -20,6 +21,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { sourceFingerprint } from './source-fingerprint.mjs';
 
 const CANDIDATES = [
   'COMMIT_SHA',
@@ -128,8 +131,16 @@ if (isMain) {
     const seen = Object.keys(process.env).filter((k) => /(SHA|COMMIT|GIT_REV|REVISION)/i.test(k));
     if (seen.length) console.log(`[build-info] commit-like variables present: ${seen.join(', ')}`);
     const { commit, source } = resolveCommit(process.env, appDir);
-    writeFileSync(path.join(appDir, 'build-info.json'), `${JSON.stringify({ commit, builtAt: new Date().toISOString() })}\n`);
-    console.log(`[build-info] commit ${commit} (${source})`);
+    // The source fingerprint (production-branch.md §3a): computed here, once; "unknown" if it fails,
+    // which production-verify treats as a mismatch, never a pass
+    let fingerprint = 'unknown';
+    try {
+      fingerprint = sourceFingerprint(appDir);
+    } catch (error) {
+      console.log(`[build-info] source fingerprint skipped: ${error?.message ?? error}`);
+    }
+    writeFileSync(path.join(appDir, 'build-info.json'), `${JSON.stringify({ commit, source: fingerprint, builtAt: new Date().toISOString() })}\n`);
+    console.log(`[build-info] commit ${commit} (${source}); source ${fingerprint}`);
   } catch (error) {
     console.log(`[build-info] skipped: ${error?.message ?? error}`);
   }

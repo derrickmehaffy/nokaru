@@ -24,8 +24,9 @@ it('GET /api/health → 200 {ok:true, strapiVersion:string, serverTime}', async 
   const body = HealthResponse.parse(res.body);
   expect(body.strapiVersion).toMatch(/^0\.0\.0-experimental\./);
   expect(Math.abs(Date.parse(body.serverTime) - before)).toBeLessThan(5_000);
-  expect(Object.keys(res.body).sort()).toEqual(['commit', 'ok', 'serverTime', 'strapiVersion']);
+  expect(Object.keys(res.body).sort()).toEqual(['commit', 'ok', 'serverTime', 'source', 'strapiVersion']);
   expect(body.commit).toMatch(/^([0-9a-f]{7}|unknown)$/);
+  expect(body.source).toMatch(/^(sha256:[0-9a-f]{64}|unknown)$/);
 });
 
 it('GET /api/health needs no token and ignores a bad one', async () => {

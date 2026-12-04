@@ -31,6 +31,7 @@ import { inclineFeedback } from '../inclineSchema';
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { READINESS_KEY, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY, markStopSignsSeen } from '../readiness';
 import { markSetupSeen, SETUP_SEEN_KEY } from '../setupSeen';
+import { MUSIC_BUTTONS_KEY, musicButtonsOn, resetMusicButtonsCache, setMusicButtons } from '../musicButtons';
 import { GYM_HR_AT_KEY } from '../hrRereads';
 import { pickBusy } from '../swap';
 
@@ -77,6 +78,7 @@ const DEVICE_ONLY_KEYS = [
   'order',
   'skippedForSession',
   'setupSeen',
+  'musicButtons',
 ];
 
 /** Device-level keys that are not account data: an account clear keeps them. */
@@ -110,10 +112,11 @@ beforeEach(() => {
   useSession.setState({ role: 'Member', expired: false });
   db = createDb('memory');
   server = createFakeServer();
-  for (const k of [TRIP_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, DRAFT_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, CHECK_IN_REMINDER_KEY, READINESS_KEY, ...KEPT_KEYS]) {
+  for (const k of [TRIP_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, DRAFT_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, CHECK_IN_REMINDER_KEY, READINESS_KEY, MUSIC_BUTTONS_KEY, ...KEPT_KEYS]) {
     Storage.removeItemSync(k);
   }
   resetCheckInReminderCache();
+  resetMusicButtonsCache();
   resetReadinessCache();
   useGymPickerReturn.getState().clear();
 });
@@ -129,6 +132,7 @@ function writeDeviceOnlyState(): { draft: GymDraft } {
   const home = createGym(db, { name: 'Home', preset: 'bodyweight' });
   updateGym(db, gym.clientId, { checkIn: 'key-fob' });
   setCheckInReminder(true);
+  setMusicButtons(true); // Music buttons on gym screens: a device preference
   saveTrip({ gymClientId: gym.clientId, until: '2026-12-06' });
   dismissBandsTip(home.clientId);
   markFirstGymAsked();
@@ -240,6 +244,10 @@ describe('device-only gym state', () => {
     expect(Storage.getItemSync(CHECK_IN_REMINDER_KEY)).toBe('1');
     resetCheckInReminderCache();
     expect(checkInReminderOn()).toBe(true);
+    // So are the music buttons.
+    expect(Storage.getItemSync(MUSIC_BUTTONS_KEY)).toBe('1');
+    resetMusicButtonsCache();
+    expect(musicButtonsOn()).toBe(true);
   });
 
   // rekey_map is wiped the same way (it is an ordinary user table); its entries only outlive a
