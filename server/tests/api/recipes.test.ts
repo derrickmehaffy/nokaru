@@ -149,6 +149,66 @@ describe('seed data conventions', () => {
   });
 });
 
+describe('ingredient wording changed after it was seeded', () => {
+  const recipeQuery = () => getStrapi().db.query('api::recipe.recipe');
+  const storeOf = () => getStrapi().store({ type: 'core', name: 'nokaru' });
+  const record = async () => ((await storeOf().get({ key: 'recipe-seed' })) ?? {}) as { titles?: string[]; renames?: string[] };
+  const names = async (title: string) =>
+    ((await recipeQuery().findOne({ where: { title }, select: ['ingredients'] })) as { ingredients: Array<{ qty: string; name: string }> }).ingredients;
+
+  it('the boot applied every rename: recorded once, and no recipe still has an old name', async () => {
+    const { INGREDIENT_RENAMES } = await import('../../src/bootstrap/seed-recipes');
+    expect((await record()).renames).toEqual(expect.arrayContaining(INGREDIENT_RENAMES.map((r) => r.id)));
+    const all = (await recipeQuery().findMany({ select: ['ingredients'] })) as Array<{ ingredients: Array<{ name: string }> }>;
+    const old = new Set(INGREDIENT_RENAMES.map((r) => r.from));
+    expect(all.flatMap((r) => r.ingredients).filter((i) => old.has(i.name))).toEqual([]);
+  });
+
+  it('an install that has the old name gets the new one; an edited name, other lines and other fields stay; it runs once', async () => {
+    const { applyIngredientRenames, INGREDIENT_RENAMES } = await import('../../src/bootstrap/seed-recipes');
+    const [rename] = INGREDIENT_RENAMES;
+    const base = { ...SEED[0], summary: 'Rename test', steps: ['Mix.'] };
+    const UNCHANGED = 'Rename test: as seeded';
+    const EDITED = 'Rename test: edited in the admin';
+    const edited = `${rename.from}, 1 heaped scoop`;
+    await getStrapi().documents('api::recipe.recipe' as never).create({
+      data: { ...base, title: UNCHANGED, ingredients: [{ qty: '1 cup', name: 'milk' }, { qty: '1 scoop', name: rename.from }, { qty: '1', name: 'banana' }] },
+    } as never);
+    await getStrapi().documents('api::recipe.recipe' as never).create({
+      data: { ...base, title: EDITED, ingredients: [{ qty: '1 scoop', name: edited }] },
+    } as never);
+    // An install from before the rename: its id isn't recorded yet
+    const before = await record();
+    await storeOf().set({ key: 'recipe-seed', value: { ...before, renames: (before.renames ?? []).filter((id) => id !== rename.id) } });
+
+    expect(await applyIngredientRenames(getStrapi())).toBe(1);
+    expect(await names(UNCHANGED)).toEqual([{ qty: '1 cup', name: 'milk' }, { qty: '1 scoop', name: rename.to }, { qty: '1', name: 'banana' }]);
+    expect(await names(EDITED)).toEqual([{ qty: '1 scoop', name: edited }]);
+    expect(await recipeQuery().findOne({ where: { title: UNCHANGED }, select: ['summary', 'caloriesPerServing'] })).toMatchObject({
+      summary: 'Rename test',
+      caloriesPerServing: SEED[0].caloriesPerServing,
+    });
+    // The seeded titles are kept next to the renames
+    expect(await record()).toEqual({ ...before, renames: expect.arrayContaining([rename.id]) });
+
+    // A later boot changes nothing, even where an administrator put the old wording back
+    await recipeQuery().update({ where: { title: EDITED }, data: { ingredients: [{ qty: '1 scoop', name: rename.from }] } });
+    expect(await applyIngredientRenames(getStrapi())).toBe(0);
+    expect(await names(EDITED)).toEqual([{ qty: '1 scoop', name: rename.from }]);
+
+    await recipeQuery().deleteMany({ where: { title: { $in: [UNCHANGED, EDITED] } } });
+  });
+
+  it('a seed run keeps the renames already recorded', async () => {
+    const { seedRecipes } = await import('../../src/bootstrap/seed-recipes');
+    const before = await record();
+    await storeOf().set({ key: 'recipe-seed', value: { ...before, titles: (before.titles ?? []).filter((t) => t !== SEED[1].title) } });
+    expect(await seedRecipes(getStrapi())).toBe(0);
+    expect(await record()).toEqual({ ...before, titles: expect.arrayContaining(before.titles ?? []) });
+    expect((await record()).renames).toEqual(before.renames);
+  });
+});
+
 describe('the seed reaches installs that already have recipes', () => {
   const recipeQuery = () => getStrapi().db.query('api::recipe.recipe');
   const storeOf = () => getStrapi().store({ type: 'core', name: 'nokaru' });
