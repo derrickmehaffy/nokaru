@@ -2,8 +2,8 @@
  * Ad-hoc workout screens (1.4.0): the type tiles, the live screen (moving time, pause and resume,
  * hold to finish) and the summary, all from the kv draft, so a remount picks up where it was.
  */
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, LayoutAnimation } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, Animated } from 'react-native';
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -255,17 +255,20 @@ describe('hold to finish and the first-use ask', () => {
   });
 
   for (const reduce of [false, true]) {
-    it(`closing the line ${reduce ? 'moves the timer and buttons at once with less motion' : 'eases the timer and buttons into place'} (QA 2 on #640)`, async () => {
-      const ease = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => undefined);
+    it(`closing the line ${reduce ? 'moves the timer and buttons at once with less motion' : 'folds the card away, then it is gone'} (QA 2 on #640, #654)`, async () => {
+      const timing = jest.spyOn(Animated, 'timing');
       const calm = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduce);
       mockShouldAsk = true;
       await renderIt();
       await fireEvent.press(screen.getByTestId('activity-type-walk'));
-      await fireEvent.press(await screen.findByRole('button', { name: 'Not now' }));
-      expect(screen.queryByTestId('activity-notif-ask')).toBeNull();
-      expect(ease).toHaveBeenCalledTimes(reduce ? 0 : 1);
+      await screen.findByRole('button', { name: 'Not now' });
+      await fireEvent(screen.getByTestId('activity-notif-ask-fold'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 140 } } });
+      await fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
+      expect(timing).toHaveBeenCalledTimes(reduce ? 0 : 1);
+      if (!reduce) expect(timing.mock.calls[0][1]).toMatchObject({ toValue: 0, useNativeDriver: false });
+      await waitFor(() => expect(screen.queryByTestId('activity-notif-ask')).toBeNull());
       mockShouldAsk = false;
-      ease.mockRestore();
+      timing.mockRestore();
       calm.mockRestore();
     });
   }

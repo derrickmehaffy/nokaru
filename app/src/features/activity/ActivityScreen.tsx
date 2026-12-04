@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -234,8 +234,9 @@ function GpsStart({ type, onBack, onStart }: { type: ActivityType; onBack: () =>
 function NotifReason({ draft }: { draft: ActivityDraft }) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Closing the card re-centres the timer and buttons: eased, not a jump (QA 2 on #640), unless the
-  // system asks for less motion
+  // Closing the card re-centres the timer and buttons: the card folds away, not a jump (QA 2 on #640
+  // and #654: LayoutAnimation does nothing on the new architecture, so an Animated collapse of the
+  // card's measured height), unless the system asks for less motion
   const calm = useRef(false);
   useEffect(() => {
     let live = true;
@@ -248,15 +249,18 @@ function NotifReason({ draft }: { draft: ActivityDraft }) {
       live = false;
     };
   }, []);
+  const [height, setHeight] = useState<number | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [fold] = useState(() => new Animated.Value(1));
   const close = () => {
-    if (!calm.current) {
-      try {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      } catch {
-        // No animation is fine: the card still closes
-      }
+    if (closing) return;
+    // Not measured yet, or less motion: gone at once
+    if (calm.current || height == null) {
+      setShow(false);
+      return;
     }
-    setShow(false);
+    setClosing(true);
+    Animated.timing(fold, { toValue: 0, duration: 220, easing: Easing.inOut(Easing.ease), useNativeDriver: false }).start(() => setShow(false));
   };
   useEffect(() => {
     let live = true;
@@ -269,7 +273,16 @@ function NotifReason({ draft }: { draft: ActivityDraft }) {
   }, []);
   if (!show) return null;
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+    <Animated.View
+      testID="activity-notif-ask-fold"
+      onLayout={(e) => {
+        if (!closing) setHeight(e.nativeEvent.layout.height);
+      }}
+      style={[
+        { paddingHorizontal: 16, paddingTop: 8, overflow: 'hidden' },
+        closing && height != null ? { height: fold.interpolate({ inputRange: [0, 1], outputRange: [0, height] }), opacity: fold } : null,
+      ]}
+    >
       <PermissionReason
         testID="activity-notif-ask"
         line={activityCopy.notifWhy}
@@ -291,7 +304,7 @@ function NotifReason({ draft }: { draft: ActivityDraft }) {
           close();
         }}
       />
-    </View>
+    </Animated.View>
   );
 }
 
