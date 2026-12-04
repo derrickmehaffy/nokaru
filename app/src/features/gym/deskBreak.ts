@@ -8,7 +8,9 @@
  * - The hip-flexor and doorway chest stretches: the core and stretch extra's moves, doses and cues,
  *   from the same library block (a per-side hold for the hip flexor).
  *
- * Nothing here is stored: no kv, no table, no outbox, no notification.
+ * Nothing here is stored: no kv, no table, no outbox. The one notification is the walk's end:
+ * DeskBreakScreen schedules "Walk done" at Start (notify.ts setWalkNotification) when notifications
+ * are already allowed, for a locked screen, and cancels it however the walk ends.
  */
 import { copy } from './copy';
 import { extraMoves, type ExtraMove } from './extra';

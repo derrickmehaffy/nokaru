@@ -17,7 +17,7 @@ export { TOMBSTONE_RETENTION_DAYS };
  * - live gym logging's snapshot and commands (mcp-live-gym.md §9): hard-deleted. They're transient,
  *   so they're in no export.
  */
-export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo', 'api::mcp-change.mcp-change', ...LIVE_UIDS] as const;
+export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo', 'api::mcp-change.mcp-change', 'api::mcp-confirm.mcp-confirm', ...LIVE_UIDS] as const;
 const USAGE = 'api::ai-usage.ai-usage';
 
 type Knex = Core.Strapi['db']['connection'];

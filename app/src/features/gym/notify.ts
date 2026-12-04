@@ -254,6 +254,8 @@ export function setRestNotification(endAt: number | null, title = '', body = '',
       });
       writeId(id);
     })
+    // A failure after arming (the schedule refused, no module): no armed nonce outlives it, so no
+    // press can tick for a notification that never went out (QA 1's M17 on #637).
     .catch(() => clearRestAction());
   return chain;
 }
