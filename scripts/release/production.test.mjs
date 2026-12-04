@@ -1,0 +1,362 @@
+// Run with: node --test scripts/release/production.test.mjs
+// Real git repositories (origin/main and origin/production as remote-tracking refs), a stand-in
+// server/scripts/source-fingerprint.mjs, a fake `gh api` and a fake HTTP GET.
+import { describe, it, beforeEach, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import {
+  gitTools, knownTree, look, isLive, waitLive, acceptRun, findVerifyRun, fingerprintAt, gate,
+  VERIFY_WORKFLOW, POLL_MS, TIMEOUT_MS, MAIN_DEPTH, PROD_DEPTH,
+} from './production.mjs';
+
+const SCRIPT = fileURLToPath(new URL('./production.mjs', import.meta.url));
+const dirs = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+const tmp = (p) => { const d = mkdtempSync(join(tmpdir(), p)); dirs.push(d); return d; };
+
+// Stand-in for #597's script: sha256 over server/src/app.ts, printed as one line.
+const FINGERPRINT_SCRIPT = `import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+const root = process.argv[2];
+process.stdout.write('sha256:' + createHash('sha256').update(readFileSync(path.join(root, 'src/app.ts'))).digest('hex') + '\\n');
+`;
+const fp = (body) => `sha256:${createHash('sha256').update(body).digest('hex')}`;
+
+function setup() {
+  const work = tmp('prod-work-');
+  const g = (...a) => execFileSync('git', a, { cwd: work, encoding: 'utf8' }).trim();
+  g('init', '-q', '-b', 'main');
+  g('config', 'user.email', 'ci@example.invalid');
+  g('config', 'user.name', 'CI test');
+  g('config', 'commit.gpgsign', 'false');
+  const commit = (msg, files) => {
+    for (const [f, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(work, f)), { recursive: true });
+      writeFileSync(join(work, f), body);
+    }
+    g('add', '-A');
+    g('commit', '-q', '-m', msg);
+    return g('rev-parse', 'HEAD');
+  };
+  const tree = (sha) => g('rev-parse', `${sha}^{tree}`);
+  const commitTree = (t, parents, msg = 'x') => g('commit-tree', t, ...parents.flatMap((p) => ['-p', p]), '-m', msg);
+  const set = (ref, sha) => g('update-ref', `refs/remotes/origin/${ref}`, sha);
+  return { work, g, commit, tree, commitTree, set, git: gitTools(work) };
+}
+
+const RUN = (over = {}) => ({
+  path: VERIFY_WORKFLOW,
+  repository: { full_name: 'o/r' },
+  head_repository: { full_name: 'o/r' },
+  head_branch: 'production',
+  event: 'push',
+  conclusion: 'success',
+  ...over,
+});
+
+/** A server that answers health with `source` and app-config with `appConfig`. */
+const server = ({ source, appConfig = 200, health = 200 } = {}) => {
+  const calls = [];
+  const get = async (url) => {
+    calls.push(url);
+    if (url.endsWith('/api/health')) return { status: health, json: source === undefined ? { ok: true } : { ok: true, source } };
+    if (url.endsWith('/api/app-config')) return { status: appConfig, json: {} };
+    return { status: 404 };
+  };
+  return { get, calls };
+};
+
+describe('knownTree (Security condition (b))', () => {
+  let t, m1, m2;
+  beforeEach(() => {
+    t = setup();
+    m1 = t.commit('one', { 'server/src/app.ts': 'v1\n' });
+    m2 = t.commit('two', { 'server/src/app.ts': 'v2\n' });
+    t.set('main', m2);
+  });
+
+  it('accepts production equal to a main commit (an ordinary promotion merge)', () => {
+    const p = t.commitTree(t.tree(m2), [m1, m2], 'promote');
+    t.set('production', p);
+    assert.equal(knownTree(t.git), true);
+  });
+
+  it('accepts an earlier main commit', () => {
+    t.set('production', t.commitTree(t.tree(m1), [m1], 'p'));
+    assert.equal(knownTree(t.git), true);
+  });
+
+  it('accepts a rollback to an earlier production tree that main no longer has', () => {
+    const p0 = t.commitTree(t.tree(m1), [], 'prod start');
+    const odd = t.commitTree(t.tree(m2), [p0], 'promote');
+    // main no longer has p0's tree anywhere on its first-parent line
+    t.g('update-ref', 'refs/remotes/origin/main', t.commitTree(t.tree(m2), [], 'main root'));
+    const rb = t.commitTree(t.tree(p0), [odd], 'rollback');
+    const merged = t.commitTree(t.tree(rb), [odd, rb], 'merge rollback');
+    t.set('production', merged);
+    assert.equal(knownTree(t.git), true);
+  });
+
+  it('refuses a tree that is neither (something pushed around a promotion)', () => {
+    const evil = t.commitTree(t.g('mktree', '--missing', ''), [m2], 'evil'); // empty tree
+    t.set('production', evil);
+    assert.equal(knownTree(t.git), false);
+  });
+
+  it('refuses a tree only on main\'s side branches (first parent only)', () => {
+    t.g('switch', '-q', '-c', 'side', m1);
+    const side = t.commit('side', { 'server/src/app.ts': 'side\n' });
+    t.g('switch', '-q', 'main');
+    const mergeMain = t.commitTree(t.tree(m2), [m2, side], 'merge side');
+    t.set('main', mergeMain);
+    t.set('production', t.commitTree(t.tree(side), [m2], 'p'));
+    assert.equal(knownTree(t.git), false);
+  });
+
+  it('accepts a tree that is only on production\'s first-parent history, at depth PROD_DEPTH', () => {
+    const odd = t.commitTree(t.g('mktree', '--missing', ''), [m1], 'odd');
+    let p = odd;
+    for (let i = 1; i < PROD_DEPTH; i++) p = t.commitTree(t.tree(m2), [p], `p${i}`);
+    const back = t.commitTree(t.tree(odd), [p], 'back');
+    t.set('production', back);
+    assert.equal(knownTree(t.git), true, 'the PROD_DEPTH-th earlier commit counts');
+    const back2 = t.commitTree(t.tree(odd), [t.commitTree(t.tree(m2), [p], 'one more')], 'back');
+    t.set('production', back2);
+    assert.equal(knownTree(t.git), false, 'one further back does not');
+  });
+
+  it('looks MAIN_DEPTH main commits back, not further', () => {
+    t.set('production', t.commitTree(t.tree(m1), [], 'p'));
+    let c = m2;
+    for (let i = 0; i < MAIN_DEPTH - 2; i++) c = t.commitTree(t.tree(m2), [c], `m${i}`);
+    t.set('main', c); // m1 is the MAIN_DEPTH-th
+    assert.equal(knownTree(t.git), true);
+    t.set('main', t.commitTree(t.tree(m2), [c], 'one more'));
+    assert.equal(knownTree(t.git), false);
+  });
+});
+
+describe('look / isLive', () => {
+  const F = fp('x');
+  it('reads source and app-config', async () => {
+    const s = server({ source: F });
+    assert.deepEqual(await look({ get: s.get, base: 'https://h' }), { source: F, appConfig: 200 });
+    assert.deepEqual(s.calls, ['https://h/api/health', 'https://h/api/app-config']);
+  });
+  it('a health without source, a non-200 health, or a non-string source is no source', async () => {
+    assert.equal((await look({ get: server().get, base: '' })).source, undefined);
+    assert.equal((await look({ get: server({ source: F, health: 503 }).get, base: '' })).source, undefined);
+    assert.equal((await look({ get: server({ source: 7 }).get, base: '' })).source, undefined);
+  });
+  it('live only on the exact fingerprint and app-config 200', () => {
+    assert.equal(isLive({ source: F, appConfig: 200 }, F), true);
+    assert.equal(isLive({ source: F, appConfig: 500 }, F), false);
+    assert.equal(isLive({ source: fp('y'), appConfig: 200 }, F), false);
+    assert.equal(isLive({ source: 'unknown', appConfig: 200 }, 'unknown'), false, '"unknown" never matches');
+    assert.equal(isLive({ source: undefined, appConfig: 200 }, undefined), false);
+  });
+});
+
+describe('waitLive', () => {
+  const F = fp('x');
+  const clock = () => {
+    let t = 0;
+    const sleeps = [];
+    return { now: () => t, sleep: async (ms) => { sleeps.push(ms); t += ms; }, sleeps };
+  };
+
+  it('returns at once when live', async () => {
+    const c = clock();
+    const r = await waitLive({ get: server({ source: F }).get, base: '', expected: F, ...c });
+    assert.deepEqual([r.ok, r.polls, c.sleeps.length], [true, 1, 0]);
+  });
+
+  it('keeps polling through unknown, missing, stale and errors, then passes', async () => {
+    const c = clock();
+    const answers = [{ source: 'unknown' }, {}, { source: fp('old') }, 'throw', { source: F }];
+    let i = 0;
+    let a;
+    const get = async (url) => {
+      if (url.endsWith('/api/app-config')) return { status: 200 };
+      a = answers[Math.min(i++, answers.length - 1)];
+      if (a === 'throw') throw new Error('ECONNRESET');
+      return { status: 200, json: a };
+    };
+    const r = await waitLive({ get, base: '', expected: F, ...c });
+    assert.equal(r.ok, true);
+    assert.equal(r.polls, 5);
+    assert.deepEqual(c.sleeps, [POLL_MS, POLL_MS, POLL_MS, POLL_MS]);
+  });
+
+  it('never polls faster than 30 s, even if asked', async () => {
+    const c = clock();
+    await waitLive({ get: server({ source: 'unknown' }).get, base: '', expected: F, pollMs: 1000, timeoutMs: 5 * 60_000, ...c });
+    assert.ok(c.sleeps.every((ms) => ms === POLL_MS));
+  });
+
+  it('fails at the timeout (30 min by default), never sleeping past it', async () => {
+    const c = clock();
+    const r = await waitLive({ get: server({ source: fp('old') }).get, base: '', expected: F, ...c });
+    assert.equal(r.ok, false);
+    assert.equal(r.seen.source, fp('old'));
+    assert.ok(c.now() <= TIMEOUT_MS, `slept ${c.now()} ms`);
+    assert.equal(r.polls, TIMEOUT_MS / POLL_MS + 1, 'one at 0 s, then every 30 s through 30 min');
+  });
+
+  it('refuses an expected value that is not a fingerprint', async () => {
+    for (const bad of ['unknown', '', undefined, `${F}\n`, F.toUpperCase()]) {
+      await assert.rejects(waitLive({ get: server({ source: bad }).get, base: '', expected: bad, ...clock() }));
+    }
+  });
+});
+
+describe('acceptRun / findVerifyRun', () => {
+  const head = 'a'.repeat(40);
+  it('accepts a successful push or dispatch run of exactly production-verify.yml at production\'s head', () => {
+    assert.equal(acceptRun(RUN({ head_sha: head }), { repo: 'o/r', prodHead: head }), true);
+    assert.equal(acceptRun(RUN({ head_sha: head, event: 'workflow_dispatch' }), { repo: 'o/r', prodHead: head }), true);
+  });
+  for (const [what, over] of [
+    ['another workflow file', { path: '.github/workflows/production-verify.yml.bak' }],
+    ['a workflow under another folder', { path: `x/${VERIFY_WORKFLOW}` }],
+    ['another repository', { repository: { full_name: 'o/fork' } }],
+    ['a fork head', { head_repository: { full_name: 'x/r' } }],
+    ['another branch', { head_branch: 'main' }],
+    ['another commit', { head_sha: 'b'.repeat(40) }],
+    ['a pull_request run', { event: 'pull_request' }],
+    ['a failed run', { conclusion: 'failure' }],
+    ['a run still going', { conclusion: null }],
+  ]) {
+    it(`refuses ${what}`, () => {
+      assert.equal(acceptRun(RUN({ head_sha: head, ...over }), { repo: 'o/r', prodHead: head }), false);
+    });
+  }
+  it('finds the accepted run among others, asking for production\'s head only', () => {
+    const asked = [];
+    const api = (p) => { asked.push(p); return { workflow_runs: [RUN({ head_sha: head, conclusion: 'failure' }), RUN({ head_sha: head, id: 9 })] }; };
+    assert.equal(findVerifyRun({ api, repo: 'o/r', prodHead: head }).id, 9);
+    assert.deepEqual(asked, [`repos/o/r/actions/workflows/production-verify.yml/runs?branch=production&head_sha=${head}&per_page=100`]);
+    assert.equal(findVerifyRun({ api: () => ({}), repo: 'o/r', prodHead: head }), undefined);
+  });
+});
+
+describe('fingerprintAt', () => {
+  it('fingerprints the committed server/ at that commit, by that commit\'s own script', () => {
+    const t = setup();
+    const c1 = t.commit('one', { 'server/scripts/source-fingerprint.mjs': FINGERPRINT_SCRIPT, 'server/src/app.ts': 'v1\n' });
+    t.commit('two', { 'server/src/app.ts': 'v2\n' });
+    writeFileSync(join(t.work, 'server/src/app.ts'), 'uncommitted\n');
+    assert.equal(fingerprintAt(t.git, c1), fp('v1\n'));
+    assert.equal(fingerprintAt(t.git, 'HEAD'), fp('v2\n'), 'the working tree does not count');
+  });
+  it('refuses a commit without the script, and output that is not one fingerprint line', () => {
+    const t = setup();
+    const c1 = t.commit('one', { 'server/src/app.ts': 'v1\n' });
+    assert.throws(() => fingerprintAt(t.git, c1));
+    for (const bad of ["process.stdout.write('unknown\\n')", "process.stdout.write('sha256:' + 'a'.repeat(64))", "process.stdout.write('sha256:' + 'a'.repeat(64) + '\\nx\\n')"]) {
+      const c = t.commit('bad', { 'server/scripts/source-fingerprint.mjs': bad });
+      assert.throws(() => fingerprintAt(t.git, c), /not one sha256/);
+    }
+  });
+});
+
+describe('gate', () => {
+  let t, cut, prod, F;
+  const head = () => t.git.rev('origin/production');
+  const okApi = () => ({ workflow_runs: [RUN({ head_sha: head() })] });
+  const run = (over = {}) => gate({ git: t.git, api: okApi, get: server({ source: F }).get, repo: 'o/r', version: '1.8.0', base: 'https://h', ...over });
+
+  beforeEach(() => {
+    t = setup();
+    const c0 = t.commit('init', { 'server/scripts/source-fingerprint.mjs': FINGERPRINT_SCRIPT, 'server/src/app.ts': 'v1\n' });
+    t.set('production', c0);
+    cut = t.commit('feat: server change', { 'server/src/app.ts': 'v2\n' });
+    t.set('main', cut);
+    t.set('release/v1.8.0', t.commitTree(t.tree(cut), [cut], 'chore(release): 1.8.0'));
+    prod = t.commitTree(t.tree(cut), [c0, cut], 'promote');
+    t.set('production', prod);
+    F = fp('v2\n');
+  });
+
+  it('is inactive, and passes, while there is no production branch', async () => {
+    t.g('update-ref', '-d', 'refs/remotes/origin/production');
+    const r = await run({ api: () => { throw new Error('no api'); }, get: async () => { throw new Error('no http'); } });
+    assert.deepEqual([r.ok, r.active], [true, false]);
+  });
+
+  it('passes when the cut commit is promoted, verified and live', async () => {
+    const r = await run();
+    assert.deepEqual([r.ok, r.active], [true, true], r.message);
+  });
+
+  it('refuses when production lacks the release\'s cut commit', async () => {
+    const later = t.commit('feat: later', { 'server/src/app.ts': 'v3\n' });
+    t.set('main', later);
+    t.set('release/v1.8.0', t.commitTree(t.tree(later), [later], 'chore(release): 1.8.0'));
+    const r = await run();
+    assert.equal(r.ok, false);
+    assert.match(r.message, /isn't promoted/);
+    assert.match(r.message, new RegExp(later.slice(0, 7)));
+  });
+
+  it('uses --branch when given', async () => {
+    const r = await run({ branch: 'origin/main' });
+    assert.equal(r.ok, true, r.message);
+  });
+
+  it('refuses without a passing production-verify run at production\'s head', async () => {
+    const r = await run({ api: () => ({ workflow_runs: [RUN({ head_sha: cut })] }) });
+    assert.equal(r.ok, false);
+    assert.match(r.message, /production-verify hasn't passed/);
+  });
+
+  it('refuses when the live server is not production\'s head right now', async () => {
+    for (const s of [server({ source: fp('v1\n') }), server({ source: 'unknown' }), server({}), server({ source: F, appConfig: 500 })]) {
+      const r = await run({ get: s.get });
+      assert.equal(r.ok, false);
+      assert.match(r.message, /doesn't match production's head/);
+    }
+  });
+
+  it('fingerprints production\'s head, not the checkout', async () => {
+    writeFileSync(join(t.work, 'server/src/app.ts'), 'checkout\n'); // an uncommitted change in the checkout
+    assert.equal((await run()).ok, true);
+  });
+});
+
+describe('CLI', () => {
+  it('gate is inactive without origin/production and needs a version', () => {
+    const t = setup();
+    t.commit('init', { 'a.txt': 'a\n' });
+    const r = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /not active/);
+    const bad = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8' });
+    assert.equal(bad.status, 1);
+    const badRepo = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r;x'], { cwd: t.work, encoding: 'utf8' });
+    assert.equal(badRepo.status, 1);
+  });
+
+  it('verify refuses an unknown production tree before polling anything', () => {
+    const t = setup();
+    const m = t.commit('init', { 'server/scripts/source-fingerprint.mjs': FINGERPRINT_SCRIPT, 'server/src/app.ts': 'v1\n' });
+    t.set('main', m);
+    t.commit('pushed around a promotion', { 'server/src/app.ts': 'evil\n' });
+    const r = spawnSync(process.execPath, [SCRIPT, 'verify'], { cwd: t.work, encoding: 'utf8', env: { ...process.env, NOKARU_API_URL: 'http://127.0.0.1:9' }, timeout: 20_000 }); // fails, never polls 30 min
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /neither a recent main commit's tree/);
+    assert.doesNotMatch(r.stdout, /Expecting source/);
+  });
+
+  it('refuses an unknown subcommand', () => {
+    const r = spawnSync(process.execPath, [SCRIPT, 'nope'], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /usage/);
+  });
+});
