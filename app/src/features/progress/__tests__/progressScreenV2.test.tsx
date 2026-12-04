@@ -287,6 +287,16 @@ describe('section chips', () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 5192, animated: true });
   });
 
+  it('a section with nothing in it (Lifts with no workouts) has no chip, so none lands on the next section', async () => {
+    await renderProgress();
+    await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 3900, width: 328, height: 0 } } });
+    expect(screen.queryByTestId('progress-chip-lifts')).toBeNull();
+    expect(screen.getByTestId('progress-chip-history')).toBeOnTheScreen();
+    // Once it has something, the chip is back
+    await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 3900, width: 328, height: 300 } } });
+    expect(screen.getByTestId('progress-chip-lifts')).toBeOnTheScreen();
+  });
+
   it('the inner screen (two columns) has no chips', async () => {
     setDims({ width: 700 });
     await renderProgress();
