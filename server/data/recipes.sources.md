@@ -102,6 +102,8 @@ Using 1 tbsp light mayo instead of yogurt adds about 30–40 kcal (label-depende
 
 ## Batch 1: dinners (recipes 26–37)
 
+From batch 1 on, per-100 g values come from the FoodData Central SR Legacy CSV download (April 2018 release, the same data the FDC API serves), read by FDC id.
+
 Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat and vegetables (cooked weights only where the line says cooked: rice, pasta). Per-serving values are the total divided by the servings, kcal to the nearest 10 and protein to the nearest 1 g. Salt, pepper and water count as zero.
 
 ### Filet with garlic mashed potatoes and asparagus: 590 kcal · 47 g protein per serving · 30 min
@@ -133,23 +135,23 @@ Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat 
 ### Cheeseburger skillet macaroni: 620 kcal · 52 g protein per serving · 25 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 1.5 lb 93% lean ground beef, raw weight | 680 | 1034 | 141.4 | 173110 |
-| 8 oz dry elbow macaroni | 227 | 842 | 29.5 | 169736 |
+| 1.5 lb 93% lean ground beef, raw weight | 680 | 1034 | 141.8 | 173110 |
+| 8 oz dry elbow macaroni | 227 | 842 | 29.6 | 169736 |
 | 2 tbsp tomato paste | 32 | 26 | 1.4 | 170459 |
 | 1 tsp onion powder | 2.4 | 8 | 0.2 | 171327 |
 | 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
 | 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
-| 4 oz sharp cheddar, shredded | 113 | 455 | 25.9 | 173414 |
-| **Total (whole recipe)** | | **2500** | **207.4** | |
+| 4 oz sharp cheddar, shredded | 113 | 455 | 25.8 | 173414 |
+| **Total (whole recipe)** | | **2500** | **207.8** | |
 
 ### Ribeye with sweet potato wedges and broccoli: 650 kcal · 40 g protein per serving · 30 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 6 oz boneless ribeye steak, raw weight | 170 | 388 | 32.8 | 173402 |
+| 6 oz boneless ribeye steak, raw weight | 170 | 388 | 32.7 | 173402 |
 | 7 oz sweet potato, cut in wedges | 200 | 172 | 3.1 | 168482 |
 | 5 oz broccoli florets | 150 | 51 | 4.2 | 170379 |
 | 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
-| **Total** | | **650** | **40.2** | |
+| **Total** | | **650** | **40.1** | |
 
 ### Chimichurri flank steak with rice and green beans: 560 kcal · 45 g protein per serving · 20 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -178,17 +180,17 @@ FDC lists cider vinegar (173469); red wine vinegar is close enough at 1 tsp.
 | 1 tsp canola oil | 4.5 | 40 | 0.0 | 172336 |
 | **Total** | | **624** | **41.8** | |
 
-### Turkey meatballs in marinara with zucchini: 410 kcal · 39 g protein per serving · 30 min · 4 servings
+### Turkey meatballs in marinara with zucchini: 410 kcal · 40 g protein per serving · 30 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 1.5 lb 93% lean ground turkey, raw weight | 680 | 1020 | 127.2 | 172850 |
+| 1.5 lb 93% lean ground turkey, raw weight | 680 | 1020 | 127.4 | 172850 |
 | 1 large egg | 50 | 72 | 6.3 | 171287 |
 | 1/3 cup grated parmesan | 30 | 126 | 8.5 | 171247 |
 | 1/3 cup quick or rolled oats | 27 | 102 | 3.6 | 173904 |
 | 1 tsp garlic powder + 1 tsp Italian seasoning | 3 | 10 | 0.5 | 171325 |
 | 2 cups marinara | 500 | 250 | 7.0 | 171192 |
 | 2 medium zucchini, sliced into half-moons | 400 | 68 | 4.8 | 169291 |
-| **Total (whole recipe)** | | **1648** | **157.8** | |
+| **Total (whole recipe)** | | **1648** | **158.0** | |
 
 Italian seasoning (about 1 g) is counted inside the garlic-powder line; its share is under 5 kcal.
 
@@ -211,15 +213,15 @@ Black beans use the cooked-from-dry entry (173735); canned and rinsed are within
 ### Beef enchilada skillet: 560 kcal · 47 g protein per serving · 25 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 1.25 lb 93% lean ground beef, raw weight | 567 | 862 | 117.9 | 173110 |
+| 1.25 lb 93% lean ground beef, raw weight | 567 | 862 | 118.2 | 173110 |
 | 1 can (15 oz) black beans, drained and rinsed | 258 | 341 | 22.9 | 173735 |
 | 1 cup corn kernels | 145 | 125 | 4.7 | 169998 |
 | 1.5 cups salsa | 390 | 113 | 5.9 | 174524 |
 | 6 corn tortillas, cut into strips | 156 | 340 | 8.9 | 175036 |
-| 4 oz cheddar, shredded | 113 | 455 | 25.9 | 173414 |
+| 4 oz cheddar, shredded | 113 | 455 | 25.8 | 173414 |
 | 2 tsp chili powder | 5.4 | 15 | 0.7 | 171319 |
 | 1 tsp ground cumin | 2 | 8 | 0.4 | 170923 |
-| **Total (whole recipe)** | | **2258** | **187.3** | |
+| **Total (whole recipe)** | | **2258** | **187.6** | |
 
 ### Steak and pepper quesadilla: 580 kcal · 44 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -236,7 +238,7 @@ Black beans use the cooked-from-dry entry (173735); canned and rinsed are within
 ### Beef and potato hash with fried eggs: 570 kcal · 47 g protein per serving · 25 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 5 oz 93% lean ground beef, raw weight | 142 | 216 | 29.5 | 173110 |
+| 5 oz 93% lean ground beef, raw weight | 142 | 216 | 29.6 | 173110 |
 | 7 oz russet potato, diced small | 200 | 158 | 4.3 | 170027 |
 | 1/2 green bell pepper, diced | 60 | 12 | 0.5 | 170427 |
 | 1 tsp canola oil | 4.5 | 40 | 0.0 | 172336 |
@@ -263,11 +265,11 @@ Same method as batch 1. Protein powder uses the label value (120 kcal / 24 g per
 ### Turkey patty, egg and cheese muffins: 430 kcal · 36 g protein per serving · 30 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 84.9 | 172850 |
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
 | 1 tsp ground sage | 1 | 3 | 0.1 | 170935 |
 | 1/2 tsp garlic powder + 1/2 tsp onion powder | 2 | 7 | 0.3 | 171325 |
 | 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
-| 4 large eggs | 200 | 286 | 25.2 | 171287 |
+| 4 large eggs | 200 | 286 | 25.1 | 171287 |
 | 4 English muffins, split | 228 | 518 | 20.2 | 174994 |
 | 2 oz cheddar (4 thin slices) | 56 | 226 | 12.8 | 173414 |
 | **Total (whole recipe)** | | **1738** | **143.6** | |
@@ -298,7 +300,7 @@ Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 ### Cottage cheese oat pancakes: 530 kcal · 36 g protein per serving · 20 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 3/4 cup 2% cottage cheese | 170 | 138 | 17.7 | 172182 |
+| 3/4 cup 2% cottage cheese | 170 | 138 | 17.8 | 172182 |
 | 2 large eggs | 100 | 143 | 12.6 | 171287 |
 | 1/2 cup rolled oats | 40 | 152 | 5.3 | 173904 |
 | 1/2 tsp baking powder | 2 | 2 | 0.0 | 172805 |
@@ -315,7 +317,7 @@ Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 | 1/4 cup 2% milk | 61 | 31 | 2.1 | 170870 |
 | 1/2 scoop PEScience vanilla protein powder | 15.5 | 60 | 12.0 | label value (check yours) |
 | 1/2 tsp cinnamon | 1 | 2 | 0.0 | 171320 |
-| 2 slices whole-wheat bread | 64 | 161 | 7.9 | 172688 |
+| 2 slices whole-wheat bread | 64 | 161 | 8.0 | 172688 |
 | 1/2 banana, sliced | 59 | 53 | 0.6 | 173944 |
 | 1 tsp butter, for the pan | 4.7 | 34 | 0.0 | 173410 |
 | **Total** | | **484** | **35.4** | |
@@ -323,23 +325,23 @@ Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 ### Egg and potato breakfast bake: 350 kcal · 30 g protein per serving · 60 min · 6 servings
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 10 large eggs | 500 | 715 | 63.0 | 171287 |
+| 10 large eggs | 500 | 715 | 62.8 | 171287 |
 | 2 cups liquid egg whites | 486 | 253 | 53.0 | 172183 |
-| 1 cup 2% cottage cheese | 226 | 183 | 23.5 | 172182 |
+| 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
 | 1 lb russet potatoes, diced small | 454 | 359 | 9.7 | 170027 |
 | 1 red bell pepper, diced | 120 | 31 | 1.2 | 170108 |
-| 4 oz cheddar, shredded | 113 | 455 | 25.9 | 173414 |
+| 4 oz cheddar, shredded | 113 | 455 | 25.8 | 173414 |
 | 1/2 cup 2% milk | 122 | 62 | 4.2 | 170870 |
 | 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
 | 1 tsp garlic powder + 1 tsp smoked paprika | 5 | 17 | 0.8 | 171325 |
-| **Total (whole recipe)** | | **2115** | **181.3** | |
+| **Total (whole recipe)** | | **2115** | **181.2** | |
 
 Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powder values.
 
 ### Turkey and pepper scramble with toast: 430 kcal · 36 g protein per serving · 10 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 3 large eggs | 150 | 214 | 18.9 | 171287 |
+| 3 large eggs | 150 | 214 | 18.8 | 171287 |
 | 3 oz deli turkey breast, chopped | 85 | 90 | 12.6 | 172941 |
 | 1/2 green or red bell pepper, diced | 60 | 12 | 0.5 | 170427 |
 | 1 slice whole-wheat bread | 32 | 81 | 4.0 | 172688 |
@@ -367,7 +369,7 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | 1 oz cheddar, shredded | 28 | 113 | 6.4 | 173414 |
 | 1 medium (8") flour tortilla | 49 | 150 | 4.0 | 175037 |
 | 3 tbsp salsa | 48 | 14 | 0.7 | 174524 |
-| **Total** | | **540** | **40.9** | |
+| **Total** | | **540** | **40.8** | |
 
 ### Chocolate peanut butter protein shake: 400 kcal · 38 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -382,19 +384,19 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 ### Turkey, egg and cheese bagel: 540 kcal · 36 g protein per serving · 10 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 1 plain bagel (about 3.5 oz) | 98 | 259 | 10.4 | 174899 |
+| 1 plain bagel (about 3.5 oz) | 98 | 259 | 10.3 | 174899 |
 | 2 large eggs | 100 | 143 | 12.6 | 171287 |
 | 2 oz deli turkey breast | 56 | 59 | 8.3 | 172941 |
-| 1 slice cheddar (2/3 oz) | 19 | 77 | 4.4 | 173414 |
-| **Total** | | **538** | **35.6** | |
+| 1 slice cheddar (2/3 oz) | 19 | 77 | 4.3 | 173414 |
+| **Total** | | **538** | **35.5** | |
 
 ### Cottage cheese with pineapple and almonds: 280 kcal · 26 g protein per serving · 2 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 1 cup 2% cottage cheese | 226 | 183 | 23.5 | 172182 |
+| 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
 | 1/2 cup pineapple chunks | 82 | 41 | 0.4 | 169124 |
 | 1 tbsp sliced almonds | 9 | 52 | 1.9 | 170567 |
-| **Total** | | **276** | **25.9** | |
+| **Total** | | **276** | **26.0** | |
 
 ### Breakfast fried rice with turkey and peas: 470 kcal · 32 g protein per serving · 10 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -406,4 +408,4 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | 2 tsp soy sauce | 11 | 6 | 0.9 | 174277 |
 | 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
 | 1/4 tsp garlic powder | 1 | 3 | 0.2 | 171325 |
-| **Total** | | **472** | **31.8** | |
+| **Total** | | **472** | **31.7** | |
