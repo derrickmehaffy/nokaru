@@ -33,6 +33,7 @@ import {
   LOG_PLANNED_ACTION,
   LOG_PLANNED_NEEDS_UNLOCK,
   LOG_PLANNED_OPENS_APP,
+  logPlannedTick,
   plannedNextSet,
   readRestAction,
   REST_DONE_CATEGORY,
@@ -340,6 +341,32 @@ describe('refused, silently', () => {
     void setRestNotification(null);
     expect(readRestAction()).toBeNull();
     expect(await handleRestActionResponse(press(data))).toBe('refused');
+  });
+
+  it('a refused press still uses the nonce up: putting the plan back doesn\'t revive it', async () => {
+    const d = restingDraft();
+    const { data } = await schedule(d);
+    const at = plannedNextSet(d, d.rest)!;
+    const bump = (by: number) => {
+      const x = loadDraft()!;
+      saveDraft({ ...x, exercises: { ...x.exercises, [at.slot]: { ...x.exercises[at.slot], sets: x.exercises[at.slot].sets.map((s, i) => (i === at.row ? { ...s, reps: s.reps + by } : s)) } } });
+    };
+    bump(1);
+    expect(await handleRestActionResponse(press(data))).toBe('refused');
+    expect(readRestAction()).toBeNull();
+    bump(-1);
+    expect(await handleRestActionResponse(press(data))).toBe('refused');
+    expect(doneCount(loadDraft())).toBe(doneCount(d));
+  });
+
+  it('the pure check refuses another nonce on its own (logPlannedTick)', async () => {
+    const d = restingDraft();
+    const { data } = await schedule(d);
+    const p = readRestAction()!;
+    const ctx = { now: wall, wallNow: wall, account: ACCOUNT };
+    expect(logPlannedTick(loadDraft(), p, data as unknown as RestActionData, ctx)).not.toBeNull();
+    expect(logPlannedTick(loadDraft(), p, { ...(data as unknown as RestActionData), nonce: 'f'.repeat(32) }, ctx)).toBeNull();
+    expect(logPlannedTick(loadDraft(), { ...p, nonce: 'f'.repeat(32) }, { ...(data as unknown as RestActionData), nonce: 'f'.repeat(32) }, ctx)).not.toBeNull();
   });
 
   it('a forged nonce or set key', async () => {
