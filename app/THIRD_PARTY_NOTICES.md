@@ -15,7 +15,7 @@ It is built on the open-source work below. Each entry links to its licence text.
 
 - React, by Meta Platforms, Inc. MIT License: https://github.com/facebook/react/blob/main/LICENSE
 - React Native, by Meta Platforms, Inc. MIT License: https://github.com/facebook/react-native/blob/main/LICENSE
-- Expo and its modules (expo-router, expo-sqlite, expo-secure-store, expo-application, expo-localization, expo-background-task, expo-task-manager with unimodules-app-loader, and others), by 650 Industries, Inc. MIT License: https://github.com/expo/expo/blob/main/LICENSE
+- Expo and its modules (expo-router, expo-sqlite, expo-secure-store, expo-application, expo-localization, expo-background-task, expo-task-manager with unimodules-app-loader, expo-haptics 58.0.8, and others), by 650 Industries, Inc. MIT License: https://github.com/expo/expo/blob/main/LICENSE
 - React Native Reanimated, Gesture Handler, Screens and Worklets, by Software Mansion. MIT License: https://github.com/software-mansion/react-native-reanimated/blob/main/LICENSE
 - react-native-safe-area-context, by Th3rd Wave. MIT License: https://github.com/AppAndFlow/react-native-safe-area-context/blob/main/LICENSE
 - react-native-svg 15.16.0, by Horcrux and the react-native-svg contributors. MIT License: https://github.com/software-mansion/react-native-svg/blob/main/LICENSE
