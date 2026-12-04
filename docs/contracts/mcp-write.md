@@ -34,7 +34,7 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 | `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area, and weigh-ins with an `externalId` (an edited import, SEC-069) | the same tools, with those rows included | none | read |
 | `hurt_reports` | **health-sensitive:** a workout session's `somethingHurt` | (later, inside `list_workouts`) | none | read |
 | `body` | **health-sensitive:** body measurements ([`body-measurements.md`](body-measurements.md) §3); not offered at consent until a tool reads it | (later) | none | read |
-| `recipes` | the user's own recipes and the shared recipe library ([`mcp-recipes.md`](mcp-recipes.md)); not in a legacy grant; consent wording `draft-C` | `find_recipes`, `get_recipe` | (later: create, update, delete own recipes) | read |
+| `recipes` | the user's own recipes and the shared recipe library ([`mcp-recipes.md`](mcp-recipes.md)); not in a legacy grant; consent wording `draft-C`, write `draft-D` | `find_recipes`, `get_recipe` | `create_recipe`; `update_recipe` and `delete_recipe`, confirmed (§6a); own recipes only, never the library | write |
 
 **Presets** (the consent screen and the app's settings):
 - **"Read only":** every area at `read`, except the health-sensitive ones.
