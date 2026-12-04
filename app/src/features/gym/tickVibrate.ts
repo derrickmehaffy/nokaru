@@ -2,8 +2,8 @@
  * "Vibrate when you tick a set": a light confirm haptic when a working set is ticked by tap on the
  * gym day (haptics.ts plays it). On by default; turning it off stores '0'.
  *
- * A device preference, like "One exercise at a time" (onePage.ts) and the music buttons
- * (musicButtons.ts): one kv-store flag, never synced, never an outbox op, not on the profile or the
+ * A device preference, like "One exercise at a time" (onePage.ts) and "Music buttons on gym
+ * screens": one kv-store flag, never synced, never an outbox op, not on the profile or the
  * connector, and not account data, so an account clear keeps it.
  */
 import Storage from 'expo-sqlite/kv-store';
