@@ -52,6 +52,10 @@ uses ([`ux-audit-rubric.md`](../reference/ux-audit-rubric.md), "Recipe browsing"
 - **Made before** (Security on #598): `timesMade` and `lastMadeOn` come from the user's meal log
   (`recipe` on a meal entry), so they're added **only when the grant also has `meals`**; without it
   the keys are absent and `madeBefore: true` is refused ("needs access to the food log").
+- **Hidden recipes** (Security on #627): a recipe the user hid in the app (the profile's
+  `hiddenRecipes`, library or own) is left out of every `find_recipes` answer and of `total`, as
+  in the app's lists. The hidden list itself is never in an answer. `get_recipe` by id still
+  answers, as the app's detail screen does.
 - **Never an estimate:** the tools read stored numbers only and import nothing that can call the
   model.
 
@@ -68,6 +72,9 @@ unknown id all get the same answer, "No recipe with that id." (mcp-write.md req.
   applied there, never in tool code.
 - The library goes through `library()` / `libraryRecipe()` on the same readers: refused without
   `recipes`, and only `LIBRARY_RECIPE_FIELDS` (nothing private).
+- Hidden recipes go through `hiddenRecipes()` on the same readers: refused without `recipes`, and
+  it answers a test (`isHidden(documentId)`), never the list, so no tool can return it. The
+  profile reader's allow-list doesn't include `hiddenRecipes`.
 - Text is cleaned and capped as all user text is (`userText`).
 
 ## 4. Later
