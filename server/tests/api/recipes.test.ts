@@ -423,6 +423,18 @@ const SHIPPED_TITLES: readonly string[] = [
   "Steak and potato meal-prep boxes",
   "Italian turkey pasta salad",
   "Taco beef stuffed sweet potatoes",
+  "Turkey breakfast burrito bowl",
+  "Steak and egg English muffin sandwich",
+  "Chocolate protein milk",
+  "Roast beef pickle roll-ups",
+  "Peanut butter protein dip with apple slices",
+  "Cottage cheese stuffed mini peppers",
+  "Turkey taco pasta skillet",
+  "Turkey meatballs in creamy gravy with egg noodles",
+  "Beef and broccoli noodles",
+  "Beef burrito skillet with rice",
+  "Tuna, egg and potato salad plate",
+  "BBQ beef sliders with crunchy slaw",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
