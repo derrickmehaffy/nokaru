@@ -392,6 +392,10 @@ export const copy = {
   // Summary
   'summary.title': 'Session saved',
   'summary.stats': '{min} min · {sets} {setsWord}',
+  // App copy, new for sign-off (QA 2's audit): warm-ups done, said apart from the working sets, after
+  // a sets count ("52 min · 4 sets · 2 warm-ups", the review's "4 of 12 sets · 2 warm-ups"). Shown
+  // only when one was done. A non-breaking hyphen (U+2011), so it never breaks "warm / -ups" at 200%.
+  'count.warmups': '{n} {warmupWord}',
   'summary.saved.offline': "Saved on your phone. It'll sync when you're back online.",
   // added
   'summary.done': 'Done',
@@ -738,6 +742,16 @@ export function plural(n: number, one: string, many: string): string {
 /** `{liftWord}` for summary.skipped: "1 lift" / "2 lifts" (brief §4.4, same helper as `{setsWord}`). */
 export function liftWord(n: number): string {
   return plural(n, 'lift', 'lifts');
+}
+
+/** `{warmupWord}` for count.warmups: "1 warm‑up" / "2 warm‑ups" (non-breaking hyphens). */
+export function warmupWord(n: number): string {
+  return plural(n, 'warm\u2011up', 'warm\u2011ups');
+}
+
+/** A sets line with the warm-ups done after it ("4 of 12 sets · 2 warm-ups"); the line alone with none. */
+export function withWarmups(line: string, warmups: number): string {
+  return warmups > 0 ? `${line} · ${fmt('count.warmups', { n: warmups, warmupWord: warmupWord(warmups) })}` : line;
 }
 
 /** Fill `{name}` placeholders. */

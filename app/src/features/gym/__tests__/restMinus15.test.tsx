@@ -260,9 +260,10 @@ describe('−15 s on the gym day', () => {
   });
   const ENDED = {
     vibrate: [[[0, 400, 200, 400]]],
-    // Set 1 was ticked (startRest); leg press's warm-up is still to do.
-    now: 'Leg press · Warm-up set',
-    open: true,
+    // Set 1 was ticked (startRest): leg press's one working set is done, so the day moves on to the
+    // chest press (its warm-up left unticked never holds the lift; QA 2's audit).
+    now: 'Chest press · Set 1 of 1',
+    open: false,
     panel: null,
     rest: null,
   };
@@ -323,7 +324,7 @@ describe('−15 s on the gym day', () => {
     expect(scheduled.length).toBe(5);
     for (const s of scheduled) expect(s.date).toBeGreaterThan(s.at);
     // Backgrounded mid-rest: the reschedule is for the shortened end, still in the future.
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     await flush();
     await pressSub();
     await flush();
@@ -404,7 +405,7 @@ describe.each([
     await advance(80_000);
     await pressSub();
     expect(screen.queryByTestId('rest-panel')).toBeNull();
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     expect(screen.getByTestId('rest-expand')).toBeOnTheScreen();
   });
 

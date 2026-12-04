@@ -53,7 +53,7 @@ import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
-import { copy, fmt, liftWord, plural } from './copy';
+import { copy, fmt, liftWord, plural, withWarmups } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   activeSlot,
@@ -65,6 +65,7 @@ import {
   dropStaleStartNow,
   hasLoggedSet,
   doneSetCount,
+  doneWarmupCount,
   isOpenDraft,
   loadDraft,
   draftRequired,
@@ -75,6 +76,8 @@ import {
   onDraftGymRekeyed,
   possibleSlots,
   requiredSetLeft,
+  requiredWorkingLeft,
+  workingSetLeft,
   startNow as chooseStartNow,
   MAX_WEIGHT,
   nextLabelAfter,
@@ -575,6 +578,8 @@ function GymDay({
   const [saved, setSaved] = useState<{
     minutes: number;
     sets: number;
+    /** Done warm-up sets, said apart from the working sets ("· 2 warm-ups"). */
+    warmups: number;
     skipped: number;
     /** The saved session (the "will sync" line reads its outbox op). */
     clientId: string;
@@ -863,8 +868,10 @@ function GymDay({
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
       // Its next set to do is brought clear of the dock once the dock is laid out (task GD5). The
-      // card's last set: nothing to bring up, since the card stays open until the rest ends.
-      const nextIdx = nextUndoneSet(draftRef.current.exercises[e.slot].sets, setIdx);
+      // card's last set: nothing to bring up, since the card stays open until the rest ends. Its
+      // last working set too, with a warm-up left unticked: the lift is done (warm-ups never hold it).
+      const ticked = draftRef.current.exercises[e.slot].sets;
+      const nextIdx = workingSetLeft(ticked) ? nextUndoneSet(ticked, setIdx) : null;
       pendingReveal.current = nextIdx === null ? null : { exId: e.id, row: String(nextIdx) };
       // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
       const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
@@ -924,6 +931,7 @@ function GymDay({
     setSaved({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
       sets: doneSetCount(d),
+      warmups: doneWarmupCount(d),
       skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
       clientId: d.clientId,
     });
@@ -1105,7 +1113,7 @@ function GymDay({
             <StopSignsIconButton />
           </View>
           <Text style={[title, { color: t.text }]}>
-            {fmt('summary.stats', { min: saved.minutes, sets: saved.sets, setsWord: plural(saved.sets, 'set', 'sets') })}
+            {withWarmups(fmt('summary.stats', { min: saved.minutes, sets: saved.sets, setsWord: plural(saved.sets, 'set', 'sets') }), saved.warmups)}
           </Text>
           {saved.skipped > 0 ? (
             <Muted testID="summary-skipped">{fmt('summary.skipped', { n: saved.skipped, liftWord: liftWord(saved.skipped) })}</Muted>
@@ -1524,8 +1532,8 @@ function GymDay({
     </AdaptiveSheet>
   );
 
-  // Task QW, the cover only: the lifts that are fully done (every required set and the warm-up set
-  // ticked) and not open fold into one row, just above the open card (or, with none open, where the
+  // Task QW, the cover only: the lifts that are fully done (every required working set ticked; a
+  // warm-up left unticked doesn't count) and not open fold into one row, just above the open card (or, with none open, where the
   // first of them was). It takes the place of the finished lift's own row at the same height, so a
   // lift finishing moves nothing above the next card. Partly done, moved (later) and not-started
   // lifts keep their rows; a skipped or not-possible lift keeps its own dimmed row where it was.
@@ -1575,7 +1583,8 @@ function GymDay({
     if (cardEx) {
       const x = draft.exercises[cardEx.slot];
       const machine = slotName(draft, cardEx.slot);
-      const next = x.sets.find((s) => !s.done);
+      // A warm-up is next only while the lift has a working set left: its warm-ups never hold it.
+      const next = x.sets.find((s) => !s.done && (!s.warmup || workingSetLeft(x.sets)));
       if (!next) return fmt('gym.now.done', { machine });
       if (next.warmup) return fmt('gym.now.warmupSet', { machine });
       return fmt('gym.now.set', { machine, n: next.setIndex, sets: x.sets.filter((s) => !s.warmup).length });
@@ -2472,7 +2481,8 @@ function ExerciseRow({
   const name = swap ? swap.name : e.name;
   const requiredSets = required ?? setsFor({ planWeek: week, exercise: e.id, lighterWeek: false }).requiredSets;
   const doneN = x.sets.filter((s) => s.done && !s.warmup).length;
-  const allDone = !x.sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
+  // Its required working sets all done (a warm-up left unticked never keeps a lift open).
+  const allDone = !requiredWorkingLeft(x.sets, requiredSets);
   const state = allDone ? 'done' : doneN > 0 ? 'partial' : later ? 'later' : 'next';
   const weight = rowWeight(x, variantId);
   const spokenW = rowWeight(x, variantId, true);
