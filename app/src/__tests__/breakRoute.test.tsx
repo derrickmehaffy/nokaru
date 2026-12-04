@@ -40,7 +40,11 @@ jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
 const keepAwake = jest.requireMock<{ activateKeepAwakeAsync: jest.Mock; deactivateKeepAwake: jest.Mock }>('expo-keep-awake');
-const notif = jest.requireMock<{ scheduleNotificationAsync: jest.Mock; presentNotificationAsync: jest.Mock }>('expo-notifications');
+const notif = jest.requireMock<{
+  scheduleNotificationAsync: jest.Mock;
+  presentNotificationAsync: jest.Mock;
+  cancelScheduledNotificationAsync: jest.Mock;
+}>('expo-notifications');
 
 let db: Db;
 function Root() {
@@ -75,6 +79,7 @@ beforeEach(() => {
   keepAwake.deactivateKeepAwake.mockClear();
   notif.scheduleNotificationAsync.mockClear();
   notif.presentNotificationAsync.mockClear();
+  notif.cancelScheduledNotificationAsync.mockClear();
   fetchSpy = jest.fn();
   global.fetch = fetchSpy as unknown as typeof fetch;
 });
@@ -104,6 +109,21 @@ describe('the desk break route', () => {
     }
   });
 
+  it('the system Back mid-walk returns to Move and cancels the walk-end notification', async () => {
+    await openFromMove();
+    await fireEvent.press(screen.getByTestId('break-walk-start'));
+    await act(async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    expect(notif.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    await act(async () => router.back());
+    await act(async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    expect(screen).toHavePathname('/move');
+    expect(notif.cancelScheduledNotificationAsync).toHaveBeenCalledWith('notif-1');
+  });
+
   it('the system Back returns to Move, from the walk and from a move', async () => {
     await openFromMove();
     await act(async () => router.back());
@@ -116,7 +136,7 @@ describe('the desk break route', () => {
     expect(screen).toHavePathname('/move');
   });
 
-  it("the end's Back goes to Move; a whole break writes nothing (no outbox op, kv, fetch or notification)", async () => {
+  it("the end's Back goes to Move; a whole break writes nothing (no outbox op, kv, fetch; no notification left)", async () => {
     await openFromMove();
     // From here on, inside the break (Move's own housekeeping, such as the reminders, ran before).
     const setItem = jest.spyOn(Storage, 'setItemSync');
@@ -129,6 +149,11 @@ describe('the desk break route', () => {
     await fireEvent.press(screen.getByTestId('break-move-back'));
     await fireEvent.press(screen.getByTestId('break-extras-done'));
     expect(screen.getByTestId('break-back')).toHaveTextContent('Back to Move');
+    // The one notification: the walk's end, scheduled at Start and cancelled by I'm back.
+    expect(notif.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    expect(notif.scheduleNotificationAsync.mock.calls[0][0].content.data).toEqual({ kind: 'gym-desk-walk' });
+    expect(notif.cancelScheduledNotificationAsync).toHaveBeenCalledWith('notif-1');
+    notif.scheduleNotificationAsync.mockClear();
     expect(db.select().from(outbox).all().length).toBe(queued);
     expect(setItem).not.toHaveBeenCalled();
     expect(setItemAsync).not.toHaveBeenCalled();

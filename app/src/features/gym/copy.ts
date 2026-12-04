@@ -816,6 +816,9 @@ export const copy = {
   // App copy, new for sign-off: the polite announcements when the walk starts and ends (not every second).
   'break.walk.started': 'Walk started',
   'break.walk.ended': 'Walk done',
+  // App copy, new for sign-off: the walk's end notification on a locked screen (gym-timer channel, no values).
+  'break.walk.notif.title': 'Walk done',
+  'break.walk.notif.body': 'Back to your desk, or try an extra.',
   // App copy, new for sign-off: step 2, the optional extras.
   'break.extras.title': 'Extras, if you like',
   'break.extras.about': 'Pick any, or none. Each one opens on its own.',

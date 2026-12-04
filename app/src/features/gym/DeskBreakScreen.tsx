@@ -13,10 +13,12 @@
  * 3. "Break done" and Back to Move.
  *
  * Stop here (on every step) and the system Back (the route pops) leave for Move. Nothing is logged:
- * no db, kv, outbox, fetch, notification or count; progress lives in this component's state only.
+ * no db, kv, outbox, fetch or count; progress lives in this component's state only. The one
+ * notification is the walk's end ("Walk done") for a locked screen: only when notifications are
+ * already allowed, hidden in the foreground, and cancelled however the walk ends.
  * Keep-awake is held under its own tag while the screen is focused.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, Vibration, View, useWindowDimensions } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,12 +31,19 @@ import { copy, fmt } from './copy';
 import { BREAK_WALK_MINUTES, deskBreakMoves } from './deskBreak';
 import { doseSpoken, stepsOf } from './extra';
 import { Countdown, DoneLine, MOVE_TITLE, MoveGuide, navButtonStyle } from './ExtraScreen';
+import { installForegroundHandler, setWalkNotification } from './notify';
 import { isCleared, useReadiness } from './readiness';
 import { END_VIBRATION } from './timer';
 import { Card, GYM_TARGET, GymButton, Muted, StopSignsSheet } from './ui';
 
 /** The desk break's keep-awake tag: its own, so neither the gym day nor the extra drops it. */
 export const BREAK_KEEP_AWAKE_TAG = 'gym-desk-break';
+
+/**
+ * The JS timer ran this late (the screen was off, so JS was paused): if the walk's notification was
+ * pending, it already buzzed at the real end, so the screen doesn't buzz again.
+ */
+export const WALK_LATE_MS = 1500;
 
 export interface DeskBreakScreenProps {
   /** Stop here, the end screen's Back: return to Move. */
@@ -73,11 +82,31 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
   const [status, setStatus] = useState('');
   const [stopsOpen, setStopsOpen] = useState(false);
 
-  // The walk's end: vibrate as the rest timer does (no sound), say so once, open the extras.
+  // The walk's end notification, for a locked screen (the JS timer below pauses with it): scheduled
+  // at Start when notifications are allowed, cancelled when the walk ends any way (I'm back, Stop
+  // here, the system Back, unmount). In the foreground it's hidden (foregroundBehavior) and the
+  // screen buzzes instead.
+  const notified = useRef(false);
+  useEffect(() => {
+    if (walkEndAt === null) return;
+    installForegroundHandler();
+    notified.current = false;
+    let live = true;
+    void setWalkNotification(walkEndAt, copy['break.walk.notif.title'], copy['break.walk.notif.body']).then((ok) => {
+      if (live) notified.current = ok;
+    });
+    return () => {
+      live = false;
+      void setWalkNotification(null);
+    };
+  }, [walkEndAt]);
+
+  // The walk's end: vibrate as the rest timer does (no sound), say so once, open the extras. Not when
+  // the timer ran late with the notification pending: that one already buzzed.
   useEffect(() => {
     if (walkEndAt === null) return;
     const finish = () => {
-      Vibration.vibrate(END_VIBRATION);
+      if (!(notified.current && Date.now() - walkEndAt > WALK_LATE_MS)) Vibration.vibrate(END_VIBRATION);
       setStatus(copy['break.walk.ended']);
       setWalkEndAt(null);
       setStep({ kind: 'extras' });
