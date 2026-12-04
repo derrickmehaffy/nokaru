@@ -10,6 +10,7 @@
  * - **TalkBack:** one stop, the list in words ("Muscles worked: mainly Back; also Biceps");
  *   the figure is hidden.
  */
+import { Fragment } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -43,16 +44,21 @@ export function SessionMusclesCard({ sets }: { sets: readonly WorkoutSet[] }) {
         {/* One Text, so the line wraps as words at any size; primary names bold, as they're solid */}
         <Text testID="review-muscles-list" style={[body, { color: t.text }, stacked ? null : styles.besideText]}>
           {names.map(({ g, primary }, i) => (
-            <Text key={g} style={primary ? { fontFamily: fonts.body600 } : { color: t.muted }}>
-              {i > 0 ? ' · ' : ''}
-              {muscleLabel(g)}
-            </Text>
+            <Fragment key={g}>
+              <Text style={primary ? { fontFamily: fonts.body600 } : { color: t.muted }}>{muscleLabel(g)}</Text>
+              {/* The dot is glued to the name before it (a no-break space), so a wrapped line never
+                  starts with "· " (QA 1 on #592); the line breaks at the space after it. */}
+              {i < names.length - 1 ? <Text style={{ color: t.muted }}>{MUSCLE_SEPARATOR}</Text> : null}
+            </Fragment>
           ))}
         </Text>
       </View>
     </View>
   );
 }
+
+/** Between names: a no-break space, the dot, then an ordinary space (where a line may break). */
+export const MUSCLE_SEPARATOR = '\u00A0· ';
 
 const styles = StyleSheet.create({
   card: { borderRadius: radii.lg, padding: 14, gap: 8 },
