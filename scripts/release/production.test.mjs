@@ -5,12 +5,12 @@ import { describe, it, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  gitTools, knownTree, look, isLive, waitLive, shown, diagnose, verifyTimeout, acceptRun, findVerifyRun, fingerprintAt, gate,
+  gitTools, knownTree, look, isLive, waitLive, shown, diagnose, verifyTimeout, acceptRun, findVerifyRun, fingerprintAt, gate, productionOnGitHub,
   VERIFY_WORKFLOW, POLL_MS, TIMEOUT_MS, MAIN_DEPTH, PROD_DEPTH,
 } from './production.mjs';
 
@@ -263,6 +263,21 @@ describe('diagnose (why production-verify timed out)', () => {
   });
 });
 
+describe('productionOnGitHub', () => {
+  const S = 'a'.repeat(40);
+  const ask = (answer) => productionOnGitHub({ api: (p) => { assert.equal(p, 'repos/o/r/git/matching-refs/heads/production'); return answer; }, repo: 'o/r' });
+  it('reads the exact ref, ignoring longer names matching-refs also returns', () => {
+    assert.equal(ask([{ ref: 'refs/heads/production', object: { sha: S } }]), S);
+    assert.equal(ask([{ ref: 'refs/heads/production-old', object: { sha: S } }]), undefined);
+    assert.equal(ask([]), undefined);
+  });
+  it('throws on an answer that is not a list, or an odd sha', () => {
+    assert.throws(() => ask({ message: 'Not Found' }), /not answer a list/);
+    assert.throws(() => ask(undefined), /not answer a list/);
+    assert.throws(() => ask([{ ref: 'refs/heads/production', object: { sha: 'x\n::add-mask::y' } }]), /odd sha: x%0A::add-mask::y/);
+  });
+});
+
 describe('acceptRun / findVerifyRun', () => {
   const head = 'a'.repeat(40);
   it('accepts a successful push or dispatch run of exactly production-verify.yml at production\'s head', () => {
@@ -327,9 +342,18 @@ describe('gate', () => {
   let t, cut, prod, F;
   const head = () => t.git.rev('origin/production');
   const okApi = () => ({ workflow_runs: [RUN({ head_sha: head() })] });
-  const run = (over = {}) => gate({ git: t.git, api: okApi, get: server({ source: F }).get, repo: 'o/r', version: '1.8.0', base: 'https://h', ...over });
+  // What GitHub says production is: undefined mirrors this clone, null means no branch, 'throw' fails
+  let remote;
+  const refs = () => {
+    if (remote === 'throw') throw new Error('HTTP 502');
+    const sha = remote === undefined ? (t.git.exists('origin/production') ? head() : null) : remote;
+    return sha ? [{ ref: 'refs/heads/production', object: { sha } }] : [];
+  };
+  const withRefs = (api) => (p) => (p === 'repos/o/r/git/matching-refs/heads/production' ? refs() : api(p));
+  const run = (over = {}) => gate({ git: t.git, get: server({ source: F }).get, repo: 'o/r', version: '1.8.0', base: 'https://h', ...over, api: withRefs(over.api ?? okApi) });
 
   beforeEach(() => {
+    remote = undefined;
     t = setup();
     const c0 = t.commit('init', { 'server/scripts/source-fingerprint.mjs': FINGERPRINT_SCRIPT, 'server/src/app.ts': 'v1\n' });
     t.set('production', c0);
@@ -345,6 +369,36 @@ describe('gate', () => {
     t.g('update-ref', '-d', 'refs/remotes/origin/production');
     const r = await run({ api: () => { throw new Error('no api'); }, get: async () => { throw new Error('no http'); } });
     assert.deepEqual([r.ok, r.active], [true, false]);
+  });
+
+  describe('whether production exists is GitHub\'s answer, not this clone\'s', () => {
+    it('refuses when GitHub has production but this clone missed it (a shallow or partial fetch)', async () => {
+      remote = prod;
+      t.g('update-ref', '-d', 'refs/remotes/origin/production');
+      const r = await run();
+      assert.deepEqual([r.ok, r.active], [false, true]);
+      assert.match(r.message, /origin\/production \(missing\) isn't GitHub's production/);
+    });
+    it('refuses when this clone\'s production is stale', async () => {
+      remote = cut;
+      assert.match((await run()).message, /isn't GitHub's production \(/);
+    });
+    it('refuses when this clone has production but GitHub does not', async () => {
+      remote = null;
+      const r = await run();
+      assert.deepEqual([r.ok, r.active], [false, true]);
+      assert.match(r.message, /GitHub has no production branch/);
+    });
+    it('fails, never inactive, when GitHub can\'t be asked', async () => {
+      remote = 'throw';
+      t.g('update-ref', '-d', 'refs/remotes/origin/production');
+      await assert.rejects(run(), /HTTP 502/);
+    });
+    it('the recheck refuses when GitHub has production but the check saw none', async () => {
+      remote = prod;
+      t.g('update-ref', '-d', 'refs/remotes/origin/production');
+      assert.equal((await run({ checked: { head: '', source: '' } })).ok, false);
+    });
   });
 
   it('passes when the cut commit is promoted, verified and live', async () => {
@@ -442,22 +496,42 @@ describe('gate', () => {
   });
 });
 
+/** PATH with a fake gh that answers matching-refs with FAKE_REFS (JSON) and anything else with {}. */
+const fakeGh = (refs) => {
+  const bin = tmp('prod-gh-');
+  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash
+case "$2" in */git/matching-refs/*) printf '%s' "$FAKE_REFS" ;; *) echo '{}' ;; esac
+`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_REFS: JSON.stringify(refs) };
+};
+
 describe('CLI', () => {
   it('gate is inactive without origin/production and needs a version', () => {
     const t = setup();
     t.commit('init', { 'a.txt': 'a\n' });
-    const r = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8', env: fakeGh([]) });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /not active/);
     assert.match(r.stdout, /^production_head=$/m, 'empty outputs while inactive');
     assert.match(r.stdout, /^production_source=$/m);
-    const re = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r', '--checked-head', '', '--checked-source', ''], { cwd: t.work, encoding: 'utf8' });
+    const re = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r', '--checked-head', '', '--checked-source', ''], { cwd: t.work, encoding: 'utf8', env: fakeGh([]) });
     assert.equal(re.status, 0, re.stderr);
     assert.doesNotMatch(re.stdout, /production_head=/, 'the recheck prints no outputs');
     const bad = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8' });
     assert.equal(bad.status, 1);
     const badRepo = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r;x'], { cwd: t.work, encoding: 'utf8' });
     assert.equal(badRepo.status, 1);
+  });
+
+  it('gate fails, not inactive, when gh can\'t reach GitHub', () => {
+    const t = setup();
+    t.commit('init', { 'a.txt': 'a\n' });
+    const env = fakeGh([]);
+    env.FAKE_REFS = 'not json';
+    const r = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8', env });
+    assert.equal(r.status, 1);
+    assert.doesNotMatch(r.stdout, /not active/);
   });
 
   it('gate exits 1 when it refuses', () => {
@@ -467,7 +541,8 @@ describe('CLI', () => {
     const cut = t.commit('feat: not promoted', { 'server/src/app.ts': 'v2\n' });
     t.set('main', cut);
     t.set('release/v1.8.0', cut);
-    const r = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r'],
+      { cwd: t.work, encoding: 'utf8', env: fakeGh([{ ref: 'refs/heads/production', object: { sha: c0 } }]) });
     assert.equal(r.status, 1, r.stdout);
     assert.match(r.stderr, /::error::The server for v1\.8\.0 isn't promoted/);
   });

@@ -13,8 +13,9 @@
  *
  *   node scripts/release/production.mjs gate --version X.Y.Z [--branch <ref>] [--repo owner/name]
  *     release-publish, before the build asks for the owner's approval and again before tagging.
- *     Inactive (exit 0, says so) while there is no production branch, so releases work as before
- *     the switch. Otherwise it refuses unless:
+ *     Inactive (exit 0, says so) while GitHub has no production branch, so releases work as before
+ *     the switch. GitHub's answer decides, not this clone's refs: a fetch that missed production, a
+ *     stale origin/production, or an API error never switches the gate off. Otherwise it refuses unless:
  *       1. the release's cut commit (merge-base of the release branch and main) is on production;
  *       2. there is a run of exactly .github/workflows/production-verify.yml, in this repository
  *          and not from a fork, on branch production, at production's current head, event push or
@@ -38,6 +39,7 @@ export const PRODUCTION = 'production';
 export const VERIFY_WORKFLOW = '.github/workflows/production-verify.yml';
 export const API_URL = 'https://api.nokaru.app';
 export const FINGERPRINT = /^sha256:[0-9a-f]{64}$/;
+const SHA = /^[0-9a-f]{40}$/;
 /** Security: poll no more often than every 30 s. */
 export const POLL_MS = 30_000;
 export const TIMEOUT_MS = 30 * 60_000;
@@ -138,6 +140,18 @@ export const acceptRun = (run, { repo, prodHead }) =>
   VERIFY_EVENTS.has(run?.event) &&
   run?.conclusion === 'success';
 
+/**
+ * Production's head sha on GitHub, or undefined when the branch doesn't exist. matching-refs answers
+ * a list (empty when there's none) rather than a 404, so any error here is a real one and throws.
+ */
+export function productionOnGitHub({ api, repo }) {
+  const refs = api(`repos/${repo}/git/matching-refs/heads/${PRODUCTION}`);
+  if (!Array.isArray(refs)) throw new Error('GitHub did not answer a list of refs for production');
+  const sha = refs.find((r) => r?.ref === `refs/heads/${PRODUCTION}`)?.object?.sha;
+  if (sha !== undefined && !SHA.test(sha)) throw new Error(`GitHub gave production an odd sha: ${shown(sha)}`);
+  return sha;
+}
+
 /** A successful production-verify run at production's head, or undefined. `api(path)` is gh api. */
 export function findVerifyRun({ api, repo, prodHead }) {
   const runs = api(`repos/${repo}/actions/workflows/production-verify.yml/runs?branch=${PRODUCTION}&head_sha=${prodHead}&per_page=100`)?.workflow_runs ?? [];
@@ -170,8 +184,6 @@ export function fingerprintOf(root) {
   return value;
 }
 
-const SHA = /^[0-9a-f]{40}$/;
-
 /**
  * The release gate. Returns { ok, active, message, prodHead, source }.
  *
@@ -184,11 +196,19 @@ export async function gate({ git, api, get, repo, version, branch, base, checked
   if (checked && !(checked.head === '' && checked.source === '') && !(SHA.test(checked.head) && FINGERPRINT.test(checked.source))) {
     throw new Error('the checked head and source must both be empty or a sha and a fingerprint');
   }
-  if (!git.exists(`origin/${PRODUCTION}`)) {
+  // GitHub decides whether production exists, not this clone: a fetch that missed it must not
+  // switch the gate off. An API error throws, and the gate fails.
+  const remote = productionOnGitHub({ api, repo });
+  const local = git.exists(`origin/${PRODUCTION}`) ? git.rev(`origin/${PRODUCTION}`) : undefined;
+  if (!remote) {
     if (checked?.head) return { ok: false, active: true, message: 'Production is gone since the check: ask CI.' };
+    if (local) return { ok: false, active: true, message: "This clone has origin/production but GitHub has no production branch: ask CI." };
     return { ok: true, active: false, message: 'There is no production branch yet: the production gate is not active (deploys still follow main).' };
   }
-  const prodHead = git.rev(`origin/${PRODUCTION}`);
+  if (local !== remote) {
+    return { ok: false, active: true, message: `This clone's origin/production (${local?.slice(0, 7) ?? 'missing'}) isn't GitHub's production (${remote.slice(0, 7)}): fetch it (actions/checkout fetch-depth: 0), then publish again.` };
+  }
+  const prodHead = local;
   if (checked && checked.head !== prodHead) {
     return { ok: false, active: true, message: `Production is at ${prodHead.slice(0, 7)}, not ${checked.head.slice(0, 7) || 'absent'} as when this run checked it. Publish again.` };
   }
