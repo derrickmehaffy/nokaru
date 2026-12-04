@@ -91,5 +91,5 @@ For comparison, the one other writer of exercise sessions on this phone, a gym-e
 
 ## 6. Corrections to other files
 
-- **[brief 3](briefs/03-recovery-hint.md):** Zepp **does** write HRV (RMSSD) to Health Connect (observed). The brief's "resting HR alone" conclusion for the owner no longer holds, so both signals are available.
+- **[brief 3](briefs/03-recovery-hint.md):** Zepp **does** write HRV (RMSSD) to Health Connect (observed). The brief's "resting HR alone" conclusion for Zepp users no longer holds, so both signals are available.
 - **[sources.json](sources.json), Zepp entry:** updated in this change with the observed types, heart-rate density, the missing SpO₂ and active calories, and the backfill-on-link behaviour.

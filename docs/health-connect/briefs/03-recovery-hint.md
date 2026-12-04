@@ -1,6 +1,6 @@
 # Brief 3: Resting heart rate and HRV, a recovery hint
 
-**Status:** proposal, 2026-11-30; **revised 2026-12-01** for the owner's Helio Strap (P11 in the feature-gap study, #384). **Size:** S–M (app only in v1).
+**Status:** proposal, 2026-11-30; **revised 2026-12-01** (P11 in the feature-gap study, #384). **Size:** S–M (app only in v1).
 
 **What changed in this revision:**
 - **Who writes these types (§1):** Samsung Health writes **neither**, which corrects the first version. Garmin and WHOOP write **resting HR only**, and Zepp writes both (observed 2026-12-04, [zepp-observed.md](../zepp-observed.md)); Oura writes **HRV only**. The hint must work on one signal.
@@ -29,14 +29,14 @@ All checked 2026-12-01. No medical claims: this is a training hint about the use
 
 | Writer | Resting HR | HRV (RMSSD) | Notes |
 |---|---|---|---|
-| **Zepp** (Amazfit, **the owner's Helio Strap**) | **Yes** | **Yes** (observed 2026-12-04): about one reading a minute during sleep. Google's partner list says "not shared", but the export of a linked phone shows it ([zepp-observed.md](../zepp-observed.md)). | The Helio Strap measures overnight HRV (review, DC Rainmaker) and sends it to Apple Health (review, Notebookcheck). Zepp publishes no field list of its own. |
+| **Zepp** (Amazfit) | **Yes** | **Yes** (observed 2026-12-04): about one reading a minute during sleep. Google's partner list says "not shared", but the export of a linked phone shows it ([zepp-observed.md](../zepp-observed.md)). | Amazfit straps measure overnight HRV and send it to Apple Health (review: DC Rainmaker, Notebookcheck). Zepp publishes no field list of its own. |
 | Garmin | Yes | No: "HRV status" is not shared (vendor-doc; review) | |
 | WHOOP | Yes | No | |
 | Oura | No | **Yes** | Oura's own Health Connect page lists HRV (vendor-doc) |
 | **Samsung Health** | **No** | **No** | Both are listed under "not shared". Samsung's own FAQ names neither (vendor-doc). **The first version of this brief was wrong.** |
 | Google Health app (formerly Fitbit) | reads and writes | reads and writes | vendor-doc; Pixel users report sparse resting-HR syncing (unverified, sources.md) |
 
-**So, for the owner:** ~~the hint runs on resting HR alone~~. **Corrected 2026-12-04:** Zepp writes both resting HR and overnight HRV, so the hint can use both signals ([zepp-observed.md](../zepp-observed.md)).
+**So, for Zepp users:** ~~the hint runs on resting HR alone~~. **Corrected 2026-12-04:** Zepp writes both resting HR and overnight HRV, so the hint can use both signals ([zepp-observed.md](../zepp-observed.md)).
 
 **How often:** no writer documents its cadence for these types (vendor-doc, by absence). Expect at most one resting HR a day. Code must still handle several records a night, and records written hours late; Samsung, for example, syncs in batches.
 
@@ -180,7 +180,7 @@ These are design choices informed by the sources, not validated cut-offs. The ow
 2. **Medication flag:** skip the resting-HR rule when it's on?
 3. **On the device only:** fine for v1 (recommended)?
 4. **Worth two more permission prompts** for a hint that shows on a minority of days? Recommended: ask only when the hint is turned on.
-5. ~~**Zepp has no HRV:** is resting HR alone worth it for the owner?~~ **Resolved 2026-12-04:** Zepp writes HRV (observed, [zepp-observed.md](../zepp-observed.md)), so the hint can use both signals.
+5. ~~**Zepp has no HRV:** is resting HR alone worth it?~~ **Resolved 2026-12-04:** Zepp writes HRV (observed, [zepp-observed.md](../zepp-observed.md)), so the hint can use both signals.
 
 ## Sources (read 2026-12-01)
 
