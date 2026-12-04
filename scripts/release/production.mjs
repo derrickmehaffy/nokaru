@@ -108,6 +108,9 @@ export async function waitLive({ get, base, expected, sleep, now, pollMs = POLL_
   }
 }
 
+/** verify's wait: TIMEOUT_MS, or less when NOKARU_VERIFY_TIMEOUT_MS asks (tests); never more. */
+export const verifyTimeout = (v) => Math.min(TIMEOUT_MS, Number(v) || TIMEOUT_MS);
+
 /**
  * Why production-verify timed out, from what the live server last said. `previous` is the
  * fingerprint of production's previous first-parent commit (undefined if it can't be computed).
@@ -234,7 +237,7 @@ async function main(argv) {
     const expected = fingerprintAt(git, 'HEAD');
     console.log(`Expecting source ${expected} at ${base}`);
     // NOKARU_VERIFY_TIMEOUT_MS (tests) can only shorten the wait, never lengthen it
-    const timeoutMs = Math.min(TIMEOUT_MS, Number(process.env.NOKARU_VERIFY_TIMEOUT_MS) || TIMEOUT_MS);
+    const timeoutMs = verifyTimeout(process.env.NOKARU_VERIFY_TIMEOUT_MS);
     const r = await waitLive({
       get: httpGet, base, expected, now: Date.now, log: console.log, timeoutMs,
       sleep: (ms) => new Promise((res) => setTimeout(res, ms)),

@@ -10,7 +10,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  gitTools, knownTree, look, isLive, waitLive, shown, diagnose, acceptRun, findVerifyRun, fingerprintAt, gate,
+  gitTools, knownTree, look, isLive, waitLive, shown, diagnose, verifyTimeout, acceptRun, findVerifyRun, fingerprintAt, gate,
   VERIFY_WORKFLOW, POLL_MS, TIMEOUT_MS, MAIN_DEPTH, PROD_DEPTH,
 } from './production.mjs';
 
@@ -231,6 +231,13 @@ describe('waitLive', () => {
       await assert.rejects(waitLive({ get: server({ source: bad }).get, base: '', expected: bad, ...clock() }));
     }
   });
+});
+
+it('verifyTimeout: an override only shortens the 30 min wait', () => {
+  assert.equal(verifyTimeout(undefined), TIMEOUT_MS);
+  assert.equal(verifyTimeout('1'), 1);
+  assert.equal(verifyTimeout(String(TIMEOUT_MS * 10)), TIMEOUT_MS);
+  assert.equal(verifyTimeout('nope'), TIMEOUT_MS);
 });
 
 describe('diagnose (why production-verify timed out)', () => {
