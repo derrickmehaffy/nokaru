@@ -11,8 +11,10 @@
  *   - ran production's own copy of that file: event pull_request_target, push or
  *     workflow_dispatch, head_branch `production`, and a head_sha that production already contains
  *     (production only moves by reviewed promotions, so its promotion.yml is the reviewed one).
- * It also re-checks the head's shape: a main commit; a sync (main tree, parents <main commit> and
- * production's head); or a `rollback/` branch with one commit on production's head.
+ * A genuine run proves only that promotion.yml ran somewhere on production, not that it judged THIS
+ * head (a forged status can cite any real run). So it then judges the PR itself, with production's
+ * own .github/scripts/promotion.mjs and qa-gate.mjs (git show from origin/production into a fresh
+ * directory): judge() then confirm(), posting nothing. Only a success, for the head read above, goes on.
  * Then: gh pr merge N --merge --match-head-commit <head>, a merge commit pinned to that head.
  *
  *   scripts/promote-merge.sh <PR number>       # or: node scripts/promote-merge.mjs <PR number>
@@ -22,6 +24,10 @@
  * Tested by scripts/promote-merge.test.mjs (node --test scripts/promote-merge.test.mjs).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const PRODUCTION = 'production';
 export const WORKFLOW = '.github/workflows/promotion.yml';
@@ -36,6 +42,12 @@ const refuse = (why) => { throw new Refused(why); };
 export function gitTools(cwd) {
   const run = (args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   return {
+    cwd,
+    /** A file's bytes at a commit, or undefined when it has none. */
+    show: (ref, file) => {
+      const r = spawnSync('git', ['show', '--end-of-options', `${ref}:${file}`], { cwd, maxBuffer: 16 * 1024 * 1024 });
+      return r.status === 0 ? r.stdout : undefined;
+    },
     fetch: () => run(['fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main', `+refs/heads/${PRODUCTION}:refs/remotes/origin/${PRODUCTION}`]),
     rev: (ref) => run(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`]),
     tree: (sha) => run(['rev-parse', '--verify', '--end-of-options', `${sha}^{tree}`]),
@@ -45,8 +57,33 @@ export function gitTools(cwd) {
   };
 }
 
-/** Checks everything; returns the head sha to merge, or throws Refused with the reason. */
-export function check({ api, git, repo, pr }) {
+export const CHECK_FILES = ['promotion.mjs', 'qa-gate.mjs'];
+
+/**
+ * Production's own promotion check (.github/scripts/promotion.mjs and the qa-gate.mjs it imports),
+ * copied from origin/production into a fresh directory and imported from there. Never the working
+ * tree's copy: that could be any branch.
+ */
+export async function loadProductionCheck(git) {
+  const dir = mkdtempSync(join(tmpdir(), 'nokaru-promote-merge-'));
+  try {
+    for (const f of CHECK_FILES) {
+      const body = git.show(`origin/${PRODUCTION}`, `.github/scripts/${f}`);
+      if (body === undefined) refuse(`production has no .github/scripts/${f}, so its promotion check can't be run`);
+      writeFileSync(join(dir, f), body);
+    }
+    const mod = await import(pathToFileURL(join(dir, 'promotion.mjs')).href);
+    for (const fn of ['judge', 'confirm', 'gitTools']) {
+      if (typeof mod[fn] !== 'function') refuse(`production's promotion.mjs has no ${fn}()`);
+    }
+    return mod;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Checks everything; resolves to the head sha to merge, or rejects with Refused and the reason. */
+export async function check({ api, git, repo, pr }) {
   if (!/^\d+$/.test(String(pr))) refuse('the PR number must be digits');
   const pull = api(`repos/${repo}/pulls/${pr}`);
   if (pull?.state !== 'open') refuse(`#${pr} is not open`);
@@ -78,26 +115,27 @@ export function check({ api, git, repo, pr }) {
     refuse("the promotion run's workflow commit is not on production");
   }
 
-  // The head's shape, re-checked here
-  const mainHead = git.rev('origin/main');
-  const parents = git.parents(head);
-  if (String(pull.head.ref ?? '').startsWith('rollback/')) {
-    if (parents.length !== 1 || parents[0] !== prodHead) refuse("a rollback must be one commit on production's head");
-  } else if (!git.isAncestor(head, mainHead)) {
-    const sync = parents.length === 2 && parents[1] === prodHead && git.isAncestor(parents[0], mainHead) && git.tree(head) === git.tree(parents[0]);
-    if (!sync) refuse(`${head.slice(0, 7)} is not on main, and not a sync of a main commit onto production`);
+  // Judge it here with production's own check: the status's run may be any genuine run
+  const promotion = await loadProductionCheck(git);
+  const out = promotion.judge({ git: promotion.gitTools(git.cwd), api, repo, pr: String(pr) });
+  const verdict = promotion.confirm({ api, repo, pr: String(pr), out });
+  if (verdict?.state !== 'success') {
+    refuse(`production's promotion check says ${verdict?.state ?? 'nothing'} for #${pr}: ${verdict?.description ?? 'no description'}`);
   }
+  if (out?.pull?.head?.sha !== head) refuse(`#${pr} moved while checking: run it again`);
   return head;
 }
 
-function main(argv) {
+async function main(argv) {
   const repo = process.env.NOKARU_REPO || 'derrickmehaffy/nokaru';
   const pr = String(argv[0] ?? '');
   const gh = (a) => execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  const api = (path) => JSON.parse(gh(['api', path]));
+  // promotion.mjs asks for every page of a PR's comments with { all: true }
+  const api = (path, { all = false } = {}) =>
+    all ? JSON.parse(gh(['api', '--paginate', '--slurp', path])).flat() : JSON.parse(gh(['api', path]));
   let head;
   try {
-    head = check({ api, git: gitTools(process.cwd()), repo, pr });
+    head = await check({ api, git: gitTools(process.cwd()), repo, pr });
   } catch (e) {
     if (e instanceof Refused) {
       console.error(`REFUSED: ${e.message}. Ask CI before merging by hand.`);
@@ -111,10 +149,8 @@ function main(argv) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  try {
-    main(process.argv.slice(2));
-  } catch (e) {
+  main(process.argv.slice(2)).catch((e) => {
     console.error(e.message);
     process.exit(1);
-  }
+  });
 }
