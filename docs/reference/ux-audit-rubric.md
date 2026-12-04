@@ -3,12 +3,13 @@
 **The question:** before 1.8, the owner wants a UI/UX deep dive. This doc covers:
 - what Android, Material 3 and WCAG guidance applies to Nokaru;
 - how comparable nutrition and fitness apps organise logging, navigation and settings;
-- a rubric QA can score our screens against.
+- a rubric QA can score our screens against;
+- how the Recipes screen should browse 150+ recipes (§6).
 
 QA 2's screen captures (kept private in `docs/research/ux-audit/screens/`) are scored against this rubric. The PM then combines both into the ranked findings report for the owner.
 
 **The short answer:**
-- **Score every screen against 41 checks in 8 groups** (§2):
+- **Score every screen against 50 checks in 9 groups** (§2, plus recipe browsing in §6):
   - navigation;
   - fold and continuity;
   - targets and reach;
@@ -16,9 +17,10 @@ QA 2's screen captures (kept private in `docs/research/ux-audit/screens/`) are s
   - colour and dark theme;
   - TalkBack;
   - entry speed and feedback;
-  - tone.
+  - tone;
+  - recipe browsing.
 - **Test the cover screen first:** folded, one hand, dark theme, then at 200% text and with TalkBack. Then test unfolded.
-- **Time six common tasks in taps** (§3) and compare them with the targets drawn from the benchmark.
+- **Time seven common tasks in taps** (§3) and compare them with the targets drawn from the benchmark.
 - **The benchmark's main lessons** (§4):
   - one obvious log entry point;
   - history that predicts the next entry;
@@ -33,7 +35,7 @@ QA 2's screen captures (kept private in `docs/research/ux-audit/screens/`) are s
   - a feed as the home tab;
   - too many competing entry points on a small screen.
 - **Two things already stand out from the code** (§5), for QA to confirm on device:
-  - 121 places cap text scaling;
+  - about 104 places outside tests cap text scaling;
   - the app has no haptics.
 
 Checked 2026-12-03. Labels:
@@ -133,7 +135,7 @@ F5 is Tier 1 ("differentiated"). Score it, but a 0 is S3 unless the owner wants 
 
 Nokaru today (internal):
 - The scale is 88 / 56 / 40 / 26 / 18 / 15 / 13 / 12, with 12 as the minimum. That fits Y3.
-- **121 places** in `app/src` set `maxFontSizeMultiplier` or `allowFontScaling`. Each one is a Y2 candidate for QA to check at 200%.
+- **About 104 places** in `app/src` (outside tests) set `maxFontSizeMultiplier` or `allowFontScaling`. Each one is a Y2 candidate for QA to check at 200%.
 
 ### C. Colour and dark theme
 
@@ -193,6 +195,7 @@ Count taps from the app's **Today screen**, already signed in, on the cover. Typ
 | 4. Log water | **1–2** | A quick-add-style action |
 | 5. See what's left today (kcal and protein) | **0**: visible on Today without scrolling at 100% text, and after at most one scroll at 200% | The benchmark dashboards lead with what's left |
 | 6. Change a target | **4 or fewer** from Today | MacroFactor and Cronometer: targets one level inside settings |
+| 7. Find a high-protein dinner under 30 minutes | **4 or fewer** from the Recipes tab, with no scrolling past recipes that don't match | §6: Meal ▾ › Dinner, High protein, 30 min or less, sorted by protein per 100 kcal |
 
 QA records the real count and the path. Anything over the target is an S2 finding under E6.
 
@@ -232,7 +235,7 @@ All read 2026-12-03, public pages only. Each bullet's label is the source type.
 - **Plate calculator:** on the number keyboard, but **off by default** (vendor-doc). There's also a Wear OS tile (store-listing).
 
 ### Strong (gym)
-- **Navigation:** Profile, History, Start Workout and Exercises (from a competitor's comparison page; not confirmed by Strong).
+- **Navigation:** Profile, History, Start Workout and Exercises (from Hevy's own comparison page; not confirmed by Strong).
 - **Logging:** a dense, spreadsheet-like set grid; tick a set to complete it. The **rest timer auto-starts** with separate warm-up and working defaults per exercise, and can go **full screen with Skip** (vendor-doc).
 - **Plate calculator:** on the keyboard, but **paid** (vendor-doc).
 
@@ -271,19 +274,199 @@ None of the six publishes anything about foldables or cover screens (not collect
 ## 5. What the code already suggests (for QA to confirm)
 
 These are leads from main, not findings. QA confirms them on device before they enter the report.
-- **Y2:** 121 font-scale caps in `app/src`. Many are probably fine (chart labels backed by a list), but each needs a reason.
+- **Y2:** about 104 font-scale caps in `app/src`, outside tests. Many are probably fine (chart labels backed by a list), but each needs a reason.
 - **E5:** no haptics. A decision for the owner (open question 3), not a defect.
 - **C4:** gym mode's pure black is a deliberate judgement call. It needs a note, not a score.
 - **N1:** the bar-to-rail switch at 600 dp already matches the guidance.
 - **T2:** gym mode's header promises 56 dp or larger targets (`GymDayScreen.tsx`). QA confirms on device.
 
+## 6. Recipe browsing at 150+ recipes
+
+**The question:** the recipe library is growing from about 25 recipes to 150–175 or more, and lazy loading is coming. How do comparable apps handle filters, sorting, search, favourites and "recently made", and how do they fit filters on a small screen? What should Nokaru's Recipes screen offer?
+
+**The short answer:**
+- **Build option B:**
+  - a search bar that matches titles and ingredients;
+  - one sideways-scrolling row of quick chips: Meal, High protein, 30 min or less, Fits today, Meal prep, Favourites, Made before;
+  - a **Filters** sheet with a "Show N recipes" button;
+  - a **Sort** menu led by protein per 100 kcal;
+  - compact, virtualised list rows.
+- **Everything except equipment and "keeps N days"** works from the data we already have:
+  - protein density is worked out from calories and protein;
+  - "made before" comes from the meals already logged on the phone, which store the recipe id.
+- **Filter on the device, not the server,** at this size. The list keeps working offline as it does today. "Lazy loading" means a virtualised list and images loaded on demand, not filtering page by page (inference).
+- **Size:** M for App 3. Server S, and only for a later `find_recipes` tool.
+
+### What the app does today (main)
+
+- The Recipes tab has two segments, **Recipes** and **My usuals** (internal: `RecipesScreen.tsx`).
+- **Above the list:** New recipe and Import buttons, a "kcal and protein left today" line, and the Fill button.
+- **Chips:** **8 chips in a wrapping row**: Fits today, then the seven tags Breakfast, Lunch, Dinner, Snack, Quick, Meal prep, Protein powder.
+  - Several tags must **all** match, so Breakfast + Lunch shows only recipes tagged both.
+  - On a 360 dp cover the chips wrap to about three rows before the first recipe (inference from 48 dp chips with 8 dp gaps).
+- **Sort:** A–Z, or most protein first when Fits today is on. There's **no sort control and no search**.
+- **Rows:** title, then "min · kcal · protein" and "Fits" or "Over by N kcal". Favourites show a star, but there's **no favourites filter**. "Not for me" recipes are left out.
+- **The list renders every recipe inside a `ScrollView`.** At 175 rows it should be a virtualised list (FlatList or FlashList) (inference).
+- **Recipe data** (`server/src/api/recipe` schema):
+  - title, summary, ingredients, steps, prep minutes, servings, kcal and protein per serving;
+  - tags, from a fixed enum of the 7 above (`RecipeTag` in `server/src/shared/schemas.ts`).
+  - No equipment, cuisine, "keeps N days" or freezer fields.
+- **Personal data we already have:**
+  - favourite and hidden recipes on the profile (`prefs.ts`);
+  - logged meals carry the recipe id (`recipe` column in `app/src/data/schema.ts`), so "made before" and "times made" can be worked out on the device.
+- **MCP:** no recipe tools on main yet. A `recipes` area was decided in #575, for create and edit tools.
+
+### What comparable apps do
+
+All read 2026-12-03. Eight apps:
+- trackers and planners: MyFitnessPal, Eat This Much, Fitia;
+- large libraries: Samsung Food, NYT Cooking;
+- personal recipe managers near our scale: Paprika, Plan to Eat;
+- Cronometer, as a counter-example.
+
+Swapped out: Mealime closed in October 2026 (vendor-doc). MacroFactor has no browsable library (vendor-doc).
+
+- **Common filters:** meal type, diet and allergens, time (as buckets), cuisine, ingredient search, favourites and folders (vendor-doc, store-listing; Samsung Food, NYT Cooking, Fitia, Plan to Eat, Paprika).
+- **Protein is rare as a browse filter, even in fitness apps:**
+  - Fitia has a "High in Protein" tag and four time buckets (vendor-doc, read through a search summary);
+  - Eat This Much's website sorts by any nutrient (vendor-doc);
+  - MyFitnessPal and Eat This Much handle macros mostly inside the meal planner, not in browsing (vendor-doc, review).
+- **Meal prep isn't a browse filter anywhere:** Eat This Much has leftovers only as a paid planner setting (vendor-doc). This is a gap Nokaru can fill (inference).
+- **Equipment:** Fitia offers cooking-tool filters (air fryer, no-cook) (store-listing). Eat This Much says it has no appliance filter and suggests title keywords instead (vendor-doc).
+- **Sort:**
+  - Paprika sorts by name, rating, most recent, prep, cook or total time, and servings, each either way.
+  - Plan to Eat adds **"times planned"**, a sort by your own habits.
+  - Both are vendor-doc.
+- **Search:** Paprika and Plan to Eat search ingredients as well as titles. Paprika saves **advanced searches as named presets** (vendor-doc).
+- **Small-screen filter UI:**
+  - Plan to Eat puts a Filter button beside the search bar that opens a panel with Sort and Filter tabs.
+  - Choices in one group match any; across groups they must all match.
+  - Filters are applied with one tap and **stay set when you switch tabs**.
+  - (All vendor-doc.)
+- **Recently made:** NYT Cooking users can mark a recipe cooked but can't filter on it, which reviewers wished for (review, from a store user review). Plan to Eat's "times planned" is the nearest documented sort (vendor-doc).
+- **Anti-patterns:**
+  - MyFitnessPal's recipe discovery has no search, per its community forum (community).
+  - Cronometer's recipes are a flat list with no tags or nutrient filters, a common forum complaint (community).
+  - Samsung Food's filters felt "overwhelming at first" to a reviewer (review).
+  - Basic narrowing is paywalled in Samsung Food+ and Cronometer Gold (store-listing, community).
+
+### Guidance that applies
+
+- **Material 3 chips:**
+  - **filter chips** for toggles, with a checkmark when on;
+  - **input chips** with an ✕ for applied values the user can remove;
+  - assist chips are being folded into buttons.
+  - Source: guideline, Android chip page.
+- **Search bar:** the trailing icon slot is the documented place for filter and sort, and large result lists go in a lazy list (guideline, Android search bar page).
+- **Mobile filters (NN/g, Baymard):**
+  - apply in a batch with one button that shows the count ("Show 42 recipes");
+  - show applied filters as removable chips above the results, not as "3 filters applied";
+  - promote 2–3 key filters as a sideways-scrolling chip row, with the last chip visibly cut off;
+  - the same filters also stay in the full sheet;
+  - use preset ranges, not sliders, which are imprecise one-handed;
+  - never leave a dead-end empty state.
+  - Source: guideline, NN/g and Baymard public articles.
+
+### Rubric checks: R. Recipe browsing
+
+| Id | Check | How to test | Source |
+|---|---|---|---|
+| R1 | **A search field** finds a recipe by title **or ingredient** within the first screen on the cover. | Search an ingredient that's not in any title. | vendor-doc: Paprika, Plan to Eat; guideline: search bar |
+| R2 | **At most one row of quick chips** above the list on the cover. It scrolls sideways with the last chip visibly cut off, and the first recipe shows without scrolling at 100% text. | Open Recipes, folded. | guideline: Baymard promoted filters |
+| R3 | **A full filter sheet** with groups (choices in a group match any; groups must all match), preset ranges instead of sliders, and an apply button showing the count. | Open Filters; combine two groups. | guideline: NN/g, Baymard; vendor-doc: Plan to Eat |
+| R4 | **Applied filters are visible and removable** above the list, with **Clear all** and a result count. | Apply three filters; remove one. | guideline: Baymard applied filters; M3 input chips |
+| R5 | **A sort control** whose current order is named ("Sort: Most protein per 100 kcal"). | Change the sort; check TalkBack reads it. | vendor-doc: Paprika, Plan to Eat |
+| R6 | **No dead ends:** zero results name the filters and offer to remove the most restrictive one. | Combine filters until nothing matches. | guideline: NN/g no-results |
+| R7 | **Filters and sort survive** switching tabs, opening a recipe and coming back, and fold/unfold. | Filter, open a recipe, go back, fold. | vendor-doc: Plan to Eat; guideline: Tier 3 `Config_Changes` |
+| R8 | **Scrolls smoothly at 175+ recipes:** no jank, and position is kept after opening a recipe. | Seed a large library on the emulator; fling. | inference; guideline: lazy lists |
+| R9 | **Personal shortcuts:** filters for Favourites and "Made before", and a sort for times made or recently made. | Favourite one recipe, log another; filter for each. | vendor-doc: Plan to Eat; review: NYT Cooking users |
+
+### Proposal: Nokaru's Recipes screen at 150+
+
+**On the cover, top to bottom (Recipes segment):**
+1. **Search bar:** "Search recipes or ingredients". On the right, a **Filters** button with a text label, showing a count badge when sheet filters are on.
+2. **Quick chips**, one sideways-scrolling row:
+   - **Meal ▾** opens a small menu: Breakfast, Lunch, Dinner, Snack;
+   - then **High protein**, **30 min or less**, **Fits today** (only when targets exist), **Meal prep**, **Favourites**, **Made before**.
+   - Each chip is 48 dp tall, with a checkmark and the "on" colour when selected, so state never relies on colour alone.
+3. **Status line:** "**42 recipes** · Sort: Most protein per 100 kcal ▾". Sheet filters show as input chips with ✕, plus **Clear all**.
+4. **List:** compact rows, as today: title (up to 2 lines), then "25 min · 480 kcal · 38 g protein", then Fits or Over by. Add a small ★ for favourites and "Made 3×" for made before. No photos in the list for now; the library has none (internal).
+5. **Above the list,** New recipe, Import and Fill move into one **"Add or fill"** overflow (⋯) in the header, so the first recipe shows sooner. The "left today" line stays (inference; N3).
+
+**The Filters sheet** (modal bottom sheet; button: **Show N recipes**):
+- **Meal type:** Breakfast, Lunch, Dinner, Snack (match any).
+- **Time:** 15 min or less, 30 or less, 45 or less, any.
+- **Calories per serving:** up to 300, 300–500, 500–700, 700+.
+- **Protein per serving:** 20 g or more, 30 or more, 40 or more.
+- **High protein:** at least 8 g of protein per 100 kcal. The threshold is open question R-Q1.
+- **Includes:** ingredients typed as chips, for example "chicken". **Leave out:** the same. Matched against ingredient names. The taste profile's dislikes ([food-ideas.md](food-ideas.md)) can pre-fill "Leave out" later.
+- **Good for:** Meal prep, Protein powder.
+- **Mine:** Favourites, Made before, My recipes.
+- **Equipment** and **Keeps N days / freezes well:** later. They need new recipe fields and tagging all 150+ recipes (open question R-Q2).
+
+**The Sort menu:**
+- **Best fit for today:** today's order when Fits today is on;
+- **Most protein per 100 kcal** (the default when there are no targets);
+- **Most protein;**
+- **Fewest kcal;**
+- **Quickest;**
+- **Made most;**
+- **Recently made;**
+- **A–Z.**
+
+**Behaviour:**
+- **Matching:** choices in a group match any; across groups they must all match. This fixes today's "all tags" rule for meal types (inference; vendor-doc: Plan to Eat).
+- **What's kept where:**
+  - the chips, sheet filters and search are kept while the app runs, and across fold and unfold;
+  - the chosen sort is remembered on the device (device kv, never synced, like other display preferences) (inference).
+- **Empty state:** "No recipes match High protein + Snack + 15 min or less." with a button **Remove "15 min or less"**, the filter that frees the most recipes.
+- **TalkBack:**
+  - each chip reads its name and "selected" or "not selected";
+  - the count is announced politely when it changes ("42 recipes");
+  - the rows keep today's single label.
+- **200% text:** the chip row still scrolls sideways; the status line wraps; rows grow taller rather than truncating numbers.
+- **Inner screen:** list on the left and the recipe on the right (a list-detail pane), or the sheet as a side panel; nothing full width (F2).
+
+**Data and loading:**
+- Keep caching the full list of recipe summaries on the phone, as today, and filter, sort and search there. At about 175 recipes the list fields (title, tags, minutes, kcal, protein, ingredient names) are small (inference). That keeps offline browsing and instant results.
+- Make the list virtualised and load details on open.
+- Move filtering to the server only if the library passes about 1,000 recipes, or when community recipes arrive.
+- **Protein density** = protein ÷ kcal × 100, in `@nokaru/shared`, so the app and a later MCP tool agree.
+- **Made before / times made / recently made:** a local query over logged meals with `recipe` set, on the device. Nothing new is stored or sent.
+
+### Permissions, privacy and MCP
+
+- **Permissions:** none. **Play policy:** no change.
+- **Privacy:**
+  - "Made before" uses meal logs already on the phone, and the sort preference stays on the device. Nothing new reaches the server or the site privacy page.
+  - Equipment and "keeps N days" would be recipe content, not user data.
+- **MCP parity:** favourites and hidden recipes are already profile fields. Proposed:
+  - **`find_recipes`**, a **read** in the `recipes` area (#575), with the same filters, sort and search;
+  - "made before" only when `meals` is also granted (the `get_today` pattern).
+  - Saving searches isn't proposed, so there's nothing new to write (inference).
+
+### Options
+
+| Option | What the user sees | For | Against | Owner session | Size |
+|---|---|---|---|---|---|
+| A. Today's chips plus search | Search bar above today's wrapping chips; favourites chip | Smallest change | Chips still wrap to about 3 rows; no sort; no ranges | App 3 | S |
+| **B. Search, quick chips, filter sheet, sort** | The proposal above | Fits the cover; covers protein, time, kcal, ingredients, made before; matches NN/g and Baymard | Needs a sheet, a sort menu and a list rewrite | App 3 (+ `@nokaru/shared` helper); Server S for `find_recipes` later | M |
+| C. Full faceted browse page | A separate Browse screen with every facet listed, Samsung Food style | Room for cuisine, equipment, diet | Overwhelming at 175 recipes; most facets have no data | App 3 + Server + content | L |
+
+**Recommended: B.** Ship equipment and "keeps N days" as a second step, only if the owner wants the content work (R-Q2).
+
 ## Open questions for the PM, then the owner
+
+**Decided (2026-12-03), the PM:** Q1, rank by severity, then by how often the screen is used; Q4, keep the tap targets (now seven). The owner questions (Q2, Q3, Q5, R-Q2) go to the owner with the findings report.
 
 1. **(routine)** Should the PM's report rank by severity first, then by screen frequency (gym and Today first), as §1 proposes?
 2. **(owner)** Is **Flex mode** (half-folded, phone on a bench) worth designing for on the gym screen? It's Tier 1 and optional, so F5 is scored S3 unless the owner wants it.
 3. **(owner)** Should logging a set or a meal give **one short confirm haptic** (off in settings)? Android supports it if subtle; today there's none.
 4. **(routine)** Are the §3 tap targets right for the report, or should QA just record counts without targets?
 5. **(owner)** Would an **in-app text size** setting (like Cronometer's) help, given the system font setting already scales? We lean no: the system setting is enough if Y1 passes (inference).
+6. **(routine) R-Q1:** the "High protein" threshold for recipes (§6).
+7. **(owner) R-Q2:** add equipment and "keeps N days / freezes well" to recipes (§6)?
+8. **(routine) R-Q3:** move New recipe, Import and Fill into a header overflow on Recipes (§6)?
 
 ## Sources
 
@@ -352,9 +535,37 @@ All read 2026-12-03.
 | Lose It! user reviews, https://www.trustpilot.com/review/www.loseit.com | community |
 | Hevy: track workouts, https://www.hevyapp.com/features/track-workouts/ | vendor-doc |
 | Hevy: social features, https://www.hevyapp.com/features/social-features/ | vendor-doc |
-| Hevy vs Strong comparison, https://www.hevyapp.com/?p=17803 | review (written by a competitor) |
+| Hevy vs Strong comparison, https://www.hevyapp.com/?p=17803 | vendor-doc (Hevy's own page, comparing itself with Strong) |
 | Strong help: first workout, https://help.strongapp.io/article/229-my-first-workout | vendor-doc |
 | Strong help: rest timer, https://help.strongapp.io/article/231-rest-timer | vendor-doc |
 | Strong help: plate calculator, https://help.strongapp.io/article/169-plate-calculator | vendor-doc |
 | Strong help: Strong PRO, https://help.strongapp.io/article/132-strong-pro | vendor-doc |
 | Nokaru: tabs, rail, theme and type tokens, gym mode (`app/src/app/(tabs)/_layout.tsx`, `app/src/ui/navItems.ts`, `app/src/theme/tokens.ts`, `app/src/theme/type.ts`, `app/src/features/gym/GymDayScreen.tsx`) | internal |
+| Recipe benchmark: MyFitnessPal recipes and Saved Recipes, https://support.myfitnesspal.com/hc/en-us/articles/360035864331 | vendor-doc (search summary; page blocked) |
+| MyFitnessPal community, recipes, https://community.myfitnesspal.com/en/discussions/tagged/Recipes | community (search summary) |
+| Eat This Much: how-to, https://www.eatthismuch.com/how-to/ | vendor-doc |
+| Eat This Much: filtering by cooking method, https://help.eatthismuch.com/help/can-i-filter-out-recipes-by-cooking-method-or-appliance | vendor-doc |
+| Eat This Much: leftovers, https://help.eatthismuch.com/help/how-do-i-automate-leftovers | vendor-doc (search summary) |
+| Fitia advanced recipe search, https://fitia.app/cr/search/recipes/ | vendor-doc (search summary; page 404 on direct read) |
+| Fitia App Store story, https://apps.apple.com/bz/iphone/story/id1743249591 | store-listing |
+| Samsung Food App Store listing, https://apps.apple.com/us/app/-/id1133637674 | store-listing |
+| Samsung Food review, https://www.androidauthority.com/samsung-food-3517054/ | review |
+| NYT Cooking App Store listing, https://apps.apple.com/us/app/nyt-cooking/id911422904 | store-listing |
+| Paprika help: recipes, https://paprikaapp.com/help/v4/ios/recipes/ | vendor-doc |
+| Plan to Eat: filter and search, https://learn.plantoeat.com/doc/app-filter-search-for-recipes | vendor-doc |
+| Cronometer support: food search filters, https://support.cronometer.com/hc/en-us/articles/360018955211 | vendor-doc (search summary) |
+| Mealime, https://www.mealime.com/ | vendor-doc (app closed October 2026) |
+| MacroFactor features, https://macrofactor.com/10-macrofactor-features/ | vendor-doc |
+| Android: chips, https://developer.android.com/develop/ui/compose/components/chip | guideline |
+| Android: search bar, https://developer.android.com/develop/ui/compose/components/search-bar | guideline |
+| Android: bottom sheets, https://developer.android.com/develop/ui/compose/components/bottom-sheets | guideline |
+| NN/g: filters vs facets, https://www.nngroup.com/articles/filters-vs-facets/ | guideline |
+| NN/g: applying filters, https://www.nngroup.com/articles/applying-filters/ | guideline |
+| NN/g: mobile faceted search, https://www.nngroup.com/articles/mobile-faceted-search/ | guideline |
+| NN/g: filter categories and values, https://www.nngroup.com/articles/filter-categories-values/ | guideline |
+| NN/g: sliders, https://www.nngroup.com/articles/gui-slider-controls/ | guideline |
+| NN/g: no-results pages, https://www.nngroup.com/articles/search-no-results-serp/ | guideline (search summary) |
+| Baymard: applied filters, https://baymard.com/blog/how-to-design-applied-filters | guideline |
+| Baymard: filter UI, https://baymard.com/blog/ecommerce-filter-ui | guideline |
+| Baymard: promoted filters, https://baymard.com/research-articles/promoting-product-filters | guideline |
+| Nokaru: Recipes screen, recipe logic and prefs, recipe schema, meal schema (`app/src/features/recipes/RecipesScreen.tsx`, `logic.ts`, `prefs.ts`, `server/src/api/recipe/content-types/recipe/schema.json`, `server/src/shared/schemas.ts`, `app/src/data/schema.ts`) | internal |
