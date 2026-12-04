@@ -38,8 +38,8 @@ export const AREAS = {
   // doesn't offer it until one does, so no grant has it yet
   body: 'read',
   // Recipes (owner decision on #575, mcp-recipes.md): the user's own recipes and the shared library.
-  // Read only until the write tools exist
-  recipes: 'read',
+  // Write (mcp-recipes.md §4): create, update and delete the user's own recipes, never the library
+  recipes: 'write',
 } as const satisfies Record<string, Level>;
 export type Area = keyof typeof AREAS;
 
@@ -102,6 +102,8 @@ export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = [
   // draft-C (mcp-recipes.md §1): the same screen with a Recipes row added
   'draft-C-areas-2026-12-04',
   'draft-C-areas-write-2026-12-04',
+  // draft-D (mcp-recipes.md §4): the write section names recipes
+  'draft-D-areas-write-2026-12-05',
 ];
 
 /**

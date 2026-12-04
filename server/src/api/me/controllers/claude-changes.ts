@@ -27,15 +27,18 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
   return {
     /**
-     * GET /api/me/claude-changes?before=&limit=&include=gym → `{ changes, nextBefore }`. Live gym
-     * items only with `include=gym` (mcp-live-gym.md §8a); `include` takes only that literal, so any
-     * other value (a repeat included) is 400.
+     * GET /api/me/claude-changes?before=&limit=&include=gym,recipes → `{ changes, nextBefore }`.
+     * Live gym items only with `gym` (mcp-live-gym.md §8a), recipe changes only with `recipes`
+     * (mcp-recipes.md §4). `include` is one string of those names, comma-separated, each once; any
+     * other value (a repeat of the parameter included) is 400.
      */
     async list(ctx: Ctx) {
       const userId = await signedIn(ctx);
       const include = ctx.query.include;
-      if (include !== undefined && include !== 'gym') throw new errors.ValidationError('include takes only gym', { issues: [{ path: ['include'], code: 'invalid_value' }] });
-      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: include === 'gym' });
+      const names = typeof include === 'string' ? include.split(',') : [];
+      const valid = include === undefined || (typeof include === 'string' && names.every((n) => n === 'gym' || n === 'recipes') && new Set(names).size === names.length);
+      if (!valid) throw new errors.ValidationError('include takes gym and/or recipes', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: names.includes('gym'), recipes: names.includes('recipes') });
     },
 
     /**

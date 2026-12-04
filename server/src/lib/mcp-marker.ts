@@ -8,7 +8,7 @@
  * push and an outbox replay, can't: strip-owner drops them as it drops `owner`, and an app update
  * clears `lastEditedBy` (middlewares/mcp-marker.ts), because the app's edit is now the latest.
  */
-export const MARKED_UIDS = ['api::meal-entry.meal-entry', 'api::weight-entry.weight-entry', 'api::day-off.day-off'] as const;
+export const MARKED_UIDS = ['api::meal-entry.meal-entry', 'api::weight-entry.weight-entry', 'api::day-off.day-off', 'api::user-recipe.user-recipe'] as const;
 export type MarkedUid = (typeof MARKED_UIDS)[number];
 export const isMarked = (uid: string | undefined): uid is MarkedUid => (MARKED_UIDS as readonly string[]).includes(uid ?? '');
 

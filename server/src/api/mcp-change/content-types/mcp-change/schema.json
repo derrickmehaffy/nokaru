@@ -42,7 +42,8 @@
         "meal",
         "weight",
         "day_off",
-        "gym"
+        "gym",
+        "recipe"
       ],
       "required": true
     },
