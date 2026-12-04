@@ -403,6 +403,9 @@ PY
       [ "$(field "$fav" 4)" = true ] || { tap_hit "$fav"; sleep 1; fav="$(wait_for desc Favorite 5 || true)"; }
       check "favorite" "$([ "$(field "$fav" 4)" = true ] && echo 1 || echo 0)" "'$title' starred (checked=$(field "$fav" 4))"
       shot recipe-detail
+      # Since the log bar (QA 2's UX audit): the bar opens a sheet, and "I made this" is in it
+      tap desc "Log this, choose the meal" 10 || true
+      sleep 1
       tap text "I made this" 10 || true
       sleep 3
       goto /recipes

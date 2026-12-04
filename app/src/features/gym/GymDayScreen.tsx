@@ -53,6 +53,7 @@ import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
+import { EXTRA_MINUTES } from './extra';
 import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
@@ -130,7 +131,7 @@ import {
 import { estimateMinutes, rowWeight, startInputs } from './preview';
 import { firstTimeLine, hintLine, lastLine, lastLineFit } from './progress';
 import { MEASURE_WIDTH } from './lineFit';
-import { extendRest, newRest, remainingMs, shortenRest } from './timer';
+import { END_VIBRATION, extendRest, newRest, remainingMs, shortenRest } from './timer';
 import {
   Card,
   GYM_TARGET,
@@ -150,6 +151,8 @@ import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
+import { MusicRow } from './MusicRow';
+import { useMusicButtons } from './musicButtons';
 import { RecoveryLine, recoveryLineShows, workingSetDoneOn } from './RecoveryLine';
 import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
@@ -160,7 +163,6 @@ import { useLiveVoice } from './live/useLiveVoice';
 import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
-const END_VIBRATION = [0, 400, 200, 400];
 const TICK_MS = 250;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
@@ -257,6 +259,11 @@ export interface GymDayScreenProps {
   onOpenGymEquipment?: (gymClientId: string) => void;
   /** "Do this again" (startRepeat): with no session open, the new session repeats this saved one. */
   repeat?: RepeatRequest | null;
+  /**
+   * The optional core and stretch extra's row after the finisher: open the extra (its own route).
+   * No row without it. Opening it never touches the session (gym-extras.md §1, option A).
+   */
+  onOpenExtra?: () => void;
 }
 
 /** The keep-awake tag: only the gym day holds it. */
@@ -277,7 +284,7 @@ function useGymKeepAwake(active: boolean) {
  * The gym day, gated by the readiness check inside the screen itself, so no
  * host wiring can open the plan while it's held.
  */
-export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment, repeat = null }: GymDayScreenProps) {
+export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment, repeat = null, onOpenExtra }: GymDayScreenProps) {
   return (
     <ReadinessGate onExit={onExit ?? onDone} db={db}>
       <GymDay
@@ -289,6 +296,7 @@ export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, fo
         onAddGym={onAddGym}
         onOpenGymEquipment={onOpenGymEquipment}
         repeat={repeat}
+        onOpenExtra={onOpenExtra}
       />
     </ReadinessGate>
   );
@@ -303,6 +311,7 @@ function GymDay({
   onAddGym,
   onOpenGymEquipment,
   repeat,
+  onOpenExtra,
 }: {
   db: Db;
   onDone?: () => void;
@@ -312,6 +321,7 @@ function GymDay({
   onAddGym?: () => void;
   onOpenGymEquipment?: (gymClientId: string) => void;
   repeat: RepeatRequest | null;
+  onOpenExtra?: () => void;
 }) {
   useGymKeepAwake(keepAwake);
   const { t } = useTheme();
@@ -337,10 +347,13 @@ function GymDay({
   // large-text layout (the warm-up words over their buttons, the Start now cue as an icon) and the
   // pane's rest bar is the one-row bar.
   const narrowPanes = wide && listWidth < LIST_PANE_DP;
+  // Music buttons on (Settings › Gym): the rest bar has a row of three 56 dp buttons under it, so the
+  // dock is taller and its estimate counts the row from the start.
+  const music = useMusicButtons();
   // The frame pads the navigation bar's inset (as #534's frames), so the list and the dock end above
   // the bar: the dock's room no longer counts it.
   const dockRoom = Math.max(
-    wide ? paneFooterEstimate(fontScale, 0, width) : restDockEstimate(fontScale, 0),
+    wide ? paneFooterEstimate(fontScale, 0, width, music) : restDockEstimate(fontScale, 0, music),
     dockMeasured[dockKey],
   );
 
@@ -1237,6 +1250,9 @@ function GymDay({
       onDone={() => markCardioDone('finisher')}
     />
   );
+  // The optional core and stretch extra, collapsed under the finisher: a way into its own screen,
+  // never a step of the day (not in Finish, the sets left, the save, the review or the live snapshot).
+  const extraRow = onOpenExtra ? <ExtraRow stacked={narrowPanes} onPress={onOpenExtra} /> : null;
   // Out of the list's flow: absolutely placed at the bottom of the frame (which ends above the
   // navigation bar), over the end of the list.
   const dockStyle = {
@@ -1637,6 +1653,7 @@ function GymDay({
                 return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
               })}
               {finisherRow}
+              {extraRow}
             </ScrollView>
             <View testID="gym-pane" style={{ flex: 1 }}>
               {/* A new selection starts at the top of the pane (keyed on it). Room for the footer
@@ -1684,6 +1701,7 @@ function GymDay({
                 return pageOnly ? [] : [exerciseRow(exIdx)];
               })}
               {pageOnly ? null : finisherRow}
+              {pageOnly ? null : extraRow}
               {finishBlock}
             </ScrollView>
             {restDock}
@@ -1885,32 +1903,38 @@ const KEYBOARD_SETTLE_IDLE_MS = 120;
  * A guess on the high side; the measured height replaces it once it's larger (see GymDay).
  */
 /** The right pane's footer before it has been measured: the rest dock plus Finish and save (64 dp, its words one line). */
-export function paneFooterEstimate(fontScale: number, bottomInset: number, width = Infinity): number {
+export function paneFooterEstimate(fontScale: number, bottomInset: number, width = Infinity, music = false): number {
   // Narrower than full width, the pane's rest bar is the one-row bar.
   const compact = paneLayout(width).listWidth < LIST_PANE_DP;
-  const bar = compact ? restDockEstimate(fontScale, bottomInset) : restBarEstimate(fontScale, bottomInset);
+  const bar = compact ? restDockEstimate(fontScale, bottomInset, music) : restBarEstimate(fontScale, bottomInset, music);
   return bar + 8 + Math.ceil(Math.max(64, 24 * fontScale + 16));
 }
 
 /** The full rest bar (the inner pane's footer, or the cover's bar opened): the 88 time, the words and buttons. */
-function restBarEstimate(fontScale: number, bottomInset: number): number {
+function restBarEstimate(fontScale: number, bottomInset: number, music = false): number {
   const large = fontScale > 1.3;
   const time = 96 * Math.min(fontScale, 1.6);
   const buttons = Math.max(GYM_TARGET, 24 * fontScale * (large ? 2 : 1) + 16);
   const words = large ? 8 + 40 * fontScale * 1.5 : 0;
-  return Math.ceil(2 + 16 + time + 8 + buttons + words + 2 * DOCK_PAD + bottomInset);
+  return Math.ceil(2 + 16 + time + 8 + buttons + words + musicRowEstimate(music, 8) + 2 * DOCK_PAD + bottomInset);
 }
 
 /**
  * The cover's dock (task COVER): the one-row rest bar. One 48 dp row at normal text; at large text
- * the words take their own line over the buttons. Its border and padding, the dock's padding and
+ * the words take their own line over the buttons. With music buttons on, their 56 dp row goes under
+ * it (icons only: the same height at any text size). Its border and padding, the dock's padding and
  * the bottom inset on top. On the high side; a larger measure replaces it.
  */
-export function restDockEstimate(fontScale: number, bottomInset: number): number {
+export function restDockEstimate(fontScale: number, bottomInset: number, music = false): number {
   const large = fontScale > 1.3;
   const buttons = Math.max(MIN_TARGET, 18 * fontScale + 16);
   const words = large ? Math.max(MIN_TARGET, 24 * Math.min(fontScale, 1.6), 18 * fontScale) + 4 : 0;
-  return Math.ceil(2 + 8 + words + buttons + 2 * DOCK_PAD + bottomInset);
+  return Math.ceil(2 + 8 + words + buttons + musicRowEstimate(music, 4) + 2 * DOCK_PAD + bottomInset);
+}
+
+/** The music row in a rest bar: its 56 dp buttons and the bar's row gap above them; nothing when off. */
+function musicRowEstimate(music: boolean, rowGap: number): number {
+  return music ? GYM_TARGET + rowGap : 0;
 }
 
 /** When a rest started (+30 s moves its end and its length together, never this). */
@@ -2045,6 +2069,9 @@ function RestBar({
         <Muted>{`${fmt('rest.bar.of', { total })} · ${next}`}</Muted>
       </View>
       {buttonsFirst ? null : buttons}
+      {/* Music buttons (Settings › Gym), when on: their own row at the bar's bottom, under the time
+          and its buttons, where the one-row bar has them too. Nothing when off. */}
+      <MusicRow testID="rest-music" />
     </View>
   );
 }
@@ -2142,6 +2169,9 @@ function CompactRestBar({
           onLongPress={onSkip}
         />
       </View>
+      {/* Music buttons (Settings › Gym), when on: a row of their own under the line, centred (three 56 dp
+          buttons take about 184 dp of the cover's 328). The line's +30 s and Skip keep their 48 dp. */}
+      <MusicRow testID="rest-music" />
     </View>
   );
 }
@@ -2249,6 +2279,8 @@ function CardioRow({
           <GymButton testID={`${testID}-done`} iconOnly icon="check" label={copy['cardio.markDone']} onPress={onDone} />
         )}
       </View>
+      {/* Music buttons (Settings › Gym), when on: while it runs, under the countdown and Stop. */}
+      {running ? <MusicRow testID={`${testID}-music`} style={{ paddingRight: 12, paddingBottom: 4 }} /> : null}
       {open ? (
         <View testID={`${testID}-lines`} style={{ gap: 8, paddingBottom: 12, paddingRight: 12 }}>
           {lines.map((l) => (
@@ -2260,6 +2292,48 @@ function CardioRow({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The optional core and stretch extra's row (gym-extras.md §1): "Extra: core and stretch · about 8
+ * min" over "Optional. Doesn't count as a session.", a chevron, one 56 dp row. Spoken as one label
+ * with both lines. A tap opens the extra's own screen; nothing here reads or changes the session.
+ */
+function ExtraRow({ onPress, stacked = false }: { onPress: () => void; stacked?: boolean }) {
+  const { t } = useTheme();
+  const large = PixelRatio.getFontScale() > 1.3 || stacked;
+  return (
+    <Pressable
+      testID="extra-row"
+      accessibilityRole="button"
+      accessibilityLabel={fmt('extra.row.a11y', { min: EXTRA_MINUTES })}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        backgroundColor: t.surface,
+        borderRadius: radii.lg,
+        paddingLeft: 16,
+        paddingRight: 12,
+        paddingVertical: 8,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text
+          testID="extra-row-text"
+          numberOfLines={large ? undefined : 1}
+          style={[label, { fontFamily: fonts.body600, color: t.text }]}
+        >
+          {fmt('extra.row', { min: EXTRA_MINUTES })}
+        </Text>
+        <Muted testID="extra-row-sub">{copy['extra.row.sub']}</Muted>
+      </View>
+      <Icon name="chevron_right" size={22} color={t.muted} />
+    </Pressable>
   );
 }
 

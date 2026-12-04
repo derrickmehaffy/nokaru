@@ -17,7 +17,7 @@
  *     Resolves the release branch (default origin/release/vX.Y.Z) to its exact sha and refuses
  *     anything inconsistent there, then checks the GitHub gates (required checks from GitHub
  *     Actions green on the sha; the release PR's latest QA verdict, from an owner, member or
- *     collaborator, is "QA: APPROVED <sha>" for that sha). --gates-data: {checkRuns, comments}.
+ *     collaborator, is "QA: APPROVED <full sha>" for that sha). --gates-data: {checkRuns, comments}.
  *   node scripts/release/cli.mjs notes --version X.Y.Z [--ref <sha>]
  *     Prints that version's CHANGELOG section (the GitHub Release body), from <ref> if given.
  *
@@ -73,7 +73,9 @@ const output = (values) => {
 };
 
 const fail = (message) => {
-  console.error(process.env.GITHUB_ACTIONS ? `::error::${message}` : `error: ${message}`);
+  // Messages can quote a QA comment: escape % CR LF so it can't start another workflow command (SEC-074)
+  const safe = String(message).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  console.error(process.env.GITHUB_ACTIONS ? `::error::${safe}` : `error: ${message}`);
   process.exit(1);
 };
 

@@ -200,6 +200,7 @@ describe('a recipe of yours', () => {
     expect(screen.queryByText('Not for me. Hide this recipe')).toBeNull();
     await fireEvent.press(screen.getByRole('switch', { name: 'Favorite' }));
     expect(useProfile.getState().profile?.favoriteRecipes).toEqual(['ur1']);
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     await fireEvent.press(screen.getByText('I made this'));
     await waitFor(() => expect(db.select().from(mealEntries).all()).toHaveLength(1));
     expect(db.select().from(mealEntries).all()[0]).toMatchObject({ recipe: 'ur1', source: 'recipe', calories: 520, proteinG: 41 });
@@ -213,6 +214,7 @@ describe('a recipe of yours', () => {
     await fireEvent.press(star);
     expect(useProfile.getState().profile?.favoriteRecipes ?? []).toEqual([]);
     expect(screen.queryByText('I made this')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log this, choose the meal' })).toBeNull();
   });
 
   it('no steps: no empty Steps card (QA 2)', async () => {
@@ -228,6 +230,7 @@ describe('a recipe of yours', () => {
     expect(await screen.findByText("Couldn't estimate the calories. Add them yourself, or try again.")).toBeOnTheScreen();
     expect(screen.getByText('Add calories')).toBeOnTheScreen();
     expect(screen.queryByText('I made this')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log this, choose the meal' })).toBeNull();
     expect(screen.getByTestId('recipe-cant-log')).toHaveTextContent('Add calories to log this recipe.');
     await fireEvent.press(screen.getByText('Estimate again'));
     await waitFor(() => expect(db.select().from(outbox).all().map((o) => o.payload)).toEqual([{ reestimate: true }]));

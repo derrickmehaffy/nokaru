@@ -104,7 +104,7 @@ Using 1 tbsp light mayo instead of yogurt adds about 30–40 kcal (label-depende
 
 From batch 1 on, per-100 g values come from the FoodData Central SR Legacy CSV download (April 2018 release, the same data the FDC API serves), read by FDC id.
 
-Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat and vegetables (cooked weights only where the line says cooked: rice, pasta). Per-serving values are the total divided by the servings, kcal to the nearest 10 and protein to the nearest 1 g. Salt, pepper and water count as zero.
+Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat and vegetables (cooked weights only where the line says cooked: rice, pasta). Per-serving values are the total divided by the servings, kcal to the nearest 10 and protein to the nearest 1 g. Salt, pepper and water count as zero. Totals are the exact sums, shown to two decimals (more where two would hide the rounding), so the rounding can be checked: for example 2499.95 kcal over 4 servings is 624.99, which rounds to 620.
 
 ### Filet with garlic mashed potatoes and asparagus: 590 kcal · 47 g protein per serving · 30 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -116,7 +116,7 @@ Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat 
 | 2 cloves garlic | 6 | 9 | 0.4 | 169230 |
 | 5 oz asparagus, woody ends snapped off | 150 | 30 | 3.3 | 168389 |
 | 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
-| **Total** | | **585** | **47.1** | |
+| **Total** | | **585.13** | **47.09** | |
 
 ### Sweet soy beef bowl with cucumber: 570 kcal · 42 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -130,7 +130,7 @@ Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat 
 | 1 tsp fresh ginger, grated | 2 | 2 | 0.0 | 169231 |
 | 1/2 cucumber, sliced | 80 | 12 | 0.5 | 168409 |
 | 1 tsp sriracha (optional) | 5 | 5 | 0.1 | 171186 |
-| **Total** | | **573** | **42.0** | |
+| **Total** | | **573.45** | **42.04** | |
 
 ### Cheeseburger skillet macaroni: 620 kcal · 52 g protein per serving · 25 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -142,7 +142,7 @@ Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat 
 | 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
 | 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
 | 4 oz sharp cheddar, shredded | 113 | 455 | 25.8 | 173414 |
-| **Total (whole recipe)** | | **2500** | **207.8** | |
+| **Total (whole recipe)** | | **2499.95** | **207.84** | |
 
 ### Ribeye with sweet potato wedges and broccoli: 650 kcal · 40 g protein per serving · 30 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -151,7 +151,7 @@ Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat 
 | 7 oz sweet potato, cut in wedges | 200 | 172 | 3.1 | 168482 |
 | 5 oz broccoli florets | 150 | 51 | 4.2 | 170379 |
 | 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
-| **Total** | | **650** | **40.1** | |
+| **Total** | | **650.38** | **40.11** | |
 
 ### Chimichurri flank steak with rice and green beans: 560 kcal · 45 g protein per serving · 20 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -163,7 +163,7 @@ Same method: USDA FoodData Central SR Legacy per 100 g, on raw weights for meat 
 | 2 tsp olive oil | 9 | 80 | 0.0 | 171413 |
 | 1 tsp cider or red wine vinegar | 5 | 1 | 0.0 | 173469 |
 | 1 clove garlic, minced | 3 | 4 | 0.2 | 169230 |
-| **Total** | | **561** | **44.7** | |
+| **Total** | | **561.38** | **44.71** | |
 
 FDC lists cider vinegar (173469); red wine vinegar is close enough at 1 tsp.
 
@@ -178,7 +178,7 @@ FDC lists cider vinegar (173469); red wine vinegar is close enough at 1 tsp.
 | 1 tsp cornstarch | 2.7 | 10 | 0.0 | 169698 |
 | 1 tsp fresh ginger, grated | 2 | 2 | 0.0 | 169231 |
 | 1 tsp canola oil | 4.5 | 40 | 0.0 | 172336 |
-| **Total** | | **624** | **41.8** | |
+| **Total** | | **624.33** | **41.82** | |
 
 ### Turkey meatballs in marinara with zucchini: 410 kcal · 40 g protein per serving · 30 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -190,7 +190,7 @@ FDC lists cider vinegar (173469); red wine vinegar is close enough at 1 tsp.
 | 1 tsp garlic powder + 1 tsp Italian seasoning | 3 | 10 | 0.5 | 171325 |
 | 2 cups marinara | 500 | 250 | 7.0 | 171192 |
 | 2 medium zucchini, sliced into half-moons | 400 | 68 | 4.8 | 169291 |
-| **Total (whole recipe)** | | **1648** | **158.0** | |
+| **Total (whole recipe)** | | **1647.76** | **158.01** | |
 
 Italian seasoning (about 1 g) is counted inside the garlic-powder line; its share is under 5 kcal.
 
@@ -206,7 +206,7 @@ Italian seasoning (about 1 g) is counted inside the garlic-powder line; its shar
 | 1 tsp chili powder | 2.7 | 8 | 0.4 | 171319 |
 | 1/2 tsp ground cumin | 1 | 4 | 0.2 | 170923 |
 | 1 cup shredded romaine | 50 | 8 | 0.6 | 169247 |
-| **Total** | | **573** | **43.5** | |
+| **Total** | | **573.45** | **43.497** | |
 
 Black beans use the cooked-from-dry entry (173735); canned and rinsed are within a few kcal.
 
@@ -221,7 +221,7 @@ Black beans use the cooked-from-dry entry (173735); canned and rinsed are within
 | 4 oz cheddar, shredded | 113 | 455 | 25.8 | 173414 |
 | 2 tsp chili powder | 5.4 | 15 | 0.7 | 171319 |
 | 1 tsp ground cumin | 2 | 8 | 0.4 | 170923 |
-| **Total (whole recipe)** | | **2258** | **187.6** | |
+| **Total (whole recipe)** | | **2258.40** | **187.57** | |
 
 ### Steak and pepper quesadilla: 580 kcal · 44 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -233,7 +233,7 @@ Black beans use the cooked-from-dry entry (173735); canned and rinsed are within
 | 1/2 tsp chili powder | 2 | 6 | 0.3 | 171319 |
 | 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
 | 2 tbsp salsa, for dipping | 32 | 9 | 0.5 | 174524 |
-| **Total** | | **582** | **44.2** | |
+| **Total** | | **581.84** | **44.18** | |
 
 ### Beef and potato hash with fried eggs: 570 kcal · 47 g protein per serving · 25 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -244,7 +244,7 @@ Black beans use the cooked-from-dry entry (173735); canned and rinsed are within
 | 1 tsp canola oil | 4.5 | 40 | 0.0 | 172336 |
 | 2 large eggs | 100 | 143 | 12.6 | 171287 |
 | 1/2 tsp smoked paprika + 1/2 tsp onion powder | 2 | 6 | 0.3 | 171329 |
-| **Total** | | **574** | **47.2** | |
+| **Total** | | **574.26** | **47.25** | |
 
 The spice line is counted at paprika values (171329); onion powder is within 1 kcal at this amount.
 
@@ -256,7 +256,7 @@ The spice line is counted at paprika values (171329); onion powder is within 1 k
 | 1 oz provolone (about 1.5 slices) | 28 | 98 | 7.2 | 170850 |
 | 1/2 green bell pepper, thinly sliced | 60 | 12 | 0.5 | 170427 |
 | 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
-| **Total** | | **671** | **43.8** | |
+| **Total** | | **670.93** | **43.81** | |
 
 ## Batch 2: breakfasts (recipes 38–50)
 
@@ -272,7 +272,7 @@ Same method as batch 1. Protein powder uses the label value (120 kcal / 24 g per
 | 4 large eggs | 200 | 286 | 25.1 | 171287 |
 | 4 English muffins, split | 228 | 518 | 20.2 | 174994 |
 | 2 oz cheddar (4 thin slices) | 56 | 226 | 12.8 | 173414 |
-| **Total (whole recipe)** | | **1738** | **143.6** | |
+| **Total (whole recipe)** | | **1738.21** | **143.63** | |
 
 Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 
@@ -284,7 +284,7 @@ Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 | 3 corn tortillas | 78 | 170 | 4.4 | 175036 |
 | 3 tbsp salsa | 48 | 14 | 0.7 | 174524 |
 | 1 tbsp fresh cilantro or parsley (optional) | 4 | 1 | 0.1 | 170416 |
-| **Total** | | **556** | **40.8** | |
+| **Total** | | **555.53** | **40.79** | |
 
 ### Egg white, spinach and feta wrap: 470 kcal · 37 g protein per serving · 10 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -295,7 +295,7 @@ Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 | 1 oz feta, crumbled | 28 | 74 | 4.0 | 173420 |
 | 1 large (10") flour tortilla | 72 | 220 | 5.9 | 175037 |
 | 1/4 cup cherry tomatoes, quartered | 38 | 7 | 0.3 | 170457 |
-| **Total** | | **474** | **37.2** | |
+| **Total** | | **474.40** | **37.19** | |
 
 ### Cottage cheese oat pancakes: 530 kcal · 36 g protein per serving · 20 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -308,19 +308,19 @@ Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 | 1/2 cup strawberries, sliced | 75 | 26 | 0.3 | 168173 |
 | 1 tbsp maple syrup | 20 | 52 | 0.0 | 169661 |
 | 1/2 tsp butter, for the pan | 2.4 | 17 | 0.0 | 173410 |
-| **Total** | | **532** | **36.0** | |
+| **Total** | | **532.17** | **35.98** | |
 
 ### Vanilla protein French toast: 480 kcal · 35 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 2 large eggs | 100 | 143 | 12.6 | 171287 |
 | 1/4 cup 2% milk | 61 | 31 | 2.1 | 170870 |
-| 1/2 scoop PEScience vanilla protein powder | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
 | 1/2 tsp cinnamon | 1 | 2 | 0.0 | 171320 |
 | 2 slices whole-wheat bread | 64 | 161 | 8.0 | 172688 |
 | 1/2 banana, sliced | 59 | 53 | 0.6 | 173944 |
 | 1 tsp butter, for the pan | 4.7 | 34 | 0.0 | 173410 |
-| **Total** | | **484** | **35.4** | |
+| **Total** | | **484.07** | **35.37** | |
 
 ### Egg and potato breakfast bake: 350 kcal · 30 g protein per serving · 60 min · 6 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -334,7 +334,7 @@ Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 | 1/2 cup 2% milk | 122 | 62 | 4.2 | 170870 |
 | 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
 | 1 tsp garlic powder + 1 tsp smoked paprika | 5 | 17 | 0.8 | 171325 |
-| **Total (whole recipe)** | | **2115** | **181.2** | |
+| **Total (whole recipe)** | | **2114.58** | **181.21** | |
 
 Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powder values.
 
@@ -346,19 +346,19 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | 1/2 green or red bell pepper, diced | 60 | 12 | 0.5 | 170427 |
 | 1 slice whole-wheat bread | 32 | 81 | 4.0 | 172688 |
 | 1 tsp butter | 4.7 | 34 | 0.0 | 173410 |
-| **Total** | | **431** | **36.0** | |
+| **Total** | | **430.94** | **35.97** | |
 
 ### Peanut butter protein waffles: 530 kcal · 43 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 1/2 cup rolled oats, blended to flour | 40 | 152 | 5.3 | 173904 |
-| 1 scoop PEScience vanilla protein powder | 31 | 120 | 24.0 | label value (check yours) |
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
 | 1 large egg | 50 | 72 | 6.3 | 171287 |
 | 1/3 cup 2% milk | 81 | 41 | 2.8 | 170870 |
 | 1/2 tsp baking powder | 2 | 2 | 0.0 | 172805 |
 | 1 tbsp peanut butter, warmed | 16 | 96 | 3.6 | 172470 |
 | 1/2 banana, sliced | 59 | 53 | 0.6 | 173944 |
-| **Total** | | **535** | **42.6** | |
+| **Total** | | **534.54** | **42.56** | |
 
 ### Black bean and egg breakfast quesadilla: 540 kcal · 41 g protein per serving · 10 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -369,17 +369,17 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | 1 oz cheddar, shredded | 28 | 113 | 6.4 | 173414 |
 | 1 medium (8") flour tortilla | 49 | 150 | 4.0 | 175037 |
 | 3 tbsp salsa | 48 | 14 | 0.7 | 174524 |
-| **Total** | | **540** | **40.8** | |
+| **Total** | | **539.90** | **40.82** | |
 
 ### Chocolate peanut butter protein shake: 400 kcal · 38 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 1 scoop PEScience vanilla protein powder | 31 | 120 | 24.0 | label value (check yours) |
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
 | 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
 | 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
 | 1 tbsp peanut butter | 16 | 96 | 3.6 | 172470 |
 | 1/2 frozen banana | 59 | 53 | 0.6 | 173944 |
-| **Total** | | **405** | **37.7** | |
+| **Total** | | **404.94** | **37.75** | |
 
 ### Turkey, egg and cheese bagel: 540 kcal · 36 g protein per serving · 10 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -388,7 +388,7 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | 2 large eggs | 100 | 143 | 12.6 | 171287 |
 | 2 oz deli turkey breast | 56 | 59 | 8.3 | 172941 |
 | 1 slice cheddar (2/3 oz) | 19 | 77 | 4.3 | 173414 |
-| **Total** | | **538** | **35.5** | |
+| **Total** | | **537.65** | **35.55** | |
 
 ### Cottage cheese with pineapple and almonds: 280 kcal · 26 g protein per serving · 2 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -396,7 +396,7 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
 | 1/2 cup pineapple chunks | 82 | 41 | 0.4 | 169124 |
 | 1 tbsp sliced almonds | 9 | 52 | 1.9 | 170567 |
-| **Total** | | **276** | **26.0** | |
+| **Total** | | **276.17** | **25.96** | |
 
 ### Breakfast fried rice with turkey and peas: 470 kcal · 32 g protein per serving · 10 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -408,7 +408,7 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | 2 tsp soy sauce | 11 | 6 | 0.9 | 174277 |
 | 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
 | 1/4 tsp garlic powder | 1 | 3 | 0.2 | 171325 |
-| **Total** | | **472** | **31.7** | |
+| **Total** | | **471.82** | **31.73** | |
 
 ## Batch 3: lunches (recipes 51–63)
 
@@ -423,7 +423,7 @@ Same method as batch 1: FoodData Central SR Legacy per ingredient on raw weights
 | 1 stalk celery, finely diced | 30 | 4 | 0.2 | 169988 |
 | 2 slices whole-wheat bread | 64 | 161 | 8.0 | 172688 |
 | 1 oz cheddar, sliced | 28 | 113 | 6.4 | 173414 |
-| **Total** | | **448** | **43.6** | |
+| **Total** | | **448.10** | **43.65** | |
 
 ### Crispy salmon patties with side salad: 410 kcal · 45 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -437,7 +437,7 @@ Same method as batch 1: FoodData Central SR Legacy per ingredient on raw weights
 | 3 oz romaine, chopped | 85 | 14 | 1.0 | 169247 |
 | 1/2 cup cherry tomatoes, halved | 75 | 14 | 0.7 | 170457 |
 | 1 tbsp Italian dressing | 15 | 36 | 0.1 | 171019 |
-| **Total** | | **412** | **44.6** | |
+| **Total** | | **412.31** | **44.59** | |
 
 ### Turkey club wrap: 490 kcal · 35 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -448,7 +448,7 @@ Same method as batch 1: FoodData Central SR Legacy per ingredient on raw weights
 | 1 cup shredded romaine | 30 | 5 | 0.4 | 169247 |
 | 1/2 tomato, sliced | 50 | 9 | 0.4 | 170457 |
 | 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
-| **Total** | | **492** | **34.6** | |
+| **Total** | | **491.76** | **34.59** | |
 
 ### Roast beef and cheddar sandwich: 420 kcal · 40 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -459,7 +459,7 @@ Same method as batch 1: FoodData Central SR Legacy per ingredient on raw weights
 | 2 tsp yellow or spicy brown mustard | 10 | 6 | 0.4 | 172234 |
 | 1/2 tomato, sliced | 50 | 9 | 0.4 | 170457 |
 | 1 leaf romaine | 20 | 3 | 0.2 | 169247 |
-| **Total** | | **420** | **39.8** | |
+| **Total** | | **419.55** | **39.81** | |
 
 ### Steak cobb-style salad with ranch: 550 kcal · 43 g protein per serving · 20 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -472,7 +472,7 @@ Same method as batch 1: FoodData Central SR Legacy per ingredient on raw weights
 | 1/4 cup corn kernels | 36 | 31 | 1.2 | 169998 |
 | 1/2 oz cheddar, shredded | 14 | 56 | 3.2 | 173414 |
 | 2 tbsp light ranch dressing | 30 | 59 | 0.4 | 173593 |
-| **Total** | | **554** | **42.9** | |
+| **Total** | | **554.10** | **42.88** | |
 
 Hard-boiling a batch of eggs ahead keeps this at 20 minutes. The egg is counted raw (171287); boiling does not change it.
 
@@ -487,7 +487,7 @@ Hard-boiling a batch of eggs ahead keeps this at 20 minutes. The egg is counted 
 | 1/4 cup plain nonfat Greek yogurt (for the sauce) | 70 | 41 | 7.1 | 170894 |
 | 1 clove garlic, grated | 3 | 4 | 0.2 | 169230 |
 | 1 tsp lemon juice | 5 | 1 | 0.0 | 167747 |
-| **Total** | | **517** | **45.3** | |
+| **Total** | | **517.11** | **45.31** | |
 
 Dried oregano (1 g, about 3 kcal) is left out of the total.
 
@@ -502,7 +502,7 @@ Dried oregano (1 g, about 3 kcal) is left out of the total.
 | 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
 | 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
 | 2 tsp yellow mustard | 10 | 6 | 0.4 | 172234 |
-| **Total (whole recipe)** | | **1646** | **139.5** | |
+| **Total (whole recipe)** | | **1645.97** | **139.48** | |
 
 ### Tuna and white bean salad: 390 kcal · 40 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -514,7 +514,7 @@ Dried oregano (1 g, about 3 kcal) is left out of the total.
 | 2 tbsp fresh parsley, chopped | 8 | 3 | 0.2 | 170416 |
 | 2 tsp olive oil | 9 | 80 | 0.0 | 171413 |
 | 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
-| **Total** | | **391** | **39.7** | |
+| **Total** | | **390.52** | **39.73** | |
 
 White beans use the canned entry (175204), drained.
 
@@ -527,7 +527,7 @@ White beans use the canned entry (175204), drained.
 | 1 cup shredded cabbage (coleslaw mix) | 100 | 25 | 1.3 | 169975 |
 | 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
 | 1 tsp cider vinegar | 5 | 1 | 0.0 | 173469 |
-| **Total** | | **473** | **33.1** | |
+| **Total** | | **472.73** | **33.10** | |
 
 ### Turkey and provolone hoagie: 530 kcal · 36 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -538,7 +538,7 @@ White beans use the canned entry (175204), drained.
 | 1 cup shredded romaine | 30 | 5 | 0.4 | 169247 |
 | 1/2 tomato, sliced | 50 | 9 | 0.4 | 170457 |
 | 1 tbsp Italian dressing | 15 | 36 | 0.1 | 171019 |
-| **Total** | | **534** | **36.4** | |
+| **Total** | | **534.35** | **36.37** | |
 
 ### Sriracha ranch chicken wrap: 540 kcal · 39 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -551,7 +551,7 @@ White beans use the canned entry (175204), drained.
 | 1 cup shredded romaine | 40 | 7 | 0.5 | 169247 |
 | 1 stalk celery, thinly sliced | 30 | 4 | 0.2 | 169988 |
 | 2 tbsp light ranch dressing | 30 | 59 | 0.4 | 173593 |
-| **Total** | | **536** | **39.3** | |
+| **Total** | | **536.46** | **39.26** | |
 
 ### Extra-protein egg salad sandwich: 470 kcal · 38 g protein per serving · 10 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -563,7 +563,7 @@ White beans use the canned entry (175204), drained.
 | 1 tsp yellow mustard | 5 | 3 | 0.2 | 172234 |
 | 1 stalk celery, finely diced | 30 | 4 | 0.2 | 169988 |
 | 2 slices whole-wheat bread | 64 | 161 | 8.0 | 172688 |
-| **Total** | | **474** | **38.0** | |
+| **Total** | | **473.65** | **38.02** | |
 
 Uses pre-boiled eggs; 10 minutes assumes they are cooked. Eggs are counted raw (171287, 172183).
 
@@ -577,7 +577,7 @@ Uses pre-boiled eggs; 10 minutes assumes they are cooked. Eggs are counted raw (
 | 3.5 oz broccoli florets | 100 | 34 | 2.8 | 170379 |
 | 2 tbsp reduced-fat sour cream | 30 | 40 | 0.9 | 171256 |
 | 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
-| **Total** | | **573** | **39.9** | |
+| **Total** | | **573.49** | **39.87** | |
 
 ## Batch 4: snacks (recipes 64–76)
 
@@ -589,7 +589,7 @@ Same method as batch 1: FoodData Central SR Legacy per ingredient on raw weights
 | 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
 | 1/2 cucumber, diced | 80 | 12 | 0.5 | 168409 |
 | 1/2 cup cherry tomatoes, halved | 75 | 14 | 0.7 | 170457 |
-| **Total** | | **209** | **24.8** | |
+| **Total** | | **208.56** | **24.80** | |
 
 A pinch of everything seasoning (under 1 g) is left out of the total.
 
@@ -598,7 +598,7 @@ A pinch of everything seasoning (under 1 g) is left out of the total.
 |---|---|---|---|---|
 | 2 large eggs, hard-boiled | 100 | 143 | 12.6 | 171287 |
 | 1 part-skim mozzarella string cheese (1 oz) | 28 | 71 | 6.8 | 170847 |
-| **Total** | | **214** | **19.4** | |
+| **Total** | | **214.12** | **19.35** | |
 
 Eggs counted raw (171287); boiling does not change them. Time assumes the eggs are already boiled.
 
@@ -609,7 +609,7 @@ Eggs counted raw (171287); boiling does not change them. Time assumes the eggs a
 | 2 tsp light mayonnaise | 10 | 24 | 0.0 | 173594 |
 | 1 tsp sriracha | 5 | 5 | 0.1 | 171186 |
 | 1 cucumber, cut into thick rounds | 150 | 22 | 1.0 | 168409 |
-| **Total** | | **182** | **29.9** | |
+| **Total** | | **182.03** | **29.93** | |
 
 ### Turkey and provolone roll-ups: 160 kcal · 18 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -618,16 +618,16 @@ Eggs counted raw (171287); boiling does not change them. Time assumes the eggs a
 | 1 slice provolone (2/3 oz), cut in strips | 19 | 67 | 4.9 | 170850 |
 | 3 leaves romaine | 30 | 5 | 0.4 | 169247 |
 | 1 tsp yellow mustard | 5 | 3 | 0.2 | 172234 |
-| **Total** | | **165** | **18.0** | |
+| **Total** | | **164.89** | **18.00** | |
 
 ### Chocolate protein pudding: 190 kcal · 30 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 3/4 cup plain nonfat Greek yogurt | 170 | 100 | 17.3 | 170894 |
-| 1/2 scoop PEScience vanilla protein powder | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
 | 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
 | 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
-| **Total** | | **191** | **30.4** | |
+| **Total** | | **190.81** | **30.38** | |
 
 The splash of water is counted as zero; with milk add about 10 kcal.
 
@@ -638,7 +638,7 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | 1/2 oz cheddar, sliced thin | 14 | 56 | 3.2 | 173414 |
 | 3 large leaves romaine | 45 | 8 | 0.6 | 169247 |
 | 2 tsp spicy brown or yellow mustard | 10 | 6 | 0.4 | 172234 |
-| **Total** | | **168** | **20.0** | |
+| **Total** | | **167.82** | **19.96** | |
 
 ### Egg white mug omelet with cheddar: 200 kcal · 31 g protein per serving · 4 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -647,7 +647,7 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | 1/2 oz cheddar, shredded | 14 | 56 | 3.2 | 173414 |
 | 1 handful baby spinach | 15 | 3 | 0.4 | 168462 |
 | 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
-| **Total** | | **196** | **30.6** | |
+| **Total** | | **195.51** | **30.60** | |
 
 ### Cottage cheese with strawberries and honey: 230 kcal · 24 g protein per serving · 2 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -655,7 +655,7 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
 | 1/2 cup strawberries, sliced (thawed frozen is fine) | 75 | 26 | 0.3 | 168173 |
 | 1 tsp honey | 7 | 21 | 0.0 | 169640 |
-| **Total** | | **231** | **24.0** | |
+| **Total** | | **230.59** | **23.96** | |
 
 ### Turkey, cheddar and pineapple snack box: 260 kcal · 19 g protein per serving · 3 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -664,18 +664,18 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | 1/2 oz cheddar, cubed | 14 | 56 | 3.2 | 173414 |
 | 1/2 cup pineapple chunks | 82 | 41 | 0.4 | 169124 |
 | 10 almonds | 12 | 69 | 2.5 | 170567 |
-| **Total** | | **257** | **18.8** | |
+| **Total** | | **257.00** | **18.77** | |
 
 ### No-bake chocolate peanut protein bars: 250 kcal · 18 g protein per serving · 15 min · 8 servings
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 1.5 cups rolled oats | 120 | 455 | 15.8 | 173904 |
-| 4 scoops PEScience vanilla protein powder | 124 | 480 | 96.0 | label value (check yours) |
+| 4 scoops vanilla whey protein | 124 | 480 | 96.0 | label value (check yours) |
 | 1/2 cup peanut butter | 128 | 765 | 28.4 | 172470 |
 | 3 tbsp honey | 63 | 192 | 0.2 | 169640 |
 | 2 tbsp unsweetened cocoa powder | 11 | 25 | 2.2 | 169593 |
 | 1/2 cup 2% milk | 122 | 62 | 4.2 | 170870 |
-| **Total (whole recipe)** | | **1979** | **146.8** | |
+| **Total (whole recipe)** | | **1979.06** | **146.80** | |
 
 15 minutes of hands-on time, plus at least 1 hour in the fridge.
 
@@ -687,7 +687,7 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | 1 tsp lemon juice | 5 | 1 | 0.0 | 167747 |
 | 1/2 stalk celery, finely diced | 20 | 3 | 0.1 | 169988 |
 | 1 cucumber, cut into thick rounds | 150 | 22 | 1.0 | 168409 |
-| **Total** | | **243** | **36.1** | |
+| **Total** | | **243.32** | **36.13** | |
 
 ### Spinach and cheese egg white bites: 170 kcal · 27 g protein per serving · 30 min · 3 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -698,16 +698,16 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | 2 cups baby spinach, chopped | 60 | 14 | 1.7 | 168462 |
 | 1/2 red bell pepper, diced | 60 | 16 | 0.6 | 170108 |
 | 1/2 tsp garlic powder | 1.5 | 5 | 0.2 | 171325 |
-| **Total (whole recipe)** | | **521** | **80.9** | |
+| **Total (whole recipe)** | | **520.86** | **80.93** | |
 
 ### Vanilla protein hot cocoa: 210 kcal · 22 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
-| 1/2 scoop PEScience vanilla protein powder | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
 | 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
 | 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
-| **Total** | | **215** | **21.6** | |
+| **Total** | | **214.95** | **21.55** | |
 
 Adding the powder off the heat keeps it from clumping.
 
@@ -725,7 +725,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 1 tbsp soy sauce | 16 | 8 | 1.3 | 174277 |
 | 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
 | 1/2 tsp garlic powder | 1.5 | 5 | 0.2 | 171325 |
-| **Total** | | **529** | **49.8** | |
+| **Total** | | **529.49** | **49.75** | |
 
 ### Lemon pepper chicken with orzo and spinach: 500 kcal · 43 g protein per serving · 25 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -738,7 +738,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 1 tsp butter | 4.7 | 34 | 0.0 | 173410 |
 | 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
 | 1 clove garlic, minced | 3 | 4 | 0.2 | 169230 |
-| **Total** | | **498** | **42.8** | |
+| **Total** | | **497.92** | **42.80** | |
 
 ### Honey sriracha chicken with broccoli: 490 kcal · 41 g protein per serving · 20 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -751,7 +751,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 2 tsp soy sauce | 11 | 6 | 0.9 | 174277 |
 | 1 tsp cornstarch | 2.7 | 10 | 0.0 | 169698 |
 | 1 tsp canola oil | 4.5 | 40 | 0.0 | 172336 |
-| **Total** | | **489** | **40.6** | |
+| **Total** | | **489.44** | **40.63** | |
 
 ### Crispy turkey smash tacos: 530 kcal · 39 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -763,7 +763,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 1 oz cheddar, shredded | 28 | 113 | 6.4 | 173414 |
 | 1 cup shredded romaine | 40 | 7 | 0.5 | 169247 |
 | 3 tbsp salsa | 48 | 14 | 0.7 | 174524 |
-| **Total** | | **528** | **39.2** | |
+| **Total** | | **527.96** | **39.21** | |
 
 ### Sirloin lo mein-style noodles: 610 kcal · 39 g protein per serving · 20 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -777,7 +777,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 1 tsp honey | 7 | 21 | 0.0 | 169640 |
 | 1 tsp fresh ginger, grated | 2 | 2 | 0.0 | 169231 |
 | 1 clove garlic, minced | 3 | 4 | 0.2 | 169230 |
-| **Total** | | **606** | **39.3** | |
+| **Total** | | **605.60** | **39.30** | |
 
 ### Sheet-pan garlic steak bites and potatoes: 630 kcal · 42 g protein per serving · 30 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -788,7 +788,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
 | 2 tsp butter, melted | 9.4 | 67 | 0.1 | 173410 |
 | 2 cloves garlic, minced | 6 | 9 | 0.4 | 169230 |
-| **Total** | | **631** | **41.8** | |
+| **Total** | | **630.54** | **41.80** | |
 
 ### Turkey sloppy joes: 440 kcal · 35 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -801,7 +801,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 1/2 tsp onion powder | 1.2 | 4 | 0.1 | 171327 |
 | 1 hamburger bun | 50 | 140 | 4.9 | 172796 |
 | 1 cup shredded cabbage, on the side | 70 | 18 | 0.9 | 169975 |
-| **Total** | | **445** | **34.7** | |
+| **Total** | | **444.57** | **34.73** | |
 
 ### Flank steak tacos with lime crema: 460 kcal · 37 g protein per serving · 20 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -813,7 +813,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 1/2 tsp chili powder | 1.3 | 4 | 0.2 | 171319 |
 | 1 cup shredded cabbage | 70 | 18 | 0.9 | 169975 |
 | 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
-| **Total** | | **465** | **37.1** | |
+| **Total** | | **464.84** | **37.08** | |
 
 ### Turkey and rice stuffed peppers: 440 kcal · 36 g protein per serving · 40 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -824,7 +824,7 @@ Same method as batch 1: FoodData Central SR Legacy download (April 2018 release)
 | 1.5 cups marinara | 375 | 188 | 5.2 | 171192 |
 | 3 oz part-skim mozzarella, shredded | 85 | 216 | 20.6 | 170847 |
 | 1 tsp garlic powder + 1 tsp Italian seasoning | 4 | 13 | 0.7 | 171325 |
-| **Total (whole recipe)** | | **1742** | **145.4** | |
+| **Total (whole recipe)** | | **1741.64** | **145.41** | |
 
 Italian seasoning is counted inside the garlic-powder line.
 
@@ -839,7 +839,7 @@ Italian seasoning is counted inside the garlic-powder line.
 | 1 tsp cornstarch | 2.7 | 10 | 0.0 | 169698 |
 | 1 tsp fresh ginger, grated | 2 | 2 | 0.0 | 169231 |
 | 1 tsp canola oil | 4.5 | 40 | 0.0 | 172336 |
-| **Total** | | **540** | **35.0** | |
+| **Total** | | **539.87** | **35.00** | |
 
 ### Turkey egg roll bowl: 370 kcal · 36 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -851,7 +851,7 @@ Italian seasoning is counted inside the garlic-powder line.
 | 1 tsp fresh ginger, grated | 2 | 2 | 0.0 | 169231 |
 | 2 cloves garlic, minced | 6 | 9 | 0.4 | 169230 |
 | 1 tsp sriracha | 5 | 5 | 0.1 | 171186 |
-| **Total** | | **371** | **36.3** | |
+| **Total** | | **370.95** | **36.35** | |
 
 ### Lemon salmon spaghetti with peas: 530 kcal · 48 g protein per serving · 15 min
 | Ingredient | g | kcal | P g | FDC id |
@@ -863,7 +863,7 @@ Italian seasoning is counted inside the garlic-powder line.
 | 1 tbsp grated parmesan | 5 | 21 | 1.4 | 171247 |
 | 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
 | 1 clove garlic, minced | 3 | 4 | 0.2 | 169230 |
-| **Total** | | **530** | **47.8** | |
+| **Total** | | **530.08** | **47.82** | |
 
 ## Batch 6: meal prep (recipes 89–100)
 
@@ -880,7 +880,7 @@ Same method as batch 1: USDA FoodData Central SR Legacy per ingredient on raw we
 | 1 tbsp ground cumin | 6 | 22 | 1.1 | 170923 |
 | 1 tsp onion powder + 1 tsp garlic powder | 5 | 17 | 0.8 | 171325 |
 | 3 oz cheddar, shredded, to serve | 85 | 343 | 19.4 | 173414 |
-| **Total (whole recipe)** | | **2537** | **258.4** | |
+| **Total (whole recipe)** | | **2537.20** | **258.40** | |
 
 Onion powder is counted at garlic-powder values. Kidney beans use the canned, drained and rinsed entry.
 
@@ -895,7 +895,7 @@ Onion powder is counted at garlic-powder values. Kidney beans use the canned, dr
 | 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
 | 2 tbsp lime juice | 30 | 8 | 0.1 | 168156 |
 | 3 oz pepper jack or cheddar, shredded, to serve | 85 | 343 | 19.4 | 173414 |
-| **Total (whole recipe)** | | **2489** | **234.6** | |
+| **Total (whole recipe)** | | **2488.77** | **234.61** | |
 
 Broth adds about 5–10 kcal a serving; the total counts water. Dried oregano is left out (about 3 kcal in all). The cheese is counted at cheddar values.
 
@@ -909,7 +909,7 @@ Broth adds about 5–10 kcal a serving; the total counts water. Dried oregano is
 | 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
 | 2 tbsp lime juice | 30 | 8 | 0.1 | 168156 |
 | 12 corn tortillas, to serve | 312 | 680 | 17.8 | 175036 |
-| **Total (whole recipe)** | | **2784** | **315.3** | |
+| **Total (whole recipe)** | | **2784.02** | **315.33** | |
 
 20 minutes hands-on; the slow cooker does the rest. Chuck is counted lean-only (169445) because the visible fat is trimmed.
 
@@ -924,7 +924,7 @@ Broth adds about 5–10 kcal a serving; the total counts water. Dried oregano is
 | 1 tbsp chili powder | 8 | 23 | 1.1 | 171319 |
 | 2 tsp ground cumin | 4 | 15 | 0.7 | 170923 |
 | 8 large (10") flour tortillas | 576 | 1763 | 47.2 | 175037 |
-| **Total (whole recipe)** | | **4691** | **312.3** | |
+| **Total (whole recipe)** | | **4690.62** | **312.32** | |
 
 ### BBQ turkey meatloaf muffins with mashed potatoes: 500 kcal · 35 g protein per serving · 40 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -937,7 +937,7 @@ Broth adds about 5–10 kcal a serving; the total counts water. Dried oregano is
 | 1.75 lb russet potatoes, cubed | 800 | 632 | 17.1 | 170027 |
 | 1/2 cup 2% milk | 122 | 62 | 4.2 | 170870 |
 | 1 tbsp butter | 14 | 100 | 0.1 | 173410 |
-| **Total (whole recipe)** | | **1993** | **140.0** | |
+| **Total (whole recipe)** | | **1993.34** | **140.03** | |
 
 ### Sesame ginger beef with sweet potato and green beans: 510 kcal · 42 g protein per serving · 35 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -950,7 +950,7 @@ Broth adds about 5–10 kcal a serving; the total counts water. Dried oregano is
 | 2 tsp sesame oil | 9 | 80 | 0.0 | 171016 |
 | 1 tbsp fresh ginger, grated | 6 | 5 | 0.1 | 169231 |
 | 4 cloves garlic, minced | 12 | 18 | 0.8 | 169230 |
-| **Total (whole recipe)** | | **2054** | **167.5** | |
+| **Total (whole recipe)** | | **2053.86** | **167.49** | |
 
 ### Turkey baked ziti with ricotta: 540 kcal · 37 g protein per serving · 45 min · 6 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -962,7 +962,7 @@ Broth adds about 5–10 kcal a serving; the total counts water. Dried oregano is
 | 4 oz part-skim mozzarella, shredded | 113 | 287 | 27.4 | 170847 |
 | 1/4 cup grated parmesan | 20 | 84 | 5.7 | 171247 |
 | 1 tsp garlic powder + 1 tsp Italian seasoning | 4 | 13 | 0.7 | 171325 |
-| **Total (whole recipe)** | | **3211** | **222.7** | |
+| **Total (whole recipe)** | | **3210.64** | **222.74** | |
 
 ### Freezer breakfast burritos with turkey and potato: 580 kcal · 36 g protein per serving · 35 min · 6 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -974,7 +974,7 @@ Broth adds about 5–10 kcal a serving; the total counts water. Dried oregano is
 | 6 large (10") flour tortillas | 432 | 1322 | 35.4 | 175037 |
 | 1 tsp ground sage + 1 tsp smoked paprika | 4 | 13 | 0.4 | 170935 |
 | 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
-| **Total (whole recipe)** | | **3463** | **215.9** | |
+| **Total (whole recipe)** | | **3462.69** | **215.95** | |
 
 The spice line is counted at sage values.
 
@@ -988,7 +988,7 @@ The spice line is counted at sage values.
 | 1/4 cup tomato paste | 64 | 52 | 2.8 | 170459 |
 | 2 tbsp cornstarch | 16 | 61 | 0.0 | 169698 |
 | 1 tsp garlic powder + 1 tsp onion powder | 5 | 17 | 0.8 | 171325 |
-| **Total (whole recipe)** | | **2230** | **221.5** | |
+| **Total (whole recipe)** | | **2229.89** | **221.45** | |
 
 About 25 minutes hands-on; the rest is simmering. Thyme (about 3 kcal in all) is left out; broth adds about 5–10 kcal a serving.
 
@@ -1003,7 +1003,7 @@ About 25 minutes hands-on; the rest is simmering. Thyme (about 3 kcal in all) is
 | 2 tbsp oil, for the pan | 27 | 239 | 0.0 | 172336 |
 | 1 cup plain nonfat Greek yogurt (for the sauce) | 280 | 165 | 28.5 | 170894 |
 | 2 tbsp fresh dill, chopped | 4 | 2 | 0.1 | 172233 |
-| **Total (whole recipe)** | | **1563** | **189.3** | |
+| **Total (whole recipe)** | | **1563.26** | **189.32** | |
 
 ### Turkey and sweet potato hash: 620 kcal · 48 g protein per serving · 35 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -1014,7 +1014,7 @@ About 25 minutes hands-on; the rest is simmering. Thyme (about 3 kcal in all) is
 | 4 cups baby spinach | 120 | 28 | 3.4 | 168462 |
 | 2 tbsp olive oil | 27 | 239 | 0.0 | 171413 |
 | 2 tsp smoked paprika + 2 tsp garlic powder | 10 | 28 | 1.4 | 171329 |
-| **Total (whole recipe)** | | **2491** | **191.2** | |
+| **Total (whole recipe)** | | **2491.38** | **191.23** | |
 
 The spice line is counted at paprika values.
 
@@ -1029,6 +1029,6 @@ The spice line is counted at paprika values.
 | 2 tbsp lime juice | 30 | 8 | 0.1 | 168156 |
 | 2 tsp chili powder + 2 tsp ground cumin | 8 | 23 | 1.1 | 171319 |
 | 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
-| **Total (whole recipe)** | | **2385** | **207.2** | |
+| **Total (whole recipe)** | | **2384.76** | **207.23** | |
 
 The spice line is counted at chili-powder values.
