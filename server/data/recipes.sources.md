@@ -255,3 +255,155 @@ The spice line is counted at paprika values (171329); onion powder is within 1 k
 | 1/2 green bell pepper, thinly sliced | 60 | 12 | 0.5 | 170427 |
 | 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
 | **Total** | | **671** | **43.8** | |
+
+## Batch 2: breakfasts (recipes 38–50)
+
+Same method as batch 1. Protein powder uses the label value (120 kcal / 24 g per 31 g scoop), as in the earlier entries. Frozen peas use the cooked-from-frozen entry (170017).
+
+### Turkey patty, egg and cheese muffins: 430 kcal · 36 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 84.9 | 172850 |
+| 1 tsp ground sage | 1 | 3 | 0.1 | 170935 |
+| 1/2 tsp garlic powder + 1/2 tsp onion powder | 2 | 7 | 0.3 | 171325 |
+| 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
+| 4 large eggs | 200 | 286 | 25.2 | 171287 |
+| 4 English muffins, split | 228 | 518 | 20.2 | 174994 |
+| 2 oz cheddar (4 thin slices) | 56 | 226 | 12.8 | 173414 |
+| **Total (whole recipe)** | | **1738** | **143.6** | |
+
+Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
+
+### Steak and egg breakfast tacos: 560 kcal · 41 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 4 oz top sirloin steak, raw weight, diced small | 113 | 227 | 22.9 | 168726 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 3 corn tortillas | 78 | 170 | 4.4 | 175036 |
+| 3 tbsp salsa | 48 | 14 | 0.7 | 174524 |
+| 1 tbsp fresh cilantro or parsley (optional) | 4 | 1 | 0.1 | 170416 |
+| **Total** | | **556** | **40.8** | |
+
+### Egg white, spinach and feta wrap: 470 kcal · 37 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3/4 cup liquid egg whites | 182 | 95 | 19.8 | 172183 |
+| 1 large egg | 50 | 72 | 6.3 | 171287 |
+| 1 cup baby spinach | 30 | 7 | 0.9 | 168462 |
+| 1 oz feta, crumbled | 28 | 74 | 4.0 | 173420 |
+| 1 large (10") flour tortilla | 72 | 220 | 5.9 | 175037 |
+| 1/4 cup cherry tomatoes, quartered | 38 | 7 | 0.3 | 170457 |
+| **Total** | | **474** | **37.2** | |
+
+### Cottage cheese oat pancakes: 530 kcal · 36 g protein per serving · 20 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3/4 cup 2% cottage cheese | 170 | 138 | 17.7 | 172182 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 1/2 cup rolled oats | 40 | 152 | 5.3 | 173904 |
+| 1/2 tsp baking powder | 2 | 2 | 0.0 | 172805 |
+| 1/2 tsp cinnamon | 1 | 2 | 0.0 | 171320 |
+| 1/2 cup strawberries, sliced | 75 | 26 | 0.3 | 168173 |
+| 1 tbsp maple syrup | 20 | 52 | 0.0 | 169661 |
+| 1/2 tsp butter, for the pan | 2.4 | 17 | 0.0 | 173410 |
+| **Total** | | **532** | **36.0** | |
+
+### Vanilla protein French toast: 480 kcal · 35 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 1/4 cup 2% milk | 61 | 31 | 2.1 | 170870 |
+| 1/2 scoop PEScience vanilla protein powder | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1/2 tsp cinnamon | 1 | 2 | 0.0 | 171320 |
+| 2 slices whole-wheat bread | 64 | 161 | 7.9 | 172688 |
+| 1/2 banana, sliced | 59 | 53 | 0.6 | 173944 |
+| 1 tsp butter, for the pan | 4.7 | 34 | 0.0 | 173410 |
+| **Total** | | **484** | **35.4** | |
+
+### Egg and potato breakfast bake: 350 kcal · 30 g protein per serving · 60 min · 6 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 10 large eggs | 500 | 715 | 63.0 | 171287 |
+| 2 cups liquid egg whites | 486 | 253 | 53.0 | 172183 |
+| 1 cup 2% cottage cheese | 226 | 183 | 23.5 | 172182 |
+| 1 lb russet potatoes, diced small | 454 | 359 | 9.7 | 170027 |
+| 1 red bell pepper, diced | 120 | 31 | 1.2 | 170108 |
+| 4 oz cheddar, shredded | 113 | 455 | 25.9 | 173414 |
+| 1/2 cup 2% milk | 122 | 62 | 4.2 | 170870 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| 1 tsp garlic powder + 1 tsp smoked paprika | 5 | 17 | 0.8 | 171325 |
+| **Total (whole recipe)** | | **2115** | **181.3** | |
+
+Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powder values.
+
+### Turkey and pepper scramble with toast: 430 kcal · 36 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 large eggs | 150 | 214 | 18.9 | 171287 |
+| 3 oz deli turkey breast, chopped | 85 | 90 | 12.6 | 172941 |
+| 1/2 green or red bell pepper, diced | 60 | 12 | 0.5 | 170427 |
+| 1 slice whole-wheat bread | 32 | 81 | 4.0 | 172688 |
+| 1 tsp butter | 4.7 | 34 | 0.0 | 173410 |
+| **Total** | | **431** | **36.0** | |
+
+### Peanut butter protein waffles: 530 kcal · 43 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1/2 cup rolled oats, blended to flour | 40 | 152 | 5.3 | 173904 |
+| 1 scoop PEScience vanilla protein powder | 31 | 120 | 24.0 | label value (check yours) |
+| 1 large egg | 50 | 72 | 6.3 | 171287 |
+| 1/3 cup 2% milk | 81 | 41 | 2.8 | 170870 |
+| 1/2 tsp baking powder | 2 | 2 | 0.0 | 172805 |
+| 1 tbsp peanut butter, warmed | 16 | 96 | 3.6 | 172470 |
+| 1/2 banana, sliced | 59 | 53 | 0.6 | 173944 |
+| **Total** | | **535** | **42.6** | |
+
+### Black bean and egg breakfast quesadilla: 540 kcal · 41 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 1/2 cup liquid egg whites | 122 | 63 | 13.3 | 172183 |
+| 1/4 cup black beans, rinsed | 43 | 57 | 3.8 | 173735 |
+| 1 oz cheddar, shredded | 28 | 113 | 6.4 | 173414 |
+| 1 medium (8") flour tortilla | 49 | 150 | 4.0 | 175037 |
+| 3 tbsp salsa | 48 | 14 | 0.7 | 174524 |
+| **Total** | | **540** | **40.9** | |
+
+### Chocolate peanut butter protein shake: 400 kcal · 38 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 scoop PEScience vanilla protein powder | 31 | 120 | 24.0 | label value (check yours) |
+| 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
+| 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
+| 1 tbsp peanut butter | 16 | 96 | 3.6 | 172470 |
+| 1/2 frozen banana | 59 | 53 | 0.6 | 173944 |
+| **Total** | | **405** | **37.7** | |
+
+### Turkey, egg and cheese bagel: 540 kcal · 36 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 plain bagel (about 3.5 oz) | 98 | 259 | 10.4 | 174899 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 2 oz deli turkey breast | 56 | 59 | 8.3 | 172941 |
+| 1 slice cheddar (2/3 oz) | 19 | 77 | 4.4 | 173414 |
+| **Total** | | **538** | **35.6** | |
+
+### Cottage cheese with pineapple and almonds: 280 kcal · 26 g protein per serving · 2 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup 2% cottage cheese | 226 | 183 | 23.5 | 172182 |
+| 1/2 cup pineapple chunks | 82 | 41 | 0.4 | 169124 |
+| 1 tbsp sliced almonds | 9 | 52 | 1.9 | 170567 |
+| **Total** | | **276** | **25.9** | |
+
+### Breakfast fried rice with turkey and peas: 470 kcal · 32 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3/4 cup cooked white rice (day-old is best) | 119 | 155 | 3.2 | 168878 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 3 oz deli turkey breast, chopped | 85 | 90 | 12.6 | 172941 |
+| 1/3 cup frozen peas | 45 | 35 | 2.3 | 170017 |
+| 2 tsp soy sauce | 11 | 6 | 0.9 | 174277 |
+| 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
+| 1/4 tsp garlic powder | 1 | 3 | 0.2 | 171325 |
+| **Total** | | **472** | **31.8** | |

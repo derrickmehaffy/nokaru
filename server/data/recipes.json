@@ -1677,5 +1677,612 @@
       "lunch",
       "quick"
     ]
+  },
+  {
+    "title": "Turkey patty, egg and cheese muffins",
+    "summary": "Make four breakfast sandwiches at once: sage turkey patties, a folded egg and cheddar on English muffins. They reheat from the fridge in a minute.",
+    "ingredients": [
+      {
+        "qty": "1 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "ground sage"
+      },
+      {
+        "qty": "1/2 tsp each",
+        "name": "garlic powder and onion powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "maple syrup"
+      },
+      {
+        "qty": "4",
+        "name": "large eggs"
+      },
+      {
+        "qty": "4",
+        "name": "English muffins, split"
+      },
+      {
+        "qty": "2 oz",
+        "name": "cheddar (4 thin slices)"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Mix the turkey with the sage, garlic powder, onion powder, maple syrup, salt and pepper; shape 4 thin patties a little wider than the muffins.",
+      "Cook the patties in a nonstick pan, 4 minutes a side, until cooked through (165°F / 74°C inside).",
+      "Beat the eggs with a pinch of salt and cook as a thin omelet over low heat; cut into 4 squares and fold each.",
+      "Toast the muffins and stack each with a patty, egg and cheese.",
+      "To prep: wrap and refrigerate up to 4 days; microwave 60–90 seconds."
+    ],
+    "prepMinutes": 30,
+    "servings": 4,
+    "caloriesPerServing": 430,
+    "proteinPerServing": 36,
+    "tags": [
+      "breakfast",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Steak and egg breakfast tacos",
+    "summary": "Seared sirloin and soft scrambled eggs in warm corn tortillas with salsa. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "4 oz",
+        "name": "top sirloin steak, raw weight, diced small"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "3",
+        "name": "corn tortillas"
+      },
+      {
+        "qty": "3 tbsp",
+        "name": "salsa"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "fresh cilantro or parsley (optional)"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Season the steak and sear in a hot nonstick pan, 3 minutes; push to one side.",
+      "Pour the beaten eggs into the empty side and stir gently until just set.",
+      "Warm the tortillas in a dry pan or the microwave.",
+      "Fill with the steak and eggs; top with salsa and herbs."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 560,
+    "proteinPerServing": 41,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Egg white, spinach and feta wrap",
+    "summary": "A big, light wrap: fluffy egg whites, wilted spinach and salty feta in a toasted tortilla.",
+    "ingredients": [
+      {
+        "qty": "3/4 cup",
+        "name": "liquid egg whites"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "1 cup",
+        "name": "baby spinach"
+      },
+      {
+        "qty": "1 oz",
+        "name": "feta, crumbled"
+      },
+      {
+        "qty": "1",
+        "name": "large (10\") flour tortilla"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "cherry tomatoes, quartered"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Wilt the spinach in a nonstick pan, 1 minute.",
+      "Add the egg whites and whole egg, beaten together; stir until softly set. Season.",
+      "Pile onto the tortilla with the feta and tomatoes, roll up, and toast seam-side down 1 minute."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 470,
+    "proteinPerServing": 37,
+    "tags": [
+      "breakfast",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Cottage cheese oat pancakes",
+    "summary": "Blender pancakes from cottage cheese, eggs and oats: fluffy, with no cottage cheese texture left. Berries and a little syrup on top.",
+    "ingredients": [
+      {
+        "qty": "3/4 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "rolled oats"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "baking powder"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "cinnamon"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "strawberries, sliced"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "maple syrup"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "butter, for the pan"
+      }
+    ],
+    "steps": [
+      "Blend the cottage cheese, eggs, oats, baking powder and cinnamon until smooth; rest 3 minutes.",
+      "Cook 1/4-cup pancakes in a lightly buttered nonstick pan over medium heat, 2 minutes a side.",
+      "Serve with the strawberries and syrup."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 530,
+    "proteinPerServing": 36,
+    "tags": [
+      "breakfast"
+    ]
+  },
+  {
+    "title": "Vanilla protein French toast",
+    "summary": "Thick toast soaked in an egg and vanilla-protein custard, with banana slices. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1/2 scoop",
+        "name": "PEScience vanilla protein powder"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "cinnamon"
+      },
+      {
+        "qty": "2 slices",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "1/2",
+        "name": "banana, sliced"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter, for the pan"
+      }
+    ],
+    "steps": [
+      "Whisk the eggs, milk, protein powder and cinnamon until no lumps remain.",
+      "Soak each slice of bread 20 seconds a side.",
+      "Cook in the butter over medium heat, 3 minutes a side, until golden and set.",
+      "Top with the banana."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 480,
+    "proteinPerServing": 35,
+    "tags": [
+      "breakfast",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Egg and potato breakfast bake",
+    "summary": "A sheet of eggs, crisp potatoes, peppers and cheddar, cut into six squares for the week.",
+    "ingredients": [
+      {
+        "qty": "10",
+        "name": "large eggs"
+      },
+      {
+        "qty": "2 cups",
+        "name": "liquid egg whites"
+      },
+      {
+        "qty": "1 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1 lb",
+        "name": "russet potatoes, diced small"
+      },
+      {
+        "qty": "1",
+        "name": "red bell pepper, diced"
+      },
+      {
+        "qty": "4 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "garlic powder and smoked paprika"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 400°F (200°C). Toss the potatoes with the oil and roast in a greased 9×13\" dish for 20 minutes.",
+      "Blend or whisk the eggs, egg whites, cottage cheese, milk, garlic powder, paprika, salt and pepper.",
+      "Scatter the pepper over the potatoes, pour in the eggs, and top with the cheddar.",
+      "Bake until the centre is set, 25–30 minutes. Cool 5 minutes and cut into 6."
+    ],
+    "prepMinutes": 60,
+    "servings": 6,
+    "caloriesPerServing": 350,
+    "proteinPerServing": 30,
+    "tags": [
+      "breakfast",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Turkey and pepper scramble with toast",
+    "summary": "Deli turkey and sweet peppers folded into soft eggs, with buttered toast. Ten minutes, one pan.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs"
+      },
+      {
+        "qty": "3 oz",
+        "name": "deli turkey breast, chopped"
+      },
+      {
+        "qty": "1/2",
+        "name": "green or red bell pepper, diced"
+      },
+      {
+        "qty": "1 slice",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Soften the pepper in the butter, 3 minutes; add the turkey to warm, 1 minute.",
+      "Pour in the beaten eggs and stir gently over low heat until just set. Season.",
+      "Serve with the toast."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 430,
+    "proteinPerServing": 36,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Peanut butter protein waffles",
+    "summary": "Crisp oat waffles with protein powder in the batter and a peanut butter drizzle. Leftovers freeze and toast well. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1/2 cup",
+        "name": "rolled oats, blended to flour"
+      },
+      {
+        "qty": "1 scoop",
+        "name": "PEScience vanilla protein powder"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "1/3 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "baking powder"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "peanut butter, warmed"
+      },
+      {
+        "qty": "1/2",
+        "name": "banana, sliced"
+      }
+    ],
+    "steps": [
+      "Blend or whisk the oat flour, protein powder, egg, milk and baking powder into a thick batter.",
+      "Cook in a greased, heated waffle iron until crisp, 4–5 minutes (makes 2 small waffles).",
+      "Drizzle with the warmed peanut butter and top with the banana."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 530,
+    "proteinPerServing": 43,
+    "tags": [
+      "breakfast",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Black bean and egg breakfast quesadilla",
+    "summary": "Scrambled eggs, black beans and cheddar crisped in a tortilla. Salsa for dipping.",
+    "ingredients": [
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "liquid egg whites"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "black beans, rinsed"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "1",
+        "name": "medium (8\") flour tortilla"
+      },
+      {
+        "qty": "3 tbsp",
+        "name": "salsa"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Scramble the eggs and egg whites until just set; season.",
+      "Lay the tortilla in a dry pan, cover half with cheese, the beans and the eggs; fold.",
+      "Cook 2 minutes a side until crisp; cut into wedges and serve with salsa."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 540,
+    "proteinPerServing": 41,
+    "tags": [
+      "breakfast",
+      "quick"
+    ]
+  },
+  {
+    "title": "Chocolate peanut butter protein shake",
+    "summary": "Tastes like a peanut butter cup. Cocoa turns the vanilla powder chocolate. Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label.",
+    "ingredients": [
+      {
+        "qty": "1 scoop",
+        "name": "PEScience vanilla protein powder"
+      },
+      {
+        "qty": "1 cup",
+        "name": "2% milk"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "unsweetened cocoa powder"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "peanut butter"
+      },
+      {
+        "qty": "1/2",
+        "name": "frozen banana"
+      },
+      {
+        "qty": "4–5",
+        "name": "ice cubes"
+      }
+    ],
+    "steps": [
+      "Blend everything until smooth, about 30 seconds."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 400,
+    "proteinPerServing": 38,
+    "tags": [
+      "breakfast",
+      "snack",
+      "quick",
+      "protein-powder"
+    ]
+  },
+  {
+    "title": "Turkey, egg and cheese bagel",
+    "summary": "A deli-style bagel sandwich: a folded egg, sliced turkey and melted cheddar.",
+    "ingredients": [
+      {
+        "qty": "1",
+        "name": "plain bagel (about 3.5 oz)"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "2 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1 slice",
+        "name": "cheddar (2/3 oz)"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Toast the bagel.",
+      "Beat the eggs and cook as a thin omelet; fold to bagel size.",
+      "Warm the turkey in the same pan, top with the cheese to melt, and stack it all in the bagel."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 540,
+    "proteinPerServing": 36,
+    "tags": [
+      "breakfast",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Cottage cheese with pineapple and almonds",
+    "summary": "No cooking: creamy cottage cheese, sweet pineapple and a crunch of almonds.",
+    "ingredients": [
+      {
+        "qty": "1 cup",
+        "name": "2% cottage cheese"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "pineapple chunks"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "sliced almonds"
+      },
+      {
+        "qty": "",
+        "name": "cinnamon (optional)"
+      }
+    ],
+    "steps": [
+      "Spoon the cottage cheese into a bowl and top with the pineapple and almonds."
+    ],
+    "prepMinutes": 2,
+    "servings": 1,
+    "caloriesPerServing": 280,
+    "proteinPerServing": 26,
+    "tags": [
+      "breakfast",
+      "snack",
+      "quick"
+    ]
+  },
+  {
+    "title": "Breakfast fried rice with turkey and peas",
+    "summary": "Leftover rice crisped up with eggs, deli turkey and peas. A good use for meal-prep rice.",
+    "ingredients": [
+      {
+        "qty": "3/4 cup",
+        "name": "cooked white rice (day-old is best)"
+      },
+      {
+        "qty": "2",
+        "name": "large eggs"
+      },
+      {
+        "qty": "3 oz",
+        "name": "deli turkey breast, chopped"
+      },
+      {
+        "qty": "1/3 cup",
+        "name": "frozen peas"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "sesame oil"
+      },
+      {
+        "qty": "1/4 tsp",
+        "name": "garlic powder"
+      }
+    ],
+    "steps": [
+      "Heat the sesame oil in a nonstick pan over high heat; fry the rice until it starts to crisp, 3 minutes.",
+      "Add the turkey, peas and garlic powder for 2 minutes.",
+      "Push everything aside, scramble the eggs in the space, then toss together with the soy sauce."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 470,
+    "proteinPerServing": 32,
+    "tags": [
+      "breakfast",
+      "lunch",
+      "quick"
+    ]
   }
 ]

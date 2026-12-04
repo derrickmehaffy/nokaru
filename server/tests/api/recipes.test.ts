@@ -265,4 +265,12 @@ describe('seed library growth (batches after the first 25)', () => {
     expect(by['Cheeseburger skillet macaroni']).toMatchObject({ caloriesPerServing: 620, proteinPerServing: 52, servings: 4 });
     expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 39, servings: 4 });
   });
+
+  it('carry the batch 2 values (spot checks against recipes.sources.md)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(seed.length).toBeGreaterThanOrEqual(50);
+    expect(by['Egg and potato breakfast bake']).toMatchObject({ caloriesPerServing: 350, proteinPerServing: 30, servings: 6 });
+    expect(by['Chocolate peanut butter protein shake']).toMatchObject({ caloriesPerServing: 400, proteinPerServing: 38 });
+    expect(by['Cottage cheese with pineapple and almonds']).toMatchObject({ caloriesPerServing: 280, proteinPerServing: 26 });
+  });
 });
