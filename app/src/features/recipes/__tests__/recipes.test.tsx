@@ -140,6 +140,7 @@ describe('Recipes tab', () => {
     await fireEvent.press(await screen.findByRole('button', { name: /^Protein oats/ }));
     expect(await screen.findByText('Stir in the whey.')).toBeOnTheScreen();
     expect(screen.getByText('Rolled oats')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     await fireEvent.press(screen.getByRole('button', { name: 'More servings' }));
     await waitFor(() => expect(screen.getByTestId('recipe-servings')).toHaveTextContent('1.5'));
     expect(screen.getByTestId('recipe-total')).toHaveTextContent('= 600 kcal · 52.5 g protein · Fits');
@@ -157,7 +158,21 @@ describe('Recipes tab', () => {
       description: 'Protein oats',
       items: [{ name: 'Protein oats', portion: '1.5 × serving', calories: 600, proteinG: 52.5 }],
     });
-    expect(await screen.findByText('Big lasagna')).toBeOnTheScreen();
+    // It stays on the recipe, with Undo (QA 2's UX audit)
+    expect(await screen.findByText('Added to Breakfast')).toBeOnTheScreen();
+    expect(screen.getByText('Stir in the whey.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(0));
+  });
+
+  it('one tap on the log bar logs nothing: it only opens the sheet (QA 2: the tab-bar tap)', async () => {
+    await renderRouter(routes, { initialUrl: '/recipe/rec-oats' });
+    await screen.findByText('Stir in the whey.');
+    expect(screen.getByTestId('recipe-log-bar-summary')).toHaveTextContent('1 serving · 400 kcal · 35 g');
+    expect(screen.queryByRole('button', { name: 'I made this' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
+    expect(await screen.findByRole('button', { name: 'I made this' })).toBeOnTheScreen();
+    expect(db.select().from(outbox).all()).toHaveLength(0);
   });
 
   it('logs in the meal for the time of day, whatever the tags', async () => {
@@ -165,6 +180,8 @@ describe('Recipes tab', () => {
     list.mockResolvedValue([{ ...LASAGNA, tags: ['dinner', 'lunch'] }]);
     setClock(() => at('12:30'));
     await renderRouter(routes, { initialUrl: '/recipe/rec-lasagna' });
+    await screen.findByText('Big lasagna');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     expect(await screen.findByRole('radio', { name: 'Lunch' })).toBeChecked();
     await fireEvent.press(screen.getByRole('button', { name: 'I made this' }));
     await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
@@ -174,6 +191,8 @@ describe('Recipes tab', () => {
   it('lets the meal be changed before saving', async () => {
     setClock(() => at('12:30'));
     await renderRouter(routes, { initialUrl: '/recipe/rec-oats' });
+    await screen.findByText('Stir in the whey.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     await fireEvent.press(await screen.findByRole('radio', { name: 'Snack' }));
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Snack' })).toBeChecked());
     expect(screen.getByRole('radio', { name: 'Lunch' })).not.toBeChecked();
@@ -185,6 +204,7 @@ describe('Recipes tab', () => {
   it('keeps the servings between ½ and 10', async () => {
     await renderRouter(routes, { initialUrl: '/recipe/rec-oats' });
     await screen.findByText('Stir in the whey.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Fewer servings' }));
     await waitFor(() => expect(screen.getByTestId('recipe-servings')).toHaveTextContent('0.5'));
     expect(screen.getByRole('button', { name: 'Fewer servings' })).toBeDisabled();
