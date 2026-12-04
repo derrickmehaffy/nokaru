@@ -152,6 +152,20 @@ describe('seed data conventions', () => {
       expect(r.summary).not.toMatch(/unverified|assume/i);
     }
   });
+
+  it('the protein powder uses the one generic line, and every added powder recipe has the per-scoop summary', () => {
+    const line = "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)";
+    const sentence = "Macros use about 120 kcal and 24 g protein per scoop; check your tub's label.";
+    seed.forEach((r, i) => {
+      const lines = r.ingredients.filter((ing) => /protein powder|whey protein/.test(ing.name));
+      expect([r.title, lines.every((ing) => ing.name === line)]).toEqual([r.title, true]);
+      expect([r.title, /\d+ g scoop/.test(JSON.stringify([r.summary, r.ingredients]))]).toEqual([r.title, false]);
+      // The first 25 are the first seed and stay as shipped; the recipes after them say it in the summary.
+      if (i >= 25 && (lines.length > 0 || r.tags.includes('protein-powder'))) {
+        expect([r.title, r.summary.includes(sentence)]).toEqual([r.title, true]);
+      }
+    });
+  });
 });
 
 describe('ingredient wording changed after it was seeded', () => {
@@ -423,6 +437,18 @@ const SHIPPED_TITLES: readonly string[] = [
   "Steak and potato meal-prep boxes",
   "Italian turkey pasta salad",
   "Taco beef stuffed sweet potatoes",
+  "Turkey breakfast burrito bowl",
+  "Steak and egg English muffin sandwich",
+  "Chocolate protein milk",
+  "Roast beef pickle roll-ups",
+  "Peanut butter protein dip with apple slices",
+  "Cottage cheese stuffed mini peppers",
+  "Turkey taco pasta skillet",
+  "Turkey meatballs in creamy gravy with egg noodles",
+  "Beef and broccoli noodles",
+  "Beef burrito skillet with rice",
+  "Tuna, egg and potato salad plate",
+  "BBQ beef sliders with crunchy slaw",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
