@@ -11,6 +11,7 @@ import { Nutrients, PhotoEstimate } from '@nokaru/shared';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** The longest side sent (the model's own limit; the server caps uploads at 4 MB). */
 export const LABEL_PHOTO_MAX_SIDE = 1568;
@@ -40,7 +41,7 @@ export async function pickLabelPhoto(source: LabelPhotoSource): Promise<PickedPh
     if (!asset) return { ok: false, reason: 'cancelled' };
     return { ok: true, uri: asset.uri, width: asset.width, height: asset.height };
   } catch (e) {
-    console.warn('label photo: could not take or pick a photo', e);
+    console.warn('label photo: could not take or pick a photo', errorKind(e));
     return { ok: false, reason: 'failed' };
   }
 }
@@ -70,7 +71,7 @@ export function discardCachedPhoto(uri: string | undefined): void {
     const file = new File(uri);
     if (file.exists) file.delete();
   } catch (e) {
-    console.warn('label photo: could not delete a cached photo', e instanceof Error ? e.message : e);
+    console.warn('label photo: could not delete a cached photo', errorKind(e));
   }
 }
 
@@ -158,7 +159,7 @@ export async function readLabelPhoto(jpeg: Uint8Array, signal?: AbortSignal): Pr
     };
   } catch (e) {
     // The error only: never the photo or what was read
-    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('label photo: read failed', e instanceof Error ? e.message : e);
+    if (!(e instanceof ApiError) || e.kind === 'offline') console.warn('label photo: read failed', errorKind(e));
     return { ok: false, message: labelReadMessage(e) };
   }
 }

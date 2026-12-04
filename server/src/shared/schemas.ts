@@ -1326,6 +1326,12 @@ const ProfileBase = z.object({
   medicationMode: z.boolean().optional(),
   medicationStartDate: Nullable(LocalDate),
   /**
+   * The eating-disorder setting (profile.md `eatingDisorderSafe`, food-ideas.md Q2): true hides the
+   * taste profile, the better-order cards and any fasting line in the apps. Left out of a write:
+   * unchanged. Never on the Claude connector (no tool can read or write it).
+   */
+  eatingDisorderSafe: z.boolean().optional(),
+  /**
    * The starting-targets formula (targets-v2.md): the literals 1 or 2, or null (= 1). Left out of a
    * PUT: unchanged. The app sends it only when a change carries it, and only with the
    * `targetsVersion` flag.
@@ -1400,6 +1406,8 @@ export const Profile = ProfileFields.extend({
   // Always sent by the server; optional in the type so app fixtures typed before S-CI3 still compile
   medicationMode: z.boolean().optional(),
   medicationStartDate: LocalDate.nullable().optional(),
+  /** Always sent by the server (false until set); optional so older fixtures still compile. */
+  eatingDisorderSafe: z.boolean().optional(),
   favoriteRecipes: z.array(DocumentId),
   /** Always sent by the server; optional so fixtures from before REC-04 still compile. */
   hiddenRecipes: z.array(DocumentId).optional(),

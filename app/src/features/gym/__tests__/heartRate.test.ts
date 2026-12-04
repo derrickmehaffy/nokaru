@@ -92,7 +92,7 @@ describe('windows', () => {
 });
 
 describe('reading a session', () => {
-  const totals = (t: Partial<WindowTotals>): WindowTotals => ({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [], ...t });
+  const totals = (t: Partial<WindowTotals>): WindowTotals => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [], ...t });
   const session = {
     startedAt: iso(T0),
     endedAt: iso(T0 + 30 * M),
@@ -145,7 +145,7 @@ describe('re-reads', () => {
   const found = () =>
     setHcForTests({
       grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']),
-      workoutWindowTotals: async () => ({ avgHr: 120, maxHr: 150, activeKcal: null, distanceM: null, origins: [ZEPP] }),
+      workoutWindowTotals: async () => ({ avgHr: 120, maxHr: 150, activeKcal: null, totalKcal: null, distanceM: null, origins: [ZEPP] }),
       heartRateSamples: async (from: string) => series(Date.parse(from), Date.parse(from) + 20 * M, () => 120),
     });
 
@@ -187,7 +187,7 @@ describe('re-reads', () => {
   it('at most every 10 minutes; a review opening reads its own session at once, up to 30 days back', async () => {
     const db = createMemoryDb();
     db.insert(workoutSessions).values([row('old', NOW - 5 * 86_400_000)] as never).run();
-    const read = jest.fn(async () => ({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [] }));
+    const read = jest.fn(async () => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] }));
     setHcForTests({ grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']), workoutWindowTotals: read, heartRateSamples: async () => [] });
     await rereadGymNumbers(db, NOW);
     expect(read).not.toHaveBeenCalled(); // 5 days: outside the foreground window
@@ -204,7 +204,7 @@ describe('re-reads', () => {
     const samples = jest.fn(async () => [] as HrSample[]);
     setHcForTests({
       grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']),
-      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [] }),
+      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] }),
       heartRateSamples: samples,
     });
     await rereadGymNumbers(db, NOW);
@@ -223,7 +223,7 @@ describe('re-reads', () => {
     db.insert(workoutSessions).values([row('recent', NOW - 3_600_000)] as never).run();
     setHcForTests({
       grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']),
-      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [] }),
+      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] }),
       heartRateSamples: async () => [],
     });
     await expect(rereadGymNumbers(db, NOW)).resolves.toBe(0);

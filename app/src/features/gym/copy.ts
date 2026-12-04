@@ -707,6 +707,15 @@ export const copy = {
   // App copy, new for sign-off: the two choices.
   'settings.bodyFigure.male': 'Male',
   'settings.bodyFigure.female': 'Female',
+
+  // The recovery hint's line on the gym day and Today's gym card (P11; the line, "Go lighter today",
+  // "Why?" and "Not today" are App 2's recoveryCopy). Words only: no numbers, scores or diagnosis.
+  'recovery.lighter.on': 'Going lighter today: a set fewer on each lift. The plan stays as it is.',
+  'recovery.lighter.undo': 'Undo',
+  'recovery.lighter.undo.a11y': 'Back to the full session',
+  'recovery.lighter.a11y.hint': 'Takes a set off each lift today only. The plan stays as it is.',
+  'recovery.why.a11y.hint': 'Opens what this hint compares',
+  'recovery.notToday.a11y.hint': 'Hides this until tomorrow',
 } as const;
 
 export type CopyKey = keyof typeof copy;

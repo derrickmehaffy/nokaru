@@ -7,6 +7,7 @@ import { Icon } from '@/ui/Icon';
 import { groupThousands, HERO_MAX_SCALE, type HeroState } from './logic';
 import { ProteinBar } from './ProteinBar';
 import { SegmentBar } from './SegmentBar';
+import { weekAverageCopy, type WeekAverage } from './weekAverage';
 
 
 /**
@@ -20,6 +21,7 @@ export function Hero({
   segments,
   proteinG,
   proteinTarget,
+  week,
   onOpen,
 }: {
   state: HeroState | null;
@@ -28,6 +30,8 @@ export function Hero({
   segments: number[];
   proteinG: number;
   proteinTarget: number | null;
+  /** The past 7 days' average against the target (weekly-budget.md K1); null with too few logged days. */
+  week?: WeekAverage | null;
   /** Tapping the total opens the nutrition details (owner request). */
   onOpen?: () => void;
 }) {
@@ -97,6 +101,16 @@ export function Hero({
       {state?.kind === 'over' ? (
         <Text maxFontSizeMultiplier={HERO_MAX_SCALE} style={[caption, { color: t.muted }]}>
           The week is what counts.
+        </Text>
+      ) : null}
+      {week && target != null ? (
+        <Text
+          testID="hero-week"
+          maxFontSizeMultiplier={HERO_MAX_SCALE}
+          accessibilityLabel={weekAverageCopy.a11y(groupThousands(week.avgKcal), week.days, groupThousands(target))}
+          style={[caption, { color: t.muted }]}
+        >
+          {weekAverageCopy.line(groupThousands(week.avgKcal), week.days, groupThousands(target))}
         </Text>
       ) : null}
       <ProteinBar proteinG={proteinG} target={proteinTarget} />

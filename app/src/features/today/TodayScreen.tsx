@@ -23,6 +23,8 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import type { ShownHint } from '@/features/gym/RecoveryLine';
+import { RecoveryInfoSheet } from '@/features/health/recovery/hint';
 import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
 import { TodaySessionRow } from '@/features/gym/TodaySessionRow';
 import type { Slot } from '@/data/schema';
@@ -125,7 +127,7 @@ export function TodayScreen() {
   const units = profile?.units ?? 'imperial';
 
   const localDate = useLocalDate(tz);
-  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers } = useTodayData(db, localDate);
+  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers, week } = useTodayData(db, localDate);
   const favoriteRecipes = useFavoriteRecipes();
 
   // --- toast + deferred delete -------------------------------------------------
@@ -364,6 +366,7 @@ export function TodayScreen() {
       segments={segments}
       proteinG={sum.proteinG}
       proteinTarget={targets?.proteinG ?? null}
+      week={week}
       onOpen={() => router.push('/nutrition?period=day' as Href)}
     />
   );
@@ -381,7 +384,9 @@ export function TodayScreen() {
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
   // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
-  // its gym button the gym picker; Resume and the readiness check open Move.
+  // its gym button the gym picker; Resume and the readiness check open Move. Its recovery hint's
+  // "Why?" opens the sheet here, at screen level (COMMON §3: never inside a card).
+  const [recoveryWhy, setRecoveryWhy] = useState<ShownHint | null>(null);
   const workoutEl = (
     <TodayWorkoutCard
       db={db}
@@ -389,6 +394,7 @@ export function TodayScreen() {
       onOpen={() => router.push('/move')}
       onPlan={() => router.push('/gym/plan')}
       onAddGym={() => router.push('/settings/gyms/add')}
+      onRecoveryWhy={setRecoveryWhy}
     />
   );
   const listEl = (
@@ -467,6 +473,7 @@ export function TodayScreen() {
       {targetsSheet && targetsUpdate ? (
         <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
       ) : null}
+      {recoveryWhy ? <RecoveryInfoSheet hint={recoveryWhy} onClose={() => setRecoveryWhy(null)} /> : null}
     </View>
   );
 }

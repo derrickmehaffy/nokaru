@@ -170,6 +170,12 @@ export async function listAllOwned<T extends Record<string, unknown>>(strapi: Co
 /** Profile fields any grant may read: preferences the tools need for dates and units, not targets. */
 export const PROFILE_PREFERENCES = ['timezone', 'units'];
 
+/**
+ * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
+ * build notes): the eating-disorder setting. A tool asking for one gets an error, never the value.
+ */
+export const PROFILE_NEVER_ON_CONNECTOR = ['eatingDisorderSafe'];
+
 /** The user's own profile fields (the end-users profile), or null before setup. */
 export async function getOwnProfile(strapi: Core.Strapi, userDocumentId: string, fields: string[]): Promise<Record<string, unknown> | null> {
   return (await strapi.plugin('end-users').service('profile').findForUser(userDocumentId, { fields })) as Record<string, unknown> | null;
@@ -241,8 +247,10 @@ export const ownedReaders =
       list: (uid, opts) => listOwned(strapi, uid, reader, opts),
       listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),
       get: (uid, documentId, fields) => getOwned(strapi, uid, reader, documentId, fields),
-      // Anything beyond the preferences is the targets area
-      profile: (fields) => {
+      // Anything beyond the preferences is the targets area, and the never-fields are refused for
+      // every grant. Async, so a refusal is always a rejected promise
+      profile: async (fields) => {
+        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f))) throw new Error('That profile field is not available to connected apps.');
         if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
         return getOwnProfile(strapi, grant.userDocumentId, fields);
       },

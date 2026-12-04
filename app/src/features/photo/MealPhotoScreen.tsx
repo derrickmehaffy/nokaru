@@ -27,6 +27,7 @@ import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
 import { adjustmentText, MAX_PHOTO_NOTE, queueMealPhoto, readMealPhoto, sameNumbers, saveMealPhoto, type MealRead } from './mealPhoto';
 import { MAX_PLACE, readReceiptPhoto, RECEIPT_COPY, receiptDescription, saveReceiptMeal, type PhotoKind } from './receipt';
+import { errorKind } from '@/features/meal/logSafe';
 
 interface RowDraft {
   name: string;
@@ -133,7 +134,7 @@ export function MealPhotoScreen() {
       AccessibilityInfo.announceForAccessibility('Saved. It will be estimated when you are back online.');
       leave();
     } catch (e) {
-      console.warn('meal photo: could not queue the photo', e instanceof Error ? e.message : e);
+      console.warn('meal photo: could not queue the photo', errorKind(e));
       say("Couldn't save that photo · try again or type the meal");
     }
   };
@@ -158,7 +159,7 @@ export function MealPhotoScreen() {
     try {
       jpeg = await prepareLabelPhoto(picked);
     } catch (e) {
-      console.warn('meal photo: could not prepare the photo', e);
+      console.warn('meal photo: could not prepare the photo', errorKind(e));
       say("Couldn't use that photo · try another");
       return;
     }
@@ -224,7 +225,7 @@ export function MealPhotoScreen() {
         await saveReceiptMeal(db, { description: receiptDescription(place, parsed.items), items: parsed.items, slot, tz, at: at.getTime() });
         leave();
       } catch (e) {
-        console.warn('receipt photo: could not save', e instanceof Error ? e.message : e);
+        console.warn('receipt photo: could not save', errorKind(e));
         setStage({ ...stage, kind: 'review' });
         setError("Couldn't save that · try again");
       }

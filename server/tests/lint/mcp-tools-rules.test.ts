@@ -36,6 +36,13 @@ describe('MCP tool lint rules', () => {
     expect(await lint(code)).toContain('no-restricted-syntax');
   });
 
+  it.each([
+    ['a string', "export const f = (ctx: any) => ctx.read.profile(['eatingDisorderSafe']);\n"],
+    ['a property', "export const f = (p: any) => p.eatingDisorderSafe;\n"],
+  ])('profile.md: naming the eating-disorder setting (%s) fails lint', async (_name, code) => {
+    expect(await lint(code)).toContain('no-restricted-syntax');
+  });
+
   it('M7b: the insert-only writers pass lint', async () => {
     expect(await lint("export const f = (w: { logWeight(): Promise<void>; markDayOff(): Promise<void> }) => w.logWeight().then(() => w.markDayOff());\n")).not.toContain('no-restricted-syntax');
   });

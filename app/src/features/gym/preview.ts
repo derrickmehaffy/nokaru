@@ -20,6 +20,7 @@ import { formatWeight, spokenWeight } from './plan';
 import { profileToday } from './profileDate';
 import { firstTimeLine, todayHint } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
+import { recoveryDayFor } from './recoveryDay';
 
 /** What a new session is built from: initDraft and the preview both read these, the same way. */
 export interface StartInputs {
@@ -32,6 +33,8 @@ export interface StartInputs {
   lastAt: Record<string, LastWeightAt>;
   last: Record<string, LastWeight>;
   holdIncrease: boolean;
+  /** "Go lighter today" from the recovery hint, for this date only (recoveryDay.ts). */
+  lighter: boolean;
 }
 
 export function startInputs(db: Db, now: number = clockNow()): StartInputs {
@@ -49,6 +52,7 @@ export function startInputs(db: Db, now: number = clockNow()): StartInputs {
     last: nearestLast(lastAt),
     // A readiness result that says start light: no increase is pre-filled (PM).
     holdIncrease: holdsIncrease(getReadiness()),
+    lighter: recoveryDayFor(localDate).lighter,
   };
 }
 
@@ -174,7 +178,8 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const variantId = x.exercise;
     const info = exerciseInfo(variantId) ?? main;
     const [lo, hi] = info.repRange;
-    const n = setsFor({ planWeek, exercise: variantId, lighterWeek: false }).requiredSets;
+    // The plan week's sets, or the lighter version's (Go lighter today).
+    const n = setsFor({ planWeek, exercise: variantId, lighterWeek: draft.lighter === true }).requiredSets;
     const sets = fmt('plan.sets', { sets: n, lo, hi });
     const last = inputs.last[variantId];
     const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true };

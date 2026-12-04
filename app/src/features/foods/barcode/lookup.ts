@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { ApiError, apiFetch } from '@/api/client';
 
 import { isValidGtin } from './gtin';
+import { errorKind } from '@/features/meal/logSafe';
 
 // Either number may be null (contract §1: a value out of bounds is dropped, never clamped)
 const Numbers = z.object({
@@ -138,7 +139,7 @@ export async function lookupBarcode(code: string, signal?: AbortSignal): Promise
       if (e.code === 'invalid_barcode') return { kind: 'invalid' };
     }
     // The error only: never the barcode with anything else
-    console.warn('barcode: lookup failed', e instanceof Error ? e.message : e);
+    console.warn('barcode: lookup failed', errorKind(e));
     return { kind: 'unavailable' };
   }
 }

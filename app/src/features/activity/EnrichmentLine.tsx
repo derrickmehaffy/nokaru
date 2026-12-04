@@ -24,6 +24,7 @@ export function EnrichmentLine({ e, units }: { e: ActivityEnrichment; units: 'im
   if (e.avgHr != null) parts.push(activityCopy.avgHr(e.avgHr));
   if (e.maxHr != null) parts.push(activityCopy.maxHr(e.maxHr));
   if (e.activeKcal != null) parts.push(activityCopy.kcal(Math.round(e.activeKcal)));
+  else if (e.totalKcal != null) parts.push(activityCopy.totalKcal(Math.round(e.totalKcal)));
   if (e.distanceM != null) parts.push(units === 'metric' ? activityCopy.km(e.distanceM / 1000) : activityCopy.mi(e.distanceM / 1609.344));
   const from = sourceNames(e.from);
   return (

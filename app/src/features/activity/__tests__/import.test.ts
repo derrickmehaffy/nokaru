@@ -34,7 +34,7 @@ const hc = (records: HcExercise[], grants: ImportGrants = { exercise: true, hist
     grantedImportReads: async () => grants,
     exerciseSessions: sessions,
     grantedWorkoutReads: async () => reads,
-    workoutWindowTotals: async () => ({ avgHr: 141, maxHr: 166, activeKcal: null, distanceM: 5012.3, origins: [ZEPP] }),
+    workoutWindowTotals: async () => ({ avgHr: 141, maxHr: 166, activeKcal: null, totalKcal: null, distanceM: 5012.3, origins: [ZEPP] }),
   });
 };
 const ops = (db: ReturnType<typeof createMemoryDb>) => db.select().from(outbox).all();

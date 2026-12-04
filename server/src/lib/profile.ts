@@ -39,6 +39,7 @@ export const PROFILE_FIELDS = [
   'hiddenRecipes',
   'medicationMode',
   'medicationStartDate',
+  'eatingDisorderSafe',
   'targetsVersion',
   'stepRampCap',
 ] as const;
@@ -86,6 +87,8 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     mcpSharing: row.mcpSharing === true,
     medicationMode: row.medicationMode === true,
     medicationStartDate: row.medicationStartDate ? day(row.medicationStartDate) : null,
+    // profile.md: the eating-disorder setting, false until the user turns it on
+    eatingDisorderSafe: row.eatingDisorderSafe === true,
     // targets-v2.md: 1 or 2, else null (version 1)
     targetsVersion: row.targetsVersion === 1 || row.targetsVersion === 2 ? row.targetsVersion : null,
     // profile.md: the ramp's ceiling, or null (8,000)

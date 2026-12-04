@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
 
 import { pickLabelPhoto, prepareLabelPhoto, readLabelPhoto, type LabelPhotoSource, type LabelRead, type LabelReadResult } from './labelPhoto';
+import { errorKind } from '@/features/meal/logSafe';
 
 export function useLabelPhotoRead() {
   const [state, setState] = useState<{ busy: boolean; note: string | null }>({ busy: false, note: null });
@@ -40,7 +41,7 @@ export function useLabelPhotoRead() {
     try {
       result = await readLabelPhoto(await prepareLabelPhoto(picked), controller.signal);
     } catch (e) {
-      console.warn('label photo: could not prepare the photo', e);
+      console.warn('label photo: could not prepare the photo', errorKind(e));
       result = { ok: false, message: "Couldn't use that photo · try another" };
     }
     // Stopped (the form closed, or another photo taken) meanwhile: this read is dropped
