@@ -78,7 +78,7 @@ the server alike.
 ```json
 {
   "cuisines": ["korean", "indian"],
-  "proteins": [{ "item": "tofu", "rating": "love" }, { "item": "lentils", "rating": "like" }, { "item": "shellfish", "rating": "avoid" }],
+  "proteins": [{ "item": "tofu", "rating": "love" }, { "item": "lentils", "rating": "like" }, { "item": "beef", "rating": "limited" }],
   "dairy": [{ "item": "cottageCheese", "rating": "hiddenOnly" }],
   "avoid": [{ "item": "Okra", "scope": "any" }, { "item": "Celery", "scope": "visible" }],
   "textures": ["slimy"],
