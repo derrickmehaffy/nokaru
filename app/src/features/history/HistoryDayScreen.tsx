@@ -102,8 +102,10 @@ export function HistoryDayScreen({
       });
     showToast(historyCopy['meal.deleted'], unhide, () => {
       deleteMeal(db, clientId)
-        .catch((e: unknown) => console.warn('history: could not delete the meal', e))
-        .finally(unhide);
+        .catch((e: unknown) => {
+          console.warn('history: could not delete the meal', e);
+          unhide();
+        });
     });
   };
 
