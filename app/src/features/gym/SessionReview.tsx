@@ -10,7 +10,7 @@ import { pendingOpState } from '@/data/outbox';
 import { activityCopy } from '@/features/activity/copy';
 import { chipFor, EFFORT_CHIPS, effortCopy } from '@/features/activity/effort';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { askWorkoutReadsOnce } from '@/features/activity/enrichment';
+import { WorkoutReadsAsk } from '@/features/activity/WorkoutReadsAsk';
 import { EnrichmentLine } from '@/features/activity/EnrichmentLine';
 import type { ActivityEnrichment } from '@/features/activity/schema';
 import { gymRefLabel } from '@/features/gyms/data';
@@ -69,16 +69,15 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const effortOn = useAppConfig((c) => c.sessionEffort);
   const repeat = useRepeatAction(db, row);
   const [editing, setEditing] = useState(false);
-  // Heart rate (design goal 6): asked for the first time here if a workout summary hasn't yet, then
-  // this session read at once (the band may have synced since)
+  // Heart rate (design goal 6): this session read at once when the reads are held (the band may have
+  // synced since). Health Connect's sheet is never opened from here on its own (UX audit): right after
+  // Finish (onDone) the WorkoutReadsAsk line offers it, and from History nothing is asked.
   const finished = !!row?.endedAt;
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     if (!finished) return;
-    void (async () => {
-      await askWorkoutReadsOnce();
-      await rereadGymNumbers(db, clockNow(), { clientId });
-    })();
-  }, [db, clientId, finished]);
+    void rereadGymNumbers(db, clockNow(), { clientId });
+  }, [db, clientId, finished, asked]);
 
   if (!row) {
     return (
@@ -122,6 +121,9 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           </Text>
           {row.enrichment && hasNumbers(row.enrichment) ? <EnrichmentLine e={localEnrichment(row.enrichment)} units={units} /> : null}
         </View>
+
+        {/* Just finished: the one line on why before Health Connect's sheet; never from History */}
+        {onDone && finished ? <WorkoutReadsAsk onAsked={() => setAsked((n) => n + 1)} /> : null}
 
         {/* Under the summary, so it's on the cover screen right after Finish without a scroll; no sheet */}
         {effortOn ? <EffortCard db={db} clientId={clientId} effort={row.effort} /> : null}

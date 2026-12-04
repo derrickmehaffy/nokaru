@@ -9,7 +9,9 @@ tags:
 - clearState
 - runFlow: common/launch.yaml
 - assertVisible: "Sign in"
-- assertVisible: "Welcome back"
+# clearState is a first run: plain "Sign in", never "Welcome back" or "Session expired"
+- assertNotVisible: "Welcome back"
+- assertNotVisible: "Session expired.*"
 # Reachable signed out
 - openLink: "nokaru:///settings/about"
 - extendedWaitUntil:

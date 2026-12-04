@@ -53,6 +53,29 @@ export type AuthNotice =
 
 /** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
 export const ME_CACHE_KEY = 'auth.me';
+/**
+ * Set once an account has signed in on this install (kept across sign-outs). Without it the
+ * sign-in screen is a first run: "Sign in", never "Welcome back" or "Session expired" (UX audit:
+ * a fresh install said both).
+ */
+export const SIGNED_IN_BEFORE_KEY = 'auth.signedInBefore';
+
+/** Whether an account has signed in on this install before (an older install's /api/me cache counts). */
+export function hasSignedInBefore(): boolean {
+  try {
+    return Storage.getItemSync(SIGNED_IN_BEFORE_KEY) === '1' || Storage.getItemSync(ME_CACHE_KEY) != null;
+  } catch {
+    return false;
+  }
+}
+
+function markSignedIn(): void {
+  try {
+    Storage.setItemSync(SIGNED_IN_BEFORE_KEY, '1');
+  } catch (e) {
+    console.warn('auth: could not record the first sign-in', e);
+  }
+}
 export const LOCKOUT_MS = 15 * 60_000;
 /** A 403 re-fetches /api/me at most once per this window (and never while one is in flight). */
 export const FORBIDDEN_REFETCH_COOLDOWN_MS = 5_000;
@@ -180,6 +203,7 @@ async function doRefresh(gen: number): Promise<AuthStatus> {
     }
     const cached = { role: me.role, hasProfile: me.profile != null };
     writeCachedMe(cached);
+    markSignedIn();
     // Today reads targets, timezone and units from the cached profile (offline too).
     if (me.profile) setProfile(me.profile, { fromServer: true });
     useSession.getState().setRole(me.role);
