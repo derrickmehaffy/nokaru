@@ -106,7 +106,8 @@ function PickList({
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
-  const shown = candidates.filter((c) => (filter === 'all' || c.kind === filter) && (!q || c.name.toLowerCase().includes(q)));
+  const inFilter = candidates.filter((c) => filter === 'all' || c.kind === filter);
+  const shown = inFilter.filter((c) => !q || c.name.toLowerCase().includes(q));
   const full = picked.length >= MAX_PICKS;
 
   return (
@@ -141,7 +142,7 @@ function PickList({
           style={[styles.search, { color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface2 }]}
         />
         <View style={[styles.card, { backgroundColor: t.surface }]}>
-          {shown.length === 0 ? <Text style={[body, { color: t.muted }]}>{FILL_COPY.none}</Text> : null}
+          {shown.length === 0 ? <Text style={[body, { color: t.muted }]}>{q && inFilter.length > 0 ? FILL_COPY.noMatch : FILL_COPY.none}</Text> : null}
           {shown.map((c) => {
             const on = picked.includes(c.key);
             const off = !on && full;

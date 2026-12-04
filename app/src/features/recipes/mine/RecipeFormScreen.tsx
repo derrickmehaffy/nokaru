@@ -5,7 +5,7 @@
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { Button } from '@/auth/ui/kit';
@@ -16,6 +16,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { useBackCloses } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
+import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
@@ -68,13 +69,11 @@ function Form({ row }: { row: UserRecipeRow | null }) {
   // The banner is there exactly when the form started from an import.
   const fromImport = banner != null;
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
-  const askDiscard = () =>
-    Alert.alert(IMPORT_COPY.discardTitle, IMPORT_COPY.discardBody, [
-      { text: IMPORT_COPY.discardNo, style: 'cancel' },
-      { text: IMPORT_COPY.discardYes, style: 'destructive', onPress: leave },
-    ]);
-  // Android Back too; not while saving (saving leaves by itself)
-  useBackCloses(fromImport && !busy, askDiscard);
+  // In the app's own sheet, not the stock Android dialog (UX review 1.7)
+  const [asking, setAsking] = useState(false);
+  const askDiscard = () => setAsking(true);
+  // Android Back too; not while saving (saving leaves by itself). While asking, Back closes the sheet.
+  useBackCloses(fromImport && !busy && !asking, askDiscard);
 
   const save = async () => {
     const r = recipeDraft(f);
@@ -226,6 +225,19 @@ function Form({ row }: { row: UserRecipeRow | null }) {
         ) : null}
         <Button title={row ? 'Save recipe' : 'Add recipe'} busy={busy} onPress={() => void save()} />
       </ScrollView>
+      <ConfirmSheet
+        open={asking}
+        title={IMPORT_COPY.discardTitle}
+        message={IMPORT_COPY.discardBody}
+        confirm={IMPORT_COPY.discardYes}
+        cancel={IMPORT_COPY.discardNo}
+        onConfirm={() => {
+          setAsking(false);
+          leave();
+        }}
+        onCancel={() => setAsking(false)}
+        testID="recipe-discard"
+      />
     </View>
   );
 }
