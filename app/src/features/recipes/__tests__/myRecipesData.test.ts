@@ -204,7 +204,7 @@ describe('writes', () => {
 });
 
 describe('how a recipe of yours looks to the library code', () => {
-  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null, source: null };
+  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null, source: null, addedBy: null };
 
   it('before it syncs it has a local id; without numbers it never shows under Fits today', () => {
     const r = toRecipe(row);

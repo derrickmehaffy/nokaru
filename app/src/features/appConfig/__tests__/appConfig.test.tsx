@@ -21,6 +21,7 @@ import {
   serverHasLiveCommands,
   serverHasTargetsVersion,
   serverHasStepRampCap,
+  serverHasMcpRecipes,
   serverHasRecipeImportPhoto,
   serverHasAmountQuestions,
   serverHasRecipeImportUrl,
@@ -88,7 +89,7 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, fetchedAt: NOW, cachedFor: 2 });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, fetchedAt: NOW, cachedFor: 2 });
   });
 
   it('gymHrPatch only when the server says exactly true (activity.md §2; QA 2 on #357)', async () => {
@@ -359,6 +360,23 @@ describe('refreshAppConfig', () => {
     expect(loaded).toEqual([true, false, false, false]);
   });
 
+
+  it('mcpRecipes only when the server says exactly true, and counts only with userRecipes (mcp-recipes.md §4)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, mcpRecipes: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().mcpRecipes).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ mcpRecipes: true });
+    // Without My recipes there's no recipe to mark
+    expect(serverHasMcpRecipes()).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, userRecipes: true, mcpRecipes: true } };
+    await refreshAppConfig({ force: true });
+    expect(serverHasMcpRecipes()).toBe(true);
+    for (const odd of ['true', 1, null, { recipes: true }]) {
+      answer = { status: 200, body: { minVersionCode: 10200, userRecipes: true, mcpRecipes: odd } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasMcpRecipes()).toBe(false);
+    }
+  });
 
   it('recipeImportPhoto only when the server says exactly true, and counts only with userRecipes (recipe import design)', async () => {
     answer = { status: 200, body: { minVersionCode: 10200, recipeImportPhoto: true } };
