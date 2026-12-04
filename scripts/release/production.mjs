@@ -27,7 +27,7 @@
  *     no production code, and refuses if production moved in between.
  *
  * Needs full history of main and production (actions/checkout fetch-depth: 0). Exit 0 pass, 1 fail.
- * NOKARU_API_URL overrides https://api.nokaru.app (for tests). Tested by production.test.mjs.
+ * NOKARU_API_URL overrides https://api.nokaru.app, and NOKARU_VERIFY_TIMEOUT_MS shortens verify's wait (both for tests). Tested by production.test.mjs.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -106,6 +106,23 @@ export async function waitLive({ get, base, expected, sleep, now, pollMs = POLL_
     if (now() - start + interval > timeoutMs) return { ok: false, seen, polls };
     await sleep(interval);
   }
+}
+
+/**
+ * Why production-verify timed out, from what the live server last said. `previous` is the
+ * fingerprint of production's previous first-parent commit (undefined if it can't be computed).
+ */
+export function diagnose({ seen, expected, previous, polls }) {
+  const src = seen?.source;
+  const head = `After ${polls} polls the live server still isn't production's head (source ${shown(src ?? seen?.error ?? 'missing')}, app-config ${seen?.appConfig ?? '-'}).`;
+  if (src === expected) return `${head} The source matches, but /api/app-config doesn't answer 200: the server is up on this code but not serving. Check Cloud's runtime logs.`;
+  if (src === undefined || src === 'unknown') {
+    return `${head} The server reports no fingerprint: it runs code from before /api/health's source (#597), or it couldn't read its own files. Check that Cloud deployed production and finished.`;
+  }
+  if (previous && src === previous) {
+    return `${head} That is production's previous head: Cloud hasn't deployed this push (or the build failed). Check Cloud's deployments for production.`;
+  }
+  return `${head} That fingerprint is neither this head nor the previous one. Most likely Cloud's build changed a fingerprinted file, for example npm install rewriting package-lock.json, or a step writing into src/ or config/. Compare Cloud's build log with production's committed server/, or ask Build: Server.`;
 }
 
 /** Security's conditions on the production-verify run release-publish accepts. */
@@ -216,12 +233,20 @@ async function main(argv) {
     }
     const expected = fingerprintAt(git, 'HEAD');
     console.log(`Expecting source ${expected} at ${base}`);
+    // NOKARU_VERIFY_TIMEOUT_MS (tests) can only shorten the wait, never lengthen it
+    const timeoutMs = Math.min(TIMEOUT_MS, Number(process.env.NOKARU_VERIFY_TIMEOUT_MS) || TIMEOUT_MS);
     const r = await waitLive({
-      get: httpGet, base, expected, now: Date.now, log: console.log,
+      get: httpGet, base, expected, now: Date.now, log: console.log, timeoutMs,
       sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
     });
     if (!r.ok) {
-      console.error(`::error::After ${r.polls} polls the live server still isn't production's head (source ${shown(r.seen.source ?? r.seen.error ?? 'missing')}, app-config ${r.seen.appConfig ?? '-'}).`);
+      let previous;
+      try {
+        previous = git.exists('HEAD^1') ? fingerprintAt(git, 'HEAD^1') : undefined;
+      } catch {
+        previous = undefined; // the previous head predates the fingerprint script
+      }
+      console.error(`::error::${diagnose({ seen: r.seen, expected, previous, polls: r.polls })}`);
       return 1;
     }
     console.log(`Production is live: source ${expected}, app-config 200 (poll ${r.polls}).`);

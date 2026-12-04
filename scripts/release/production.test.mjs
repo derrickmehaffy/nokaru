@@ -10,7 +10,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  gitTools, knownTree, look, isLive, waitLive, shown, acceptRun, findVerifyRun, fingerprintAt, gate,
+  gitTools, knownTree, look, isLive, waitLive, shown, diagnose, acceptRun, findVerifyRun, fingerprintAt, gate,
   VERIFY_WORKFLOW, POLL_MS, TIMEOUT_MS, MAIN_DEPTH, PROD_DEPTH,
 } from './production.mjs';
 
@@ -233,6 +233,29 @@ describe('waitLive', () => {
   });
 });
 
+describe('diagnose (why production-verify timed out)', () => {
+  const E = fp('expected'), P = fp('previous');
+  const d = (seen, previous = P) => diagnose({ seen, expected: E, previous, polls: 61 });
+  it('no fingerprint at all', () => {
+    assert.match(d({ appConfig: 200 }), /reports no fingerprint/);
+    assert.match(d({ source: 'unknown', appConfig: 200 }), /reports no fingerprint/);
+    assert.match(d({ error: 'ECONNRESET' }), /source ECONNRESET.*reports no fingerprint/);
+  });
+  it('the previous head: Cloud did not deploy', () => {
+    assert.match(d({ source: P, appConfig: 200 }), /production's previous head: Cloud hasn't deployed/);
+  });
+  it('any other fingerprint: the build changed a fingerprinted file, naming package-lock.json', () => {
+    assert.match(d({ source: fp('other'), appConfig: 200 }), /npm install rewriting package-lock\.json/);
+    assert.match(d({ source: P, appConfig: 200 }, null), /npm install rewriting package-lock\.json/, 'previous unknown');
+  });
+  it('the right source but app-config failing', () => {
+    assert.match(d({ source: E, appConfig: 503 }), /doesn't answer 200/);
+  });
+  it('escapes what the server said', () => {
+    assert.doesNotMatch(d({ source: 'x\n::add-mask::y', appConfig: 200 }), /\n/);
+  });
+});
+
 describe('acceptRun / findVerifyRun', () => {
   const head = 'a'.repeat(40);
   it('accepts a successful push or dispatch run of exactly production-verify.yml at production\'s head', () => {
@@ -451,6 +474,34 @@ describe('CLI', () => {
     assert.equal(r.status, 1);
     assert.match(r.stderr, /neither a recent main commit's tree/);
     assert.doesNotMatch(r.stdout, /Expecting source/);
+  });
+
+  it('verify times out with the reason: here Cloud still runs the previous head', async () => {
+    const t = setup();
+    t.commit('one', { 'server/scripts/source-fingerprint.mjs': FINGERPRINT_SCRIPT, 'server/src/app.ts': 'v1\n' });
+    const m2 = t.commit('two', { 'server/src/app.ts': 'v2\n' });
+    t.set('main', m2);
+    const { createServer } = await import('node:http');
+    const srv = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(req.url === '/api/health' ? JSON.stringify({ ok: true, source: fp('v1\n') }) : '{}');
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    try {
+      const { spawn } = await import('node:child_process');
+      const child = spawn(process.execPath, [SCRIPT, 'verify'], {
+        cwd: t.work, env: { ...process.env, NOKARU_API_URL: `http://127.0.0.1:${srv.address().port}`, NOKARU_VERIFY_TIMEOUT_MS: '1' },
+      });
+      let out = '', err = '';
+      child.stdout.on('data', (b) => { out += b; });
+      child.stderr.on('data', (b) => { err += b; });
+      const code = await new Promise((r) => child.on('close', r));
+      assert.equal(code, 1, out + err);
+      assert.match(out, new RegExp(`Expecting source ${fp('v2\n')}`));
+      assert.match(err, /::error::After 1 polls .*production's previous head: Cloud hasn't deployed/);
+    } finally {
+      srv.close();
+    }
   });
 
   it('refuses an unknown subcommand', () => {
