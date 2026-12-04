@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
+import type { Recipe } from '@nokaru/shared';
 
 import { Button } from '@/auth/ui/kit';
 import { useDb } from '@/data/DbProvider';
@@ -73,7 +74,7 @@ export function RecipesScreen() {
 function RecipeLibrary() {
   const { t } = useTheme();
   const router = useRouter();
-  const { recipes: library, loading, failed, fetchedAt } = useRecipes();
+  const { recipes: library, loading, paging, failed, fetchedAt } = useRecipes();
   // Your own recipes beside the library (user-recipes.md), when the server has them
   const mine = useMyRecipes();
   const mineOn = useMyRecipesOn();
@@ -101,8 +102,8 @@ function RecipeLibrary() {
   // A recipe of yours without numbers yet neither fits nor is over (§4): out of Fits today
   const shown = shownRecipes(fitsToday ? visible.filter((r) => !isMine(r) || r.mine.numbers) : visible, { tags, fitsToday, left });
 
-  return (
-    <ScrollView contentContainerStyle={styles.content}>
+  const header = (
+    <View style={styles.header}>
       {mineOn ? <Button variant="secondary" icon="add" title="New recipe" onPress={() => router.push('/recipe/new' as Href)} /> : null}
       {mineOn && importOn ? <Button variant="secondary" icon={importPhotoOn ? 'photo_camera' : 'link'} title={IMPORT_COPY.entry} onPress={() => router.push('/recipe/import' as Href)} /> : null}
       {left ? (
@@ -124,63 +125,94 @@ function RecipeLibrary() {
         ))}
       </View>
 
-      {visible.length === 0 ? (
-        <View style={[styles.card, { backgroundColor: t.surface }]}>
-          {loading ? (
-            <Text style={[body, { color: t.muted }]}>Loading recipes…</Text>
-          ) : (
-            <>
-              <Text style={[body, { color: t.text }]}>
-                {failed && recipes.length === 0
-                  ? "Couldn't load the recipes. They need a connection the first time."
-                  : recipes.length > 0
-                    ? 'Every recipe is hidden. Bring them back in Settings.'
-                    : 'No recipes yet.'}
-              </Text>
-              {recipes.length === 0 ? <Button variant="secondary" title="Try again" onPress={() => void refreshRecipes({ force: true })} /> : null}
-            </>
-          )}
-        </View>
-      ) : (
-        <View style={[styles.card, { backgroundColor: t.surface }]}>
+      {visible.length > 0 ? (
+        // The card's top: the list's rows follow inside the same card
+        <View style={[styles.cardTop, { backgroundColor: t.surface }]}>
           {failed && fetchedAt ? <Text style={[caption, { color: t.muted }]}>Offline · showing the recipes saved on this phone</Text> : null}
           {shown.length === 0 ? (
             <Text accessibilityLiveRegion="polite" style={[body, { color: t.muted }]}>
               {fitsToday ? 'Nothing here fits what is left today. Turn off "Fits today" to see them all.' : 'No recipe has all of these tags.'}
             </Text>
           ) : null}
-          {shown.map((r) => {
-            const own = isMine(r) ? r.mine : null;
-            const known = !own || own.numbers;
-            const fit = left && known ? fitText(fitOf(r, left)) : null;
-            const fav = favorites.includes(r.documentId);
-            const numbers = known
-              ? `${r.prepMinutes} min · ${groupThousands(r.caloriesPerServing)} kcal · ${Math.round(r.proteinPerServing)} g protein`
-              : `${r.prepMinutes} min · ${own?.synced ? 'Add calories' : 'Calories when online'}`;
-            return (
-              <Pressable
-                key={r.documentId}
-                accessibilityRole="button"
-                accessibilityLabel={`${r.title}${own ? ', your recipe' : ''}${fav ? ', favorite' : ''}, ${numbers}${known ? ' a serving' : ''}${fit ? `, ${fit}` : ''}`}
-                onPress={() => router.push(`/recipe/${r.documentId}` as Href)}
-                style={styles.row}
-              >
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text numberOfLines={2} style={[styles.title, { color: t.text }]}>
-                    {r.title}
-                  </Text>
-                  {own ? <Text style={[caption, { color: t.accent }]}>Your recipe</Text> : null}
-                  <Text style={[caption, { color: t.muted }]}>{numbers}</Text>
-                  {fit ? <Text style={[caption, { color: t.text }]}>{fit}</Text> : null}
-                </View>
-                {fav ? <Icon name="star" filled size={20} color={t.accent} /> : null}
-                <Icon name="chevron_right" color={t.muted} />
-              </Pressable>
-            );
-          })}
         </View>
+      ) : null}
+    </View>
+  );
+
+  const empty = (
+    <View style={[styles.card, { backgroundColor: t.surface }]}>
+      {loading ? (
+        <Text style={[body, { color: t.muted }]}>Loading recipes…</Text>
+      ) : (
+        <>
+          <Text style={[body, { color: t.text }]}>
+            {failed && recipes.length === 0
+              ? "Couldn't load the recipes. They need a connection the first time."
+              : recipes.length > 0
+                ? 'Every recipe is hidden. Bring them back in Settings.'
+                : 'No recipes yet.'}
+          </Text>
+          {recipes.length === 0 ? <Button variant="secondary" title="Try again" onPress={() => void refreshRecipes({ force: true })} /> : null}
+        </>
       )}
-    </ScrollView>
+    </View>
+  );
+
+  return (
+    // Windowed: rows render as the list scrolls, so a library of hundreds stays light
+    <FlatList
+      testID="recipes-list"
+      data={visible.length > 0 ? shown : []}
+      keyExtractor={(r) => r.documentId}
+      renderItem={({ item }) => <RecipeRow recipe={item} left={left} favorite={favorites.includes(item.documentId)} />}
+      ListHeaderComponent={header}
+      ListEmptyComponent={visible.length === 0 ? empty : undefined}
+      ListFooterComponent={
+        visible.length > 0 ? (
+          // The card's bottom; while a first read is still fetching pages, a line keeps its place
+          <View style={[styles.cardBottom, { backgroundColor: t.surface }]}>
+            {paging ? (
+              <Text testID="recipes-paging" accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
+                Loading more recipes…
+              </Text>
+            ) : null}
+          </View>
+        ) : undefined
+      }
+      contentContainerStyle={styles.content}
+      initialNumToRender={12}
+      windowSize={7}
+    />
+  );
+}
+
+function RecipeRow({ recipe: r, left, favorite: fav }: { recipe: Recipe; left: Left | null; favorite: boolean }) {
+  const { t } = useTheme();
+  const router = useRouter();
+  const own = isMine(r) ? r.mine : null;
+  const known = !own || own.numbers;
+  const fit = left && known ? fitText(fitOf(r, left)) : null;
+  const numbers = known
+    ? `${r.prepMinutes} min · ${groupThousands(r.caloriesPerServing)} kcal · ${Math.round(r.proteinPerServing)} g protein`
+    : `${r.prepMinutes} min · ${own?.synced ? 'Add calories' : 'Calories when online'}`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${r.title}${own ? ', your recipe' : ''}${fav ? ', favorite' : ''}, ${numbers}${known ? ' a serving' : ''}${fit ? `, ${fit}` : ''}`}
+      onPress={() => router.push(`/recipe/${r.documentId}` as Href)}
+      style={[styles.row, { backgroundColor: t.surface }]}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text numberOfLines={2} style={[styles.title, { color: t.text }]}>
+          {r.title}
+        </Text>
+        {own ? <Text style={[caption, { color: t.accent }]}>Your recipe</Text> : null}
+        <Text style={[caption, { color: t.muted }]}>{numbers}</Text>
+        {fit ? <Text style={[caption, { color: t.text }]}>{fit}</Text> : null}
+      </View>
+      {fav ? <Icon name="star" filled size={20} color={t.accent} /> : null}
+      <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
   );
 }
 
@@ -203,10 +235,13 @@ function Chip({ label: text, on, onPress }: { label: string; on: boolean; onPres
 const styles = StyleSheet.create({
   segments: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 4, borderRadius: radii.md, padding: 4, gap: 4 },
   segment: { flex: 1, minHeight: 48, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: 16, gap: 12, paddingBottom: 32 },
+  content: { padding: 16, paddingBottom: 32 },
+  header: { gap: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingHorizontal: 14, borderRadius: radii.full },
-  card: { borderRadius: radii.lg, padding: 16, gap: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 72, paddingVertical: 8 },
+  card: { borderRadius: radii.lg, padding: 16, gap: 4, marginTop: 12 },
+  cardTop: { marginTop: 0, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, paddingHorizontal: 16, paddingTop: 16, gap: 4 },
+  cardBottom: { borderBottomLeftRadius: radii.lg, borderBottomRightRadius: radii.lg, paddingHorizontal: 16, paddingBottom: 16, minHeight: 16 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 72, paddingVertical: 8, paddingHorizontal: 16 },
   title: { fontFamily: fonts.body600, fontSize: 15, lineHeight: 20 },
 });

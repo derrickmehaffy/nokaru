@@ -55,7 +55,28 @@ export function buildCommit(appRoot: string, env: NodeJS.ProcessEnv = process.en
   return cached;
 }
 
-/** For tests: forget the cached value. */
+/**
+ * The source fingerprint of this build (scripts/source-fingerprint.mjs, production-branch.md §3a),
+ * from build-info.json: `sha256:` and 64 hex characters, or "unknown" when the file has none (a build from before
+ * it, or a fingerprint that failed). Never computed here: the file was written once, at build time.
+ * Read once.
+ */
+let cachedSource: string | undefined;
+export function buildSource(appRoot: string): string {
+  if (cachedSource !== undefined) return cachedSource;
+  let value = 'unknown';
+  try {
+    const info = JSON.parse(readFileSync(path.join(appRoot, 'build-info.json'), 'utf8')) as { source?: unknown };
+    if (typeof info.source === 'string' && /^sha256:[0-9a-f]{64}$/.test(info.source)) value = info.source;
+  } catch {
+    // no file, or not JSON
+  }
+  cachedSource = value;
+  return cachedSource;
+}
+
+/** For tests: forget the cached values. */
 export const resetBuildCommit = () => {
   cached = undefined;
+  cachedSource = undefined;
 };

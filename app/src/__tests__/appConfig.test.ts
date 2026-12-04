@@ -108,6 +108,16 @@ describe('SEC-018: blocked permissions', () => {
     expect(pkg.dependencies?.['expo-screen-capture']).toBeUndefined();
   });
 
+  it('music buttons (media controls level 1): no permission, and never a notification listener', () => {
+    const config = loadConfig();
+    expect(config.android?.blockedPermissions).toContain('android.permission.BIND_NOTIFICATION_LISTENER_SERVICE');
+    expect(config.android?.permissions ?? []).not.toContain('android.permission.BIND_NOTIFICATION_LISTENER_SERVICE');
+    // The local module declares nothing: no permission, no service, no receiver.
+    const manifest = fs.readFileSync(path.resolve(__dirname, '../../modules/nokaru-media-keys/android/src/main/AndroidManifest.xml'), 'utf8');
+    expect(manifest).not.toMatch(/uses-permission|<service|<receiver|<application/);
+    expect(manifest).toMatch(/<manifest\s*\/>/);
+  });
+
   it('never asks for them either', () => {
     const asked = loadConfig().android?.permissions ?? [];
     for (const p of ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) {
