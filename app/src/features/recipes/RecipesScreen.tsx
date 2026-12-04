@@ -128,7 +128,7 @@ function RecipeLibrary() {
       {visible.length > 0 ? (
         // The card's top: the list's rows follow inside the same card
         <View style={[styles.cardTop, { backgroundColor: t.surface }]}>
-          {failed && fetchedAt ? <Text style={[caption, { color: t.muted }]}>Offline · showing the recipes saved on this phone</Text> : null}
+          {failed && fetchedAt ? <Text style={[caption, { color: t.muted }]}>{"Couldn't refresh · showing recipes saved on this phone"}</Text> : null}
           {incomplete && !loading ? (
             // A first run that lost the connection partway: say the list is partial and offer the rest
             <View testID="recipes-incomplete" style={{ gap: 8 }}>
@@ -156,7 +156,7 @@ function RecipeLibrary() {
         <>
           <Text style={[body, { color: t.text }]}>
             {failed && recipes.length === 0
-              ? "Couldn't load the recipes. They need a connection the first time."
+              ? "Couldn't load the recipes. Try again."
               : recipes.length > 0
                 ? 'Every recipe is hidden. Bring them back in Settings.'
                 : 'No recipes yet.'}

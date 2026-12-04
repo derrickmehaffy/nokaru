@@ -213,7 +213,7 @@ describe('the Recipes screen over a paged library', () => {
     list.mockRejectedValue(new Error('Network request failed'));
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     await renderRouter(routes, { initialUrl: '/' });
-    expect(await screen.findByText(/Offline · showing the recipes saved/)).toBeOnTheScreen();
+    expect(await screen.findByText("Couldn't refresh · showing recipes saved on this phone")).toBeOnTheScreen();
     expect(screen.queryByTestId('recipes-incomplete')).toBeNull();
     warn.mockRestore();
   });
