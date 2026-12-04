@@ -94,6 +94,32 @@ export const FoodProfilePatch = z
   .strict();
 export type FoodProfilePatch = z.infer<typeof FoodProfilePatch>;
 
+/**
+ * The app's read of `GET` and `PATCH` (§2, "Adding a value is backward compatible"): the same shape,
+ * but a closed-set value is any string, so an answer from a newer app or server is kept, never a
+ * parse error. The app ignores the values it doesn't know when it shows or ranks, and sends them back
+ * as they were when it changes the field. Unknown top-level keys are dropped. The server's own input
+ * (`FoodProfilePatch`) stays strict.
+ */
+const Value = z.string().max(100);
+const Rated = z.object({ item: Value, rating: Value });
+export const FoodProfileRead = z.object({
+  cuisines: z.array(Value).nullable(),
+  proteins: z.array(Rated).nullable(),
+  dairy: z.array(Rated).nullable(),
+  avoid: z.array(z.object({ item: z.string(), scope: Value })).nullable(),
+  textures: z.array(Value).nullable(),
+  spice: Value.nullable(),
+  weeknightMinutes: z.number().nullable(),
+  equipment: z.array(Value).nullable(),
+  batchStyle: Value.nullable(),
+  lunchRepeat: Value.nullable(),
+  notes: z.string().nullable(),
+  answeredAt: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type FoodProfileRead = z.infer<typeof FoodProfileRead>;
+
 // ── Ingredient word tables (§5) ──────────────────────────────────────────────────────────────────
 
 /**

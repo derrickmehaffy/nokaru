@@ -1,6 +1,6 @@
 /** The food profile's shared pieces (food-profile.md §2, §5): the PATCH schema, the word tables and the matcher. */
 import recipes from '../../data/recipes.json';
-import { DAIRY, DAIRY_WORDS, FoodProfilePatch, PROTEINS, PROTEIN_WORDS, matchAvoidItem, matchLine, matchLines, type WordRow } from '../../src/shared/food-profile';
+import { DAIRY, DAIRY_WORDS, FoodProfilePatch, FoodProfileRead, PROTEINS, PROTEIN_WORDS, matchAvoidItem, matchLine, matchLines, type WordRow } from '../../src/shared/food-profile';
 
 type LibraryRecipe = { title: string; ingredients: Array<{ qty: string; name: string }> };
 const library = recipes as unknown as LibraryRecipe[];
@@ -136,5 +136,29 @@ describe('the PATCH schema (§2, §4)', () => {
     expect(ok({ notes: 'evil‮text' })).toBe(false);
     expect(ok({ avoid: [{ item: 'a\u0000b', scope: 'any' }] })).toBe(false);
     expect(ok({ avoid: [{ item: '   ', scope: 'any' }] })).toBe(false);
+  });
+});
+
+describe('the app’s lenient read (§2: a newer value is kept, never an error)', () => {
+  it('keeps closed-set values it doesn’t know, and drops unknown top-level keys', () => {
+    const read = FoodProfileRead.parse({
+      cuisines: ['korean', 'ethiopian'],
+      proteins: [{ item: 'lamb', rating: 'love' }],
+      dairy: null,
+      avoid: [{ item: 'Okra', scope: 'sometimes' }],
+      textures: [],
+      spice: 'extraHot',
+      weeknightMinutes: 90,
+      equipment: ['sousVide'],
+      batchStyle: null,
+      lunchRepeat: 'same',
+      notes: null,
+      answeredAt: null,
+      updatedAt: '2026-12-10T09:00:00.000Z',
+      futureField: true,
+    });
+    expect(read).toMatchObject({ cuisines: ['korean', 'ethiopian'], proteins: [{ item: 'lamb', rating: 'love' }], spice: 'extraHot', equipment: ['sousVide'] });
+    expect(read).not.toHaveProperty('futureField');
+    expect(FoodProfilePatch.safeParse({ cuisines: ['ethiopian'] }).success).toBe(false);
   });
 });
