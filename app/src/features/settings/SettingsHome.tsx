@@ -43,6 +43,7 @@ import { WarmupSetsRow } from './WarmupSetsRow';
 import { MusicButtonsRow } from '@/features/gym/MusicButtonsRow';
 import { TickVibrateRow } from '@/features/gym/TickVibrateRow';
 import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
+import { FoodProfileRow, useFoodProfileRowShown } from '@/features/foodProfile/FoodProfileRow';
 import { FoodIdeasRow, useFoodIdeasRowShown } from '@/features/foods/FoodIdeasRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
@@ -116,6 +117,7 @@ export function SettingsHome() {
   // Step ceiling (Research #522 S3): offered only while the server stores it
   const stepCapOn = useAppConfig((c) => c.stepRampCap);
   const foodIdeasRowShown = useFoodIdeasRowShown();
+  const foodProfileRowShown = useFoodProfileRowShown();
   const [editStepCap, setEditStepCap] = useState(false);
   const [savingStepCap, setSavingStepCap] = useState(false);
   // "Update targets" (targets-v2.md §3; PM): always here while the user is on version 1
@@ -334,6 +336,7 @@ export function SettingsHome() {
       <Section title="Food">
         <ComingSoonRow icon="bookmark" title="Saved meals" />
         <HiddenRecipesRow />
+        {foodProfileRowShown ? <FoodProfileRow /> : null}
         {foodIdeasRowShown ? <FoodIdeasRow db={db} /> : null}
         <Row icon="water_drop" title="Water" sub="Daily goal and your containers" onPress={() => router.push('/settings/water' as Href)} last />
       </Section>

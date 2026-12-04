@@ -134,7 +134,6 @@ export function withRated(stored: readonly Rated[] | null, known: readonly strin
  * runs of spaces collapsed, trimmed.
  */
 export function plainText(s: string): string {
-  // eslint-disable-next-line no-control-regex -- removing control characters is the point
   return s.replace(/[\u0000-\u001f\u007f-\u009f\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
