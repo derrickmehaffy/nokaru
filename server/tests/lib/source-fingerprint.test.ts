@@ -115,9 +115,30 @@ describe('this repository', () => {
     expect(tracked.filter((rel) => !hashed.includes(rel))).toEqual([]);
   });
 
+  it('the include list is exactly the server\'s runtime paths, and each one that exists feeds the value', () => {
+    // A path dropped from the list would let production run code the fingerprint never covered
+    expect(mod.INCLUDE).toEqual(['src', 'config', 'database', 'providers', 'data', 'package.json', 'package-lock.json', 'tsconfig.json']);
+    const hashed = mod.sourceFiles(SERVER);
+    for (const entry of mod.INCLUDE) {
+      if (!existsSync(path.join(SERVER, entry))) continue;
+      expect({ entry, hashed: hashed.some((rel) => rel === entry || rel.startsWith(`${entry}/`)) }).toEqual({ entry, hashed: true });
+    }
+  });
+
+  it('the seed data feeds it: a change to data/recipes.json changes the value', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'nokaru-data-'));
+    mkdirSync(path.join(dir, 'data'));
+    writeFileSync(path.join(dir, 'package.json'), '{}');
+    writeFileSync(path.join(dir, 'data', 'recipes.json'), '[]');
+    const base = mod.sourceFingerprint(dir);
+    writeFileSync(path.join(dir, 'data', 'recipes.json'), '[{}]');
+    expect(mod.sourceFingerprint(dir)).not.toBe(base);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('includes the server code and config, and never build-info.json, .npmrc or tests', () => {
     const hashed = mod.sourceFiles(SERVER);
-    expect(hashed).toEqual(expect.arrayContaining(['package.json', 'package-lock.json', 'config/server.ts', 'src/index.ts']));
+    expect(hashed).toEqual(expect.arrayContaining(['package.json', 'package-lock.json', 'config/server.ts', 'src/index.ts', 'data/recipes.json']));
     expect(hashed.some((rel) => rel.startsWith('tests/') || rel.startsWith('scripts/') || rel === 'build-info.json' || rel.endsWith('.npmrc'))).toBe(false);
     expect(hashed.some((rel) => rel.split('/').some((part) => mod.SKIP_DIRS.has(part)))).toBe(false);
   });
