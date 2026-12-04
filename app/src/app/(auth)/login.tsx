@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 import { AuthError, resendVerification, signIn, type AuthErrorKind } from '@/auth/client';
 import { looksLikeEmail } from '@/auth/password';
-import { LOCKOUT_MS, useAuth } from '@/auth/state';
+import { hasSignedInBefore, LOCKOUT_MS, useAuth } from '@/auth/state';
 import { LoginAside } from '@/auth/ui/aside';
 import { ErrorBanner } from '@/auth/ui/ErrorBanner';
 import {
@@ -32,7 +32,10 @@ export default function Login() {
   const router = useRouter();
   const wide = useWide();
   const params = useLocalSearchParams<{ email?: string }>();
-  const expired = useSession((s) => s.expired);
+  // First run (nobody has signed in on this install): plain "Sign in", never "Welcome back" or
+  // "Session expired" (a 401 before any account, such as a wrong password, isn't an expired session).
+  const [returning] = useState(hasSignedInBefore);
+  const expired = useSession((s) => s.expired) && returning;
   const notice = useAuth((s) => s.notice);
   const lockout = useAuth((s) => s.lockout);
   const setLockout = useAuth((s) => s.setLockout);
@@ -132,7 +135,7 @@ export default function Login() {
     >
       <View style={{ gap: 18 }}>
         {wide ? null : <BrandMark size={72} />}
-        <Title sub="Sign in to pick up where you left off.">Welcome back</Title>
+        {returning ? <Title sub="Sign in to pick up where you left off.">Welcome back</Title> : <Title>Sign in</Title>}
       </View>
       {banner}
       {photosRemoved ? (

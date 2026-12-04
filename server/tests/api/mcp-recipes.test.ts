@@ -86,6 +86,7 @@ describe('the recipes area', () => {
     const reader = ownedReaders(getStrapi())({ userId: alice.id, userDocumentId: alice.documentId, includeHealthConnect: false, areas: { meals: 'read' } });
     await expect(reader.listAll(MINE, { fields: ['title'], max: 10 })).rejects.toBeInstanceOf(AreaDenied);
     await expect(reader.library(['title'])).rejects.toBeInstanceOf(AreaDenied);
+    await expect(reader.hiddenRecipes()).rejects.toBeInstanceOf(AreaDenied);
     const ok = ownedReaders(getStrapi())({ userId: alice.id, userDocumentId: alice.documentId, includeHealthConnect: false, areas: RECIPES });
     await expect(ok.library(['title', 'estimateKey'])).rejects.toThrow(/not a library recipe field/);
   });
@@ -166,6 +167,30 @@ describe('find_recipes', () => {
     // The tool code imports nothing that can estimate
     const source = readFileSync(path.join(__dirname, '../../src/mcp-tools/recipes.ts'), 'utf8');
     expect(source).not.toMatch(/estimator|ledger|anthropic/i);
+  });
+});
+
+describe('hidden recipes (Security on #627)', () => {
+  it('find_recipes leaves out what the user hid, library or own; the list never appears; get_recipe still answers', async () => {
+    const u = await seedUser('recipes-hider');
+    const kept = await myRecipe(u, { title: 'Test kept bean soup' });
+    const hiddenOwn = await myRecipe(u, { title: 'Test hidden bean soup' });
+    await getStrapi().plugin('end-users').service('profile').updateForUser(u.documentId, { data: { hiddenRecipes: [hiddenOwn.documentId, steak.documentId] } });
+    const { raw } = await issueGrant(u, RECIPES, READ);
+    const mine = okOf(await callTool(raw, 'find_recipes', { search: 'bean soup', from: 'mine' }));
+    expect(mine.recipes.map((r: { documentId: string }) => r.documentId)).toEqual([kept.documentId]);
+    expect(mine.total).toBe(1);
+    const all = await callTool(raw, 'find_recipes', { from: 'all', limit: 25, search: 'steak' });
+    expect(okOf(all).recipes.map((r: { documentId: string }) => r.documentId)).not.toContain(steak.documentId);
+    // Neither the list nor its key is ever in an answer
+    const text = JSON.stringify(all) + JSON.stringify(await callTool(raw, 'find_recipes', { from: 'all', limit: 25 }));
+    expect(text).not.toContain(hiddenOwn.documentId);
+    expect(text).not.toContain('hiddenRecipes');
+    // The app's detail screen opens a hidden recipe; so does get_recipe
+    expect(okOf(await callTool(raw, 'get_recipe', { documentId: hiddenOwn.documentId, source: 'mine' })).recipe.userTitle).toBe('Test hidden bean soup');
+    // Another user's hidden list doesn't touch Alice's results
+    const a = okOf(await callTool((await issueGrant(alice, RECIPES, READ)).raw, 'find_recipes', { search: 'steak eggs', from: 'library' }));
+    expect(a.recipes.map((r: { documentId: string }) => r.documentId)).toContain(steak.documentId);
   });
 });
 
