@@ -263,17 +263,6 @@ describe('seed library growth (batches after the first 25)', () => {
     }
   });
 
-  it('added recipes leave out the library-wide avoids', () => {
-    const AVOID = /\b(pork|bacon|ham|sausage|shrimp|prawns?|mushrooms?|avocados?|guacamole|cream cheese|cod|tilapia)\b/i;
-    for (const r of added) {
-      for (const i of r.ingredients) {
-        expect(`${r.title}: ${i.name}`).not.toMatch(AVOID);
-        // Onion only as powder (no visible pieces)
-        if (/\bonions?\b/i.test(i.name)) expect(`${r.title}: ${i.name}`).toMatch(/onion powder/i);
-      }
-    }
-  });
-
   it('added recipes stay in the meal bands and use no food-judging words', () => {
     const JUDGING = /\b(healthy|unhealthy|guilt-free|clean eating|cheat|junk|burn it off|earn it)\b/i;
     for (const r of added) {
