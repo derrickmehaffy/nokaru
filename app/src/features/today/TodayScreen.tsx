@@ -461,17 +461,20 @@ export function TodayScreen() {
             </View>
           </View>
         ) : (
+          // The cover: logging comes right after the numbers (QA 2's audit, N3/T3): the meal box's
+          // field and hint sit in the first screen at 1.0, first run and with data. Water, the
+          // readiness/workout card and the rows under it follow, in their old order.
           <>
             {bannerEl}
             {checkInEl}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
+            {logEl}
+            {listEl}
             {waterEl}
             {workoutEl}
             <StartWorkoutRow refreshKey={focused} />
             <TodaySessionRow db={db} refreshKey={focused} />
-            {logEl}
-            {listEl}
           </>
         )}
       </ScrollView>
