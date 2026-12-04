@@ -1,0 +1,50 @@
+name: production-verify
+
+# After a push to `production` (a merged promotion or rollback), waits for Strapi Cloud's deploy and
+# proves it is live (docs/ops/production-branch.md §1 "Release order", §3a):
+#   1. production's tree is a recent main commit's tree or one of production's earlier first-parent
+#      trees. Anything else reached production outside a promotion, and the run fails at once.
+#   2. The expected fingerprint is server/scripts/source-fingerprint.mjs, run on production's
+#      committed server/ (git archive, nothing else from the checkout).
+#   3. GET https://api.nokaru.app/api/health is polled at most every 30 s, for up to 30 min, until
+#      its `source` is exactly that fingerprint and GET /api/app-config answers 200. A missing
+#      `source` or "unknown" never passes.
+# release-publish accepts only a successful run of this exact file at production's current head
+# (scripts/release/production.mjs gate).
+#
+# Inert until the owner creates `production`: both triggers name that branch.
+#
+# Security: read-only token, no secrets, nothing from a PR. It runs production's own code (the
+# fingerprint script), which only the promotion process can change. It sends only GETs, two per
+# poll, to the public endpoints.
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The newest production head is the one that matters; an older run still waiting is cancelled.
+concurrency:
+  group: production-verify
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # Full history: main's and production's first-parent trees
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Is production's head live?
+        run: node scripts/release/production.mjs verify
