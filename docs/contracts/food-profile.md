@@ -59,6 +59,32 @@ ranks the same way.
 - `Equipment`: `stovetop`, `oven`, `airFryer`, `microwave`, `slowCooker`, `pressureCooker`,
   `grill`, `blender`, `riceCooker`, `sheetPan`.
 
+**An example** (made up, and unlike any real user's answers):
+
+```json
+{
+  "cuisines": ["korean", "indian"],
+  "proteins": [{ "item": "tofu", "rating": "love" }, { "item": "lentils", "rating": "like" }, { "item": "shellfish", "rating": "avoid" }],
+  "dairy": [{ "item": "cottageCheese", "rating": "hiddenOnly" }],
+  "avoid": [{ "item": "Okra", "scope": "any" }, { "item": "Celery", "scope": "visible" }],
+  "textures": ["slimy"],
+  "spice": "mild",
+  "weeknightMinutes": 45,
+  "equipment": ["pressureCooker", "riceCooker"],
+  "batchStyle": "fresh",
+  "lunchRepeat": "varied",
+  "notes": "Packed lunches for the train.",
+  "answeredAt": "2026-12-10T09:00:00.000Z",
+  "updatedAt": "2026-12-10T09:00:00.000Z"
+}
+```
+
+**Adding a value is backward compatible.** The closed sets will grow (the owner may extend them).
+So, from the first app that reads the type:
+- the app **ignores a value it doesn't know** when it shows or ranks, and never treats it as an error;
+- when it changes a field, it **sends back the values it didn't know**, as it read them, alongside its own changes, so an older app never drops a newer app's answer;
+- the server accepts a value once its shared set has it, and an older server refuses it (400). So a new value ships with its own app-config flag, and the app offers it only when the server announces that flag.
+
 **Skip versus none:** `null` means the question was skipped or never asked, while `[]` means "none
 of these". The app shows the two differently ("Skipped" or "None"), and ranking ignores `null`.
 
@@ -162,8 +188,16 @@ testable, and nothing more about the user goes to the server:
      religion, ethics or a health reason. Treat it as private user text: in account export and
      deletion, never logged (counts only), never cached outside the user's own phone, never sent to
      the model provider in v1.
-   - **Site privacy page:** a "Food preferences" line under what's stored, **live before the app
-     release that shows the form** (as for #595 and #601).
+   - **Site privacy page:** this line, under what's stored, **live before the app release that
+     shows the form** (as #595 is for #601). Site words it; the facts it must keep are:
+
+     > **Food preferences.** If you answer the food questions: the cuisines, foods and textures you
+     > like or avoid, how spicy, how long you cook and with what, and any note you add. Nokaru uses
+     > them only to put recipes that suit you first. They aren't sent to the AI model, aren't shared
+     > with Claude, and you can clear them in Settings at any time.
+
+     When §7's connector area ships, the "aren't shared with Claude" part changes to "shared with
+     Claude only if you allow food preferences in Claude access", in the same release.
    - **Eating-disorder setting:** hides everything (§1), on the app and later on the connector.
 
 ## 9. Later (not this contract)
