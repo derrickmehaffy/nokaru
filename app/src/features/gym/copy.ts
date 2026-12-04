@@ -813,6 +813,8 @@ export const copy = {
   'break.pushup.dose': '1–2 sets, stop with a few left',
   'break.pushup.set': 'stop with a few left',
   'break.pushup.dose.a11y': '1 to 2 sets, stop with a few left',
+  // App copy, new for sign-off: the extras step while the readiness check is held or unanswered (no push-up row).
+  'break.pushup.held': 'Push-ups come back once the readiness check clears you.',
   // App copy, new for sign-off: the end.
   'break.end.title': 'Break done',
   'break.end.back': 'Back to Move',

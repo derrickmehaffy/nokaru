@@ -42,7 +42,17 @@ describe('the desk break copy', () => {
   });
 
   it.each(BREAK_KEYS)('%s: nothing from the avoid list', (key) => {
-    for (const re of AVOID) expect(copy[key]).not.toMatch(re);
+    // "readiness" is reserved for the Quick readiness check (health-copy §2): the held line names
+    // that check and nothing else.
+    const text = key === 'break.pushup.held' ? copy[key].replace(/the readiness check/, 'the check') : copy[key];
+    for (const re of AVOID) expect(text).not.toMatch(re);
+  });
+
+  it('the held line names the readiness check plainly, with no alarm', () => {
+    expect(copy['break.pushup.held']).toBe('Push-ups come back once the readiness check clears you.');
+    expect(copy['break.pushup.held'].match(/readiness/gi)).toEqual(['readiness']);
+    expect(copy['break.pushup.held']).toMatch(/the readiness check/);
+    expect(copy['break.pushup.held']).not.toMatch(/doctor|warning|stop|held|danger|urgent|medical/i);
   });
 
   it('digits only in the row (2–5 min) and the push-up dose (1–2 sets)', () => {

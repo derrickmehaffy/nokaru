@@ -42,10 +42,14 @@ function pushup(): ExtraMove {
   };
 }
 
-/** The desk break's extras: the incline push-up, then the two stretches from the extra. */
-export function deskBreakMoves(): ExtraMove[] {
+/**
+ * The desk break's extras: the incline push-up, then the two stretches from the extra. The push-up
+ * is left out (`pushups: false`) until the readiness check clears the user, as for the gym plan
+ * (isCleared): held or unanswered, the walk and the stretches stay.
+ */
+export function deskBreakMoves({ pushups = true }: { pushups?: boolean } = {}): ExtraMove[] {
   const stretches = new Map(extraMoves().map((m) => [m.id, m]));
-  return BREAK_EXTRA_IDS.map((id) => {
+  return BREAK_EXTRA_IDS.filter((id) => pushups || id !== 'incline-pushup').map((id) => {
     if (id === 'incline-pushup') return pushup();
     const m = stretches.get(id);
     if (!m) throw new Error(`${id} is missing from the core and stretch block`);

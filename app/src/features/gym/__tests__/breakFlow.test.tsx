@@ -19,6 +19,7 @@ import { doseSpoken, extraMoves, perSet, stepsOf } from '../extra';
 import { EXTRA_KEEP_AWAKE_TAG } from '../ExtraScreen';
 import { KEEP_AWAKE_TAG } from '../GymDayScreen';
 import { exerciseInfo } from '../library';
+import { READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
 import { END_VIBRATION } from '../timer';
 
 jest.mock('expo-keep-awake', () => ({
@@ -77,7 +78,12 @@ let setItemAsync: jest.SpyInstance;
 let fetchSpy: jest.Mock;
 const realFetch = global.fetch;
 
+const CLEARED = { tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } } as const;
+
 beforeEach(() => {
+  // Cleared by the readiness check, so the push-ups are offered (a test below covers held and unanswered).
+  resetReadinessCache();
+  setReadiness(CLEARED);
   jest.useFakeTimers({ now: T0 });
   setDims({ width: 360, height: 840, fontScale: 1 });
   jest.spyOn(PixelRatio, 'getFontScale').mockImplementation(() => mockDims.value.fontScale);
@@ -202,6 +208,53 @@ describe('the walk', () => {
     expect(screen.getByTestId('break-extras')).toBeOnTheScreen();
     await advance(WALK_MS);
     expect(vibrate).not.toHaveBeenCalled();
+  });
+});
+
+describe('the readiness gate on the push-ups', () => {
+  it('cleared: the push-up row, then the stretches; no held line', async () => {
+    await open();
+    await toExtras();
+    expect(screen.getByTestId('break-extra-incline-pushup')).toBeOnTheScreen();
+    expect(screen.getByTestId('break-extra-hip-flexor')).toBeOnTheScreen();
+    expect(screen.getByTestId('break-extra-doorway-chest')).toBeOnTheScreen();
+    expect(screen.queryByTestId('break-pushups-held')).toBeNull();
+  });
+
+  it.each([
+    ['held (check with a doctor first)', () => setReadiness({ tier: 'hold', date: '2026-12-01', cleared: false, notes: { disease: false, joint: false } })],
+    ['held (refer, not yet checked)', () => setReadiness({ tier: 'refer', date: '2026-12-01', cleared: false, notes: { disease: true, joint: false } })],
+    [
+      'unanswered',
+      () => {
+        Storage.removeItemSync(READINESS_KEY);
+        resetReadinessCache();
+      },
+    ],
+  ])('%s: no push-up row, one plain line, the walk and both stretches stay', async (_state, arrange) => {
+    arrange();
+    await open();
+    expect(screen.getByTestId('break-walk-start')).toBeOnTheScreen();
+    await toExtras();
+    expect(screen.queryByTestId('break-extra-incline-pushup')).toBeNull();
+    expect(screen.getByTestId('break-pushups-held')).toHaveTextContent('Push-ups come back once the readiness check clears you.');
+    expect(screen.getByTestId('break-extra-hip-flexor')).toBeOnTheScreen();
+    expect(screen.getByTestId('break-extra-doorway-chest')).toBeOnTheScreen();
+    expect(deskBreakMoves({ pushups: false }).map((m) => m.id)).toEqual(['hip-flexor', 'doorway-chest']);
+    // The stretches still open their move screens, hurt link and all.
+    await fireEvent.press(screen.getByTestId('break-extra-hip-flexor'));
+    expect(name()).toBe('Half-kneeling hip-flexor stretch');
+    expect(screen.getByTestId('extra-hurt')).toBeOnTheScreen();
+  });
+
+  it('a held user cleared while the break is open gets the push-up row back', async () => {
+    setReadiness({ tier: 'hold', date: '2026-12-01', cleared: false, notes: { disease: false, joint: false } });
+    await open();
+    await toExtras();
+    expect(screen.queryByTestId('break-extra-incline-pushup')).toBeNull();
+    await act(async () => setReadiness({ tier: 'hold', date: '2026-12-01', cleared: true, notes: { disease: false, joint: false } }));
+    expect(screen.getByTestId('break-extra-incline-pushup')).toBeOnTheScreen();
+    expect(screen.queryByTestId('break-pushups-held')).toBeNull();
   });
 });
 

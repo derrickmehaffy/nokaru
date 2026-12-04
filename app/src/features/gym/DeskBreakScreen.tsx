@@ -5,7 +5,8 @@
  * 1. "Walk for a few minutes": a big "Start 3 min" and a countdown in the rest timer's numerals. When
  *    it ends the phone vibrates with the rest timer's pattern (END_VIBRATION), no sound, and the
  *    extras open. "I'm back" ends it early. Under it: "Long sitting adds up. Short walks help."
- * 2. "Extras, if you like": the incline push-up, the hip-flexor stretch and the doorway chest stretch,
+ * 2. "Extras, if you like": the incline push-up (once the readiness check clears the user; until then
+ *    a plain line says so), the hip-flexor stretch and the doorway chest stretch,
  *    one row each. A row opens the extra's one-move screen (MoveGuide: the dose, cue, holds with
  *    per-side countdowns, the hurt link) with Back to extras, Skip this one and Stop here. "Done"
  *    skips the rest.
@@ -28,6 +29,7 @@ import { copy, fmt } from './copy';
 import { BREAK_WALK_MINUTES, deskBreakMoves } from './deskBreak';
 import { doseSpoken, stepsOf } from './extra';
 import { Countdown, DoneLine, MOVE_TITLE, MoveGuide, navButtonStyle } from './ExtraScreen';
+import { isCleared, useReadiness } from './readiness';
 import { END_VIBRATION } from './timer';
 import { Card, GYM_TARGET, GymButton, Muted, StopSignsSheet } from './ui';
 
@@ -59,7 +61,9 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const large = fontScale > 1.3;
-  const moves = useMemo(() => deskBreakMoves(), []);
+  // The push-ups wait for the readiness check, as the gym plan does (held or unanswered: not cleared).
+  const pushups = isCleared(useReadiness());
+  const moves = useMemo(() => deskBreakMoves({ pushups }), [pushups]);
   const [step, setStep] = useState<Step>({ kind: 'walk' });
   const [walkEndAt, setWalkEndAt] = useState<number | null>(null);
   // Steps done per extra, and the extras skipped. Memory only.
@@ -212,6 +216,7 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
           {copy['break.extras.title']}
         </Text>
         <Muted>{copy['break.extras.about']}</Muted>
+        {pushups ? null : <Muted testID="break-pushups-held">{copy['break.pushup.held']}</Muted>}
         {moves.map((m) => {
           const isDone = (doneSteps[m.id] ?? 0) >= stepsOf(m).length;
           const state = isDone
