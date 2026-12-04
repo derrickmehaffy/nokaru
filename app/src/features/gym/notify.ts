@@ -15,7 +15,17 @@ import * as Notifications from 'expo-notifications';
 import Storage from 'expo-sqlite/kv-store';
 import { Platform } from 'react-native';
 
+import { copy } from './copy';
 import { exactAlarmGranted } from './exactAlarm';
+import {
+  armRestAction,
+  clearRestAction,
+  LOG_PLANNED_ACTION,
+  LOG_PLANNED_OPENS_APP,
+  REST_DONE_CATEGORY,
+  type RestActionData,
+  type RestActionPlan,
+} from './restAction';
 
 const CHANNEL_ID = 'gym-timer';
 const ASKED_KEY = 'gym.notifAsked';
@@ -44,9 +54,21 @@ export function installForegroundHandler(): void {
   }
 }
 
-export function foregroundBehavior(n: { request?: { content?: { data?: unknown } } }) {
-  const data = n.request?.content?.data as { kind?: string } | undefined;
-  const ours = data?.kind === REST_KIND || data?.kind === WALK_KIND;
+type NotificationLike = { request?: { content?: { data?: unknown; categoryIdentifier?: string | null } } };
+
+/**
+ * Our "Rest done": marked `kind` when it carries no action, else by its category (its data is then
+ * only the action's three ids, Security's condition).
+ */
+export function isRestNotification(n: NotificationLike | null | undefined): boolean {
+  const content = n?.request?.content;
+  const data = content?.data as { kind?: string } | undefined;
+  return data?.kind === REST_KIND || content?.categoryIdentifier === REST_DONE_CATEGORY;
+}
+
+export function foregroundBehavior(n: NotificationLike) {
+  // Ours: "Rest done" (with or without its action) and the desk break's "Walk done" (#636).
+  const ours = isRestNotification(n) || (n?.request?.content?.data as { kind?: string } | undefined)?.kind === WALK_KIND;
   return {
     shouldShowBanner: !ours,
     shouldShowList: !ours,
@@ -153,15 +175,54 @@ function writeId(id: string | null): void {
   }
 }
 
+/**
+ * The action "Rest done" offers: its label is app copy. No unlock is asked for: expo-notifications
+ * 58 ignores an action's authentication flag on Android, so none is set (restAction.ts, the lock
+ * screen). Opening the app is the fallback flag.
+ */
+export function restDoneActions() {
+  return [
+    {
+      identifier: LOG_PLANNED_ACTION,
+      buttonTitle: copy['rest.action.logPlanned'],
+      options: { opensAppToForeground: LOG_PLANNED_OPENS_APP },
+    },
+  ];
+}
+
+let categoryReady = false;
+/** Registers the "Rest done" category once per process. False when it can't: no action then. */
+export async function ensureRestDoneCategory(): Promise<boolean> {
+  if (categoryReady) return true;
+  try {
+    await Notifications.setNotificationCategoryAsync(REST_DONE_CATEGORY, restDoneActions());
+    categoryReady = true;
+  } catch {
+    // no module: the notification goes out without the action
+  }
+  return categoryReady;
+}
+
+/** Tests: register the category again next time. */
+export function resetRestDoneCategory(): void {
+  categoryReady = false;
+}
+
 let chain: Promise<void> = Promise.resolve();
 
 /**
  * Set the one pending rest notification: `endAt` schedules it (replacing any
  * previous one), null just cancels. Returns the chain step, for tests.
+ *
+ * `action`: "Log as planned" for the set it names (restAction.ts). Every call first clears the
+ * pending action, at once (a press of the notification already out does nothing from here: a
+ * rescheduled, skipped or ended rest), and a new nonce is made only for the one scheduled now.
  */
-export function setRestNotification(endAt: number | null, title = '', body = ''): Promise<void> {
+export function setRestNotification(endAt: number | null, title = '', body = '', action: RestActionPlan | null = null): Promise<void> {
+  clearRestAction();
   chain = chain
     .then(async () => {
+      clearRestAction();
       const prev = readId();
       if (prev) {
         writeId(null);
@@ -180,8 +241,10 @@ export function setRestNotification(endAt: number | null, title = '', body = '')
       // Android per-notification visibility. Android's default is PRIVATE, and QA measured
       // vis=PRIVATE on the device. The content isn't sensitive. The PM decided on 2026-11-29
       // that neither a second notification path nor a native patch is worth it.
+      // With the action, the data is only its three ids (no weight or reps: Security's condition).
+      const armed: RestActionData | null = action && (await ensureRestDoneCategory()) ? armRestAction(action, endAt) : null;
       const id = await Notifications.scheduleNotificationAsync({
-        content: { title, body, data: { kind: REST_KIND } },
+        content: armed ? { title, body, data: { ...armed }, categoryIdentifier: REST_DONE_CATEGORY } : { title, body, data: { kind: REST_KIND } },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
           date: new Date(endAt),
@@ -191,7 +254,7 @@ export function setRestNotification(endAt: number | null, title = '', body = '')
       });
       writeId(id);
     })
-    .catch(() => undefined);
+    .catch(() => clearRestAction());
   return chain;
 }
 
@@ -243,8 +306,7 @@ export function setWalkNotification(endAt: number | null, title = '', body = '')
 export function onRestNotificationReceived(fn: () => void): () => void {
   try {
     const sub = Notifications.addNotificationReceivedListener((n) => {
-      const data = n?.request?.content?.data as { kind?: string } | undefined;
-      if (data?.kind === REST_KIND) fn();
+      if (isRestNotification(n)) fn();
     });
     return () => {
       try {
@@ -255,5 +317,21 @@ export function onRestNotificationReceived(fn: () => void): () => void {
     };
   } catch {
     return () => undefined;
+  }
+}
+
+/**
+ * Every sign-out (auth/state.ts clearLocalSession, forced ones too): the "Rest done" is cancelled if
+ * still to come and taken off the shade if already shown, and its "Log as planned" nonce is cleared
+ * at once, so a signed-out phone isn't offered the button (Security on the device pass of 5c93c5a4;
+ * the press was already refused). The draft stays, for the same account's return. Never throws.
+ */
+export async function cancelRestNotificationForSignOut(): Promise<void> {
+  const shown = readId();
+  try {
+    await setRestNotification(null);
+    if (shown) await Notifications.dismissNotificationAsync(shown);
+  } catch {
+    // ignore
   }
 }

@@ -20,6 +20,7 @@ import { clearProfile, setProfile } from '../state/profile';
 import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
 import { clearReminders } from '../features/reminders/notify';
+import { cancelRestNotificationForSignOut } from '../features/gym/notify';
 import { resetTargetsOffer } from '../features/targetsUpdate/offer';
 import { resetWidgetForSignOut } from '../features/widget/store';
 import { clearBodyPhotosForced, clearPhotosRemovedNotice } from '../features/progress/body/photos/files';
@@ -276,6 +277,8 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   // The reminders are this account's: nothing fires for a signed-out phone. Here, so every way of
   // signing out clears them: the Sign out button, and a forced one (401: expired or revoked session)
   clearReminders();
+  // The gym's pending "Rest done" and its "Log as planned" nonce: no button on a signed-out phone.
+  void cancelRestNotificationForSignOut();
   // "Update my targets?" was asked of this account: the next one is asked afresh (targets-v2.md §3)
   resetTargetsOffer();
   // The quick-log widget: a new token (no tap drawn for this session is trusted again) and the
