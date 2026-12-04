@@ -48,6 +48,7 @@ export default function Move() {
           }}
           onPlan={() => router.push('/gym/plan')}
           onWalk={() => router.push('/gym/walk')}
+          onExtra={() => router.push('/gym/extra?from=move')}
           onAddGym={() => router.push('/settings/gyms/add')}
         />
         <View style={{ marginTop: 12 }}>

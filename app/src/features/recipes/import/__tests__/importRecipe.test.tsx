@@ -117,6 +117,12 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** New recipe and Import live in the header's ⋯ (browse option B). */
+async function openMore() {
+  await fireEvent.press(await screen.findByRole('button', { name: 'More recipe actions' }));
+}
+const importEntry = () => screen.findByRole('menuitem', { name: IMPORT_COPY.entry });
+
 describe('the entry', () => {
   it.each([
     ['no flags', { userRecipes: false, recipeImportPhoto: false }],
@@ -126,6 +132,9 @@ describe('the entry', () => {
     useAppConfig.setState(flags);
     await renderRouter(routes, { initialUrl: '/' });
     await waitFor(() => expect(listRecipes).toHaveBeenCalled());
+    // The ⋯ shows only with My recipes; when it's there it has New recipe alone
+    if (flags.userRecipes) await openMore();
+    else expect(screen.queryByRole('button', { name: 'More recipe actions' })).toBeNull();
     expect(screen.queryByText(IMPORT_COPY.entry)).toBeNull();
   });
 
@@ -140,7 +149,8 @@ describe('the entry', () => {
 describe('importing', () => {
   it('photo → read → New recipe filled in, with the banner and Source → saved with the printed numbers', async () => {
     await renderRouter(routes, { initialUrl: '/' });
-    await fireEvent.press(await screen.findByText(IMPORT_COPY.entry));
+    await openMore();
+    await fireEvent.press(await importEntry());
     api.mockResolvedValueOnce({ data: ANSWER });
     await fireEvent.press(await screen.findByText(IMPORT_COPY.camera));
 
@@ -231,10 +241,13 @@ describe('import from a link (recipe-import.md §5)', () => {
     useAppConfig.setState({ recipeImportPhoto: false, recipeImportUrl: false });
     await renderRouter(routes, { initialUrl: '/' });
     await waitFor(() => expect(listRecipes).toHaveBeenCalled());
+    await openMore();
     expect(screen.queryByText(IMPORT_COPY.entry)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close the menu' }));
 
     linkOnly();
-    await fireEvent.press(await screen.findByText(IMPORT_COPY.entry));
+    await openMore();
+    await fireEvent.press(await importEntry());
     expect(await screen.findByLabelText(IMPORT_COPY.linkA11y)).toBeOnTheScreen();
     expect(screen.queryByText(IMPORT_COPY.camera)).toBeNull();
   });

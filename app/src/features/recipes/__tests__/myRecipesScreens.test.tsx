@@ -130,6 +130,7 @@ describe('the Recipes tab', () => {
     await screen.findByText('Protein oats');
     expect(screen.queryByText('Chicken chili')).toBeNull();
     expect(screen.queryByText('New recipe')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More recipe actions' })).toBeNull();
   });
 
   it('your recipes beside the library; one without numbers is out of Fits today', async () => {
@@ -148,7 +149,9 @@ describe('the Recipes tab', () => {
 
   it('New recipe: fill it in and save; it opens, waiting to sync before it can be logged', async () => {
     await renderRouter(routes, { initialUrl: '/' });
-    await fireEvent.press(await screen.findByText('New recipe'));
+    // In the header's ⋯ (browse option B)
+    await fireEvent.press(await screen.findByRole('button', { name: 'More recipe actions' }));
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'New recipe' }));
     await fireEvent.changeText(await screen.findByTestId('recipe-title'), 'Turkey bowl');
     await fireEvent.changeText(screen.getByTestId('recipe-qty-0'), '1 lb');
     await fireEvent.changeText(screen.getByTestId('recipe-ing-0'), 'Ground turkey');
@@ -160,6 +163,19 @@ describe('the Recipes tab', () => {
     const [op] = db.select().from(outbox).all();
     expect(op).toMatchObject({ entity: 'user_recipes', op: 'create' });
     expect(op.payload).toMatchObject({ title: 'Turkey bowl', servings: 3, tags: ['lunch'], ingredients: [{ qty: '1 lb', name: 'Ground turkey' }], caloriesPerServing: null });
+  });
+
+  it('the form has no Quick chip; quick is saved from the prep minutes', async () => {
+    await renderRouter(routes, { initialUrl: '/recipe/new' });
+    await fireEvent.changeText(await screen.findByTestId('recipe-title'), 'Egg wrap');
+    await fireEvent.changeText(screen.getByTestId('recipe-ing-0'), 'Eggs');
+    await fireEvent.changeText(screen.getByTestId('recipe-servings-made'), '1');
+    await fireEvent.changeText(screen.getByTestId('recipe-prep'), '20');
+    expect(screen.queryByRole('checkbox', { name: 'Quick' })).toBeNull();
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Breakfast' }));
+    await fireEvent.press(screen.getByText('Add recipe'));
+    await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
+    expect(db.select().from(outbox).get()!.payload).toMatchObject({ prepMinutes: 20, tags: ['breakfast', 'quick'] });
   });
 
   it('the form says what’s missing instead of saving', async () => {
