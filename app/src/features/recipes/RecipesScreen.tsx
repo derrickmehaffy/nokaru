@@ -128,7 +128,7 @@ function RecipeLibrary() {
       {visible.length > 0 ? (
         // The card's top: the list's rows follow inside the same card
         <View style={[styles.cardTop, { backgroundColor: t.surface }]}>
-          {failed && fetchedAt ? <Text style={[caption, { color: t.muted }]}>Couldn't refresh · showing recipes saved on this phone</Text> : null}
+          {failed && fetchedAt ? <Text style={[caption, { color: t.muted }]}>{"Couldn't refresh · showing recipes saved on this phone"}</Text> : null}
           {incomplete && !loading ? (
             // A first run that lost the connection partway: say the list is partial and offer the rest
             <View testID="recipes-incomplete" style={{ gap: 8 }}>
