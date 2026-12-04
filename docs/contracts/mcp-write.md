@@ -23,7 +23,7 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 
 | Area | What it covers | Read tools | Write tools (M7b) | Highest level |
 |---|---|---|---|---|
-| `meals` | meal entries, saved meals, recipes | `get_today`, `get_days`, `list_meals` | `log_meal`, `update_meal`, `delete_meal` | write |
+| `meals` | meal entries, saved meals | `get_today`, `get_days`, `list_meals` | `log_meal`, `update_meal`, `delete_meal` | write |
 | `weights` | weight entries | `get_weights` | `log_weight` (insert-only) | write |
 | `days_off` | days off | the day-off flags in `get_today` and `get_days` | `mark_day_off` (insert-only) | write |
 | `gym` | gyms, workout sessions (sets, cardio, slot outcomes), the next session; activity sessions only for grants on the v1.4.0 wording ([`activity.md`](activity.md) §6) | `get_gym`, `list_workouts`, `get_next_session` | none in v1 | read |
@@ -34,6 +34,7 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 | `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area, and weigh-ins with an `externalId` (an edited import, SEC-069) | the same tools, with those rows included | none | read |
 | `hurt_reports` | **health-sensitive:** a workout session's `somethingHurt` | (later, inside `list_workouts`) | none | read |
 | `body` | **health-sensitive:** body measurements ([`body-measurements.md`](body-measurements.md) §3); not offered at consent until a tool reads it | (later) | none | read |
+| `recipes` | the user's own recipes and the shared recipe library ([`mcp-recipes.md`](mcp-recipes.md)); not in a legacy grant; consent wording `draft-C` | `find_recipes`, `get_recipe` | (later: create, update, delete own recipes) | read |
 
 **Presets** (the consent screen and the app's settings):
 - **"Read only":** every area at `read`, except the health-sensitive ones.

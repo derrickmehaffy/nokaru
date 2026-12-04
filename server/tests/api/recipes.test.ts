@@ -126,9 +126,9 @@ describe('seed data conventions', () => {
     expect(by['Protein fruit smoothie']).toMatchObject({ caloriesPerServing: 300, proteinPerServing: 33 });
   });
 
-  // Deli meats are sold cooked, so they are weighed as packaged
+  // Deli meats and jerky are sold ready to eat, so they are weighed as packaged
   it('every meat ingredient states its raw weight', () => {
-    const lines = seed.flatMap((r) => r.ingredients.filter((i) => MEAT.test(i.name) && !/broth|stock|\bdeli\b/i.test(i.name)));
+    const lines = seed.flatMap((r) => r.ingredients.filter((i) => MEAT.test(i.name) && !/broth|stock|\bdeli\b|jerky/i.test(i.name)));
     expect(lines.length).toBeGreaterThan(5);
     for (const line of lines) expect(`${line.qty} ${line.name}`).toMatch(/raw weight/);
   });
@@ -385,6 +385,19 @@ const SHIPPED_TITLES: readonly string[] = [
   "Salmon cakes with lemon dill sauce",
   "Turkey and sweet potato hash",
   "Flank steak, black bean and pepper burrito bowls",
+  "Beef jerky, cheddar and apple snack plate",
+  "Tuna-stuffed mini sweet peppers",
+  "Salted edamame with a cheese stick",
+  "Cottage cheese ranch dip with crunchy vegetables",
+  "Strawberry banana protein smoothie",
+  "Greek yogurt deviled eggs",
+  "Chocolate protein mug cake",
+  "Turkey and cheese snack quesadilla",
+  "Sage turkey breakfast patties with eggs and toast",
+  "Blueberry protein muffins",
+  "Turkey and pepper jack omelet with toast",
+  "Egg white and turkey English muffin sandwich",
+  "Black bean and egg breakfast tostadas",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
@@ -436,6 +449,13 @@ describe('seed library growth (batches after the first 25)', () => {
       const total = /\| \*\*Total(?: \(whole recipe\))?\*\* \| \| \*\*([\d.]+)\*\* \| \*\*([\d.]+)\*\* \|/.exec(section);
       expect([section.split('\n')[0], head !== null, total !== null]).toEqual([section.split('\n')[0], true, true]);
       if (!head || !total) continue;
+      // The Total is the sum of the rows above it; rows show kcal to 0 and protein to 1 decimal.
+      const rows = [...section.matchAll(/^\| (?!\*\*Total)[^|\n]+ \| [\d.~]+ \| (\d+) \| ([\d.]+) \| [^|\n]+ \|$/gm)];
+      expect([head[1], rows.length > 0]).toEqual([head[1], true]);
+      const rowKcal = rows.reduce((sum, m) => sum + Number(m[1]), 0);
+      const rowProtein = rows.reduce((sum, m) => sum + Number(m[2]), 0);
+      expect([head[1], Math.abs(rowKcal - Number(total[1])) <= 0.5 * rows.length + 0.01]).toEqual([head[1], true]);
+      expect([head[1], Math.abs(rowProtein - Number(total[2])) <= 0.05 * rows.length + 0.01]).toEqual([head[1], true]);
       listed.set(head[1], {
         kcal: Number(head[2]),
         protein: Number(head[3]),
