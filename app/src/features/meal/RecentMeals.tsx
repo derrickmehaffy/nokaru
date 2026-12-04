@@ -40,7 +40,7 @@ export function RecentMeals({ localDate, onLog }: { localDate: string; onLog: (m
   return (
     <View testID="recent-meals" style={styles.wrap}>
       <Text style={[caption, { color: t.muted }]}>{RECENT_COPY.label}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} keyboardShouldPersistTaps="handled">
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll} contentContainerStyle={styles.row} keyboardShouldPersistTaps="handled">
         {meals.map((m) => (
           <Pressable
             key={m.clientId}
@@ -65,6 +65,9 @@ export function RecentMeals({ localDate, onLog }: { localDate: string; onLog: (m
 const styles = StyleSheet.create({
   // Its own full-width line in the box's wrapping chip row
   wrap: { width: '100%', gap: 4 },
-  row: { gap: 8, paddingRight: 8 },
+  // A horizontal ScrollView grows to fill what it's given: in the box's wrapping row that made the
+  // chips tall ovals that spilled out of the box (device check on the cover). Only as tall as a chip.
+  scroll: { flexGrow: 0 },
+  row: { gap: 8, paddingRight: 8, alignItems: 'center' },
   chip: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: radii.full },
 });
