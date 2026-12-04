@@ -153,6 +153,19 @@ describe('seed data conventions', () => {
     }
   });
 
+  it('the protein powder uses the one generic line, and every added powder recipe has the per-scoop summary', () => {
+    const line = "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)";
+    const sentence = "Macros use about 120 kcal and 24 g protein per scoop; check your tub's label.";
+    seed.forEach((r, i) => {
+      const lines = r.ingredients.filter((ing) => /protein powder|whey protein/.test(ing.name));
+      expect([r.title, lines.every((ing) => ing.name === line)]).toEqual([r.title, true]);
+      expect([r.title, /\d+ g scoop/.test(JSON.stringify([r.summary, r.ingredients]))]).toEqual([r.title, false]);
+      // The first 25 are the first seed and stay as shipped; the recipes after them say it in the summary.
+      if (i >= 25 && (lines.length > 0 || r.tags.includes('protein-powder'))) {
+        expect([r.title, r.summary.includes(sentence)]).toEqual([r.title, true]);
+      }
+    });
+  });
 });
 
 describe('ingredient wording changed after it was seeded', () => {
