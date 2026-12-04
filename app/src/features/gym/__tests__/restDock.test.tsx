@@ -22,6 +22,7 @@ import { DRAFT_KEY } from '../draft';
 import { GymDayScreen, paneFooterEstimate, restDockEstimate } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { SETUP_SEEN_KEY } from '../setupSeen';
+import { MUSIC_BUTTONS_KEY, setMusicButtons } from '../musicButtons';
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -233,6 +234,28 @@ describe.each([
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
     expect(screen.queryByTestId('rest-panel')).toBeNull();
     expect(pad()).toEqual(padBefore);
+  });
+
+  it('with music buttons on, the taller dock: a rest still moves nothing, and the room counts the row from the start', async () => {
+    setMusicButtons(true);
+    try {
+      await openDay();
+      const extra = wide ? 24 : 48;
+      const tall = (wide ? paneFooterEstimate(1, 0, Infinity, true) : restDockEstimate(1, 0, true));
+      expect(tall).toBeGreaterThanOrEqual(estimateAt(1) + 60);
+      expect(listContent(wide).paddingBottom).toBe(tall + extra);
+      const before = Object.fromEntries(watched.map((id) => [id, placement(id)]));
+      await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+      expect(isInside(screen.getByTestId('rest-music'), screen.getByTestId(dockId))).toBe(true);
+      expect(Object.fromEntries(watched.map((id) => [id, placement(id)]))).toEqual(before);
+      expect(listContent(wide).paddingBottom).toBe(tall + extra);
+      await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+      expect(Object.fromEntries(watched.map((id) => [id, placement(id)]))).toEqual(before);
+      expect(listContent(wide).paddingBottom).toBe(tall + extra);
+    } finally {
+      setMusicButtons(false);
+      Storage.removeItemSync(MUSIC_BUTTONS_KEY);
+    }
   });
 
   it('a rest ending with a set left on the card moves nothing at all (skip)', async () => {

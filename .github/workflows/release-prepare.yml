@@ -104,7 +104,7 @@ jobs:
             echo "**Don't merge this yet.** It's the release's review vehicle (docs/release-github.md):"
             echo "1. **PM:** rewrite the draft notes in \`CHANGELOG.md\` on this branch, in plain user-facing words. The GitHub Release body is that section verbatim."
             echo "2. **Fixes** land on main first, then come here by a cherry-pick PR into \`$branch\`; put the main PR on milestone \`v$VERSION\` too. Nothing else is committed here."
-            echo "3. **QA** posts \`QA: APPROVED <sha>\` on this PR, naming its current head; every new head needs a new approval."
+            echo "3. **QA** posts \`QA: APPROVED <sha>\` on this PR, with its current head as the full 40-character sha; every new head needs a new approval."
             echo "4. **PM:** \`gh workflow run release-publish.yml -f version=$VERSION\`. It builds, signs and tags this branch's exact head (after the owner approves the \`release\` environment) and publishes the Release."
             echo "5. **Then merge this PR with a merge commit (not squash)**, so the tag is reachable from main, and delete the branch. Once main has a merge queue (squash only), merge it **outside the queue** with the admin bypass: \`gh pr merge <N> --merge --admin\` (docs/ops/merge-queue.md); never for any other PR."
             echo
