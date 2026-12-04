@@ -47,6 +47,9 @@ jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
 jest.mock('../../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
+// The set-tick haptic (gym/haptics.ts): a voice tick has no touch to confirm, so it never asks for one.
+jest.mock('../../haptics', () => ({ setTickHaptic: jest.fn() }));
+const setTickHaptic = (jest.requireMock('../../haptics') as { setTickHaptic: jest.Mock }).setTickHaptic;
 // The screen's endpoints go to the in-memory server.
 const mockServer: { current: FakeLiveServer | null } = { current: null };
 jest.mock('../api', () => ({
@@ -66,6 +69,7 @@ let appHandlers: ((s: AppStateStatus) => void)[];
 
 beforeEach(async () => {
   await liveFlushing();
+  setTickHaptic.mockClear();
   setClock(() => NOW);
   db = createDb('memory');
   server = createFakeLiveServer();
@@ -176,6 +180,9 @@ describe('polling and applying', () => {
     expect(StyleSheet.flatten(layer.props.style).bottom).toBeGreaterThan(0);
     // Republished: the set is no longer queued
     await waitFor(() => expect(puts()[puts().length - 1].queue).not.toContainEqual(LEG_SET1));
+    // A working set, ticked by voice: no haptic (only a tap on the row gives one).
+    expect(stored().exercises['leg-press'].sets[row].warmup).toBe(false);
+    expect(setTickHaptic).not.toHaveBeenCalled();
   });
 
   it("the toast's Undo unticks those sets on the phone, ends the rest they started, and republishes; the command stays applied", async () => {
