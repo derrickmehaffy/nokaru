@@ -9,7 +9,10 @@
 #     merges main and gets a QA re-stamp first. FORCE_OVERLAP=1 overrides;
 #   - a PR whose head moved while it was being checked (exit 4);
 #   - a release PR: head branch release/* or title "release:..." (exit 5). Release PRs need a
-#     merge commit, so the tag stays reachable from main, and this helper always squashes.
+#     merge commit, so the tag stays reachable from main, and this helper always squashes;
+#   - any PR into production (exit 6): promotions, syncs and rollbacks are deploys, merged by hand
+#     with a merge commit once `promotion` is green (docs/ops/production-branch.md). A squash would
+#     break the promotion check's ancestry, and auto-merge would deploy without anyone choosing to.
 # Otherwise: gh pr merge --auto --squash --match-head-commit <head>, so only the head QA and
 # security stamped can merge.
 #
@@ -26,6 +29,12 @@ N="${1:?PR number}"
 # just before merging, and a head that moved meanwhile is refused (exit 4). --match-head-commit
 # uses the first read, so GitHub also refuses a different head (security nit on #315).
 HEAD=$(gh pr view "$N" --repo "$R" --json headRefOid --jq .headRefOid)
+# A PR into production is a deploy: always by hand, with a merge commit (checked before anything else)
+BASE=$(gh pr view "$N" --repo "$R" --json baseRefName --jq .baseRefName)
+if [ "$BASE" = production ]; then
+  echo "REFUSED: #$N is into production, which deploys. Merge it by hand with a merge commit once promotion is green: gh pr merge $N --repo $R --merge" >&2
+  exit 6
+fi
 # Release PRs merge with a merge commit (docs/release-github.md), never a squash
 BRANCH=$(gh pr view "$N" --repo "$R" --json headRefName --jq .headRefName)
 TITLE=$(gh pr view "$N" --repo "$R" --json title --jq .title)
