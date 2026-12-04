@@ -279,6 +279,33 @@ describe('a press with the app in the background', () => {
     expect(legSets().filter((s) => s.done)).toHaveLength(2);
   });
 
+  it('M25: a tick not yet told of when Finish saves: no "logged from the notification" toast on the return, and no draft written back', async () => {
+    const c = await tapFirst();
+    await appTo('background');
+    const armed = lastContent();
+    expect(armed.data.nonce).not.toBe(c.data.nonce);
+    expect(await act(() => handleRestActionResponse(press(armed.data)))).toBe('ticked');
+    await flush();
+    // Still in the background: an edit takes the tick over (unshown), then Finish saves it
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-2'));
+    await flush();
+    expect(legSets()[1].fromNotification).toBe(true);
+    expect(loadDraft()!.notif!.ticks.every((t) => !t.shown)).toBe(true);
+    await fireEvent.press(screen.getByTestId('finish-save'));
+    await flush();
+    expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
+    useGymsNotice.setState({ toast: null, seq: 0 });
+    await appTo('active');
+    await act(async () => {
+      jest.advanceTimersByTime(50);
+    });
+    await flush();
+    expect(useGymsNotice.getState().toast).toBeNull();
+    expect(screen.queryByTestId('toast')).toBeNull();
+    // Marking the tick shown would have saved the finished draft again
+    expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
+  });
+
   it('opened later (the app was killed): the toast shows on mount', async () => {
     const c = await tapFirst();
     await screen.unmount();
