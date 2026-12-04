@@ -171,10 +171,20 @@ export async function listAllOwned<T extends Record<string, unknown>>(strapi: Co
 export const PROFILE_PREFERENCES = ['timezone', 'units'];
 
 /**
+ * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`).
+ */
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion'];
+
+/**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
  * build notes): the eating-disorder setting. A tool asking for one gets an error, never the value.
+ * The allow-list already leaves it out; this list says so by name, and a test keeps them apart.
  */
 export const PROFILE_NEVER_ON_CONNECTOR = ['eatingDisorderSafe'];
+
+/** Every profile field the connector may ever read (Security on #579): anything else is refused. */
+export const PROFILE_CONNECTOR_FIELDS: readonly string[] = [...PROFILE_PREFERENCES, ...PROFILE_TARGET_FIELDS];
 
 /** The user's own profile fields (the end-users profile), or null before setup. */
 export async function getOwnProfile(strapi: Core.Strapi, userDocumentId: string, fields: string[]): Promise<Record<string, unknown> | null> {
@@ -247,10 +257,13 @@ export const ownedReaders =
       list: (uid, opts) => listOwned(strapi, uid, reader, opts),
       listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),
       get: (uid, documentId, fields) => getOwned(strapi, uid, reader, documentId, fields),
-      // Anything beyond the preferences is the targets area, and the never-fields are refused for
-      // every grant. Async, so a refusal is always a rejected promise
+      // An allow-list (Security on #579): at least one field, each one the connector may read; anything
+      // else (an empty list, an unknown field, a never-field) is refused for every grant, so no
+      // future tool can read the whole profile. Beyond the preferences is the targets area. Async,
+      // so a refusal is always a rejected promise
       profile: async (fields) => {
-        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f))) throw new Error('That profile field is not available to connected apps.');
+        if (!Array.isArray(fields) || fields.length === 0) throw new Error('Ask for at least one profile field.');
+        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || !PROFILE_CONNECTOR_FIELDS.includes(f))) throw new Error('That profile field is not available to connected apps.');
         if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
         return getOwnProfile(strapi, grant.userDocumentId, fields);
       },
