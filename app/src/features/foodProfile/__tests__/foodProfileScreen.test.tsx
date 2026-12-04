@@ -11,6 +11,8 @@ import { clearProfile, useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
+import { summaryOf } from '../FoodProfileScreen';
+import { readFoodProfile } from '../schema';
 import { clearFoodProfileLocal, useFoodProfile } from '../store';
 
 jest.mock('expo-network', () => ({
@@ -129,7 +131,7 @@ describe('the food questions (food-profile.md §3)', () => {
   it('editing one question keeps a value this app does not know (§2)', async () => {
     mockServer.row = { cuisines: ['peruvian', 'thai'] };
     await renderRouter(routes, { initialUrl: '/settings/food-profile' });
-    await waitFor(() => expect(within(screen.getByTestId('food-profile-q-cuisines')).getByText('Thai')).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByTestId('food-profile-q-cuisines')).getByText('peruvian, Thai')).toBeTruthy());
     await tap('food-profile-q-cuisines');
     expect(within(screen.getByTestId('food-profile-pick-thai')).getByText('Picked')).toBeTruthy();
     await tap('food-profile-pick-korean');
@@ -169,5 +171,20 @@ describe('the food questions (food-profile.md §3)', () => {
     useProfile.setState({ profile: { eatingDisorderSafe: true } as never });
     await renderRouter(routes, { initialUrl: '/settings/food-profile' });
     expect(screen.queryByTestId('food-profile')).toBeNull();
+  });
+
+  it('the summary shows every stored answer, including values this app does not know', () => {
+    const p = readFoodProfile({
+      cuisines: ['thai', 'peruvian'],
+      proteins: [{ item: 'tofu', rating: 'love' }, { item: 'seitan', rating: 'sometimes' }],
+      avoid: [{ item: 'Okra', scope: 'visible' }],
+      spice: 'extraHot',
+      notes: 'Packed lunches',
+    });
+    expect(summaryOf(p, 'cuisines')).toBe('Thai, peruvian');
+    expect(summaryOf(p, 'proteins')).toBe('Tofu: love, seitan: sometimes');
+    expect(summaryOf(p, 'avoid')).toBe('Okra (fine blended or powdered)');
+    expect(summaryOf(p, 'spice')).toBe('extraHot');
+    expect(summaryOf(p, 'notes')).toBe('Packed lunches');
   });
 });

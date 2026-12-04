@@ -84,17 +84,19 @@ export function summaryOf(p: FoodProfile | null, key: QuestionKey): string {
   if (v === null || v === undefined) return C.skipped;
   if (Array.isArray(v)) {
     if (v.length === 0) return C.none;
-    const words = (v as unknown[]).flatMap((x) => {
-      if (typeof x === 'string') return LABELS[x] ? [LABELS[x]] : [];
+    // Every stored answer is shown, a value this app doesn't know as stored (Security on the food
+    // profile: the summary is the user's way to see what's kept until the app has an export)
+    const words = (v as unknown[]).map((x) => {
+      if (typeof x === 'string') return LABELS[x] ?? x;
       const e = x as { item: string; rating?: string; scope?: string };
-      if (e.rating !== undefined) return LABELS[e.item] && RATING_LABELS[e.rating] ? [`${LABELS[e.item]}: ${RATING_LABELS[e.rating].toLowerCase()}`] : [];
-      return [e.item];
+      if (e.rating !== undefined) return `${LABELS[e.item] ?? e.item}: ${(RATING_LABELS[e.rating] ?? e.rating).toLowerCase()}`;
+      return `${e.item} (${(SCOPE_LABELS[e.scope ?? ''] ?? e.scope ?? '').toLowerCase()})`;
     });
     return words.length ? words.join(', ') : C.none;
   }
   if (key === 'notes') return String(v);
   const single = SINGLE[key];
-  return (single && single.labels[v as string | number]) ?? C.skipped;
+  return (single && single.labels[v as string | number]) ?? String(v);
 }
 
 export function FoodProfileScreen() {
