@@ -53,6 +53,7 @@ import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
+import { EXTRA_MINUTES } from './extra';
 import { copy, fmt, liftWord, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
@@ -258,6 +259,11 @@ export interface GymDayScreenProps {
   onOpenGymEquipment?: (gymClientId: string) => void;
   /** "Do this again" (startRepeat): with no session open, the new session repeats this saved one. */
   repeat?: RepeatRequest | null;
+  /**
+   * The optional core and stretch extra's row after the finisher: open the extra (its own route).
+   * No row without it. Opening it never touches the session (gym-extras.md §1, option A).
+   */
+  onOpenExtra?: () => void;
 }
 
 /** The keep-awake tag: only the gym day holds it. */
@@ -278,7 +284,7 @@ function useGymKeepAwake(active: boolean) {
  * The gym day, gated by the readiness check inside the screen itself, so no
  * host wiring can open the plan while it's held.
  */
-export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment, repeat = null }: GymDayScreenProps) {
+export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment, repeat = null, onOpenExtra }: GymDayScreenProps) {
   return (
     <ReadinessGate onExit={onExit ?? onDone} db={db}>
       <GymDay
@@ -290,6 +296,7 @@ export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, fo
         onAddGym={onAddGym}
         onOpenGymEquipment={onOpenGymEquipment}
         repeat={repeat}
+        onOpenExtra={onOpenExtra}
       />
     </ReadinessGate>
   );
@@ -304,6 +311,7 @@ function GymDay({
   onAddGym,
   onOpenGymEquipment,
   repeat,
+  onOpenExtra,
 }: {
   db: Db;
   onDone?: () => void;
@@ -313,6 +321,7 @@ function GymDay({
   onAddGym?: () => void;
   onOpenGymEquipment?: (gymClientId: string) => void;
   repeat: RepeatRequest | null;
+  onOpenExtra?: () => void;
 }) {
   useGymKeepAwake(keepAwake);
   const { t } = useTheme();
@@ -1241,6 +1250,9 @@ function GymDay({
       onDone={() => markCardioDone('finisher')}
     />
   );
+  // The optional core and stretch extra, collapsed under the finisher: a way into its own screen,
+  // never a step of the day (not in Finish, the sets left, the save, the review or the live snapshot).
+  const extraRow = onOpenExtra ? <ExtraRow stacked={narrowPanes} onPress={onOpenExtra} /> : null;
   // Out of the list's flow: absolutely placed at the bottom of the frame (which ends above the
   // navigation bar), over the end of the list.
   const dockStyle = {
@@ -1641,6 +1653,7 @@ function GymDay({
                 return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
               })}
               {finisherRow}
+              {extraRow}
             </ScrollView>
             <View testID="gym-pane" style={{ flex: 1 }}>
               {/* A new selection starts at the top of the pane (keyed on it). Room for the footer
@@ -1688,6 +1701,7 @@ function GymDay({
                 return pageOnly ? [] : [exerciseRow(exIdx)];
               })}
               {pageOnly ? null : finisherRow}
+              {pageOnly ? null : extraRow}
               {finishBlock}
             </ScrollView>
             {restDock}
@@ -2278,6 +2292,48 @@ function CardioRow({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The optional core and stretch extra's row (gym-extras.md §1): "Extra: core and stretch · about 8
+ * min" over "Optional. Doesn't count as a session.", a chevron, one 56 dp row. Spoken as one label
+ * with both lines. A tap opens the extra's own screen; nothing here reads or changes the session.
+ */
+function ExtraRow({ onPress, stacked = false }: { onPress: () => void; stacked?: boolean }) {
+  const { t } = useTheme();
+  const large = PixelRatio.getFontScale() > 1.3 || stacked;
+  return (
+    <Pressable
+      testID="extra-row"
+      accessibilityRole="button"
+      accessibilityLabel={fmt('extra.row.a11y', { min: EXTRA_MINUTES })}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        backgroundColor: t.surface,
+        borderRadius: radii.lg,
+        paddingLeft: 16,
+        paddingRight: 12,
+        paddingVertical: 8,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text
+          testID="extra-row-text"
+          numberOfLines={large ? undefined : 1}
+          style={[label, { fontFamily: fonts.body600, color: t.text }]}
+        >
+          {fmt('extra.row', { min: EXTRA_MINUTES })}
+        </Text>
+        <Muted testID="extra-row-sub">{copy['extra.row.sub']}</Muted>
+      </View>
+      <Icon name="chevron_right" size={22} color={t.muted} />
+    </Pressable>
   );
 }
 
