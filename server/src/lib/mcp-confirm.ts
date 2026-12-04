@@ -30,7 +30,6 @@ export const CONFIRM_TTL_MS = 120_000;
 export const MAX_PENDING_PER_GRANT = 10;
 export const MAX_PENDING_PER_USER = 20;
 
-
 export const CONFIRM_ERRORS = {
   confirm_invalid: 'That confirmation isn’t valid or has expired. Nothing was changed. Preview the change again and ask the user.',
   confirm_mismatch: 'That confirmation was for a different change. Nothing was changed. Preview this change and ask the user.',

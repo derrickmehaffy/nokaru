@@ -313,6 +313,38 @@ describe('the extras step', () => {
     expect(textOf(screen.getByTestId('extra-step-1'))).toContain('Right side · done');
   });
 
+  it('half done is not done: the hip flexor with only its left side, the push-up with only Set 1', async () => {
+    await open();
+    await toExtras();
+    const notDone = (id: string, nameOf: string) => {
+      expect(screen.queryByTestId(`break-extra-${id}-done`)).toBeNull();
+      const row = screen.getByTestId(`break-extra-${id}`);
+      expect(row.props.accessibilityLabel).not.toMatch(/· done/);
+      expect(textOf(row)).not.toMatch(/· done/);
+      expect(textOf(row)).toContain(nameOf);
+    };
+    // The hip flexor: Left side held to its end, then Back to extras
+    await fireEvent.press(screen.getByTestId('break-extra-hip-flexor'));
+    await fireEvent.press(screen.getByTestId('extra-start'));
+    await advance(30_000);
+    expect(textOf(screen.getByTestId('extra-step-0'))).toContain('Left side · done');
+    expect(screen.queryByTestId('extra-move-done')).toBeNull();
+    await fireEvent.press(screen.getByTestId('break-move-back'));
+    notDone('hip-flexor', 'Half-kneeling hip-flexor stretch');
+    // The push-up: Set 1 done, Set 2 not
+    await fireEvent.press(screen.getByTestId('break-extra-incline-pushup'));
+    await fireEvent.press(screen.getByTestId('extra-rep-done-0'));
+    expect(screen.queryByTestId('extra-move-done')).toBeNull();
+    await fireEvent.press(screen.getByTestId('break-move-back'));
+    notDone('incline-pushup', 'Incline push-up');
+    // Coming back finishes them: then they're done
+    await fireEvent.press(screen.getByTestId('break-extra-incline-pushup'));
+    await fireEvent.press(screen.getByTestId('extra-rep-done-1'));
+    await fireEvent.press(screen.getByTestId('break-move-back'));
+    expect(screen.getByTestId('break-extra-incline-pushup-done')).toBeOnTheScreen();
+    expect(screen.queryByTestId('break-extra-hip-flexor-done')).toBeNull();
+  });
+
   it('the doorway chest stretch: one hold, its cue', async () => {
     await open();
     await toExtras();
