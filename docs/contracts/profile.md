@@ -157,6 +157,9 @@ switch later; the server stores it now.
 - **Never on the Claude connector** (Security's build notes on #575):
   - no area covers it, and no tool reads or writes it;
   - the connector's profile reader refuses it for every grant (`PROFILE_NEVER_ON_CONNECTOR`);
+  - that reader is an **allow-list** (`PROFILE_CONNECTOR_FIELDS`, Security on #579): `timezone` and
+    `units` for any grant, plus the targets inputs with `targets`. An empty list, an unknown field or a
+    never-field is refused for every grant, so no tool can read the whole profile;
   - a lint rule stops tool code from naming it.
 - **What the server does with it:** nothing beyond storing and returning it. Hiding things is the
   apps' job.

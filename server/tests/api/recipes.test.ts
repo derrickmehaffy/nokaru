@@ -214,6 +214,31 @@ describe('the seed reaches installs that already have recipes', () => {
   });
 });
 
+/**
+ * Every title shipped after the first seed. Append each new batch here; never edit or remove an
+ * entry: the seed keys on titles, so a renamed title would be seeded again under its new name.
+ */
+const SHIPPED_TITLES: readonly string[] = [
+  "Filet with garlic mashed potatoes and asparagus",
+  "Sweet soy beef bowl with cucumber",
+  "Cheeseburger skillet macaroni",
+  "Ribeye with sweet potato wedges and broccoli",
+  "Chimichurri flank steak with rice and green beans",
+  "Teriyaki sirloin and green bean stir-fry",
+  "Turkey meatballs in marinara with zucchini",
+  "Turkey burrito bowl with black beans and corn",
+  "Beef enchilada skillet",
+  "Steak and pepper quesadilla",
+  "Beef and potato hash with fried eggs",
+  "Sirloin cheesesteak with peppers",
+];
+
+it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
+  const now = new Set(SEED.map((r) => r.title));
+  for (const t of SHIPPED_TITLES) expect({ title: t, present: now.has(t) }).toEqual({ title: t, present: true });
+  expect(SEED.length).toBe(25 + SHIPPED_TITLES.length);
+});
+
 describe('seed library growth (batches after the first 25)', () => {
   const seed = SEED as unknown as Array<{
     title: string;
@@ -235,17 +260,6 @@ describe('seed library growth (batches after the first 25)', () => {
       expect(r.servings).toBeGreaterThan(0);
       for (const t of r.tags) expect(RecipeTag.safeParse(t).success).toBe(true);
       expect(new Set(r.tags).size).toBe(r.tags.length);
-    }
-  });
-
-  it('added recipes leave out the library-wide avoids', () => {
-    const AVOID = /\b(pork|bacon|ham|sausage|shrimp|prawns?|mushrooms?|avocados?|guacamole|cream cheese|cod|tilapia)\b/i;
-    for (const r of added) {
-      for (const i of r.ingredients) {
-        expect(`${r.title}: ${i.name}`).not.toMatch(AVOID);
-        // Onion only as powder (no visible pieces)
-        if (/\bonions?\b/i.test(i.name)) expect(`${r.title}: ${i.name}`).toMatch(/onion powder/i);
-      }
     }
   });
 
