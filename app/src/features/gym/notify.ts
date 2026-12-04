@@ -275,3 +275,19 @@ export function onRestNotificationReceived(fn: () => void): () => void {
     return () => undefined;
   }
 }
+
+/**
+ * Every sign-out (auth/state.ts clearLocalSession, forced ones too): the "Rest done" is cancelled if
+ * still to come and taken off the shade if already shown, and its "Log as planned" nonce is cleared
+ * at once, so a signed-out phone isn't offered the button (Security on the device pass of 5c93c5a4;
+ * the press was already refused). The draft stays, for the same account's return. Never throws.
+ */
+export async function cancelRestNotificationForSignOut(): Promise<void> {
+  const shown = readId();
+  try {
+    await setRestNotification(null);
+    if (shown) await Notifications.dismissNotificationAsync(shown);
+  } catch {
+    // ignore
+  }
+}

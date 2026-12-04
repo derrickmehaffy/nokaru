@@ -177,6 +177,9 @@ const TICK_MS = 250;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
 
+/** The app is in the foreground (an unknown state counts as foreground, as live voice reads it). */
+const inForeground = (s: string | null | undefined = AppState.currentState): boolean => s !== 'background' && s !== 'inactive';
+
 /**
  * Load the persisted draft, or start session N. A stale draft (already saved) is replaced.
  * A new session is at today's gym (gymForSession: the "This session" pick, else the
@@ -854,6 +857,13 @@ function GymDay({
   );
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {
+    // Out of the foreground, "Log as planned" may have ticked a set in storage since this screen
+    // read the draft (the device pass on 5c93c5a4): an edit then builds on the stored draft, never
+    // writes over the tick. In the foreground a tick is taken over at once (onRestActionTicked).
+    if (!inForeground()) {
+      const stored = adoptStoredTicks(draftRef.current, loadDraft());
+      if (stored) draftRef.current = stored;
+    }
     const next = fn(draftRef.current);
     draftRef.current = next;
     saveDraft(next);
@@ -998,8 +1008,7 @@ function GymDay({
   useEffect(() => {
     installRestActionListener();
     const off = onRestActionTicked(() => {
-      const s = AppState.currentState;
-      if (s !== 'background' && s !== 'inactive') adoptNotifTicks();
+      if (inForeground()) adoptNotifTicks();
     });
     // Opened by the action (the fallback flag): the same handler on that response, once. Opening
     // the gym day never ticks by itself.
@@ -1102,6 +1111,11 @@ function GymDay({
   const finisherEnd = draft.finisher.endAt;
   useEffect(() => {
     if (saved) return;
+    // Not while the app is in the background (its timers can still run there): a rest ending then
+    // is "Rest done"'s to announce, and ending it here would cancel that notification's "Log as
+    // planned" before it's pressed (the device pass on 5c93c5a4). The return (recheck, after the
+    // tick is taken over) ends what's over, as when the timers were paused.
+    if (!inForeground()) return;
     const n = Date.now();
     const d = draftRef.current;
     if (d.rest && remainingMs(d.rest.endAt, n) === 0) {

@@ -50,6 +50,7 @@ import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
 import { USER_ID_KEY } from '@/auth/accountGuard';
 import { AUTH_TOKEN_KEY } from '@/api/client';
+import { clearLocalSession } from '@/auth/state';
 
 /** Signed in: the session token exists (a test signs out by clearing it). */
 const mockSecure = new Map<string, string>([['auth.token', 'test-session-token']]);
@@ -74,6 +75,7 @@ jest.mock('expo-notifications', () => ({
   setNotificationCategoryAsync: jest.fn(async () => null),
   scheduleNotificationAsync: jest.fn(async () => 'n-1'),
   cancelScheduledNotificationAsync: jest.fn(async () => undefined),
+  cancelAllScheduledNotificationsAsync: jest.fn(async () => undefined),
   dismissNotificationAsync: jest.fn(async () => undefined),
   addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   getLastNotificationResponseAsync: jest.fn(async () => null),
@@ -343,6 +345,23 @@ describe('refused, silently', () => {
     mockSecure.set('auth.token', 'test-session-token');
     expect(await handleRestActionResponse(press(data))).toBe('refused');
     expect(doneCount(loadDraft())).toBe(doneCount(d));
+  });
+
+  it('every sign-out cancels the pending "Rest done" and clears its nonce: no button on a signed-out phone; the draft stays', async () => {
+    const { data } = await schedule(restingDraft());
+    expect(readRestAction()).not.toBeNull();
+    notif.cancelScheduledNotificationAsync.mockClear();
+    notif.dismissNotificationAsync.mockClear();
+    await clearLocalSession();
+    expect(readRestAction()).toBeNull();
+    await setRestNotification(null); // the chain step that cancelled it has run
+    await Promise.resolve();
+    // Cancelled if still to come, and taken off the shade if already shown
+    expect(notif.cancelScheduledNotificationAsync).toHaveBeenCalledWith('n-1');
+    expect(notif.dismissNotificationAsync).toHaveBeenCalledWith('n-1');
+    expect(loadDraft()?.clientId).toBe(SESSION);
+    mockSecure.set('auth.token', 'test-session-token');
+    expect(await handleRestActionResponse(press(data))).toBe('refused');
   });
 
   it('the token key is the API client\'s', () => {

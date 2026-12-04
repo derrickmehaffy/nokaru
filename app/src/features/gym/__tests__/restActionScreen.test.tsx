@@ -18,7 +18,7 @@ import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from '../copy';
-import { clearDraft, DRAFT_KEY, loadDraft, saveDraft, type GymDraft } from '../draft';
+import { clearDraft, DRAFT_KEY, loadDraft, rekeyDraftGym, saveDraft, type GymDraft } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { GymDayScreen } from '../GymDayScreen';
 import { LIVE_OUTBOX_KEY, liveFlushing } from '../live/outbox';
@@ -245,6 +245,38 @@ describe('a press with the app in the background', () => {
     const last = puts.at(-1)!.body as { exercises: { exerciseId: string; sets: { done: boolean }[] }[] };
     const leg = last.exercises.find((e) => e.exerciseId === 'leg-press')!;
     expect(leg.sets.filter((s) => s.done)).toHaveLength(2);
+  });
+
+  it('device pass on 5c93c5a4: the app alive in the background, its timers running past the rest\'s end, then the press from the task and the listener at once: one tick, kept, taken over on the return', async () => {
+    const c = await tapFirst();
+    await appTo('background');
+    const armed = lastContent();
+    // The rest runs out while the app is alive in the background: the screen's own timer fires
+    await act(async () => {
+      jest.advanceTimersByTime(5 * 60_000);
+    });
+    await flush();
+    // The nonce of the notification that just arrived is still good
+    expect(readRestAction()?.nonce).toBe(armed.data.nonce);
+    expect(armed.data.nonce).not.toBe(c.data.nonce);
+    // Android runs the task, and the app's listener hears the same press
+    const outs = await act(() => Promise.all([handleRestActionResponse(press(armed.data)), handleRestActionResponse(press(armed.data))]));
+    expect(outs.sort()).toEqual(['refused', 'ticked']);
+    await flush();
+    expect(legSets()[1].done).toBe(true);
+    expect(loadDraft()!.rest).not.toBeNull();
+    // A write by the screen while still in the background (a gym re-key from sync) keeps the tick
+    rekeyDraftGym(loadDraft()!.gymClientId!, 'g-rekeyed');
+    await flush();
+    expect(legSets()[1].done).toBe(true);
+    expect(loadDraft()!.gymClientId).toBe('g-rekeyed');
+    await appTo('active');
+    await flush();
+    expect(legSets()[1].done).toBe(true);
+    expect(legSets()[1].fromNotification).toBe(true);
+    expect(screen.getByTestId('toast')).toHaveTextContent(fmt('rest.action.logged', { n: 1, setsWord: 'set' }), { exact: false });
+    // One tick, not two
+    expect(legSets().filter((s) => s.done)).toHaveLength(2);
   });
 
   it('opened later (the app was killed): the toast shows on mount', async () => {
