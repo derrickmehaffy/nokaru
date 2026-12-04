@@ -97,7 +97,7 @@ export function GymButton({
 
 /**
  * How long a hold takes: the workout screen's "Hold to finish" (activity's HOLD_MS, 1.2 s), so the two
- * holds feel the same. holdButton.test checks they match.
+ * holds feel the same. discardLink.test checks they match, and that the Pressable takes it.
  */
 export const HOLD_MS = 1200;
 
