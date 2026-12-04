@@ -63,9 +63,37 @@ export function enrichmentEmpty(e: ActivityEnrichment | null | undefined): boole
 }
 
 /**
+ * Whether askWorkoutReadsOnce would bring up Health Connect's sheet: the screen shows its one-line
+ * reason first (WorkoutReadsAsk) and only then asks. Never asks, never throws.
+ */
+export async function workoutReadsOffered(): Promise<boolean> {
+  try {
+    const askedBefore = !!Storage.getItemSync(WORKOUT_READS_ASKED_KEY);
+    if (askedBefore && Storage.getItemSync(TOTAL_KCAL_ASKED_KEY)) return false;
+    if ((await hcStatus()) !== 'available') return false;
+    const granted = await grantedWorkoutReads();
+    if (askedBefore) return !granted.has('TotalCaloriesBurned');
+    return granted.size !== WORKOUT_READS.length;
+  } catch {
+    return false;
+  }
+}
+
+/** "Not now" on the reason line: remembered, so neither ask is offered again (Settings can still connect). */
+export function workoutReadsNotNow(): void {
+  try {
+    Storage.setItemSync(WORKOUT_READS_ASKED_KEY, '1');
+    Storage.setItemSync(TOTAL_KCAL_ASKED_KEY, '1');
+  } catch {
+    // Offered again next time: harmless.
+  }
+}
+
+/**
  * Asks for the workout reads the first time only (Health Connect's own sheet). Someone asked before
  * total calories existed (1.7) is asked for that one alone, once. Skipped when Health Connect is
- * missing or every read is already granted. Never throws.
+ * missing or every read is already granted. Never throws. Only from the reason line's Continue
+ * (WorkoutReadsAsk), never on its own.
  */
 export async function askWorkoutReadsOnce(): Promise<void> {
   try {
