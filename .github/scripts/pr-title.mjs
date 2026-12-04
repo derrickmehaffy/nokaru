@@ -35,8 +35,13 @@ export function parseTitle(raw) {
   const errors = [];
   const result = { ok: false, errors, type: null, scope: null, breaking: false, subject: null };
 
+  // Nothing else is parsed from a multi-line title: its pieces could carry a line break into the
+  // errors, which are printed as workflow commands (SEC-074)
+  if (/[\r\n]/.test(title)) {
+    errors.push('The title must be one line.');
+    return result;
+  }
   if (title !== title.trim()) errors.push('Remove the spaces at the start or end of the title.');
-  if (/[\r\n]/.test(title)) errors.push('The title must be one line.');
   if (title.length > MAX_LENGTH) errors.push(`The title is ${title.length} characters; the limit is ${MAX_LENGTH}.`);
 
   const m = HEADER.exec(title.trim());
@@ -62,6 +67,13 @@ export function parseTitle(raw) {
   result.ok = errors.length === 0;
   return result;
 }
+
+/**
+ * A message made safe for a workflow command (`::error title=…::<message>`): `%`, CR and LF are
+ * escaped as the runner expects, so text from a PR title can never end the line and start a new
+ * command (SEC-074).
+ */
+export const commandMessage = (text) => String(text ?? '').replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 
 /** A `BREAKING CHANGE:` (or `BREAKING-CHANGE:`) footer or line anywhere in the PR body. */
 export const bodyIsBreaking = (body) => /(^|\n)\s*BREAKING[ -]CHANGE:/.test(String(body ?? ''));
@@ -136,7 +148,7 @@ async function main(argv) {
       console.log(`PR title OK: ${pr.title}`);
       return 0;
     }
-    for (const e of t.errors) console.log(`::error title=PR title::${e}`);
+    for (const e of t.errors) console.log(`::error title=PR title::${commandMessage(e)}`);
     if (process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY,
         `### PR title needs a fix\n\n\`${pr.title}\`\n\n${t.errors.map((e) => `- ${e}`).join('\n')}\n\nSee CONTRIBUTING.md, "Pull request titles".\n`);
