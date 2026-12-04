@@ -682,6 +682,32 @@ export const copy = {
   // App copy, new for sign-off: Save refused (should not happen; the edit stays open).
   'edit.failed': "Couldn't save that. Your changes are still here.",
 
+  // P5, the muscle map in the session review (muscle-map.md §3). The group names are Progress ›
+  // This week's sets' own (progress/MuscleSets.tsx), so the two screens say the same thing.
+  // App copy, new for sign-off: the card's heading, over the figure and the list.
+  'muscles.title': 'Muscles worked',
+  // App copy, new for sign-off: spoken, the groups drawn solid ("mainly Back, Chest").
+  'muscles.a11y.primary': 'mainly {list}',
+  // App copy, new for sign-off: spoken, the groups drawn light ("also Biceps, Rear shoulders").
+  'muscles.a11y.secondary': 'also {list}',
+  'muscle.back': 'Back',
+  'muscle.chest': 'Chest',
+  'muscle.front_shoulders': 'Front shoulders',
+  'muscle.rear_shoulders': 'Rear shoulders',
+  'muscle.biceps': 'Biceps',
+  'muscle.triceps': 'Triceps',
+  'muscle.quads': 'Quads',
+  'muscle.glutes': 'Glutes',
+  'muscle.hamstrings': 'Hamstrings',
+  'muscle.inner_thighs': 'Inner thighs',
+  // App copy, new for sign-off: Settings › Gym, the figure's body (a display preference, bodyFigureSetting.ts).
+  'settings.bodyFigure': 'Body figure',
+  // App copy, new for sign-off: under it.
+  'settings.bodyFigure.sub': 'The outline in your session review',
+  // App copy, new for sign-off: the two choices.
+  'settings.bodyFigure.male': 'Male',
+  'settings.bodyFigure.female': 'Female',
+
   // The recovery hint's line on the gym day and Today's gym card (P11; the line, "Go lighter today",
   // "Why?" and "Not today" are App 2's recoveryCopy). Words only: no numbers, scores or diagnosis.
   'recovery.lighter.on': 'Going lighter today: a set fewer on each lift. The plan stays as it is.',
