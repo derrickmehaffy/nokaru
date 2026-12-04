@@ -7,6 +7,7 @@ import { now } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useDb } from '@/data/DbProvider';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { userRecipes } from '@/features/recipes/mine/schema';
 import { Section, SettingsScreen } from '@/features/settings/ui';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -27,6 +28,10 @@ export const changesCopy = {
   delete_meal: 'Deleted a meal',
   log_weight: 'Logged a weigh-in',
   mark_day_off: 'Marked a day off',
+  // The user's own recipes (mcp-recipes.md §4)
+  create_recipe: 'Added a recipe',
+  update_recipe: 'Edited a recipe',
+  delete_recipe: 'Deleted a recipe',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
   gym_log_set: 'Logged a set by voice',
   gym_do_later: 'Moved a lift to later',
@@ -57,6 +62,9 @@ export const changesCopy = {
   confirm_delete_meal: 'Bring back the meal Claude deleted?',
   confirm_log_weight: 'Remove the weigh-in Claude logged?',
   confirm_mark_day_off: 'Remove the day off Claude marked?',
+  confirm_create_recipe: 'Remove the recipe Claude added?',
+  confirm_update_recipe: 'Put the recipe back as it was?',
+  confirm_delete_recipe: 'Bring back the recipe Claude deleted?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -67,6 +75,9 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   delete_meal: 'delete_meal',
   log_weight: 'log_weight',
   mark_day_off: 'mark_day_off',
+  create_recipe: 'create_recipe',
+  update_recipe: 'update_recipe',
+  delete_recipe: 'delete_recipe',
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, a date. */
@@ -97,6 +108,11 @@ export function localEntry(
     const row = w ? db.select({ kg: weightEntries.weightKg, deletedAt: weightEntries.deletedAt }).from(weightEntries).where(w).get() : undefined;
     return { detail: row?.kg != null ? formatWeight(row.kg, units) : null, state: state(row) };
   }
+  if (c.type === 'recipe') {
+    const w = ids(userRecipes);
+    const row = w ? db.select({ title: userRecipes.title, deletedAt: userRecipes.deletedAt }).from(userRecipes).where(w).get() : undefined;
+    return { detail: row?.title ?? null, state: state(row) };
+  }
   const w = ids(dayOffs);
   const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
   return { detail: row?.d ? shortDay(`${row.d}T12:00:00.000Z`) : null, state: state(row) };
@@ -113,8 +129,8 @@ export function gymWhat(c: Pick<ClaudeChange, 'tool' | 'live'>): string {
 
 /** Why a change that isn't undone has no Undo. */
 export function whyNoUndo(tool: string, state: 'live' | 'deleted' | 'unknown'): string {
-  // A deleted meal's undo brings it back, so a deleted row explains nothing for delete_meal
-  if (state === 'deleted' && tool !== 'delete_meal') return changesCopy.whyDeleted;
+  // A deleted meal's or recipe's undo brings it back, so a deleted row explains nothing for those deletes
+  if (state === 'deleted' && tool !== 'delete_meal' && tool !== 'delete_recipe') return changesCopy.whyDeleted;
   if (state === 'live' || state === 'deleted') return changesCopy.whyChanged;
   return changesCopy.whyOther;
 }

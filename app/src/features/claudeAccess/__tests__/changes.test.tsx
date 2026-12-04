@@ -19,6 +19,7 @@ import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ChangesScreen } from '../ChangesScreen';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { userRecipes } from '@/features/recipes/mine/schema';
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
@@ -234,5 +235,60 @@ describe('voice-logged gym commands (mcp-live-gym.md §8a)', () => {
     }
     // The meal still has its Undo
     expect(screen.getByTestId('claude-change-undo-c1')).toBeOnTheScreen();
+  });
+});
+
+describe('your own recipes (mcp-recipes.md §4)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false, mcpRecipes: false }));
+  const recipe = (clientId: string, documentId: string, title: string, deletedAt: string | null = null) =>
+    db.insert(userRecipes)
+      .values({ clientId, documentId, updatedAt: '2026-12-01T11:40:00.000Z', deletedAt, title, summary: null, ingredients: [], steps: [], servings: 2, prepMinutes: 10, tags: [] } as never)
+      .run();
+
+  it('asks for them only while the server has recipe writes, alongside gym', async () => {
+    useAppConfig.setState({ mcpRecipes: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=recipes'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, mcpRecipes: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Crecipes'));
+  });
+
+  it('each names the recipe from the phone, and Undo asks in its own words', async () => {
+    useAppConfig.setState({ mcpRecipes: true });
+    recipe('r1', 'doc-r1', 'Lentil soup');
+    recipe('r2', 'doc-r2', 'Oat bars');
+    recipe('r3', 'doc-r3', 'Bean chili', NOW.toString());
+    list = [
+      change('r1', { tool: 'create_recipe', type: 'recipe' }),
+      change('r2', { tool: 'update_recipe', type: 'recipe' }),
+      change('r3', { tool: 'delete_recipe', type: 'recipe' }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-r1')).toHaveTextContent(/^Added a recipe/);
+    expect(screen.getByTestId('claude-change-r1')).toHaveTextContent(/Lentil soup/);
+    expect(screen.getByTestId('claude-change-r2')).toHaveTextContent(/^Edited a recipe/);
+    expect(screen.getByTestId('claude-change-r3')).toHaveTextContent(/^Deleted a recipe/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-r1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the recipe Claude added\?Lentil soup/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-r2'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Put the recipe back as it was\?Oat bars/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await undoIt('r3');
+    expect(await screen.findByTestId('claude-change-note-r3')).toHaveTextContent('Undone');
+    expect(calls).toContain('POST /api/me/claude-changes/r3/undo');
+  });
+
+  it('no Undo: a deleted recipe says changed since for delete_recipe, entry deleted for an edit', async () => {
+    recipe('r4', 'doc-r4', 'Soup', NOW.toString());
+    list = [
+      change('r4', { tool: 'delete_recipe', type: 'recipe', documentId: 'doc-r4', undoable: false }),
+      change('r5', { tool: 'update_recipe', type: 'recipe', documentId: 'doc-r4', undoable: false }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-note-r4')).toHaveTextContent('Changed since, so it can’t be undone here.');
+    expect(screen.getByTestId('claude-change-note-r5')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
   });
 });
