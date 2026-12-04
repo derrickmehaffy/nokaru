@@ -10,7 +10,7 @@ import { createMemoryDb } from '@/data/db.memory';
 import { outbox } from '@/data/schema';
 import { setHcForTests, type WindowTotals, type WorkoutRead } from '@/features/health/hc';
 import { activitySessions } from '../schema';
-import { askWorkoutReadsOnce, enrichmentEmpty, readEnrichment, sourceNames, toEnrichment, TOTAL_KCAL_ASKED_KEY, WORKOUT_READS_ASKED_KEY } from '../enrichment';
+import { askWorkoutReadsOnce, workoutReadsNotNow, workoutReadsOffered, enrichmentEmpty, readEnrichment, sourceNames, toEnrichment, TOTAL_KCAL_ASKED_KEY, WORKOUT_READS_ASKED_KEY } from '../enrichment';
 import { REREAD_AT_KEY, REREAD_EVERY_MS, rereadWorkoutEnrichment } from '../rereads';
 
 const ZEPP = 'com.huami.watch.hmwatchmanager';
@@ -84,6 +84,27 @@ describe('sourceNames', () => {
 });
 
 describe('asking for the workout reads', () => {
+  it('offered exactly when the ask would bring up a sheet; checking never asks; Not now ends it', async () => {
+    const request = jest.fn(async () => new Set<WorkoutRead>());
+    setHcForTests({ hcStatus: async () => 'unavailable', grantedWorkoutReads: async () => new Set(), requestWorkoutReads: request });
+    expect(await workoutReadsOffered()).toBe(false);
+    setHcForTests({ hcStatus: async () => 'available', grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']), requestWorkoutReads: request });
+    expect(await workoutReadsOffered()).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+    workoutReadsNotNow();
+    expect(await workoutReadsOffered()).toBe(false);
+    await askWorkoutReadsOnce();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('offered for total calories alone to someone asked before 1.7 who lacks it', async () => {
+    Storage.setItemSync(WORKOUT_READS_ASKED_KEY, '1');
+    setHcForTests({ hcStatus: async () => 'available', grantedWorkoutReads: async () => new Set<WorkoutRead>(['HeartRate']) });
+    expect(await workoutReadsOffered()).toBe(true);
+    setHcForTests({ hcStatus: async () => 'available', grantedWorkoutReads: async () => new Set<WorkoutRead>(['TotalCaloriesBurned']) });
+    expect(await workoutReadsOffered()).toBe(false);
+  });
+
   it('asks once, the first time, and never again (even when declined)', async () => {
     const request = jest.fn(async () => new Set<WorkoutRead>());
     setHcForTests({ hcStatus: async () => 'available', grantedWorkoutReads: async () => new Set(), requestWorkoutReads: request });

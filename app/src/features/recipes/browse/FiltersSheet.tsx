@@ -8,7 +8,6 @@ import { body, fonts, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 
-import { SheetConfirm } from '../LogBar';
 import { BROWSE_COPY } from './copy';
 import { GOOD_FOR, KCAL_BANDS, MEALS, MINE, NO_FILTERS, PROTEIN_MINS, TIMES, proteinLabel, timeLabel, type BrowseFilters } from './model';
 
@@ -43,7 +42,25 @@ export function FiltersSheet({
   const set = (patch: Partial<BrowseFilters>) => onChange({ ...f, ...patch });
   const g = BROWSE_COPY.groups;
   return (
-    <AdaptiveSheet open={open} onClose={onClose} cover="full" inner="side" title={BROWSE_COPY.sheetTitle} testID="recipe-filters" returnFocusRef={returnFocusRef}>
+    <AdaptiveSheet
+      open={open}
+      onClose={onClose}
+      cover="full"
+      inner="side"
+      title={BROWSE_COPY.sheetTitle}
+      testID="recipe-filters"
+      returnFocusRef={returnFocusRef}
+      // Pinned under the groups, so the live count and Clear are always in view (QA 2 on #629).
+      // "Show N" only closes the sheet, so a stray tap here is harmless.
+      footer={
+        <View style={styles.footer}>
+          <Button variant="secondary" title={BROWSE_COPY.clear} onPress={() => onChange(NO_FILTERS)} />
+          <View accessibilityLiveRegion="polite">
+            <Button title={BROWSE_COPY.show(count)} onPress={onClose} />
+          </View>
+        </View>
+      }
+    >
       <View style={styles.sheet}>
         <Group title={g.meal}>
           {MEALS.map((m) => (
@@ -96,14 +113,6 @@ export function FiltersSheet({
             <Choice key={m.key} label={m.label} on={f.mine.includes(m.key)} onPress={() => set({ mine: toggle(f.mine, m.key) })} />
           ))}
         </Group>
-        <SheetConfirm>
-          <View style={styles.footer}>
-            <Button variant="secondary" title={BROWSE_COPY.clear} onPress={() => onChange(NO_FILTERS)} />
-            <View accessibilityLiveRegion="polite">
-              <Button title={BROWSE_COPY.show(count)} onPress={onClose} />
-            </View>
-          </View>
-        </SheetConfirm>
       </View>
     </AdaptiveSheet>
   );

@@ -35,6 +35,9 @@ export const activityCopy = {
   holdA11y: 'Finish workout',
   holdHint: 'Press and hold to finish',
   notifBody: 'Tap to open your workout',
+  // The one line before a system sheet (UX audit): why, then Continue or Not now
+  readsWhy: 'Nokaru can add heart rate, calories and distance from Health Connect to your workouts.',
+  notifWhy: 'Your workout timer can show on your lock screen while you move.',
   moving: 'Moving time',
   summary: 'Workout done',
   feel: 'How did it feel?',

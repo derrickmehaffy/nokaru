@@ -297,6 +297,11 @@ export interface AdaptiveSheetProps {
   anchor?: { x: number; y: number };
   title: string;
   children: ReactNode;
+  /**
+   * Optional: a row pinned under the scrolling content (a filter sheet's "Show N" button), so it
+   * stays in view however long the content is. Without it the sheet is as before.
+   */
+  footer?: ReactNode;
   testID?: string;
   /** The control that opened it: the screen reader's focus goes back there on close. */
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
@@ -315,6 +320,7 @@ export function AdaptiveSheet({
   anchor,
   title,
   children,
+  footer,
   testID = 'sheet',
   returnFocusRef,
   modal = true,
@@ -488,6 +494,11 @@ export function AdaptiveSheet({
           >
             {children}
           </ScrollView>
+          {footer ? (
+            <View testID={`${testID}-footer`} style={[styles.footer, { borderTopColor: t.border }]}>
+              {footer}
+            </View>
+          ) : null}
         </View>
       </View>
     );
@@ -504,4 +515,5 @@ const styles = StyleSheet.create({
   title: { flexShrink: 1, paddingTop: 8 },
   content: { flexGrow: 0, flexShrink: 1 },
   contentInner: { paddingHorizontal: 20, paddingBottom: 12, gap: 12 },
+  footer: { paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
 });
