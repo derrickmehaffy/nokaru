@@ -32,6 +32,8 @@ export type MyRecipe = Recipe & {
     estimate: UserRecipeRow['estimate'];
     /** Where it came from ("Imported from a photo"), or null. */
     source: string | null;
+    /** Claude added it through the connector (`addedBy: 'mcp'`); false when the server doesn't say. */
+    byClaude: boolean;
   };
 };
 
@@ -50,7 +52,7 @@ export function toRecipe(row: UserRecipeRow): MyRecipe {
     caloriesPerServing: row.caloriesPerServing ?? 0,
     proteinPerServing: row.proteinPerServing ?? 0,
     tags: row.tags,
-    mine: { clientId: row.clientId, synced: row.documentId != null, numbers, estimate: row.estimate, source: row.source ?? null },
+    mine: { clientId: row.clientId, synced: row.documentId != null, numbers, estimate: row.estimate, source: row.source ?? null, byClaude: row.addedBy === 'mcp' },
   };
 }
 

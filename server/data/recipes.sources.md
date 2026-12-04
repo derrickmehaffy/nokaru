@@ -1501,3 +1501,152 @@ The spice line is counted at garlic-powder values.
 | 1 tbsp chili powder | 8 | 23 | 1.1 | 171319 |
 | 1 tsp ground cumin | 2 | 8 | 0.4 | 170923 |
 | **Total (whole recipe)** | | **2510.17** | **202.02** | |
+
+## Batch 10: breakfasts, snacks and dinners (recipes 139–150)
+
+Same method as batch 1: USDA FoodData Central SR Legacy per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Turkey breakfast burrito bowl: 540 kcal · 41 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 4 oz 93% lean ground turkey, raw weight | 113 | 170 | 21.2 | 172850 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 5 oz russet potato, diced small | 140 | 111 | 3.0 | 170027 |
+| 1/2 oz cheddar, shredded | 14 | 56 | 3.2 | 173414 |
+| 1/4 cup salsa | 65 | 19 | 1.0 | 174524 |
+| 1/2 tsp chili powder + 1/2 tsp garlic powder | 2 | 6 | 0.3 | 171319 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total** | | **543.79** | **41.18** | |
+
+The spice line is counted at chili-powder values.
+
+### Steak and egg English muffin sandwich: 450 kcal · 34 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 oz top sirloin steak, raw weight, sliced thin | 85 | 171 | 17.3 | 168726 |
+| 1 large egg | 50 | 72 | 6.3 | 171287 |
+| 1 whole-wheat English muffin | 66 | 134 | 5.8 | 172762 |
+| 1 slice cheddar (2/3 oz) | 19 | 77 | 4.3 | 173414 |
+| **Total** | | **452.90** | **33.69** | |
+
+### Chocolate protein milk: 340 kcal · 38 g protein per serving · 2 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.5 cups 2% milk | 366 | 187 | 12.7 | 170870 |
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
+| 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
+| 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
+| **Total** | | **337.17** | **37.80** | |
+
+### Roast beef pickle roll-ups: 260 kcal · 28 g protein per serving · 4 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 4 oz deli roast beef | 113 | 130 | 21.0 | 174570 |
+| 2 dill pickle spears | 70 | 8 | 0.3 | 168558 |
+| 1 oz cheddar, cut in sticks | 28 | 113 | 6.4 | 173414 |
+| 2 tsp spicy brown or yellow mustard | 10 | 6 | 0.4 | 172234 |
+| **Total** | | **257.19** | **28.17** | |
+
+### Peanut butter protein dip with apple slices: 360 kcal · 30 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1 tbsp peanut butter | 16 | 96 | 3.6 | 172470 |
+| 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
+| 1 apple, sliced | 180 | 103 | 0.5 | 168202 |
+| **Total** | | **359.08** | **30.33** | |
+
+### Cottage cheese stuffed mini peppers: 210 kcal · 25 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
+| 6 mini sweet peppers, halved and seeded | 120 | 31 | 1.2 | 170108 |
+| **Total** | | **214.26** | **24.80** | |
+
+Mini sweet peppers are counted as red bell pepper; a pinch of seasoning (under 1 g) is left out.
+
+### Turkey taco pasta skillet: 580 kcal · 41 g protein per serving · 25 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
+| 8 oz dry short pasta | 227 | 842 | 29.6 | 169736 |
+| 1 cup salsa | 260 | 75 | 4.0 | 174524 |
+| 1 can (15 oz) black beans, drained and rinsed | 258 | 341 | 22.9 | 173735 |
+| 1 tbsp chili powder | 8 | 23 | 1.1 | 171319 |
+| 1 tsp ground cumin | 2 | 8 | 0.4 | 170923 |
+| 3 oz cheddar, shredded | 85 | 343 | 19.4 | 173414 |
+| **Total (whole recipe)** | | **2311.74** | **162.32** | |
+
+### Turkey meatballs in creamy gravy with egg noodles: 470 kcal · 40 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.25 lb 93% lean ground turkey, raw weight | 567 | 850 | 106.2 | 172850 |
+| 1 large egg | 50 | 72 | 6.3 | 171287 |
+| 1/3 cup quick or rolled oats | 27 | 102 | 3.6 | 173904 |
+| 1/2 tsp ground allspice + 1/2 tsp onion powder | 2 | 7 | 0.2 | 171327 |
+| 6 oz dry egg noodles | 170 | 653 | 24.1 | 169731 |
+| 1.5 cups low-sodium beef broth | 360 | 22 | 4.3 | 171179 |
+| 1 tbsp cornstarch | 8 | 30 | 0.0 | 169698 |
+| 1 tbsp Worcestershire sauce | 17 | 13 | 0.0 | 171610 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1871.50** | **158.92** | |
+
+The spice line is counted at onion-powder values.
+
+### Beef and broccoli noodles: 520 kcal · 34 g protein per serving · 20 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb top sirloin steak, raw weight, sliced thin | 454 | 913 | 92.2 | 168726 |
+| 8 oz dry spaghetti | 227 | 842 | 29.6 | 169736 |
+| 12 oz broccoli florets | 340 | 116 | 9.6 | 170379 |
+| 1/4 cup soy sauce | 64 | 34 | 5.2 | 174277 |
+| 1 tbsp honey | 21 | 64 | 0.1 | 169640 |
+| 1 tbsp fresh ginger, grated | 6 | 5 | 0.1 | 169231 |
+| 3 cloves garlic, minced | 9 | 13 | 0.6 | 169230 |
+| 1 tbsp cornstarch | 8 | 30 | 0.0 | 169698 |
+| 2 tsp oil | 9 | 80 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **2096.32** | **137.33** | |
+
+### Beef burrito skillet with rice: 530 kcal · 39 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 3/4 cup dry long-grain white rice | 139 | 507 | 9.9 | 169756 |
+| 1 can (15 oz) black beans, drained and rinsed | 258 | 341 | 22.9 | 173735 |
+| 1 cup corn kernels | 145 | 125 | 4.7 | 169998 |
+| 1 cup salsa | 260 | 75 | 4.0 | 174524 |
+| 1 tbsp chili powder | 8 | 23 | 1.1 | 171319 |
+| 3 oz cheddar, shredded | 85 | 343 | 19.4 | 173414 |
+| **Total (whole recipe)** | | **2103.20** | **156.64** | |
+
+Dry rice uses the raw long-grain entry (169756).
+
+### Tuna, egg and potato salad plate: 540 kcal · 48 g protein per serving · 20 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) light tuna in water, drained | 113 | 131 | 28.8 | 171986 |
+| 2 large eggs, hard-boiled | 100 | 143 | 12.6 | 171287 |
+| 6 oz baby potatoes, halved | 170 | 134 | 3.6 | 170027 |
+| 4 oz green beans | 113 | 35 | 2.1 | 169961 |
+| 1/2 cup cherry tomatoes, halved | 75 | 14 | 0.7 | 170457 |
+| 2 tsp olive oil | 9 | 80 | 0.0 | 171413 |
+| 1 tsp Dijon or yellow mustard | 5 | 3 | 0.2 | 172234 |
+| 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
+| **Total** | | **542.77** | **47.99** | |
+
+Eggs counted raw (171287); boiling does not change them.
+
+### BBQ beef sliders with crunchy slaw: 540 kcal · 42 g protein per serving · 20 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 1/4 cup barbecue sauce | 68 | 117 | 0.6 | 174523 |
+| 6 slider or small hamburger buns | 210 | 586 | 20.5 | 172796 |
+| 3 cups shredded cabbage | 210 | 52 | 2.7 | 169975 |
+| 2 tbsp light mayonnaise | 30 | 71 | 0.1 | 173594 |
+| 1 oz cheddar, sliced | 28 | 113 | 6.4 | 173414 |
+| **Total (whole recipe)** | | **1629.68** | **124.94** | |
+
+Vinegar (about 3 kcal) counts as zero.
