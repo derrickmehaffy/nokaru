@@ -339,6 +339,54 @@ describe('gate', () => {
     }
   });
 
+  it('returns what it checked, for the tag job', async () => {
+    const r = await run();
+    assert.deepEqual([r.prodHead, r.source], [prod, F]);
+  });
+
+  describe('recheck in the tag job (checked head and source, no production code run)', () => {
+    it('passes when production is still the checked head and the live server reports the checked source', async () => {
+      const r = await run({ checked: { head: prod, source: F } });
+      assert.equal(r.ok, true, r.message);
+    });
+    it('runs no fingerprint script: a broken one on production changes nothing', async () => {
+      // Production's head now has a script that exits 1 if anything runs it
+      t.g('checkout', '-q', '-b', 'brk', prod);
+      const p2 = t.commit('broken script', { 'server/scripts/source-fingerprint.mjs': 'process.exit(1)\n' });
+      t.set('production', p2);
+      const api = () => ({ workflow_runs: [RUN({ head_sha: p2 })] });
+      assert.equal((await run({ api, checked: { head: p2, source: F } })).ok, true, 'used the checked source');
+      await assert.rejects(run({ api }), 'the check job would run it, and fail');
+    });
+    it('refuses when production moved since the check', async () => {
+      const r = await run({ checked: { head: cut, source: F } });
+      assert.equal(r.ok, false);
+      assert.match(r.message, /not .* as when this run checked it/);
+    });
+    it('refuses when the live server no longer reports the checked source', async () => {
+      const r = await run({ checked: { head: prod, source: fp('other') } });
+      assert.equal(r.ok, false);
+      assert.match(r.message, /doesn't match/);
+    });
+    it('still requires the cut commit and a production-verify run', async () => {
+      assert.match((await run({ checked: { head: prod, source: F }, api: () => ({}) })).message, /production-verify hasn't passed/);
+      t.set('release/v1.8.0', t.commit('later', { 'x.txt': 'x\n' }));
+      t.set('main', t.git.rev('origin/release/v1.8.0'));
+      assert.match((await run({ checked: { head: prod, source: F } })).message, /isn't promoted/);
+    });
+    it('was inactive at the check: passes while there is still no production, refuses once there is', async () => {
+      assert.equal((await run({ checked: { head: '', source: '' } })).ok, false, 'production appeared');
+      t.g('update-ref', '-d', 'refs/remotes/origin/production');
+      assert.equal((await run({ checked: { head: '', source: '' } })).ok, true);
+      assert.equal((await run({ checked: { head: prod, source: F } })).ok, false, 'production is gone');
+    });
+    it('throws on a malformed checked head or source', async () => {
+      for (const checked of [{ head: prod, source: '' }, { head: '', source: F }, { head: 'x', source: F }, { head: prod, source: 'unknown' }]) {
+        await assert.rejects(run({ checked }));
+      }
+    });
+  });
+
   it('fingerprints production\'s head, not the checkout', async () => {
     writeFileSync(join(t.work, 'server/src/app.ts'), 'checkout\n'); // an uncommitted change in the checkout
     assert.equal((await run()).ok, true);
@@ -352,6 +400,11 @@ describe('CLI', () => {
     const r = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /not active/);
+    assert.match(r.stdout, /^production_head=$/m, 'empty outputs while inactive');
+    assert.match(r.stdout, /^production_source=$/m);
+    const re = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r', '--checked-head', '', '--checked-source', ''], { cwd: t.work, encoding: 'utf8' });
+    assert.equal(re.status, 0, re.stderr);
+    assert.doesNotMatch(re.stdout, /production_head=/, 'the recheck prints no outputs');
     const bad = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8', '--repo', 'o/r'], { cwd: t.work, encoding: 'utf8' });
     assert.equal(bad.status, 1);
     const badRepo = spawnSync(process.execPath, [SCRIPT, 'gate', '--version', '1.8.0', '--repo', 'o/r;x'], { cwd: t.work, encoding: 'utf8' });

@@ -40,6 +40,8 @@ jobs:
       version_code: ${{ steps.check.outputs.version_code }}
       tag: ${{ steps.check.outputs.tag }}
       sha: ${{ steps.check.outputs.sha }}
+      production_head: ${{ steps.production.outputs.production_head }}
+      production_source: ${{ steps.production.outputs.production_source }}
     steps:
       - name: Only main
         if: github.ref != 'refs/heads/main'
@@ -70,11 +72,18 @@ jobs:
       # promoted to production, production-verify green at production's head, and /api/health's
       # source equal to that head's fingerprint now. Until then it says it's inactive and passes
       # (docs/ops/production-branch.md, "Release order"; scripts/release/production.mjs)
+      # This read-only job is the only one that runs production's fingerprint script; the tag job
+      # gets its result as outputs (empty while the gate is inactive)
       - name: Is the release's server live in production?
+        id: production
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: node scripts/release/production.mjs gate --version "$VERSION"
+        run: |
+          node scripts/release/production.mjs gate --version "$VERSION" > "$RUNNER_TEMP/production.txt"
+          cat "$RUNNER_TEMP/production.txt"
+          # No lines while the gate is inactive; the tag job then refuses if production has appeared
+          { grep -E '^production_(head|source)=' "$RUNNER_TEMP/production.txt" || true; } >> "$GITHUB_OUTPUT"
 
   build:
     needs: check
@@ -137,12 +146,16 @@ jobs:
             exit 1
           fi
 
-      # The production gate again: a promotion or a redeploy while the build waited must stop it
+      # The production gate again: a promotion or a redeploy while the build waited must stop it.
+      # This job can write, so it runs no production code: production must still be at the head the
+      # check job fingerprinted, and the live server must still report that fingerprint
       - name: Is the release's server still live in production?
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
-        run: node scripts/release/production.mjs gate --version "$VERSION"
+          PROD_HEAD: ${{ needs.check.outputs.production_head }}
+          PROD_SOURCE: ${{ needs.check.outputs.production_source }}
+        run: node scripts/release/production.mjs gate --version "$VERSION" --checked-head "$PROD_HEAD" --checked-source "$PROD_SOURCE"
 
       - name: Create the tag and the GitHub Release
         env:

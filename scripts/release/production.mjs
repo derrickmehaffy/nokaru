@@ -21,7 +21,10 @@
  *          workflow_dispatch, with conclusion success;
  *       3. right now, /api/health's `source` equals production head's fingerprint and
  *          /api/app-config answers 200 (nothing redeployed underneath).
- *     The fingerprint of production's head comes from `git archive` of origin/production.
+ *     The fingerprint of production's head comes from `git archive` of origin/production, in the
+ *     read-only check job only. It prints production_head= and production_source= lines for that job's
+ *     outputs; the tag job (write token) passes them back with --checked-head/--checked-source, runs
+ *     no production code, and refuses if production moved in between.
  *
  * Needs full history of main and production (actions/checkout fetch-depth: 0). Exit 0 pass, 1 fail.
  * NOKARU_API_URL overrides https://api.nokaru.app (for tests). Tested by production.test.mjs.
@@ -141,26 +144,42 @@ export function fingerprintOf(root) {
   return value;
 }
 
-/** The release gate. Returns { ok, active, message }. */
-export async function gate({ git, api, get, repo, version, branch, base }) {
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * The release gate. Returns { ok, active, message, prodHead, source }.
+ *
+ * `checked` is the recheck in release-publish's tag job, which holds a write token: there no code
+ * from production runs at all. It takes the read-only check job's { head, source } (both empty when
+ * the gate was inactive then), refuses if production has moved since, and compares the live
+ * server with that source.
+ */
+export async function gate({ git, api, get, repo, version, branch, base, checked }) {
+  if (checked && !(checked.head === '' && checked.source === '') && !(SHA.test(checked.head) && FINGERPRINT.test(checked.source))) {
+    throw new Error('the checked head and source must both be empty or a sha and a fingerprint');
+  }
   if (!git.exists(`origin/${PRODUCTION}`)) {
+    if (checked?.head) return { ok: false, active: true, message: 'Production is gone since the check: ask CI.' };
     return { ok: true, active: false, message: 'There is no production branch yet: the production gate is not active (deploys still follow main).' };
+  }
+  const prodHead = git.rev(`origin/${PRODUCTION}`);
+  if (checked && checked.head !== prodHead) {
+    return { ok: false, active: true, message: `Production is at ${prodHead.slice(0, 7)}, not ${checked.head.slice(0, 7) || 'absent'} as when this run checked it. Publish again.` };
   }
   const release = branch ?? `origin/release/v${version}`;
   const cut = git.mergeBase(release, 'origin/main');
-  const prodHead = git.rev(`origin/${PRODUCTION}`);
   if (!git.isAncestor(cut, prodHead)) {
     return { ok: false, active: true, message: `The server for v${version} isn't promoted: its cut commit ${cut.slice(0, 7)} is not on production. Promote it (scripts/promote.sh ${cut.slice(0, 7)}), wait for production-verify, then publish again.` };
   }
   if (!findVerifyRun({ api, repo, prodHead })) {
     return { ok: false, active: true, message: `production-verify hasn't passed for production's head ${prodHead.slice(0, 7)}. Watch it (or run it), then publish again.` };
   }
-  const expected = fingerprintAt(git, prodHead);
+  const expected = checked ? checked.source : fingerprintAt(git, prodHead);
   const seen = await look({ get, base });
   if (!isLive(seen, expected)) {
     return { ok: false, active: true, message: `The live server doesn't match production's head right now (source ${seen.source ?? 'missing'}, app-config ${seen.appConfig}). Run production-verify, then publish again.` };
   }
-  return { ok: true, active: true, message: `Production ${prodHead.slice(0, 7)} has v${version}'s cut commit, passed production-verify, and is live.` };
+  return { ok: true, active: true, prodHead, source: expected, message: `Production ${prodHead.slice(0, 7)} has v${version}'s cut commit, passed production-verify, and is live.` };
 }
 
 /** fetch → { status, json } with a timeout, never throwing on a non-JSON body. */
@@ -207,11 +226,17 @@ async function main(argv) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('--repo owner/name');
     if (!/^\d+\.\d+\.\d+$/.test(String(opts.version ?? ''))) throw new Error('--version X.Y.Z is required');
     const api = (p) => JSON.parse(execFileSync('gh', ['api', p], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
-    const r = await gate({ git, api, get: httpGet, repo, version: opts.version, branch: opts.branch, base });
+    const checked = 'checked-head' in opts ? { head: String(opts['checked-head'] ?? ''), source: String(opts['checked-source'] ?? '') } : undefined;
+    const r = await gate({ git, api, get: httpGet, repo, version: opts.version, branch: opts.branch, base, checked });
     (r.ok ? console.log : (m) => console.error(`::error::${m}`))(r.message);
+    // For the tag job's recheck: what was checked here (empty while the gate is inactive)
+    if (r.ok && !checked) {
+      console.log(`production_head=${r.prodHead ?? ''}`);
+      console.log(`production_source=${r.source ?? ''}`);
+    }
     return r.ok ? 0 : 1;
   }
-  throw new Error('usage: production.mjs verify | gate --version X.Y.Z [--branch <ref>] [--repo owner/name]');
+  throw new Error('usage: production.mjs verify | gate --version X.Y.Z [--branch <ref>] [--repo owner/name] [--checked-head <sha> --checked-source <fp>]');
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
