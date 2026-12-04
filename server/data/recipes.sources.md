@@ -710,3 +710,157 @@ The splash of water is counted as zero; with milk add about 10 kcal.
 | **Total** | | **215** | **21.6** | |
 
 Adding the powder off the heat keeps it from clumping.
+
+## Batch 5: dinners (recipes 77–88)
+
+Same method as batch 1: FoodData Central SR Legacy download (April 2018 release), per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Salmon fried rice with peas and egg: 530 kcal · 50 g protein per serving · 12 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) pink salmon, drained, skinless and boneless | 142 | 193 | 35.0 | 173724 |
+| 3/4 cup cooked white rice (day-old is best) | 119 | 155 | 3.2 | 168878 |
+| 1 large egg | 50 | 72 | 6.3 | 171287 |
+| 1/2 cup frozen peas | 73 | 57 | 3.8 | 170017 |
+| 1 tbsp soy sauce | 16 | 8 | 1.3 | 174277 |
+| 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
+| 1/2 tsp garlic powder | 1.5 | 5 | 0.2 | 171325 |
+| **Total** | | **529** | **49.8** | |
+
+### Lemon pepper chicken with orzo and spinach: 500 kcal · 43 g protein per serving · 25 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz boneless, skinless chicken breast, raw weight, cubed | 142 | 170 | 31.9 | 171077 |
+| 1/3 cup dry orzo | 57 | 211 | 7.4 | 169736 |
+| 2 cups baby spinach | 60 | 14 | 1.7 | 168462 |
+| 1 tbsp grated parmesan | 5 | 21 | 1.4 | 171247 |
+| 1 tbsp lemon juice, plus zest | 15 | 3 | 0.1 | 167747 |
+| 1 tsp butter | 4.7 | 34 | 0.0 | 173410 |
+| 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
+| 1 clove garlic, minced | 3 | 4 | 0.2 | 169230 |
+| **Total** | | **498** | **42.8** | |
+
+### Honey sriracha chicken with broccoli: 490 kcal · 41 g protein per serving · 20 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz boneless, skinless chicken breast, raw weight, cubed | 142 | 170 | 31.9 | 171077 |
+| 5 oz broccoli florets | 150 | 51 | 4.2 | 170379 |
+| 3/4 cup cooked white rice | 119 | 155 | 3.2 | 168878 |
+| 1 tbsp sriracha | 16 | 15 | 0.3 | 171186 |
+| 2 tsp honey | 14 | 43 | 0.0 | 169640 |
+| 2 tsp soy sauce | 11 | 6 | 0.9 | 174277 |
+| 1 tsp cornstarch | 2.7 | 10 | 0.0 | 169698 |
+| 1 tsp canola oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total** | | **489** | **40.6** | |
+
+### Crispy turkey smash tacos: 530 kcal · 39 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz 93% lean ground turkey, raw weight | 142 | 213 | 26.6 | 172850 |
+| 3 corn tortillas | 78 | 170 | 4.4 | 175036 |
+| 1 tsp chili powder | 2.7 | 8 | 0.4 | 171319 |
+| 1/2 tsp ground cumin | 1 | 4 | 0.2 | 170923 |
+| 1 oz cheddar, shredded | 28 | 113 | 6.4 | 173414 |
+| 1 cup shredded romaine | 40 | 7 | 0.5 | 169247 |
+| 3 tbsp salsa | 48 | 14 | 0.7 | 174524 |
+| **Total** | | **528** | **39.2** | |
+
+### Sirloin lo mein-style noodles: 610 kcal · 39 g protein per serving · 20 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz top sirloin steak, raw weight, sliced thin | 142 | 285 | 28.8 | 168726 |
+| 2 oz dry spaghetti | 57 | 211 | 7.4 | 169736 |
+| 1 cup shredded cabbage (coleslaw mix) | 70 | 18 | 0.9 | 169975 |
+| 1/2 red bell pepper, sliced | 60 | 16 | 0.6 | 170108 |
+| 1 tbsp soy sauce | 16 | 8 | 1.3 | 174277 |
+| 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
+| 1 tsp honey | 7 | 21 | 0.0 | 169640 |
+| 1 tsp fresh ginger, grated | 2 | 2 | 0.0 | 169231 |
+| 1 clove garlic, minced | 3 | 4 | 0.2 | 169230 |
+| **Total** | | **606** | **39.3** | |
+
+### Sheet-pan garlic steak bites and potatoes: 630 kcal · 42 g protein per serving · 30 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 6 oz top sirloin steak, raw weight, cut into 1" cubes | 170 | 342 | 34.5 | 168726 |
+| 6 oz baby or russet potatoes, cut small | 170 | 134 | 3.6 | 170027 |
+| 4 oz broccoli florets | 113 | 38 | 3.2 | 170379 |
+| 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
+| 2 tsp butter, melted | 9.4 | 67 | 0.1 | 173410 |
+| 2 cloves garlic, minced | 6 | 9 | 0.4 | 169230 |
+| **Total** | | **631** | **41.8** | |
+
+### Turkey sloppy joes: 440 kcal · 35 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz 93% lean ground turkey, raw weight | 142 | 213 | 26.6 | 172850 |
+| 2 tbsp tomato paste | 32 | 26 | 1.4 | 170459 |
+| 1 tbsp barbecue sauce | 17 | 29 | 0.1 | 174523 |
+| 1 tsp yellow mustard | 5 | 3 | 0.2 | 172234 |
+| 1/2 green bell pepper, finely diced | 60 | 12 | 0.5 | 170427 |
+| 1/2 tsp onion powder | 1.2 | 4 | 0.1 | 171327 |
+| 1 hamburger bun | 50 | 140 | 4.9 | 172796 |
+| 1 cup shredded cabbage, on the side | 70 | 18 | 0.9 | 169975 |
+| **Total** | | **445** | **34.7** | |
+
+### Flank steak tacos with lime crema: 460 kcal · 37 g protein per serving · 20 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz flank steak, raw weight | 142 | 220 | 30.1 | 169563 |
+| 3 corn tortillas | 78 | 170 | 4.4 | 175036 |
+| 2 tbsp reduced-fat sour cream | 30 | 40 | 0.9 | 171256 |
+| 1 tbsp lime juice | 15 | 4 | 0.1 | 168156 |
+| 1/2 tsp chili powder | 1.3 | 4 | 0.2 | 171319 |
+| 1 cup shredded cabbage | 70 | 18 | 0.9 | 169975 |
+| 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
+| **Total** | | **465** | **37.1** | |
+
+### Turkey and rice stuffed peppers: 440 kcal · 36 g protein per serving · 40 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 4 large bell peppers, halved and seeded | 640 | 166 | 6.3 | 170108 |
+| 1.25 lb 93% lean ground turkey, raw weight | 567 | 850 | 106.2 | 172850 |
+| 1.5 cups cooked white rice | 237 | 308 | 6.4 | 168878 |
+| 1.5 cups marinara | 375 | 188 | 5.2 | 171192 |
+| 3 oz part-skim mozzarella, shredded | 85 | 216 | 20.6 | 170847 |
+| 1 tsp garlic powder + 1 tsp Italian seasoning | 4 | 13 | 0.7 | 171325 |
+| **Total (whole recipe)** | | **1742** | **145.4** | |
+
+Italian seasoning is counted inside the garlic-powder line.
+
+### Pepper steak with rice: 540 kcal · 35 g protein per serving · 20 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 5 oz top sirloin steak, raw weight, sliced thin | 142 | 285 | 28.8 | 168726 |
+| 1 green bell pepper, sliced | 120 | 24 | 1.0 | 170427 |
+| 1/2 red bell pepper, sliced | 60 | 16 | 0.6 | 170108 |
+| 3/4 cup cooked white rice | 119 | 155 | 3.2 | 168878 |
+| 1 tbsp soy sauce | 16 | 8 | 1.3 | 174277 |
+| 1 tsp cornstarch | 2.7 | 10 | 0.0 | 169698 |
+| 1 tsp fresh ginger, grated | 2 | 2 | 0.0 | 169231 |
+| 1 tsp canola oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total** | | **540** | **35.0** | |
+
+### Turkey egg roll bowl: 370 kcal · 36 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 6 oz 93% lean ground turkey, raw weight | 170 | 255 | 31.8 | 172850 |
+| 3 cups coleslaw mix (shredded cabbage) | 210 | 52 | 2.7 | 169975 |
+| 1 tbsp soy sauce | 16 | 8 | 1.3 | 174277 |
+| 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
+| 1 tsp fresh ginger, grated | 2 | 2 | 0.0 | 169231 |
+| 2 cloves garlic, minced | 6 | 9 | 0.4 | 169230 |
+| 1 tsp sriracha | 5 | 5 | 0.1 | 171186 |
+| **Total** | | **371** | **36.3** | |
+
+### Lemon salmon spaghetti with peas: 530 kcal · 48 g protein per serving · 15 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) pink salmon, drained, skinless and boneless | 142 | 193 | 35.0 | 173724 |
+| 2 oz dry spaghetti | 57 | 211 | 7.4 | 169736 |
+| 1/2 cup frozen peas | 73 | 57 | 3.8 | 170017 |
+| 1 tbsp lemon juice, plus zest | 15 | 3 | 0.1 | 167747 |
+| 1 tbsp grated parmesan | 5 | 21 | 1.4 | 171247 |
+| 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
+| 1 clove garlic, minced | 3 | 4 | 0.2 | 169230 |
+| **Total** | | **530** | **47.8** | |

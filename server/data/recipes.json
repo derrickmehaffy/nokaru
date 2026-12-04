@@ -3433,5 +3433,609 @@
       "quick",
       "protein-powder"
     ]
+  },
+  {
+    "title": "Salmon fried rice with peas and egg",
+    "summary": "Canned salmon makes this fried rice fast: crisp rice, egg, peas and a little soy and sesame.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "pink salmon, drained, skinless and boneless"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "cooked white rice (day-old is best)"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "frozen peas"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "sesame oil"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "garlic powder"
+      }
+    ],
+    "steps": [
+      "Fry the rice in the sesame oil over high heat until it starts to crisp, 3 minutes.",
+      "Add the peas and garlic powder for 2 minutes.",
+      "Push aside, scramble the egg in the space, then fold in the salmon and soy until hot."
+    ],
+    "prepMinutes": 12,
+    "servings": 1,
+    "caloriesPerServing": 530,
+    "proteinPerServing": 50,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Lemon pepper chicken with orzo and spinach",
+    "summary": "Bright lemon-pepper chicken over buttery orzo with wilted spinach and parmesan. One pan, twenty-five minutes.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "boneless, skinless chicken breast, raw weight, cubed"
+      },
+      {
+        "qty": "1/3 cup",
+        "name": "dry orzo"
+      },
+      {
+        "qty": "2 cups",
+        "name": "baby spinach"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "lemon juice, plus zest"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "butter"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "1 clove",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "",
+        "name": "lots of black pepper and salt"
+      }
+    ],
+    "steps": [
+      "Boil the orzo in salted water until tender, 9 minutes; drain.",
+      "Meanwhile, season the chicken heavily with pepper and salt and cook in the oil until golden and cooked through (165°F / 74°C), 6–7 minutes.",
+      "Add the garlic and spinach to the pan until wilted, then the orzo, butter, lemon juice and zest.",
+      "Toss and finish with the parmesan."
+    ],
+    "prepMinutes": 25,
+    "servings": 1,
+    "caloriesPerServing": 500,
+    "proteinPerServing": 43,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Honey sriracha chicken with broccoli",
+    "summary": "Sticky, spicy-sweet chicken bites and broccoli in one pan, over rice.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "boneless, skinless chicken breast, raw weight, cubed"
+      },
+      {
+        "qty": "5 oz",
+        "name": "broccoli florets"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "sriracha"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "honey"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "cornstarch"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "canola oil"
+      }
+    ],
+    "steps": [
+      "Whisk the sriracha, honey, soy, cornstarch and 2 tbsp water.",
+      "Cook the chicken in the oil over high heat until browned and cooked through, 6 minutes.",
+      "Add the broccoli and a splash of water, cover 3 minutes.",
+      "Pour in the sauce and toss until sticky. Serve over the rice."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 490,
+    "proteinPerServing": 41,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Crispy turkey smash tacos",
+    "summary": "Seasoned turkey pressed thin onto corn tortillas and crisped in the pan, topped with lettuce and salsa.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "3",
+        "name": "corn tortillas"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "ground cumin"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded romaine"
+      },
+      {
+        "qty": "3 tbsp",
+        "name": "salsa"
+      }
+    ],
+    "steps": [
+      "Mix the turkey with the chili powder, cumin and a pinch of salt; divide into 3.",
+      "Press each portion thinly over one side of a tortilla.",
+      "Cook meat-side down in a hot nonstick pan, 3–4 minutes, until crisp and cooked through; flip, add the cheese, 1 minute more.",
+      "Top with the lettuce and salsa and fold."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 530,
+    "proteinPerServing": 39,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Sirloin lo mein-style noodles",
+    "summary": "Takeout-style noodles with sirloin strips, peppers and cabbage in a savory soy-ginger sauce. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "top sirloin steak, raw weight, sliced thin"
+      },
+      {
+        "qty": "2 oz",
+        "name": "dry spaghetti"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded cabbage (coleslaw mix)"
+      },
+      {
+        "qty": "1/2",
+        "name": "red bell pepper, sliced"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "sesame oil"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "honey"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "fresh ginger, grated"
+      },
+      {
+        "qty": "1 clove",
+        "name": "garlic, minced"
+      }
+    ],
+    "steps": [
+      "Cook the spaghetti; drain, keeping a splash of the water.",
+      "Stir-fry the beef in the sesame oil over high heat, 2 minutes; set aside.",
+      "Stir-fry the cabbage and pepper with the garlic and ginger, 3 minutes.",
+      "Add the noodles, beef, soy, honey and a splash of pasta water; toss until glossy."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 610,
+    "proteinPerServing": 39,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Sheet-pan garlic steak bites and potatoes",
+    "summary": "Crisp potatoes, broccoli and buttery garlic steak bites, all on one tray. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "6 oz",
+        "name": "top sirloin steak, raw weight, cut into 1\" cubes"
+      },
+      {
+        "qty": "6 oz",
+        "name": "baby or russet potatoes, cut small"
+      },
+      {
+        "qty": "4 oz",
+        "name": "broccoli florets"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "butter, melted"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 450°F (230°C). Toss the potatoes with the oil and salt; roast 15 minutes.",
+      "Add the broccoli and steak, season, and roast 7–9 minutes more for medium.",
+      "Stir the garlic into the melted butter and toss with everything on the tray."
+    ],
+    "prepMinutes": 30,
+    "servings": 1,
+    "caloriesPerServing": 630,
+    "proteinPerServing": 42,
+    "tags": [
+      "dinner"
+    ]
+  },
+  {
+    "title": "Turkey sloppy joes",
+    "summary": "Sweet, tangy, saucy turkey on toasted buns. Doubles easily for leftovers.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "tomato paste"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "barbecue sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "yellow mustard"
+      },
+      {
+        "qty": "1/2",
+        "name": "green bell pepper, finely diced"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "onion powder"
+      },
+      {
+        "qty": "1",
+        "name": "hamburger bun"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded cabbage, on the side"
+      }
+    ],
+    "steps": [
+      "Brown the turkey with the pepper, 6 minutes.",
+      "Stir in the tomato paste, barbecue sauce, mustard, onion powder and 1/4 cup water; simmer until thick, 4 minutes.",
+      "Pile onto the toasted bun, with the cabbage on the side or on top."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 440,
+    "proteinPerServing": 35,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Flank steak tacos with lime crema",
+    "summary": "Chili-lime flank steak in warm corn tortillas with a quick lime sour cream and crunchy cabbage. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "flank steak, raw weight"
+      },
+      {
+        "qty": "3",
+        "name": "corn tortillas"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "reduced-fat sour cream"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "lime juice"
+      },
+      {
+        "qty": "1/2 tsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded cabbage"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      }
+    ],
+    "steps": [
+      "Rub the steak with the chili powder and salt; sear in a very hot pan 4 minutes a side, rest 5 minutes and slice thin.",
+      "Stir half the lime juice into the sour cream; toss the cabbage with the rest.",
+      "Warm the tortillas and fill with steak, cabbage, salsa and lime crema."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 460,
+    "proteinPerServing": 37,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Turkey and rice stuffed peppers",
+    "summary": "Four peppers stuffed with turkey, rice and marinara under melted mozzarella. Reheat one at a time all week.",
+    "ingredients": [
+      {
+        "qty": "4 large",
+        "name": "bell peppers, halved and seeded"
+      },
+      {
+        "qty": "1.25 lb",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1.5 cups",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1.5 cups",
+        "name": "marinara"
+      },
+      {
+        "qty": "3 oz",
+        "name": "part-skim mozzarella, shredded"
+      },
+      {
+        "qty": "1 tsp each",
+        "name": "garlic powder and Italian seasoning"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Heat the oven to 400°F (200°C). Microwave the pepper halves, covered, 4 minutes to soften.",
+      "Brown the turkey with the garlic powder and Italian seasoning, 7 minutes; stir in the rice and 1 cup of the marinara.",
+      "Fill the peppers, spoon over the rest of the sauce and top with the mozzarella.",
+      "Bake until bubbling, 20 minutes. Two halves per serving."
+    ],
+    "prepMinutes": 40,
+    "servings": 4,
+    "caloriesPerServing": 440,
+    "proteinPerServing": 36,
+    "tags": [
+      "dinner",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Pepper steak with rice",
+    "summary": "Tender sirloin and sweet peppers in a glossy soy-ginger gravy over rice. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "top sirloin steak, raw weight, sliced thin"
+      },
+      {
+        "qty": "1",
+        "name": "green bell pepper, sliced"
+      },
+      {
+        "qty": "1/2",
+        "name": "red bell pepper, sliced"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "cornstarch"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "fresh ginger, grated"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "canola oil"
+      }
+    ],
+    "steps": [
+      "Whisk the soy, cornstarch, ginger and 3 tbsp water.",
+      "Sear the beef in the oil over high heat, 2 minutes; set aside.",
+      "Cook the peppers until crisp-tender, 4 minutes.",
+      "Return the beef, add the sauce and toss until glossy. Serve over the rice."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 540,
+    "proteinPerServing": 35,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Turkey egg roll bowl",
+    "summary": "Everything inside an egg roll, in a bowl: ginger-garlic turkey with crunchy cabbage and a soy-sesame finish.",
+    "ingredients": [
+      {
+        "qty": "6 oz",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "3 cups",
+        "name": "coleslaw mix (shredded cabbage)"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "soy sauce"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "sesame oil"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "fresh ginger, grated"
+      },
+      {
+        "qty": "2 cloves",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "sriracha"
+      }
+    ],
+    "steps": [
+      "Brown the turkey with the garlic and ginger, 6 minutes.",
+      "Add the coleslaw mix and soy; stir-fry until just wilted, 3 minutes.",
+      "Finish with the sesame oil and sriracha."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 370,
+    "proteinPerServing": 36,
+    "tags": [
+      "dinner",
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Lemon salmon spaghetti with peas",
+    "summary": "Pantry pasta: canned salmon, peas, lemon and parmesan tossed with spaghetti.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "pink salmon, drained, skinless and boneless"
+      },
+      {
+        "qty": "2 oz",
+        "name": "dry spaghetti"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "frozen peas"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "lemon juice, plus zest"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "grated parmesan"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "1 clove",
+        "name": "garlic, minced"
+      },
+      {
+        "qty": "",
+        "name": "black pepper"
+      }
+    ],
+    "steps": [
+      "Cook the spaghetti, adding the peas for the last minute; keep a splash of the water.",
+      "Warm the garlic in the oil for 30 seconds, add the pasta, peas, salmon, lemon juice and zest and a splash of pasta water.",
+      "Toss until glossy; finish with the parmesan and pepper."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 530,
+    "proteinPerServing": 48,
+    "tags": [
+      "dinner",
+      "quick"
+    ]
   }
 ]
