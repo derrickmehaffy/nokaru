@@ -21,6 +21,7 @@ case "$*" in
   "api --paginate repos/"*"/files?per_page=100 --jq .[].filename") printf '%b' "$FAKE_NAMES" ;;
   "api repos/"*" --jq .changed_files") echo "$FAKE_TOTAL" ;;
   *"--json headRefName"*) echo "\${FAKE_BRANCH:-feature}" ;;
+  *"--json baseRefName"*) echo "\${FAKE_BASE:-main}" ;;
   *"--json title"*) echo "\${FAKE_TITLE:-docs: a title}" ;;
   *"--json headRefOid"*)
     # FAKE_HEADS: space-separated heads returned by successive calls (the last one repeats)
@@ -53,7 +54,7 @@ before(() => {
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** Runs the script with a fake PR; returns { status, stderr, calls, merged }. */
-function run({ files = ['docs/a.md'], previous = [], total, branchChanged = files, mainChanged = [], pr = '42', heads, branch, title, env = {} } = {}) {
+function run({ files = ['docs/a.md'], previous = [], total, branchChanged = files, mainChanged = [], pr = '42', heads, branch, title, base, env = {} } = {}) {
   const log = join(dir, `log-${Math.random().toString(36).slice(2)}`);
   const lines = (a) => a.map((x) => `${x}\\n`).join('');
   const r = spawnSync('bash', [SCRIPT, pr], {
@@ -69,6 +70,7 @@ function run({ files = ['docs/a.md'], previous = [], total, branchChanged = file
       ...(heads ? { FAKE_HEADS: heads.join(' ') } : {}),
       ...(branch !== undefined ? { FAKE_BRANCH: branch } : {}),
       ...(title !== undefined ? { FAKE_TITLE: title } : {}),
+      ...(base !== undefined ? { FAKE_BASE: base } : {}),
       ...env,
     },
   });
@@ -189,6 +191,22 @@ describe('pm-automerge.sh', () => {
     for (const [branch, title] of [['fix/release-notes', 'fix(release): notes'], ['feature', 'docs: release checklist'], ['releases/x', 'chore: x']]) {
       assert.equal(run({ branch, title }).status, 0, `${branch} / ${title}`);
     }
+  });
+
+  it('refuses any PR into production (exit 6), pointing at --merge, before any other check', () => {
+    for (const [branch, title] of [['promote/abc1234', 'chore(release): promote abc1234 to production'], ['rollback/abc1234', 'revert: x'], ['feature', 'docs: x']]) {
+      const r = run({ base: 'production', branch, title });
+      assert.equal(r.status, 6, `${branch} / ${title}`);
+      assert.match(r.stderr, /into production/);
+      assert.match(r.stderr, /gh pr merge 42 --repo derrickmehaffy\/nokaru --merge/);
+      assert.ok(!r.merged);
+      assert.doesNotMatch(r.calls, /\/files\?per_page/, 'refused before listing files');
+    }
+  });
+
+  it('PRs into other bases keep working as before (main, a release branch)', () => {
+    assert.equal(run({ base: 'main' }).status, 0);
+    assert.equal(run({ base: 'release/v1.8.0', branch: 'fix/cherry-pick' }).status, 0);
   });
 
   it('NOKARU_REPO overrides the repository', () => {

@@ -1,0 +1,76 @@
+name: promotion
+
+# Sets the `promotion` commit status on PRs into `production` (docs/ops/production-branch.md §3):
+# success only for an ordinary promotion of a stamped main commit, a sync promotion after a
+# rollback, or a rollback to an earlier production tree, and only when GitHub's test merge leaves
+# production exactly the head's tree. The `production` ruleset requires this status.
+#
+# Inert until the owner creates `production`: every trigger below names that branch.
+#
+# Security:
+# - `pull_request_target`, so this YAML comes from the BASE branch (production): a PR can't edit
+#   the workflow that judges it. The job checks out production's own .github/scripts and reads PR
+#   commits only as git data (rev-list, trees, ancestry). It never runs PR code.
+# - The PR number reaches the script through env and is checked as digits there.
+# - Fork PRs are skipped: promotions come from branches in this repository.
+# - A push to production re-judges every open promotion, because production's head is part of
+#   every condition. workflow_dispatch re-judges by hand, and runs only from production.
+on:
+  pull_request_target:
+    branches: [production]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [production]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'PR number to re-judge (empty: every open PR into production)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+  actions: read # the qa-gate run behind each stamp
+  issues: read # each promoted PR's verdict comments
+
+# One evaluation at a time, repo-wide, none cancelled: a later run always starts after an earlier
+# one posted, so a verdict on an older production can't land last. The script also re-reads
+# production's head and the PR's head just before posting success, and posts pending if either moved.
+concurrency:
+  group: promotion
+  cancel-in-progress: false
+
+jobs:
+  # Not named promotion: a check run with the status's name could satisfy the required status by itself
+  promotion-evaluate:
+    name: promotion-evaluate
+    if: >-
+      (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Full history of every branch (main and production for ancestry), production's scripts only
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: production
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Test the promotion rules
+        run: node --test .github/scripts/promotion.test.mjs
+      - name: Set the promotion status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          if [ -n "$PR" ]; then
+            node .github/scripts/promotion.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR"
+          else
+            node .github/scripts/promotion.mjs --repo "$GITHUB_REPOSITORY" --all-open
+          fi

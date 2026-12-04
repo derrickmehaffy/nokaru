@@ -293,6 +293,23 @@ describe.each([
   });
 });
 
+describe('a repeat\'s "+ set" (QA 1 on #582)', () => {
+  it('a 1-set repeat in week 2 may add up to the plan week\'s sets, and the button names the 2nd set', async () => {
+    // Session 4 (week 2) with one leg press set: its repeat keeps the plan week (week 2) and one required set
+    saveSession(db, session(5, [set('leg-press', 1, { weight: 140 })], { sequenceNo: 4 }));
+    await openReview(UUID(5));
+    await fireEvent.press(screen.getByTestId('repeat-open'));
+    await fireEvent.press(screen.getByTestId('repeat-fill-next'));
+    await screen.findByTestId('gym-day');
+    expect(loadDraft()!.exercises['leg-press'].sets.filter((x) => !x.warmup)).toHaveLength(1);
+    // The room above the repeat's own count comes from slotSets' Math.max with the plan week's cap
+    const add = screen.getByTestId('add-set-leg-press');
+    // Named by the set it adds (the 2nd), not by the plan week (week 2's "3rd")
+    expect(add).toHaveTextContent(copy['lift.optional2nd'], { exact: false });
+    expect(screen.queryByText(copy['lift.optional3rd'], { exact: false })).toBeNull();
+  });
+});
+
 describe("Move: Next stays the plan's, Resume names the repeat", () => {
   const METRICS = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: 0 } };
   const move = () =>
