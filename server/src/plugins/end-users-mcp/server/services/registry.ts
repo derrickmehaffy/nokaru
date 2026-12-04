@@ -26,7 +26,7 @@ const NAME = /^[a-z][a-z0-9_]{0,63}$/;
 export class ToolError extends Error {
   constructor(
     message: string,
-    readonly status: 'invalid_input' | 'not_found' | 'conflict' | 'not_allowed' = 'invalid_input'
+    readonly status: 'invalid_input' | 'not_found' | 'conflict' | 'not_allowed' | 'confirm_invalid' | 'confirm_mismatch' | 'changed_since' | 'too_many_pending' = 'invalid_input'
   ) {
     super(message);
   }
@@ -73,6 +73,14 @@ export interface ToolDefinition {
    */
   caps?: 'write' | 'live';
   /**
+   * A write that needs the user's confirmation (mcp-write.md §6a): a call without `confirmToken` is
+   * a preview that changes nothing, so it is not reserved against the write caps and its audit row
+   * is an ordinary one with status `preview` (the endpoint's rate limit still counts it). A call
+   * with the token is reserved as any write, and its row's status is `confirmed` unless the tool's
+   * own audit names another. The token itself is never audited, logged or echoed.
+   */
+  confirm?: boolean;
+  /**
    * What the audit row records of a call that answered (ids and enums only, never values): its
    * status (default `ok`), the id it touched (default the answer's `documentId`) and, for an undo,
    * the id it reverted.
@@ -107,6 +115,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const cursors = createCursors(secret());
     if (!readersFor) throw new Error('end-users-mcp: no readers set (registry.setReaders)');
     const writes = tool.annotations.readOnlyHint === false;
+    // §6a: a confirm tool's first call (no token) previews; only the confirmed call is a write
+    const confirming = tool.confirm === true && typeof args.confirmToken === 'string' && args.confirmToken.length > 0;
+    const previewing = tool.confirm === true && !confirming;
     if (writes && !writersFor) throw new Error('end-users-mcp: no writers set (registry.setWriters)');
     const ctx: ToolContext = Object.freeze({
       grant: Object.freeze({ ...grant, scope: [...grant.scope] }),
@@ -129,7 +140,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     // so every attempt counts, whatever its result; one refused by the cap doesn't
     let reserved: number | null = null;
     const live = writes && tool.caps === 'live';
-    if (writes) {
+    if (writes && !previewing) {
       const entry = { userId: grant.userId, grantId: grant.grantId, clientId: grant.clientId, tool: tool.name, scope: grant.scope.join(' ') };
       reserved = live ? await audits.reserveLive(entry, pluginConfig().liveCaps) : await audits.reserveWrite(entry, pluginConfig().writeCaps);
       if (reserved === null) {
@@ -142,7 +153,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const audit = (status: string, resultChars?: number, entryDocumentId?: string | null, revertedId?: string | null) =>
       reserved !== null
         ? audits.finishWrite(reserved, { status, latencyMs: Date.now() - started, resultChars, entryDocumentId, revertedId })
-        : audits.record({ userId: grant.userId, clientId: grant.clientId, tool: tool.name, scope: grant.scope.join(' '), status, latencyMs: Date.now() - started, resultChars });
+        : audits.record({ userId: grant.userId, clientId: grant.clientId, tool: tool.name, scope: grant.scope.join(' '), status, latencyMs: Date.now() - started, resultChars, ...(previewing ? { grantId: grant.grantId } : {}) });
     try {
       const data = await tool.handler(args, ctx as ToolContext<never, never>);
       const text = JSON.stringify(data);
@@ -153,7 +164,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // A write tool answers the entry's documentId: the audit row names it (ids only). A tool with
       // its own audit (the live commands) names its status and ids itself, never a value
       const own = tool.audit ? tool.audit(args, data) : {};
-      await audit(own.status ?? 'ok', text.length, own.entryId !== undefined ? own.entryId : typeof data.documentId === 'string' ? data.documentId : null, own.revertedId ?? null);
+      await audit(own.status ?? (previewing ? 'preview' : confirming ? 'confirmed' : 'ok'), text.length, own.entryId !== undefined ? own.entryId : typeof data.documentId === 'string' ? data.documentId : null, own.revertedId ?? null);
       return { structuredContent: data, content: [{ type: 'text' as const, text }] };
     } catch (error) {
       if (error instanceof ProtocolError) {
@@ -186,6 +197,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         if (typeof def.annotations.destructiveHint !== 'boolean') throw new Error(`end-users-mcp: write tool ${def.name} must declare destructiveHint`);
       } else {
         throw new Error(`end-users-mcp: tool ${def.name} must declare readOnlyHint`);
+      }
+      if (def.confirm !== undefined && (def.confirm !== true || def.annotations.readOnlyHint !== false || def.caps === 'live')) {
+        throw new Error(`end-users-mcp: only a write tool on the write caps can ask for confirmation (${def.name})`);
       }
       if (typeof def.handler !== 'function') throw new Error(`end-users-mcp: tool ${def.name} needs a handler`);
       if (typeof def.scope !== 'string' || !allScopes(pluginConfig()).includes(def.scope)) {
