@@ -16,7 +16,9 @@ import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy } from '../copy';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
-import { DISCARD_GUARD_MS, GymDayScreen } from '../GymDayScreen';
+import { HOLD_MS as WORKOUT_HOLD_MS } from '@/features/activity/ActivityScreen';
+import { GymDayScreen } from '../GymDayScreen';
+import { HOLD_MS } from '../ui';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
 jest.mock('expo-keep-awake', () => ({
@@ -67,6 +69,17 @@ const openDay = async (onDone = jest.fn()) => {
   );
   return onDone;
 };
+/** A tap on the sheet's Discard: down and up, no hold. */
+const tap = async () => {
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
+};
+/** A full hold on the sheet's Discard, then the finger lifts. */
+const hold = async () => {
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+  await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
+};
 const styleOf = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style) as Record<string, unknown>;
 
 describe.each([1, 2])('Discard this session at %s× text', (scale) => {
@@ -98,8 +111,7 @@ describe.each([1, 2])('Discard this session at %s× text', (scale) => {
     expect(alert).not.toHaveBeenCalled();
     expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
     expect(screen.getByTestId('discard-keep')).toHaveTextContent(copy['lift.finish.no']);
-    expect(screen.getByTestId('discard-yes')).toHaveTextContent(copy['lift.discard.yes']);
-    await act(async () => jest.advanceTimersByTime(DISCARD_GUARD_MS));
+    expect(screen.getByTestId('discard-yes')).toHaveTextContent(copy['lift.discard.hold']);
     await fireEvent.press(screen.getByTestId('discard-keep'));
     expect(screen.queryByText(copy['lift.discard.confirm'])).toBeNull();
     expect(loadDraft()!.clientId).toBe(clientId);
@@ -113,8 +125,7 @@ describe.each([1, 2])('Discard this session at %s× text', (scale) => {
     const clientId = loadDraft()!.clientId;
     await fireEvent.press(screen.getByTestId('discard'));
     countdown.clearRestCountdown.mockClear();
-    await act(async () => jest.advanceTimersByTime(DISCARD_GUARD_MS));
-    await fireEvent.press(screen.getByTestId('discard-yes'));
+    await hold();
     expect(alert).not.toHaveBeenCalled();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     expect(countdown.clearRestCountdown).toHaveBeenCalled();
@@ -123,22 +134,61 @@ describe.each([1, 2])('Discard this session at %s× text', (scale) => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it('a second tap on the link (400 ms later, landing on Discard) does nothing; after 500 ms Discard works', async () => {
+  it.each([0, 640, 1000])('a tap on Discard %s ms after the sheet opens never discards (a second tap on the link)', async (ms) => {
     const onDone = await openDay();
     const clientId = loadDraft()!.clientId;
     await fireEvent.press(screen.getByTestId('discard'));
-    // QA 1 on #620: the second tap of a double tap landed on the sheet's Discard 400–600 ms later.
-    await act(async () => jest.advanceTimersByTime(400));
+    await act(async () => jest.advanceTimersByTime(ms));
+    // A real tap: the finger goes down and lifts (and any press handler runs).
+    await tap();
+    await act(async () => jest.advanceTimersByTime(1000));
+    await tap();
     await fireEvent.press(screen.getByTestId('discard-yes'));
     expect(loadDraft()!.clientId).toBe(clientId);
     expect(onDone).not.toHaveBeenCalled();
     expect(live.discardLiveSession).not.toHaveBeenCalled();
     expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
-    // Keep going is ignored in that window too: the sheet stays.
-    await fireEvent.press(screen.getByTestId('discard-keep'));
-    expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
-    await act(async () => jest.advanceTimersByTime(100));
-    await fireEvent.press(screen.getByTestId('discard-yes'));
+  });
+
+  it('a full hold discards, on release; the words turn to "Release to discard" once held', async () => {
+    const onDone = await openDay();
+    await fireEvent.press(screen.getByTestId('discard'));
+    const btn = () => screen.getByTestId('discard-yes');
+    expect(btn().props.delayLongPress ?? HOLD_MS).toBe(HOLD_MS);
+    await fireEvent(btn(), 'pressIn');
+    await fireEvent(btn(), 'longPress');
+    expect(btn()).toHaveTextContent(copy['lift.discard.release']);
+    // Not yet: it runs when the finger lifts, never mid-press.
+    expect(onDone).not.toHaveBeenCalled();
+    await fireEvent(btn(), 'pressOut');
+    expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hold released early does nothing', async () => {
+    const onDone = await openDay();
+    const clientId = loadDraft()!.clientId;
+    await fireEvent.press(screen.getByTestId('discard'));
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+    await act(async () => jest.advanceTimersByTime(HOLD_MS - 200));
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
+    expect(loadDraft()!.clientId).toBe(clientId);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('the same hold as the workout screen\'s Hold to finish', () => {
+    expect(HOLD_MS).toBe(WORKOUT_HOLD_MS);
+    expect(HOLD_MS).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("TalkBack: labelled and hinted as a hold, and its activate action discards (as Hold to finish's)", async () => {
+    const onDone = await openDay();
+    await fireEvent.press(screen.getByTestId('discard'));
+    const btn = screen.getByTestId('discard-yes');
+    expect(btn.props.accessibilityLabel).toBe(copy['lift.discard.hold.a11y']);
+    expect(btn.props.accessibilityHint).toBe(copy['lift.discard.hold.hint']);
+    expect(btn.props.accessibilityActions).toEqual([{ name: 'activate', label: copy['lift.discard.hold.a11y'] }]);
+    await fireEvent(btn, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     expect(onDone).toHaveBeenCalledTimes(1);
   });

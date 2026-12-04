@@ -142,6 +142,7 @@ import {
   GYM_TARGET,
   MIN_TARGET,
   GymButton,
+  HoldButton,
   Muted,
   Stepper,
   StopSignsIconButton,
@@ -169,8 +170,6 @@ import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRo
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
-/** The Discard sheet ignores presses this long after it opens (a double tap on the link, QA 1 on #620). */
-export const DISCARD_GUARD_MS = 500;
 const TICK_MS = 250;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
@@ -1170,22 +1169,14 @@ function GymDay({
 
   // Discard asks first in the app's own sheet (QA 2's audit: the stock Android alert, and a 56 dp
   // button under Finish one slip away): "Discard this session? Nothing is saved." Keep going / Discard.
-  // QA 1 on #620: a second tap on the link (400–600 ms later, the link low on the cover) landed on the
-  // sheet's Discard and lost the session. So the sheet ignores presses for DISCARD_GUARD_MS after it
-  // opens, and Keep going is the last button, at the bottom where a second tap lands.
+  // QA 1 on #620: a second tap on the link (the link low on the cover) landed on the sheet's Discard
+  // and lost the session. So the sheet's Discard is press and hold (HoldButton, Hold to finish's
+  // pattern): no tap discards. Keep going is a tap, the last button.
   const [discardAsk, setDiscardAsk] = useState(false);
   const discardLink = useRef<ComponentRef<typeof View>>(null);
-  const discardOpenedAt = useRef(0);
-  const discard = () => {
-    discardOpenedAt.current = Date.now();
-    setDiscardAsk(true);
-  };
-  const discardSettled = () => Date.now() - discardOpenedAt.current >= DISCARD_GUARD_MS;
-  const keepGoing = () => {
-    if (discardSettled()) setDiscardAsk(false);
-  };
+  const discard = () => setDiscardAsk(true);
+  const keepGoing = () => setDiscardAsk(false);
   const discardNow = () => {
-    if (!discardSettled()) return;
     setDiscardAsk(false);
     restEnded();
     // Voice commands still pending are refused (session_closed) and the snapshot goes.
@@ -2020,7 +2011,16 @@ function GymDay({
       >
         <View style={{ gap: 8 }}>
           {/* Discard first and higher; Keep going last, nearest the thumb (a stray second tap keeps). */}
-          <GymButton testID="discard-yes" label={copy['lift.discard.yes']} onPress={discardNow} />
+          {/* Press and hold, the workout screen's "Hold to finish" (QA 1's re-check on #620: a second tap
+              on the link ~640 ms or 1 s later still landed here; PM). A tap never discards. */}
+          <HoldButton
+            testID="discard-yes"
+            label={copy['lift.discard.hold']}
+            release={copy['lift.discard.release']}
+            accessibilityLabel={copy['lift.discard.hold.a11y']}
+            accessibilityHint={copy['lift.discard.hold.hint']}
+            onHeld={discardNow}
+          />
           <GymButton testID="discard-keep" label={copy['lift.finish.no']} onPress={keepGoing} />
         </View>
       </AdaptiveSheet>

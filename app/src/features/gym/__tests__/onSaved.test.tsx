@@ -4,7 +4,7 @@
  * /history/session/[clientId]?done=1. Without the prop the "Session saved" summary stays.
  */
 import { Alert } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -131,9 +131,10 @@ it('Discard never calls onSaved: nothing is saved and the gym day leaves through
   await expand('chest-press');
   await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
   await fireEvent.press(screen.getByTestId('discard'));
-  // The sheet ignores presses for its first 500 ms (a double tap on the link, QA 1 on #620).
-  await act(async () => new Promise((r) => setTimeout(r, 510)));
-  await fireEvent.press(screen.getByTestId('discard-yes'));
+  // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+  await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
   expect(onSaved).not.toHaveBeenCalled();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(sessionById(db, clientId)).toBeNull();

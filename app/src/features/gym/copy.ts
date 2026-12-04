@@ -131,6 +131,13 @@ export const copy = {
   'lift.discard': 'Discard this session',
   'lift.discard.confirm': 'Discard this session? Nothing is saved.',
   'lift.discard.yes': 'Discard',
+  // App copy, new for sign-off (QA 1 on #620, PM): the sheet's Discard is press and hold, the workout
+  // screen's "Hold to finish" pattern, so no tap (a second tap on the link) can discard. Its words once
+  // held, then its spoken label and hint (as Hold to finish's "Finish workout" / "Press and hold to finish").
+  'lift.discard.hold': 'Hold to discard',
+  'lift.discard.release': 'Release to discard',
+  'lift.discard.hold.a11y': 'Discard this session',
+  'lift.discard.hold.hint': 'Press and hold to discard',
   // Copy deck "Compact gym-day layout": the setup text behind a tap ({machine} is the card's name).
   'lift.howTo.collapsed': 'How to set up',
   'lift.howTo.expanded': 'Hide setup',

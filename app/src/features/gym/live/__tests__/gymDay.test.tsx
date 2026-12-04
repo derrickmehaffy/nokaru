@@ -325,9 +325,10 @@ describe('Finish and discard', () => {
     server.add(setDone(1, LEG_SET1));
     await fireEvent.press(screen.getByTestId('discard'));
     // The app's own confirm sheet (no stock alert).
-    // The sheet ignores presses for its first 500 ms (a double tap on the link, QA 1 on #620).
-    await act(async () => new Promise((r) => setTimeout(r, 510)));
-    await fireEvent.press(screen.getByTestId('discard-yes'));
+    // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+    await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
     await settle();
     await waitFor(() => expect(server.count('DELETE')).toBe(1));
     expect(server.statusOf(uuid(1))).toEqual({ status: 'refused', refusal: 'session_closed' });

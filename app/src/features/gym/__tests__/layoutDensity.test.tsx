@@ -154,9 +154,10 @@ describe('B. setup behind "How to set up"', () => {
   it('a discarded first visit still says first time', async () => {
     const view = await openDay();
     await fireEvent.press(screen.getByTestId('discard'));
-    // The sheet ignores presses for its first 500 ms (a double tap on the link, QA 1 on #620).
-    await act(async () => jest.advanceTimersByTime(500));
-    await fireEvent.press(screen.getByTestId('discard-yes'));
+    // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+    await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
     expect(setupSeen().size).toBe(0);
     await view.unmount();
     await openDay();

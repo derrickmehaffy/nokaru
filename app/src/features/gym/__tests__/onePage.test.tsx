@@ -320,8 +320,6 @@ describe('on by default, at 360 dp (the cover)', () => {
     // Discard asks in the app's own sheet, not a stock alert; Keep going closes it.
     expect(alert).toHaveBeenCalledTimes(1);
     expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
-    // The sheet ignores presses for its first 500 ms (a double tap on the link, QA 1 on #620).
-    await act(async () => jest.advanceTimersByTime(500));
     await fireEvent.press(screen.getByTestId('discard-keep'));
     expect(screen.getByTestId('readiness-open')).toBeOnTheScreen();
     expect(screen.getByTestId('stop-signs-button')).toBeOnTheScreen();
