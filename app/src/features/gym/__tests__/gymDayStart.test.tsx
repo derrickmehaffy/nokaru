@@ -7,7 +7,7 @@
  *   it's asked at Start, after the app's own line on why, before the sets show; skippable, and never
  *   on a set tick.
  */
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
@@ -49,7 +49,13 @@ jest.mock('expo-notifications', () => ({
   AndroidImportance: { HIGH: 4 },
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
-const notif = jest.requireMock<{ getPermissionsAsync: jest.Mock; requestPermissionsAsync: jest.Mock; scheduleNotificationAsync: jest.Mock }>(
+const notif = jest.requireMock<{
+  getPermissionsAsync: jest.Mock;
+  requestPermissionsAsync: jest.Mock;
+  scheduleNotificationAsync: jest.Mock;
+  getExactAlarmPermissionsAsync: jest.Mock;
+  requestExactAlarmPermissionsAsync: jest.Mock;
+}>(
   'expo-notifications',
 );
 const mockDims = { width: 360, height: 840, scale: 3, fontScale: 1 };
@@ -92,6 +98,8 @@ beforeEach(() => {
   notif.getPermissionsAsync.mockReset().mockResolvedValue(GRANTED);
   notif.requestPermissionsAsync.mockReset().mockResolvedValue({ granted: true });
   notif.scheduleNotificationAsync.mockClear();
+  notif.getExactAlarmPermissionsAsync.mockReset().mockResolvedValue({ granted: false });
+  notif.requestExactAlarmPermissionsAsync.mockReset().mockResolvedValue({ granted: true });
   clearStartRequest();
 });
 afterEach(() => {
@@ -267,5 +275,114 @@ describe('notifications: asked at Start, never over a set', () => {
     expect(notif.requestPermissionsAsync).not.toHaveBeenCalled();
     expect(notif.scheduleNotificationAsync).not.toHaveBeenCalled();
     expect(Alert.alert).not.toHaveBeenCalled();
+  });
+});
+
+describe('Alarms & reminders: asked at Start (Android), never on a rest', () => {
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    // Never answered (the suite's default stores "declined" so other tests skip it).
+    Storage.removeItemSync(EXACT_ASK_KEY);
+  });
+
+  async function startFromMove() {
+    await renderRouter(routes, { initialUrl: '/move' });
+    await fireEvent.press(screen.getByTestId('move-start'));
+    await flush();
+  }
+
+  it('notifications on, Alarms & reminders not granted or asked: its card at Start, before the sets', async () => {
+    await startFromMove();
+    expect(screen.getByTestId('gym-exact-why')).toHaveTextContent(copy['rest.exact.ask']);
+    expect(screen.queryByTestId('gym-day')).toBeNull();
+    expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
+    // Each choice a GymButton (64 and 56 dp), spoken by its words.
+    expect(screen.getByTestId('gym-exact-allow').props.accessibilityLabel).toBe(copy['rest.exact.allow']);
+    expect(screen.getByTestId('gym-exact-not-now').props.accessibilityLabel).toBe(copy['rest.exact.notNow']);
+  });
+
+  it('Allow: remembered, the system screen opens, then the day', async () => {
+    await startFromMove();
+    await fireEvent.press(screen.getByTestId('gym-exact-allow'));
+    await flush();
+    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBe('asked');
+    expect(notif.requestExactAlarmPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('gym-day')).toBeOnTheScreen();
+    expect(loadDraft()).not.toBeNull();
+  });
+
+  it('Not now: remembered, nothing requested, then the day', async () => {
+    await startFromMove();
+    await fireEvent.press(screen.getByTestId('gym-exact-not-now'));
+    await flush();
+    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBe('declined');
+    expect(notif.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
+    expect(screen.getByTestId('gym-day')).toBeOnTheScreen();
+  });
+
+  it('after the notifications Continue (granted), the Alarms card follows; after Not now, the day', async () => {
+    notif.getPermissionsAsync.mockResolvedValue(NOT_ASKED);
+    notif.requestPermissionsAsync.mockImplementation(async () => {
+      notif.getPermissionsAsync.mockResolvedValue(GRANTED);
+      return { granted: true };
+    });
+    await startFromMove();
+    await fireEvent.press(screen.getByTestId('gym-notif-continue'));
+    await flush();
+    expect(screen.getByTestId('gym-exact-ask')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('gym-exact-not-now'));
+    await flush();
+    expect(screen.getByTestId('gym-day')).toBeOnTheScreen();
+  });
+
+  it('the notifications "Not now" goes straight to the day, no Alarms card', async () => {
+    notif.getPermissionsAsync.mockResolvedValue(NOT_ASKED);
+    await startFromMove();
+    await fireEvent.press(screen.getByTestId('gym-notif-not-now'));
+    await flush();
+    expect(screen.queryByTestId('gym-exact-ask')).toBeNull();
+    expect(screen.getByTestId('gym-day')).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['already granted', () => notif.getExactAlarmPermissionsAsync.mockResolvedValue({ granted: true })],
+    ['already answered', () => Storage.setItemSync(EXACT_ASK_KEY, 'declined')],
+    ['notifications off', () => notif.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: false })],
+  ])('%s: no Alarms card', async (_name, given) => {
+    given();
+    await startFromMove();
+    expect(screen.queryByTestId('gym-exact-ask')).toBeNull();
+    expect(screen.getByTestId('gym-day')).toBeOnTheScreen();
+  });
+
+  it('fits at 200%: its line wraps and both buttons are there', async () => {
+    mockDims.fontScale = 2;
+    await startFromMove();
+    expect(screen.getByTestId('gym-exact-why').props.numberOfLines).toBeUndefined();
+    expect(screen.getByTestId('gym-exact-allow')).toBeOnTheScreen();
+    expect(screen.getByTestId('gym-exact-not-now')).toBeOnTheScreen();
+  });
+
+  it('a set tick and a rest start open no sheet or prompt of any kind', async () => {
+    jest.spyOn(Alert, 'alert');
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 24, left: 0, right: 0, bottom: 0 } }}>
+        <ThemeProvider>
+          <SheetRoot>
+            <GymDayScreen db={db} />
+          </SheetRoot>
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
+    const row = loadDraft()!.exercises['leg-press'].sets.findIndex((s) => !s.warmup);
+    await fireEvent.press(screen.getByTestId(`toggle-leg-press-${row}`));
+    await flush();
+    expect(screen.getByTestId('rest-panel')).toBeOnTheScreen();
+    expect(screen.queryByText(copy['rest.exact.ask'])).toBeNull();
+    expect(screen.queryByText(copy['start.notif.why'])).toBeNull();
+    expect(notif.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(notif.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBeNull();
   });
 });

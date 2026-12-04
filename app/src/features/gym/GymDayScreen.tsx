@@ -115,7 +115,8 @@ import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
 import { lastUsedBySlot, type GymKey } from './lastUsed';
 import { useRestAlerts } from './restAlerts';
-import { ensurePermission, notificationsNotNow, shouldAskNotifications } from './notify';
+import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
+import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
 import { exerciseInfo, rirFor, SLOT_EXERCISES, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
@@ -337,7 +338,7 @@ export function GymDayScreen({
   );
 }
 
-type EntryPhase = 'preview' | 'checking' | 'ask' | 'day';
+type EntryPhase = 'preview' | 'checking' | 'ask' | 'exact' | 'day';
 
 /**
  * What comes before the gym day's sets (QA 2's audit), inside the readiness gate so the check and its
@@ -346,8 +347,10 @@ type EntryPhase = 'preview' | 'checking' | 'ask' | 'day';
  * - no session and no Start tap (`start` false: a link, a reminder, a widget): the plan preview, with
  *   its Start session; nothing is created until that tap;
  * - a Start: with `askNotifications`, the one in-app line about the rest timer, then the system
- *   request (only when not granted, not permanently denied, never asked and not put off); then the
- *   gym day, which creates the session (initDraft).
+ *   request (only when not granted, not permanently denied, never asked and not put off); then, with
+ *   notifications on, the one-time Alarms & reminders ask for on-time rest alerts (Android, not
+ *   granted, never answered); then the gym day, which creates the session (initDraft). Nothing is
+ *   ever asked over a set or a rest (the device pass: the first rest opened the Alarms sheet).
  */
 function SessionEntry({
   db,
@@ -373,9 +376,10 @@ function SessionEntry({
   useEffect(() => {
     if (phase !== 'checking') return;
     let live = true;
-    void shouldAskNotifications().then((ask) => {
-      if (live) setPhase(ask ? 'ask' : 'day');
-    });
+    void (async () => {
+      const next: EntryPhase = (await shouldAskNotifications()) ? 'ask' : await exactNext();
+      if (live) setPhase(next);
+    })();
     return () => {
       live = false;
     };
@@ -396,8 +400,78 @@ function SessionEntry({
     );
   }
   if (phase === 'checking') return <View testID="gym-starting" style={{ flex: 1, backgroundColor: t.gymBg }} />;
-  if (phase === 'ask') return <NotifAsk onDone={() => setPhase('day')} />;
+  if (phase === 'ask') return <NotifAsk onDone={(granted) => (granted ? void exactNext().then(setPhase) : setPhase('day'))} />;
+  if (phase === 'exact') return <ExactAsk onDone={() => setPhase('day')} />;
   return children(fromPreview);
+}
+
+/** After the notifications step: the Alarms & reminders ask when it applies (notifications on), else the day. */
+async function exactNext(): Promise<EntryPhase> {
+  return (await mayNotify()) && (await shouldAskExactAlarm()) ? 'exact' : 'day';
+}
+
+/**
+ * The one-time Alarms & reminders ask at Start (it was a sheet on the first rest): its line, Allow
+ * (remembered, then the system's Alarms & reminders screen) or Not now (remembered). Either way the
+ * gym day opens next; Settings › Rest alerts on time still offers it later.
+ */
+function ExactAsk({ onDone }: { onDone: () => void }) {
+  const done = useRef(false);
+  const allow = () => {
+    if (done.current) return;
+    done.current = true;
+    rememberExactAsk('asked');
+    void requestExactAlarm();
+    onDone();
+  };
+  const notNow = () => {
+    if (done.current) return;
+    done.current = true;
+    rememberExactAsk('declined');
+    onDone();
+  };
+  return (
+    <AskCard
+      testID="gym-exact-ask"
+      line={copy['rest.exact.ask']}
+      lineID="gym-exact-why"
+      primary={{ testID: 'gym-exact-allow', label: copy['rest.exact.allow'], onPress: allow }}
+      secondary={{ testID: 'gym-exact-not-now', label: copy['rest.exact.notNow'], onPress: notNow }}
+    />
+  );
+}
+
+/** The Start asks' card (the gym day's own style): one line, a primary button and a secondary one. */
+function AskCard({
+  testID,
+  line,
+  lineID,
+  primary,
+  secondary,
+}: {
+  testID: string;
+  line: string;
+  lineID: string;
+  primary: { testID: string; label: string; onPress: () => void };
+  secondary: { testID: string; label: string; onPress: () => void };
+}) {
+  const { t } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View testID={testID} style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+        <Card>
+          <View style={{ gap: 16 }}>
+            <Text testID={lineID} style={[body, { color: t.text }]}>
+              {line}
+            </Text>
+            <GymButton testID={primary.testID} primary label={primary.label} onPress={primary.onPress} />
+            <GymButton testID={secondary.testID} label={secondary.label} onPress={secondary.onPress} />
+          </View>
+        </Card>
+      </ScrollView>
+    </View>
+  );
 }
 
 /**
@@ -405,35 +479,29 @@ function SessionEntry({
  * Continue (then the system request) or Not now (no rest notification; not offered again). Either way
  * the gym day opens next.
  */
-function NotifAsk({ onDone }: { onDone: () => void }) {
-  const { t } = useTheme();
-  const insets = useSafeAreaInsets();
+function NotifAsk({ onDone }: { onDone: (granted: boolean) => void }) {
   const busy = useRef(false);
   const go = () => {
     if (busy.current) return;
     busy.current = true;
-    void ensurePermission().finally(onDone);
+    void ensurePermission()
+      .catch(() => false)
+      .then(onDone);
   };
   const notNow = () => {
     if (busy.current) return;
     busy.current = true;
     notificationsNotNow();
-    onDone();
+    onDone(false);
   };
   return (
-    <View testID="gym-notif-ask" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
-        <Card>
-          <View style={{ gap: 16 }}>
-            <Text testID="gym-notif-why" style={[body, { color: t.text }]}>
-              {copy['start.notif.why']}
-            </Text>
-            <GymButton testID="gym-notif-continue" primary label={copy['start.notif.continue']} onPress={go} />
-            <GymButton testID="gym-notif-not-now" label={copy['start.notif.notNow']} onPress={notNow} />
-          </View>
-        </Card>
-      </ScrollView>
-    </View>
+    <AskCard
+      testID="gym-notif-ask"
+      line={copy['start.notif.why']}
+      lineID="gym-notif-why"
+      primary={{ testID: 'gym-notif-continue', label: copy['start.notif.continue'], onPress: go }}
+      secondary={{ testID: 'gym-notif-not-now', label: copy['start.notif.notNow'], onPress: notNow }}
+    />
   );
 }
 
@@ -1858,7 +1926,6 @@ function GymDay({
           setFirstStops(false);
         }}
       />
-      {alerts.sheet}
       <AdaptiveSheet
         open={moreFor !== null}
         onClose={closeMore}

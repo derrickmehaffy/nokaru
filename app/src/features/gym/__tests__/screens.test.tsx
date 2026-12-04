@@ -891,54 +891,28 @@ describe('rest countdown notification (background only)', () => {
   });
 });
 
-describe('on-time rest alerts: the one-time ask (Android)', () => {
+describe('on-time rest alerts: never asked on a rest (Android)', () => {
+  // The one-time Alarms & reminders ask is at Start now (gymDayStart.test.tsx); a rest never opens it.
   beforeEach(() => {
     jest.replaceProperty(Platform, 'OS', 'android');
     setReadiness(CLEARED);
     Storage.setItemSync('gym.stopSignsSeen', '1');
   });
 
-  async function tick(label: string) {
-    await expand(label.replace(/^toggle-/, '').replace(/-\d+$/, ''));
-    await fireEvent.press(screen.getByTestId(label));
+  it('notifications granted, Alarms & reminders never asked: the first rests open no sheet and ask nothing', async () => {
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await expand('chest-press');
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     await flush();
-  }
-
-  it('asks once, when rest first starts, if not granted; "Not now" is remembered', async () => {
-    const view = await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    await tick('toggle-chest-press-0');
-    expect(screen.getByText(copy['rest.exact.ask'])).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('exact-alarm-not-now'));
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBe('declined');
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await flush();
+    expect(screen.getByTestId('rest-panel')).toBeTruthy();
+    expect(screen.queryByText(copy['rest.exact.ask'])).toBeNull();
     expect(notif.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
-    // A second rest in the same session: no ask.
-    await tick('toggle-leg-press-1');
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    await view.unmount();
-    // A new session: still never again.
-    await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await tick('toggle-chest-press-0');
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-  });
-
-  it('"Allow" opens the system request and is not asked again', async () => {
-    await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await tick('toggle-chest-press-0');
-    await fireEvent.press(screen.getByTestId('exact-alarm-allow'));
-    await flush();
-    expect(notif.requestExactAlarmPermissionsAsync).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBe('asked');
-  });
-
-  it('never asks when already granted', async () => {
-    notif.getExactAlarmPermissionsAsync.mockResolvedValue({ granted: true });
-    await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await tick('toggle-chest-press-0');
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    notif.getExactAlarmPermissionsAsync.mockResolvedValue({ granted: false });
+    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBeNull();
+    // "Rest done" is still scheduled as before.
+    expect(notif.scheduleNotificationAsync).toHaveBeenCalled();
   });
 });
 
@@ -986,7 +960,7 @@ describe('first-rest prompts never overlap (Android)', () => {
     notif.requestPermissionsAsync.mockResolvedValue({ granted: true });
   });
 
-  it('granted (at Start): the first rest opens the Alarms & reminders sheet, and never asks for notifications', async () => {
+  it('granted (at Start): the first rest asks nothing, neither notifications nor Alarms & reminders', async () => {
     notif.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
     notif.requestPermissionsAsync.mockClear();
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
@@ -995,8 +969,9 @@ describe('first-rest prompts never overlap (Android)', () => {
     await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     await flush();
     await flush();
-    expect(screen.getByTestId('exact-alarm-sheet')).toBeTruthy();
+    expect(screen.queryByText(copy['rest.exact.ask'])).toBeNull();
     expect(notif.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(notif.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
   });
 
   it('notifications not granted: a set tick asks nothing, no exact-alarm sheet, and that ask stays unanswered for later', async () => {
@@ -1008,7 +983,7 @@ describe('first-rest prompts never overlap (Android)', () => {
     await flush();
     await flush();
     expect(notif.requestPermissionsAsync).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    expect(screen.queryByText(copy['rest.exact.ask'])).toBeNull();
     expect(notif.getExactAlarmPermissionsAsync).not.toHaveBeenCalled();
     expect(Storage.getItemSync(EXACT_ASK_KEY)).toBeNull();
   });
