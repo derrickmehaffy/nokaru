@@ -752,6 +752,12 @@ export const copy = {
   'music.playPause': 'Play or pause',
   'music.next': 'Next track',
 
+  // Vibrate when you tick a set: a device setting, on by default; one light pulse when a working
+  // set is ticked by tap on the gym day (gym/haptics.ts).
+  // App copy, new for sign-off: the Settings › Gym switch and its one-line description.
+  'settings.tickVibrate': 'Vibrate when you tick a set',
+  'settings.tickVibrate.sub': 'A short buzz when a set is done',
+
   // The optional core and stretch extra (gym-extras.md §1, option A): a guide, never logged. It says
   // what it is (extra core work, feeling looser, optional), never what it fixes (health-copy §10).
   // App copy, new for sign-off: the gym day's row after the finisher ({min} is EXTRA_MINUTES).
