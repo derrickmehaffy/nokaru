@@ -464,6 +464,16 @@ const SHIPPED_TITLES: readonly string[] = [
   "Beef picadillo with rice",
   "Sheet-pan beef nachos",
   "Greek turkey burgers with cucumber salad",
+  "Beef keema with peas and rice",
+  "Turkey tikka masala with rice",
+  "Masala omelet with toast",
+  "Protein chai latte",
+  "Korean-style beef bulgogi bowls",
+  "Crispy sesame tofu and edamame rice bowls",
+  "Turkey shawarma pitas with hummus",
+  "Lentil, tuna and feta salad",
+  "Lemon salmon and chickpea salad",
+  "Whipped cottage cheese hummus with pita and peppers",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
