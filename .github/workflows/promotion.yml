@@ -33,10 +33,14 @@ permissions:
   pull-requests: read
   statuses: write
   actions: read # the qa-gate run behind each stamp
+  issues: read # each promoted PR's verdict comments
 
+# One evaluation at a time, repo-wide, none cancelled: a later run always starts after an earlier
+# one posted, so a verdict on an older production can't land last. The script also re-reads
+# production's head and the PR's head just before posting success, and posts pending if either moved.
 concurrency:
-  group: promotion-${{ github.event.pull_request.number || inputs.pr || 'all' }}
-  cancel-in-progress: true
+  group: promotion
+  cancel-in-progress: false
 
 jobs:
   # Not named promotion: a check run with the status's name could satisfy the required status by itself

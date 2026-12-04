@@ -7,7 +7,9 @@
  *   ordinary  the head is a main commit:
  *               (a) the head is an ancestor of main (every commit came through main);
  *               (b) every first-parent main commit in production..head is the merge commit of a
- *                   merged PR into main whose head had `qa-gate: success`, set by a run of
+ *                   merged PR into main whose own comments still give that PR's head QA: APPROVED
+ *                   and SECURITY: GO (qa-gate's rules, recomputed here, so a stamp is bound to that
+ *                   exact head), and whose head also had `qa-gate: success` set by a run of
  *                   .github/workflows/qa-gate.yml in this repository;
  *               (c) the head is ahead of production.
  *   sync      after a rollback: a commit whose first parent passes (a) and (b), whose second parent
@@ -33,6 +35,7 @@
  * Tested by promotion.test.mjs (node --test .github/scripts/*.test.mjs).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { evaluate as qaGate } from './qa-gate.mjs';
 
 export const CONTEXT = 'promotion';
 export const PRODUCTION = 'production';
@@ -66,8 +69,9 @@ export function gitTools(cwd) {
 }
 
 /**
- * Checks (b) for every first-parent main commit in production..tip. `api(path)` returns parsed JSON.
- * Returns null when every commit is stamped, or the fixed failure.
+ * Checks (b) for every first-parent main commit in production..tip. `api(path)` returns parsed JSON;
+ * `api(path, { all: true })` returns every page of a list. Returns null when every commit is
+ * stamped, or the fixed failure.
  */
 export function checkStamps({ git, api, repo, tip, prodHead }) {
   const commits = git.firstParents(tip, prodHead);
@@ -91,6 +95,13 @@ export function checkStamps({ git, api, repo, tip, prodHead }) {
     if (status?.state !== 'success') return result('failure', 'A PR in this promotion was merged without qa-gate success');
     const m = runUrl.exec(String(status.target_url ?? ''));
     if (!m || runPath(m[1]) !== QA_GATE_WORKFLOW) return result('failure', 'A qa-gate status in this promotion did not come from qa-gate.yml');
+    // The status alone isn't bound to this head (anyone with the owner's token can post one), so
+    // recompute the verdicts from the PR's own comments: both must name this exact head sha
+    if (!Number.isInteger(pull.number)) return result('failure', 'A main commit in this promotion has no merged PR into main');
+    const comments = api(`repos/${repo}/issues/${pull.number}/comments?per_page=100`, { all: true }) ?? [];
+    if (qaGate({ comments, headSha: head }).state !== 'success') {
+      return result('failure', "A PR in this promotion lacks QA and security verdicts on its head");
+    }
   }
   return null;
 }
@@ -174,13 +185,27 @@ const targetUrl = () => {
   return server && r && /^\d+$/.test(String(id)) ? ['-f', `target_url=${server}/${r}/actions/runs/${id}`] : [];
 };
 
+/**
+ * Production or the PR may have moved while a judgement ran: a success is only posted if both
+ * heads are still the ones judged, re-read from the API just before posting. Otherwise pending.
+ */
+export function confirm({ api, repo, pr, out }) {
+  if (out.state !== 'success') return result(out.state, out.description);
+  const prodNow = api(`repos/${repo}/git/ref/heads/${PRODUCTION}`)?.object?.sha;
+  const headNow = api(`repos/${repo}/pulls/${pr}`)?.head?.sha;
+  if (!out.prodHeadApi || prodNow !== out.prodHeadApi || headNow !== out.pull?.head?.sha) {
+    return result('pending', 'Production or the PR moved while checking: re-evaluating');
+  }
+  return result(out.state, out.description);
+}
+
 /** Evaluates one PR number end to end (API reads, PR head fetch, then evaluate). */
 export function judge({ git, api, repo, pr }) {
   const pull = api(`repos/${repo}/pulls/${pr}`);
   if (pull?.state === 'open' && pull?.base?.ref === PRODUCTION && pull?.head?.repo?.full_name === repo) git.fetchPr(pr);
   const prodHeadApi = api(`repos/${repo}/git/ref/heads/${PRODUCTION}`)?.object?.sha;
   const mergeCommit = SHA.test(String(pull?.merge_commit_sha ?? '')) ? api(`repos/${repo}/git/commits/${pull.merge_commit_sha}`) : undefined;
-  return { pull, ...evaluate({ git, api, repo, pull, prodHeadApi, mergeCommit }) };
+  return { pull, prodHeadApi, ...evaluate({ git, api, repo, pull, prodHeadApi, mergeCommit }) };
 }
 
 function main(argv) {
@@ -188,7 +213,8 @@ function main(argv) {
   const repo = String(opts.repo ?? '');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('--repo owner/name is required');
   const gh = (a) => execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  const api = (path) => JSON.parse(gh(['api', path]));
+  const api = (path, { all = false } = {}) =>
+    all ? JSON.parse(gh(['api', '--paginate', '--slurp', path])).flat() : JSON.parse(gh(['api', path]));
   const git = gitTools(process.cwd());
 
   let prs;
@@ -206,8 +232,9 @@ function main(argv) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RETRY_MS);
       out = judge({ git, api, repo, pr });
     }
-    const { pull, state, description } = out;
+    const { pull } = out;
     const head = String(pull?.head?.sha ?? '');
+    const { state, description } = confirm({ api, repo, pr, out });
     console.log(`PR #${pr} at ${head.slice(0, 7)}: ${CONTEXT} = ${state} (${description})`);
     if (opts['dry-run'] || !SHA.test(head)) continue;
     gh(['api', '-X', 'POST', `repos/${repo}/statuses/${head}`,

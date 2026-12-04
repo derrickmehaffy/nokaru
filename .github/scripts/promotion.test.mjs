@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { evaluate, judge, gitTools, QA_GATE_WORKFLOW, MAX_RANGE } from './promotion.mjs';
+import { evaluate, judge, confirm, gitTools, QA_GATE_WORKFLOW, MAX_RANGE } from './promotion.mjs';
+import { TRUSTED_ID } from './qa-gate.mjs';
 
 const REPO = 'owner/nokaru';
 const dirs = [];
@@ -48,7 +49,9 @@ function fakeApi() {
     if (!routes.has(path)) throw new Error(`unexpected API call ${path}`);
     return structuredClone(routes.get(path));
   };
-  const stamp = (sha, { state = 'success', runPath = QA_GATE_WORKFLOW, runRepo = REPO, url } = {}) => {
+  const verdict = (id, body, userId = TRUSTED_ID) =>
+    ({ id, body, created_at: `2026-12-04T00:00:0${id % 10}Z`, updated_at: `2026-12-04T00:00:0${id % 10}Z`, user: { id: userId, type: 'User' } });
+  const stamp = (sha, { state = 'success', runPath = QA_GATE_WORKFLOW, runRepo = REPO, url, comments } = {}) => {
     n += 1;
     const head = String(n).padStart(40, 'a');
     const run = 1000 + n;
@@ -59,6 +62,8 @@ function fakeApi() {
       statuses: [{ context: 'qa-gate', state, target_url: url ?? `https://github.com/${REPO}/actions/runs/${run}` }],
     });
     routes.set(`repos/${REPO}/actions/runs/${run}`, { path: runPath, repository: { full_name: runRepo } });
+    routes.set(`repos/${REPO}/issues/${n}/comments?per_page=100`,
+      comments ? comments(head, verdict) : [verdict(1, `QA: APPROVED ${head}`), verdict(2, `SECURITY: GO ${head}`)]);
     return head;
   };
   return { api, routes, stamp };
@@ -130,6 +135,19 @@ describe('promotion: an ordinary promotion of a main commit', () => {
       f.stamp(c1, opts);
       const m = r.testMerge(c0, c2);
       assert.deepEqual(run(pullFor(c2, m), m), { state: 'failure', description });
+    });
+  }
+
+  for (const [what, comments] of [
+    ['security never said GO', (h, v) => [v(1, `QA: APPROVED ${h}`)]],
+    ['the verdicts name another head', (h, v) => [v(1, `QA: APPROVED ${'c'.repeat(40)}`), v(2, `SECURITY: GO ${'c'.repeat(40)}`)]],
+    ['the verdicts came from another account', (h, v) => [v(1, `QA: APPROVED ${h}`, 1), v(2, `SECURITY: GO ${h}`, 1)]],
+    ['the comments are gone', () => []],
+  ]) {
+    it(`fails (b) when ${what}, even with a qa-gate: success status (the status alone isn't bound to the head)`, () => {
+      f.stamp(c1, { comments });
+      const m = r.testMerge(c0, c2);
+      assert.deepEqual(run(pullFor(c2, m), m), { state: 'failure', description: 'A PR in this promotion lacks QA and security verdicts on its head' });
     });
   }
 
@@ -345,5 +363,30 @@ describe('promotion: judge fetches the PR head from origin', () => {
     const out = judge({ git: gitTools(clone), api: f.api, repo: REPO, pr: '7' });
     assert.equal(out.state, 'success');
     assert.equal(execFileSync('git', ['rev-parse', 'refs/remotes/origin/pr/7'], { cwd: clone, encoding: 'utf8' }).trim(), c1);
+  });
+});
+
+describe('promotion: confirm re-reads both heads before a success is posted', () => {
+  const P = 'p'.repeat(40), H = 'h'.repeat(40), X = 'x'.repeat(40);
+  const api = (prod, head) => (path) =>
+    path.endsWith('/git/ref/heads/production') ? { object: { sha: prod } } : path.endsWith('/pulls/7') ? { head: { sha: head } } : undefined;
+  const ok = { state: 'success', description: 'Every commit came through main with QA and security stamps', prodHeadApi: P, pull: { head: { sha: H } } };
+  const moved = { state: 'pending', description: 'Production or the PR moved while checking: re-evaluating' };
+
+  it('keeps a success when nothing moved', () => {
+    assert.deepEqual(confirm({ api: api(P, H), repo: REPO, pr: '7', out: ok }), { state: 'success', description: ok.description });
+  });
+  it('turns a success into pending when production moved', () => {
+    assert.deepEqual(confirm({ api: api(X, H), repo: REPO, pr: '7', out: ok }), moved);
+  });
+  it('turns a success into pending when the PR head moved', () => {
+    assert.deepEqual(confirm({ api: api(P, X), repo: REPO, pr: '7', out: ok }), moved);
+  });
+  it('never turns a missing production read into success', () => {
+    assert.deepEqual(confirm({ api: api(undefined, H), repo: REPO, pr: '7', out: { ...ok, prodHeadApi: undefined } }), moved);
+  });
+  it('passes failures and pendings through without API calls', () => {
+    const boom = () => { throw new Error('no API call expected'); };
+    assert.deepEqual(confirm({ api: boom, repo: REPO, pr: '7', out: { state: 'failure', description: 'x' } }), { state: 'failure', description: 'x' });
   });
 });
