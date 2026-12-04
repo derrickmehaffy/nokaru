@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -81,7 +82,71 @@ export async function seedRecipes(strapi: Core.Strapi, data: readonly SeedRecipe
     seeded.add(recipe.title);
   }
 
-  if (!recorded || seeded.size !== before) await store.set({ key: KEY, value: { titles: [...seeded] } });
+  // Keeps the rest of the record (the ingredient renames already applied)
+  if (!recorded || seeded.size !== before) await store.set({ key: KEY, value: { ...(recorded ?? {}), titles: [...seeded] } });
   if (created > 0) strapi.log.info(`[seed] created ${created} recipes`);
   return created;
+}
+
+/**
+ * Ingredient wording changed in data/recipes.json after it was seeded. The seed never updates a
+ * recipe it already created, so each change is applied once to the recipes in the table. The old
+ * wording is matched by its SHA-256 (hex, of the UTF-8 name), so it isn't kept in the code. Append
+ * new entries with a new `id`; never edit or reuse one that has shipped.
+ */
+export type IngredientRename = { id: string; fromSha256: string; to: string };
+
+export const INGREDIENT_RENAMES: readonly IngredientRename[] = [
+  {
+    id: 'protein-powder-generic',
+    fromSha256: '0287800d3a2041326afc200155861dd2e65d2faf33223e9f8e25bc3bf46bda5e',
+    to: "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)",
+  },
+];
+
+type Ingredient = Record<string, unknown> & { name?: unknown };
+
+/**
+ * Applies each rename not yet recorded: an ingredient whose name still hashes to `fromSha256` (the
+ * old wording, exactly) becomes `to`. Any other wording, an administrator's edit included, stays as it is, and so does every other
+ * ingredient and field. Each rename runs once per install (its id is recorded in the same core-store
+ * entry as the seeded titles, after every update succeeded), so a later edit back to the old wording
+ * stands too. Returns how many ingredient lines it changed.
+ */
+export async function applyIngredientRenames(
+  strapi: Core.Strapi,
+  renames: readonly IngredientRename[] = INGREDIENT_RENAMES,
+): Promise<number> {
+  const store = strapi.store(STORE);
+  const recorded = ((await store.get({ key: KEY })) ?? {}) as { renames?: unknown };
+  const applied = new Set(Array.isArray(recorded.renames) ? recorded.renames.filter((r): r is string => typeof r === 'string') : []);
+  const pending = renames.filter((r) => !applied.has(r.id));
+  if (pending.length === 0) return 0;
+
+  const query = strapi.db.query('api::recipe.recipe');
+  const rows = (await query.findMany({ select: ['id', 'ingredients'] })) as Array<{ id: number; ingredients: unknown }>;
+  let changed = 0;
+  for (const row of rows) {
+    if (!Array.isArray(row.ingredients)) continue;
+    let rowChanged = false;
+    const ingredients = (row.ingredients as unknown[]).map((item) => {
+      if (!item || typeof item !== 'object') return item;
+      const name = (item as Ingredient).name;
+      if (typeof name !== 'string') return item;
+      const digest = createHash('sha256').update(name, 'utf8').digest('hex');
+      const rename = pending.find((r) => r.fromSha256 === digest);
+      if (!rename) return item;
+      rowChanged = true;
+      changed += 1;
+      return { ...(item as Ingredient), name: rename.to };
+    });
+    if (rowChanged) await query.update({ where: { id: row.id }, data: { ingredients } });
+  }
+
+  for (const r of pending) applied.add(r.id);
+  // Re-read so the titles the seed just recorded are kept
+  const latest = ((await store.get({ key: KEY })) ?? {}) as Record<string, unknown>;
+  await store.set({ key: KEY, value: { ...latest, renames: [...applied] } });
+  if (changed > 0) strapi.log.info(`[seed] updated ${changed} recipe ingredient names`);
+  return changed;
 }
