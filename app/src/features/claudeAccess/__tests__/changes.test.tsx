@@ -286,6 +286,15 @@ describe('your own recipes (mcp-recipes.md §4)', () => {
     expect(calls).toContain('POST /api/me/claude-changes/r3/undo');
   });
 
+  it('a deleted recipe\'s Undo asks to bring it back, by name (QA 2 mutation on #662)', async () => {
+    recipe('r8', 'doc-r8', 'Bean chili', NOW.toString());
+    list = [change('r8', { tool: 'delete_recipe', type: 'recipe', documentId: 'doc-r8' })];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-change-undo-r8'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/^Bring back the recipe Claude deleted\?Bean chiliThis can’t be redone\./);
+    expect(screen.getByTestId('claude-undo-confirm')).not.toHaveTextContent(/Undo this change\?/);
+  });
+
   it('no Undo: a deleted recipe says changed since for delete_recipe, entry deleted for an edit', async () => {
     recipe('r4', 'doc-r4', 'Soup', NOW.toString());
     list = [
