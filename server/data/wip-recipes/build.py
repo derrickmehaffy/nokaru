@@ -8,6 +8,11 @@ spec=runpy.run_path(sys.argv[1])
 SWAP="Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal)."
 POWDER="Macros use 120 kcal and 24 g protein per 31 g scoop of the vanilla powder; check your tub's label."
 def r(x,n): return int(math.floor(x/n+0.5))*n
+def fmt(x,s,n):
+    # Two decimals, or more where two would round across the boundary the stored value rounds on.
+    for d in range(2,7):
+        if r(round(x,d)/s,n)==r(x/s,n): return f"{x:.{d}f}"
+    return f"{x:.6f}"
 recipes=[];md=[]
 for i,rec in enumerate(spec['RECIPES'],1):
     tk=tp=0;rows=[]
@@ -28,7 +33,7 @@ for i,rec in enumerate(spec['RECIPES'],1):
     head=f"### {rec['title']}: {kcal} kcal · {prot} g protein per serving · {rec['min']} min"+(f" · {s} servings" if s!=1 else "")
     md.append(head);md.append("| Ingredient | g | kcal | P g | FDC id |");md.append("|---|---|---|---|---|")
     for lab,g,k,p,src in rows: md.append(f"| {lab} | {g:g} | {k:.0f} | {p:.1f} | {src} |")
-    md.append(f"| **Total{' (whole recipe)' if s!=1 else ''}** | | **{tk:.2f}** | **{tp:.2f}** | |")
+    md.append(f"| **Total{' (whole recipe)' if s!=1 else ''}** | | **{fmt(tk,s,10)}** | **{fmt(tp,s,1)}** | |")
     if rec.get('note'): md.append("");md.append(rec['note'])
     md.append("")
     print(f"{kcal:4d} {prot:3d}  {kcal and prot*100/kcal:4.1f}g/100  {rec['title']}  {rec['tags']}")
