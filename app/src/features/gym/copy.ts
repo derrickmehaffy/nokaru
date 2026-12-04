@@ -690,6 +690,16 @@ export const copy = {
   'recovery.lighter.a11y.hint': 'Takes a set off each lift today only. The plan stays as it is.',
   'recovery.why.a11y.hint': 'Opens what this hint compares',
   'recovery.notToday.a11y.hint': 'Hides this until tomorrow',
+
+  // Music buttons (media controls level 1): a device setting, off by default; three icon-only
+  // buttons in the rest bar, a running warm-up or finisher, and the incline walk.
+  // App copy, new for sign-off: the Settings › Gym switch and its one-line description.
+  'settings.music': 'Music buttons on gym screens',
+  'settings.music.sub': "Play, pause and skip for the music app you're using",
+  // App copy, new for sign-off: the buttons' spoken labels (they show only an icon).
+  'music.previous': 'Previous track',
+  'music.playPause': 'Play or pause',
+  'music.next': 'Next track',
 } as const;
 
 export type CopyKey = keyof typeof copy;
