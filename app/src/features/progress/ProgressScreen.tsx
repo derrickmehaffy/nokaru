@@ -59,7 +59,7 @@ export function ProgressScreen() {
   // Section chips (cover only): where each group starts in the scroll, measured as it lays out
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const offsets = useRef<Partial<Record<SectionId, number>>>({});
-  const at = (id: SectionId) => (e: { nativeEvent: { layout: { y: number } } }) => {
+  const measured = (id: SectionId, e: { nativeEvent: { layout: { y: number } } }) => {
     offsets.current[id] = e.nativeEvent.layout.y;
   };
   const jump = (id: SectionId) => {
@@ -324,27 +324,27 @@ export function ProgressScreen() {
         ) : (
           <>
             {/* The section chips jump to these groups (UX audit: ~8 cover screens with no way to jump) */}
-            <View testID="progress-section-weight" style={styles.group} onLayout={at('weight')}>
+            <View testID="progress-section-weight" style={styles.group} onLayout={(e) => measured('weight', e)}>
               {hero}
               {chart}
             </View>
-            <View testID="progress-section-body" style={styles.group} onLayout={at('body')}>
+            <View testID="progress-section-body" style={styles.group} onLayout={(e) => measured('body', e)}>
               {bodyEl}
             </View>
             {consistencyEl}
             {stairsEl}
             {nutritionEl}
             {waterEl}
-            <View testID="progress-section-activity" style={styles.group} onLayout={at('activity')}>
+            <View testID="progress-section-activity" style={styles.group} onLayout={(e) => measured('activity', e)}>
               {stepsEl}
               {activeEl}
               {effortEl}
             </View>
-            <View testID="progress-section-lifts" style={styles.group} onLayout={at('lifts')}>
+            <View testID="progress-section-lifts" style={styles.group} onLayout={(e) => measured('lifts', e)}>
               {musclesEl}
               {liftsEl}
             </View>
-            <View testID="progress-section-history" style={styles.group} onLayout={at('history')}>
+            <View testID="progress-section-history" style={styles.group} onLayout={(e) => measured('history', e)}>
               {historyEl}
               <HeldWeighIns />
               {list}
