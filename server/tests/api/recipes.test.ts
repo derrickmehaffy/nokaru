@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { Recipe, RecipeTag } from '../../src/shared/schemas';
 import { as, createUser } from '../helpers/users';
@@ -371,6 +373,18 @@ const SHIPPED_TITLES: readonly string[] = [
   "Pepper steak with rice",
   "Turkey egg roll bowl",
   "Lemon salmon spaghetti with peas",
+  "Big-batch beef and bean chili",
+  "White bean turkey chili",
+  "Slow-cooker salsa shredded beef",
+  "Beef, bean and cheese freezer burritos",
+  "BBQ turkey meatloaf muffins with mashed potatoes",
+  "Sesame ginger beef with sweet potato and green beans",
+  "Turkey baked ziti with ricotta",
+  "Freezer breakfast burritos with turkey and potato",
+  "Beef and potato stew",
+  "Salmon cakes with lemon dill sauce",
+  "Turkey and sweet potato hash",
+  "Flank steak, black bean and pepper burrito bowls",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
@@ -412,40 +426,39 @@ describe('seed library growth (batches after the first 25)', () => {
     }
   });
 
-  it('carry the batch 1 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(seed.length).toBeGreaterThanOrEqual(37);
-    expect(by['Filet with garlic mashed potatoes and asparagus']).toMatchObject({ caloriesPerServing: 590, proteinPerServing: 47 });
-    expect(by['Cheeseburger skillet macaroni']).toMatchObject({ caloriesPerServing: 620, proteinPerServing: 52, servings: 4 });
-    expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 40, servings: 4 });
+  it('every added recipe matches its recipes.sources.md heading and Total', () => {
+    const md = fs.readFileSync(path.join(__dirname, '../../data/recipes.sources.md'), 'utf8');
+    const batches = md.slice(md.indexOf('\n## Batch 1'));
+    const sections = batches.split('\n### ').slice(1);
+    const listed = new Map<string, { kcal: number; protein: number; servings: number; totalKcal: number; totalProtein: number }>();
+    for (const section of sections) {
+      const head = /^(.+): (\d+) kcal · (\d+) g protein per serving · \d+ min(?: · (\d+) servings)?\n/.exec(section);
+      const total = /\| \*\*Total(?: \(whole recipe\))?\*\* \| \| \*\*([\d.]+)\*\* \| \*\*([\d.]+)\*\* \|/.exec(section);
+      expect([section.split('\n')[0], head !== null, total !== null]).toEqual([section.split('\n')[0], true, true]);
+      if (!head || !total) continue;
+      listed.set(head[1], {
+        kcal: Number(head[2]),
+        protein: Number(head[3]),
+        servings: head[4] ? Number(head[4]) : 1,
+        totalKcal: Number(total[1]),
+        totalProtein: Number(total[2]),
+      });
+    }
+    for (const r of added) {
+      const s = listed.get(r.title);
+      expect([r.title, s !== undefined]).toEqual([r.title, true]);
+      if (!s) continue;
+      expect([r.title, r.caloriesPerServing, r.proteinPerServing, r.servings]).toEqual([r.title, s.kcal, s.protein, s.servings]);
+      // The stored values are the Totals per serving, kcal to the nearest 10 and protein to the nearest 1 g (half up).
+      expect([r.title, Math.floor(s.totalKcal / s.servings / 10 + 0.5) * 10]).toEqual([r.title, s.kcal]);
+      expect([r.title, Math.floor(s.totalProtein / s.servings + 0.5)]).toEqual([r.title, s.protein]);
+    }
+    expect(listed.size).toBe(added.length);
   });
 
-  it('carry the batch 2 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(seed.length).toBeGreaterThanOrEqual(50);
-    expect(by['Egg and potato breakfast bake']).toMatchObject({ caloriesPerServing: 350, proteinPerServing: 30, servings: 6 });
-    expect(by['Chocolate peanut butter protein shake']).toMatchObject({ caloriesPerServing: 400, proteinPerServing: 38 });
-    expect(by['Cottage cheese with pineapple and almonds']).toMatchObject({ caloriesPerServing: 280, proteinPerServing: 26 });
-  });
-
-  it('carry the batch 3 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(by['Tuna melt on whole wheat']).toMatchObject({ caloriesPerServing: 450, proteinPerServing: 44 });
-    expect(by['Tuna pasta salad with peas']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 35, servings: 4 });
-    expect(by['Beef and cheddar loaded baked potato']).toMatchObject({ caloriesPerServing: 570, proteinPerServing: 40 });
-  });
-
-  it('carry the batch 4 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(by['Spicy tuna cucumber bites']).toMatchObject({ caloriesPerServing: 180, proteinPerServing: 30 });
-    expect(by['No-bake chocolate peanut protein bars']).toMatchObject({ caloriesPerServing: 250, proteinPerServing: 18, servings: 8 });
-    expect(by['Spinach and cheese egg white bites']).toMatchObject({ caloriesPerServing: 170, proteinPerServing: 27, servings: 3 });
-  });
-
-  it('carry the batch 5 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(by['Salmon fried rice with peas and egg']).toMatchObject({ caloriesPerServing: 530, proteinPerServing: 50 });
-    expect(by['Turkey and rice stuffed peppers']).toMatchObject({ caloriesPerServing: 440, proteinPerServing: 36, servings: 4 });
-    expect(by['Turkey egg roll bowl']).toMatchObject({ caloriesPerServing: 370, proteinPerServing: 36 });
+  it('batch 6 is all meal prep', () => {
+    const batch6 = seed.slice(88, 100);
+    expect(batch6).toHaveLength(12);
+    for (const r of batch6) expect(r.tags).toContain('meal-prep');
   });
 });
