@@ -4,7 +4,7 @@
  */
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -261,3 +261,37 @@ describe('Progress v2', () => {
     expect(screen.getAllByTestId('weigh-in')).toHaveLength(3);
   });
 });
+
+// UX audit: Progress is ~8 cover screens long. One row of chips jumps to each section (cover only).
+describe('section chips', () => {
+  const scrollTo = (ScrollView.prototype as unknown as { scrollTo: jest.Mock }).scrollTo;
+
+  it('on the cover: Weight, Body, Activity, Lifts, History, each a 48 dp button that jumps to its section', async () => {
+    await renderProgress();
+    const chips = screen.getAllByRole('button').filter((b) => /^progress-chip-/.test(b.props.testID ?? ''));
+    expect(chips.map((c) => c.props.accessibilityLabel)).toEqual(['Weight', 'Body', 'Activity', 'Lifts', 'History']);
+    expect(StyleSheet.flatten(screen.getByTestId('progress-chip-body').props.style).minHeight).toBe(48);
+    // The row never shrinks below its chips (QA 2 on #641: clipped pills under 48 dp)
+    expect(StyleSheet.flatten(screen.getByTestId('progress-sections').props.style)).toMatchObject({ flexGrow: 0, flexShrink: 0 });
+    expect(StyleSheet.flatten(screen.getByTestId('progress-chip-body').props.style).flexShrink).toBe(0);
+    const ys = { weight: 0, body: 900, activity: 2600, lifts: 3900, history: 5200 };
+    for (const [id, y] of Object.entries(ys)) {
+      await fireEvent(screen.getByTestId(`progress-section-${id}`), 'layout', { nativeEvent: { layout: { x: 0, y, width: 328, height: 400 } } });
+    }
+    scrollTo.mockClear();
+    await fireEvent.press(screen.getByTestId('progress-chip-lifts'));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 3892, animated: true });
+    await fireEvent.press(screen.getByTestId('progress-chip-weight'));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: true });
+    await fireEvent.press(screen.getByTestId('progress-chip-history'));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 5192, animated: true });
+  });
+
+  it('the inner screen (two columns) has no chips', async () => {
+    setDims({ width: 700 });
+    await renderProgress();
+    expect(screen.getByTestId('progress-wide')).toBeOnTheScreen();
+    expect(screen.queryByTestId('progress-sections')).toBeNull();
+  });
+});
+

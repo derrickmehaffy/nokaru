@@ -410,6 +410,19 @@ const SHIPPED_TITLES: readonly string[] = [
   "Steak gyro plates with tzatziki",
   "Cajun chicken and pepper pasta",
   "Garlic butter steak and broccoli bites",
+  "Banana bread protein loaf",
+  "Tortilla breakfast pizza",
+  "Peanut butter toast with an iced protein latte",
+  "Spinach and feta cottage cheese egg bake",
+  "Tuna salad on whole-wheat crackers",
+  "Warm cottage cheese queso with tortilla chips",
+  "Turkey and pepper jack pinwheels",
+  "Spicy tuna rice cakes",
+  "Teriyaki turkey meatballs with rice and broccoli",
+  "Greek turkey meatball orzo bowls",
+  "Steak and potato meal-prep boxes",
+  "Italian turkey pasta salad",
+  "Taco beef stuffed sweet potatoes",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
