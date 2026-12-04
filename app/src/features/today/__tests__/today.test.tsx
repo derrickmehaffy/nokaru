@@ -814,7 +814,9 @@ describe('Today', () => {
     expect(handlers.length).toBeGreaterThan(0);
     await act(async () => handlers.forEach((h) => h('active')));
     expect(await screen.findByText('Sunday, Nov 29')).toBeOnTheScreen();
-    expect(screen.queryByText('Toast')).toBeNull();
+    // Yesterday's toast left today's list; it's only offered again in Recent
+    expect(within(screen.getByTestId('recent-meals')).getByText('Toast')).toBeOnTheScreen();
+    expect(screen.getAllByText('Toast')).toHaveLength(1);
     appStateSpy.mockRestore();
   });
 });

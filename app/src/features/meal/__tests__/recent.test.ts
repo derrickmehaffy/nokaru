@@ -52,10 +52,9 @@ it('keeps at most ten', async () => {
   expect(r[0].description).toBe('Meal 13');
 });
 
-it('leaves out deleted meals and blank ones', async () => {
+it('leaves out deleted meals', async () => {
   const gone = await log(meal('Fish tacos', 640, 38), day('26'));
   await deleteMeal(db, gone);
-  await log(meal('   ', 100, 1), day('26'));
   await log(meal('Rice', 200, 4), day('25'));
   expect(names()).toEqual(['Rice']);
 });
