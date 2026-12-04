@@ -282,7 +282,13 @@ describe('Back on an imported recipe asks first (the owner\'s UX fixes)', () => 
     await openMore();
     await fireEvent.press(await screen.findByRole('menuitem', { name: 'New recipe' }));
     await fireEvent.changeText(await screen.findByTestId('recipe-title'), 'Toast');
-    expect(await pressAndroidBack()).toBe(false);
+    // Android Back goes straight to navigation, which leaves
+    await pressAndroidBack();
+    await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
+    // Header Back too
+    await openMore();
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'New recipe' }));
+    await screen.findByTestId('recipe-form');
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
     expect(alert).not.toHaveBeenCalled();
