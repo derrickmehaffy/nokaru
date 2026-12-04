@@ -1,6 +1,6 @@
 /** The Nokaru admin plugin, N3: anonymous, bounded stats and the 5xx counter. */
 import { errorCounts, resetErrorCounts } from '../../src/plugins/nokaru-admin/server/lib/error-counter';
-import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { getStrapi, pgSchema, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { createUser } from '../helpers/users';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -132,7 +132,7 @@ describe('the index migration', () => {
     const names =
       getStrapi().db.dialect.client === 'sqlite'
         ? ((await knex.raw("select name from sqlite_master where type = 'index'")) as Array<{ name: string }>).map((r) => r.name)
-        : ((await knex.raw('select indexname as name from pg_indexes')) as { rows: Array<{ name: string }> }).rows.map((r) => r.name);
+        : ((await knex.raw('select indexname as name from pg_indexes where schemaname = ?', [pgSchema()])) as { rows: Array<{ name: string }> }).rows.map((r) => r.name);
     expect(names).toEqual(expect.arrayContaining(['eu_users_created_at_idx', 'eu_sessions_updated_at_idx']));
   });
 });

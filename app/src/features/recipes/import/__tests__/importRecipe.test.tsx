@@ -7,7 +7,7 @@
 import { Stack } from 'expo-router';
 import { File } from 'expo-file-system';
 import { Alert, BackHandler } from 'react-native';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
 
 import * as apiClient from '@/api/client';
@@ -245,39 +245,44 @@ describe('Back on an imported recipe asks first (the owner\'s UX fixes)', () => 
     await fireEvent.press(await screen.findByText(IMPORT_COPY.camera));
     await screen.findByTestId('recipe-import-banner');
   };
-  const choose = (alert: jest.SpyInstance, text: string) =>
-    alert.mockImplementationOnce((_t, _m, buttons?: { text?: string; onPress?: () => void }[]) => buttons?.find((b) => b.text === text)?.onPress?.());
+  // The question is the app's own sheet (UX review 1.7), never the stock Android dialog
+  const sheet = () => screen.queryByTestId('recipe-discard-panel');
+  const press = async (name: string) => fireEvent.press(within(screen.getByTestId('recipe-discard-panel')).getByRole('button', { name }));
 
   it('header Back: "Discard this recipe?"; Keep editing stays with everything, Discard leaves and saves nothing', async () => {
     const alert = jest.spyOn(Alert, 'alert');
     await imported();
-    choose(alert, IMPORT_COPY.discardNo);
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
-    expect(alert).toHaveBeenCalledWith(IMPORT_COPY.discardTitle, IMPORT_COPY.discardBody, expect.any(Array));
+    expect(await screen.findByText(IMPORT_COPY.discardTitle)).toBeOnTheScreen();
+    expect(within(screen.getByTestId('recipe-discard-panel')).getByText(IMPORT_COPY.discardBody)).toBeOnTheScreen();
+    await press(IMPORT_COPY.discardNo);
+    await waitFor(() => expect(sheet()).toBeNull());
     expect(screen.getByTestId('recipe-title')).toHaveProp('value', 'Weeknight chicken chili');
 
-    choose(alert, IMPORT_COPY.discardYes);
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await press(IMPORT_COPY.discardYes);
     await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
-    expect(alert).toHaveBeenCalledTimes(2);
     expect(db.select().from(outbox).all()).toHaveLength(0);
+    expect(alert).not.toHaveBeenCalled();
   });
 
-  it('Android Back asks the same', async () => {
-    const alert = jest.spyOn(Alert, 'alert');
+  it('Android Back asks the same; Back again closes the question and keeps the recipe', async () => {
     await imported();
-    choose(alert, IMPORT_COPY.discardNo);
     expect(await pressAndroidBack()).toBe(true);
-    expect(alert).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('recipe-discard-panel')).toBeOnTheScreen();
+    // A second Back answers "Keep editing"
+    expect(await pressAndroidBack()).toBe(true);
+    await waitFor(() => expect(sheet()).toBeNull());
     expect(screen.getByTestId('recipe-form')).toBeOnTheScreen();
-    choose(alert, IMPORT_COPY.discardYes);
+    expect(screen.getByTestId('recipe-title')).toHaveProp('value', 'Weeknight chicken chili');
+
     expect(await pressAndroidBack()).toBe(true);
+    await press(IMPORT_COPY.discardYes);
     await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
     expect(db.select().from(outbox).all()).toHaveLength(0);
   });
 
   it('a New recipe typed by hand leaves without asking', async () => {
-    const alert = jest.spyOn(Alert, 'alert');
     await renderRouter(routes, { initialUrl: '/' });
     await openMore();
     await fireEvent.press(await screen.findByRole('menuitem', { name: 'New recipe' }));
@@ -291,7 +296,7 @@ describe('Back on an imported recipe asks first (the owner\'s UX fixes)', () => 
     await screen.findByTestId('recipe-form');
     await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
-    expect(alert).not.toHaveBeenCalled();
+    expect(sheet()).toBeNull();
   });
 });
 

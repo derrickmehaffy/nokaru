@@ -239,9 +239,13 @@ export function TodayScreen() {
       'Meal deleted',
       unhide,
       () => {
+        // Undo window over: the delete commits. The row stays hidden on success (it is tombstoned and
+        // leaves the list on the next live read); un-hiding first flashed it back for a frame (QA 2, #648).
         deleteMeal(db, clientId)
-          .catch((e: unknown) => console.warn('today: could not delete the meal', e))
-          .finally(unhide);
+          .catch((e: unknown) => {
+            console.warn('today: could not delete the meal', e);
+            unhide();
+          });
       },
     );
   };
