@@ -257,6 +257,19 @@ const SHIPPED_TITLES: readonly string[] = [
   "Sriracha ranch chicken wrap",
   "Extra-protein egg salad sandwich",
   "Beef and cheddar loaded baked potato",
+  "Savory cottage cheese bowl with cucumber and tomato",
+  "Eggs and string cheese snack plate",
+  "Spicy tuna cucumber bites",
+  "Turkey and provolone roll-ups",
+  "Chocolate protein pudding",
+  "Roast beef and cheddar lettuce wraps",
+  "Egg white mug omelet with cheddar",
+  "Cottage cheese with strawberries and honey",
+  "Turkey, cheddar and pineapple snack box",
+  "No-bake chocolate peanut protein bars",
+  "Lemon salmon salad on cucumber rounds",
+  "Spinach and cheese egg white bites",
+  "Vanilla protein hot cocoa",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
@@ -319,5 +332,12 @@ describe('seed library growth (batches after the first 25)', () => {
     expect(by['Tuna melt on whole wheat']).toMatchObject({ caloriesPerServing: 450, proteinPerServing: 44 });
     expect(by['Tuna pasta salad with peas']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 35, servings: 4 });
     expect(by['Beef and cheddar loaded baked potato']).toMatchObject({ caloriesPerServing: 570, proteinPerServing: 40 });
+  });
+
+  it('carry the batch 4 values (spot checks against recipes.sources.md)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(by['Spicy tuna cucumber bites']).toMatchObject({ caloriesPerServing: 180, proteinPerServing: 30 });
+    expect(by['No-bake chocolate peanut protein bars']).toMatchObject({ caloriesPerServing: 250, proteinPerServing: 18, servings: 8 });
+    expect(by['Spinach and cheese egg white bites']).toMatchObject({ caloriesPerServing: 170, proteinPerServing: 27, servings: 3 });
   });
 });
