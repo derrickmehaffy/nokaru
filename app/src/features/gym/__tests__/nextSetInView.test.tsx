@@ -22,6 +22,7 @@ import { GymDayScreen } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { nextUndoneSet, revealBy } from '../reveal';
 import { SETUP_SEEN_KEY } from '../setupSeen';
+import { MUSIC_BUTTONS_KEY, setMusicButtons } from '../musicButtons';
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -149,6 +150,25 @@ describe.each([
     await layout(dockId, 0, 200);
     expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(scrollTo).toHaveBeenCalledWith({ y: 264, animated: true });
+  });
+
+  it('with music buttons on, the taller dock: scrolls by the larger overlap, the row inside the dock', async () => {
+    setMusicButtons(true);
+    try {
+      await openDay();
+      // Set 1 at 700–764; the bar with its music row (260) covers the window from 540: 224 under it.
+      await place(400);
+      await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+      expect(scrollTo).not.toHaveBeenCalled();
+      const dock = screen.getByTestId(dockId);
+      for (let p = screen.getByTestId('rest-music') as typeof dock | null; p !== dock; p = p!.parent as typeof dock | null) expect(p).not.toBeNull();
+      await layout(dockId, 0, 260);
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenCalledWith({ y: 324, animated: true });
+    } finally {
+      setMusicButtons(false);
+      Storage.removeItemSync(MUSIC_BUTTONS_KEY);
+    }
   });
 
   it("doesn't scroll when the next set is already clear of the bar", async () => {

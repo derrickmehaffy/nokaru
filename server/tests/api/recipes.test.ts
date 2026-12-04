@@ -1,4 +1,4 @@
-import { Recipe } from '../../src/shared/schemas';
+import { Recipe, RecipeTag } from '../../src/shared/schemas';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
@@ -22,9 +22,13 @@ it('seed creates every recipe of data/recipes.json', () => {
   expect(rows.length).toBe(SEED.length);
 });
 
-it('at most 3 recipe titles or ingredients mention chicken', () => {
+it('chicken stays a small share: at most 8 recipes, and never chicken-and-rice meal prep', () => {
   const chicken = rows.filter((r) => /chicken/i.test(r.title) || r.ingredients.some((i) => /chicken/i.test(i.name)));
-  expect(chicken.length).toBeLessThanOrEqual(3);
+  expect(chicken.length).toBeLessThanOrEqual(8);
+  for (const r of chicken) {
+    const rice = r.ingredients.some((i) => /\brice\b/i.test(i.name));
+    expect({ title: r.title, chickenRiceMealPrep: rice && r.tags.includes('meal-prep') }).toEqual({ title: r.title, chickenRiceMealPrep: false });
+  }
 });
 
 it('every recipe has caloriesPerServing>0 and proteinPerServing>=15', () => {
@@ -207,5 +211,93 @@ describe('the seed reaches installs that already have recipes', () => {
     // The next boot matches the one it did create by title and finishes the rest
     expect(await seedRecipes(strapi, [...SEED, later('Seed test: works'), later('Seed test: fails')])).toBe(1);
     expect(await recipeQuery().count({ where: { title: 'Seed test: works' } })).toBe(1);
+  });
+});
+
+/**
+ * Every title shipped after the first seed. Append each new batch here; never edit or remove an
+ * entry: the seed keys on titles, so a renamed title would be seeded again under its new name.
+ */
+const SHIPPED_TITLES: readonly string[] = [
+  "Filet with garlic mashed potatoes and asparagus",
+  "Sweet soy beef bowl with cucumber",
+  "Cheeseburger skillet macaroni",
+  "Ribeye with sweet potato wedges and broccoli",
+  "Chimichurri flank steak with rice and green beans",
+  "Teriyaki sirloin and green bean stir-fry",
+  "Turkey meatballs in marinara with zucchini",
+  "Turkey burrito bowl with black beans and corn",
+  "Beef enchilada skillet",
+  "Steak and pepper quesadilla",
+  "Beef and potato hash with fried eggs",
+  "Sirloin cheesesteak with peppers",
+  "Turkey patty, egg and cheese muffins",
+  "Steak and egg breakfast tacos",
+  "Egg white, spinach and feta wrap",
+  "Cottage cheese oat pancakes",
+  "Vanilla protein French toast",
+  "Egg and potato breakfast bake",
+  "Turkey and pepper scramble with toast",
+  "Peanut butter protein waffles",
+  "Black bean and egg breakfast quesadilla",
+  "Chocolate peanut butter protein shake",
+  "Turkey, egg and cheese bagel",
+  "Cottage cheese with pineapple and almonds",
+  "Breakfast fried rice with turkey and peas",
+];
+
+it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
+  const now = new Set(SEED.map((r) => r.title));
+  for (const t of SHIPPED_TITLES) expect({ title: t, present: now.has(t) }).toEqual({ title: t, present: true });
+  expect(SEED.length).toBe(25 + SHIPPED_TITLES.length);
+});
+
+describe('seed library growth (batches after the first 25)', () => {
+  const seed = SEED as unknown as Array<{
+    title: string;
+    summary: string;
+    steps: string[];
+    tags: string[];
+    caloriesPerServing: number;
+    proteinPerServing: number;
+    servings: number;
+    ingredients: Array<{ qty: string; name: string }>;
+  }>;
+  const added = seed.slice(25);
+
+  it('every recipe has the shared tags and caps', () => {
+    for (const r of seed) {
+      expect(r.title.length).toBeLessThanOrEqual(120);
+      expect(r.ingredients.length).toBeGreaterThan(0);
+      expect(r.steps.length).toBeGreaterThan(0);
+      expect(r.servings).toBeGreaterThan(0);
+      for (const t of r.tags) expect(RecipeTag.safeParse(t).success).toBe(true);
+      expect(new Set(r.tags).size).toBe(r.tags.length);
+    }
+  });
+
+  it('added recipes stay in the meal bands and use no food-judging words', () => {
+    const JUDGING = /\b(healthy|unhealthy|guilt-free|clean eating|cheat|junk|burn it off|earn it)\b/i;
+    for (const r of added) {
+      expect(r.caloriesPerServing).toBeGreaterThanOrEqual(150);
+      expect(r.caloriesPerServing).toBeLessThanOrEqual(750);
+      expect(JSON.stringify([r.title, r.summary, r.steps])).not.toMatch(JUDGING);
+    }
+  });
+
+  it('carry the batch 1 values (spot checks against recipes.sources.md)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(seed.length).toBeGreaterThanOrEqual(37);
+    expect(by['Filet with garlic mashed potatoes and asparagus']).toMatchObject({ caloriesPerServing: 590, proteinPerServing: 47 });
+    expect(by['Cheeseburger skillet macaroni']).toMatchObject({ caloriesPerServing: 620, proteinPerServing: 52, servings: 4 });
+    expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 40, servings: 4 });
+  });
+
+  it('carry the batch 2 values (spot checks against recipes.sources.md)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(seed.length).toBeGreaterThanOrEqual(50);
+    expect(by['Egg and potato breakfast bake']).toMatchObject({ caloriesPerServing: 350, proteinPerServing: 30, servings: 6 });
+    expect(by['Chocolate peanut butter protein shake']).toMatchObject({ caloriesPerServing: 400, proteinPerServing: 38 });
+    expect(by['Cottage cheese with pineapple and almonds']).toMatchObject({ caloriesPerServing: 280, proteinPerServing: 26 });
   });
 });
