@@ -156,7 +156,7 @@ function RecipeLibrary() {
         <>
           <Text style={[body, { color: t.text }]}>
             {failed && recipes.length === 0
-              ? "Couldn't load the recipes. Try again."
+              ? "Couldn't load the recipes."
               : recipes.length > 0
                 ? 'Every recipe is hidden. Bring them back in Settings.'
                 : 'No recipes yet.'}
