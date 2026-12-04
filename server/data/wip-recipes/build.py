@@ -28,7 +28,7 @@ for i,rec in enumerate(spec['RECIPES'],1):
     head=f"### {rec['title']}: {kcal} kcal · {prot} g protein per serving · {rec['min']} min"+(f" · {s} servings" if s!=1 else "")
     md.append(head);md.append("| Ingredient | g | kcal | P g | FDC id |");md.append("|---|---|---|---|---|")
     for lab,g,k,p,src in rows: md.append(f"| {lab} | {g:g} | {k:.0f} | {p:.1f} | {src} |")
-    md.append(f"| **Total{' (whole recipe)' if s!=1 else ''}** | | **{tk:.0f}** | **{tp:.1f}** | |")
+    md.append(f"| **Total{' (whole recipe)' if s!=1 else ''}** | | **{tk:.2f}** | **{tp:.2f}** | |")
     if rec.get('note'): md.append("");md.append(rec['note'])
     md.append("")
     print(f"{kcal:4d} {prot:3d}  {kcal and prot*100/kcal:4.1f}g/100  {rec['title']}  {rec['tags']}")
