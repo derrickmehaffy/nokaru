@@ -299,6 +299,8 @@ describe('Start now on the gym day', () => {
     await fireEvent.press(screen.getByTestId('row-chest-press'));
     expect(loadDraft()!.startNow?.slot).toBe('chest-press');
     await fireEvent.press(screen.getByTestId('discard'));
+    // The sheet ignores presses for its first 500 ms (a double tap on the link, QA 1 on #620).
+    await act(async () => jest.advanceTimersByTime(500));
     await fireEvent.press(screen.getByTestId('discard-yes'));
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     await first.unmount();

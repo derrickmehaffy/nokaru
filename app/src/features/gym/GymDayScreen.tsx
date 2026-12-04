@@ -169,6 +169,8 @@ import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRo
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const END_VIBRATION = [0, 400, 200, 400];
+/** The Discard sheet ignores presses this long after it opens (a double tap on the link, QA 1 on #620). */
+export const DISCARD_GUARD_MS = 500;
 const TICK_MS = 250;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
@@ -1168,10 +1170,22 @@ function GymDay({
 
   // Discard asks first in the app's own sheet (QA 2's audit: the stock Android alert, and a 56 dp
   // button under Finish one slip away): "Discard this session? Nothing is saved." Keep going / Discard.
+  // QA 1 on #620: a second tap on the link (400–600 ms later, the link low on the cover) landed on the
+  // sheet's Discard and lost the session. So the sheet ignores presses for DISCARD_GUARD_MS after it
+  // opens, and Keep going is the last button, at the bottom where a second tap lands.
   const [discardAsk, setDiscardAsk] = useState(false);
   const discardLink = useRef<ComponentRef<typeof View>>(null);
-  const discard = () => setDiscardAsk(true);
+  const discardOpenedAt = useRef(0);
+  const discard = () => {
+    discardOpenedAt.current = Date.now();
+    setDiscardAsk(true);
+  };
+  const discardSettled = () => Date.now() - discardOpenedAt.current >= DISCARD_GUARD_MS;
+  const keepGoing = () => {
+    if (discardSettled()) setDiscardAsk(false);
+  };
   const discardNow = () => {
+    if (!discardSettled()) return;
     setDiscardAsk(false);
     restEnded();
     // Voice commands still pending are refused (session_closed) and the snapshot goes.
@@ -2005,8 +2019,9 @@ function GymDay({
         returnFocusRef={discardLink}
       >
         <View style={{ gap: 8 }}>
-          <GymButton testID="discard-keep" label={copy['lift.finish.no']} onPress={() => setDiscardAsk(false)} />
+          {/* Discard first and higher; Keep going last, nearest the thumb (a stray second tap keeps). */}
           <GymButton testID="discard-yes" label={copy['lift.discard.yes']} onPress={discardNow} />
+          <GymButton testID="discard-keep" label={copy['lift.finish.no']} onPress={keepGoing} />
         </View>
       </AdaptiveSheet>
       {/* The recovery hint's "Why?" (COMMON §3: at screen level, never in the list). */}

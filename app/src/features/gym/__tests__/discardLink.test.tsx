@@ -6,7 +6,7 @@
  * Discard.
  */
 import { Alert, StyleSheet } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -16,7 +16,7 @@ import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy } from '../copy';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
-import { GymDayScreen } from '../GymDayScreen';
+import { DISCARD_GUARD_MS, GymDayScreen } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
 jest.mock('expo-keep-awake', () => ({
@@ -99,6 +99,7 @@ describe.each([1, 2])('Discard this session at %s× text', (scale) => {
     expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
     expect(screen.getByTestId('discard-keep')).toHaveTextContent(copy['lift.finish.no']);
     expect(screen.getByTestId('discard-yes')).toHaveTextContent(copy['lift.discard.yes']);
+    await act(async () => jest.advanceTimersByTime(DISCARD_GUARD_MS));
     await fireEvent.press(screen.getByTestId('discard-keep'));
     expect(screen.queryByText(copy['lift.discard.confirm'])).toBeNull();
     expect(loadDraft()!.clientId).toBe(clientId);
@@ -112,6 +113,7 @@ describe.each([1, 2])('Discard this session at %s× text', (scale) => {
     const clientId = loadDraft()!.clientId;
     await fireEvent.press(screen.getByTestId('discard'));
     countdown.clearRestCountdown.mockClear();
+    await act(async () => jest.advanceTimersByTime(DISCARD_GUARD_MS));
     await fireEvent.press(screen.getByTestId('discard-yes'));
     expect(alert).not.toHaveBeenCalled();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
@@ -119,5 +121,40 @@ describe.each([1, 2])('Discard this session at %s× text', (scale) => {
     expect(live.discardLiveSession).toHaveBeenCalledTimes(1);
     expect(live.discardLiveSession.mock.calls[0][0].clientId).toBe(clientId);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second tap on the link (400 ms later, landing on Discard) does nothing; after 500 ms Discard works', async () => {
+    const onDone = await openDay();
+    const clientId = loadDraft()!.clientId;
+    await fireEvent.press(screen.getByTestId('discard'));
+    // QA 1 on #620: the second tap of a double tap landed on the sheet's Discard 400–600 ms later.
+    await act(async () => jest.advanceTimersByTime(400));
+    await fireEvent.press(screen.getByTestId('discard-yes'));
+    expect(loadDraft()!.clientId).toBe(clientId);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(live.discardLiveSession).not.toHaveBeenCalled();
+    expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
+    // Keep going is ignored in that window too: the sheet stays.
+    await fireEvent.press(screen.getByTestId('discard-keep'));
+    expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
+    await act(async () => jest.advanceTimersByTime(100));
+    await fireEvent.press(screen.getByTestId('discard-yes'));
+    expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('Keep going is the last button, below Discard, where a stray second tap lands', async () => {
+    await openDay();
+    await fireEvent.press(screen.getByTestId('discard'));
+    // In tree order (top to bottom in the column).
+    const buttons = screen.getAllByTestId(/^discard-(yes|keep)$/).map((b) => b.props.testID as string);
+    expect(buttons).toEqual(['discard-yes', 'discard-keep']);
+    // Nothing pressable after Keep going in the sheet's column.
+    const column = screen.getByTestId('discard-keep').parent!;
+    expect(within(column).getAllByRole('button').at(-1)!.props.testID).toBe('discard-keep');
+    // jest lays nothing out, so the order in the column (top to bottom) is the measured position here;
+    // the column has no reversing style.
+    const flat = StyleSheet.flatten((column.props as { style?: unknown }).style as never) as Record<string, unknown> | undefined;
+    expect(flat?.flexDirection ?? 'column').toBe('column');
   });
 });

@@ -862,6 +862,8 @@ describe('rest countdown notification (background only)', () => {
     await startRestOnGymDay();
     countdown.clearRestCountdown.mockClear();
     await fireEvent.press(screen.getByTestId('discard'));
+    // The sheet ignores presses for its first 500 ms (a double tap on the link, QA 1 on #620).
+    await act(async () => jest.advanceTimersByTime(500));
     await fireEvent.press(screen.getByTestId('discard-yes'));
     expect(countdown.clearRestCountdown).toHaveBeenCalled();
   });

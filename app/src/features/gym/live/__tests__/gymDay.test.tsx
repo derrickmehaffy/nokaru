@@ -325,6 +325,8 @@ describe('Finish and discard', () => {
     server.add(setDone(1, LEG_SET1));
     await fireEvent.press(screen.getByTestId('discard'));
     // The app's own confirm sheet (no stock alert).
+    // The sheet ignores presses for its first 500 ms (a double tap on the link, QA 1 on #620).
+    await act(async () => new Promise((r) => setTimeout(r, 510)));
     await fireEvent.press(screen.getByTestId('discard-yes'));
     await settle();
     await waitFor(() => expect(server.count('DELETE')).toBe(1));

@@ -212,6 +212,19 @@ describe.each([
     expect(scrollTo).toHaveBeenCalledWith({ y: 164, animated: true });
   });
 
+  it('the last working set with a warm-up left: the leftover warm-up is never brought up (QA 1, M5)', async () => {
+    await openDay();
+    await fireEvent(screen.getByTestId(listId), 'touchStart');
+    await fireEvent(screen.getByTestId(listId), 'touchEnd');
+    // The warm-up (row 0) at 636–700 would sit under the bar: the old wrap-around would scroll to it.
+    await place(400);
+    expect(loadDraft()!.exercises['leg-press'].sets[0].warmup).toBe(true);
+    // Set 1, leg press's only working set this week, ticked with its warm-up left.
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await layout(dockId, 0, 200);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
   it("the card's last set: nothing to bring up, so nothing moves", async () => {
     await openDay();
     // A real tap on a tick reaches the list's onTouchStart first, which ends the first-open reveal

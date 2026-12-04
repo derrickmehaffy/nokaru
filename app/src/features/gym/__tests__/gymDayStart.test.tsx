@@ -23,6 +23,7 @@ import { DbProvider } from '@/data/DbProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy } from '../copy';
+import { saveSession } from '../data';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { GymDayScreen, initDraft } from '../GymDayScreen';
@@ -134,6 +135,29 @@ describe('no auto-start: the gym day route without a Start tap', () => {
     await flush();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     expect(screen.getByTestId('plan-start')).toBeOnTheScreen();
+  });
+
+  it('a bare repeat link, then Start on the preview: the plan session it showed, not the repeat (QA 1, M25)', async () => {
+    const id = 'b0000000-0000-4000-8000-000000000001';
+    saveSession(db, {
+      clientId: id,
+      localDate: '2026-11-20',
+      startedAt: '2026-11-20T18:00:00.000Z',
+      endedAt: '2026-11-20T18:50:00.000Z',
+      sequenceNo: 1,
+      sets: [{ exerciseId: 'leg-press', setIndex: 1, warmup: false, weight: 90, unit: 'lb', reps: 10, done: true }],
+      cardio: [],
+    });
+    await renderRouter(routes, { initialUrl: `/gym/day?repeat=${id}&fill=same` });
+    await flush();
+    expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
+    expect(screen.getByTestId('plan-header')).toHaveTextContent(/Session 2/);
+    await fireEvent.press(screen.getByTestId('plan-start'));
+    await flush();
+    const d = loadDraft()!;
+    expect(d.sequenceNo).toBe(2);
+    expect(d.repeatOf).toBeUndefined();
+    expect(d.repeat).toBeUndefined();
   });
 
   it("Move's Start creates the session", async () => {
