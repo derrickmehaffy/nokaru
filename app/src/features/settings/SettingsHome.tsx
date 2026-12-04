@@ -41,6 +41,7 @@ import { RestAlertsRow } from './RestAlertsRow';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
 import { MusicButtonsRow } from '@/features/gym/MusicButtonsRow';
+import { TickVibrateRow } from '@/features/gym/TickVibrateRow';
 import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
@@ -345,6 +346,7 @@ export function SettingsHome() {
         <WarmupSetsRow />
         <BodyFigureRow />
         <MusicButtonsRow />
+        <TickVibrateRow />
         <CheckInReminderRow />
       </Section>
 

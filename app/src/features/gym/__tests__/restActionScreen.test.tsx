@@ -67,6 +67,9 @@ jest.mock('expo-notifications', () => ({
 }));
 const notif = jest.requireMock<Record<string, jest.Mock>>('expo-notifications');
 jest.mock('../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
+// The set-tick haptic (gym/haptics.ts): only a tap on a working set's row asks for one.
+jest.mock('../haptics', () => ({ setTickHaptic: jest.fn() }));
+const setTickHaptic = (jest.requireMock('../haptics') as { setTickHaptic: jest.Mock }).setTickHaptic;
 const mockServer: { current: FakeLiveServer | null } = { current: null };
 jest.mock('../live/api', () => ({
   liveApi: {
@@ -203,6 +206,31 @@ describe('a press, the gym day open', () => {
     await flush();
     expect(legSets()[1].done).toBe(true);
     expect(legSets()[1].fromNotification).toBe(true);
+  });
+
+  it('a working set ticked from the notification: no haptic; the next working set tapped: one', async () => {
+    setTickHaptic.mockClear();
+    await tapFirst();
+    // Leg press's warm-ups by tap: no haptic (warm-ups never give one).
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await flush();
+    expect(legSets().slice(0, 2).map((s) => [s.warmup, s.done])).toEqual([
+      [true, true],
+      [true, true],
+    ]);
+    expect(setTickHaptic).not.toHaveBeenCalled();
+    // "Log as planned" for the first working set.
+    const c = lastContent();
+    expect(c.data.setKey).not.toMatch(/:w\d$/);
+    expect(await act(() => handleRestActionResponse(press(c.data)))).toBe('ticked');
+    await flush();
+    expect(legSets()[2]).toMatchObject({ warmup: false, done: true, fromNotification: true });
+    expect(setTickHaptic).not.toHaveBeenCalled();
+    // The next working set by tap: one.
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-3'));
+    await flush();
+    expect(legSets()[3]).toMatchObject({ warmup: false, done: true });
+    expect(setTickHaptic).toHaveBeenCalledTimes(1);
   });
 
   it("the toast's Undo unticks the set and ends the rest it started; the nonce goes with it", async () => {
