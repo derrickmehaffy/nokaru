@@ -7,6 +7,7 @@ import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState
 import {
   AccessibilityInfo,
   Alert,
+  AppState,
   type GestureResponderEvent,
   Keyboard,
   type LayoutChangeEvent,
@@ -116,6 +117,8 @@ import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
 import { lastUsedBySlot, type GymKey } from './lastUsed';
 import { useRestAlerts } from './restAlerts';
+import { adoptStoredTicks, markNotifTicksShown, onRestActionTicked, restActionPlan, undoNotifTicks, unshownNotifTicks } from './restAction';
+import { handleLastRestActionResponse, installRestActionListener } from './restActionHandler';
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
@@ -973,7 +976,47 @@ function GymDay({
   // --- rest timer --------------------------------------------------------
   // Out-of-screen alerts (Rest done, the background countdown, the on-time ask) and the
   // AppState handling live in useRestAlerts; the screen only reports rest changes.
-  const alerts = useRestAlerts(() => draftRef.current.rest, recheck);
+  // "Log as planned" (restAction.ts): a set ticked from the notification while this screen holds the
+  // draft is taken over from storage (else the next save would write over it), and the toast tells
+  // of it with an Undo. In the foreground at once; from the background, on the return (so the live
+  // snapshot republishes then, as after any tick).
+  const notifToastFor = useRef<{ seq: number; ids: string[] } | null>(null);
+  const showNotifToast = useCallback(() => {
+    if (saved) return;
+    const ids = unshownNotifTicks(draftRef.current);
+    if (ids.length === 0) return;
+    update((d) => markNotifTicksShown(d, ids));
+    const n = ids.length;
+    useGymsNotice.getState().show({ message: fmt('rest.action.logged', { n, setsWord: plural(n, 'set', 'sets') }), change: { label: copy['rest.action.undo'] } });
+    notifToastFor.current = { seq: useGymsNotice.getState().seq, ids };
+  }, [saved, update]);
+  const adoptNotifTicks = useCallback(() => {
+    const stored = adoptStoredTicks(draftRef.current, loadDraft());
+    if (stored) update(() => stored);
+    showNotifToast();
+  }, [update, showNotifToast]);
+  useEffect(() => {
+    installRestActionListener();
+    const off = onRestActionTicked(() => {
+      const s = AppState.currentState;
+      if (s !== 'background' && s !== 'inactive') adoptNotifTicks();
+    });
+    // Opened by the action (the fallback flag): the same handler on that response, once. Opening
+    // the gym day never ticks by itself.
+    void handleLastRestActionResponse();
+    // Shown now: sets ticked from the notification before this screen opened.
+    adoptNotifTicks();
+    return off;
+  }, [adoptNotifTicks]);
+
+  const alerts = useRestAlerts(
+    () => draftRef.current.rest,
+    () => {
+      adoptNotifTicks();
+      recheck();
+    },
+    (rest) => restActionPlan(draftRef.current, rest, platesSetupOf),
+  );
   const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
@@ -989,6 +1032,20 @@ function GymDay({
   // applies them, with app-config `liveCommands` only. A voice set's rest is reported as a tap's.
   const toastShown = useGymsNotice((s) => s.toast !== null);
   const liveVoice = useLiveVoice({ draft, draftRef, update, open: !saved, platesOf: platesSetupOf, onRest: restStarted, onRestEnded: restEnded });
+
+  // The toast's Undo: the notification's sets or the voice's, whichever toast is showing (each
+  // checks the toast is still its own).
+  const undoToast = () => {
+    const t = notifToastFor.current;
+    notifToastFor.current = null;
+    if (t && t.seq === useGymsNotice.getState().seq) {
+      const before = draftRef.current;
+      update((d) => undoNotifTicks(d, t.ids));
+      if (before.rest && !draftRef.current.rest) restEnded();
+      return;
+    }
+    liveVoice.undoToast();
+  };
 
   // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
   // and in the "Rest done" notification, which is rescheduled with the new text.
@@ -2049,7 +2106,7 @@ function GymDay({
           pointerEvents="box-none"
           style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: wide || draft.rest ? dockRoom : 0, zIndex: 10, elevation: 10 }}
         >
-          <GymsToastView onChange={liveVoice.undoToast} />
+          <GymsToastView onChange={undoToast} />
         </View>
       ) : null}
       <GymPicker

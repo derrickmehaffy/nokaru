@@ -656,6 +656,14 @@ export const copy = {
   // App copy, new for sign-off: appended to a voice-logged set's spoken label.
   'live.byVoice.a11y': ', logged by voice',
 
+  // "Log as planned" on the "Rest done" notification (gym-extras.md §3, B).
+  // App copy, new for sign-off: the notification's action button.
+  'rest.action.logPlanned': 'Log as planned',
+  // App copy, new for sign-off: the gym day's toast after sets were logged from the notification, "1 set logged from the notification".
+  'rest.action.logged': '{n} {setsWord} logged from the notification',
+  // App copy, new for sign-off: the toast's action.
+  'rest.action.undo': 'Undo',
+
   // Fixing a saved session (spec 2026-12-02-per-set-weight-and-edit-design.md §4).
   // App copy, new for sign-off: the session review's button (finished sessions only).
   'edit.open': 'Edit sets',
