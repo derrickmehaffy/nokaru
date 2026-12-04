@@ -99,6 +99,11 @@ describe('unpinned', () => {
     }
   });
 
+  it('reports prose that mentions uses (the accepted false positive; reword the line)', () => {
+    assert.equal(unpinned('      run: echo "this step uses the cache"').length, 1);
+    assert.deepEqual(unpinned('      run: echo "this step calls the cache"'), []);
+  });
+
   it('handles CRLF line endings', () => {
     assert.deepEqual(unpinned(`steps:\r\n  - uses: actions/checkout@v4\r\n  - uses: actions/checkout@${SHA}\r\n`), [{ line: 2, ref: 'actions/checkout@v4' }]);
   });
@@ -134,6 +139,7 @@ describe('scan and the CLI', () => {
       assert.equal(r.code, 1);
       assert.match(r.out, /\.github\/workflows\/b\.yaml:2 "actions\/checkout@v4" is not pinned/);
       assert.match(r.out, /2 action reference\(s\) must be pinned/);
+      assert.match(r.out, /only mentions the word "uses" .*reword it/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

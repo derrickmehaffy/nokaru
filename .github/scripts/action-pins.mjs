@@ -29,7 +29,8 @@ export function unpinned(text) {
   const found = [];
   text.split(/\r?\n/).forEach((raw, i) => {
     // Any non-comment line mentioning `uses` (SEC-075): a quoted key ("uses": …) or a flow mapping
-    // ({uses: …}) the pattern can't read is reported, never skipped
+    // ({uses: …}) the pattern can't read is reported, never skipped. The price is a false positive on
+    // prose, e.g. `run: echo "this uses x"`, on purpose: reword the line (or say "calls"), don't loosen this
     if (/^\s*#/.test(raw) || !/\buses\b/.test(raw)) return;
     const m = USES.exec(raw);
     const ref = m ? m[4] : raw.trim();
@@ -125,7 +126,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const checkouts = scanCheckouts(root);
   // JSON-quoted, so nothing in a ref can start a workflow command (`::error`) on its own line
   for (const { file, line, ref } of found) console.error(`${file}:${line} ${JSON.stringify(ref)} is not pinned to a full commit sha`);
-  if (found.length > 0) console.error(`${found.length} action reference(s) must be pinned: owner/repo@<40-hex sha> # vX.Y.Z`);
+  if (found.length > 0) {
+    console.error(`${found.length} action reference(s) must be pinned: owner/repo@<40-hex sha> # vX.Y.Z`);
+    console.error('A line that only mentions the word "uses" (prose in a run: or a description) is reported too: reword it.');
+  }
   for (const { file, line, problem } of checkouts) console.error(`${file}:${line} actions/checkout ${problem}`);
   if (checkouts.length > 0) console.error(`${checkouts.length} checkout step(s) must set persist-credentials: false (or true with "# persist: <reason>")`);
   if (found.length + checkouts.length > 0) process.exit(1);
