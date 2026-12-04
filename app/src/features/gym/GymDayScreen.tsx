@@ -112,6 +112,7 @@ import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
+import { CARD_PANE_MIN_DP, LIST_PANE_DP, LIST_PANE_MIN_DP, PANE_GAP, PANE_PAD, paneLayout, TWO_PANE_MIN_DP } from './paneLayout';
 import { cardTopTarget, nextUndoneSet, revealBy, type Box } from './reveal';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
@@ -2172,29 +2173,8 @@ function WillSyncLine({ db, clientId }: { db: Db; clientId: string }) {
 /** Kept stable across renders: the list keeps the first visible card in place when one above it changes size. */
 const MAINTAIN_POSITION = { minIndexForVisible: 0 } as const;
 
-/** The two-pane gym day (gym density H): the list pane's widest, and the gap to the exercise pane. */
-export const LIST_PANE_DP = 300;
-/** The list pane's narrowest: its rows still read at this width (they wrap at large text). */
-export const LIST_PANE_MIN_DP = 200;
-/** The exercise pane's narrowest: a card at least as wide as the cover's (a set row on one line). */
-export const CARD_PANE_MIN_DP = 320;
-const PANE_GAP = 12;
-/** The panes' side padding. */
-const PANE_PAD = 12;
-/** The narrowest window that gets two panes: both panes at their narrowest, plus the padding and the gap. */
-export const TWO_PANE_MIN_DP = LIST_PANE_MIN_DP + CARD_PANE_MIN_DP + 2 * PANE_PAD + PANE_GAP;
-
-/**
- * One column or two panes, by whether two panes fit the window (task COVER). The old rule was a
- * fixed 600 dp, so the inner screen at a larger Display size (564 dp on the emulator's "Larger")
- * fell back to the cover's column. The list pane gives up width first (300 down to 200 dp); the
- * card pane never goes below 320 dp.
- */
-export function paneLayout(width: number): { wide: boolean; listWidth: number } {
-  const wide = width >= TWO_PANE_MIN_DP;
-  const listWidth = Math.min(LIST_PANE_DP, Math.max(LIST_PANE_MIN_DP, width - 2 * PANE_PAD - PANE_GAP - CARD_PANE_MIN_DP));
-  return { wide, listWidth };
-}
+// paneLayout lives in its own module (Move shares it); re-exported for the gym day's importers.
+export { CARD_PANE_MIN_DP, LIST_PANE_DP, LIST_PANE_MIN_DP, paneLayout, TWO_PANE_MIN_DP };
 /** Room under each pane's last item, plus the navigation bar's inset (the taskbar overlays the app). */
 const PANE_BOTTOM = 24;
 /** Let the newly current card lay out (and TalkBack see it) before its title takes the focus. */
