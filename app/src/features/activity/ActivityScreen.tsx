@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -234,6 +234,30 @@ function GpsStart({ type, onBack, onStart }: { type: ActivityType; onBack: () =>
 function NotifReason({ draft }: { draft: ActivityDraft }) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Closing the card re-centres the timer and buttons: eased, not a jump (QA 2 on #640), unless the
+  // system asks for less motion
+  const calm = useRef(false);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(AccessibilityInfo.isReduceMotionEnabled())
+      .then((on) => {
+        if (live) calm.current = on === true;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const close = () => {
+    if (!calm.current) {
+      try {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      } catch {
+        // No animation is fine: the card still closes
+      }
+    }
+    setShow(false);
+  };
   useEffect(() => {
     let live = true;
     void shouldAskNotifications().then((ask) => {
@@ -258,13 +282,13 @@ function NotifReason({ draft }: { draft: ActivityDraft }) {
               if (granted) showWorkoutNotification(draft, clockNow());
             })
             .finally(() => {
-              setShow(false);
+              close();
               setBusy(false);
             });
         }}
         onNotNow={() => {
           notificationsNotNow();
-          setShow(false);
+          close();
         }}
       />
     </View>

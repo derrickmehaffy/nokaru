@@ -3,6 +3,7 @@
  * hold to finish) and the summary, all from the kv draft, so a remount picks up where it was.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, LayoutAnimation } from 'react-native';
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -252,6 +253,22 @@ describe('hold to finish and the first-use ask', () => {
     expect(screen.queryByTestId('activity-notif-ask')).toBeNull();
     mockShouldAsk = false;
   });
+
+  for (const reduce of [false, true]) {
+    it(`closing the line ${reduce ? 'moves the timer and buttons at once with less motion' : 'eases the timer and buttons into place'} (QA 2 on #640)`, async () => {
+      const ease = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => undefined);
+      const calm = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduce);
+      mockShouldAsk = true;
+      await renderIt();
+      await fireEvent.press(screen.getByTestId('activity-type-walk'));
+      await fireEvent.press(await screen.findByRole('button', { name: 'Not now' }));
+      expect(screen.queryByTestId('activity-notif-ask')).toBeNull();
+      expect(ease).toHaveBeenCalledTimes(reduce ? 0 : 1);
+      mockShouldAsk = false;
+      ease.mockRestore();
+      calm.mockRestore();
+    });
+  }
 
   it('nothing to ask (granted, asked before or put off): no line at all', async () => {
     await renderIt();
