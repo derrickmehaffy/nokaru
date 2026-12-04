@@ -38,6 +38,13 @@ export interface ExtraMove {
   holdSeconds: number | null;
   /** A rep move's reps as the dose says them ("6–8"). Null for a hold. */
   reps: string | null;
+  /**
+   * A rep set's own words when the dose isn't "N × reps" (the desk break's push-ups: "stop with a few
+   * left"). Without it, perSet reads them from the dose.
+   */
+  setWords?: string;
+  /** The dose for a screen reader when doseSpoken can't derive it from the dose. */
+  doseA11y?: string;
 }
 
 /** One thing to do in a move: a set, or one side of a set. */
@@ -85,6 +92,7 @@ export function stepsOf(m: ExtraMove): ExtraStep[] {
 
 /** One set of a move in the dose's own words, without the set count: "6–8 per side", "20–30 s". */
 export function perSet(m: ExtraMove): string {
+  if (m.setWords !== undefined) return m.setWords;
   return m.dose.replace(/^\s*\d+\s*×\s*/, '');
 }
 
@@ -93,6 +101,7 @@ const spokenRange = (s: string) => s.replace(/(\d+)\s*[–-]\s*(\d+)/g, '$1 to $
 
 /** The dose for a screen reader: "2 sets of 20 to 30 seconds", "30 to 60 seconds per side". */
 export function doseSpoken(m: ExtraMove): string {
+  if (m.doseA11y !== undefined) return m.doseA11y;
   const one = spokenRange(perSet(m).replace(/(\d)\s*s\b/, `$1 ${copy['extra.seconds.a11y']}`));
   return m.sets > 1 ? fmt('extra.dose.sets.a11y', { n: m.sets, dose: one }) : one;
 }

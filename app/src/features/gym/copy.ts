@@ -803,6 +803,49 @@ export const copy = {
   'extra.end.moveSkipped': '{name} · skipped',
   'extra.end.back.day': 'Back to the gym day',
   'extra.end.back.move': 'Back to Move',
+
+  // The desk break (gym-extras.md §2, option A without the ladder or a count): a short walk, then
+  // optional extras. Never logged. It's about moving and feeling looser, never what it fixes
+  // (health-copy §10). Its move screens reuse the extra's words (set, side, hold, Skip this one,
+  // Stop here, the hurt link).
+  // App copy, new for sign-off: Move's entry, and its spoken label.
+  'break.row': 'Desk break · 2–5 min',
+  'break.row.a11y': 'Desk break, 2 to 5 minutes. A short walk, then extras if you like.',
+  // App copy, new for sign-off: the flow's top bar.
+  'break.title': 'Desk break',
+  // App copy, new for sign-off: step 1, the walk ({min} is BREAK_WALK_MINUTES).
+  'break.walk.title': 'Walk for a few minutes',
+  'break.walk.why': 'Long sitting adds up. Short walks help.',
+  'break.walk.start': 'Start {min} min',
+  'break.walk.start.a11y': 'Start a {min} minute walk',
+  // App copy, new for sign-off: ends the walk early (no vibration).
+  'break.walk.back': "I'm back",
+  'break.walk.back.a11y': "I'm back, end the walk",
+  // App copy, new for sign-off: the polite announcements when the walk starts and ends (not every second).
+  'break.walk.started': 'Walk started',
+  'break.walk.ended': 'Walk done',
+  // App copy, new for sign-off: the walk's end notification on a locked screen (gym-timer channel, no values).
+  'break.walk.notif.title': 'Walk done',
+  'break.walk.notif.body': 'Back to your desk, or try an extra.',
+  // App copy, new for sign-off: step 2, the optional extras.
+  'break.extras.title': 'Extras, if you like',
+  'break.extras.about': 'Pick any, or none. Each one opens on its own.',
+  // App copy, new for sign-off: an extra's row, spoken ("Incline push-up, 1 to 2 sets, stop with a few left").
+  'break.extras.row.a11y': '{name}, {dose}',
+  // App copy, new for sign-off: the extras step's way out, and its spoken label.
+  'break.extras.done': 'Done',
+  'break.extras.done.a11y': 'Done, finish the break',
+  // App copy, new for sign-off: a move screen's way back to the extras.
+  'break.move.back': 'Back to extras',
+  // App copy, new for sign-off: the incline push-up's dose (no ladder, no rep target), per set, spoken.
+  'break.pushup.dose': '1–2 sets, stop with a few left',
+  'break.pushup.set': 'stop with a few left',
+  'break.pushup.dose.a11y': '1 to 2 sets, stop with a few left',
+  // App copy, new for sign-off: the extras step while the readiness check is held or unanswered (no push-up row).
+  'break.pushup.held': 'Push-ups come back once the readiness check clears you.',
+  // App copy, new for sign-off: the end.
+  'break.end.title': 'Break done',
+  'break.end.back': 'Back to Move',
 } as const;
 
 export type CopyKey = keyof typeof copy;

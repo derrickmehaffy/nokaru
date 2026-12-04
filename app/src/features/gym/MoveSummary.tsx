@@ -213,6 +213,7 @@ export function MoveSummary({
   onAddGym,
   onWalk,
   onExtra,
+  onBreak,
   refreshKey,
   focused = true,
 }: {
@@ -229,6 +230,11 @@ export function MoveSummary({
    * (extraOffered). No entry without it.
    */
   onExtra?: () => void;
+  /**
+   * The desk break (gym-extras.md §2): its entry on every day, whatever the session or the readiness
+   * check (it's a walk, never logged). No entry without it.
+   */
+  onBreak?: () => void;
   /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
   refreshKey?: unknown;
   /** Whether the host is the focused screen (the picker reopens after Add a gym only then). */
@@ -397,6 +403,11 @@ export function MoveSummary({
           accessibilityLabel={fmt('extra.row.a11y', { min: EXTRA_MINUTES })}
           onPress={onExtra}
         />
+      ) : null}
+      {/* Every day, under the walk and the extra: neither a session nor the readiness check hides it
+          (a walk; the held result itself says everyday movement works now). */}
+      {onBreak ? (
+        <WalkCard testID="move-break" text={copy['break.row']} accessibilityLabel={copy['break.row.a11y']} onPress={onBreak} />
       ) : null}
       <SectionLabel>{copy['move.recent']}</SectionLabel>
       {recent.length === 0 ? (

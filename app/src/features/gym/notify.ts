@@ -34,13 +34,15 @@ export const NOTIF_NOT_NOW_KEY = 'gym.notifNotNow';
 const ID_KEY = 'gym.restNotifId';
 /** Marks our rest notification so the foreground handler can tell it apart. */
 export const REST_KIND = 'gym-rest';
+/** Marks the desk break's walk-end notification: its own kind, so no rest handling (or action) touches it. */
+export const WALK_KIND = 'gym-desk-walk';
 
 let channelReady = false;
 let handlerSet = false;
 
 /**
- * While the app is open, hide only the rest-timer notification (the screen
- * shows the countdown). Any other notification is shown as normal.
+ * While the app is open, hide only the rest-timer and desk-break walk notifications (the screen
+ * shows the countdown and buzzes itself). Any other notification is shown as normal.
  */
 export function installForegroundHandler(): void {
   if (handlerSet) return;
@@ -65,7 +67,8 @@ export function isRestNotification(n: NotificationLike | null | undefined): bool
 }
 
 export function foregroundBehavior(n: NotificationLike) {
-  const ours = isRestNotification(n);
+  // Ours: "Rest done" (with or without its action) and the desk break's "Walk done" (#636).
+  const ours = isRestNotification(n) || (n?.request?.content?.data as { kind?: string } | undefined)?.kind === WALK_KIND;
   return {
     shouldShowBanner: !ours,
     shouldShowList: !ours,
@@ -253,6 +256,47 @@ export function setRestNotification(endAt: number | null, title = '', body = '',
     })
     .catch(() => clearRestAction());
   return chain;
+}
+
+let walkChain: Promise<boolean> = Promise.resolve(false);
+let walkId: string | null = null;
+
+/**
+ * The desk break walk's end, for when the screen is off and the JS timer is paused: `endAt`
+ * schedules "Walk done" on the gym-timer channel (the rest timer's vibration), replacing any
+ * earlier one; null cancels it. Only checks permission, never asks. No category and no action,
+ * and its own kind and id, apart from the rest notification. The id stays in memory only (nothing
+ * written): after an app kill the walk is over anyway. Resolves whether one is now pending.
+ */
+export function setWalkNotification(endAt: number | null, title = '', body = ''): Promise<boolean> {
+  walkChain = walkChain
+    .then(async () => {
+      const prev = walkId;
+      walkId = null;
+      if (prev) {
+        try {
+          await Notifications.cancelScheduledNotificationAsync(prev);
+        } catch {
+          // ignore
+        }
+      }
+      if (endAt === null || endAt <= Date.now()) return false;
+      if (!(await mayNotify())) return false;
+      await ensureChannel();
+      const exact = await exactAlarmGranted();
+      walkId = await Notifications.scheduleNotificationAsync({
+        content: { title, body, data: { kind: WALK_KIND } },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: new Date(endAt),
+          channelId: CHANNEL_ID,
+          ...(exact ? { delivery: 'alarmClock' as const } : {}),
+        },
+      });
+      return true;
+    })
+    .catch(() => false);
+  return walkChain;
 }
 
 /**
