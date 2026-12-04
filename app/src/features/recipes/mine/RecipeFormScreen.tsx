@@ -5,7 +5,7 @@
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 
 import { Button } from '@/auth/ui/kit';
@@ -14,6 +14,7 @@ import { useLive } from '@/data/live';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { useBackCloses } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
@@ -63,6 +64,18 @@ function Form({ row }: { row: UserRecipeRow | null }) {
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof RecipeFields>(k: K, v: RecipeFields[K]) => setF((cur) => ({ ...cur, [k]: v }));
 
+  // An imported recipe is filled in for you: Back asks before throwing it away (the owner's UX fixes).
+  // The banner is there exactly when the form started from an import.
+  const fromImport = banner != null;
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const askDiscard = () =>
+    Alert.alert(IMPORT_COPY.discardTitle, IMPORT_COPY.discardBody, [
+      { text: IMPORT_COPY.discardNo, style: 'cancel' },
+      { text: IMPORT_COPY.discardYes, style: 'destructive', onPress: leave },
+    ]);
+  // Android Back too; not while saving (saving leaves by itself)
+  useBackCloses(fromImport && !busy, askDiscard);
+
   const save = async () => {
     const r = recipeDraft(f);
     if ('errors' in r) {
@@ -90,7 +103,7 @@ function Form({ row }: { row: UserRecipeRow | null }) {
 
   return (
     <View testID="recipe-form" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title={row ? 'Edit recipe' : 'New recipe'} back />
+      <ScreenHeader title={row ? 'Edit recipe' : 'New recipe'} back onBack={fromImport ? askDiscard : undefined} />
       <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={32} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, keyboardPadding(32)]}>
         {banner ? (
           <View testID="recipe-import-banner" accessibilityLiveRegion="polite" style={[styles.banner, { backgroundColor: t.surface2 }]}>
