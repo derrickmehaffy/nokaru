@@ -6,7 +6,7 @@
  * read-only. A strength draft and a walk can both be open: each keeps its own card.
  */
 import { Alert, AppState, StyleSheet, Vibration, type AppStateStatus } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -270,12 +270,14 @@ describe('Move: the walk in progress', () => {
     expect(loadWalk()?.endedAt).toBeNull();
     expect(listSessions(db, 5).filter((s) => s.sets.length === 0)).toEqual([]);
     expect(screen.getByTestId('walk-stale')).toHaveTextContent(fmt('cardio.stale', { date: 'Dec 14' }));
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.());
     await fireEvent.press(screen.getByTestId('walk-stale-discard'));
-    expect(alert).toHaveBeenCalledWith(copy['cardio.stale.discard.confirm'], undefined, [
-      expect.objectContaining({ text: 'Keep it', style: 'cancel' }),
-      expect.objectContaining({ text: copy['lift.discard.yes'], style: 'destructive' }),
-    ]);
+    // It asks first, in the app's own sheet (ConfirmSheet): Discard or Keep it
+    const ask = within(screen.getByTestId('walk-stale-discard-confirm-panel'));
+    expect(ask.getByText(copy['cardio.stale.discard.confirm'])).toBeOnTheScreen();
+    expect(ask.getByRole('button', { name: 'Keep it' })).toBeOnTheScreen();
+    expect(loadWalk()).not.toBeNull();
+    await fireEvent.press(ask.getByRole('button', { name: copy['lift.discard.yes'] }));
+    expect(screen.queryByTestId('walk-stale-discard-confirm-panel')).toBeNull();
     expect(loadWalk()).toBeNull();
     expect(listSessions(db, 5).filter((s) => s.sets.length === 0)).toEqual([]);
     expect(screen.getByTestId('walk-start')).toBeTruthy();

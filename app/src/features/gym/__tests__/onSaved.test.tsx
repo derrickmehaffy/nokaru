@@ -4,7 +4,7 @@
  * /history/session/[clientId]?done=1. Without the prop the "Session saved" summary stays.
  */
 import { Alert } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -74,7 +74,6 @@ beforeEach(() => {
   Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
   resetReadinessCache();
   setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
 });
 afterEach(() => {
   setClock(null);
@@ -102,6 +101,8 @@ async function finish(onSaved?: (clientId: string) => void) {
   await expand('chest-press');
   await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
   await fireEvent.press(screen.getByTestId('finish-save'));
+  // A set is left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
   return clientId;
 }
 
@@ -142,7 +143,8 @@ it('Discard never calls onSaved: nothing is saved and the gym day leaves through
 });
 
 it('a failed save never calls onSaved: the draft and the gym day stay, with the error (QA on #216)', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+  // The confirm is the app's own sheet now; Alert is only the save's error
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   jest.spyOn(data, 'saveSession').mockImplementation(() => {
     throw new Error('disk full');
   });

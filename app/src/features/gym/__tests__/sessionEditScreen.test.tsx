@@ -3,7 +3,7 @@
  * real tap path: Edit sets, change a set, Save (one outbox update with the whole sets), and the
  * review shows it at once. Cancel with changes asks once.
  */
-import { Alert, BackHandler, DeviceEventEmitter, StyleSheet } from 'react-native';
+import { BackHandler, DeviceEventEmitter, StyleSheet } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { eq } from 'drizzle-orm';
@@ -82,6 +82,9 @@ function Root() {
 const routes = { _layout: Root, move: () => null, 'history/session/[clientId]': SessionReviewRoute };
 const local = () => db.select().from(workoutSessions).where(eq(workoutSessions.clientId, S1)).get()!;
 const sentSets = () => (listOps(db)[0].payload as { sets: WorkoutSet[] }).sets;
+/** Cancel with changes asks "Discard changes?" in the app's own sheet (ConfirmSheet); null when it's closed. */
+const discardAsk = () => screen.queryByTestId('edit-discard-confirm-panel');
+const pressDiscardAsk = (name: string) => fireEvent.press(within(screen.getByTestId('edit-discard-confirm-panel')).getByRole('button', { name }));
 
 async function openEdit() {
   await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
@@ -219,24 +222,24 @@ it('tick and untick: a newly done set takes the session’s end as doneAt; an un
 });
 
 it('Cancel with no changes leaves at once; with changes it asks once, and Discard writes nothing', async () => {
-  const alert = jest.spyOn(Alert, 'alert');
   await openEdit();
   await fireEvent.press(screen.getByTestId('edit-cancel'));
-  expect(alert).not.toHaveBeenCalled();
+  expect(discardAsk()).toBeNull();
   await screen.findByTestId('session-review');
 
   await fireEvent.press(screen.getByTestId('session-review-edit'));
   await fireEvent.press(screen.getByTestId('edit-done-o2'));
   // Keep editing: still here, the change kept
-  alert.mockImplementationOnce((_t, _m, buttons) => buttons?.find((b) => b.text === 'Keep editing')?.onPress?.());
   await fireEvent.press(screen.getByTestId('edit-cancel'));
-  expect(alert).toHaveBeenCalledTimes(1);
-  expect(alert.mock.calls[0][0]).toBe('Discard changes?');
+  expect(screen.getAllByTestId('edit-discard-confirm-panel')).toHaveLength(1);
+  expect(within(discardAsk()!).getByText('Discard changes?')).toBeOnTheScreen();
+  await pressDiscardAsk('Keep editing');
+  expect(discardAsk()).toBeNull();
+  expect(screen.getByTestId('session-edit')).toBeOnTheScreen();
   expect(screen.getByTestId('edit-done-o2').props.accessibilityState).toMatchObject({ checked: false });
   // Discard: back to the review, nothing written
-  alert.mockImplementationOnce((_t, _m, buttons) => buttons?.find((b) => b.text === 'Discard')?.onPress?.());
   await fireEvent.press(screen.getByTestId('edit-cancel'));
-  expect(alert).toHaveBeenCalledTimes(2);
+  await pressDiscardAsk('Discard');
   await screen.findByTestId('session-review');
   expect(listOps(db)).toEqual([]);
   expect(local().sets).toEqual(SETS);
@@ -383,32 +386,30 @@ describe('Android Back while editing is Cancel', () => {
   };
 
   it('with no changes it closes the edit at once, to the review', async () => {
-    const alert = jest.spyOn(Alert, 'alert');
     await openEdit();
     expect(await pressBack()).toBe(true);
     await screen.findByTestId('session-review');
     expect(screen.queryByTestId('session-edit')).toBeNull();
-    expect(alert).not.toHaveBeenCalled();
+    expect(discardAsk()).toBeNull();
   });
 
   it('with a change it asks "Discard changes?" once; Keep editing stays, Discard leaves and writes nothing', async () => {
-    const alert = jest.spyOn(Alert, 'alert');
     await openEdit();
     await fireEvent.press(screen.getByTestId('edit-done-o2'));
-    alert.mockImplementationOnce((_t, _m, buttons) => buttons?.find((b) => b.text === 'Keep editing')?.onPress?.());
     expect(await pressBack()).toBe(true);
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert.mock.calls[0][0]).toBe('Discard changes?');
+    expect(screen.getAllByTestId('edit-discard-confirm-panel')).toHaveLength(1);
+    expect(within(discardAsk()!).getByText('Discard changes?')).toBeOnTheScreen();
+    await pressDiscardAsk('Keep editing');
+    expect(discardAsk()).toBeNull();
     expect(screen.getByTestId('session-edit')).toBeOnTheScreen();
     expect(screen.getByTestId('edit-done-o2').props.accessibilityState).toMatchObject({ checked: false });
-    alert.mockImplementationOnce((_t, _m, buttons) => buttons?.find((b) => b.text === 'Discard')?.onPress?.());
-    await pressBack();
+    expect(await pressBack()).toBe(true);
+    await pressDiscardAsk('Discard');
     await screen.findByTestId('session-review');
     expect(listOps(db)).toEqual([]);
   });
 
   it('a sheet open over the edit takes Back first (it closes, the edit stays)', async () => {
-    const alert = jest.spyOn(Alert, 'alert');
     await openEdit();
     await fireEvent.press(screen.getByTestId('edit-done-o2'));
     await fireEvent.press(screen.getByTestId('row-weight-edit-o2'));
@@ -416,6 +417,6 @@ describe('Android Back while editing is Cancel', () => {
     expect(await pressBack()).toBe(true);
     expect(screen.queryByTestId('edit-remove-o2')).toBeNull();
     expect(screen.getByTestId('session-edit')).toBeOnTheScreen();
-    expect(alert).not.toHaveBeenCalled();
+    expect(discardAsk()).toBeNull();
   });
 });
