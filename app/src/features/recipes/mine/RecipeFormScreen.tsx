@@ -21,7 +21,7 @@ import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 import { IMPORT_COPY } from '../import/copy';
 import { useRecipeImportOn } from '../import/use';
 import { clearRecipePrefill, peekRecipePrefill } from '../import/prefill';
-import { TAG_CHIPS, type RecipeTag } from '../logic';
+import { FORM_TAG_CHIPS, type RecipeTag } from '../logic';
 import { MAX_USER_RECIPES, USER_RECIPE_LIMITS as C } from '@nokaru/shared';
 import { createMyRecipe, LOCAL_PREFIX, TooManyRecipesError, updateMyRecipe } from './data';
 import { editPatch, EMPTY_FIELDS, fieldsOf, recipeDraft, type FieldKey, type RecipeFields } from './form';
@@ -169,7 +169,7 @@ function Form({ row }: { row: UserRecipeRow | null }) {
           Tags
         </Text>
         <View style={styles.chips}>
-          {TAG_CHIPS.map((c) => {
+          {FORM_TAG_CHIPS.map((c) => {
             const on = f.tags.includes(c.tag);
             return (
               <Pressable

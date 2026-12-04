@@ -21,7 +21,7 @@
  */
 import { LiveExerciseId, LiveSnapshot, LIVE_MAX_EXERCISES, LIVE_MAX_QUEUE, LIVE_MAX_SETS_PER_EXERCISE, kgToLb, lbToKg, type LiveSetRef, type WeightUnit } from '@nokaru/shared';
 
-import { activeSlot, nextSlotAfter, possibleSlots, setWeight, slotOrder, toggleSetDone, type DraftSet, type GymDraft, type SlotDraft } from '../draft';
+import { activeSlot, nextSlotAfter, possibleSlots, setWeight, slotOrder, toggleSetDone, workingSetLeft, type DraftSet, type GymDraft, type SlotDraft } from '../draft';
 import type { SlotId } from '../library';
 import { MAX_WEIGHT, weightStep } from '../plan';
 import type { PlateSetup } from '../plates';
@@ -141,19 +141,22 @@ const clampReps = (r: number) => (Number.isFinite(r) ? Math.max(0, Math.min(MAX_
  * The remaining undone sets in the order the gym day offers them: from the current exercise
  * (activeSlot), each set in its card's order (nextUndoneSet), then what the rest bar's "Next" names
  * after it (nextSlotAfter), until nothing is left. Worked on a copy where each set is ticked in turn.
+ * As on the screen, warm-ups never hold a lift: they're queued (first, in card order) only while
+ * their lift has a working set left, so the unticked warm-ups of a lift whose working sets are all
+ * done drop out of the queue. They stay in `exercises`, so a set named by its key can still be ticked.
  */
 export function liveQueue(d: GymDraft): { slot: SlotId; row: number }[] {
   const out: { slot: SlotId; row: number }[] = [];
   let sim = d;
   const open = possibleSlots(d);
-  const hasUndone = (x: GymDraft, s: SlotId) => x.exercises[s].sets.some((r) => !r.done);
+  const hasUndone = (x: GymDraft, s: SlotId) => workingSetLeft(x.exercises[s].sets);
   // The current exercise; with every required set done, a lift with an optional set left (as the
   // bar's "Next" would name it after its last set).
   let slot: SlotId | null = activeSlot(sim) ?? slotOrder(sim).find((s) => open.includes(s) && hasUndone(sim, s)) ?? null;
   // Every tick takes one undone set away, so this ends; the cap is a guard only.
   for (let guard = 0; slot !== null && guard < 200; guard++) {
     const sets = sim.exercises[slot].sets;
-    const row = nextUndoneSet(sets, -1);
+    const row = workingSetLeft(sets) ? nextUndoneSet(sets, -1) : null;
     if (row === null) break;
     out.push({ slot, row });
     const s = slot;

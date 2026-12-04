@@ -369,12 +369,21 @@ export function slotName(d: GymDraft, slot: SlotId): string {
   return (pick ? exerciseInfo(pick)?.name : undefined) ?? exerciseInfo(slot)!.name;
 }
 
-const hasUnticked = (d: GymDraft, slot: SlotId) => d.exercises[slot].sets.some((s) => !s.done);
+/**
+ * Whether a slot has a working set still to tick (an optional one too). Warm-ups don't count: a lift
+ * whose working sets are all done no longer holds the session, whatever its warm-ups (QA 2's audit).
+ */
+const hasUnticked = (d: GymDraft, slot: SlotId) => workingSetLeft(d.exercises[slot].sets);
+
+/** Whether `sets` has a working set (not a warm-up) not ticked yet, an optional one included. */
+export function workingSetLeft(sets: readonly Pick<DraftSet, 'done' | 'warmup'>[]): boolean {
+  return sets.some((s) => !s.done && !s.warmup);
+}
 
 /**
  * What comes after a set of `afterSlot` (null: the finisher), for the draft as it is now.
- * Only a slot with a set still to do is ever named (skipped ones, and ones whose sets are
- * all done, are passed over):
+ * Only a slot with a working set still to do is ever named (skipped ones, and ones whose working
+ * sets are all done, are passed over; a warm-up left unticked never holds a lift):
  *  - `afterSlot` itself while it is still done this session and has a set to do;
  *  - else the next such slot in the day's order;
  *  - else, with nothing left after it, the first such slot before it (a slot left
@@ -408,12 +417,18 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
 }
 
 /**
- * Whether a slot still has a required set to tick: its warm-up set or one of the plan
- * week's required sets (an optional "+ 2nd set" never keeps a slot current).
+ * Whether a slot still has a required set to tick: one of the plan week's required working sets.
+ * Warm-ups never hold a lift (QA 2's audit: with both working sets done and the warm-ups left, the
+ * day stayed on the lift); while a working set is left, its warm-ups still come first on the card.
+ * An optional "+ 2nd set" never keeps a slot current either.
  */
 export function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
-  const { requiredSets } = slotSets(d, slot);
-  return d.exercises[slot].sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
+  return requiredWorkingLeft(d.exercises[slot].sets, slotSets(d, slot).requiredSets);
+}
+
+/** Whether `sets` has a required working set (setIndex up to `requiredSets`) not ticked yet. */
+export function requiredWorkingLeft(sets: readonly Pick<DraftSet, 'done' | 'warmup' | 'setIndex'>[], requiredSets: number): boolean {
+  return sets.some((s) => !s.done && !s.warmup && s.setIndex <= requiredSets);
 }
 
 /**
@@ -965,6 +980,13 @@ export function setsLeft(draft: GymDraft): number {
   for (const slot of possibleSlots(draft)) {
     n += draft.exercises[slot].sets.filter((s) => !s.warmup && !s.done).length;
   }
+  return n;
+}
+
+/** Done warm-up sets, in slots done this session: counted apart from the working sets ("· 2 warm-ups"). */
+export function doneWarmupCount(draft: GymDraft): number {
+  let n = 0;
+  for (const slot of possibleSlots(draft)) n += draft.exercises[slot].sets.filter((s) => s.done && s.warmup).length;
   return n;
 }
 

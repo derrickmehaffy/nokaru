@@ -19,6 +19,8 @@ import { exactAlarmGranted } from './exactAlarm';
 
 const CHANNEL_ID = 'gym-timer';
 const ASKED_KEY = 'gym.notifAsked';
+/** "Not now" on the gym day's ask at Start: not offered again (the system settings still can). */
+export const NOTIF_NOT_NOW_KEY = 'gym.notifNotNow';
 const ID_KEY = 'gym.restNotifId';
 /** Marks our rest notification so the foreground handler can tell it apart. */
 export const REST_KIND = 'gym-rest';
@@ -54,9 +56,45 @@ export function foregroundBehavior(n: { request?: { content?: { data?: unknown }
 let pendingPermission: Promise<boolean> | null = null;
 
 /**
- * Ask once, at first use. Returns whether we may post notifications. Concurrent callers
- * share one in-flight request, so the system dialog never shows twice and every caller
- * resolves only after the user has answered.
+ * Whether we may post notifications now. Never asks: the rest timer's path (a set ticked, a rest
+ * started) only checks, so the system dialog never comes up over a set (QA 2's audit). Fails soft.
+ */
+export async function mayNotify(): Promise<boolean> {
+  try {
+    return (await Notifications.getPermissionsAsync()).granted === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the gym day should offer the notification ask at Start (its in-app line, then the system
+ * request): not when already granted, nor when the system won't ask again (permanently denied), nor
+ * once it was asked (here or by another first use: the one "asked" flag) or put off with "Not now".
+ */
+export async function shouldAskNotifications(): Promise<boolean> {
+  try {
+    if (Storage.getItemSync(ASKED_KEY) || Storage.getItemSync(NOTIF_NOT_NOW_KEY)) return false;
+    const current = await Notifications.getPermissionsAsync();
+    return !current.granted && current.canAskAgain !== false;
+  } catch {
+    return false;
+  }
+}
+
+/** "Not now" on the ask at Start: remembered, so it isn't offered again. */
+export function notificationsNotNow(): void {
+  try {
+    Storage.setItemSync(NOTIF_NOT_NOW_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Ask once, at first use (the gym day's Start, after its in-app line; a workout's start). Returns
+ * whether we may post notifications. Concurrent callers share one in-flight request, so the system
+ * dialog never shows twice and every caller resolves only after the user has answered.
  */
 export function ensurePermission(): Promise<boolean> {
   if (!pendingPermission) {
@@ -132,7 +170,8 @@ export function setRestNotification(endAt: number | null, title = '', body = '')
         }
       }
       if (endAt === null || endAt <= Date.now()) return;
-      if (!(await ensurePermission())) return;
+      // Only checked here, never asked: the ask is at Start (shouldAskNotifications).
+      if (!(await mayNotify())) return;
       await ensureChannel();
       const exact = await exactAlarmGranted();
       // "Rest done" sets no lock-screen visibility of its own: expo-notifications 58 has no
