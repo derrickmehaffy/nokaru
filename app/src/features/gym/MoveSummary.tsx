@@ -21,10 +21,14 @@
  * or "Unfinished walk from {date} · Finish or discard" when stale (incline.ts walkIsStale). It
  * opens the walk screen on the draft. A strength draft is independent: its Resume stays in the
  * main card, the walk's in the card below, so both can show at once.
+ *
+ * On the inner screen the host passes `panes` (movePaneLayout, the gym day's rule): the plan (the
+ * card, the walk, the extra, the desk break and the host's `planFooter`) in the left pane, Recent
+ * sessions in the right, each scrolling on its own. On the cover it's one column, as before.
  */
-import { useEffect, useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { sessionKind, weekOf } from '@nokaru/shared';
-import { AppState, Modal, Pressable, Text, View } from 'react-native';
+import { AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -39,6 +43,8 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { Icon } from '@/ui/Icon';
+import { RAIL_WIDTH } from '@/ui/NavRail';
+import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { body, label, title } from '@/theme/type';
 import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
@@ -47,6 +53,7 @@ import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { isOpenDraft, loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
+import { PANE_GAP, PANE_PAD, paneLayout } from './paneLayout';
 import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
 import { bonusWalkOffered, loadWalk, planWalk, walkGymNow, walkResumeState, type WalkResume } from './incline';
 import type { WorkoutSessionRow } from './schema';
@@ -216,6 +223,8 @@ export function MoveSummary({
   onBreak,
   refreshKey,
   focused = true,
+  panes,
+  planFooter,
 }: {
   db: Db;
   onStart: () => void;
@@ -239,6 +248,14 @@ export function MoveSummary({
   refreshKey?: unknown;
   /** Whether the host is the focused screen (the picker reopens after Add a gym only then). */
   focused?: boolean;
+  /**
+   * Two panes (the inner screen, movePaneLayout): the plan on the left, the sessions pane
+   * `listWidth` wide on the right, each its own scroll ending `bottomInset` above the screen's
+   * bottom. Without it, one column the host scrolls (the cover).
+   */
+  panes?: { listWidth: number; bottomInset: number } | null;
+  /** In two panes, under the plan's entries (Move's "Start a workout"). The cover's host places it itself. */
+  planFooter?: ReactNode;
 }) {
   const { t } = useTheme();
   const readiness = useReadiness();
@@ -382,8 +399,9 @@ export function MoveSummary({
   }
 
   const cleared = readiness !== null && isCleared(readiness);
-  return (
-    <View style={{ gap: 12 }} testID="move-summary">
+  // The plan: the next session (Start or Resume) with its gym, then the start-list entries.
+  const plan = (
+    <>
       <Card active>{main}</Card>
       {onWalk && walk ? (
         <WalkCard testID="move-walk-resume" text={walkResumeLine(walk)} active onPress={onWalk} />
@@ -409,6 +427,10 @@ export function MoveSummary({
       {onBreak ? (
         <WalkCard testID="move-break" text={copy['break.row']} accessibilityLabel={copy['break.row.a11y']} onPress={onBreak} />
       ) : null}
+    </>
+  );
+  const sessions = (
+    <>
       <SectionLabel>{copy['move.recent']}</SectionLabel>
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
@@ -420,6 +442,10 @@ export function MoveSummary({
           </View>
         ))
       )}
+    </>
+  );
+  const overlays = (
+    <>
       {/* A Modal is its own window: its own SafeAreaProvider measures that window's insets, so the
           check's title clears the status bar (the outer provider's insets read 0 in here). */}
       <Modal visible={recheckOpen} animationType="slide" onRequestClose={() => setRecheckOpen(false)}>
@@ -438,8 +464,55 @@ export function MoveSummary({
         onPick={pick}
         onAdd={addGym}
       />
+    </>
+  );
+
+  if (panes) {
+    // The inner screen (movePaneLayout): the plan on the left, the sessions on the right, each
+    // scrolling on its own and ending above the navigation bar.
+    return (
+      <View testID="move-summary" style={{ flex: 1 }}>
+        <View testID="move-panes" style={{ flex: 1, flexDirection: 'row', gap: PANE_GAP, paddingHorizontal: PANE_PAD }}>
+          <ScrollView
+            testID="move-plan-pane"
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: MOVE_PANE_BOTTOM + panes.bottomInset }}
+          >
+            {plan}
+            {planFooter}
+          </ScrollView>
+          <ScrollView
+            testID="move-sessions-pane"
+            style={{ width: panes.listWidth, flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: MOVE_PANE_BOTTOM + panes.bottomInset }}
+          >
+            {sessions}
+          </ScrollView>
+        </View>
+        {overlays}
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 12 }} testID="move-summary">
+      {plan}
+      {sessions}
+      {overlays}
     </View>
   );
+}
+
+/** Room under each Move pane's last item, above the navigation bar's inset. */
+const MOVE_PANE_BOTTOM = 20;
+
+/**
+ * One column or two panes for the Move tab: the gym day's rule (paneLayout), on the width the tab
+ * actually has. At WIDE_BREAKPOINT and up the nav rail takes RAIL_WIDTH on the left, so the tab is
+ * that much narrower than the window: 752 dp at the default Display size leaves 664 (two panes),
+ * and 564 at "Larger" has no rail (two panes); the 360 dp cover is one column.
+ */
+export function movePaneLayout(windowWidth: number): { wide: boolean; listWidth: number } {
+  return paneLayout(windowWidth >= WIDE_BREAKPOINT ? windowWidth - RAIL_WIDTH : windowWidth);
 }
 
 /**
