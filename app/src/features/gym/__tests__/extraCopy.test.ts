@@ -1,7 +1,7 @@
 /**
  * The core and stretch extra's copy against health-copy.md (§2's avoid list, §10's checklist): it
  * says what this is (extra core work, feeling looser, optional), never what it fixes. No numbers but
- * the PM's "5-min" entry and the {min} the row fills in (the doses come from the library, not here).
+ * the {min} the row fills in (the doses come from the library, not here).
  */
 import { EXERCISE_LIBRARY } from '@nokaru/shared';
 
@@ -35,7 +35,6 @@ describe('the extra copy', () => {
     expect(EXTRA_KEYS.length).toBeGreaterThan(20);
     expect(copy['extra.row']).toBe('Extra: core and stretch · about {min} min');
     expect(copy['extra.row.sub']).toBe("Optional. Doesn't count as a session.");
-    expect(copy['extra.move']).toBe('5-min extra: core and stretch');
     expect(copy['extra.end.title']).toBe("That's the extra done");
   });
 
@@ -43,9 +42,9 @@ describe('the extra copy', () => {
     for (const re of AVOID) expect(copy[key]).not.toMatch(re);
   });
 
-  it('no digits beyond the PM\'s "5-min" entry (the doses are the library\'s)', () => {
+  it('no digits but the {min} placeholder (the doses are the library\'s)', () => {
     for (const key of EXTRA_KEYS) {
-      const text = copy[key].replace(/^5-min(ute)? /, '');
+      const text = copy[key];
       expect([key, text.replace(/\{[^}]+\}/g, '')]).toEqual([key, expect.not.stringMatching(/\d/)]);
     }
   });

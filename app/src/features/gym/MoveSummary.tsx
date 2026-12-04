@@ -42,6 +42,7 @@ import { Icon } from '@/ui/Icon';
 import { body, label, title } from '@/theme/type';
 import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
+import { EXTRA_MINUTES } from './extra';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
 import { isOpenDraft, loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
@@ -392,8 +393,8 @@ export function MoveSummary({
         <WalkCard
           testID="move-extra"
           icon="self_improvement"
-          text={copy['extra.move']}
-          accessibilityLabel={copy['extra.move.a11y']}
+          text={fmt('extra.row', { min: EXTRA_MINUTES })}
+          accessibilityLabel={fmt('extra.row.a11y', { min: EXTRA_MINUTES })}
           onPress={onExtra}
         />
       ) : null}

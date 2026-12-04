@@ -3,7 +3,7 @@
  * - the gym day: one collapsed row after the finisher, labelled, with its sub-line; opening it never
  *   changes the draft, Finish's sets-left count, what a save would store (the review) or the live
  *   snapshot;
- * - Move: "5-min extra: core and stretch" on a day with no gym session (none open, no strength
+ * - Move: the same "Extra: core and stretch · about 8 min" label as the gym day's row, on a day with no gym session (none open, no strength
  *   session saved today), once the readiness check is cleared.
  */
 import { Alert, AppState, PixelRatio, StyleSheet, Vibration, type AppStateStatus } from 'react-native';
@@ -19,7 +19,8 @@ import { createGym } from '@/features/gyms/data';
 import { useGymChoice } from '@/state/gymChoice';
 import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { copy } from '../copy';
+import { fmt } from '../copy';
+import { EXTRA_MINUTES } from '../extra';
 import { saveSession } from '../data';
 import { createDraft, DRAFT_KEY, loadDraft, saveDraft, toSessionInput } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
@@ -188,12 +189,12 @@ describe('Move: the extra on a day with no gym session', () => {
     expect(extraOffered({ cleared: false, resuming: false, strengthToday: false })).toBe(false);
   });
 
-  it('nothing today: "5-min extra: core and stretch", labelled, 56 dp; a tap opens it', async () => {
+  it('nothing today: the same "about 8 min" label as the gym day\'s row, labelled, 56 dp; a tap opens it', async () => {
     const onExtra = jest.fn();
     await render(moveWith(onExtra));
     const entry = screen.getByTestId('move-extra');
-    expect(entry).toHaveTextContent(/5-min extra: core and stretch/);
-    expect(entry.props.accessibilityLabel).toBe(copy['extra.move.a11y']);
+    expect(entry).toHaveTextContent(/Extra: core and stretch · about 8 min/);
+    expect(entry.props.accessibilityLabel).toBe(fmt('extra.row.a11y', { min: EXTRA_MINUTES }));
     expect(flat(entry).minHeight).toBeGreaterThanOrEqual(56);
     await fireEvent.press(entry);
     expect(onExtra).toHaveBeenCalledTimes(1);

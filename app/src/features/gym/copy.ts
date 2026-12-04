@@ -735,10 +735,6 @@ export const copy = {
   'extra.row.sub': "Optional. Doesn't count as a session.",
   // App copy, new for sign-off: the row's spoken label, both lines.
   'extra.row.a11y': "Extra: core and stretch, about {min} minutes. Optional. Doesn't count as a session.",
-  // App copy, new for sign-off: Move's start-list entry on a day with no gym session.
-  'extra.move': '5-min extra: core and stretch',
-  // App copy, new for sign-off: its spoken label.
-  'extra.move.a11y': "5-minute extra: core and stretch. Optional. Doesn't count as a session.",
   // App copy, new for sign-off: the flow's top bar and its place in the moves.
   'extra.title': 'Core and stretch',
   'extra.progress': '{n} of {total}',
