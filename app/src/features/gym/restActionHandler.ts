@@ -61,7 +61,8 @@ export async function handleRestActionResponse(raw: unknown): Promise<RestAction
       // The next rest, as after a tap: "Rest done" for it, with a new nonce for the set after.
       const rest = ticked.rest!;
       const next = fmt('rest.notif.next', { exercise: rest.nextLabel });
-      void setRestNotification(rest.endAt, copy['rest.notif.title'], next, restActionPlan(ticked, rest));
+      // Awaited: the background task's process may go once the task resolves.
+      await setRestNotification(rest.endAt, copy['rest.notif.title'], next, restActionPlan(ticked, rest));
       if (AppState.currentState !== 'active') showRestCountdown(rest.endAt, copy['rest.title'], next);
     }
   } catch {
