@@ -165,7 +165,10 @@ describe('browsing recipes', () => {
     await press('button', 'Filters');
     const sheet = within(await screen.findByTestId('recipe-filters-panel'));
     await fireEvent.press(sheet.getByRole('checkbox', { name: 'Up to 300 kcal' }));
-    expect(sheet.getByRole('button', { name: 'Show 2 recipes' })).toBeOnTheScreen();
+    // The count and Clear are pinned under the scrolling groups, not at their end (QA 2 on #629)
+    const footer = within(screen.getByTestId('recipe-filters-footer'));
+    expect(footer.getByRole('button', { name: 'Show 2 recipes' })).toBeOnTheScreen();
+    expect(footer.getByRole('button', { name: 'Clear filters' })).toBeOnTheScreen();
     await fireEvent.changeText(sheet.getByLabelText('Leave out'), 'tuna');
     await fireEvent.press(sheet.getByRole('button', { name: 'Add to leave out' }));
     expect(sheet.getByRole('button', { name: 'Show 1 recipe' })).toBeOnTheScreen();
