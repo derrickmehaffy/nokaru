@@ -6,7 +6,7 @@
  * Discard.
  */
 import { Alert, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -150,11 +150,21 @@ describe.each([1, 2])('Discard this session at %s× text', (scale) => {
     expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
   });
 
+  it('the hold takes HOLD_MS, not RN\'s 500 ms default: an 800 ms press keeps the session, 1.5 s discards (QA 1 on #620)', async () => {
+    const user = userEvent.setup({ advanceTimers: (ms) => jest.advanceTimersByTime(ms) });
+    const onDone = await openDay();
+    await fireEvent.press(screen.getByTestId('discard'));
+    await user.longPress(screen.getByTestId('discard-yes'), { duration: 800 });
+    expect(loadDraft()).not.toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+    await user.longPress(screen.getByTestId('discard-yes'), { duration: 1500 });
+    expect(loadDraft()).toBeNull();
+  });
+
   it('a full hold discards, on release; the words turn to "Release to discard" once held', async () => {
     const onDone = await openDay();
     await fireEvent.press(screen.getByTestId('discard'));
     const btn = () => screen.getByTestId('discard-yes');
-    expect(btn().props.delayLongPress ?? HOLD_MS).toBe(HOLD_MS);
     await fireEvent(btn(), 'pressIn');
     await fireEvent(btn(), 'longPress');
     expect(btn()).toHaveTextContent(copy['lift.discard.release']);
