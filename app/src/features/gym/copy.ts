@@ -726,6 +726,62 @@ export const copy = {
   'music.previous': 'Previous track',
   'music.playPause': 'Play or pause',
   'music.next': 'Next track',
+
+  // The optional core and stretch extra (gym-extras.md §1, option A): a guide, never logged. It says
+  // what it is (extra core work, feeling looser, optional), never what it fixes (health-copy §10).
+  // App copy, new for sign-off: the gym day's row after the finisher ({min} is EXTRA_MINUTES).
+  'extra.row': 'Extra: core and stretch · about {min} min',
+  // App copy, new for sign-off: the row's sub-line (PM wording).
+  'extra.row.sub': "Optional. Doesn't count as a session.",
+  // App copy, new for sign-off: the row's spoken label, both lines.
+  'extra.row.a11y': "Extra: core and stretch, about {min} minutes. Optional. Doesn't count as a session.",
+  // App copy, new for sign-off: Move's start-list entry on a day with no gym session.
+  'extra.move': '5-min extra: core and stretch',
+  // App copy, new for sign-off: its spoken label.
+  'extra.move.a11y': "5-minute extra: core and stretch. Optional. Doesn't count as a session.",
+  // App copy, new for sign-off: the flow's top bar and its place in the moves.
+  'extra.title': 'Core and stretch',
+  'extra.progress': '{n} of {total}',
+  // App copy, new for sign-off: under the first move only, what this is.
+  'extra.about': 'Optional extra core work, and a few stretches to feel looser.',
+  // App copy, new for sign-off: the dose's spoken label ("2 sets of 20 to 30 seconds").
+  'extra.dose.sets.a11y': '{n} sets of {dose}',
+  'extra.seconds.a11y': 'seconds',
+  // App copy, new for sign-off: a set's label, and a side of a per-side hold.
+  'extra.set': 'Set {n} of {sets}',
+  'extra.side.left': 'Left side',
+  'extra.side.right': 'Right side',
+  // App copy, new for sign-off: a one-set hold with no sides (the doorway chest stretch).
+  'extra.hold': 'Hold',
+  // App copy, new for sign-off: a hold's big button ({s} is the dose's lower bound) and its spoken label.
+  'extra.start': 'Start {s} s',
+  'extra.start.a11y': 'Start {step}, {s} seconds',
+  // App copy, new for sign-off: a running hold's button (ends it early, not counted as done).
+  'extra.hold.stop': 'Stop',
+  'extra.hold.stop.a11y': 'Stop this hold',
+  // App copy, new for sign-off: the countdown's spoken label.
+  'extra.left.a11y': '{m:ss} left',
+  // App copy, new for sign-off: the polite announcements when a hold starts and ends (not every second).
+  'extra.holding': '{step} · holding',
+  // App copy, new for sign-off: a step or move done (always with a check icon, never colour alone).
+  'extra.stepDone': '{step} · done',
+  'extra.moveDone': 'Done',
+  // App copy, new for sign-off: a rep move's button per set, and its spoken label.
+  'extra.repDone': 'Done',
+  'extra.repDone.a11y': 'Done, {step}',
+  // App copy, new for sign-off: every screen's buttons.
+  'extra.next': 'Next',
+  'extra.skip': 'Skip this one',
+  'extra.stop': 'Stop here',
+  // App copy, new for sign-off: the library's stop rule, word for word (a test pins it), as a link to the stop signs.
+  'extra.hurt': 'Stop if it hurts (pain, not just effort)',
+  'extra.hurt.a11y.hint': 'Opens the stop signs',
+  // App copy, new for sign-off: the end screen.
+  'extra.end.title': "That's the extra done",
+  'extra.end.moveDone': '{name} · done',
+  'extra.end.moveSkipped': '{name} · skipped',
+  'extra.end.back.day': 'Back to the gym day',
+  'extra.end.back.move': 'Back to Move',
 } as const;
 
 export type CopyKey = keyof typeof copy;
