@@ -63,6 +63,22 @@ it('at 2.0 the list goes under the figure and wraps at full width', async () => 
   expect(list).toHaveTextContent('Back · Chest · Front shoulders · Rear shoulders · Biceps · Triceps');
 });
 
+it('a wrapped line never starts with the dot: each "·" is glued to the name before it (QA 1 on #592)', async () => {
+  await draw(1);
+  const list = screen.getByTestId('review-muscles-list');
+  // The list's pieces in order: a name, then (but for the last) its separator
+  const pieces = (list.children as unknown as { props: { children: unknown } }[])
+    .filter((c) => typeof c === 'object')
+    .map((c) => String(c.props.children));
+  expect(pieces[0]).toBe('Back');
+  for (const piece of pieces) expect(piece.startsWith('·') || piece.startsWith(' ·')).toBe(false);
+  const seps = pieces.filter((p) => p.includes('·'));
+  expect(seps.length).toBe(pieces.length - seps.length - 1);
+  // A no-break space before the dot, so a line can only break after it
+  for (const sep of seps) expect(sep).toBe('\u00A0· ');
+  expect(pieces[pieces.length - 1]).not.toContain('·');
+});
+
 it('1.3 is still beside', async () => {
   await draw(1.3);
   expect(flat(screen.getByTestId('review-muscles-layout')).flexDirection).toBe('row');

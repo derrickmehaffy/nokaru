@@ -14,7 +14,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens, type Palette } from '@/theme/tokens';
 import pkg from '../../../../package.json';
 import NOTICES from '../../../../THIRD_PARTY_NOTICES.md';
-import { BodyFigure, bodyFigureColors, figureData, GROUP_SLUGS, PRIMARY, SECONDARY, VIEW_WIDTH } from '../BodyFigure';
+import { BodyFigure, bodyFigureColors, figureData, GROUP_SLUGS, LIGHT_FIGURE_PRIMARY, PRIMARY, SECONDARY, VIEW_WIDTH } from '../BodyFigure';
 import type { CountedMuscleGroup } from '../sessionMuscles';
 
 type Json = { type: string; props: Record<string, unknown>; children: (Json | string)[] | null };
@@ -99,7 +99,7 @@ describe('group → slug and view', () => {
 describe('drawn with the real library', () => {
   it('draws front and back at 64 dp each, primary solid, secondary light, the rest unshaded, with no hair', async () => {
     await draw(['back', 'front_shoulders'], ['rear_shoulders', 'biceps']);
-    const c = bodyFigureColors(tokens.dark);
+    const c = bodyFigureColors(tokens.dark, 'dark');
     for (const view of ['front', 'back']) {
       const box = screen.getByTestId(`body-figure-${view}`, { includeHiddenElements: true });
       expect(box.props.style).toMatchObject({ width: VIEW_WIDTH });
@@ -120,8 +120,8 @@ describe('drawn with the real library', () => {
 
   it('takes every colour from the light theme too', async () => {
     await draw(['chest'], ['triceps'], 'light');
-    const c = bodyFigureColors(tokens.light);
-    expect(c).toEqual({ unshaded: tokens.light.inputBorder, secondary: tokens.light.seg3, primary: tokens.light.accent, border: tokens.light.border });
+    const c = bodyFigureColors(tokens.light, 'light');
+    expect(c).toEqual({ unshaded: tokens.light.surfaceHi, secondary: tokens.light.seg2, primary: LIGHT_FIGURE_PRIMARY, border: tokens.light.inputBorder });
     const front = fillsOf('body-figure-front');
     expect(front.get('chest')).toEqual(new Set([c.primary]));
     expect(front.get('triceps')).toEqual(new Set([c.secondary]));
@@ -147,7 +147,7 @@ describe('drawn with the real library', () => {
   });
 });
 
-describe('contrast (accessible-charts.md): each fill at least 3:1 on the card surface, in both themes', () => {
+describe('contrast (accessible-charts.md; QA 1 and the PM on #592), in both themes', () => {
   const lum = (hex: string) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -162,13 +162,19 @@ describe('contrast (accessible-charts.md): each fill at least 3:1 on the card su
     expect(ratio('#777777', '#FFFFFF')).toBeCloseTo(4.48, 2);
   });
 
-  it.each(['dark', 'light'] as const)('%s: primary, secondary and unshaded', (scheme) => {
+  it.each(['dark', 'light'] as const)('%s: the outline, secondary and primary are 3:1 on the card; secondary is 3:1 against unshaded; primary is the strongest', (scheme) => {
     const t: Palette = tokens[scheme];
-    const c = bodyFigureColors(t);
-    for (const fill of [c.primary, c.secondary, c.unshaded]) {
-      expect(fill).toMatch(/^#[0-9A-F]{6}$/i);
-      expect([scheme, fill, ratio(fill, t.surface) >= 3]).toEqual([scheme, fill, true]);
-    }
+    const c = bodyFigureColors(t, scheme);
+    for (const fill of [c.primary, c.secondary, c.unshaded, c.border]) expect(fill).toMatch(/^#[0-9A-F]{6}$/i);
+    // The body's shape: the outline
+    expect([scheme, 'outline/card', ratio(c.border, t.surface) >= 3]).toEqual([scheme, 'outline/card', true]);
+    // Secondary apart from unshaded by lightness, not hue alone (it was 1.13:1 in light)
+    expect([scheme, 'secondary/unshaded', ratio(c.secondary, c.unshaded) >= 3]).toEqual([scheme, 'secondary/unshaded', true]);
+    expect([scheme, 'secondary/card', ratio(c.secondary, t.surface) >= 3]).toEqual([scheme, 'secondary/card', true]);
+    expect([scheme, 'primary/card', ratio(c.primary, t.surface) >= 3]).toEqual([scheme, 'primary/card', true]);
+    // Primary stands further from unshaded than secondary does, and apart from secondary
+    expect(ratio(c.primary, c.unshaded)).toBeGreaterThan(ratio(c.secondary, c.unshaded));
+    expect(ratio(c.primary, c.secondary)).toBeGreaterThanOrEqual(2.4);
   });
 });
 

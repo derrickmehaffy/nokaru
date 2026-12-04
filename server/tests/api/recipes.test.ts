@@ -120,8 +120,9 @@ describe('seed data conventions', () => {
     expect(by['Protein fruit smoothie']).toMatchObject({ caloriesPerServing: 300, proteinPerServing: 33 });
   });
 
+  // Deli meats are sold cooked, so they are weighed as packaged
   it('every meat ingredient states its raw weight', () => {
-    const lines = seed.flatMap((r) => r.ingredients.filter((i) => MEAT.test(i.name) && !/broth|stock/i.test(i.name)));
+    const lines = seed.flatMap((r) => r.ingredients.filter((i) => MEAT.test(i.name) && !/broth|stock|\bdeli\b/i.test(i.name)));
     expect(lines.length).toBeGreaterThan(5);
     for (const line of lines) expect(`${line.qty} ${line.name}`).toMatch(/raw weight/);
   });
@@ -244,6 +245,19 @@ const SHIPPED_TITLES: readonly string[] = [
   "Turkey, egg and cheese bagel",
   "Cottage cheese with pineapple and almonds",
   "Breakfast fried rice with turkey and peas",
+  "Tuna melt on whole wheat",
+  "Crispy salmon patties with side salad",
+  "Turkey club wrap",
+  "Roast beef and cheddar sandwich",
+  "Steak cobb-style salad with ranch",
+  "Greek beef rice bowl with tzatziki",
+  "Tuna pasta salad with peas",
+  "Tuna and white bean salad",
+  "BBQ turkey burger with crunchy slaw",
+  "Turkey and provolone hoagie",
+  "Sriracha ranch chicken wrap",
+  "Extra-protein egg salad sandwich",
+  "Beef and cheddar loaded baked potato",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {
@@ -299,5 +313,12 @@ describe('seed library growth (batches after the first 25)', () => {
     expect(by['Egg and potato breakfast bake']).toMatchObject({ caloriesPerServing: 350, proteinPerServing: 30, servings: 6 });
     expect(by['Chocolate peanut butter protein shake']).toMatchObject({ caloriesPerServing: 400, proteinPerServing: 38 });
     expect(by['Cottage cheese with pineapple and almonds']).toMatchObject({ caloriesPerServing: 280, proteinPerServing: 26 });
+  });
+
+  it('carry the batch 3 values (spot checks against recipes.sources.md)', () => {
+    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
+    expect(by['Tuna melt on whole wheat']).toMatchObject({ caloriesPerServing: 450, proteinPerServing: 44 });
+    expect(by['Tuna pasta salad with peas']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 35, servings: 4 });
+    expect(by['Beef and cheddar loaded baked potato']).toMatchObject({ caloriesPerServing: 570, proteinPerServing: 40 });
   });
 });

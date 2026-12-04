@@ -2284,5 +2284,669 @@
       "lunch",
       "quick"
     ]
+  },
+  {
+    "title": "Tuna melt on whole wheat",
+    "summary": "A crisp, cheesy tuna melt made in a skillet. Light mayo and mustard keep the filling tangy.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "light tuna in water, drained"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "yellow mustard"
+      },
+      {
+        "qty": "1 stalk",
+        "name": "celery, finely diced"
+      },
+      {
+        "qty": "2 slices",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, sliced"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Mix the tuna, mayo, mustard, celery and pepper.",
+      "Spread on one slice of bread, top with the cheddar and the second slice.",
+      "Cook in a nonstick pan over medium heat with a lid on, 3 minutes a side, until golden and the cheese melts."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 450,
+    "proteinPerServing": 44,
+    "tags": [
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Crispy salmon patties with side salad",
+    "summary": "Pan-crisped patties from canned salmon, lemon and a little oats, with a quick dressed salad.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "pink salmon, drained, skinless and boneless"
+      },
+      {
+        "qty": "1",
+        "name": "large egg"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "quick or rolled oats"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "lemon juice"
+      },
+      {
+        "qty": "1/4 tsp each",
+        "name": "garlic powder and onion powder"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "3 oz",
+        "name": "romaine, chopped"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "cherry tomatoes, halved"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "Italian dressing"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Mash the salmon with the egg, oats, lemon juice, garlic powder, onion powder and pepper; shape 2 patties.",
+      "Cook in the oil over medium-high heat until crisp and hot through, 3–4 minutes a side.",
+      "Toss the lettuce and tomatoes with the dressing and serve alongside."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 410,
+    "proteinPerServing": 45,
+    "tags": [
+      "lunch",
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Turkey club wrap",
+    "summary": "All the club sandwich crunch in a wrap: plenty of turkey, mozzarella, lettuce and tomato.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1",
+        "name": "large (10\") flour tortilla"
+      },
+      {
+        "qty": "1 oz",
+        "name": "part-skim mozzarella, sliced"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded romaine"
+      },
+      {
+        "qty": "1/2",
+        "name": "tomato, sliced"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Spread the mayo over the tortilla.",
+      "Layer the turkey, cheese, lettuce and tomato down the middle; season.",
+      "Fold in the sides, roll tightly and cut in half."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 490,
+    "proteinPerServing": 35,
+    "tags": [
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Roast beef and cheddar sandwich",
+    "summary": "A stacked deli sandwich with sharp mustard. Five minutes, no cooking.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "deli roast beef"
+      },
+      {
+        "qty": "2 slices",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "1 slice",
+        "name": "cheddar (2/3 oz)"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "yellow or spicy brown mustard"
+      },
+      {
+        "qty": "1/2",
+        "name": "tomato, sliced"
+      },
+      {
+        "qty": "1 leaf",
+        "name": "romaine"
+      }
+    ],
+    "steps": [
+      "Spread the mustard on both slices of bread (toast them first if you like).",
+      "Stack the roast beef, cheddar, tomato and lettuce, and close the sandwich."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 420,
+    "proteinPerServing": 40,
+    "tags": [
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Steak cobb-style salad with ranch",
+    "summary": "Sliced sirloin, egg, cheddar, corn and crisp vegetables over romaine with light ranch. Swap the cut freely: filet, sirloin, flank, skirt and ribeye all work (ribeye adds the most kcal).",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "top sirloin steak, raw weight"
+      },
+      {
+        "qty": "1",
+        "name": "large egg, hard-boiled"
+      },
+      {
+        "qty": "5 oz",
+        "name": "romaine, chopped"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "cherry tomatoes, halved"
+      },
+      {
+        "qty": "1/2",
+        "name": "cucumber, diced"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "corn kernels"
+      },
+      {
+        "qty": "1/2 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "light ranch dressing"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Season the steak and sear in a hot pan 3–4 minutes a side; rest 5 minutes and slice.",
+      "Meanwhile, warm the corn in the same pan for 1 minute.",
+      "Arrange the lettuce with rows of steak, sliced egg, tomato, cucumber, corn and cheddar; drizzle with the ranch."
+    ],
+    "prepMinutes": 20,
+    "servings": 1,
+    "caloriesPerServing": 550,
+    "proteinPerServing": 43,
+    "tags": [
+      "lunch",
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Greek beef rice bowl with tzatziki",
+    "summary": "Oregano beef over rice with cucumber, tomato and feta, and a garlicky yogurt-cucumber sauce.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "3/4 cup",
+        "name": "cooked white rice"
+      },
+      {
+        "qty": "1/2",
+        "name": "cucumber (half grated for the sauce, half diced)"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "cherry tomatoes, halved"
+      },
+      {
+        "qty": "1 oz",
+        "name": "feta, crumbled"
+      },
+      {
+        "qty": "1/4 cup",
+        "name": "plain nonfat Greek yogurt (for the sauce)"
+      },
+      {
+        "qty": "1 clove",
+        "name": "garlic, grated"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "lemon juice"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "dried oregano"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Stir the yogurt with the grated cucumber (squeezed dry), garlic, lemon juice and a pinch of salt.",
+      "Brown the beef with the oregano, salt and pepper, 6 minutes.",
+      "Serve over the rice with the diced cucumber, tomatoes and feta, and spoon the sauce over."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 520,
+    "proteinPerServing": 45,
+    "tags": [
+      "lunch",
+      "dinner",
+      "quick",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Tuna pasta salad with peas",
+    "summary": "A creamy, lemony pasta salad that holds all week in the fridge. Four lunches from one pot.",
+    "ingredients": [
+      {
+        "qty": "3 cans (5 oz each)",
+        "name": "light tuna in water, drained"
+      },
+      {
+        "qty": "8 oz",
+        "name": "dry short pasta (rotini or shells)"
+      },
+      {
+        "qty": "1 cup",
+        "name": "frozen peas"
+      },
+      {
+        "qty": "2 stalks",
+        "name": "celery, diced"
+      },
+      {
+        "qty": "1/3 cup",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "lemon juice"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "yellow mustard"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Cook the pasta in salted water, adding the peas for the last minute; drain and rinse with cold water.",
+      "Whisk the mayo, yogurt, lemon juice, mustard, salt and pepper.",
+      "Fold in the pasta, peas, celery and tuna. Split into 4 containers; keeps 4 days chilled."
+    ],
+    "prepMinutes": 20,
+    "servings": 4,
+    "caloriesPerServing": 410,
+    "proteinPerServing": 35,
+    "tags": [
+      "lunch",
+      "meal-prep"
+    ]
+  },
+  {
+    "title": "Tuna and white bean salad",
+    "summary": "A bright no-cook salad: tuna and creamy white beans with cucumber, tomato, parsley and lemon.",
+    "ingredients": [
+      {
+        "qty": "1 can (5 oz)",
+        "name": "light tuna in water, drained"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "white beans (cannellini), rinsed"
+      },
+      {
+        "qty": "1/2",
+        "name": "cucumber, diced"
+      },
+      {
+        "qty": "1/2 cup",
+        "name": "cherry tomatoes, halved"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "fresh parsley, chopped"
+      },
+      {
+        "qty": "2 tsp",
+        "name": "olive oil"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "lemon juice"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Whisk the oil, lemon juice, salt and pepper in a bowl.",
+      "Add everything else and toss gently."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 390,
+    "proteinPerServing": 40,
+    "tags": [
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "BBQ turkey burger with crunchy slaw",
+    "summary": "A smoky turkey burger with a quick, tangy cabbage slaw piled on the bun.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "93% lean ground turkey, raw weight"
+      },
+      {
+        "qty": "1",
+        "name": "hamburger bun"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "barbecue sauce"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded cabbage (coleslaw mix)"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "cider vinegar"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Toss the cabbage with the mayo, vinegar, salt and pepper.",
+      "Season the turkey and shape a patty slightly wider than the bun. Cook in a nonstick pan, 4–5 minutes a side, until 165°F (74°C) inside.",
+      "Brush the patty with the barbecue sauce for the last minute.",
+      "Serve on the toasted bun under a pile of slaw."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 470,
+    "proteinPerServing": 33,
+    "tags": [
+      "lunch",
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Turkey and provolone hoagie",
+    "summary": "A deli-counter hoagie at home: turkey, provolone, lettuce and tomato with a splash of Italian dressing.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "deli turkey breast"
+      },
+      {
+        "qty": "1",
+        "name": "hoagie or French roll (about 3 oz)"
+      },
+      {
+        "qty": "1 oz",
+        "name": "provolone"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded romaine"
+      },
+      {
+        "qty": "1/2",
+        "name": "tomato, sliced"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "Italian dressing"
+      }
+    ],
+    "steps": [
+      "Split the roll and drizzle the dressing over both cut sides.",
+      "Layer the provolone, turkey, tomato and lettuce, and close."
+    ],
+    "prepMinutes": 5,
+    "servings": 1,
+    "caloriesPerServing": 530,
+    "proteinPerServing": 36,
+    "tags": [
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Sriracha ranch chicken wrap",
+    "summary": "Spicy sriracha-glazed chicken with cool ranch, crisp celery and lettuce in a toasted wrap.",
+    "ingredients": [
+      {
+        "qty": "5 oz",
+        "name": "boneless, skinless chicken breast, raw weight, sliced thin"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "sriracha"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "honey"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "oil"
+      },
+      {
+        "qty": "1",
+        "name": "large (10\") flour tortilla"
+      },
+      {
+        "qty": "1 cup",
+        "name": "shredded romaine"
+      },
+      {
+        "qty": "1 stalk",
+        "name": "celery, thinly sliced"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "light ranch dressing"
+      }
+    ],
+    "steps": [
+      "Cook the chicken in the oil over high heat until no longer pink, 5–6 minutes (165°F / 74°C inside).",
+      "Off the heat, toss with the sriracha and honey.",
+      "Fill the tortilla with the lettuce, celery and chicken, drizzle with ranch, roll and toast seam-side down 1 minute."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 540,
+    "proteinPerServing": 39,
+    "tags": [
+      "lunch",
+      "dinner",
+      "quick"
+    ]
+  },
+  {
+    "title": "Extra-protein egg salad sandwich",
+    "summary": "Classic egg salad with extra whites for more protein, bound with light mayo and a little hidden yogurt.",
+    "ingredients": [
+      {
+        "qty": "3",
+        "name": "large eggs, hard-boiled"
+      },
+      {
+        "qty": "2",
+        "name": "extra hard-boiled egg whites"
+      },
+      {
+        "qty": "1 tbsp",
+        "name": "light mayonnaise"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "plain nonfat Greek yogurt"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "yellow mustard"
+      },
+      {
+        "qty": "1 stalk",
+        "name": "celery, finely diced"
+      },
+      {
+        "qty": "2 slices",
+        "name": "whole-wheat bread"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Chop the eggs and whites.",
+      "Mix with the mayo, yogurt, mustard, celery, salt and pepper.",
+      "Spread between the bread slices."
+    ],
+    "prepMinutes": 10,
+    "servings": 1,
+    "caloriesPerServing": 470,
+    "proteinPerServing": 38,
+    "tags": [
+      "lunch",
+      "quick"
+    ]
+  },
+  {
+    "title": "Beef and cheddar loaded baked potato",
+    "summary": "A microwave-fast baked potato loaded with chili-spiced beef, cheddar, broccoli and a little sour cream.",
+    "ingredients": [
+      {
+        "qty": "1 large",
+        "name": "russet potato (about 9 oz)"
+      },
+      {
+        "qty": "4 oz",
+        "name": "93% lean ground beef, raw weight"
+      },
+      {
+        "qty": "1 tsp",
+        "name": "chili powder"
+      },
+      {
+        "qty": "1 oz",
+        "name": "cheddar, shredded"
+      },
+      {
+        "qty": "3.5 oz",
+        "name": "broccoli florets"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "reduced-fat sour cream"
+      },
+      {
+        "qty": "2 tbsp",
+        "name": "salsa"
+      },
+      {
+        "qty": "",
+        "name": "salt and pepper"
+      }
+    ],
+    "steps": [
+      "Prick the potato and microwave 8–10 minutes, turning once, until soft; steam the broccoli for the last 3.",
+      "Meanwhile, brown the beef with the chili powder and salt, 5–6 minutes.",
+      "Split the potato, fluff the inside, and load with the beef, broccoli, cheddar, sour cream and salsa."
+    ],
+    "prepMinutes": 15,
+    "servings": 1,
+    "caloriesPerServing": 570,
+    "proteinPerServing": 40,
+    "tags": [
+      "lunch",
+      "dinner",
+      "quick"
+    ]
   }
 ]

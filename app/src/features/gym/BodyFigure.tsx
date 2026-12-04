@@ -6,8 +6,10 @@
  * else), so the drawing can be swapped for our own (M3) here without touching any screen.
  *
  * - **Size:** 64 dp wide per view (the library's 1:2 box, so 64 × 128), 128 × 128 dp for the pair.
- * - **Colours:** theme tokens only, in both themes (`bodyFigureColors`): each fill is at least 3:1
- *   against the card's surface (accessible-charts.md; checked by bodyFigure.test.tsx).
+ * - **Colours** (`bodyFigureColors`; accessible-charts.md, checked by bodyFigure.test.tsx): the shape is
+ *   the outline, at least 3:1 on the card; unshaded muscles are a quiet tone close to the card; the
+ *   secondary fill is at least 3:1 against unshaded (by lightness, not hue alone: QA 1 and the PM on
+ *   #592), and secondary and primary are each at least 3:1 on the card, primary the stronger.
  * - **Screen readers:** hidden. The library labels its views with code strings ("male-body-front");
  *   the muscle list beside the figure carries the meaning.
  */
@@ -15,6 +17,7 @@ import Body, { type ExtendedBodyPart, type Slug } from 'react-native-body-highli
 import { View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
+import type { Scheme } from '@/theme/ThemeProvider';
 import type { Palette } from '@/theme/tokens';
 import type { BodyFigureBody } from './bodyFigureSetting';
 import type { CountedMuscleGroup } from './sessionMuscles';
@@ -73,12 +76,26 @@ export function withUnshaded(shaded: ExtendedBodyPart[], unshaded: string): Exte
 }
 
 /**
- * The figure's colours from the theme: unshaded muscles `inputBorder` (built to be 3:1 on every
- * surface), secondary `seg3`, primary `accent`, the outline `border` (decorative; the fills carry
- * the shape). The gaps between muscles are the card showing through.
+ * The light theme's primary fill: a deeper teal than `accent`, so primary stands apart from the
+ * secondary `seg2` (2.98:1) as secondary does from unshaded. Light only; dark uses `accent`.
  */
-export function bodyFigureColors(t: Palette) {
-  return { unshaded: t.inputBorder, secondary: t.seg3, primary: t.accent, border: t.border };
+export const LIGHT_FIGURE_PRIMARY = '#043A31';
+
+/**
+ * The figure's colours (#592 follow-up). Three steps can't all be 3:1 apart and 3:1 off a white card,
+ * so the outline carries the body's shape instead of the unshaded fill:
+ * - **outline** `inputBorder` (3:1 on the card in both themes);
+ * - **unshaded** `surfaceHi`, a quiet tone just off the card;
+ * - **secondary** dark `seg4`, light `seg2`: at least 3:1 against unshaded and on the card;
+ * - **primary** dark `accent`, light `LIGHT_FIGURE_PRIMARY`: the strongest, at least 3:1 on the card.
+ */
+export function bodyFigureColors(t: Palette, scheme: Scheme) {
+  return {
+    unshaded: t.surfaceHi,
+    secondary: scheme === 'dark' ? t.seg4 : t.seg2,
+    primary: scheme === 'dark' ? t.accent : LIGHT_FIGURE_PRIMARY,
+    border: t.inputBorder,
+  };
 }
 
 export function BodyFigure({
@@ -92,8 +109,8 @@ export function BodyFigure({
   body: BodyFigureBody;
   testID?: string;
 }) {
-  const { t } = useTheme();
-  const c = bodyFigureColors(t);
+  const { t, scheme } = useTheme();
+  const c = bodyFigureColors(t, scheme);
   return (
     <View
       testID={testID}
