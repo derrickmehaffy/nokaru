@@ -23,6 +23,11 @@ export const FILL_COPY = {
   more: (name: string) => `More ${name}`,
   meal: 'Meal',
   logAll: 'Log all',
+  /** The bar's control: it opens the sheet, it never logs (QA 2's UX audit). */
+  logAllOpen: 'Log all…',
+  logAllOpenLabel: 'Log all, choose the meal',
+  sheetTitle: 'Log these',
+  barFills: (kcal: string, kcalLeft: string) => `Fills ${kcal} of ${kcalLeft} kcal`,
   change: 'Change the picks',
   logged: 'Logged',
   done: 'Done',
