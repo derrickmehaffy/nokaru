@@ -238,7 +238,7 @@ describe('recipe cache (offline)', () => {
     list.mockRejectedValueOnce(new Error('Network request failed'));
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     await renderRouter(routes, { initialUrl: '/' });
-    expect(await screen.findByText("Couldn't load the recipes. Try again.")).toBeOnTheScreen();
+    expect(await screen.findByText("Couldn't load the recipes.")).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Protein oats')).toBeOnTheScreen();
     warn.mockRestore();
