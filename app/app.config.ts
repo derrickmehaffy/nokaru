@@ -130,6 +130,10 @@ export const BLOCKED_PERMISSIONS = [
   // Voice logging (#384 P12) uses the microphone only while the user taps the mic, in the
   // foreground: never a microphone foreground service (security's conditions).
   'android.permission.FOREGROUND_SERVICE_MICROPHONE',
+  // Music buttons on the gym screens (media controls level 1, modules/nokaru-media-keys) send media
+  // keys, which needs no permission. Never a notification listener (level 2, dropped): it would read
+  // every notification on the phone. Blocked so no library can bring one in.
+  'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE',
 ] as const;
 
 /**
