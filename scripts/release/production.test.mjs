@@ -10,7 +10,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  gitTools, knownTree, look, isLive, waitLive, acceptRun, findVerifyRun, fingerprintAt, gate,
+  gitTools, knownTree, look, isLive, waitLive, shown, acceptRun, findVerifyRun, fingerprintAt, gate,
   VERIFY_WORKFLOW, POLL_MS, TIMEOUT_MS, MAIN_DEPTH, PROD_DEPTH,
 } from './production.mjs';
 
@@ -213,6 +213,19 @@ describe('waitLive', () => {
     assert.equal(r.polls, TIMEOUT_MS / POLL_MS + 1, 'one at 0 s, then every 30 s through 30 min');
   });
 
+  it('never logs a line break or bare % from the live server (no workflow-command injection)', async () => {
+    const lines = [];
+    const c = clock();
+    const evil = 'x\n::add-mask::y\r%0A';
+    await waitLive({ get: server({ source: evil }).get, base: '', expected: F, timeoutMs: POLL_MS, log: (l) => lines.push(l), ...c });
+    assert.ok(lines.length > 0);
+    for (const l of lines) {
+      assert.doesNotMatch(l, /[\r\n]/);
+      assert.match(l, /x%0A::add-mask::y%0D%250A/);
+    }
+    assert.equal(shown('a'.repeat(500)).length, 100);
+  });
+
   it('refuses an expected value that is not a fingerprint', async () => {
     for (const bad of ['unknown', '', undefined, `${F}\n`, F.toUpperCase()]) {
       await assert.rejects(waitLive({ get: server({ source: bad }).get, base: '', expected: bad, ...clock() }));
@@ -329,6 +342,12 @@ describe('gate', () => {
     const r = await run({ api: () => ({ workflow_runs: [RUN({ head_sha: cut })] }) });
     assert.equal(r.ok, false);
     assert.match(r.message, /production-verify hasn't passed/);
+  });
+
+  it('escapes the live source in its refusal', async () => {
+    const r = await run({ get: server({ source: 'x\n::add-mask::y' }).get });
+    assert.equal(r.ok, false);
+    assert.match(r.message, /source x%0A::add-mask::y,/);
   });
 
   it('refuses when the live server is not production\'s head right now', async () => {

@@ -77,6 +77,12 @@ export async function look({ get, base }) {
   return { source: typeof source === 'string' ? source : undefined, appConfig: appConfig.status };
 }
 
+/**
+ * Text from outside (the live server's `source`, fetch errors) made safe to print in a workflow log:
+ * at most 100 characters, with %, CR and LF escaped so it can't start a workflow command.
+ */
+export const shown = (v) => String(v).slice(0, 100).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+
 /** True when the live server runs `expected` and answers app-config. */
 export const isLive = (seen, expected) => FINGERPRINT.test(expected) && seen.source === expected && seen.appConfig === 200;
 
@@ -95,7 +101,7 @@ export async function waitLive({ get, base, expected, sleep, now, pollMs = POLL_
     } catch (e) {
       seen = { error: String(e?.message ?? e) };
     }
-    log(`poll ${polls}: source ${seen.source ?? seen.error ?? 'missing'}, app-config ${seen.appConfig ?? '-'}`);
+    log(`poll ${polls}: source ${shown(seen.source ?? seen.error ?? 'missing')}, app-config ${seen.appConfig ?? '-'}`);
     if (isLive(seen, expected)) return { ok: true, seen, polls };
     if (now() - start + interval > timeoutMs) return { ok: false, seen, polls };
     await sleep(interval);
@@ -177,7 +183,7 @@ export async function gate({ git, api, get, repo, version, branch, base, checked
   const expected = checked ? checked.source : fingerprintAt(git, prodHead);
   const seen = await look({ get, base });
   if (!isLive(seen, expected)) {
-    return { ok: false, active: true, message: `The live server doesn't match production's head right now (source ${seen.source ?? 'missing'}, app-config ${seen.appConfig}). Run production-verify, then publish again.` };
+    return { ok: false, active: true, message: `The live server doesn't match production's head right now (source ${shown(seen.source ?? 'missing')}, app-config ${seen.appConfig}). Run production-verify, then publish again.` };
   }
   return { ok: true, active: true, prodHead, source: expected, message: `Production ${prodHead.slice(0, 7)} has v${version}'s cut commit, passed production-verify, and is live.` };
 }
@@ -215,7 +221,7 @@ async function main(argv) {
       sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
     });
     if (!r.ok) {
-      console.error(`::error::After ${r.polls} polls the live server still isn't production's head (source ${r.seen.source ?? r.seen.error ?? 'missing'}, app-config ${r.seen.appConfig ?? '-'}).`);
+      console.error(`::error::After ${r.polls} polls the live server still isn't production's head (source ${shown(r.seen.source ?? r.seen.error ?? 'missing')}, app-config ${r.seen.appConfig ?? '-'}).`);
       return 1;
     }
     console.log(`Production is live: source ${expected}, app-config 200 (poll ${r.polls}).`);
