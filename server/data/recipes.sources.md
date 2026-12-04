@@ -260,7 +260,7 @@ The spice line is counted at paprika values (171329); onion powder is within 1 k
 
 ## Batch 2: breakfasts (recipes 38–50)
 
-Same method as batch 1. Protein powder uses the label value (120 kcal / 24 g per 31 g scoop), as in the earlier entries. Frozen peas use the cooked-from-frozen entry (170017).
+Same method as batch 1. Protein powder uses a label value of about 120 kcal and 24 g protein per scoop, as in the earlier entries. Frozen peas use the cooked-from-frozen entry (170017).
 
 ### Turkey patty, egg and cheese muffins: 430 kcal · 36 g protein per serving · 30 min · 4 servings
 | Ingredient | g | kcal | P g | FDC id |
@@ -1338,3 +1338,166 @@ The seasoning is counted at paprika values.
 | 4 cloves garlic, minced | 12 | 18 | 0.8 | 169230 |
 | 2 tsp oil | 9 | 80 | 0.0 | 172336 |
 | **Total (whole recipe)** | | **1636.76** | **111.13** | |
+
+## Batch 9: breakfasts, snacks and meal prep (recipes 126–138)
+
+Same method as batch 1: USDA FoodData Central SR Legacy per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Banana bread protein loaf: 420 kcal · 33 g protein per serving · 60 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 ripe bananas, mashed | 354 | 315 | 3.9 | 173944 |
+| 2 cups rolled oats, blended to flour | 160 | 606 | 21.0 | 173904 |
+| 3 scoops vanilla whey protein | 93 | 360 | 72.0 | label value (check yours) |
+| 3 large eggs | 150 | 214 | 18.8 | 171287 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 2 tbsp maple syrup | 40 | 104 | 0.0 | 169661 |
+| 2 tsp baking powder | 8 | 4 | 0.0 | 172804 |
+| 1 tsp ground cinnamon | 2.6 | 6 | 0.1 | 171320 |
+| **Total (whole recipe)** | | **1693.06** | **130.13** | |
+
+About 10 minutes hands-on; the rest is baking.
+
+### Tortilla breakfast pizza: 430 kcal · 32 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 8" flour tortilla | 49 | 150 | 4.0 | 175037 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 2 oz deli turkey breast, chopped | 56 | 59 | 8.3 | 172941 |
+| 1 oz part-skim mozzarella, shredded | 28 | 71 | 6.8 | 170847 |
+| 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
+| **Total** | | **432.70** | **32.15** | |
+
+### Peanut butter toast with an iced protein latte: 440 kcal · 39 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup brewed coffee, cooled | 237 | 2 | 0.3 | 171890 |
+| 3/4 cup 2% milk | 183 | 93 | 6.4 | 170870 |
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
+| 1 slice whole-wheat bread | 32 | 81 | 4.0 | 172688 |
+| 1 tbsp peanut butter | 16 | 96 | 3.6 | 172470 |
+| 1/2 banana, sliced | 59 | 53 | 0.6 | 173944 |
+| **Total** | | **444.53** | **38.83** | |
+
+### Spinach and feta cottage cheese egg bake: 330 kcal · 32 g protein per serving · 45 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 10 large eggs | 500 | 715 | 62.8 | 171287 |
+| 1 cup liquid egg whites | 243 | 126 | 26.5 | 172183 |
+| 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
+| 3 oz feta, crumbled | 85 | 225 | 12.1 | 173420 |
+| 4 cups baby spinach, chopped | 120 | 28 | 3.4 | 168462 |
+| 1 red bell pepper, diced | 120 | 31 | 1.2 | 170108 |
+| 1/2 tsp garlic powder | 1.5 | 5 | 0.2 | 171325 |
+| **Total (whole recipe)** | | **1313.43** | **129.85** | |
+
+About 10 minutes hands-on; the rest is baking.
+
+### Tuna salad on whole-wheat crackers: 290 kcal · 32 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) light tuna in water, drained | 113 | 131 | 28.8 | 171986 |
+| 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
+| 1/2 stalk celery, finely diced | 20 | 3 | 0.1 | 169988 |
+| 1 tsp lemon juice | 5 | 1 | 0.0 | 167747 |
+| 8 whole-wheat crackers | 28 | 116 | 3.2 | 167933 |
+| **Total** | | **287.16** | **32.21** | |
+
+### Warm cottage cheese queso with tortilla chips: 340 kcal · 24 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3/4 cup 2% cottage cheese | 170 | 138 | 17.8 | 172182 |
+| 1/2 oz cheddar, shredded | 14 | 56 | 3.2 | 173414 |
+| 2 tbsp salsa | 32 | 9 | 0.5 | 174524 |
+| 1/4 tsp ground cumin | 0.5 | 2 | 0.1 | 170923 |
+| 1 oz tortilla chips (about 10) | 28 | 132 | 2.0 | 167558 |
+| **Total** | | **337.44** | **23.53** | |
+
+### Turkey and pepper jack pinwheels: 300 kcal · 21 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 8" flour tortilla | 49 | 150 | 4.0 | 175037 |
+| 3 oz deli turkey breast | 85 | 90 | 12.6 | 172941 |
+| 1/2 oz pepper jack, shredded | 14 | 52 | 3.4 | 170844 |
+| 1 handful baby spinach | 15 | 3 | 0.4 | 168462 |
+| 1 tsp yellow mustard | 5 | 3 | 0.2 | 172234 |
+| **Total** | | **298.71** | **20.65** | |
+
+Pepper jack is counted as Monterey Jack.
+
+### Spicy tuna rice cakes: 250 kcal · 31 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (5 oz) light tuna in water, drained | 113 | 131 | 28.8 | 171986 |
+| 1 tbsp light mayonnaise | 15 | 36 | 0.1 | 173594 |
+| 1 tsp sriracha | 5 | 5 | 0.1 | 171186 |
+| 2 plain rice cakes | 18 | 71 | 1.3 | 168107 |
+| 1/4 cucumber, thinly sliced | 40 | 6 | 0.3 | 168409 |
+| **Total** | | **247.99** | **30.52** | |
+
+### Teriyaki turkey meatballs with rice and broccoli: 540 kcal · 42 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.5 lb 93% lean ground turkey, raw weight | 680 | 1020 | 127.4 | 172850 |
+| 1 large egg | 50 | 72 | 6.3 | 171287 |
+| 1/3 cup quick or rolled oats | 27 | 102 | 3.6 | 173904 |
+| 1 tbsp fresh ginger, grated | 6 | 5 | 0.1 | 169231 |
+| 3 cloves garlic, minced | 9 | 13 | 0.6 | 169230 |
+| 1/4 cup soy sauce | 64 | 34 | 5.2 | 174277 |
+| 2 tbsp honey | 42 | 128 | 0.1 | 169640 |
+| 1 tbsp cornstarch | 8 | 30 | 0.0 | 169698 |
+| 3 cups cooked white rice | 474 | 616 | 12.8 | 168878 |
+| 1 lb broccoli florets | 454 | 154 | 12.8 | 170379 |
+| **Total (whole recipe)** | | **2174.68** | **168.79** | |
+
+### Greek turkey meatball orzo bowls: 570 kcal · 49 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.5 lb 93% lean ground turkey, raw weight | 680 | 1020 | 127.4 | 172850 |
+| 8 oz dry orzo | 227 | 842 | 29.6 | 169736 |
+| 1 cup plain nonfat Greek yogurt (for the sauce) | 280 | 165 | 28.5 | 170894 |
+| 1 cucumber, diced | 300 | 45 | 1.9 | 168409 |
+| 1 cup cherry tomatoes, halved | 150 | 27 | 1.3 | 170457 |
+| 2 oz feta, crumbled | 57 | 151 | 8.1 | 173420 |
+| 2 tbsp lemon juice | 30 | 7 | 0.1 | 167747 |
+| 1 tsp dried oregano + 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
+| **Total (whole recipe)** | | **2266.95** | **197.47** | |
+
+The spice line is counted at garlic-powder values.
+
+### Steak and potato meal-prep boxes: 540 kcal · 40 g protein per serving · 40 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.5 lb top sirloin steak, raw weight | 680 | 1367 | 138.0 | 168726 |
+| 1.5 lb baby or russet potatoes, cut small | 680 | 537 | 14.6 | 170027 |
+| 12 oz green beans | 340 | 105 | 6.2 | 169961 |
+| 1 tbsp olive oil | 13.5 | 119 | 0.0 | 171413 |
+| 2 tbsp Worcestershire sauce | 34 | 26 | 0.0 | 171610 |
+| 1 tsp garlic powder + 1 tsp smoked paprika | 5 | 17 | 0.8 | 171325 |
+| **Total (whole recipe)** | | **2171.47** | **159.64** | |
+
+The spice line is counted at garlic-powder values.
+
+### Italian turkey pasta salad: 500 kcal · 32 g protein per serving · 20 min · 5 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 10 oz dry rotini | 284 | 1054 | 37.0 | 169736 |
+| 1 lb deli turkey breast, diced | 454 | 481 | 67.2 | 172941 |
+| 6 oz part-skim mozzarella, cubed | 170 | 432 | 41.2 | 170847 |
+| 2 bell peppers, diced | 240 | 62 | 2.4 | 170108 |
+| 1 cucumber, diced | 300 | 45 | 1.9 | 168409 |
+| 1/2 cup Italian dressing | 120 | 288 | 0.5 | 171019 |
+| 1 oz grated parmesan | 28 | 118 | 8.0 | 171247 |
+| **Total (whole recipe)** | | **2479.68** | **158.29** | |
+
+### Taco beef stuffed sweet potatoes: 630 kcal · 51 g protein per serving · 25 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.5 lb 93% lean ground beef, raw weight | 680 | 1034 | 141.8 | 173110 |
+| 4 medium sweet potatoes | 800 | 688 | 12.6 | 168482 |
+| 1 can (15 oz) black beans, drained and rinsed | 258 | 341 | 22.9 | 173735 |
+| 1 cup salsa | 260 | 75 | 4.0 | 174524 |
+| 3 oz cheddar, shredded | 85 | 343 | 19.4 | 173414 |
+| 1 tbsp chili powder | 8 | 23 | 1.1 | 171319 |
+| 1 tsp ground cumin | 2 | 8 | 0.4 | 170923 |
+| **Total (whole recipe)** | | **2510.17** | **202.02** | |

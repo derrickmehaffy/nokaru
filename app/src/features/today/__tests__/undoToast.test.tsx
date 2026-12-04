@@ -95,7 +95,7 @@ it('a longer "Time to take action" set after mount counts for the next toast', a
   expect(expire).toHaveBeenCalledTimes(1);
 });
 
-it('no screen reader: still 5 s', async () => {
+it('no screen reader: 10 s, the app-wide toast time', async () => {
   await mountThenDelete();
   await wait(UNDO_MS - 100);
   expect(expire).not.toHaveBeenCalled();
