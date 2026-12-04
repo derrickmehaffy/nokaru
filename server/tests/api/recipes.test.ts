@@ -2,21 +2,24 @@ import { Recipe } from '../../src/shared/schemas';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const SEED = require('../../data/recipes.json') as Array<Record<string, unknown> & { title: string }>;
+
 type Row = { title: string; ingredients: Array<{ name: string }>; caloriesPerServing: number; proteinPerServing: number; tags: string[] };
 
 let rows: Row[];
 
 beforeAll(async () => {
   await setupStrapi();
-  rows = (await getStrapi().documents('api::recipe.recipe' as never).findMany({ limit: 100 } as never)) as unknown as Row[];
+  rows = (await getStrapi().documents('api::recipe.recipe' as never).findMany({ limit: 200 } as never)) as unknown as Row[];
 });
 
 afterAll(async () => {
   await teardownStrapi();
 });
 
-it('seed creates the 25 recipes of data/recipes.json', () => {
-  expect(rows.length).toBe(25);
+it('seed creates every recipe of data/recipes.json', () => {
+  expect(rows.length).toBe(SEED.length);
 });
 
 it('at most 3 recipe titles or ingredients mention chicken', () => {
@@ -37,7 +40,7 @@ it('at least 3 recipes are tagged protein-powder, and each one says to check the
   for (const r of powder) expect(JSON.stringify(r)).toMatch(/check your (tub|scoop)'s label/);
 });
 
-it('the seed runs only when there are no recipes', async () => {
+it('a second seed run creates nothing', async () => {
   const { seedRecipes } = await import('../../src/bootstrap/seed-recipes');
   expect(await seedRecipes(getStrapi())).toBe(0);
   const count = await getStrapi().db.query('api::recipe.recipe').count();
@@ -70,7 +73,7 @@ describe('recipes are public read', () => {
 
 it('Member can list (every item matches the shared Recipe schema); Member POST /api/recipes → 403', async () => {
   const { token } = await createUser({ role: 'Member' });
-  const list = await request().get('/api/recipes').set(as(token)).query({ pagination: { pageSize: 100 } });
+  const list = await request().get('/api/recipes').set(as(token)).query({ pagination: { pageSize: 200 } });
   expect(list.status).toBe(200);
   expect(list.body.data).toHaveLength(rows.length);
   for (const r of list.body.data) expect(Recipe.safeParse(r).success).toBe(true);
@@ -132,5 +135,77 @@ describe('seed data conventions', () => {
       expect(r.summary).toMatch(/120 kcal and 24 g protein per 31 g scoop/);
       expect(r.summary).not.toMatch(/unverified|assume/i);
     }
+  });
+});
+
+describe('the seed reaches installs that already have recipes', () => {
+  const recipeQuery = () => getStrapi().db.query('api::recipe.recipe');
+  const storeOf = () => getStrapi().store({ type: 'core', name: 'nokaru' });
+  const recorded = async () => ((await storeOf().get({ key: 'recipe-seed' })) as { titles: string[] } | null)?.titles;
+  /** A recipe added to the file after the first seed (fixture only, never in data/recipes.json). */
+  const later = (title: string) => ({ ...SEED[0], title });
+  const NEW_A = 'Seed test: added later A';
+  const NEW_B = 'Seed test: added later B';
+
+  it('the first 25 recipes of the file are the first seed, unchanged and in order', async () => {
+    const { FIRST_SEED_TITLES } = await import('../../src/bootstrap/seed-recipes');
+    expect(new Set(SEED.map((r) => r.title)).size).toBe(SEED.length);
+    expect(SEED.slice(0, 25).map((r) => r.title)).toEqual([...FIRST_SEED_TITLES]);
+  });
+
+  it('a fresh install records every seeded title', async () => {
+    expect([...((await recorded()) ?? [])].sort()).toEqual(SEED.map((r) => r.title).sort());
+  });
+
+  it('an install from before tracking gets only the new recipes; a first-seed recipe the owner deleted stays deleted', async () => {
+    const { seedRecipes } = await import('../../src/bootstrap/seed-recipes');
+    // An install seeded before titles were tracked, where the owner then deleted one recipe in the admin
+    await storeOf().delete({ key: 'recipe-seed' });
+    await recipeQuery().deleteMany({ where: { title: 'Steak and eggs' } });
+    const count = await recipeQuery().count();
+
+    expect(await seedRecipes(getStrapi(), [...SEED, later(NEW_A), later(NEW_B)])).toBe(2);
+    expect(await recipeQuery().count({ where: { title: 'Steak and eggs' } })).toBe(0);
+    expect(await recipeQuery().count()).toBe(count + 2);
+    expect(new Set(await recorded())).toEqual(new Set([...SEED.map((r) => r.title), NEW_A, NEW_B]));
+  });
+
+  it('later boots create nothing, and a newly seeded recipe the owner deletes is never re-created', async () => {
+    const { seedRecipes } = await import('../../src/bootstrap/seed-recipes');
+    const all = [...SEED, later(NEW_A), later(NEW_B)];
+    expect(await seedRecipes(getStrapi(), all)).toBe(0);
+    await recipeQuery().deleteMany({ where: { title: NEW_A } });
+    expect(await seedRecipes(getStrapi(), all)).toBe(0);
+    expect(await seedRecipes(getStrapi())).toBe(0);
+    expect(await recipeQuery().count({ where: { title: NEW_A } })).toBe(0);
+  });
+
+  it('a title an administrator already added is not duplicated', async () => {
+    const { seedRecipes } = await import('../../src/bootstrap/seed-recipes');
+    await storeOf().set({ key: 'recipe-seed', value: { titles: ((await recorded()) ?? []).filter((t) => t !== NEW_B) } });
+    expect(await recipeQuery().count({ where: { title: NEW_B } })).toBe(1);
+    expect(await seedRecipes(getStrapi(), [...SEED, later(NEW_B)])).toBe(0);
+    expect(await recipeQuery().count({ where: { title: NEW_B } })).toBe(1);
+    expect(await recorded()).toContain(NEW_B);
+  });
+
+  it('a boot whose seed fails records no new titles', async () => {
+    const { seedRecipes } = await import('../../src/bootstrap/seed-recipes');
+    const strapi = getStrapi();
+    const before = await recorded();
+    const real = strapi.documents.bind(strapi);
+    const spy = jest.spyOn(strapi, 'documents').mockImplementation(((uid: never) => {
+      const docs = real(uid) as { create: (p: { data: { title: string } }) => Promise<unknown> };
+      return { ...docs, create: async (p: { data: { title: string } }) => (p.data.title === 'Seed test: fails' ? Promise.reject(new Error('boom')) : docs.create(p)) };
+    }) as never);
+    try {
+      await expect(seedRecipes(strapi, [...SEED, later('Seed test: works'), later('Seed test: fails')])).rejects.toThrow('boom');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await recorded()).toEqual(before);
+    // The next boot matches the one it did create by title and finishes the rest
+    expect(await seedRecipes(strapi, [...SEED, later('Seed test: works'), later('Seed test: fails')])).toBe(1);
+    expect(await recipeQuery().count({ where: { title: 'Seed test: works' } })).toBe(1);
   });
 });
