@@ -48,7 +48,7 @@ export const useBrowse = create<BrowseState>((set) => ({
   },
 }));
 
-/** Back to nothing chosen (tests). */
+/** Back to nothing chosen: another account's data is wiped (auth/accountDeviceState.ts), and tests. */
 export function resetBrowse() {
   try {
     Storage.removeItemSync(BROWSE_SORT_KEY);
