@@ -15,6 +15,7 @@ import { enqueue } from '@/data/outbox';
 import { outbox } from '@/data/schema';
 import { addFood } from '@/features/foods/logic';
 import { FILL_COPY } from '@/features/recipes/fill/copy';
+import { SHEET_TAB_CLEARANCE } from '@/features/recipes/LogBar';
 import { RecipesScreen } from '@/features/recipes/RecipesScreen';
 import { resetRecipes } from '@/features/recipes/store';
 import { useNetwork } from '@/state/network';
@@ -175,6 +176,10 @@ it('one tap on the bar logs nothing: it only opens the sheet (QA 2: the tab-bar 
   await fireEvent.press(screen.getByRole('button', { name: FILL_COPY.logAllOpenLabel }));
   expect(await screen.findByRole('radio', { name: 'Dinner' })).toBeChecked();
   expect(meals()).toHaveLength(0);
+  // The confirm sits above the tab-bar spot (QA 2 on #621): Today-spot then Recipes-spot can't log
+  const confirm = screen.getByTestId('log-sheet-confirm');
+  expect(StyleSheet.flatten(confirm.props.style).paddingBottom).toBeGreaterThanOrEqual(SHEET_TAB_CLEARANCE);
+  expect(within(confirm).getByRole('button', { name: FILL_COPY.logAll })).toBeOnTheScreen();
 });
 
 it('protein past its target reads as what\u2019s left, not "66.5 of 40" (QA 2\u2019s nit)', () => {

@@ -24,7 +24,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { useMyRecipes } from '../mine/use';
 import { useHiddenIds } from '../prefs';
-import { LogBar } from '../LogBar';
+import { LogBar, SheetConfirm } from '../LogBar';
 import { useLeftToday } from '../RecipesScreen';
 import { useRecipes } from '../store';
 import { FILL_COPY } from './copy';
@@ -362,7 +362,9 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
               {error}
             </Text>
           ) : null}
-          <Button title={FILL_COPY.logAll} busy={busy} disabled={busy || toLog.length === 0} onPress={() => void logAll()} />
+          <SheetConfirm>
+            <Button title={FILL_COPY.logAll} busy={busy} disabled={busy || toLog.length === 0} onPress={() => void logAll()} />
+          </SheetConfirm>
         </View>
       </AdaptiveSheet>
     </View>

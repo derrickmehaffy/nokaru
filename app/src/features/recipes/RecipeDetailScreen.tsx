@@ -22,7 +22,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, TAG_LABEL } from './logic';
 import { hideRecipe, toggleFavorite, useFavoriteIds } from './prefs';
 import { LOG_COPY } from './copy';
-import { LogBar } from './LogBar';
+import { LogBar, SheetConfirm } from './LogBar';
 import { useLeftToday } from './RecipesScreen';
 import { deleteMyRecipe, isMine, reestimateMyRecipe, reestimateState } from './mine/data';
 import { useMyRecipe } from './mine/use';
@@ -358,7 +358,9 @@ function Detail({ recipe }: { recipe: Recipe }) {
               {error}
             </Text>
           ) : null}
-          <Button title={LOG_COPY.made} busy={busy} onPress={() => void made()} />
+          <SheetConfirm>
+            <Button title={LOG_COPY.made} busy={busy} onPress={() => void made()} />
+          </SheetConfirm>
         </View>
       </AdaptiveSheet>
     </View>
