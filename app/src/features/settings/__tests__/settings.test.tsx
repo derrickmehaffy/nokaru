@@ -505,6 +505,14 @@ describe('Test connection', () => {
   });
 });
 
+describe('Settings › Gym rows (QA 1 on #604)', () => {
+  it('shows the body figure choice and the music buttons switch', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByTestId('body-figure-row')).toBeOnTheScreen());
+    expect(screen.getByTestId('music-buttons-row')).toBeOnTheScreen();
+  });
+});
+
 describe('sign out', () => {
   it('sign-out clears the token and keeps the outbox', async () => {
     enqueueOne(mockDb);

@@ -62,8 +62,11 @@ instead of `main`, and PRs keep running its build job as they do today.
   - The `github-pages` environment has deployment-branch rules (by default, the default branch). The
     owner adds `production` there and removes `main` (§4). If `main` stays, a manual dispatch from
     main could still deploy.
-  - `site.yml`'s `push.branches` becomes `[production]`. Its path filter (`site/**`) still applies:
-    a promotion that doesn't touch the site doesn't redeploy it.
+  - `site.yml` builds on pushes to both `main` and `production`, and deploys only from the branch
+    in the repository variable `PAGES_BRANCH` (`main` when unset). So it can merge before the switch
+    without changing anything, and the owner flips the variable in the same sitting as the
+    environment. Its path filter (`site/**`) still applies: a promotion that doesn't touch the site
+    doesn't redeploy it.
 - **The cost:** a What's-new or typo fix waits for a promotion. If it can't wait, promote on demand;
   it's cheap.
 
@@ -130,9 +133,13 @@ script.
 3. **Switch Strapi Cloud's deploy branch:** Strapi Cloud → project → Settings → branch:
    `production`. Production equals main at that moment, so the deploy this triggers changes nothing.
    Then run production-verify by hand; it must pass before the first real promotion.
-4. **Pages** (if §2 is approved): Settings → Environments → `github-pages` → deployment branches:
-   add `production`, remove `main`. Do this in the same sitting as the `site.yml` PR merging, so no
-   site push gets refused in between.
+4. **Pages** (if §2 is approved), in one sitting, after the `site.yml` PR has merged and a
+   promotion has carried it to production:
+   - Settings → Environments → `github-pages` → deployment branches: add `production`, remove `main`.
+   - Settings → Secrets and variables → Actions → Variables → New repository variable:
+     `PAGES_BRANCH` = `production`.
+   - Run `gh workflow run site.yml --ref production` and check https://nokaru.app/.
+   Until then main keeps deploying the site as before.
 5. The default branch stays **`main`**. PRs, Dependabot and release branches all target it.
 
 ## 5. COMMON.md changes
@@ -227,7 +234,7 @@ script.
 3. `ci: release-publish needs the server promoted and verified`, plus `production-verify.yml`.
    It depends on Build: Server's `feat(server): source fingerprint in /api/health`, which merges
    first.
-4. `ci(site): deploy Pages from production` (if §2 is approved). Its merge is followed by owner
-   step 4, and it needs a promotion to take effect.
+4. `ci(site): deploy Pages from production` (if §2 is approved). It changes nothing until owner
+   step 4 sets `PAGES_BRANCH`, and that step needs a promotion to have carried it to production.
 5. `docs: production branch in COMMON, release-github and deploy-strapi-cloud`. Merge it last, when
    the flow is live.

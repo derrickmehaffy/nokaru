@@ -295,13 +295,14 @@ describe('Start now on the gym day', () => {
   });
 
   it('discarding clears the choice with the draft', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.();
-    });
     const first = await openDay();
     await fireEvent.press(screen.getByTestId('row-chest-press'));
     expect(loadDraft()!.startNow?.slot).toBe('chest-press');
     await fireEvent.press(screen.getByTestId('discard'));
+    // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+    await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     await first.unmount();
     await openDay();

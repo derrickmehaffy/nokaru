@@ -1,3 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { Recipe, RecipeTag } from '../../src/shared/schemas';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -103,6 +108,7 @@ describe('seed data conventions', () => {
     caloriesPerServing: number;
     proteinPerServing: number;
     ingredients: Array<{ qty: string; name: string }>;
+    tags: string[];
   }>;
   const MEAT = /(steak|beef|chicken|sirloin|ribeye|filet|flank|skirt)/i;
 
@@ -134,12 +140,96 @@ describe('seed data conventions', () => {
     for (const r of steak) expect(r.summary).toMatch(/Swap the cut/);
   });
 
-  it('the protein powder is given per 31 g scoop with a label check, and is not marked unverified', () => {
-    const powder = seed.filter((r) => r.ingredients.some((i) => /protein powder/.test(i.name)));
+  it('the protein powder is given per scoop with a label check, and is not marked unverified', () => {
+    const powder = seed.filter(
+      (r) => r.tags.includes('protein-powder') || r.ingredients.some((i) => /protein powder|whey protein/.test(i.name)),
+    );
+    expect(powder.length).toBeGreaterThanOrEqual(3);
     for (const r of powder) {
-      expect(r.summary).toMatch(/120 kcal and 24 g protein per 31 g scoop/);
+      const text = JSON.stringify([r.summary, r.ingredients]);
+      expect(text).toMatch(/per (\d+ g )?scoop|check your scoop's label/);
+      expect(text).toMatch(/check your (tub|scoop)'s label/);
       expect(r.summary).not.toMatch(/unverified|assume/i);
     }
+  });
+});
+
+describe('ingredient wording changed after it was seeded', () => {
+  const recipeQuery = () => getStrapi().db.query('api::recipe.recipe');
+  const storeOf = () => getStrapi().store({ type: 'core', name: 'nokaru' });
+  const record = async () => ((await storeOf().get({ key: 'recipe-seed' })) ?? {}) as { titles?: string[]; renames?: string[] };
+  const names = async (title: string) =>
+    ((await recipeQuery().findOne({ where: { title }, select: ['ingredients'] })) as { ingredients: Array<{ qty: string; name: string }> }).ingredients;
+  const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+  it('the boot applied every rename: recorded once, and no recipe still has an old name', async () => {
+    const { INGREDIENT_RENAMES } = await import('../../src/bootstrap/seed-recipes');
+    expect((await record()).renames).toEqual(expect.arrayContaining(INGREDIENT_RENAMES.map((r) => r.id)));
+    const all = (await recipeQuery().findMany({ select: ['ingredients'] })) as Array<{ ingredients: Array<{ name: string }> }>;
+    const old = new Set(INGREDIENT_RENAMES.map((r) => r.fromSha256));
+    expect(all.flatMap((r) => r.ingredients).filter((i) => old.has(sha256(i.name))).length).toBe(0);
+  });
+
+  // The old wording isn't written out anywhere: the check reads it from the file as first seeded.
+  // A shallow clone (CI) doesn't have that commit, so it runs where the history is (the QA gate).
+  const FIRST_SEEDED = '810c189a';
+  const hasHistory = (() => {
+    try {
+      execFileSync('git', ['cat-file', '-e', `${FIRST_SEEDED}^{commit}`], { cwd: __dirname, stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  (hasHistory ? it : it.skip)('each digest is of a name the seed really used', async () => {
+    const { INGREDIENT_RENAMES } = await import('../../src/bootstrap/seed-recipes');
+    const file = execFileSync('git', ['show', `${FIRST_SEEDED}:server/data/recipes.json`], { cwd: __dirname }).toString();
+    const used = new Set((JSON.parse(file) as Array<{ ingredients: Array<{ name: string }> }>).flatMap((r) => r.ingredients.map((i) => sha256(i.name))));
+    for (const r of INGREDIENT_RENAMES) expect({ id: r.id, used: used.has(r.fromSha256) }).toEqual({ id: r.id, used: true });
+  });
+
+  it('an install that has the old name gets the new one; an edited name, other lines and other fields stay; it runs once', async () => {
+    const { applyIngredientRenames } = await import('../../src/bootstrap/seed-recipes');
+    // A rename of this test's own, so no real wording is needed
+    const OLD = 'Rename test: old wording';
+    const rename = { id: 'rename-test', fromSha256: sha256(OLD), to: 'Rename test: new wording' };
+    const base = { ...SEED[0], summary: 'Rename test', steps: ['Mix.'] };
+    const UNCHANGED = 'Rename test: as seeded';
+    const EDITED = 'Rename test: edited in the admin';
+    const edited = `${OLD}, 1 heaped scoop`;
+    await getStrapi().documents('api::recipe.recipe' as never).create({
+      data: { ...base, title: UNCHANGED, ingredients: [{ qty: '1 cup', name: 'milk' }, { qty: '1 scoop', name: OLD }, { qty: '1', name: 'banana' }] },
+    } as never);
+    await getStrapi().documents('api::recipe.recipe' as never).create({
+      data: { ...base, title: EDITED, ingredients: [{ qty: '1 scoop', name: edited }] },
+    } as never);
+    const before = await record();
+
+    expect(await applyIngredientRenames(getStrapi(), [rename])).toBe(1);
+    expect(await names(UNCHANGED)).toEqual([{ qty: '1 cup', name: 'milk' }, { qty: '1 scoop', name: rename.to }, { qty: '1', name: 'banana' }]);
+    expect(await names(EDITED)).toEqual([{ qty: '1 scoop', name: edited }]);
+    expect(await recipeQuery().findOne({ where: { title: UNCHANGED }, select: ['summary', 'caloriesPerServing'] })).toMatchObject({
+      summary: 'Rename test',
+      caloriesPerServing: SEED[0].caloriesPerServing,
+    });
+    // Recorded next to the seeded titles and the renames already applied
+    expect(await record()).toEqual({ ...before, renames: [...(before.renames ?? []), rename.id] });
+
+    // A later boot changes nothing, even where an administrator put the old wording back
+    await recipeQuery().update({ where: { title: EDITED }, data: { ingredients: [{ qty: '1 scoop', name: OLD }] } });
+    expect(await applyIngredientRenames(getStrapi(), [rename])).toBe(0);
+    expect(await names(EDITED)).toEqual([{ qty: '1 scoop', name: OLD }]);
+
+    await recipeQuery().deleteMany({ where: { title: { $in: [UNCHANGED, EDITED] } } });
+  });
+
+  it('a seed run keeps the renames already recorded', async () => {
+    const { seedRecipes } = await import('../../src/bootstrap/seed-recipes');
+    const before = await record();
+    await storeOf().set({ key: 'recipe-seed', value: { ...before, titles: (before.titles ?? []).filter((t) => t !== SEED[1].title) } });
+    expect(await seedRecipes(getStrapi())).toBe(0);
+    expect(await record()).toEqual({ ...before, titles: expect.arrayContaining(before.titles ?? []) });
+    expect((await record()).renames).toEqual(before.renames);
   });
 });
 
@@ -349,60 +439,46 @@ describe('seed library growth (batches after the first 25)', () => {
     }
   });
 
-  it('carry the batch 1 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(seed.length).toBeGreaterThanOrEqual(37);
-    expect(by['Filet with garlic mashed potatoes and asparagus']).toMatchObject({ caloriesPerServing: 590, proteinPerServing: 47 });
-    expect(by['Cheeseburger skillet macaroni']).toMatchObject({ caloriesPerServing: 620, proteinPerServing: 52, servings: 4 });
-    expect(by['Turkey meatballs in marinara with zucchini']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 40, servings: 4 });
-  });
-
-  it('carry the batch 2 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(seed.length).toBeGreaterThanOrEqual(50);
-    expect(by['Egg and potato breakfast bake']).toMatchObject({ caloriesPerServing: 350, proteinPerServing: 30, servings: 6 });
-    expect(by['Chocolate peanut butter protein shake']).toMatchObject({ caloriesPerServing: 400, proteinPerServing: 38 });
-    expect(by['Cottage cheese with pineapple and almonds']).toMatchObject({ caloriesPerServing: 280, proteinPerServing: 26 });
-  });
-
-  it('carry the batch 3 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(by['Tuna melt on whole wheat']).toMatchObject({ caloriesPerServing: 450, proteinPerServing: 44 });
-    expect(by['Tuna pasta salad with peas']).toMatchObject({ caloriesPerServing: 410, proteinPerServing: 35, servings: 4 });
-    expect(by['Beef and cheddar loaded baked potato']).toMatchObject({ caloriesPerServing: 570, proteinPerServing: 40 });
-  });
-
-  it('carry the batch 4 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(by['Spicy tuna cucumber bites']).toMatchObject({ caloriesPerServing: 180, proteinPerServing: 30 });
-    expect(by['No-bake chocolate peanut protein bars']).toMatchObject({ caloriesPerServing: 250, proteinPerServing: 18, servings: 8 });
-    expect(by['Spinach and cheese egg white bites']).toMatchObject({ caloriesPerServing: 170, proteinPerServing: 27, servings: 3 });
-  });
-
-  it('carry the batch 5 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(by['Salmon fried rice with peas and egg']).toMatchObject({ caloriesPerServing: 530, proteinPerServing: 50 });
-    expect(by['Turkey and rice stuffed peppers']).toMatchObject({ caloriesPerServing: 440, proteinPerServing: 36, servings: 4 });
-    expect(by['Turkey egg roll bowl']).toMatchObject({ caloriesPerServing: 370, proteinPerServing: 36 });
-  });
-
-  it('carry the batch 6 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(by['Big-batch beef and bean chili']).toMatchObject({ caloriesPerServing: 420, proteinPerServing: 43, servings: 6 });
-    expect(by['Beef and potato stew']).toMatchObject({ caloriesPerServing: 450, proteinPerServing: 44, servings: 5 });
-    expect(by['Salmon cakes with lemon dill sauce']).toMatchObject({ caloriesPerServing: 390, proteinPerServing: 47 });
+  it('every added recipe matches its recipes.sources.md heading and Total', () => {
+    const md = fs.readFileSync(path.join(__dirname, '../../data/recipes.sources.md'), 'utf8');
+    const batches = md.slice(md.indexOf('\n## Batch 1'));
+    const sections = batches.split('\n### ').slice(1);
+    const listed = new Map<string, { kcal: number; protein: number; servings: number; totalKcal: number; totalProtein: number }>();
+    for (const section of sections) {
+      const head = /^(.+): (\d+) kcal · (\d+) g protein per serving · \d+ min(?: · (\d+) servings)?\n/.exec(section);
+      const total = /\| \*\*Total(?: \(whole recipe\))?\*\* \| \| \*\*([\d.]+)\*\* \| \*\*([\d.]+)\*\* \|/.exec(section);
+      expect([section.split('\n')[0], head !== null, total !== null]).toEqual([section.split('\n')[0], true, true]);
+      if (!head || !total) continue;
+      // The Total is the sum of the rows above it; rows show kcal to 0 and protein to 1 decimal.
+      const rows = [...section.matchAll(/^\| (?!\*\*Total)[^|\n]+ \| [\d.~]+ \| (\d+) \| ([\d.]+) \| [^|\n]+ \|$/gm)];
+      expect([head[1], rows.length > 0]).toEqual([head[1], true]);
+      const rowKcal = rows.reduce((sum, m) => sum + Number(m[1]), 0);
+      const rowProtein = rows.reduce((sum, m) => sum + Number(m[2]), 0);
+      expect([head[1], Math.abs(rowKcal - Number(total[1])) <= 0.5 * rows.length + 0.01]).toEqual([head[1], true]);
+      expect([head[1], Math.abs(rowProtein - Number(total[2])) <= 0.05 * rows.length + 0.01]).toEqual([head[1], true]);
+      listed.set(head[1], {
+        kcal: Number(head[2]),
+        protein: Number(head[3]),
+        servings: head[4] ? Number(head[4]) : 1,
+        totalKcal: Number(total[1]),
+        totalProtein: Number(total[2]),
+      });
+    }
+    for (const r of added) {
+      const s = listed.get(r.title);
+      expect([r.title, s !== undefined]).toEqual([r.title, true]);
+      if (!s) continue;
+      expect([r.title, r.caloriesPerServing, r.proteinPerServing, r.servings]).toEqual([r.title, s.kcal, s.protein, s.servings]);
+      // The stored values are the Totals per serving, kcal to the nearest 10 and protein to the nearest 1 g (half up).
+      expect([r.title, Math.floor(s.totalKcal / s.servings / 10 + 0.5) * 10]).toEqual([r.title, s.kcal]);
+      expect([r.title, Math.floor(s.totalProtein / s.servings + 0.5)]).toEqual([r.title, s.protein]);
+    }
+    expect(listed.size).toBe(added.length);
   });
 
   it('batch 6 is all meal prep', () => {
     const batch6 = seed.slice(88, 100);
     expect(batch6).toHaveLength(12);
     for (const r of batch6) expect(r.tags).toContain('meal-prep');
-  });
-
-  it('carry the batch 7 values (spot checks against recipes.sources.md)', () => {
-    const by = Object.fromEntries(seed.map((r) => [r.title, r]));
-    expect(by['Tuna-stuffed mini sweet peppers']).toMatchObject({ caloriesPerServing: 200, proteinPerServing: 30 });
-    expect(by['Blueberry protein muffins']).toMatchObject({ caloriesPerServing: 270, proteinPerServing: 23, servings: 6 });
-    expect(by['Egg white and turkey English muffin sandwich']).toMatchObject({ caloriesPerServing: 330, proteinPerServing: 32 });
   });
 });
