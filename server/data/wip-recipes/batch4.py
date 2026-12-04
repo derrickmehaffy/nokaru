@@ -1,4 +1,4 @@
-PW = lambda q="1 scoop", g=31: (q, "PEScience vanilla protein powder", g, "powder", None)
+PW = lambda q="1 scoop", g=31: (q, "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)", g, "powder", f"{q} vanilla whey protein")
 RECIPES = [
  dict(title="Savory cottage cheese bowl with cucumber and tomato",
   summary="Cottage cheese as a savory snack: crisp cucumber, sweet tomatoes, black pepper and a pinch of everything seasoning.",
