@@ -53,6 +53,10 @@ async function seed(user: U) {
   }
   // Claude's change log (M7b): deleted with the account
   await strapi.db.query('api::mcp-change.mcp-change').create({ data: { owner: id, grantId: 1, tool: 'log_weight', type: 'weight', entryDocumentId: 'x', entryUpdatedAt: new Date() } });
+  // A confirmation Claude was waiting on (mcp-write.md §6a): deleted with the account
+  await strapi.db.query('api::mcp-confirm.mcp-confirm').create({
+    data: { owner: id, tokenHash: uuid().replace(/-/g, '').padEnd(64, '0'), grantId: 1, tool: 'delete_meal', argsHash: '0'.repeat(64), entryDocumentId: 'x', entryUpdatedAt: '0', expiresAt: new Date(Date.now() + 60_000) },
+  });
   return id;
 }
 

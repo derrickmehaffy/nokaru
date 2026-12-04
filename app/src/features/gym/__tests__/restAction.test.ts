@@ -31,6 +31,7 @@ import { liveDraft, OTHER_SESSION, SESSION, T0 } from '../live/testing';
 import { resetRestDoneCategory, setRestNotification } from '../notify';
 import {
   ACCOUNT_KEY,
+  adoptStoredTicks,
   LOG_PLANNED_ACTION,
   LOG_PLANNED_OPENS_APP,
   logPlannedTick,
@@ -287,6 +288,25 @@ describe('refused, silently', () => {
     expect(await handleRestActionResponse(press(data))).toBe('ticked');
   });
 
+  it("the stale limit is Security's 10 minutes, in minutes: past the rest's end plus its length, 10 min ticks, 10 min 1 s and 11 min don't", async () => {
+    // Literal minutes, not STALE_GRACE_MS: a longer grace (60 min) fails here. The rest is 90 s and
+    // ends at END (restingDraft), so the limit is END + 90 s + 10 min.
+    const rest = 90_000;
+    const pressAt = async (at: number) => {
+      wall = END - 60_000;
+      clearDraft();
+      const { data } = await schedule(restingDraft());
+      wall = at;
+      return handleRestActionResponse(press(data));
+    };
+    expect(await pressAt(END + rest + 10 * 60_000 - 1_000)).toBe('ticked');
+    expect(await pressAt(END + rest + 10 * 60_000)).toBe('ticked');
+    expect(await pressAt(END + rest + 10 * 60_000 + 1_000)).toBe('refused');
+    expect(doneCount(loadDraft())).toBe(doneCount(restingDraft()));
+    expect(await pressAt(END + rest + 11 * 60_000)).toBe('refused');
+    expect(doneCount(loadDraft())).toBe(doneCount(restingDraft()));
+  });
+
   it('a changed plan: the set\'s reps, its own weight, the lift\'s weight, a swap', async () => {
     const at = plannedNextSet(restingDraft(), restingDraft().rest)!;
     const edits: ((d: GymDraft) => GymDraft)[] = [
@@ -385,6 +405,34 @@ describe('refused, silently', () => {
     expect(fresh.nonce).not.toBe(old.nonce);
     expect(await handleRestActionResponse(press(old))).toBe('refused');
     expect(await handleRestActionResponse(press(fresh))).toBe('ticked');
+  });
+
+  it('an account wipe (clearGymAccountState) leaves no gym.restAction in kv, whatever else is there', async () => {
+    await schedule(restingDraft());
+    expect(Storage.getItemSync(REST_ACTION_KEY)).not.toBeNull();
+    clearGymAccountState();
+    expect(Storage.getItemSync(REST_ACTION_KEY)).toBeNull();
+    // A binding left without its draft (no draft to clear) goes too
+    await schedule(restingDraft());
+    Storage.removeItemSync(DRAFT_KEY);
+    clearGymAccountState();
+    expect(Storage.getItemSync(REST_ACTION_KEY)).toBeNull();
+  });
+
+  it('M17: a schedule that fails after arming leaves no armed nonce', async () => {
+    const d = restingDraft();
+    saveDraft(d);
+    crypto.getRandomBytes.mockClear();
+    notif.scheduleNotificationAsync.mockRejectedValueOnce(new Error('no alarm'));
+    await setRestNotification(d.rest!.endAt, 'Rest done', 'Next: Leg press', restActionPlan(d, d.rest!, () => null));
+    // It was armed (a nonce made) before the schedule threw…
+    expect(crypto.getRandomBytes).toHaveBeenCalledWith(16);
+    // …and nothing outlives the failure
+    expect(Storage.getItemSync(REST_ACTION_KEY)).toBeNull();
+    expect(Storage.getItemSync('gym.restNotifId')).toBeNull();
+    // The next schedule works as before
+    const { data } = await schedule(d);
+    expect(readRestAction()?.nonce).toBe(data.nonce);
   });
 
   it('a cancelled, skipped or ended rest (setRestNotification(null)): cleared at once', async () => {
@@ -537,6 +585,29 @@ describe('the toast\'s Undo (pure)', () => {
     expect(doneCount(undone)).toBe(doneCount(restingDraft()));
     expect(undone.rest).toBeNull();
     expect(undoNotifTicks(undone, ids)).toBe(undone);
+  });
+});
+
+describe('the open gym day takes a stored tick over (adoptStoredTicks)', () => {
+  const withSeq = (d: GymDraft, seq: number, reps?: number): GymDraft => ({
+    ...d,
+    notif: { seq, ticks: [] },
+    ...(reps === undefined ? {} : { exercises: { ...d.exercises, 'leg-press': { ...d.exercises['leg-press'], sets: d.exercises['leg-press'].sets.map((s) => ({ ...s, reps })) } } }),
+  });
+
+  it('only when the stored draft is ahead: the same seq is not adopted (the screen\'s own edits stay)', () => {
+    const mem = withSeq(restingDraft(), 2, 7);
+    // Same session, same notification count, different sets (the screen edited since): not adopted
+    expect(adoptStoredTicks(mem, withSeq(restingDraft(), 2, 12))).toBeNull();
+    expect(adoptStoredTicks(withSeq(restingDraft(), 0), restingDraft())).toBeNull();
+    // A press since (the count ahead): adopted
+    const ahead = withSeq(restingDraft(), 3, 12);
+    expect(adoptStoredTicks(mem, ahead)).toBe(ahead);
+    expect(adoptStoredTicks(restingDraft(), withSeq(restingDraft(), 1))).not.toBeNull();
+    // Behind, another session, or nothing stored: not adopted
+    expect(adoptStoredTicks(mem, withSeq(restingDraft(), 1, 12))).toBeNull();
+    expect(adoptStoredTicks(mem, withSeq(restingDraft({ clientId: OTHER_SESSION }), 5))).toBeNull();
+    expect(adoptStoredTicks(mem, null)).toBeNull();
   });
 });
 
