@@ -150,7 +150,7 @@ describe('per-area consent (M7a slice 1b): the grant stores exactly what was pic
     void verifier;
     return res;
   };
-  const NON_HEALTH = ['checkins', 'days_off', 'gym', 'meals', 'steps', 'targets', 'water', 'weights'];
+  const NON_HEALTH = ['checkins', 'days_off', 'gym', 'meals', 'recipes', 'steps', 'targets', 'water', 'weights'];
 
   it('"Allow (read only)": every non-health area at read, health areas none; the ceiling is the same; Advanced fields are ignored', async () => {
     await consentWith({ decision: 'allow', area_meals: 'none', area_gym: 'none' });
@@ -270,7 +270,7 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     expect(wider.body.error).toBe('invalid_scope');
   });
   describe('end to end: consent, token, tools/list, refresh (Claude listed only the read tools, 2026-12-01)', () => {
-    const READ_TOOLS = ['get_days', 'get_gym', 'get_next_session', 'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_workouts'];
+    const READ_TOOLS = ['find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_recipe', 'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_workouts'];
     const WRITE_TOOLS = ['delete_meal', 'log_meal', 'log_weight', 'mark_day_off', 'update_meal'];
     const names = async (at: string) => (await listTools(at)).map((t) => t.name).sort();
     /** Authorize (no `scope` param when undefined), consent with `fields`, exchange: the token answer. */
