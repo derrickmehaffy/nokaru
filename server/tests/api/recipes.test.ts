@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+
 import { Recipe, RecipeTag } from '../../src/shared/schemas';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -155,46 +158,65 @@ describe('ingredient wording changed after it was seeded', () => {
   const record = async () => ((await storeOf().get({ key: 'recipe-seed' })) ?? {}) as { titles?: string[]; renames?: string[] };
   const names = async (title: string) =>
     ((await recipeQuery().findOne({ where: { title }, select: ['ingredients'] })) as { ingredients: Array<{ qty: string; name: string }> }).ingredients;
+  const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
   it('the boot applied every rename: recorded once, and no recipe still has an old name', async () => {
     const { INGREDIENT_RENAMES } = await import('../../src/bootstrap/seed-recipes');
     expect((await record()).renames).toEqual(expect.arrayContaining(INGREDIENT_RENAMES.map((r) => r.id)));
     const all = (await recipeQuery().findMany({ select: ['ingredients'] })) as Array<{ ingredients: Array<{ name: string }> }>;
-    const old = new Set(INGREDIENT_RENAMES.map((r) => r.from));
-    expect(all.flatMap((r) => r.ingredients).filter((i) => old.has(i.name))).toEqual([]);
+    const old = new Set(INGREDIENT_RENAMES.map((r) => r.fromSha256));
+    expect(all.flatMap((r) => r.ingredients).filter((i) => old.has(sha256(i.name))).length).toBe(0);
+  });
+
+  // The old wording isn't written out anywhere: the check reads it from the file as first seeded.
+  // A shallow clone (CI) doesn't have that commit, so it runs where the history is (the QA gate).
+  const FIRST_SEEDED = '810c189a';
+  const hasHistory = (() => {
+    try {
+      execFileSync('git', ['cat-file', '-e', `${FIRST_SEEDED}^{commit}`], { cwd: __dirname, stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  (hasHistory ? it : it.skip)('each digest is of a name the seed really used', async () => {
+    const { INGREDIENT_RENAMES } = await import('../../src/bootstrap/seed-recipes');
+    const file = execFileSync('git', ['show', `${FIRST_SEEDED}:server/data/recipes.json`], { cwd: __dirname }).toString();
+    const used = new Set((JSON.parse(file) as Array<{ ingredients: Array<{ name: string }> }>).flatMap((r) => r.ingredients.map((i) => sha256(i.name))));
+    for (const r of INGREDIENT_RENAMES) expect({ id: r.id, used: used.has(r.fromSha256) }).toEqual({ id: r.id, used: true });
   });
 
   it('an install that has the old name gets the new one; an edited name, other lines and other fields stay; it runs once', async () => {
-    const { applyIngredientRenames, INGREDIENT_RENAMES } = await import('../../src/bootstrap/seed-recipes');
-    const [rename] = INGREDIENT_RENAMES;
+    const { applyIngredientRenames } = await import('../../src/bootstrap/seed-recipes');
+    // A rename of this test's own, so no real wording is needed
+    const OLD = 'Rename test: old wording';
+    const rename = { id: 'rename-test', fromSha256: sha256(OLD), to: 'Rename test: new wording' };
     const base = { ...SEED[0], summary: 'Rename test', steps: ['Mix.'] };
     const UNCHANGED = 'Rename test: as seeded';
     const EDITED = 'Rename test: edited in the admin';
-    const edited = `${rename.from}, 1 heaped scoop`;
+    const edited = `${OLD}, 1 heaped scoop`;
     await getStrapi().documents('api::recipe.recipe' as never).create({
-      data: { ...base, title: UNCHANGED, ingredients: [{ qty: '1 cup', name: 'milk' }, { qty: '1 scoop', name: rename.from }, { qty: '1', name: 'banana' }] },
+      data: { ...base, title: UNCHANGED, ingredients: [{ qty: '1 cup', name: 'milk' }, { qty: '1 scoop', name: OLD }, { qty: '1', name: 'banana' }] },
     } as never);
     await getStrapi().documents('api::recipe.recipe' as never).create({
       data: { ...base, title: EDITED, ingredients: [{ qty: '1 scoop', name: edited }] },
     } as never);
-    // An install from before the rename: its id isn't recorded yet
     const before = await record();
-    await storeOf().set({ key: 'recipe-seed', value: { ...before, renames: (before.renames ?? []).filter((id) => id !== rename.id) } });
 
-    expect(await applyIngredientRenames(getStrapi())).toBe(1);
+    expect(await applyIngredientRenames(getStrapi(), [rename])).toBe(1);
     expect(await names(UNCHANGED)).toEqual([{ qty: '1 cup', name: 'milk' }, { qty: '1 scoop', name: rename.to }, { qty: '1', name: 'banana' }]);
     expect(await names(EDITED)).toEqual([{ qty: '1 scoop', name: edited }]);
     expect(await recipeQuery().findOne({ where: { title: UNCHANGED }, select: ['summary', 'caloriesPerServing'] })).toMatchObject({
       summary: 'Rename test',
       caloriesPerServing: SEED[0].caloriesPerServing,
     });
-    // The seeded titles are kept next to the renames
-    expect(await record()).toEqual({ ...before, renames: expect.arrayContaining([rename.id]) });
+    // Recorded next to the seeded titles and the renames already applied
+    expect(await record()).toEqual({ ...before, renames: [...(before.renames ?? []), rename.id] });
 
     // A later boot changes nothing, even where an administrator put the old wording back
-    await recipeQuery().update({ where: { title: EDITED }, data: { ingredients: [{ qty: '1 scoop', name: rename.from }] } });
-    expect(await applyIngredientRenames(getStrapi())).toBe(0);
-    expect(await names(EDITED)).toEqual([{ qty: '1 scoop', name: rename.from }]);
+    await recipeQuery().update({ where: { title: EDITED }, data: { ingredients: [{ qty: '1 scoop', name: OLD }] } });
+    expect(await applyIngredientRenames(getStrapi(), [rename])).toBe(0);
+    expect(await names(EDITED)).toEqual([{ qty: '1 scoop', name: OLD }]);
 
     await recipeQuery().deleteMany({ where: { title: { $in: [UNCHANGED, EDITED] } } });
   });
