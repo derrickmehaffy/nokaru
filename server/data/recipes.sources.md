@@ -315,7 +315,7 @@ Onion powder is counted at garlic-powder values (both about 3.3–3.4 kcal/g).
 |---|---|---|---|---|
 | 2 large eggs | 100 | 143 | 12.6 | 171287 |
 | 1/4 cup 2% milk | 61 | 31 | 2.1 | 170870 |
-| 1/2 scoop PEScience vanilla protein powder | 15.5 | 60 | 12.0 | label value (check yours) |
+| 1/2 scoop vanilla whey protein | 15.5 | 60 | 12.0 | label value (check yours) |
 | 1/2 tsp cinnamon | 1 | 2 | 0.0 | 171320 |
 | 2 slices whole-wheat bread | 64 | 161 | 8.0 | 172688 |
 | 1/2 banana, sliced | 59 | 53 | 0.6 | 173944 |
@@ -352,7 +352,7 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
 | 1/2 cup rolled oats, blended to flour | 40 | 152 | 5.3 | 173904 |
-| 1 scoop PEScience vanilla protein powder | 31 | 120 | 24.0 | label value (check yours) |
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
 | 1 large egg | 50 | 72 | 6.3 | 171287 |
 | 1/3 cup 2% milk | 81 | 41 | 2.8 | 170870 |
 | 1/2 tsp baking powder | 2 | 2 | 0.0 | 172805 |
@@ -374,7 +374,7 @@ Most of the 60 minutes is hands-off oven time. Paprika is counted at garlic-powd
 ### Chocolate peanut butter protein shake: 400 kcal · 38 g protein per serving · 5 min
 | Ingredient | g | kcal | P g | FDC id |
 |---|---|---|---|---|
-| 1 scoop PEScience vanilla protein powder | 31 | 120 | 24.0 | label value (check yours) |
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
 | 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
 | 1 tbsp unsweetened cocoa powder | 5.4 | 12 | 1.1 | 169593 |
 | 1 tbsp peanut butter | 16 | 96 | 3.6 | 172470 |
