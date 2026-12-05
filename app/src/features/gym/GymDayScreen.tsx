@@ -42,6 +42,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, fonts, headline, label, title } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { Icon } from '@/ui/Icon';
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
 import { findGym, gymRefLabel, listGyms, updateGym } from '@/features/gyms/data';
@@ -1246,11 +1247,13 @@ function GymDay({
   const finishNow = () => {
     const left = setsLeft(draftRef.current);
     if (left === 0) return doSave();
-    Alert.alert(fmt('lift.finish.confirm', { n: left, setsWord: plural(left, 'set', 'sets') }), undefined, [
-      { text: copy['lift.finish.no'], style: 'cancel' },
-      { text: copy['lift.finish.yes'], onPress: doSave },
-    ]);
+    // Asks in the app's own sheet (UX review 1.7), not the stock Android dialog
+    setFinishLeft(left);
+    setFinishAsk(true);
   };
+  const [finishAsk, setFinishAsk] = useState(false);
+  // Kept after closing, so the title doesn't change while the sheet slides away
+  const [finishLeft, setFinishLeft] = useState(0);
 
   // Discard asks first in the app's own sheet (QA 2's audit: the stock Android alert, and a 56 dp
   // button under Finish one slip away): "Discard this session? Nothing is saved." Keep going / Discard.
@@ -2090,6 +2093,18 @@ function GymDay({
       {warmupSheet}
       {setWeightSheet}
       {warmupMenu}
+      <ConfirmSheet
+        open={finishAsk}
+        title={fmt('lift.finish.confirm', { n: finishLeft, setsWord: plural(finishLeft, 'set', 'sets') })}
+        confirm={copy['lift.finish.yes']}
+        cancel={copy['lift.finish.no']}
+        onConfirm={() => {
+          setFinishAsk(false);
+          doSave();
+        }}
+        onCancel={() => setFinishAsk(false)}
+        testID="finish-confirm"
+      />
       <AdaptiveSheet
         open={discardAsk}
         onClose={() => setDiscardAsk(false)}

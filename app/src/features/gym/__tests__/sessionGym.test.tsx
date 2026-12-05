@@ -2,7 +2,7 @@
  * G3: the gym chip, the picker and the trip on Move and in the logger; skipped slots
  * (brief §3.1, §3.4, §5, §6.1–§6.2). End to end through the real routes.
  */
-import { Alert, AppState, StyleSheet, type AppStateStatus } from 'react-native';
+import { AppState, StyleSheet, type AppStateStatus } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { act, fireEvent, isHiddenFromAccessibility, renderRouter, screen, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
@@ -32,6 +32,7 @@ import { gyms, type GymRow } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { copy } from '../copy';
 import { nextSequenceNo, saveSession } from '../data';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { estimateMinutes } from '../preview';
@@ -42,6 +43,11 @@ import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readi
 import { workoutSessions } from '../schema';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 
+/** Finish, with sets left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves. */
+async function finishAndSave() {
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
+}
 /** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
 async function expand(slot: string) {
   const row = screen.queryByTestId(`row-${slot}`);
@@ -562,7 +568,6 @@ describe('the logger', () => {
 
   it('finish confirm counts sets in non-skipped slots only', async () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await openMove();
     await startSession();
     const d = loadDraft()!;
@@ -571,7 +576,7 @@ describe('the logger', () => {
       .reduce((n, e) => n + e.sets.filter((s) => !s.warmup).length, 0);
     expect(expected).toBeGreaterThan(0);
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(alert.mock.calls[0][0]).toBe(`${expected} sets left. Finish anyway?`);
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${expected} sets left. Finish anyway?`)).toBeOnTheScreen();
   });
 
   it('the review shows the slot not possible here as "Skipped", in words, with no icon or colour', async () => {
@@ -579,14 +584,13 @@ describe('the logger', () => {
     const equipment = { ...PRESETS['big-box'] } as Record<string, unknown>;
     for (const family of ['seated-row', 'cable', 'dumbbells']) delete equipment[family];
     addGym('Studio', { equipment: equipment as GymRow['equipment'], preset: null, isDefault: true });
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
     await openMove();
     await startSession();
     const skipped = Object.values(loadDraft()!.exercises).filter((e) => e.exercise === null).length;
     expect(skipped).toBe(1);
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     // After Finish the session's review replaces the gym day (the "Session saved" summary)
     const line = await screen.findByTestId('review-skipped-seated-row');
     expect(line).toHaveTextContent(/Skipped$/);
@@ -596,25 +600,23 @@ describe('the logger', () => {
   });
 
   it('a session with nothing skipped shows no skipped slot in its review', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
     await openMove();
     await startSession();
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     expect(await screen.findByTestId('session-review')).toBeOnTheScreen();
     expect(screen.queryAllByTestId(/^review-skipped-/)).toEqual([]);
   });
 
   it("skipped slots don't move sequenceNo or planWeek", async () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
     await openMove();
     await startSession();
     expect(loadDraft()?.sequenceNo).toBe(1);
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const [row] = db.select().from(workoutSessions).all();
     // Session 1, week 1, exactly as in phase 1; the next session is 2.
     expect(row).toMatchObject({ sequenceNo: 1, planWeek: 1 });
