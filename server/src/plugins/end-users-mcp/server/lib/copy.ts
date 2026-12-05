@@ -27,7 +27,7 @@ export const COPY = {
   'consent.level.read': 'Read',
   'consent.level.write': 'Read and write',
   // M7b (mcp-write.md §7): shown with the write choices, which only the write scope offers
-  'consent.write': 'With write, {client} can log meals, weigh-ins and days off, and change or delete meals. It can’t change your weights, days off or targets. You can see and undo every change in {resource}.',
+  'consent.write': 'With write, {client} can log meals, weigh-ins and days off, add recipes, and change or delete meals and your own recipes. It can’t change your weights, days off or targets, or the recipe library. You can see and undo every change in {resource}.',
   'consent.allowReadWrite': 'Allow (read & write)',
   // The gym connector (mcp-live-gym.md §7): its own screen, which names it and says what it can and can't do
   'consent.gym.title': 'Let {client} connect to {resource}?',
@@ -78,8 +78,12 @@ export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
  * that names activities (a test checks this one is there).
  */
 export const CONSENT_AREAS_WORDING_VERSION = 'draft-C-areas-2026-12-04';
-/** The wording version of a per-area consent that granted a `write` level (`draft-B-…-12-01` before the Recipes row; `draft-A-areas-write-2026-12-01` was M7b's). */
-export const CONSENT_WRITE_WORDING_VERSION = 'draft-C-areas-write-2026-12-04';
+/**
+ * The wording version of a per-area consent that granted a `write` level. `draft-D`: the write
+ * section names recipes (mcp-recipes.md §4); `draft-C-…-12-04` added the Recipes row,
+ * `draft-B-…-12-01` was before it, and `draft-A-areas-write-2026-12-01` was M7b's.
+ */
+export const CONSENT_WRITE_WORDING_VERSION = 'draft-D-areas-write-2026-12-05';
 
 /**
  * The wording version of the gym connector's consent (mcp-live-gym.md §7): the only screen that names

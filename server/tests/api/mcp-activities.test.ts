@@ -56,7 +56,7 @@ const listAs = async (areas: Record<string, string> | null, version: string | nu
 it('the allowlist holds the plugin’s current per-area wording versions, and every earlier one that named activities', () => {
   expect(ACTIVITY_CONSENT_VERSIONS).toEqual(expect.arrayContaining([CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION]));
   // draft-B named activities first; draft-C added the Recipes row (mcp-recipes.md §1). Nothing else
-  expect([...ACTIVITY_CONSENT_VERSIONS].sort()).toEqual(['draft-B-areas-2026-12-01', 'draft-B-areas-write-2026-12-01', 'draft-C-areas-2026-12-04', 'draft-C-areas-write-2026-12-04']);
+  expect([...ACTIVITY_CONSENT_VERSIONS].sort()).toEqual(['draft-B-areas-2026-12-01', 'draft-B-areas-write-2026-12-01', 'draft-C-areas-2026-12-04', 'draft-C-areas-write-2026-12-04', 'draft-D-areas-write-2026-12-05']);
 });
 
 it.each([

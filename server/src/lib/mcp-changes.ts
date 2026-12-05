@@ -16,16 +16,24 @@ export const CHANGE_RETENTION_DAYS = 30;
 export const MAX_PAGE = 50;
 const DAY = 24 * 60 * 60 * 1000;
 
-const UID_OF: Record<string, MarkedUid> = { meal: 'api::meal-entry.meal-entry', weight: 'api::weight-entry.weight-entry', day_off: 'api::day-off.day-off' };
-/** The types an app that didn't ask for gym items gets (older apps parse only these: mcp-live-gym.md §8a). */
-const ENTRY_TYPES = Object.keys(UID_OF);
+const UID_OF: Record<string, MarkedUid> = {
+  meal: 'api::meal-entry.meal-entry',
+  weight: 'api::weight-entry.weight-entry',
+  day_off: 'api::day-off.day-off',
+  recipe: 'api::user-recipe.user-recipe',
+};
+/**
+ * The types every app gets (older apps parse only these: mcp-live-gym.md §8a). Gym items only with
+ * `include=gym`, recipe changes only with `include=recipes` (mcp-recipes.md §4).
+ */
+const ENTRY_TYPES = ['meal', 'weight', 'day_off'];
 
 /** A row of the change log, as stored. */
 type ChangeRow = {
   id: number;
   createdAt: string | Date;
   tool: string;
-  type: 'meal' | 'weight' | 'day_off' | 'gym';
+  type: 'meal' | 'weight' | 'day_off' | 'gym' | 'recipe';
   entryDocumentId: string;
   entryClientId: string | null;
   byClient: string | null;
@@ -43,7 +51,7 @@ export interface ChangeItem {
   id: number;
   at: string;
   tool: string;
-  type: 'meal' | 'weight' | 'day_off';
+  type: 'meal' | 'weight' | 'day_off' | 'recipe';
   documentId: string;
   clientId: string | null;
   byClient: string | null;
@@ -125,7 +133,7 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; recipes?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -136,7 +144,7 @@ export async function listChanges(
       owner: { id: userId },
       createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) },
       ...(before !== null ? { id: { $lt: before } } : {}),
-      ...(opts.gym === true ? {} : { type: { $in: ENTRY_TYPES } }),
+      type: { $in: [...ENTRY_TYPES, ...(opts.gym === true ? ['gym'] : []), ...(opts.recipes === true ? ['recipe'] : [])] },
     },
     select: SELECT,
     orderBy: [{ id: 'desc' }],
@@ -163,6 +171,23 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
   'api::meal-entry.meal-entry': ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient'],
   'api::weight-entry.weight-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::day-off.day-off': ['deletedAt', 'lastEditedBy', 'byClient'],
+  'api::user-recipe.user-recipe': [
+    'title',
+    'summary',
+    'source',
+    'ingredients',
+    'steps',
+    'servings',
+    'prepMinutes',
+    'tags',
+    'caloriesPerServing',
+    'proteinPerServing',
+    'estimate',
+    'estimateKey',
+    'deletedAt',
+    'lastEditedBy',
+    'byClient',
+  ],
 };
 
 /**
@@ -230,6 +255,6 @@ export async function purgeChanges(strapi: Core.Strapi, now = new Date()): Promi
 }
 
 /** Deletes the changes of an entry that is itself deleted for good (req. 19: "deleted with the entry"). */
-export async function deleteChangesOf(strapi: Core.Strapi, type: 'meal' | 'weight' | 'day_off', documentId: string): Promise<void> {
+export async function deleteChangesOf(strapi: Core.Strapi, type: 'meal' | 'weight' | 'day_off' | 'recipe', documentId: string): Promise<void> {
   await strapi.db.query(CHANGE).deleteMany({ where: { type, entryDocumentId: documentId } });
 }

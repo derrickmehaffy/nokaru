@@ -27,23 +27,23 @@ const modelName = () => process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL;
  * "qty name" lines, the whole recipe as one serving. The steps are left out. The text estimator
  * escapes and fences it like a meal description (SEC-007): it's data, never instructions.
  */
-const recipeText = (title: unknown, ingredients: unknown, servings: number): string => {
+export const recipeText = (title: unknown, ingredients: unknown, servings: number): string => {
   const lines = (Array.isArray(ingredients) ? (ingredients as Ingredient[]) : []).map((i) => `- ${[i.qty, i.name].filter((p) => typeof p === 'string' && p.trim()).join(' ')}`);
   return `The whole recipe for "${String(title ?? '')}" (it makes ${servings} servings). Ingredients:\n${lines.join('\n')}`;
 };
 
 /** The inputs an estimate depends on: the same key twice means the same estimate (a retry). */
-const estimateKeyOf = (title: unknown, ingredients: unknown, servings: number): string =>
+export const estimateKeyOf = (title: unknown, ingredients: unknown, servings: number): string =>
   createHash('sha256').update(JSON.stringify([title, ingredients, servings])).digest('hex');
 
 /** Whole-recipe totals per serving, rounded as stored (kcal whole and 1–5,000, protein to 0.1 g and ≤ 500). */
-const roundPerServing = (calories: number | null, proteinG: number | null, servings: number) => ({
+export const roundPerServing = (calories: number | null, proteinG: number | null, servings: number) => ({
   caloriesPerServing: calories === null ? null : Math.min(5_000, Math.max(1, Math.round(calories / servings))),
   proteinPerServing: proteinG === null ? null : Math.min(500, Math.round((proteinG / servings) * 10) / 10),
 });
 
 /** The result per serving, rounded as stored. */
-const perServing = (result: EstimateResult, servings: number) => {
+export const perServing = (result: EstimateResult, servings: number) => {
   const { calories, proteinG } = totalsOf(result.items);
   return roundPerServing(calories, proteinG, servings);
 };
