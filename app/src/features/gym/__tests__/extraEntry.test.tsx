@@ -6,7 +6,7 @@
  * - Move: the same "Extra: core and stretch · about 8 min" label as the gym day's row, on a day with no gym session (none open, no strength
  *   session saved today), once the readiness check is cleared.
  */
-import { Alert, AppState, PixelRatio, StyleSheet, Vibration, type AppStateStatus } from 'react-native';
+import { AppState, PixelRatio, StyleSheet, Vibration, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -19,7 +19,7 @@ import { createGym } from '@/features/gyms/data';
 import { useGymChoice } from '@/state/gymChoice';
 import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { fmt } from '../copy';
+import { copy, fmt } from '../copy';
 import { EXTRA_MINUTES } from '../extra';
 import { saveSession } from '../data';
 import { createDraft, DRAFT_KEY, loadDraft, saveDraft, toSessionInput } from '../draft';
@@ -145,7 +145,6 @@ describe('the gym day: the extra row after the finisher', () => {
 
   it("opening it changes nothing: the draft, Finish's sets left, what a save stores, the live snapshot, the outbox", async () => {
     createGym(db, { name: 'Big box', preset: 'big-box', isDefault: true });
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     const onOpenExtra = jest.fn();
     await openGymDay(onOpenExtra);
     // A set ticked, so the draft has something in it.
@@ -156,8 +155,11 @@ describe('the gym day: the extra row after the finisher', () => {
     const sessionBefore = JSON.stringify(toSessionInput(draft, T0));
     const queued = db.select().from(outbox).all().length;
     await fireEvent.press(screen.getByTestId('finish-save'));
-    const finishBefore = alert.mock.calls.at(-1)?.[0];
+    // Finish asks in the app's own sheet (ConfirmSheet); Keep going closes it, nothing saved
+    const finishBefore = screen.getByTestId('finish-confirm-title').props.children as string;
     expect(finishBefore).toMatch(/sets? left/);
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.no'] }));
+    expect(screen.queryByTestId('finish-confirm-panel')).toBeNull();
 
     await fireEvent.press(screen.getByTestId('extra-row'));
     expect(onOpenExtra).toHaveBeenCalledTimes(1);
@@ -169,7 +171,7 @@ describe('the gym day: the extra row after the finisher', () => {
     expect(sessionBefore).not.toMatch(/extra|core|stretch/i);
     expect(db.select().from(outbox).all().length).toBe(queued);
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(alert.mock.calls.at(-1)?.[0]).toBe(finishBefore);
+    expect(screen.getByTestId('finish-confirm-title').props.children).toBe(finishBefore);
   });
 });
 

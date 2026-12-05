@@ -152,6 +152,20 @@ describe('seed data conventions', () => {
       expect(r.summary).not.toMatch(/unverified|assume/i);
     }
   });
+
+  it('the protein powder uses the one generic line, and every added powder recipe has the per-scoop summary', () => {
+    const line = "vanilla whey protein (about 120 kcal / 24 g protein; check your scoop's label)";
+    const sentence = "Macros use about 120 kcal and 24 g protein per scoop; check your tub's label.";
+    seed.forEach((r, i) => {
+      const lines = r.ingredients.filter((ing) => /protein powder|whey protein/.test(ing.name));
+      expect([r.title, lines.every((ing) => ing.name === line)]).toEqual([r.title, true]);
+      expect([r.title, /\d+ g scoop/.test(JSON.stringify([r.summary, r.ingredients]))]).toEqual([r.title, false]);
+      // The first 25 are the first seed and stay as shipped; the recipes after them say it in the summary.
+      if (i >= 25 && (lines.length > 0 || r.tags.includes('protein-powder'))) {
+        expect([r.title, r.summary.includes(sentence)]).toEqual([r.title, true]);
+      }
+    });
+  });
 });
 
 describe('ingredient wording changed after it was seeded', () => {
@@ -410,6 +424,56 @@ const SHIPPED_TITLES: readonly string[] = [
   "Steak gyro plates with tzatziki",
   "Cajun chicken and pepper pasta",
   "Garlic butter steak and broccoli bites",
+  "Banana bread protein loaf",
+  "Tortilla breakfast pizza",
+  "Peanut butter toast with an iced protein latte",
+  "Spinach and feta cottage cheese egg bake",
+  "Tuna salad on whole-wheat crackers",
+  "Warm cottage cheese queso with tortilla chips",
+  "Turkey and pepper jack pinwheels",
+  "Spicy tuna rice cakes",
+  "Teriyaki turkey meatballs with rice and broccoli",
+  "Greek turkey meatball orzo bowls",
+  "Steak and potato meal-prep boxes",
+  "Italian turkey pasta salad",
+  "Taco beef stuffed sweet potatoes",
+  "Turkey breakfast burrito bowl",
+  "Steak and egg English muffin sandwich",
+  "Chocolate protein milk",
+  "Roast beef pickle roll-ups",
+  "Peanut butter protein dip with apple slices",
+  "Cottage cheese stuffed mini peppers",
+  "Turkey taco pasta skillet",
+  "Turkey meatballs in creamy gravy with egg noodles",
+  "Beef and broccoli noodles",
+  "Beef burrito skillet with rice",
+  "Tuna, egg and potato salad plate",
+  "BBQ beef sliders with crunchy slaw",
+  "Pumpkin spice protein muffins",
+  "Egg migas with salsa and cheddar",
+  "Turkey, pepper and cheddar egg bites",
+  "Maple turkey waffle breakfast sandwich",
+  "Cottage cheese toast with cinnamon apples",
+  "Buffalo chicken dip with celery and carrots",
+  "Turkey caprese skewers",
+  "Cottage cheese pizza bowl",
+  "Honey mustard turkey and pretzel snack box",
+  "Peanut turkey noodles with crunchy vegetables",
+  "Beef kofta with couscous and cucumber salad",
+  "Turkey lasagna soup",
+  "Beef picadillo with rice",
+  "Sheet-pan beef nachos",
+  "Greek turkey burgers with cucumber salad",
+  "Beef keema with peas and rice",
+  "Turkey tikka masala with rice",
+  "Masala omelet with toast",
+  "Protein chai latte",
+  "Korean-style beef bulgogi bowls",
+  "Crispy sesame tofu and edamame rice bowls",
+  "Turkey shawarma pitas with hummus",
+  "Lentil, tuna and feta salad",
+  "Lemon salmon and chickpea salad",
+  "Whipped cottage cheese hummus with pita and peppers",
 ];
 
 it('every shipped title is still in data/recipes.json (seeded titles are never renamed or removed)', () => {

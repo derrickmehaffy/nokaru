@@ -5,8 +5,8 @@ Use this for every APK that goes to a real phone, including prototypes. The PM d
 ## 1. Source
 - [ ] Every PR that should ship is QA-approved and merged into `main`, and CI (`app-checks`) is green on `main`.
 - [ ] The build is made from a **clean checkout of `origin/main`**, never from a feature branch or a local merge. Record the commit SHA.
-- [ ] The server it talks to is live and on the matching `main`. `GET https://api.nokaru.app/api/health` answers `ok: true`, and its `commit` is the expected one or newer.
-- [ ] The server has every server change the app relies on. Phase 2 gyms need `6b46e82` (#34 workout-session.gymId, which includes #33 gyms) or newer: the server rejects unknown `fields[]`, so an older server fails every session save. If `/api/health` reports `commit: unknown`, confirm the deployed commit another way before building.
+- [ ] The server it talks to is live and has this release's server code: the release's cut commit is promoted to `production`, and production-verify is green for production's head (`/api/health`'s `source` matches). release-publish refuses otherwise once `production` exists ([release-github.md](release-github.md), step 6).
+- [ ] The server has every server change the app relies on. Phase 2 gyms need `6b46e82` (#34 workout-session.gymId, which includes #33 gyms) or newer: the server rejects unknown `fields[]`, so an older server fails every session save. Promoting the cut (or a later main commit) carries them; production-verify confirms the deploy, since `commit` is often `unknown` on Cloud.
 
 ## 2. Build
 - [ ] **Or release it on GitHub** (the usual way): the PM runs `release-prepare`, the release PR is merged, and the owner approves the build. That does sections 2 and 3 and publishes the APK as a GitHub Release ([`release-github.md`](release-github.md)). Then carry on at section 4 with that APK.

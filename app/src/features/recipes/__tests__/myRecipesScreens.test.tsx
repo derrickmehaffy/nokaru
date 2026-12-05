@@ -278,3 +278,32 @@ describe('a recipe of yours', () => {
     expect(useProfile.getState().profile?.favoriteRecipes).toEqual([]);
   });
 });
+
+describe('Added by Claude (mcp-recipes.md §4)', () => {
+  const seed = () => {
+    db.insert(userRecipes)
+      .values([
+        row('c1', { documentId: 'ur1', title: 'Chicken chili', caloriesPerServing: 520, proteinPerServing: 41, addedBy: 'mcp' }),
+        row('c2', { documentId: 'ur2', title: 'Lentil soup', caloriesPerServing: 310, proteinPerServing: 18 }),
+      ])
+      .run();
+  };
+
+  it('a recipe Claude added says so on its row; your own typed one does not', async () => {
+    seed();
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByText('Your recipe · Added by Claude')).toBeOnTheScreen();
+    expect(screen.getAllByText('Your recipe')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /^Chicken chili, your recipe, added by Claude, / })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Lentil soup, your recipe, \d/ })).toBeOnTheScreen();
+  });
+
+  it('the detail screen shows the badge only on the one Claude added', async () => {
+    seed();
+    await renderRouter(routes, { initialUrl: '/recipe/ur1' });
+    expect(await screen.findByTestId('recipe-added-by')).toHaveTextContent(/Added by Claude/);
+    await renderRouter(routes, { initialUrl: '/recipe/ur2' });
+    await screen.findByText('Lentil soup');
+    expect(screen.queryByTestId('recipe-added-by')).toBeNull();
+  });
+});

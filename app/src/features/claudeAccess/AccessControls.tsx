@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { twoStepEnabled } from '@/auth/twoStep';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useNetwork } from '@/state/network';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -10,13 +11,13 @@ import { Icon } from '@/ui/Icon';
 import { setAccess, type ConnectedApp, type StepUp } from './api';
 import {
   applyPreset,
-  AREAS,
   choicesFor,
   currentOption,
   levelOf,
   presetReachable,
   raisesBetween,
   raiseWords,
+  shownAreas,
   unknownAreas,
   type Level,
   type Levels,
@@ -83,6 +84,9 @@ export function AccessControls({ app, onChanged }: { app: ConnectedApp & { areas
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // Subscribed so the Recipes row appears as soon as app-config says the server has the area.
+  useAppConfig((st) => st.mcpRecipesArea);
+  const areas = shownAreas();
   const option = currentOption(app.areas, app.ceiling);
   const canWrite = presetReachable('read_write_all', app.ceiling);
   const disabled = offline || busy;
@@ -176,9 +180,9 @@ export function AccessControls({ app, onChanged }: { app: ConnectedApp & { areas
       </Pressable>
       {open ? (
         <View testID={`claude-areas-${app.id}`} style={{ gap: 6 }}>
-          {AREAS.map((a, i) => (
+          {areas.map((a, i) => (
             <View key={a.id}>
-              {a.health && !AREAS[i - 1]?.health ? (
+              {a.health && !areas[i - 1]?.health ? (
                 <Text accessibilityRole="header" style={[label, { color: t.muted, marginTop: 8 }]}>
                   {accessCopy.health}
                 </Text>

@@ -56,7 +56,7 @@ const weighIn = {
   clientId: 'a5c4d1b2-6e7f-4182-9dce-3f4a5b6c7d8e',
   measuredAt: '2026-11-28T13:00:00.000Z',
   localDate: '2026-11-28',
-  weightKg: 90.9,
+  weightKg: 70.9,
   source: 'manual',
 } as const;
 
@@ -71,8 +71,8 @@ const profile = {
   birthDate: '1968-11-23',
   sex: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 70,
-  startWeightKg: 88,
+  goalWeightKg: 50,
+  startWeightKg: 68,
   startDate: '2026-11-28',
   calorieTarget: null,
   units: 'imperial',
@@ -105,7 +105,7 @@ describe('schemas accept the sample day', () => {
     expect(MealItem.safeParse({ ...lunch.items[0], proteinG: -1 }).success).toBe(false);
   });
 
-  it('WeightEntryInput and WeightEntry: a 90.9 kg weigh-in', () => {
+  it('WeightEntryInput and WeightEntry: a 70.9 kg weigh-in', () => {
     expect(WeightEntryInput.safeParse(weighIn).success).toBe(true);
     expect(WeightEntry.safeParse({ ...weighIn, ...meta, deletedAt: null }).success).toBe(true);
   });

@@ -90,7 +90,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0027 in order, 0027_gym_repeats last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0028 in order, 0028_recipe_added_by last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -121,8 +121,9 @@ describe('migrations (append-only)', () => {
       '0025_body_measurements',
       '0026_body_photos',
       '0027_gym_repeats',
+      '0028_recipe_added_by',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -131,7 +132,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql', '0024_recipe_source.sql', '0025_body_measurements.sql', '0026_body_photos.sql', '0027_gym_repeats.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql', '0024_recipe_source.sql', '0025_body_measurements.sql', '0026_body_photos.sql', '0027_gym_repeats.sql', '0028_recipe_added_by.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -281,6 +282,20 @@ describe('migrations (append-only)', () => {
     );
   });
 
+  it('0028 only adds the nullable "Added by Claude" mark to user_recipes (mcp-recipes.md §4)', () => {
+    expect(statements('0028_recipe_added_by.sql')).toEqual(['ALTER TABLE `user_recipes` ADD `addedBy` text;']);
+  });
+
+  it('upgrading a 0027 database to 0028 keeps every recipe, none marked as added by Claude', () => {
+    const h = memoryDbUpTo('0027_gym_repeats');
+    h.db.run(sql`insert into user_recipes (clientId, documentId, updatedAt, title, ingredients, steps, servings, prepMinutes, tags, source)
+      values ('a8000000-0000-4000-8000-000000000002', 'urdoc2', ${T}, 'Soup', '[{"qty":"1 cup","name":"Lentils"}]', '[]', 4, 30, '[]', 'Imported from a photo')`);
+    const before = h.db.all<Record<string, unknown>>(sql`select * from user_recipes`);
+    expect(before).toHaveLength(1);
+    h.upgrade();
+    expect(h.db.all(sql`select * from user_recipes`)).toEqual(before.map((r) => ({ ...r, addedBy: null })));
+  });
+
   it('upgrading a 0023 database to 0024 keeps every recipe, with no source yet', () => {
     const h = memoryDbUpTo('0023_sleep_nights');
     h.db.run(sql`insert into user_recipes (clientId, documentId, updatedAt, title, ingredients, steps, servings, prepMinutes, tags)
@@ -288,7 +303,7 @@ describe('migrations (append-only)', () => {
     const before = h.db.all<Record<string, unknown>>(sql`select * from user_recipes`);
     expect(before).toHaveLength(1);
     h.upgrade();
-    expect(h.db.all(sql`select * from user_recipes`)).toEqual(before.map((r) => ({ ...r, source: null })));
+    expect(h.db.all(sql`select * from user_recipes`)).toEqual(before.map((r) => ({ ...r, source: null, addedBy: null })));
   });
 
   it('0020 only adds the nullable receipt mark to meal_entries', () => {

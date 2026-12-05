@@ -100,8 +100,11 @@ describe('find_recipes', () => {
 
   it('searches the library and the user’s own recipes; the user’s text is userTitle', async () => {
     const out = okOf(await callTool(token, 'find_recipes', { search: 'lentil' }));
-    expect(out.recipes).toEqual([expect.objectContaining({ documentId: soup.documentId, source: 'mine', userTitle: 'Test lentil soup', caloriesPerServing: 380, proteinPer100Kcal: 6.3 })]);
-    expect(out.recipes[0].title).toBeUndefined();
+    // The library has lentil recipes too, so check the user's own matches and that the library was searched.
+    const mine = out.recipes.filter((r: { source: string }) => r.source === 'mine');
+    expect(mine).toEqual([expect.objectContaining({ documentId: soup.documentId, source: 'mine', userTitle: 'Test lentil soup', caloriesPerServing: 380, proteinPer100Kcal: 6.3 })]);
+    expect(mine[0].title).toBeUndefined();
+    expect(out.recipes.some((r: { source: string; title?: string }) => r.source === 'library' && /lentil/i.test(r.title ?? ''))).toBe(true);
     const lib = okOf(await callTool(token, 'find_recipes', { search: 'steak eggs', from: 'library' }));
     expect(lib.recipes.map((r: { title: string }) => r.title)).toContain('Steak and eggs');
     expect(lib.recipes.every((r: { source: string }) => r.source === 'library')).toBe(true);

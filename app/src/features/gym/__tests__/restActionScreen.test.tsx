@@ -6,8 +6,8 @@
  * rest's end, Finish, Discard); the fallback (a response the app was opened with) runs the same
  * handler, and opening alone never ticks; the live snapshot republishes after a notification tick.
  */
-import { Alert, AppState, Vibration, type AppStateStatus } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState, Vibration, type AppStateStatus } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -67,6 +67,9 @@ jest.mock('expo-notifications', () => ({
 }));
 const notif = jest.requireMock<Record<string, jest.Mock>>('expo-notifications');
 jest.mock('../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
+// The set-tick haptic (gym/haptics.ts): only a tap on a working set's row asks for one.
+jest.mock('../haptics', () => ({ setTickHaptic: jest.fn() }));
+const setTickHaptic = (jest.requireMock('../haptics') as { setTickHaptic: jest.Mock }).setTickHaptic;
 const mockServer: { current: FakeLiveServer | null } = { current: null };
 jest.mock('../live/api', () => ({
   liveApi: {
@@ -82,6 +85,11 @@ let db: Db;
 let appHandlers: ((s: AppStateStatus) => void)[];
 let appState: AppStateStatus;
 
+/** Finish, with sets left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves. */
+async function finishAndSave() {
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
+}
 beforeEach(() => {
   mockSecure.set('auth.token', 'test-session-token');
   jest.useFakeTimers({ now: NOW });
@@ -108,7 +116,6 @@ beforeEach(() => {
     if (type === 'change') appHandlers.push(handler as (s: AppStateStatus) => void);
     return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
   });
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.finish.yes'])?.onPress?.());
   jest.spyOn(Vibration, 'vibrate').mockImplementation(() => undefined);
 });
 afterEach(async () => {
@@ -203,6 +210,31 @@ describe('a press, the gym day open', () => {
     await flush();
     expect(legSets()[1].done).toBe(true);
     expect(legSets()[1].fromNotification).toBe(true);
+  });
+
+  it('a working set ticked from the notification: no haptic; the next working set tapped: one', async () => {
+    setTickHaptic.mockClear();
+    await tapFirst();
+    // Leg press's warm-ups by tap: no haptic (warm-ups never give one).
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await flush();
+    expect(legSets().slice(0, 2).map((s) => [s.warmup, s.done])).toEqual([
+      [true, true],
+      [true, true],
+    ]);
+    expect(setTickHaptic).not.toHaveBeenCalled();
+    // "Log as planned" for the first working set.
+    const c = lastContent();
+    expect(c.data.setKey).not.toMatch(/:w\d$/);
+    expect(await act(() => handleRestActionResponse(press(c.data)))).toBe('ticked');
+    await flush();
+    expect(legSets()[2]).toMatchObject({ warmup: false, done: true, fromNotification: true });
+    expect(setTickHaptic).not.toHaveBeenCalled();
+    // The next working set by tap: one.
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-3'));
+    await flush();
+    expect(legSets()[3]).toMatchObject({ warmup: false, done: true });
+    expect(setTickHaptic).toHaveBeenCalledTimes(1);
   });
 
   it("the toast's Undo unticks the set and ends the rest it started; the nonce goes with it", async () => {
@@ -312,7 +344,7 @@ describe('a press with the app in the background', () => {
     await flush();
     expect(legSets()[1].fromNotification).toBe(true);
     expect(loadDraft()!.notif!.ticks.every((t) => !t.shown)).toBe(true);
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     await flush();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     useGymsNotice.setState({ toast: null, seq: 0 });
@@ -384,7 +416,7 @@ describe("the screen's own rest changes kill the nonce", () => {
 
   it('Finish: cleared, and no draft to tick', async () => {
     const c = await tapFirst();
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     await flush();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     expect(readRestAction()).toBeNull();
