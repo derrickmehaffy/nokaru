@@ -11,7 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { useGymsNotice } from '@/features/gyms/notice';
+import { UNDO_TOAST_MS, useGymsNotice } from '@/features/gyms/notice';
 import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../../copy';
@@ -47,6 +47,9 @@ jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
 jest.mock('../../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
+// The set-tick haptic (gym/haptics.ts): a voice tick has no touch to confirm, so it never asks for one.
+jest.mock('../../haptics', () => ({ setTickHaptic: jest.fn() }));
+const setTickHaptic = (jest.requireMock('../../haptics') as { setTickHaptic: jest.Mock }).setTickHaptic;
 // The screen's endpoints go to the in-memory server.
 const mockServer: { current: FakeLiveServer | null } = { current: null };
 jest.mock('../api', () => ({
@@ -66,6 +69,7 @@ let appHandlers: ((s: AppStateStatus) => void)[];
 
 beforeEach(async () => {
   await liveFlushing();
+  setTickHaptic.mockClear();
   setClock(() => NOW);
   db = createDb('memory');
   server = createFakeLiveServer();
@@ -176,6 +180,9 @@ describe('polling and applying', () => {
     expect(StyleSheet.flatten(layer.props.style).bottom).toBeGreaterThan(0);
     // Republished: the set is no longer queued
     await waitFor(() => expect(puts()[puts().length - 1].queue).not.toContainEqual(LEG_SET1));
+    // A working set, ticked by voice: no haptic (only a tap on the row gives one).
+    expect(stored().exercises['leg-press'].sets[row].warmup).toBe(false);
+    expect(setTickHaptic).not.toHaveBeenCalled();
   });
 
   it("the toast's Undo unticks those sets on the phone, ends the rest they started, and republishes; the command stays applied", async () => {
@@ -195,6 +202,31 @@ describe('polling and applying', () => {
     expect(screen.queryByTestId(`voice-leg-press-${row}`, { includeHiddenElements: true })).toBeNull();
     await waitFor(() => expect(puts()[puts().length - 1].queue).toContainEqual(LEG_SET1));
     expect(server.statusOf(uuid(1))?.status).toBe('applied');
+  });
+
+  it('the voice toast with Undo is still up at 9.9 s, and gone after 10 s (UNDO_TOAST_MS)', async () => {
+    expect(UNDO_TOAST_MS).toBe(10_000);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      server.add(setDone(1, LEG_SET1, { at: new Date(NOW - 20_000).toISOString() }));
+      await open();
+      await settle();
+      await waitFor(() => expect(screen.getByTestId('toast')).toBeTruthy());
+      expect(screen.getByTestId('toast')).toHaveTextContent(fmt('live.added', { n: 1, setsWord: 'set' }), { exact: false });
+      await act(async () => {
+        jest.advanceTimersByTime(9_900);
+      });
+      await settle();
+      expect(screen.getByTestId('toast')).toHaveTextContent(fmt('live.added', { n: 1, setsWord: 'set' }), { exact: false });
+      expect(screen.getByLabelText(copy['live.undo'])).toBeTruthy();
+      await act(async () => {
+        jest.advanceTimersByTime(100);
+      });
+      await settle();
+      expect(screen.queryByTestId('toast')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('voice off: published, never polled', async () => {
@@ -324,7 +356,12 @@ describe('Finish and discard', () => {
     await waitFor(() => expect(puts().length).toBe(1));
     server.add(setDone(1, LEG_SET1));
     await fireEvent.press(screen.getByTestId('discard'));
-    await pressAlertButton(copy['lift.discard.yes']);
+    // The app's own confirm sheet (no stock alert).
+    // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+    await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
+    await settle();
     await waitFor(() => expect(server.count('DELETE')).toBe(1));
     expect(server.statusOf(uuid(1))).toEqual({ status: 'refused', refusal: 'session_closed' });
     expect(server.state.calls.filter((c) => c.method === 'POST')).toHaveLength(1);

@@ -3,10 +3,11 @@
  * Route-agnostic: the host passes the db and what to do when it's over.
  * Gym mode: gymBg, keep-awake, ≥56 dp targets, Display-XL rest countdown.
  */
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type ReactElement, type RefObject } from 'react';
 import {
   AccessibilityInfo,
   Alert,
+  AppState,
   type GestureResponderEvent,
   Keyboard,
   type LayoutChangeEvent,
@@ -51,8 +52,10 @@ import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
+import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
-import { copy, fmt, liftWord, plural } from './copy';
+import { EXTRA_MINUTES } from './extra';
+import { copy, fmt, liftWord, plural, withWarmups } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   activeSlot,
@@ -64,12 +67,19 @@ import {
   dropStaleStartNow,
   hasLoggedSet,
   doneSetCount,
+  doneWarmupCount,
   isOpenDraft,
   loadDraft,
-  repeatRequired,
+  draftRequired,
+  slotSets,
+  hasDoneWorkingSet,
+  lighterChanges,
+  setLighter,
   onDraftGymRekeyed,
   possibleSlots,
   requiredSetLeft,
+  requiredWorkingLeft,
+  workingSetLeft,
   startNow as chooseStartNow,
   MAX_WEIGHT,
   nextLabelAfter,
@@ -102,11 +112,17 @@ import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
+import { CARD_PANE_MIN_DP, LIST_PANE_DP, LIST_PANE_MIN_DP, PANE_GAP, PANE_PAD, paneLayout, TWO_PANE_MIN_DP } from './paneLayout';
 import { cardTopTarget, nextUndoneSet, revealBy, type Box } from './reveal';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
 import { lastUsedBySlot, type GymKey } from './lastUsed';
 import { useRestAlerts } from './restAlerts';
+import { adoptStoredTicks, markNotifTicksShown, onRestActionTicked, restActionPlan, undoNotifTicks, unshownNotifTicks } from './restAction';
+import { handleLastRestActionResponse, installRestActionListener } from './restActionHandler';
+import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
+import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
+import { PlanPreview } from './PlanPreview';
 import { exerciseInfo, rirFor, SLOT_EXERCISES, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
@@ -125,12 +141,13 @@ import {
 import { estimateMinutes, rowWeight, startInputs } from './preview';
 import { firstTimeLine, hintLine, lastLine, lastLineFit } from './progress';
 import { MEASURE_WIDTH } from './lineFit';
-import { extendRest, newRest, remainingMs, shortenRest } from './timer';
+import { END_VIBRATION, extendRest, newRest, remainingMs, shortenRest } from './timer';
 import {
   Card,
   GYM_TARGET,
   MIN_TARGET,
   GymButton,
+  HoldButton,
   Muted,
   Stepper,
   StopSignsIconButton,
@@ -138,13 +155,18 @@ import {
   StopSignsSheet,
 } from './ui';
 import { useProfileToday } from './profileDate';
-import { markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
+import { holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { useOnePage } from './onePage';
 import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
+import { MusicRow } from './MusicRow';
+import { useMusicButtons } from './musicButtons';
+import { setTickHaptic } from './haptics';
+import { RecoveryLine, recoveryLineShows, workingSetDoneOn } from './RecoveryLine';
+import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
@@ -153,10 +175,12 @@ import { useLiveVoice } from './live/useLiveVoice';
 import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
-const END_VIBRATION = [0, 400, 200, 400];
 const TICK_MS = 250;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
+
+/** The app is in the foreground (an unknown state counts as foreground, as live voice reads it). */
+const inForeground = (s: string | null | undefined = AppState.currentState): boolean => s !== 'background' && s !== 'inactive';
 
 /**
  * Load the persisted draft, or start session N. A stale draft (already saved) is replaced.
@@ -165,11 +189,8 @@ const MAX_WAIT_MS = 30_000;
  * draft. The screen then consumes the pick, after rendering (the Move card listens to it).
  */
 export function initDraft(db: Db, repeat: RepeatRequest | null = null): GymDraft {
-  const next = nextSequenceNo(db);
-  const saved = loadDraft();
-  // A repeat keeps the plan's number, so a saved one is told apart by its clientId (a kill between
-  // its save and clearing the draft).
-  if (saved && isOpenDraft(saved, next) && !(saved.repeatOf && sessionById(db, saved.clientId))) return saved;
+  const saved = openDraft(db);
+  if (saved) return saved;
   // "Do this again": built here, after the readiness gate, from the same inputs as a plan session.
   const again = repeat ? buildRepeatDraft(db, repeat) : null;
   if (again) {
@@ -181,6 +202,15 @@ export function initDraft(db: Db, repeat: RepeatRequest | null = null): GymDraft
   const draft = createDraft({ clientId: newId(), ...inputs });
   saveDraft(draft);
   return draft;
+}
+
+/** The session in progress (the stored draft, when it is still open), else null. */
+export function openDraft(db: Db): GymDraft | null {
+  const saved = loadDraft();
+  // A repeat keeps the plan's number, so a saved one is told apart by its clientId (a kill between
+  // its save and clearing the draft).
+  if (saved && isOpenDraft(saved, nextSequenceNo(db)) && !(saved.repeatOf && sessionById(db, saved.clientId))) return saved;
+  return null;
 }
 
 /** The session's gym as its sessions name it; a removed gym still matches its own history. */
@@ -250,6 +280,24 @@ export interface GymDayScreenProps {
   onOpenGymEquipment?: (gymClientId: string) => void;
   /** "Do this again" (startRepeat): with no session open, the new session repeats this saved one. */
   repeat?: RepeatRequest | null;
+  /**
+   * Whether the user asked to start (Move's Start, the plan preview's Start session, Do this again:
+   * sessionStart.ts). Without it and with no session in progress (a link, a reminder, a widget),
+   * nothing is created: the plan preview shows, and its Start session starts. A session in progress
+   * resumes either way. Default true (the screen alone, as in tests); the route passes its own.
+   */
+  start?: boolean;
+  /**
+   * Ask for notifications as a new session starts (after the readiness check, before the sets show):
+   * the app's own line first, then the system request; skippable. Never asked over a set. The route
+   * turns it on; default off.
+   */
+  askNotifications?: boolean;
+  /**
+   * The optional core and stretch extra's row after the finisher: open the extra (its own route).
+   * No row without it. Opening it never touches the session (gym-extras.md §1, option A).
+   */
+  onOpenExtra?: () => void;
 }
 
 /** The keep-awake tag: only the gym day holds it. */
@@ -270,20 +318,206 @@ function useGymKeepAwake(active: boolean) {
  * The gym day, gated by the readiness check inside the screen itself, so no
  * host wiring can open the plan while it's held.
  */
-export function GymDayScreen({ db, onDone, onSaved, onExit, keepAwake = true, focused = true, onAddGym, onOpenGymEquipment, repeat = null }: GymDayScreenProps) {
+export function GymDayScreen({
+  db,
+  onDone,
+  onSaved,
+  onExit,
+  keepAwake = true,
+  focused = true,
+  onAddGym,
+  onOpenGymEquipment,
+  repeat = null,
+  start = true,
+  askNotifications = false,
+  onOpenExtra,
+}: GymDayScreenProps) {
   return (
     <ReadinessGate onExit={onExit ?? onDone} db={db}>
-      <GymDay
-        db={db}
-        onDone={onDone}
-        onSaved={onSaved}
-        keepAwake={keepAwake}
-        focused={focused}
-        onAddGym={onAddGym}
-        onOpenGymEquipment={onOpenGymEquipment}
-        repeat={repeat}
-      />
+      <SessionEntry db={db} start={start} askNotifications={askNotifications} onLeave={onExit ?? onDone} onAddGym={onAddGym}>
+        {(fromPreview) => (
+          <GymDay
+            db={db}
+            onDone={onDone}
+            onSaved={onSaved}
+            keepAwake={keepAwake}
+            focused={focused}
+            onAddGym={onAddGym}
+            onOpenGymEquipment={onOpenGymEquipment}
+            // Started from the plan preview shown here: the plan session it showed, not a repeat.
+            repeat={fromPreview ? null : repeat}
+            onOpenExtra={onOpenExtra}
+          />
+        )}
+      </SessionEntry>
     </ReadinessGate>
+  );
+}
+
+type EntryPhase = 'preview' | 'checking' | 'ask' | 'exact' | 'day';
+
+/**
+ * What comes before the gym day's sets (QA 2's audit), inside the readiness gate so the check and its
+ * holds still come first:
+ * - a session in progress: the gym day, as before (a link resumes it);
+ * - no session and no Start tap (`start` false: a link, a reminder, a widget): the plan preview, with
+ *   its Start session; nothing is created until that tap;
+ * - a Start: with `askNotifications`, the one in-app line about the rest timer, then the system
+ *   request (only when not granted, not permanently denied, never asked and not put off); then, with
+ *   notifications on, the one-time Alarms & reminders ask for on-time rest alerts (Android, not
+ *   granted, never answered); then the gym day, which creates the session (initDraft). Nothing is
+ *   ever asked over a set or a rest (the device pass: the first rest opened the Alarms sheet).
+ */
+function SessionEntry({
+  db,
+  start,
+  askNotifications,
+  onLeave,
+  onAddGym,
+  children,
+}: {
+  db: Db;
+  start: boolean;
+  askNotifications: boolean;
+  onLeave?: () => void;
+  onAddGym?: () => void;
+  children: (fromPreview: boolean) => ReactElement;
+}) {
+  const { t } = useTheme();
+  // Decided once, as the screen opens: a session in progress opens as it is.
+  const [phase, setPhase] = useState<EntryPhase>(() =>
+    openDraft(db) !== null ? 'day' : !start ? 'preview' : askNotifications ? 'checking' : 'day',
+  );
+  const [fromPreview, setFromPreview] = useState(false);
+  useEffect(() => {
+    if (phase !== 'checking') return;
+    let live = true;
+    void (async () => {
+      const next: EntryPhase = (await shouldAskNotifications()) ? 'ask' : await exactNext();
+      if (live) setPhase(next);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [phase]);
+  if (phase === 'preview') {
+    return (
+      <PlanPreview
+        db={db}
+        onStart={() => {
+          setFromPreview(true);
+          setPhase(askNotifications ? 'checking' : 'day');
+        }}
+        onBack={() => onLeave?.()}
+        // Nothing to preview after all (another session opened meanwhile): leave, never start one.
+        onUnavailable={() => onLeave?.()}
+        onAddGym={onAddGym}
+      />
+    );
+  }
+  if (phase === 'checking') return <View testID="gym-starting" style={{ flex: 1, backgroundColor: t.gymBg }} />;
+  if (phase === 'ask') return <NotifAsk onDone={(granted) => (granted ? void exactNext().then(setPhase) : setPhase('day'))} />;
+  if (phase === 'exact') return <ExactAsk onDone={() => setPhase('day')} />;
+  return children(fromPreview);
+}
+
+/** After the notifications step: the Alarms & reminders ask when it applies (notifications on), else the day. */
+async function exactNext(): Promise<EntryPhase> {
+  return (await mayNotify()) && (await shouldAskExactAlarm()) ? 'exact' : 'day';
+}
+
+/**
+ * The one-time Alarms & reminders ask at Start (it was a sheet on the first rest): its line, Allow
+ * (remembered, then the system's Alarms & reminders screen) or Not now (remembered). Either way the
+ * gym day opens next; Settings › Rest alerts on time still offers it later.
+ */
+function ExactAsk({ onDone }: { onDone: () => void }) {
+  const done = useRef(false);
+  const allow = () => {
+    if (done.current) return;
+    done.current = true;
+    rememberExactAsk('asked');
+    void requestExactAlarm();
+    onDone();
+  };
+  const notNow = () => {
+    if (done.current) return;
+    done.current = true;
+    rememberExactAsk('declined');
+    onDone();
+  };
+  return (
+    <AskCard
+      testID="gym-exact-ask"
+      line={copy['rest.exact.ask']}
+      lineID="gym-exact-why"
+      primary={{ testID: 'gym-exact-allow', label: copy['rest.exact.allow'], onPress: allow }}
+      secondary={{ testID: 'gym-exact-not-now', label: copy['rest.exact.notNow'], onPress: notNow }}
+    />
+  );
+}
+
+/** The Start asks' card (the gym day's own style): one line, a primary button and a secondary one. */
+function AskCard({
+  testID,
+  line,
+  lineID,
+  primary,
+  secondary,
+}: {
+  testID: string;
+  line: string;
+  lineID: string;
+  primary: { testID: string; label: string; onPress: () => void };
+  secondary: { testID: string; label: string; onPress: () => void };
+}) {
+  const { t } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View testID={testID} style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+        <Card>
+          <View style={{ gap: 16 }}>
+            <Text testID={lineID} style={[body, { color: t.text }]}>
+              {line}
+            </Text>
+            <GymButton testID={primary.testID} primary label={primary.label} onPress={primary.onPress} />
+            <GymButton testID={secondary.testID} label={secondary.label} onPress={secondary.onPress} />
+          </View>
+        </Card>
+      </ScrollView>
+    </View>
+  );
+}
+
+/**
+ * The ask at Start: one line on why (the rest timer on the lock screen, a buzz when the rest ends),
+ * Continue (then the system request) or Not now (no rest notification; not offered again). Either way
+ * the gym day opens next.
+ */
+function NotifAsk({ onDone }: { onDone: (granted: boolean) => void }) {
+  const busy = useRef(false);
+  const go = () => {
+    if (busy.current) return;
+    busy.current = true;
+    void ensurePermission()
+      .catch(() => false)
+      .then(onDone);
+  };
+  const notNow = () => {
+    if (busy.current) return;
+    busy.current = true;
+    notificationsNotNow();
+    onDone(false);
+  };
+  return (
+    <AskCard
+      testID="gym-notif-ask"
+      line={copy['start.notif.why']}
+      lineID="gym-notif-why"
+      primary={{ testID: 'gym-notif-continue', label: copy['start.notif.continue'], onPress: go }}
+      secondary={{ testID: 'gym-notif-not-now', label: copy['start.notif.notNow'], onPress: notNow }}
+    />
   );
 }
 
@@ -296,6 +530,7 @@ function GymDay({
   onAddGym,
   onOpenGymEquipment,
   repeat,
+  onOpenExtra,
 }: {
   db: Db;
   onDone?: () => void;
@@ -305,6 +540,7 @@ function GymDay({
   onAddGym?: () => void;
   onOpenGymEquipment?: (gymClientId: string) => void;
   repeat: RepeatRequest | null;
+  onOpenExtra?: () => void;
 }) {
   useGymKeepAwake(keepAwake);
   const { t } = useTheme();
@@ -330,10 +566,13 @@ function GymDay({
   // large-text layout (the warm-up words over their buttons, the Start now cue as an icon) and the
   // pane's rest bar is the one-row bar.
   const narrowPanes = wide && listWidth < LIST_PANE_DP;
+  // Music buttons on (Settings › Gym): the rest bar has a row of three 56 dp buttons under it, so the
+  // dock is taller and its estimate counts the row from the start.
+  const music = useMusicButtons();
   // The frame pads the navigation bar's inset (as #534's frames), so the list and the dock end above
   // the bar: the dock's room no longer counts it.
   const dockRoom = Math.max(
-    wide ? paneFooterEstimate(fontScale, 0, width) : restDockEstimate(fontScale, 0),
+    wide ? paneFooterEstimate(fontScale, 0, width, music) : restDockEstimate(fontScale, 0, music),
     dockMeasured[dockKey],
   );
 
@@ -424,17 +663,20 @@ function GymDay({
       fingerDown.current = false;
     },
   };
-  // Large text, the first open of a session's gym day (PM ruling on #564): the card's head, lines
-  // and weight row put the active set below the fold at 2.0, so once the open card and its rows are
-  // laid out the list scrolls the active set into view (with Set 1 under a warm-up row), the way
-  // GD5 brings the next set up, and the screen reader's focus goes to that set's tick. Once per
+  // The first open of a session's gym day (PM rulings on #564 and P11): the card's head, lines and
+  // weight row (and, at 1.0, a first-visit card's links or the recovery line above it) can put the
+  // active set below the fold, so once the open card and its rows are laid out the list scrolls the
+  // active set into view (with Set 1 under a warm-up row), the way GD5 brings the next set up: only
+  // as far as it takes to clear the fold, never snapped to the top, so what's above it (the recovery
+  // line) stays on screen where it fits. Nothing moves when it already shows. The screen reader's
+  // focus goes to that set's tick. Once per
   // session (firstRevealDone), counted once it has scrolled, found the set already in view, or a
   // finger has touched the list: then never again on a re-render, a return from a sheet, a fold or a
   // resume. Rows not laid out in time (2 s) end this open's try only, so the next open still does it
   // (QA 1). A jump, not an animation, under reduced motion.
-  // Armed at large text; the clock starts at the first layout. The draft is read as saved (initDraft
+  // Armed at every text size (P11; #564 armed it above 1.3 only); the clock starts at the first layout. The draft is read as saved (initDraft
   // saves a new one), since the screen's own draft state comes later in this component.
-  const firstRevealRef = useRef<{ until: number | null } | null>(largeText ? { until: null } : null);
+  const firstRevealRef = useRef<{ until: number | null } | null>({ until: null });
   const firstRevealCard = useRef<string | null>(null);
   const activeTick = useRef<ComponentRef<typeof View>>(null);
   const reduceMotion = useRef(false);
@@ -560,6 +802,8 @@ function GymDay({
   const [saved, setSaved] = useState<{
     minutes: number;
     sets: number;
+    /** Done warm-up sets, said apart from the working sets ("· 2 warm-ups"). */
+    warmups: number;
     skipped: number;
     /** The saved session (the "will sync" line reads its outbox op). */
     clientId: string;
@@ -567,6 +811,10 @@ function GymDay({
   const [readinessOpen, setReadinessOpen] = useState(false);
   const readiness = useReadiness();
   const today = useProfileToday();
+  // The recovery hint (P11): today's, by the profile's date; its sheet is mounted with the screen's.
+  const recoveryHint = useRecoveryHint(today);
+  const recoveryDay = useRecoveryDay(today);
+  const [recoveryWhy, setRecoveryWhy] = useState(false);
   // Anyone who reached the plan without seeing the full list gets it once, here.
   const [firstStops, setFirstStops] = useState(() => !stopSignsSeen());
   // Exercises whose setup this device has shown before (read once: a save mid-visit marks more).
@@ -574,6 +822,12 @@ function GymDay({
   // Keyed on the sessions version: a pull mid-session refreshes "last time" (and the
   // React Compiler can't memoize it on `db` alone).
   const sessionsVersion = useSessionsVersion();
+  // A working set already done in a session saved today (the recovery hint's line is then gone).
+  const doneEarlierToday = useMemo(
+    () => workingSetDoneOn(db, today),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion is a refresh key
+    [db, today, sessionsVersion],
+  );
   // By gym (brief §3.2): this gym's last sets when there are any, else any gym's.
   const lastAt = useMemo(
     () => lastWeights(db, { gym: gymKeyOf(db, draft.gymClientId) }),
@@ -605,6 +859,13 @@ function GymDay({
   );
 
   const update = useCallback((fn: (d: GymDraft) => GymDraft) => {
+    // Out of the foreground, "Log as planned" may have ticked a set in storage since this screen
+    // read the draft (the device pass on 5c93c5a4): an edit then builds on the stored draft, never
+    // writes over the tick. In the foreground a tick is taken over at once (onRestActionTicked).
+    if (!inForeground()) {
+      const stored = adoptStoredTicks(draftRef.current, loadDraft());
+      if (stored) draftRef.current = stored;
+    }
     const next = fn(draftRef.current);
     draftRef.current = next;
     saveDraft(next);
@@ -727,7 +988,46 @@ function GymDay({
   // --- rest timer --------------------------------------------------------
   // Out-of-screen alerts (Rest done, the background countdown, the on-time ask) and the
   // AppState handling live in useRestAlerts; the screen only reports rest changes.
-  const alerts = useRestAlerts(() => draftRef.current.rest, recheck);
+  // "Log as planned" (restAction.ts): a set ticked from the notification while this screen holds the
+  // draft is taken over from storage (else the next save would write over it), and the toast tells
+  // of it with an Undo. In the foreground at once; from the background, on the return (so the live
+  // snapshot republishes then, as after any tick).
+  const notifToastFor = useRef<{ seq: number; ids: string[] } | null>(null);
+  const showNotifToast = useCallback(() => {
+    if (saved) return;
+    const ids = unshownNotifTicks(draftRef.current);
+    if (ids.length === 0) return;
+    update((d) => markNotifTicksShown(d, ids));
+    const n = ids.length;
+    useGymsNotice.getState().show({ message: fmt('rest.action.logged', { n, setsWord: plural(n, 'set', 'sets') }), change: { label: copy['rest.action.undo'] } });
+    notifToastFor.current = { seq: useGymsNotice.getState().seq, ids };
+  }, [saved, update]);
+  const adoptNotifTicks = useCallback(() => {
+    const stored = adoptStoredTicks(draftRef.current, loadDraft());
+    if (stored) update(() => stored);
+    showNotifToast();
+  }, [update, showNotifToast]);
+  useEffect(() => {
+    installRestActionListener();
+    const off = onRestActionTicked(() => {
+      if (inForeground()) adoptNotifTicks();
+    });
+    // Opened by the action (the fallback flag): the same handler on that response, once. Opening
+    // the gym day never ticks by itself.
+    void handleLastRestActionResponse();
+    // Shown now: sets ticked from the notification before this screen opened.
+    adoptNotifTicks();
+    return off;
+  }, [adoptNotifTicks]);
+
+  const alerts = useRestAlerts(
+    () => draftRef.current.rest,
+    () => {
+      adoptNotifTicks();
+      recheck();
+    },
+    (rest) => restActionPlan(draftRef.current, rest, platesSetupOf),
+  );
   const { started: restStarted, ended: restEnded } = alerts;
 
   const startRest = useCallback(
@@ -743,6 +1043,20 @@ function GymDay({
   // applies them, with app-config `liveCommands` only. A voice set's rest is reported as a tap's.
   const toastShown = useGymsNotice((s) => s.toast !== null);
   const liveVoice = useLiveVoice({ draft, draftRef, update, open: !saved, platesOf: platesSetupOf, onRest: restStarted, onRestEnded: restEnded });
+
+  // The toast's Undo: the notification's sets or the voice's, whichever toast is showing (each
+  // checks the toast is still its own).
+  const undoToast = () => {
+    const t = notifToastFor.current;
+    notifToastFor.current = null;
+    if (t && t.seq === useGymsNotice.getState().seq) {
+      const before = draftRef.current;
+      update((d) => undoNotifTicks(d, t.ids));
+      if (before.rest && !draftRef.current.rest) restEnded();
+      return;
+    }
+    liveVoice.undoToast();
+  };
 
   // A swap (or a Busy pick) of the next slot during the rest renames "Next:" in the panel
   // and in the "Rest done" notification, which is rescheduled with the new text.
@@ -799,6 +1113,11 @@ function GymDay({
   const finisherEnd = draft.finisher.endAt;
   useEffect(() => {
     if (saved) return;
+    // Not while the app is in the background (its timers can still run there): a rest ending then
+    // is "Rest done"'s to announce, and ending it here would cancel that notification's "Log as
+    // planned" before it's pressed (the device pass on 5c93c5a4). The return (recheck, after the
+    // tick is taken over) ends what's over, as when the timers were paused.
+    if (!inForeground()) return;
     const n = Date.now();
     const d = draftRef.current;
     if (d.rest && remainingMs(d.rest.endAt, n) === 0) {
@@ -834,12 +1153,17 @@ function GymDay({
     // suggestion from it.
     const lifted = setWeight(draftRef.current.exercises[e.slot], setIdx, platesSetupOf(e.slot));
     patchExercise(e.slot, (x) => ({ ...x, sets: tickSet(x.sets, setIdx, at, lifted) }));
+    // One light pulse for a working set ticked by tap: never a warm-up or an untick. Voice and
+    // "Log as planned" ticks don't come through here (no touch to confirm), nor do SessionEdit's.
+    if (nowDone && !cur.warmup) setTickHaptic();
     if (nowDone) {
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
       // Its next set to do is brought clear of the dock once the dock is laid out (task GD5). The
-      // card's last set: nothing to bring up, since the card stays open until the rest ends.
-      const nextIdx = nextUndoneSet(draftRef.current.exercises[e.slot].sets, setIdx);
+      // card's last set: nothing to bring up, since the card stays open until the rest ends. Its
+      // last working set too, with a warm-up left unticked: the lift is done (warm-ups never hold it).
+      const ticked = draftRef.current.exercises[e.slot].sets;
+      const nextIdx = workingSetLeft(ticked) ? nextUndoneSet(ticked, setIdx) : null;
       pendingReveal.current = nextIdx === null ? null : { exId: e.id, row: String(nextIdx) };
       // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
       const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
@@ -899,6 +1223,7 @@ function GymDay({
     setSaved({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
       sets: doneSetCount(d),
+      warmups: doneWarmupCount(d),
       skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
       clientId: d.clientId,
     });
@@ -927,21 +1252,22 @@ function GymDay({
     ]);
   };
 
-  const discard = () => {
-    Alert.alert(copy['lift.discard.confirm'], undefined, [
-      { text: copy['lift.finish.no'], style: 'cancel' },
-      {
-        text: copy['lift.discard.yes'],
-        style: 'destructive',
-        onPress: () => {
-          restEnded();
-          // Voice commands still pending are refused (session_closed) and the snapshot goes.
-          void discardLiveSession(draftRef.current);
-          clearDraft();
-          onDone?.();
-        },
-      },
-    ]);
+  // Discard asks first in the app's own sheet (QA 2's audit: the stock Android alert, and a 56 dp
+  // button under Finish one slip away): "Discard this session? Nothing is saved." Keep going / Discard.
+  // QA 1 on #620: a second tap on the link (the link low on the cover) landed on the sheet's Discard
+  // and lost the session. So the sheet's Discard is press and hold (HoldButton, Hold to finish's
+  // pattern): no tap discards. Keep going is a tap, the last button.
+  const [discardAsk, setDiscardAsk] = useState(false);
+  const discardLink = useRef<ComponentRef<typeof View>>(null);
+  const discard = () => setDiscardAsk(true);
+  const keepGoing = () => setDiscardAsk(false);
+  const discardNow = () => {
+    setDiscardAsk(false);
+    restEnded();
+    // Voice commands still pending are refused (session_closed) and the snapshot goes.
+    void discardLiveSession(draftRef.current);
+    clearDraft();
+    onDone?.();
   };
 
   // --- the session's gym ---------------------------------------------------
@@ -1080,7 +1406,7 @@ function GymDay({
             <StopSignsIconButton />
           </View>
           <Text style={[title, { color: t.text }]}>
-            {fmt('summary.stats', { min: saved.minutes, sets: saved.sets, setsWord: plural(saved.sets, 'set', 'sets') })}
+            {withWarmups(fmt('summary.stats', { min: saved.minutes, sets: saved.sets, setsWord: plural(saved.sets, 'set', 'sets') }), saved.warmups)}
           </Text>
           {saved.skipped > 0 ? (
             <Muted testID="summary-skipped">{fmt('summary.skipped', { n: saved.skipped, liftWord: liftWord(saved.skipped) })}</Muted>
@@ -1165,6 +1491,30 @@ function GymDay({
     </View>
   );
 
+  // The recovery hint's line (P11), above the first exercise: today's session only, before any
+  // working set today, never a repeat or week 1 (already as light as the plan goes). Not in the
+  // readiness check: this screen is only reached once ReadinessGate has let the plan through.
+  const recoveryShown = recoveryLineShows({
+    hint: recoveryHint,
+    notToday: recoveryDay.notToday,
+    workingSetDone: doneEarlierToday || hasDoneWorkingSet(draft),
+    lighterChanges: draft.localDate === today && lighterChanges(draft),
+    startLight: holdsIncrease(readiness) || draft.holdIncrease === true,
+  });
+  const recoveryLine = recoveryShown ? (
+    <RecoveryLine
+      key="recovery-line"
+      hint={recoveryShown}
+      lighter={draft.lighter === true}
+      onLighter={(on) => {
+        update((d) => setLighter(d, on));
+        setLighterToday(today, on);
+      }}
+      onWhy={() => setRecoveryWhy(true)}
+      onNotToday={() => dismissToday(today)}
+    />
+  ) : null;
+
   const warmupRow = (
     <CardioRow
       stacked={narrowPanes}
@@ -1193,6 +1543,9 @@ function GymDay({
       onDone={() => markCardioDone('finisher')}
     />
   );
+  // The optional core and stretch extra, collapsed under the finisher: a way into its own screen,
+  // never a step of the day (not in Finish, the sets left, the save, the review or the live snapshot).
+  const extraRow = onOpenExtra ? <ExtraRow stacked={narrowPanes} onPress={onOpenExtra} /> : null;
   // Out of the list's flow: absolutely placed at the bottom of the frame (which ends above the
   // navigation bar), over the end of the list.
   const dockStyle = {
@@ -1238,7 +1591,18 @@ function GymDay({
   const finishBlock = (
     <>
       {wide ? null : finishButton}
-      <GymButton testID="discard" label={copy['lift.discard']} onPress={discard} />
+      {/* A small text link, lighter than Finish and set apart from it (as Workout done's Discard),
+          still a 48 dp target; it asks first, in the sheet below. */}
+      <Pressable
+        ref={discardLink}
+        testID="discard"
+        accessibilityRole="button"
+        accessibilityLabel={copy['lift.discard']}
+        onPress={discard}
+        style={{ minHeight: MIN_TARGET, minWidth: MIN_TARGET, marginTop: 16, justifyContent: 'center', alignItems: 'center', alignSelf: 'center', paddingHorizontal: 16 }}
+      >
+        <Text style={[label, { color: t.muted, textAlign: 'center' }]}>{copy['lift.discard']}</Text>
+      </Pressable>
       {needsRecheck(readiness, today) ? <Muted testID="recheck-due">{copy['ready.recheck']}</Muted> : null}
       <Pressable
         testID="readiness-open"
@@ -1274,7 +1638,7 @@ function GymDay({
         key={e.id}
         index={exIdx}
         week={week}
-        required={repeatRequired(draft, e.slot)}
+        required={draftRequired(draft, e.slot)}
         draft={draft.exercises[e.slot]}
         later={movedLater(order, e.slot)}
         selected={selected}
@@ -1297,7 +1661,8 @@ function GymDay({
         testID={wide ? `pane-machine-${cardEx.id}` : undefined}
         index={cardIdx}
         week={week}
-        required={repeatRequired(draft, cardEx.slot)}
+        required={draftRequired(draft, cardEx.slot)}
+        maxSets={slotSets(draft, cardEx.slot).maxSets}
         draft={draft.exercises[cardEx.slot]}
         setupSeen={seenSetup.has(cardVariant)}
         current={cardEx.slot === current}
@@ -1474,8 +1839,8 @@ function GymDay({
     </AdaptiveSheet>
   );
 
-  // Task QW, the cover only: the lifts that are fully done (every required set and the warm-up set
-  // ticked) and not open fold into one row, just above the open card (or, with none open, where the
+  // Task QW, the cover only: the lifts that are fully done (every required working set ticked; a
+  // warm-up left unticked doesn't count) and not open fold into one row, just above the open card (or, with none open, where the
   // first of them was). It takes the place of the finished lift's own row at the same height, so a
   // lift finishing moves nothing above the next card. Partly done, moved (later) and not-started
   // lifts keep their rows; a skipped or not-possible lift keeps its own dimmed row where it was.
@@ -1525,7 +1890,8 @@ function GymDay({
     if (cardEx) {
       const x = draft.exercises[cardEx.slot];
       const machine = slotName(draft, cardEx.slot);
-      const next = x.sets.find((s) => !s.done);
+      // A warm-up is next only while the lift has a working set left: its warm-ups never hold it.
+      const next = x.sets.find((s) => !s.done && (!s.warmup || workingSetLeft(x.sets)));
       if (!next) return fmt('gym.now.done', { machine });
       if (next.warmup) return fmt('gym.now.warmupSet', { machine });
       return fmt('gym.now.set', { machine, n: next.setIndex, sets: x.sets.filter((s) => !s.warmup).length });
@@ -1586,11 +1952,13 @@ function GymDay({
             >
               {gymSection}
               {warmupRow}
+              {recoveryLine}
               {order.map((slot) => {
                 const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
                 return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
               })}
               {finisherRow}
+              {extraRow}
             </ScrollView>
             <View testID="gym-pane" style={{ flex: 1 }}>
               {/* A new selection starts at the top of the pane (keyed on it). Room for the footer
@@ -1623,6 +1991,7 @@ function GymDay({
             >
               {gymSection}
               {warmupRow}
+              {recoveryLine}
               {/* In the day's order ("Do later" moves a slot; exIdx stays the program index). Only one
                   exercise is expanded (gym density A); the others are one row each. A slot not possible
                   here (or skipped for this session) is its own collapsed row. */}
@@ -1637,6 +2006,7 @@ function GymDay({
                 return pageOnly ? [] : [exerciseRow(exIdx)];
               })}
               {pageOnly ? null : finisherRow}
+              {pageOnly ? null : extraRow}
               {finishBlock}
             </ScrollView>
             {restDock}
@@ -1651,7 +2021,6 @@ function GymDay({
           setFirstStops(false);
         }}
       />
-      {alerts.sheet}
       <AdaptiveSheet
         open={moreFor !== null}
         onClose={closeMore}
@@ -1721,6 +2090,32 @@ function GymDay({
       {warmupSheet}
       {setWeightSheet}
       {warmupMenu}
+      <AdaptiveSheet
+        open={discardAsk}
+        onClose={() => setDiscardAsk(false)}
+        cover="bottom"
+        inner="side"
+        title={copy['lift.discard.confirm']}
+        testID="discard-sheet"
+        returnFocusRef={discardLink}
+      >
+        <View style={{ gap: 8 }}>
+          {/* Discard first and higher; Keep going last, nearest the thumb (a stray second tap keeps). */}
+          {/* Press and hold, the workout screen's "Hold to finish" (QA 1's re-check on #620: a second tap
+              on the link ~640 ms or 1 s later still landed here; PM). A tap never discards. */}
+          <HoldButton
+            testID="discard-yes"
+            label={copy['lift.discard.hold']}
+            release={copy['lift.discard.release']}
+            accessibilityLabel={copy['lift.discard.hold.a11y']}
+            accessibilityHint={copy['lift.discard.hold.hint']}
+            onHeld={discardNow}
+          />
+          <GymButton testID="discard-keep" label={copy['lift.finish.no']} onPress={keepGoing} />
+        </View>
+      </AdaptiveSheet>
+      {/* The recovery hint's "Why?" (COMMON §3: at screen level, never in the list). */}
+      {recoveryShown ? <RecoveryInfoSheet hint={recoveryShown} visible={recoveryWhy} onClose={() => setRecoveryWhy(false)} /> : null}
       {/* Above the rest bar (or the pane's footer), never over it: the voice toast's Undo sat on the
           bar's +30 s, and a tap on it went to the bar (device pass). Drawn last, so it takes its taps.
           Only while a toast shows, so nothing floats over the list otherwise. */}
@@ -1730,7 +2125,7 @@ function GymDay({
           pointerEvents="box-none"
           style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: wide || draft.rest ? dockRoom : 0, zIndex: 10, elevation: 10 }}
         >
-          <GymsToastView onChange={liveVoice.undoToast} />
+          <GymsToastView onChange={undoToast} />
         </View>
       ) : null}
       <GymPicker
@@ -1778,29 +2173,8 @@ function WillSyncLine({ db, clientId }: { db: Db; clientId: string }) {
 /** Kept stable across renders: the list keeps the first visible card in place when one above it changes size. */
 const MAINTAIN_POSITION = { minIndexForVisible: 0 } as const;
 
-/** The two-pane gym day (gym density H): the list pane's widest, and the gap to the exercise pane. */
-export const LIST_PANE_DP = 300;
-/** The list pane's narrowest: its rows still read at this width (they wrap at large text). */
-export const LIST_PANE_MIN_DP = 200;
-/** The exercise pane's narrowest: a card at least as wide as the cover's (a set row on one line). */
-export const CARD_PANE_MIN_DP = 320;
-const PANE_GAP = 12;
-/** The panes' side padding. */
-const PANE_PAD = 12;
-/** The narrowest window that gets two panes: both panes at their narrowest, plus the padding and the gap. */
-export const TWO_PANE_MIN_DP = LIST_PANE_MIN_DP + CARD_PANE_MIN_DP + 2 * PANE_PAD + PANE_GAP;
-
-/**
- * One column or two panes, by whether two panes fit the window (task COVER). The old rule was a
- * fixed 600 dp, so the inner screen at a larger Display size (564 dp on the emulator's "Larger")
- * fell back to the cover's column. The list pane gives up width first (300 down to 200 dp); the
- * card pane never goes below 320 dp.
- */
-export function paneLayout(width: number): { wide: boolean; listWidth: number } {
-  const wide = width >= TWO_PANE_MIN_DP;
-  const listWidth = Math.min(LIST_PANE_DP, Math.max(LIST_PANE_MIN_DP, width - 2 * PANE_PAD - PANE_GAP - CARD_PANE_MIN_DP));
-  return { wide, listWidth };
-}
+// paneLayout lives in its own module (Move shares it); re-exported for the gym day's importers.
+export { CARD_PANE_MIN_DP, LIST_PANE_DP, LIST_PANE_MIN_DP, paneLayout, TWO_PANE_MIN_DP };
 /** Room under each pane's last item, plus the navigation bar's inset (the taskbar overlays the app). */
 const PANE_BOTTOM = 24;
 /** Let the newly current card lay out (and TalkBack see it) before its title takes the focus. */
@@ -1836,32 +2210,38 @@ const KEYBOARD_SETTLE_IDLE_MS = 120;
  * A guess on the high side; the measured height replaces it once it's larger (see GymDay).
  */
 /** The right pane's footer before it has been measured: the rest dock plus Finish and save (64 dp, its words one line). */
-export function paneFooterEstimate(fontScale: number, bottomInset: number, width = Infinity): number {
+export function paneFooterEstimate(fontScale: number, bottomInset: number, width = Infinity, music = false): number {
   // Narrower than full width, the pane's rest bar is the one-row bar.
   const compact = paneLayout(width).listWidth < LIST_PANE_DP;
-  const bar = compact ? restDockEstimate(fontScale, bottomInset) : restBarEstimate(fontScale, bottomInset);
+  const bar = compact ? restDockEstimate(fontScale, bottomInset, music) : restBarEstimate(fontScale, bottomInset, music);
   return bar + 8 + Math.ceil(Math.max(64, 24 * fontScale + 16));
 }
 
 /** The full rest bar (the inner pane's footer, or the cover's bar opened): the 88 time, the words and buttons. */
-function restBarEstimate(fontScale: number, bottomInset: number): number {
+function restBarEstimate(fontScale: number, bottomInset: number, music = false): number {
   const large = fontScale > 1.3;
   const time = 96 * Math.min(fontScale, 1.6);
   const buttons = Math.max(GYM_TARGET, 24 * fontScale * (large ? 2 : 1) + 16);
   const words = large ? 8 + 40 * fontScale * 1.5 : 0;
-  return Math.ceil(2 + 16 + time + 8 + buttons + words + 2 * DOCK_PAD + bottomInset);
+  return Math.ceil(2 + 16 + time + 8 + buttons + words + musicRowEstimate(music, 8) + 2 * DOCK_PAD + bottomInset);
 }
 
 /**
  * The cover's dock (task COVER): the one-row rest bar. One 48 dp row at normal text; at large text
- * the words take their own line over the buttons. Its border and padding, the dock's padding and
+ * the words take their own line over the buttons. With music buttons on, their 56 dp row goes under
+ * it (icons only: the same height at any text size). Its border and padding, the dock's padding and
  * the bottom inset on top. On the high side; a larger measure replaces it.
  */
-export function restDockEstimate(fontScale: number, bottomInset: number): number {
+export function restDockEstimate(fontScale: number, bottomInset: number, music = false): number {
   const large = fontScale > 1.3;
   const buttons = Math.max(MIN_TARGET, 18 * fontScale + 16);
   const words = large ? Math.max(MIN_TARGET, 24 * Math.min(fontScale, 1.6), 18 * fontScale) + 4 : 0;
-  return Math.ceil(2 + 8 + words + buttons + 2 * DOCK_PAD + bottomInset);
+  return Math.ceil(2 + 8 + words + buttons + musicRowEstimate(music, 4) + 2 * DOCK_PAD + bottomInset);
+}
+
+/** The music row in a rest bar: its 56 dp buttons and the bar's row gap above them; nothing when off. */
+function musicRowEstimate(music: boolean, rowGap: number): number {
+  return music ? GYM_TARGET + rowGap : 0;
 }
 
 /** When a rest started (+30 s moves its end and its length together, never this). */
@@ -1996,6 +2376,9 @@ function RestBar({
         <Muted>{`${fmt('rest.bar.of', { total })} · ${next}`}</Muted>
       </View>
       {buttonsFirst ? null : buttons}
+      {/* Music buttons (Settings › Gym), when on: their own row at the bar's bottom, under the time
+          and its buttons, where the one-row bar has them too. Nothing when off. */}
+      <MusicRow testID="rest-music" />
     </View>
   );
 }
@@ -2093,6 +2476,9 @@ function CompactRestBar({
           onLongPress={onSkip}
         />
       </View>
+      {/* Music buttons (Settings › Gym), when on: a row of their own under the line, centred (three 56 dp
+          buttons take about 184 dp of the cover's 328). The line's +30 s and Skip keep their 48 dp. */}
+      <MusicRow testID="rest-music" />
     </View>
   );
 }
@@ -2200,6 +2586,8 @@ function CardioRow({
           <GymButton testID={`${testID}-done`} iconOnly icon="check" label={copy['cardio.markDone']} onPress={onDone} />
         )}
       </View>
+      {/* Music buttons (Settings › Gym), when on: while it runs, under the countdown and Stop. */}
+      {running ? <MusicRow testID={`${testID}-music`} style={{ paddingRight: 12, paddingBottom: 4 }} /> : null}
       {open ? (
         <View testID={`${testID}-lines`} style={{ gap: 8, paddingBottom: 12, paddingRight: 12 }}>
           {lines.map((l) => (
@@ -2211,6 +2599,48 @@ function CardioRow({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The optional core and stretch extra's row (gym-extras.md §1): "Extra: core and stretch · about 8
+ * min" over "Optional. Doesn't count as a session.", a chevron, one 56 dp row. Spoken as one label
+ * with both lines. A tap opens the extra's own screen; nothing here reads or changes the session.
+ */
+function ExtraRow({ onPress, stacked = false }: { onPress: () => void; stacked?: boolean }) {
+  const { t } = useTheme();
+  const large = PixelRatio.getFontScale() > 1.3 || stacked;
+  return (
+    <Pressable
+      testID="extra-row"
+      accessibilityRole="button"
+      accessibilityLabel={fmt('extra.row.a11y', { min: EXTRA_MINUTES })}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        backgroundColor: t.surface,
+        borderRadius: radii.lg,
+        paddingLeft: 16,
+        paddingRight: 12,
+        paddingVertical: 8,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text
+          testID="extra-row-text"
+          numberOfLines={large ? undefined : 1}
+          style={[label, { fontFamily: fonts.body600, color: t.text }]}
+        >
+          {fmt('extra.row', { min: EXTRA_MINUTES })}
+        </Text>
+        <Muted testID="extra-row-sub">{copy['extra.row.sub']}</Muted>
+      </View>
+      <Icon name="chevron_right" size={22} color={t.muted} />
+    </Pressable>
   );
 }
 
@@ -2379,7 +2809,7 @@ function ExerciseRow({
 }: {
   index: number;
   week: number;
-  /** A repeat's working-set count for this slot (repeatRequired); absent: the plan week's. */
+  /** A repeat's or the lighter version's working-set count for this slot (draftRequired); absent: the plan week's. */
   required?: number;
   draft: SlotDraft;
   /** Moved by Do later and not started: "{machine} · later". */
@@ -2404,7 +2834,8 @@ function ExerciseRow({
   const name = swap ? swap.name : e.name;
   const requiredSets = required ?? setsFor({ planWeek: week, exercise: e.id, lighterWeek: false }).requiredSets;
   const doneN = x.sets.filter((s) => s.done && !s.warmup).length;
-  const allDone = !x.sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
+  // Its required working sets all done (a warm-up left unticked never keeps a lift open).
+  const allDone = !requiredWorkingLeft(x.sets, requiredSets);
   const state = allDone ? 'done' : doneN > 0 ? 'partial' : later ? 'later' : 'next';
   const weight = rowWeight(x, variantId);
   const spokenW = rowWeight(x, variantId, true);
@@ -2694,6 +3125,7 @@ function MachineCard({
   index,
   week,
   required,
+  maxSets,
   draft,
   setupSeen: seen,
   last,
@@ -2766,8 +3198,10 @@ function MachineCard({
   onWeightFocus?: (exId: string | null) => void;
   index: number;
   week: number;
-  /** A repeat's working-set count for this slot (repeatRequired); absent: the plan week's. */
+  /** A repeat's or the lighter version's working-set count for this slot (draftRequired); absent: the plan week's. */
   required?: number;
+  /** The most working sets "+ set" allows (slotSets): after Go lighter that's the lighter week's, with no optional set (QA 1 on #582). */
+  maxSets: number;
   draft: SlotDraft;
   /** This exercise's setup was shown in an earlier saved session: "How to set up" starts closed. */
   setupSeen: boolean;
@@ -2792,8 +3226,7 @@ function MachineCard({
   const e = SLOT_EXERCISES[index];
   const weekPlan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
   // A repeat: its own count is required, and adding up to it is always allowed.
-  const plan =
-    required === undefined ? weekPlan : { ...weekPlan, requiredSets: required, maxSets: Math.max(weekPlan.maxSets, required) };
+  const plan = { ...weekPlan, requiredSets: required ?? weekPlan.requiredSets, maxSets };
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
@@ -2816,7 +3249,9 @@ function MachineCard({
   const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
-  const optionalLabel = week === 1 ? copy['lift.optional2nd'] : copy['lift.optional3rd'];
+  // Named by the set it is (P11: after Go lighter, week 2's next set is the 2nd, not the 3rd).
+  const optionalName = (n: number) => (n <= 2 ? copy['lift.optional2nd'] : copy['lift.optional3rd']);
+  const optionalLabel = optionalName(working + 1);
   // The pick when it isn't the slot's main exercise (a swap, or last time's choice).
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
@@ -3181,7 +3616,7 @@ function MachineCard({
                 n={s.setIndex}
                 setName={setName}
                 shownName={shownName}
-                optionalLabel={optional ? optionalLabel : null}
+                optionalLabel={optional ? optionalName(s.setIndex) : null}
                 weight={setWeights?.[i] ?? 0}
                 unit={draft.unit}
                 stacked={stacked}
@@ -3193,13 +3628,13 @@ function MachineCard({
             ) : (
               <Text
                 testID={`set-label-${e.id}-${i}`}
-                accessibilityLabel={optional ? `${setName}, ${optionalLabel}` : setName}
+                accessibilityLabel={optional ? `${setName}, ${optionalName(s.setIndex)}` : setName}
                 // At least as wide as "Warm-up", so the word never breaks (it did as "Warm-up set").
                 style={[label, { color: t.muted }, stacked ? { width: '100%' } : { flex: 1, minWidth: SET_LABEL_MIN }]}
               >
                 {shownName}
                 {s.byVoice ? <VoiceGlyph testID={`voice-${e.id}-${i}`} /> : null}
-                {optional ? `\n${optionalLabel}` : ''}
+                {optional ? `\n${optionalName(s.setIndex)}` : ''}
               </Text>
             )}
             <Stepper

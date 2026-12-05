@@ -984,7 +984,7 @@ export type SomethingHurt = z.infer<typeof SomethingHurt>;
  * no control characters, bidi overrides or line separators (the same set the connector strips).
  */
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
-const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+export const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
 export const ROUTINE_NAME_MAX = 60;
 export const RoutineName = z
   .string()
@@ -1326,6 +1326,12 @@ const ProfileBase = z.object({
   medicationMode: z.boolean().optional(),
   medicationStartDate: Nullable(LocalDate),
   /**
+   * The eating-disorder setting (profile.md `eatingDisorderSafe`, food-ideas.md Q2): true hides the
+   * taste profile, the better-order cards and any fasting line in the apps. Left out of a write:
+   * unchanged. Never on the Claude connector (no tool can read or write it).
+   */
+  eatingDisorderSafe: z.boolean().optional(),
+  /**
    * The starting-targets formula (targets-v2.md): the literals 1 or 2, or null (= 1). Left out of a
    * PUT: unchanged. The app sends it only when a change carries it, and only with the
    * `targetsVersion` flag.
@@ -1400,6 +1406,8 @@ export const Profile = ProfileFields.extend({
   // Always sent by the server; optional in the type so app fixtures typed before S-CI3 still compile
   medicationMode: z.boolean().optional(),
   medicationStartDate: LocalDate.nullable().optional(),
+  /** Always sent by the server (false until set); optional so older fixtures still compile. */
+  eatingDisorderSafe: z.boolean().optional(),
   favoriteRecipes: z.array(DocumentId),
   /** Always sent by the server; optional so fixtures from before REC-04 still compile. */
   hiddenRecipes: z.array(DocumentId).optional(),
@@ -1437,6 +1445,11 @@ export const HealthResponse = z.object({
    * app's "Test connection" still accepts a server deployed before the field existed.
    */
   commit: z.string().regex(/^([0-9a-f]{7}|unknown)$/).optional(),
+  /**
+   * The build's source fingerprint (`sha256:` and 64 hex characters, docs/ops/production-branch.md §3a), or
+   * "unknown". Always sent; optional for servers deployed before it existed.
+   */
+  source: z.string().regex(/^(sha256:[0-9a-f]{64}|unknown)$/).optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 

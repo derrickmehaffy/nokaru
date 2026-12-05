@@ -24,7 +24,9 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { saveSession } from '../data';
 import { candidatesFor, exerciseInfo } from '../library';
 import { eq } from 'drizzle-orm';
+import Storage from 'expo-sqlite/kv-store';
 import { setHcForTests } from '@/features/health/hc';
+import { TOTAL_KCAL_ASKED_KEY, WORKOUT_READS_ASKED_KEY } from '@/features/activity/enrichment';
 import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { listOps } from '@/data/outbox';
 import { outbox } from '@/data/schema';
@@ -129,7 +131,7 @@ it('a gym day in History lists its sessions in start order, and one opens its re
   expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
   expect(screen.getByText('At Iron Works')).toBeTruthy();
   expect(screen.getByTestId('session-review-time')).toHaveTextContent('18:02 – 18:54 · 52 min');
-  expect(screen.getByTestId('session-review-totals')).toHaveTextContent(`2 of ${SLOTS.length} exercises · 3 of 4 sets · Warm‑up 5 min`);
+  expect(screen.getByTestId('session-review-totals')).toHaveTextContent(`2 of ${SLOTS.length} exercises · 3 of 4 sets · 1 warm\u2011up · Warm‑up 5 min`);
   expect(screen.getByTestId(`review-exercise-${A}`)).toHaveTextContent(/Warm‑up45 lb × 10Set 190 lb × 10Set 290 lb × 9/);
   expect(screen.getByTestId(`review-exercise-${B}`)).toHaveTextContent(new RegExp(`^2${exerciseInfo(SWAP)!.name}`));
   // Each exercise's header is one screen-reader stop, "2 of 3" not "2/3" (QA on #216)
@@ -204,10 +206,54 @@ it('shows each set’s heart rate and the session’s numbers once Health Connec
   setHcForTests(null);
 });
 
+describe('Health Connect\'s sheet: one line on why first, never from History (UX audit)', () => {
+  const nothingGranted = (request: jest.Mock) =>
+    setHcForTests({ hcStatus: async () => 'available', grantedWorkoutReads: async () => new Set(), requestWorkoutReads: request, workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] }) });
+  afterEach(() => {
+    setHcForTests(null);
+    Storage.removeItemSync(WORKOUT_READS_ASKED_KEY);
+    Storage.removeItemSync(TOTAL_KCAL_ASKED_KEY);
+  });
+
+  it('a saved session from History: no line, no sheet', async () => {
+    const request = jest.fn(async () => new Set());
+    nothingGranted(request);
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    await screen.findByTestId('session-review-totals');
+    await act(async () => {});
+    expect(screen.queryByTestId('workout-reads-ask')).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('right after Finish: the line, and the sheet only from Continue', async () => {
+    const request = jest.fn(async () => new Set());
+    nothingGranted(request);
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}?done=1` });
+    expect(await screen.findByTestId('workout-reads-ask-why')).toHaveTextContent('Nokaru can add heart rate, calories and distance from Health Connect to your workouts.');
+    expect(request).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId('workout-reads-ask')).toBeNull());
+  });
+});
+
+it('a watch that writes only a total: the session line labels it as including resting (#496)', async () => {
+  setHcForTests({ hcStatus: async () => 'unavailable', grantedWorkoutReads: async () => new Set() });
+  db.update(workoutSessions)
+    .set({ enrichment: { avgHr: 131, maxHr: null, activeKcal: null, totalKcal: 402.4, distanceM: null, from: ['com.huami.watch.hmwatchmanager'], readAt: '2026-11-26T03:00:00.000Z' } })
+    .where(eq(workoutSessions.clientId, S1))
+    .run();
+  await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+  await screen.findByTestId('session-review-totals');
+  expect(screen.getByText('Avg 131 bpm · 402 kcal total, includes resting')).toBeOnTheScreen();
+  expect(screen.queryByText(/402 kcal$/)).toBeNull();
+  setHcForTests(null);
+});
+
 it('writes only the effort rating and, through its edit state, the sets: no inputs, and no other session or outbox writes', () => {
   const fs = jest.requireActual<typeof import('fs')>('fs');
   const path = jest.requireActual<typeof import('path')>('path');
-  for (const f of ['SessionReview.tsx', 'SessionRows.tsx', 'review.ts', 'reviewData.ts']) {
+  for (const f of ['SessionReview.tsx', 'SessionRows.tsx', 'review.ts', 'reviewData.ts', 'SessionMuscles.tsx', 'sessionMuscles.ts', 'BodyFigure.tsx']) {
     const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     expect([f, /TextInput|\.insert\(|\.update\(|\.delete\(|enqueue|saveSession/.test(src)]).toEqual([f, false]);
   }
@@ -217,6 +263,10 @@ it('writes only the effort rating and, through its edit state, the sets: no inpu
   const review = fs.readFileSync(path.join(__dirname, '..', 'SessionReview.tsx'), 'utf8');
   expect(review.match(/rereadGymNumbers\(/g)).toHaveLength(1);
   expect(review.match(/setSessionEffort\(/g)).toHaveLength(1);
+  // The muscle map (P5) only reads: the body figure preference is set in Settings, never here
+  for (const f of ['SessionReview.tsx', 'SessionMuscles.tsx', 'BodyFigure.tsx']) {
+    expect([f, /setBodyFigure|Storage\./.test(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'))]).toEqual([f, false]);
+  }
   // Fixing the sets (spec 2026-12-02 §4): the review only switches to its edit state (one SessionEdit),
   // which writes through saveSessionEdit alone (one call, on Save), and that is one outbox update
   // carrying `sets` and nothing else: never the times, the plan fields, cardio or the effort
@@ -229,6 +279,46 @@ it('writes only the effort rating and, through its edit state, the sets: no inpu
   expect(save).not.toMatch(/\.insert\(|\.update\(|\.delete\(|saveSession\(/);
   expect(save.match(/enqueue\(/g)).toHaveLength(1);
   expect(save).toMatch(/op: 'update', payload: \{ sets \} \}/);
+});
+
+describe('muscles worked (P5, muscle-map.md §3)', () => {
+  it('a finished session with sets: the figure beside the list, primary first, from done working sets only', async () => {
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    const card = await screen.findByTestId('review-muscles');
+    expect(card).toContainElement(screen.getByTestId('body-figure', { includeHiddenElements: true }));
+    // Leg press (quads; glutes, inner thighs) and the swap's own mapping (chest; front shoulders,
+    // triceps): the warm-up and the undone set add nothing
+    expect([A, SWAP]).toEqual(['leg-press', 'db-bench']);
+    expect(screen.getByTestId('review-muscles-list')).toHaveTextContent('Chest · Quads · Front shoulders · Triceps · Glutes · Inner thighs');
+    expect(card.props.accessibilityLabel).toBe('Muscles worked: mainly Chest, Quads; also Front shoulders, Triceps, Glutes, Inner thighs');
+    // Above the exercises, under the summary
+    const order = screen.getAllByTestId(/^(session-review-totals|review-muscles|review-exercise-.*)$/).map((n) => n.props.testID);
+    expect(order.slice(0, 2)).toEqual(['session-review-totals', 'review-muscles']);
+  });
+
+  it('nothing for a walk, or a session with no done working sets', async () => {
+    await renderRouter(routes, { initialUrl: `/history/session/${S2}` });
+    await screen.findByTestId('session-review-totals');
+    expect(screen.queryByTestId('review-muscles')).toBeNull();
+    expect(screen.queryByTestId('body-figure')).toBeNull();
+  });
+
+  it('nothing when every set was a warm-up or not done', async () => {
+    const S3 = 'b1000000-0000-4000-8000-000000000004';
+    saveSession(db, {
+      clientId: S3,
+      localDate: DAY,
+      startedAt: '2026-11-25T09:00:00.000-08:00',
+      endedAt: '2026-11-25T09:20:00.000-08:00',
+      sequenceNo: 5,
+      sets: [set(A, 0, { warmup: true, weight: 45 }), set(A, 1, { done: false, reps: null }), set(B, 1, { done: false, reps: null })],
+      cardio: [],
+      gymId: null,
+    });
+    await renderRouter(routes, { initialUrl: `/history/session/${S3}` });
+    await screen.findByTestId('session-review-totals');
+    expect(screen.queryByTestId('review-muscles')).toBeNull();
+  });
 });
 
 describe('effort (P13): "How hard was it overall?"', () => {

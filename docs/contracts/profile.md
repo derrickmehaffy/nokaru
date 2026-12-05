@@ -134,3 +134,40 @@ profile's `targetsVersion` are in [`targets-v2.md`](targets-v2.md).
   `calorieTarget` is never below the floor (400 otherwise).
 - **Protein:** 0.8 g per lb of goal weight, rounded to 5. The "protein day" threshold is 85% of
   that, rounded down to 5.
+
+## `eatingDisorderSafe`: the eating-disorder setting (2026-12-03)
+
+The owner's decision on Q2 of [`food-ideas.md`](../reference/food-ideas.md): a profile setting the
+apps use to hide the taste profile, the better-order cards and any fasting line. App 3 builds the
+switch later; the server stores it now.
+
+| Field | Type | Rules |
+|---|---|---|
+| `eatingDisorderSafe` | boolean | `false` until set. `null` or any other type is 400 |
+
+- **Writes:**
+  - a `PUT` that **leaves it out keeps it**, like `medicationMode`, so an older app never turns it
+    off; a `PUT` that sends it sets it;
+  - `PATCH` changes it like any field;
+  - the profile always answers it.
+- **Announced:** `GET /api/app-config` answers **`eatingDisorderSafe: true`**, a literal `true`.
+  Without it, the app doesn't offer the switch or send the field, because an older server's `PATCH`
+  refuses an unknown key and its `PUT` drops it silently.
+- **No migration:** it's a new boolean column with a default of `false`.
+- **Never on the Claude connector** (Security's build notes on #575):
+  - no area covers it, and no tool reads or writes it;
+  - the connector's profile reader refuses it for every grant (`PROFILE_NEVER_ON_CONNECTOR`);
+  - that reader is an **allow-list** (`PROFILE_CONNECTOR_FIELDS`, Security on #579): `timezone` and
+    `units` for any grant, plus the targets inputs with `targets`. An empty list, an unknown field or a
+    never-field is refused for every grant, so no tool can read the whole profile;
+  - a lint rule stops tool code from naming it.
+- **What the server does with it:** nothing beyond storing and returning it. Hiding things is the
+  apps' job.
+- **Account deletion** removes it with the profile.
+- **Tests:**
+  - stored and returned;
+  - non-booleans are 400;
+  - omitting it on `PUT` keeps it;
+  - the flag;
+  - the reader's refusal;
+  - no tool answer carries it.

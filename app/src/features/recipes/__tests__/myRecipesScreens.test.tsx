@@ -130,6 +130,7 @@ describe('the Recipes tab', () => {
     await screen.findByText('Protein oats');
     expect(screen.queryByText('Chicken chili')).toBeNull();
     expect(screen.queryByText('New recipe')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More recipe actions' })).toBeNull();
   });
 
   it('your recipes beside the library; one without numbers is out of Fits today', async () => {
@@ -148,7 +149,9 @@ describe('the Recipes tab', () => {
 
   it('New recipe: fill it in and save; it opens, waiting to sync before it can be logged', async () => {
     await renderRouter(routes, { initialUrl: '/' });
-    await fireEvent.press(await screen.findByText('New recipe'));
+    // In the header's ⋯ (browse option B)
+    await fireEvent.press(await screen.findByRole('button', { name: 'More recipe actions' }));
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'New recipe' }));
     await fireEvent.changeText(await screen.findByTestId('recipe-title'), 'Turkey bowl');
     await fireEvent.changeText(screen.getByTestId('recipe-qty-0'), '1 lb');
     await fireEvent.changeText(screen.getByTestId('recipe-ing-0'), 'Ground turkey');
@@ -160,6 +163,19 @@ describe('the Recipes tab', () => {
     const [op] = db.select().from(outbox).all();
     expect(op).toMatchObject({ entity: 'user_recipes', op: 'create' });
     expect(op.payload).toMatchObject({ title: 'Turkey bowl', servings: 3, tags: ['lunch'], ingredients: [{ qty: '1 lb', name: 'Ground turkey' }], caloriesPerServing: null });
+  });
+
+  it('the form has no Quick chip; quick is saved from the prep minutes', async () => {
+    await renderRouter(routes, { initialUrl: '/recipe/new' });
+    await fireEvent.changeText(await screen.findByTestId('recipe-title'), 'Egg wrap');
+    await fireEvent.changeText(screen.getByTestId('recipe-ing-0'), 'Eggs');
+    await fireEvent.changeText(screen.getByTestId('recipe-servings-made'), '1');
+    await fireEvent.changeText(screen.getByTestId('recipe-prep'), '20');
+    expect(screen.queryByRole('checkbox', { name: 'Quick' })).toBeNull();
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Breakfast' }));
+    await fireEvent.press(screen.getByText('Add recipe'));
+    await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
+    expect(db.select().from(outbox).get()!.payload).toMatchObject({ prepMinutes: 20, tags: ['breakfast', 'quick'] });
   });
 
   it('the form says what’s missing instead of saving', async () => {
@@ -200,6 +216,7 @@ describe('a recipe of yours', () => {
     expect(screen.queryByText('Not for me. Hide this recipe')).toBeNull();
     await fireEvent.press(screen.getByRole('switch', { name: 'Favorite' }));
     expect(useProfile.getState().profile?.favoriteRecipes).toEqual(['ur1']);
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     await fireEvent.press(screen.getByText('I made this'));
     await waitFor(() => expect(db.select().from(mealEntries).all()).toHaveLength(1));
     expect(db.select().from(mealEntries).all()[0]).toMatchObject({ recipe: 'ur1', source: 'recipe', calories: 520, proteinG: 41 });
@@ -213,6 +230,7 @@ describe('a recipe of yours', () => {
     await fireEvent.press(star);
     expect(useProfile.getState().profile?.favoriteRecipes ?? []).toEqual([]);
     expect(screen.queryByText('I made this')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log this, choose the meal' })).toBeNull();
   });
 
   it('no steps: no empty Steps card (QA 2)', async () => {
@@ -228,6 +246,7 @@ describe('a recipe of yours', () => {
     expect(await screen.findByText("Couldn't estimate the calories. Add them yourself, or try again.")).toBeOnTheScreen();
     expect(screen.getByText('Add calories')).toBeOnTheScreen();
     expect(screen.queryByText('I made this')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Log this, choose the meal' })).toBeNull();
     expect(screen.getByTestId('recipe-cant-log')).toHaveTextContent('Add calories to log this recipe.');
     await fireEvent.press(screen.getByText('Estimate again'));
     await waitFor(() => expect(db.select().from(outbox).all().map((o) => o.payload)).toEqual([{ reestimate: true }]));
@@ -257,5 +276,34 @@ describe('a recipe of yours', () => {
     await fireEvent.press(screen.getAllByText('Delete recipe')[0]);
     await waitFor(() => expect(db.select().from(userRecipes).all()[0].deletedAt).toBeTruthy());
     expect(useProfile.getState().profile?.favoriteRecipes).toEqual([]);
+  });
+});
+
+describe('Added by Claude (mcp-recipes.md §4)', () => {
+  const seed = () => {
+    db.insert(userRecipes)
+      .values([
+        row('c1', { documentId: 'ur1', title: 'Chicken chili', caloriesPerServing: 520, proteinPerServing: 41, addedBy: 'mcp' }),
+        row('c2', { documentId: 'ur2', title: 'Lentil soup', caloriesPerServing: 310, proteinPerServing: 18 }),
+      ])
+      .run();
+  };
+
+  it('a recipe Claude added says so on its row; your own typed one does not', async () => {
+    seed();
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByText('Your recipe · Added by Claude')).toBeOnTheScreen();
+    expect(screen.getAllByText('Your recipe')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /^Chicken chili, your recipe, added by Claude, / })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /^Lentil soup, your recipe, \d/ })).toBeOnTheScreen();
+  });
+
+  it('the detail screen shows the badge only on the one Claude added', async () => {
+    seed();
+    await renderRouter(routes, { initialUrl: '/recipe/ur1' });
+    expect(await screen.findByTestId('recipe-added-by')).toHaveTextContent(/Added by Claude/);
+    await renderRouter(routes, { initialUrl: '/recipe/ur2' });
+    await screen.findByText('Lentil soup');
+    expect(screen.queryByTestId('recipe-added-by')).toBeNull();
   });
 });

@@ -19,6 +19,7 @@ import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
 import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
+import { BodyFigureRow } from '@/features/gym/BodyFigureRow';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
 import { claudeCopy } from '@/features/claudeAccess/copy';
@@ -40,6 +41,8 @@ import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
+import { MusicButtonsRow } from '@/features/gym/MusicButtonsRow';
+import { TickVibrateRow } from '@/features/gym/TickVibrateRow';
 import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
@@ -373,6 +376,9 @@ export function SettingsHome() {
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
         <OnePageRow />
         <WarmupSetsRow />
+        <BodyFigureRow />
+        <MusicButtonsRow />
+        <TickVibrateRow />
         <CheckInReminderRow />
       </Section>
 

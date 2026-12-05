@@ -159,7 +159,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // targetsVersion (targets-v2.md): only a write that carries it changes it, so an older app's
       // PUT never puts the user back on version 1; null clears it
       // stepRampCap (profile.md): the same, so an older app's PUT keeps the user's ceiling
-      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap'] as const) {
+      // eatingDisorderSafe (profile.md): the same; an older app's PUT never turns it off
+      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe'] as const) {
         if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
       }
       // "Not for me" (REC-04): an app that doesn't send it (an older release) never wipes the list
