@@ -131,7 +131,7 @@ preview, so a token is never issued for them).
 ### Changes by Claude and Undo
 
 - The change type is **`recipe`**. `GET /api/me/claude-changes` lists recipe changes only with
-  **`include=recipes`** (or `include=gym,recipes`), so an app that parses only the older types
+  **`include=recipes`** (or combined, `include=gym,water,recipes`), so an app that parses only the older types
   never gets one. `GET /api/app-config` answers **`mcpRecipes: true`** on a server with them.
 - Undo of a create tombstones the recipe. Undo of an edit or a delete restores the snapshot: the
   user-editable fields, the estimate, `deletedAt` and the marker.
@@ -139,8 +139,10 @@ preview, so a token is never issued for them).
 ### Consent
 
 The write wording names recipes: "{client} can log meals, weigh-ins and days off, add recipes, and
-change or delete meals and your own recipes." Its version is `draft-D-areas-write-2026-12-05`. It
-still names activities, so it's in `ACTIVITY_CONSENT_VERSIONS`.
+change or delete meals and your own recipes." It ships with water's line on one screen at the 1.8
+cut, `draft-E-areas-2026-12-05` / `draft-E-areas-write-2026-12-05` ([`mcp-write.md`](mcp-write.md)
+§7); the recipes-only `draft-D-areas-write-2026-12-05` was never served. All of them still name
+activities, so they're in `ACTIVITY_CONSENT_VERSIONS`.
 
 ## 5. Later
 

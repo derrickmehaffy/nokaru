@@ -34,7 +34,7 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 | `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area, and weigh-ins with an `externalId` (an edited import, SEC-069) | the same tools, with those rows included | none | read |
 | `hurt_reports` | **health-sensitive:** a workout session's `somethingHurt` | (later, inside `list_workouts`) | none | read |
 | `body` | **health-sensitive:** body measurements ([`body-measurements.md`](body-measurements.md) §3); not offered at consent until a tool reads it | (later) | none | read |
-| `recipes` | the user's own recipes and the shared recipe library ([`mcp-recipes.md`](mcp-recipes.md)); not in a legacy grant; consent wording `draft-C`, write `draft-D` | `find_recipes`, `get_recipe` | `create_recipe`; `update_recipe` and `delete_recipe`, confirmed (§6a); own recipes only, never the library | write |
+| `recipes` | the user's own recipes and the shared recipe library ([`mcp-recipes.md`](mcp-recipes.md)); not in a legacy grant; consent wording `draft-C`, then `draft-E` with water (1.8) | `find_recipes`, `get_recipe` | `create_recipe`; `update_recipe` and `delete_recipe`, confirmed (§6a); own recipes only, never the library | write |
 
 **Water at `write` (2026-12-03, MCP parity, [`food-ideas.md`](../reference/food-ideas.md)):**
 - Raising the area's highest level widens no grant. Every existing grant stores `water` at `read` or
@@ -302,7 +302,8 @@ On `meal-entry`, `weight-entry`, `day-off` and `water-entry` (2026-12-03), three
       undoneAt }`:
       - `type` is `meal`, `weight` or `day_off`; also `gym` for the voice connector's live commands,
         only when the app asks with `?include=gym` ([`mcp-live-gym.md`](mcp-live-gym.md) §8a), and
-        `water` for `log_water`, only with `?include=water` (older apps parse only the first three).
+        `water` for `log_water`, only with `?include=water` (older apps parse only the first three);
+        the names combine, comma-separated, each once (`include=gym,water,recipes`).
         `GET /api/app-config` answers `mcpWater: true` (a literal) on a server that has it, so the
         app asks for water only there;
       - `include` is one value, comma-separated names (`gym`, `water`), each at most once
@@ -405,9 +406,12 @@ Add `confirmToken: z.string().max(100).optional()` to the input schema. Then:
 - **Consent wording:**
   - the read part lists the areas at `read` or `write`;
   - a write section, shown only when some area is `write`, says in plain words: "{client} can log
-    meals, weigh-ins, water and days off, and **change or delete meals**. It can't change your
-    weights, water, days off or targets. You can see and undo every change in the app". Naming
-    water made it `draft-C-areas-write-2026-12-03` (`draft-B-areas-write-2026-12-01` before);
+    meals, weigh-ins, water and days off, add recipes, and **change or delete meals and your own
+    recipes**. It can't change your weights, water, days off or targets, or the recipe library. You
+    can see and undo every change in the app". Water and recipes ship together at the 1.8 cut on
+    one screen, **`draft-E-areas-2026-12-05`** and **`draft-E-areas-write-2026-12-05`**. The
+    single-feature drafts (`draft-C-areas-write-2026-12-03` for water, `draft-D-areas-write-2026-12-05`
+    for recipes) were never served but stay in `ACTIVITY_CONSENT_VERSIONS` with every earlier one;
   - Health Connect keeps its disclosure;
   - `CONSENT_WORDING_VERSION` becomes `draft-A-areas-<date>`, logged on each grant.
 - **The site:** the privacy policy's "read-only" line changes when M7b merges (Site session).
