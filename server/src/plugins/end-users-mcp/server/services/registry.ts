@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { McpServer, ProtocolError } from '@modelcontextprotocol/server';
 
-import type { ConsentArea } from '../lib/consent-areas';
+import type { ConsentArea, ConsentWording } from '../lib/consent-areas';
 import { createCursors, CursorError } from '../lib/cursor';
 import { allScopes, connectorKey, resourceNameOf, type McpConnector } from '../config';
 import { pluginConfig } from '../routes';
@@ -107,7 +107,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
    */
   let visibleFor: (tool: ToolDefinition, grant: AccessGrant) => boolean = () => true;
   /** The app's areas for each connector's per-area consent screen (setConsentAreas); none means the old screen. */
-  const areas = new Map<McpConnector, ConsentArea[]>();
+  const areas = new Map<McpConnector, ConsentArea[] | (() => ConsentArea[])>();
+  /** The app's wording version pair for a connector's per-area screen (setConsentWording); none means the plugin's own. */
+  const wordings = new Map<McpConnector, () => ConsentWording | null>();
   const secret = () => createHash('sha256').update(`end-users-mcp cursor|${(strapi.config.get('server.app.keys') as string[] | undefined)?.join(',') ?? ''}`).digest('hex');
 
   const call = async (tool: ToolDefinition, args: Record<string, unknown>, grant: AccessGrant) => {
@@ -222,12 +224,33 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** The app's areas, offered on a connector's consent screen (M7a slice 1b; the gym connector's, mcp-live-gym.md §7). */
-    setConsentAreas(defs: ConsentArea[], connector: McpConnector = 'main') {
-      areas.set(connector, defs.map((d) => Object.freeze({ ...d })));
+    /**
+     * The app's areas, offered on a connector's consent screen (M7a slice 1b; the gym connector's,
+     * mcp-live-gym.md §7). A function is read on every request, so a server flag can change the
+     * screen without a restart (profile.md `pushupRung`).
+     */
+    setConsentAreas(defs: ConsentArea[] | (() => ConsentArea[]), connector: McpConnector = 'main') {
+      if (typeof defs === 'function') areas.set(connector, defs);
+      else areas.set(connector, defs.map((d) => Object.freeze({ ...d })));
     },
 
     consentAreas(connector: McpConnector = 'main'): ConsentArea[] {
-      return areas.get(connector) ?? [];
+      const defs = areas.get(connector);
+      if (typeof defs === 'function') return defs().map((d) => Object.freeze({ ...d }));
+      return defs ?? [];
+    },
+
+    /**
+     * The wording versions a connector's per-area consent is logged with, when the app's screen
+     * differs from the plugin's own (profile.md `pushupRung`: a gym write line). Read on every
+     * consent; null keeps the plugin's versions.
+     */
+    setConsentWording(wording: () => ConsentWording | null, connector: McpConnector = 'main') {
+      wordings.set(connector, wording);
+    },
+
+    consentWording(connector: McpConnector = 'main'): ConsentWording | null {
+      return wordings.get(connector)?.() ?? null;
     },
 
     /** The app's per-grant tool visibility (its areas), checked whenever a server is built for a call. */

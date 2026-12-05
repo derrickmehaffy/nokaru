@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 import { EquipmentProfile } from '../shared/gym';
 import { WeeklyHours } from '../shared/schemas';
-import { READ_SCOPE, TEXT_NOTE, num, userText, type Ctx } from './common';
+import { PUSHUP_RUNGS } from '../shared/schemas';
+import { READ_SCOPE, TEXT_NOTE, ToolError, WRITE_SCOPE, num, userText, type Ctx } from './common';
 
 const parsed = (schema: z.ZodType, value: unknown) => {
   if (value === null || value === undefined) return null;
@@ -11,6 +12,14 @@ const parsed = (schema: z.ZodType, value: unknown) => {
 };
 
 const GYM = 'api::gym.gym';
+
+/** The rung tools' answer (profile.md `pushupRung`): the surface, or null when not chosen (step 1). */
+const RungAnswer = z.object({ rung: z.enum(PUSHUP_RUNGS).nullable(), step: z.number().int().min(1).max(PUSHUP_RUNGS.length), of: z.literal(PUSHUP_RUNGS.length) });
+const rungOf = (value: unknown) => {
+  const i = PUSHUP_RUNGS.indexOf(value as (typeof PUSHUP_RUNGS)[number]);
+  return i < 0 ? { rung: null, step: 1, of: PUSHUP_RUNGS.length } : { rung: PUSHUP_RUNGS[i], step: i + 1, of: PUSHUP_RUNGS.length };
+};
+const LADDER = PUSHUP_RUNGS.join(' → ');
 
 export const gymTools = () => [
   {
@@ -54,6 +63,36 @@ export const gymTools = () => [
             : {}),
         },
       };
+    },
+  },
+  {
+    // profile.md `pushupRung`: the main connector only (never the gym voice one), listed only while
+    // NOKARU_PUSHUP_RUNG is on (lib/mcp-tool-areas.ts)
+    name: 'get_pushup_rung',
+    title: 'Push-up surface',
+    description: `The surface the user does their incline push-ups on, on the desk break’s six-step ladder (${LADDER}, easiest first): \`rung\`, its \`step\` and \`of\` (6). \`rung\` is null when the user hasn’t chosen one yet; the app then starts at the wall (step 1).`,
+    scope: READ_SCOPE,
+    annotations: { readOnlyHint: true },
+    inputSchema: z.object({}),
+    outputSchema: RungAnswer,
+    handler: async (_args: Record<string, never>, ctx: Ctx) => {
+      const p = await ctx.read.profile(['pushupRung']);
+      return rungOf(p?.pushupRung);
+    },
+  },
+  {
+    name: 'set_pushup_rung',
+    title: 'Change the push-up surface',
+    description: `Changes the surface the user does their incline push-ups on (\`rung\`: one of ${PUSHUP_RUNGS.join(', ')}, easiest first). Only when the user asks for it: it sets exactly that surface, whatever their last answer was. The app shows it was changed by Claude, and the user can undo it there. The same surface again changes nothing.`,
+    scope: WRITE_SCOPE,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    inputSchema: z.object({ rung: z.enum(PUSHUP_RUNGS) }),
+    outputSchema: RungAnswer.extend({ status: z.enum(['updated', 'unchanged']) }),
+    handler: async (args: { rung: string }, ctx: Ctx) => {
+      const write = ctx.write?.setPushupRung;
+      if (!write) throw new ToolError('Not allowed.', 'not_allowed');
+      const done = await write({ rung: args.rung });
+      return { rung: done.rung, step: done.step, of: done.of, status: done.status ?? 'updated' };
     },
   },
 ];

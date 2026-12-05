@@ -178,7 +178,15 @@ const areaChoice = (t: T, a: ConsentArea, writeOffered: boolean) => {
   const radios = levels
     .map((l) => `<label class="check"><input type="radio" name="${escape(areaField(a))}" value="${l}"${l === 'read' ? ' checked' : ''}><span>${escape(t(`consent.level.${l}` as CopyKey))}</span></label>`)
     .join('');
-  return `<fieldset><legend><strong>${escape(a.label)}</strong></legend>${radios}</fieldset>`;
+  const line = writeOffered && a.highest === 'write' && a.writeLine ? `<p>${escape(a.writeLine)}</p>` : '';
+  return `<fieldset><legend><strong>${escape(a.label)}</strong></legend>${line}${radios}</fieldset>`;
+};
+
+/** The areas' own write lines (ConsentArea.writeLine), after the write wording: what else write allows. */
+const writeLines = (t: T, plain: ConsentArea[], vars: Record<string, string>) => {
+  const lines = plain.filter((a) => a.highest === 'write' && a.writeLine);
+  if (lines.length === 0) return '';
+  return `<p>${escape(t('consent.writeAlso', vars))}</p><ul>${lines.map((a) => `<li>${escape(a.label)}: ${escape(a.writeLine as string)}</li>`).join('')}</ul>`;
 };
 
 /**
@@ -200,6 +208,7 @@ ${health.map((a) => healthBox(t, a, vars)).join('\n')}
     write ? `\n<button class="primary" type="submit" name="decision" value="allow_all">${escape(t('consent.allowReadWrite', vars))}</button>` : ''
   }</div>
 ${write ? `<p>${escape(t('consent.write', vars))}</p>` : ''}
+${write ? writeLines(t, plain, vars) : ''}
 <details><summary>${escape(t('consent.advanced', vars))}</summary>
 ${plain.map((a) => areaChoice(t, a, write)).join('\n')}
 <div class="row"><button class="primary" type="submit" name="decision" value="allow_custom">${escape(t('consent.allowChoices', vars))}</button></div>

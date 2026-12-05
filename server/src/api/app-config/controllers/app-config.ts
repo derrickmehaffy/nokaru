@@ -2,6 +2,7 @@ import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/conf
 import { connectorUrl } from '../../../lib/connector-url';
 import { foodProfileOn } from '../../../lib/food-profile';
 import { offFakeOn } from '../../../lib/off-fake';
+import { pushupRungOn } from '../../../lib/pushup-rung';
 import { offContact } from '../../../services/off';
 
 /**
@@ -55,7 +56,10 @@ import { offContact } from '../../../services/off';
  *   food questions. Only while NOKARU_FOOD_PROFILE is set (on once the privacy line is live); absent
  *   otherwise, and the endpoints answer 404;
  * - `mcpRecipesArea`: this server has the connector's `recipes` area (mcp-recipes.md §1), so the app
- *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key).
+ *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key);
+ * - `pushupRung`: the profile stores the push-up ladder's surface with omit-keeps on PUT (profile.md
+ *   `pushupRung`), so the app may send it. Only while NOKARU_PUSHUP_RUNG is set (on once the privacy
+ *   lines are live); absent otherwise.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -85,6 +89,7 @@ export default {
       mcpRecipesArea: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
+      ...(pushupRungOn() ? { pushupRung: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },
