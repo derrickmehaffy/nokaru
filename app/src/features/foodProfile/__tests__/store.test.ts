@@ -193,6 +193,7 @@ describe('lenient read and editing (§2)', () => {
 
   it('plain text: control characters, bidi overrides and line separators go; duplicates compare folded', () => {
     expect(plainText('  Okra\u0007 \u202Eand\u2028 celery\n ')).toBe('Okra and celery');
+    expect(plainText('Ok\u200Bra\uFEFF')).toBe('Ok ra'); // the shared UNSAFE_TEXT set, zero-width included
     expect(avoidKey(' OKRA ')).toBe(avoidKey('okra'));
   });
 });

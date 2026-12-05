@@ -1,86 +1,69 @@
 /**
- * The food profile as the app reads it (docs/contracts/food-profile.md §2). LENIENT on purpose:
- * a closed-set value is read as any string, so a value a newer server knows survives here, isn't
- * shown, and goes back unchanged when the app edits that field (§2 "Adding a value is backward
- * compatible"; Server's build note on #669: not a strict enum on read). The server's PATCH stays
- * strict. A malformed entry inside a list is dropped; a malformed field reads as skipped (null).
- *
- * The closed sets the app OFFERS are below; they mirror §2 and grow with the shared ones.
+ * The food profile as the app reads it (docs/contracts/food-profile.md §2), on the shared module
+ * (`server/src/shared/food-profile.ts`, #673). LENIENT on purpose: each field is read with the shared
+ * `FoodProfileRead`'s own schema, one field at a time, so a closed-set value a newer server knows
+ * survives here, isn't shown, and goes back unchanged when the app edits that field (§2 "Adding a
+ * value is backward compatible"). A field that's missing or doesn't parse reads as skipped (null),
+ * never an error. The server's PATCH (`FoodProfilePatch`) stays strict.
  */
+import {
+  AVOID_SCOPES,
+  BATCH_STYLES,
+  CUISINES,
+  DAIRY,
+  EQUIPMENT,
+  FOOD_PROFILE_LIMITS,
+  FoodProfileRead,
+  foldText,
+  LUNCH_REPEATS,
+  PROTEINS,
+  RATINGS,
+  SPICE_LEVELS,
+  TEXTURES,
+  UNSAFE_TEXT,
+  WEEKNIGHT_MINUTES,
+} from '@nokaru/shared';
 import { z } from 'zod';
 
-export const RATINGS = ['love', 'like', 'limited', 'hiddenOnly', 'avoid'] as const;
-export const CUISINES = ['american', 'mexican', 'italian', 'chinese', 'japanese', 'korean', 'thai', 'vietnamese', 'indian', 'mediterranean', 'middleEastern', 'bbq'] as const;
-export const PROTEINS = ['chicken', 'beef', 'pork', 'turkey', 'fish', 'shellfish', 'eggs', 'tofu', 'beans', 'lentils', 'proteinPowder', 'jerky'] as const;
-export const DAIRY = ['milk', 'cheese', 'greekYogurt', 'yogurt', 'cottageCheese', 'butter'] as const;
-export const AVOID_SCOPES = ['any', 'visible', 'plain'] as const;
-export const TEXTURES = ['mushy', 'slimy', 'chewy', 'crunchy', 'creamy', 'gritty'] as const;
-export const SPICES = ['none', 'mild', 'medium', 'hot'] as const;
-export const WEEKNIGHT_MINUTES = [15, 30, 45, 60] as const;
-export const EQUIPMENT = ['stovetop', 'oven', 'airFryer', 'microwave', 'slowCooker', 'pressureCooker', 'grill', 'blender', 'riceCooker', 'sheetPan'] as const;
-export const BATCH_STYLES = ['fresh', 'components', 'mealPrep', 'mix'] as const;
-export const LUNCH_REPEATS = ['same', 'some', 'varied'] as const;
+/** The closed sets the app OFFERS: the shared ones (§2). */
+export { AVOID_SCOPES, BATCH_STYLES, CUISINES, DAIRY, EQUIPMENT, LUNCH_REPEATS, PROTEINS, RATINGS, TEXTURES, WEEKNIGHT_MINUTES };
+export const SPICES = SPICE_LEVELS;
 
 /** §2 caps (the server enforces them; the app keeps to them so a save isn't refused). */
-export const AVOID_MAX = 20;
-export const AVOID_ITEM_MAX = 40;
-export const NOTES_MAX = 300;
+export const AVOID_MAX = FOOD_PROFILE_LIMITS.avoid;
+export const AVOID_ITEM_MAX = FOOD_PROFILE_LIMITS.avoidItem;
+export const NOTES_MAX = FOOD_PROFILE_LIMITS.notes;
 
-export interface Rated {
-  item: string;
-  rating: string;
-}
-export interface Avoided {
-  item: string;
-  scope: string;
-}
-
-export interface FoodProfile {
-  cuisines: string[] | null;
-  proteins: Rated[] | null;
-  dairy: Rated[] | null;
-  avoid: Avoided[] | null;
-  textures: string[] | null;
-  spice: string | null;
-  weeknightMinutes: number | null;
-  equipment: string[] | null;
-  batchStyle: string | null;
-  lunchRepeat: string | null;
-  notes: string | null;
-  answeredAt: string | null;
-  updatedAt: string | null;
-}
+/** The shared read type, with `updatedAt` null before the first save. */
+export type FoodProfile = Omit<FoodProfileRead, 'updatedAt'> & { updatedAt: string | null };
+export type Rated = NonNullable<FoodProfile['proteins']>[number];
+export type Avoided = NonNullable<FoodProfile['avoid']>[number];
 
 /** The writable fields (§4): everything but the two server-set dates. */
 export type FoodProfilePatch = Partial<Omit<FoodProfile, 'answeredAt' | 'updatedAt'>>;
 export type FoodProfileField = keyof FoodProfilePatch;
 
-const str = z.string();
-const strList = z.array(z.unknown()).transform((xs) => xs.filter((x): x is string => typeof x === 'string'));
-const pairList = <K extends string>(key: K) =>
-  z.array(z.unknown()).transform((xs) =>
-    xs.filter(
-      (x): x is { item: string } & Record<K, string> =>
-        !!x && typeof x === 'object' && typeof (x as Record<string, unknown>).item === 'string' && typeof (x as Record<string, unknown>)[key] === 'string',
-    ).map((x) => ({ item: x.item, [key]: x[key] }) as { item: string } & Record<K, string>),
-  );
+/** Each field's reader: the shared lenient read schema's own, plus `updatedAt` as optional here. */
+const FIELDS = { ...FoodProfileRead.shape, updatedAt: FoodProfileRead.shape.updatedAt.nullable() };
 
-/** Each field's reader: a field that's missing or doesn't parse reads as skipped (null), never an error. */
-const FIELDS: { [K in keyof FoodProfile]: z.ZodType<NonNullable<FoodProfile[K]>> } = {
-  cuisines: strList,
-  proteins: pairList('rating') as z.ZodType<Rated[]>,
-  dairy: pairList('rating') as z.ZodType<Rated[]>,
-  avoid: pairList('scope') as z.ZodType<Avoided[]>,
-  textures: strList,
-  spice: str,
-  weeknightMinutes: z.number(),
-  equipment: strList,
-  batchStyle: str,
-  lunchRepeat: str,
-  notes: str,
-  answeredAt: str,
-  updatedAt: str,
-};
+/**
+ * One field: a list keeps the entries that parse with the shared entry schema and drops the rest
+ * (one bad entry doesn't lose the others); any other field parses whole. Not parsing = skipped.
+ */
+function readField(schema: z.ZodType, value: unknown): unknown {
+  // Shape checks, not instanceof: the shared module's zod is the app's own, but this doesn't depend on it.
+  const inner = 'unwrap' in schema ? (schema as z.ZodNullable<z.ZodType>).unwrap() : schema;
+  const element = 'element' in inner ? (inner as z.ZodArray<z.ZodType>).element : null;
+  if (element) {
+    if (!Array.isArray(value)) return null;
+    return value.flatMap((entry) => {
+      const r = element.safeParse(entry);
+      return r.success ? [r.data] : [];
+    });
+  }
+  const r = schema.safeParse(value);
+  return r.success ? r.data : null;
+}
 
 /** Reads a `GET`/`PATCH` answer's profile: `{ data }` or bare, null for none or not an object. */
 export function readFoodProfile(raw: unknown): FoodProfile | null {
@@ -89,8 +72,7 @@ export function readFoodProfile(raw: unknown): FoodProfile | null {
   const src = inner as Record<string, unknown>;
   const out = { ...EMPTY_PROFILE } as Record<string, unknown>;
   for (const [k, schema] of Object.entries(FIELDS)) {
-    const r = (schema as z.ZodType<unknown>).safeParse(src[k]);
-    out[k] = r.success ? r.data : null;
+    out[k] = readField(schema, src[k]);
   }
   return out as unknown as FoodProfile;
 }
@@ -129,13 +111,14 @@ export function withRated(stored: readonly Rated[] | null, known: readonly strin
 }
 
 /**
- * Plain text as the app sends it (§2): control characters, bidi overrides and line separators
- * removed (the server refuses them; the app strips them so the user never meets that 400),
- * runs of spaces collapsed, trimmed.
+ * Plain text as the app sends it (§2): the shared `UNSAFE_TEXT` characters (control, bidi,
+ * zero-width, line separators) removed (the server refuses them; the app strips them so the user
+ * never meets that 400), runs of spaces collapsed, trimmed.
  */
+const UNSAFE_ALL = new RegExp(UNSAFE_TEXT.source, 'g');
 export function plainText(s: string): string {
-  return s.replace(/[\u0000-\u001f\u007f-\u009f\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  return s.replace(UNSAFE_ALL, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /** §2 duplicate rule: equal after trimming and Unicode lowercasing. */
-export const avoidKey = (item: string): string => plainText(item).toLocaleLowerCase('und');
+export const avoidKey = (item: string): string => foldText(plainText(item));
