@@ -47,7 +47,7 @@ body:
     id: device
     attributes:
       label: Device and Android version
-      placeholder: Pixel Fold, Android 16
+      placeholder: Pixel 8, Android 15
   - type: dropdown
     id: server
     attributes:
