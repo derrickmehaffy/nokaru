@@ -141,7 +141,8 @@ afterEach(() => {
 });
 
 const row = () => screen.getByTestId('food-ideas-row');
-const tap = async () => fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${FOOD_IDEAS_COPY.title}`) }));
+const toggle = () => screen.getByRole('switch', { name: new RegExp(`^${FOOD_IDEAS_COPY.title}`) });
+const tap = async () => fireEvent.press(toggle());
 
 describe('Hide food suggestions (profile.md eatingDisorderSafe)', () => {
   afterEach(() => useAppConfig.setState({ eatingDisorderSafe: false }));
@@ -153,18 +154,18 @@ describe('Hide food suggestions (profile.md eatingDisorderSafe)', () => {
     expect(screen.queryByText(FOOD_IDEAS_COPY.title)).toBeNull();
   });
 
-  it('with the flag: Off, then one tap sends one PUT with true, reads On, and says logging is unchanged', async () => {
+  it('with the flag: a switch, off; one tap sends one PUT with true, turns it on, and says logging is unchanged', async () => {
     useAppConfig.setState({ eatingDisorderSafe: true });
     serverProfile = { ...BASE, eatingDisorderSafe: false };
     setProfile({ ...BASE, eatingDisorderSafe: false });
     await openSettings();
     expect(row()).toHaveTextContent(new RegExp(FOOD_IDEAS_COPY.sub));
-    expect(screen.getByRole('button', { name: `${FOOD_IDEAS_COPY.title}, off` })).toBeOnTheScreen();
+    expect(toggle()).not.toBeChecked();
     await tap();
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]).toMatchObject({ eatingDisorderSafe: true });
     expect(await screen.findByText(FOOD_IDEAS_COPY.onNote)).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: `${FOOD_IDEAS_COPY.title}, on` })).toBeOnTheScreen();
+    expect(toggle()).toBeChecked();
     expect(useProfile.getState().profile?.eatingDisorderSafe).toBe(true);
   });
 
