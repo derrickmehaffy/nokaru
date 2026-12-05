@@ -1,7 +1,7 @@
 /**
  * Developer options › "Seed sample weeks" (__DEV__ builds only; K5 device step). Writes four
  * tracking weeks of the check-in vectors' fictional sample user (checkin-vectors.json
- * `sampleUser`: average basis, born 1968-11-23, 191 cm, start 88 kg, goal 70 kg) so this Monday is
+ * `sampleUser`: average basis, born 2003-11-23, 191 cm, start 72 kg, goal 54 kg) so this Monday is
  * a week-4 check-in, on THIS DEVICE ONLY:
  * - the rows are inserted locally with no outbox op, so sync never sends them;
  * - the profile is replaced in the local cache only (setProfile), never PUT; while the sample is
@@ -90,10 +90,10 @@ export function sampleProfile(current: Profile, today: string): Profile {
     ...current,
     formulaBasis: 'average',
     sex: 'average',
-    birthDate: '1968-11-23',
+    birthDate: '2003-11-23',
     heightCm: 191,
-    startWeightKg: 88,
-    goalWeightKg: 70,
+    startWeightKg: 72,
+    goalWeightKg: 54,
     activityLevel: 'sedentary',
     startDate: addDays(mondayOf(today), -28),
     calorieTarget: null,
@@ -122,7 +122,7 @@ export function seedSampleWeeks(db: Db, today: string, opts: { steps?: SampleSte
     for (let n = 1; n <= 28; n++) {
       const date = day(n);
       // About 0.15 kg a week down, with a little day-to-day noise
-      const kg = Math.round((88 - (0.15 * (n - 1)) / 7 + (n % 3 === 0 ? 0.3 : n % 3 === 1 ? -0.2 : 0)) * 1000) / 1000;
+      const kg = Math.round((72 - (0.15 * (n - 1)) / 7 + (n % 3 === 0 ? 0.3 : n % 3 === 1 ? -0.2 : 0)) * 1000) / 1000;
       const w = newClientId();
       tx.insert(weightEntries).values({ clientId: w, updatedAt: at, measuredAt: `${date}T07:00:00.000Z`, localDate: date, weightKg: kg, source: 'manual' }).run();
       rec.rows.weights.push(w);
@@ -134,7 +134,7 @@ export function seedSampleWeeks(db: Db, today: string, opts: { steps?: SampleSte
         rec.rows.dayOffs.push(d);
         continue;
       }
-      const protein = [112, 108, 90, 105, 97, 95][dow];
+      const protein = [87, 83, 65, 80, 72, 70][dow];
       const kcal = [1620, 1460, 1750, 1590, 1380, 1520][dow];
       for (const [slot, share] of [['lunch', 0.45], ['dinner', 0.55]] as const) {
         const m = newClientId();

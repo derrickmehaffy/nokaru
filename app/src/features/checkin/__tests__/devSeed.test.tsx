@@ -79,7 +79,7 @@ describe('Seed sample weeks (dev builds)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(db.select().from(weightEntries).all()).toHaveLength(28);
     const p = useProfile.getState().profile!;
-    expect(p).toMatchObject({ startDate: '2026-11-02', formulaBasis: 'average', startWeightKg: 88, goalWeightKg: 70, heightCm: 191 });
+    expect(p).toMatchObject({ startDate: '2026-11-02', formulaBasis: 'average', startWeightKg: 72, goalWeightKg: 54, heightCm: 191 });
     // The owner's own settings stay
     expect(p).toMatchObject({ units: 'metric', timezone: 'UTC', theme: 'dark' });
 

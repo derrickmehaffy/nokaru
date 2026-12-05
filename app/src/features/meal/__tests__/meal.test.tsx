@@ -79,16 +79,16 @@ const TZ = 'America/Los_Angeles';
 const TODAY = '2026-11-28';
 const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md): 1,550 kcal, 125 g protein.
+// The fictional sample user (constraints.md): 1,560 kcal, 95 g protein.
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -184,7 +184,7 @@ describe('meal detail', () => {
     const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
     await renderRouter(routes, { initialUrl: '/' });
     await screen.findByTestId('today');
-    expect(screen.getByLabelText('930 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('940 kcal left')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: /^Turkey sandwich and chips/ }));
     await screen.findByTestId('meal-detail');
     expect(screen.getByTestId('total-kcal')).toHaveTextContent('620');
@@ -195,7 +195,7 @@ describe('meal detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
 
     await screen.findByTestId('today');
-    expect(await screen.findByLabelText('890 kcal left')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('900 kcal left')).toBeOnTheScreen();
     expect(row(id)).toMatchObject({ calories: 660, proteinG: 32 });
     expect(row(id).items?.[0]).toMatchObject({ name: 'Turkey sandwich', calories: 500 });
   });
