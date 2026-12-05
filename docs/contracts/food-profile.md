@@ -226,9 +226,13 @@ its tests:
   so it needs no flag.
 
 **Free-text `avoid` items** use plain token matching (§8a): the item's words, whole-word, ignoring
-case and a plural `s`/`es`, with no exclusions. One exception: when the folded item equals a table
-item's name or one of its `include` phrases, the app uses that table row instead. So "fish" typed
-as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
+case and a plural `s`/`es` on either side (a typed "Tomatoes" catches "1 tomato", and "tomato" catches
+"2 tomatoes"), with no exclusions. One exception: when the folded item equals a table item's name or
+one of its `include` phrases, the app uses that table row instead. So "fish" typed as an avoided item
+catches tuna, and "butter" doesn't catch peanut butter. Otherwise a typed item **matches as
+written**: "peppers" also catches "salt and pepper" and "black pepper" (95 of 165 library recipes
+today); "bell peppers" is narrower. Whether the form helps the user narrow a broad item is the app's
+call.
 - **Higher:** proteins rated `love` or `like`, and `prepMinutes` within `weeknightMinutes`.
 - **Not used yet:** `cuisines`, `equipment`, `spice` and `textures`. Recipes have no such tags
   today; the 1.9 recipe fields (equipment, keeps N days) and later tagging will use them. They're
@@ -240,7 +244,10 @@ as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
 ## 6. App-config and older apps
 
 - `GET /api/app-config` answers **`foodProfile: true`** (literal `true`) on a server with the
-  type. Without it, the app shows no entry point and never calls the endpoints. On a self-hosted or
+  type **and the feature switched on** (`NOKARU_FOOD_PROFILE`, `server/.env.example`). It stays
+  off until Site's privacy line is live (§8.5); while it's off, the flag is absent and the three
+  endpoints answer 404, as on a server without the type. Without the flag, the app shows no entry
+  point and never calls the endpoints. On a self-hosted or
   older server, nothing changes. The pinned app-config tests (notices, admin notices) are updated
   in the build PR.
 - **Older apps** never call the new endpoints, and no existing request or response changes.
