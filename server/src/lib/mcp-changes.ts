@@ -1,6 +1,8 @@
 import type { Core } from '@strapi/strapi';
 
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
+import { PUSHUP_RUNG_CHANGE, pushupRungLock } from './mcp-write';
+import { PUSHUP_RUNGS } from '../shared/schemas';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 
 /**
@@ -10,6 +12,7 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  */
 
 const CHANGE = 'api::mcp-change.mcp-change';
+const PROFILE = 'plugin::end-users.profile';
 /** Changes are kept, listed and undoable this long. */
 export const CHANGE_RETENTION_DAYS = 30;
 /** At most this many changes per page. */
@@ -25,7 +28,7 @@ type ChangeRow = {
   id: number;
   createdAt: string | Date;
   tool: string;
-  type: 'meal' | 'weight' | 'day_off' | 'gym';
+  type: 'meal' | 'weight' | 'day_off' | 'gym' | 'pushup_rung';
   entryDocumentId: string;
   entryClientId: string | null;
   byClient: string | null;
@@ -43,12 +46,17 @@ export interface ChangeItem {
   id: number;
   at: string;
   tool: string;
-  type: 'meal' | 'weight' | 'day_off';
+  type: 'meal' | 'weight' | 'day_off' | 'pushup_rung';
   documentId: string;
   clientId: string | null;
   byClient: string | null;
   undoable: boolean;
   undoneAt: string | null;
+  /**
+   * `pushup_rung` items only (profile.md `pushupRung`): the surface before and the one Claude set, so
+   * the app can show "Push-up surface: Counter → Desk". Rung ids only (`from` null: not chosen).
+   */
+  pushupRung?: { from: string | null; to: string };
 }
 
 /**
@@ -72,6 +80,8 @@ export interface GymChangeItem {
 const iso = (v: string | Date | null) => (v === null ? null : new Date(v).toISOString());
 const sameTime = (a: string | Date | null | undefined, b: string | Date | null | undefined) => !!a && !!b && new Date(a).getTime() === new Date(b).getTime();
 const SELECT = ['id', 'createdAt', 'tool', 'type', 'entryDocumentId', 'entryClientId', 'byClient', 'entryUpdatedAt', 'undoneAt', 'grantId', 'liveStatus', 'liveSessionClientId'];
+/** `pushup_rung` rows need their snapshot (rung ids only) for the item and its staleness. */
+const RUNG_SELECT = [...SELECT, 'snapshot'];
 
 /** The entries behind `rows`, by type: their `updatedAt` (the owner's rows only). */
 async function entriesOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[]): Promise<Map<string, string | Date>> {
@@ -97,6 +107,58 @@ const gymItemOf = (row: ChangeRow): GymChangeItem => ({
   undoneAt: null,
   // From the row, so it survives the command's 7-day purge (null: purged unsettled)
   live: { sessionClientId: row.liveSessionClientId ?? null, status: row.liveStatus ?? null },
+});
+
+const rungId = (v: unknown): string | null => ((PUSHUP_RUNGS as readonly unknown[]).includes(v) ? (v as string) : null);
+
+/**
+ * Whether a `pushup_rung` change can still be undone (profile.md `pushupRung`): by the field, not the
+ * profile's `updatedAt`, which any other field moves. Stale once the rung is no longer the one Claude
+ * wrote, once the marker is gone (any app write of the rung clears it), or once a newer rung change
+ * exists (A → B → A never revives the first).
+ */
+const rungUndoable = (row: ChangeRow, now: { pushupRung: unknown; pushupRungBy: unknown } | null, newestRungChange: number | null): boolean =>
+  !row.undoneAt &&
+  !!now &&
+  rungId(row.snapshot?.written) !== null &&
+  now.pushupRung === row.snapshot?.written &&
+  now.pushupRungBy === 'mcp' &&
+  newestRungChange === row.id;
+
+/** The profile's rung and marker, and the newest rung change's id, for `pushup_rung` rows. */
+async function rungStateOf(strapi: Core.Strapi, userId: number, userDocumentId: string | null) {
+  const newest = (await strapi.db.query(CHANGE).findOne({ where: { owner: { id: userId }, type: PUSHUP_RUNG_CHANGE }, select: ['id'], orderBy: [{ id: 'desc' }] })) as { id: number } | null;
+  const profile = userDocumentId
+    ? ((await strapi.plugin('end-users').service('profile').findForUser(userDocumentId, { fields: ['documentId', 'pushupRung', 'pushupRungBy'] })) as {
+        documentId?: string;
+        pushupRung?: unknown;
+        pushupRungBy?: unknown;
+      } | null)
+    : null;
+  return {
+    profile: profile ? { pushupRung: profile.pushupRung ?? null, pushupRungBy: profile.pushupRungBy ?? null } : null,
+    documentId: profile?.documentId ?? null,
+    newest: newest?.id ?? null,
+  };
+}
+
+/** The signed-in user's documentId, for the profile reads of `pushup_rung` rows. */
+async function userDocumentIdOf(strapi: Core.Strapi, userId: number): Promise<string | null> {
+  const user = (await strapi.db.query('plugin::end-users.user').findOne({ where: { id: userId }, select: ['documentId'] })) as { documentId?: string } | null;
+  return user?.documentId ?? null;
+}
+
+const rungItemOf = (row: ChangeRow, undoable: boolean): ChangeItem => ({
+  id: row.id,
+  at: iso(row.createdAt) as string,
+  tool: row.tool,
+  type: 'pushup_rung',
+  documentId: row.entryDocumentId,
+  clientId: null,
+  byClient: row.byClient,
+  undoable,
+  undoneAt: iso(row.undoneAt),
+  pushupRung: { from: rungId(row.snapshot?.pushupRung), to: rungId(row.snapshot?.written) ?? 'wall' },
 });
 
 const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): ChangeItem => ({
@@ -125,7 +187,7 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; pushupRung?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -136,16 +198,24 @@ export async function listChanges(
       owner: { id: userId },
       createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) },
       ...(before !== null ? { id: { $lt: before } } : {}),
-      ...(opts.gym === true ? {} : { type: { $in: ENTRY_TYPES } }),
+      // Only the types the app asked for: an older app parses only the entry types
+      type: { $in: [...ENTRY_TYPES, ...(opts.gym === true ? ['gym'] : []), ...(opts.pushupRung === true ? [PUSHUP_RUNG_CHANGE] : [])] },
     },
-    select: SELECT,
+    select: opts.pushupRung === true ? RUNG_SELECT : SELECT,
     orderBy: [{ id: 'desc' }],
     limit: limit + 1,
   })) as ChangeRow[];
   const page = rows.slice(0, limit);
   const entries = await entriesOf(strapi, userId, page);
+  const rungs = page.some((r) => r.type === PUSHUP_RUNG_CHANGE) ? await rungStateOf(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   return {
-    changes: page.map((r) => (r.type === 'gym' ? gymItemOf(r) : itemOf(r, entries.get(`${r.type}:${r.entryDocumentId}`)))),
+    changes: page.map((r) =>
+      r.type === 'gym'
+        ? gymItemOf(r)
+        : r.type === PUSHUP_RUNG_CHANGE
+          ? rungItemOf(r, rungUndoable(r, rungs?.profile ?? null, rungs?.newest ?? null))
+          : itemOf(r, entries.get(`${r.type}:${r.entryDocumentId}`))
+    ),
     nextBefore: rows.length > limit ? page[page.length - 1].id : null,
   };
 }
@@ -182,6 +252,7 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
   if (typeof id !== 'string' || !/^[1-9]\d{0,15}$/.test(id)) throw new UndoRefused('not_found');
   const where = { id: Number(id), owner: { id: userId }, createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) } };
   const first = (await strapi.db.query(CHANGE).findOne({ where, select: ['type'] })) as { type: string } | null;
+  if (first?.type === PUSHUP_RUNG_CHANGE) return undoRung(strapi, userId, where, now);
   const uid = first ? UID_OF[first.type] : undefined;
   if (!uid || !(MARKED_UIDS as readonly string[]).includes(uid)) throw new UndoRefused('not_found');
 
@@ -216,6 +287,46 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
         .service('audit')
         .record({ userId, grantId: row.grantId, tool: 'undo', status: 'ok', entryDocumentId: row.entryDocumentId });
       return itemOf({ ...row, undoneAt: now }, undefined);
+    });
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+/**
+ * Undoes a `set_pushup_rung` change (profile.md `pushupRung`), under the rung lock in one
+ * transaction: stale (rungUndoable) is changed_since; otherwise the rung before is restored exactly,
+ * `null` included, and Claude's marker is cleared.
+ */
+async function undoRung(strapi: Core.Strapi, userId: number, where: Record<string, unknown>, now: Date): Promise<ChangeItem> {
+  const release = await acquireLocalLock(pushupRungLock(userId));
+  try {
+    return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+      await sharedLockInTransaction(strapi, trx, pushupRungLock(userId));
+      onCommit(release);
+      onRollback(release);
+      const row = (await strapi.db.query(CHANGE).findOne({ where, select: RUNG_SELECT })) as ChangeRow | null;
+      if (!row) throw new UndoRefused('not_found');
+      if (row.undoneAt) throw new UndoRefused('already_undone');
+      const documentId = await userDocumentIdOf(strapi, userId);
+      const state = await rungStateOf(strapi, userId, documentId);
+      if (!documentId || !state.profile) throw new UndoRefused('not_found');
+      if (!rungUndoable(row, state.profile, state.newest)) throw new UndoRefused('changed_since');
+      // A compare-and-set: the app's own writes of the rung don't take the rung lock, so one can
+      // commit between the check above and this restore. The restore lands only while the profile
+      // still holds Claude's rung and marker; 0 rows means the app changed it since.
+      const { count } = (await strapi.db.query(PROFILE).updateMany({
+        where: { documentId: state.documentId, pushupRung: row.snapshot?.written, pushupRungBy: 'mcp' },
+        data: { pushupRung: rungId(row.snapshot?.pushupRung), pushupRungBy: null, updatedAt: now },
+      })) as { count: number };
+      if (count !== 1) throw new UndoRefused('changed_since');
+      await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
+      await strapi
+        .plugin('end-users-mcp')
+        .service('audit')
+        .record({ userId, grantId: row.grantId, tool: 'undo', status: 'ok', entryDocumentId: row.entryDocumentId });
+      return rungItemOf({ ...row, undoneAt: now }, false);
     });
   } catch (error) {
     release();
