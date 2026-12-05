@@ -10,7 +10,7 @@
  * the whole `sets` (sessionEdit.ts), offline too.
  */
 import { useRef, useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { exerciseLoad } from '@nokaru/shared';
 
@@ -19,6 +19,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { fonts, headline, label } from '@/theme/type';
 import { AdaptiveSheet, useBackCloses } from '@/ui/AdaptiveSheet';
+import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -95,11 +96,10 @@ export function SessionEdit({
 
   const cancel = () => {
     if (!editChanged(edit)) return onClose();
-    Alert.alert(copy['edit.discard.title'], undefined, [
-      { text: copy['edit.discard.no'], style: 'cancel' },
-      { text: copy['edit.discard.yes'], style: 'destructive', onPress: onClose },
-    ]);
+    // Asks in the app's own sheet (UX review 1.7), not the stock Android dialog
+    setDiscardAsk(true);
   };
+  const [discardAsk, setDiscardAsk] = useState(false);
   // Android Back is Cancel here (an open sheet takes it first: it was registered later)
   useBackCloses(true, cancel);
 
@@ -219,6 +219,18 @@ export function SessionEdit({
       </View>
       {weightSheet}
       {menu}
+      <ConfirmSheet
+        open={discardAsk}
+        title={copy['edit.discard.title']}
+        confirm={copy['edit.discard.yes']}
+        cancel={copy['edit.discard.no']}
+        onConfirm={() => {
+          setDiscardAsk(false);
+          onClose();
+        }}
+        onCancel={() => setDiscardAsk(false)}
+        testID="edit-discard-confirm"
+      />
     </View>
   );
 }

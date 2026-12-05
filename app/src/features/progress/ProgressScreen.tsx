@@ -31,6 +31,7 @@ import { BodyCard, MeasureSheet, PhotosSetupSheet } from './body/BodyCard';
 import { MuscleSets, TypicalSheet } from './MuscleSets';
 import { EffortWeeks } from '@/features/activity/EffortWeeks';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
+import { MonthReviewTop } from './MonthReview';
 import { HeldWeighIns } from '@/features/health/HeldWeighIns';
 import { healthCopy } from '@/features/health/copy';
 import { WaterProgress } from './WaterProgress';
@@ -237,7 +238,7 @@ export function ProgressScreen() {
   );
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
-  const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} />;
+  const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} units={units} />;
   const liftsEl = <LiftChart db={db} units={units} />;
   // Nutrition details (owner request): calories and protein by day, week and month
   const nutritionEl = (
@@ -304,6 +305,8 @@ export function ProgressScreen() {
       <ScreenHeader title="Progress" eyebrow={dateLabel(now(), tz)} />
       {wide ? null : <SectionChips hidden={empty} onJump={jump} />}
       <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {/* Last month in review, on days 1–7 of a new month (owner decision 2026-12-03) */}
+        <MonthReviewTop db={db} today={today} startDate={profile?.startDate ?? null} units={units} />
         {wide ? (
           <View testID="progress-wide" style={styles.columns}>
             <View style={styles.column}>

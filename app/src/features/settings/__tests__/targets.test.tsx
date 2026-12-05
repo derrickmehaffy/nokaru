@@ -63,11 +63,11 @@ const BASE: Profile = {
   documentId: 'prof1',
   updatedAt: NOW,
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-02',
   calorieTarget: null,
   proteinTargetG: null,
@@ -240,6 +240,74 @@ describe('newerProfile: which copy the rows read with nothing pending', () => {
     const cached = at('2026-11-28T12:00:06.000Z');
     expect(newerProfile(at('2026-11-28T12:00:05.000Z'), cached)).toBe(cached);
     expect(newerProfile(null, cached)).toBe(cached);
+  });
+});
+
+describe('a manual protein target (1.8, owner request)', () => {
+  const auto = () =>
+    computeTargets({ formulaBasis: 'average', birthDate: BASE.birthDate, heightCm: BASE.heightCm, weightKg: BASE.startWeightKg, activityLevel: 'sedentary', goalWeightKg: BASE.goalWeightKg }, '2026-11-28');
+  const proteinRow = () => screen.getByRole('button', { name: /^Protein/ });
+  async function editProtein(value: string) {
+    await fireEvent.press(proteinRow());
+    await fireEvent.changeText(await screen.findByTestId('protein-input'), value);
+    await fireEvent.press(screen.getByRole('button', { name: settingsCopy['settings.protein.save'] }));
+  }
+
+  it('tap Protein, type 150: saved as proteinTargetG, the row shows it, and the protein day follows it', async () => {
+    await openSettings();
+    expect(proteinRow()).toHaveTextContent(new RegExp(`${auto().proteinDayG} g counts as a protein day.*${auto().proteinG} g`));
+    await editProtein('150');
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].proteinTargetG).toBe(150);
+    // Only the protein target changes: the calorie target is left as it was
+    expect(puts()[0].calorieTarget).toBeNull();
+    expect(screen.getByText('Protein target saved: 150 g.')).toBeOnTheScreen();
+    // 85% of 150, down to 5 g: the same protein day the check-in counts (proteinDayFor)
+    await waitFor(() => expect(proteinRow()).toHaveTextContent(/125 g counts as a protein day.*150 g/));
+    expect(useProfile.getState().profile?.proteinTargetG).toBe(150);
+  });
+
+  it('Save is off outside 20 to 400 g, on at 20 and 400; "150 g" typed with its unit is fine', async () => {
+    await openSettings();
+    await fireEvent.press(proteinRow());
+    const input = await screen.findByTestId('protein-input');
+    const save = () => screen.getByRole('button', { name: settingsCopy['settings.protein.save'] });
+    for (const bad of ['', '19', '401', '1.5', 'abc']) {
+      await fireEvent.changeText(input, bad);
+      expect(save()).toBeDisabled();
+    }
+    // The edges are in (QA 2 on #676)
+    for (const edge of ['20', '400']) {
+      await fireEvent.changeText(input, edge);
+      expect(save()).toBeEnabled();
+    }
+    await fireEvent.changeText(input, '150 g');
+    expect(save()).toBeEnabled();
+    // No override yet: no "Use Nokaru's target"
+    expect(screen.queryByRole('button', { name: settingsCopy['settings.protein.auto'] })).toBeNull();
+  });
+
+  it("with an override, Use Nokaru's target clears it back to the computed target", async () => {
+    serverProfile = { ...BASE, proteinTargetG: 150 };
+    setProfile({ ...BASE, proteinTargetG: 150 });
+    await openSettings();
+    await fireEvent.press(proteinRow());
+    await fireEvent.press(await screen.findByRole('button', { name: settingsCopy['settings.protein.auto'] }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].proteinTargetG).toBeNull();
+    await waitFor(() => expect(proteinRow()).toHaveTextContent(`${auto().proteinDayG} g counts as a protein day${auto().proteinG} g`, { exact: false }));
+    expect(screen.queryByText(/Protein target saved/)).toBeNull();
+  });
+
+  it('offline it waits in the profile patch, shown at once with the pending note', async () => {
+    await openSettings();
+    online = false;
+    useNetwork.setState({ online: false });
+    calls.length = 0;
+    await editProtein('160');
+    expect(puts()).toHaveLength(0);
+    expect(useProfilePatch.getState().record?.patch).toEqual({ proteinTargetG: 160 });
+    expect(proteinRow()).toHaveTextContent(new RegExp(`${settingsCopy['settings.savePending'].replace(/[.?]/g, '\\$&')}.*160 g`));
   });
 });
 

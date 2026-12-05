@@ -4,7 +4,7 @@
  * the toast, its Undo and the row's mic, the 409s, Finish and discard.
  */
 import { Alert, AppState, StyleSheet, type AppStateStatus } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -311,10 +311,10 @@ describe('the 409s', () => {
 });
 
 describe('Finish and discard', () => {
-  const pressAlertButton = async (label: string) => {
-    const calls = (Alert.alert as jest.Mock).mock.calls;
-    const buttons = calls[calls.length - 1][2] as { text: string; onPress?: () => void }[];
-    await act(async () => buttons.find((b) => b.text === label)!.onPress!());
+  // Finish with sets left asks in the app's own sheet (ConfirmSheet), not the stock Alert
+  const finishAsk = () => screen.queryAllByTestId('finish-confirm-panel');
+  const pressConfirmButton = async (label: string) => {
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: label }));
     await settle();
   };
 
@@ -323,9 +323,9 @@ describe('Finish and discard', () => {
     await waitFor(() => expect(gets()).toBe(1));
     server.add(setDone(1, LEG_SET1, { reps: 7 }));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+    await waitFor(() => expect(finishAsk()).toHaveLength(1));
     expect(server.statusOf(uuid(1))?.status).toBe('applied');
-    await pressAlertButton(copy['lift.finish.yes']);
+    await pressConfirmButton(copy['lift.finish.yes']);
     const [session] = listSessions(db);
     expect(session.sets.find((s) => s.exerciseId === 'leg-press' && !s.warmup && s.done)?.reps).toBe(7);
     expect(JSON.stringify(session)).not.toMatch(/byVoice|ticks/);
@@ -341,12 +341,15 @@ describe('Finish and discard', () => {
     await fireEvent.press(screen.getByTestId('finish-save'));
     await fireEvent.press(screen.getByTestId('finish-save'));
     await settle();
-    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(finishAsk()).toHaveLength(0);
     server.state.pendingHold = null;
     await act(async () => release());
     await settle();
-    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
-    await pressAlertButton(copy['lift.finish.yes']);
+    await waitFor(() => expect(finishAsk()).toHaveLength(1));
+    await pressConfirmButton(copy['lift.finish.yes']);
+    // Answered once, it doesn't ask again (a second queued ask would reopen it)
+    await settle();
+    expect(finishAsk()).toHaveLength(0);
     expect(listSessions(db)).toHaveLength(1);
   });
 
