@@ -117,11 +117,12 @@ rewrote. To name the exact file:
 2. **Anyone** runs, from a clean checkout of `production`:
 
    ```bash
-   diff <(grep -o '\[build-info\] files\? .*' cloud-build.log) <(node server/scripts/source-fingerprint.mjs --list server | grep '^\[build-info\]')
+   diff <(grep -o '\[build-info\] files\? .*' cloud-build.log | sort) <(node server/scripts/source-fingerprint.mjs --list server | grep '^\[build-info\]' | sort)
    ```
 
    Each differing line is a file Cloud added, removed or rewrote (`files` also shows if the count
-   changed).
+   changed). Both sides are sorted, so lines the log viewer interleaved don't show up as
+   differences; a copy cut short shows as missing lines and a different `files` count.
 
 ```bash
 curl https://YOUR-PROJECT.strapiapp.com/.well-known/assetlinks.json
