@@ -110,9 +110,8 @@ function Lines({ review, units }: { review: MonthReview; units: Units }) {
 export function MonthReviewTop({ db, today, startDate, units }: { db: Db; today: string; startDate: string | null; units: Units }) {
   const month = topReviewMonth(today);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  // A month before the start date shows nothing: its days are out of range (shownDay), so it has no review
   if (!month || dismissed === month || isMonthReviewDismissed(month)) return null;
-  // Nothing before the start date: a new account has no last month
-  if (startDate && month < startDate.slice(0, 7)) return null;
   return <TopCard db={db} month={month} today={today} startDate={startDate} units={units} onDismiss={() => setDismissed(month)} />;
 }
 

@@ -36,6 +36,10 @@ describe('monthReview', () => {
     });
     expect(r.bests).toEqual({ count: 3, exerciseIds: ['seated-row', 'leg-press'] });
     expect(monthReview({ month: '2026-11', moveDays: [], bests: [{ localDate: '2026-12-01', exerciseIds: ['leg-press'] }], trend: [], inRange: all }).bests).toBeNull();
+    // A best before the start date isn't shown, like its day in the calendar
+    expect(
+      monthReview({ month: '2026-11', moveDays: [], bests: [{ localDate: '2026-11-04', exerciseIds: ['leg-press'] }, { localDate: '2026-11-20', exerciseIds: ['seated-row'] }], trend: [], inRange: (d) => d >= '2026-11-10' }).bests,
+    ).toEqual({ count: 1, exerciseIds: ['seated-row'] });
   });
 
   it('trend: from where it stood going in to its last point in the month; none under 3 weigh-ins in the month', () => {
