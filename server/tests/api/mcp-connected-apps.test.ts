@@ -271,7 +271,7 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
   });
   describe('end to end: consent, token, tools/list, refresh (Claude listed only the read tools, 2026-12-01)', () => {
     const READ_TOOLS = ['find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_recipe', 'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_water', 'list_workouts'];
-    const WRITE_TOOLS = ['delete_meal', 'log_meal', 'log_water', 'log_weight', 'mark_day_off', 'update_meal'];
+    const WRITE_TOOLS = ['create_recipe', 'delete_meal', 'delete_recipe', 'log_meal', 'log_water', 'log_weight', 'mark_day_off', 'update_meal', 'update_recipe'];
     const names = async (at: string) => (await listTools(at)).map((t) => t.name).sort();
     /** Authorize (no `scope` param when undefined), consent with `fields`, exchange: the token answer. */
     const connectWith = async (scope: string | undefined, fields: Record<string, string>) => {

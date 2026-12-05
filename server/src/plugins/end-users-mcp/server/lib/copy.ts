@@ -27,7 +27,7 @@ export const COPY = {
   'consent.level.read': 'Read',
   'consent.level.write': 'Read and write',
   // M7b (mcp-write.md §7): shown with the write choices, which only the write scope offers
-  'consent.write': 'With write, {client} can log meals, weigh-ins, water and days off, and change or delete meals. It can’t change your weights, water, days off or targets. You can see and undo every change in {resource}.',
+  'consent.write': 'With write, {client} can log meals, weigh-ins, water and days off, add recipes, and change or delete meals and your own recipes. It can’t change your weights, water, days off or targets, or the recipe library. You can see and undo every change in {resource}.',
   'consent.allowReadWrite': 'Allow (read & write)',
   // The gym connector (mcp-live-gym.md §7): its own screen, which names it and says what it can and can't do
   'consent.gym.title': 'Let {client} connect to {resource}?',
@@ -72,14 +72,21 @@ export type CopyKey = keyof typeof COPY;
 /** The version of the wording a consent was given with, stored on the grant (memo 23: log it). */
 export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
 /**
- * The wording version of the per-area consent screen. `draft-C`: a Recipes row (mcp-recipes.md §1).
+ * The wording version of the per-area consent screen. `draft-E` (the 1.8 cut): water and recipes can
+ * be written, and the write wording names both. `draft-C`: a Recipes row (mcp-recipes.md §1).
  * `draft-B` (v1.4.0): the app's gym area names activities ("workouts (gym sessions, activities) and
  * gyms"); `draft-A-areas-2026-12-01` was M7a's. The app's ACTIVITY_CONSENT_VERSIONS lists each one
  * that names activities (a test checks this one is there).
  */
-export const CONSENT_AREAS_WORDING_VERSION = 'draft-C-areas-2026-12-04';
-/** The wording version of a per-area consent that granted a `write` level (`draft-B-…-12-01` before the Recipes row; `draft-A-areas-write-2026-12-01` was M7b's). */
-export const CONSENT_WRITE_WORDING_VERSION = 'draft-C-areas-write-2026-12-04';
+export const CONSENT_AREAS_WORDING_VERSION = 'draft-E-areas-2026-12-05';
+/**
+ * The wording version of a per-area consent that granted a `write` level. `draft-E`: the write
+ * wording names water (`log_water`) and recipes (mcp-recipes.md §4) together. Never served:
+ * `draft-D-areas-write-2026-12-05` (recipes only) and `draft-C-areas-write-2026-12-03` (water only).
+ * `draft-C-…-12-04` added the Recipes row, `draft-B-…-12-01` was before it, and
+ * `draft-A-areas-write-2026-12-01` was M7b's.
+ */
+export const CONSENT_WRITE_WORDING_VERSION = 'draft-E-areas-write-2026-12-05';
 
 /**
  * The wording version of the gym connector's consent (mcp-live-gym.md §7): the only screen that names

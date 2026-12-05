@@ -4,6 +4,7 @@ import type { AccessGrant } from '../plugins/end-users-mcp/server/services/token
 import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
 import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
+import type { RecipeWriters } from './mcp-recipe-write';
 
 /**
  * Owner-scoped reads for the Claude connector's tools (spec §14, plan D6). Tool code reads data
@@ -172,9 +173,10 @@ export const PROFILE_PREFERENCES = ['timezone', 'units'];
 
 /**
  * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
- * compute the targets as the app does (mcp-tools/common.ts `userSetup`).
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`), and the water goal (`list_water`'s
+ * `goalMl`).
  */
-export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion'];
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl'];
 
 /**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
@@ -261,6 +263,10 @@ export interface OwnedWriters {
   deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
   /** One drink, in ml (food-ideas.md, MCP parity): insert-only, as a weigh-in. */
   logWater?(input: { clientId: string; amountMl: number; localDate?: string }): Promise<WaterAnswer>;
+  /** The user's own recipes (mcp-recipes.md §4): update and delete answer a preview without `confirmToken`. */
+  createRecipe?: RecipeWriters['createRecipe'];
+  updateRecipe?: RecipeWriters['updateRecipe'];
+  deleteRecipe?: RecipeWriters['deleteRecipe'];
   /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
   logSet?(input: LogSetInput): Promise<LiveAnswer>;
   doLater?(input: { clientId: string }): Promise<LiveAnswer>;

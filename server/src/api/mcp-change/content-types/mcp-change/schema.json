@@ -43,7 +43,8 @@
         "weight",
         "day_off",
         "gym",
-        "water"
+        "water",
+        "recipe"
       ],
       "required": true
     },

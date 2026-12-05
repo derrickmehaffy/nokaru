@@ -21,13 +21,15 @@ const UID_OF: Record<string, MarkedUid> = {
   weight: 'api::weight-entry.weight-entry',
   day_off: 'api::day-off.day-off',
   water: 'api::water-entry.water-entry',
+  recipe: 'api::user-recipe.user-recipe',
 };
 /**
- * The types every app gets (older apps parse only these: mcp-live-gym.md §8a). Water items come only
- * with `?include=water` (mcp-write.md req. 22), as gym ones with `?include=gym`.
+ * The types every app gets (older apps parse only these: mcp-live-gym.md §8a). Gym items only with
+ * `include=gym`, water items only with `include=water` (mcp-write.md req. 22), recipe changes only
+ * with `include=recipes` (mcp-recipes.md §4).
  */
 const ENTRY_TYPES = ['meal', 'weight', 'day_off'];
-type ChangeType = 'meal' | 'weight' | 'day_off' | 'water';
+type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe';
 
 /** A row of the change log, as stored. */
 type ChangeRow = {
@@ -134,7 +136,7 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -145,7 +147,7 @@ export async function listChanges(
       owner: { id: userId },
       createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) },
       ...(before !== null ? { id: { $lt: before } } : {}),
-      type: { $in: [...ENTRY_TYPES, ...(opts.water === true ? ['water'] : []), ...(opts.gym === true ? ['gym'] : [])] },
+      type: { $in: [...ENTRY_TYPES, ...(opts.water === true ? ['water'] : []), ...(opts.gym === true ? ['gym'] : []), ...(opts.recipes === true ? ['recipe'] : [])] },
     },
     select: SELECT,
     orderBy: [{ id: 'desc' }],
@@ -173,6 +175,23 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
   'api::weight-entry.weight-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::day-off.day-off': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::water-entry.water-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
+  'api::user-recipe.user-recipe': [
+    'title',
+    'summary',
+    'source',
+    'ingredients',
+    'steps',
+    'servings',
+    'prepMinutes',
+    'tags',
+    'caloriesPerServing',
+    'proteinPerServing',
+    'estimate',
+    'estimateKey',
+    'deletedAt',
+    'lastEditedBy',
+    'byClient',
+  ],
 };
 
 /**

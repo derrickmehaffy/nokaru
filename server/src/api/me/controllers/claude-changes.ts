@@ -25,21 +25,25 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     return row.id;
   };
 
+  /** What `include` may name (comma-separated, each once). */
+  const INCLUDES = ['gym', 'water', 'recipes'];
+
   return {
     /**
-     * GET /api/me/claude-changes?before=&limit=&include=gym,water → `{ changes, nextBefore }`. Live
-     * gym items only with `gym` in `include` (mcp-live-gym.md §8a), water items only with `water`
-     * (mcp-write.md req. 22). `include` is one string of those names, comma-separated, each at most
-     * once; anything else (a repeated parameter included) is 400.
+     * GET /api/me/claude-changes?before=&limit=&include=gym,water,recipes → `{ changes, nextBefore }`.
+     * Live gym items only with `gym` (mcp-live-gym.md §8a), water items only with `water` (mcp-write.md
+     * req. 22), recipe changes only with `recipes` (mcp-recipes.md §4). `include` is one string of
+     * those names, comma-separated, each at most once; anything else (a repeated parameter included)
+     * is 400.
      */
     async list(ctx: Ctx) {
       const userId = await signedIn(ctx);
       const include = ctx.query.include;
       const names = include === undefined ? [] : typeof include === 'string' ? include.split(',') : null;
-      if (!names || names.some((n) => n !== 'gym' && n !== 'water') || new Set(names).size !== names.length) {
-        throw new errors.ValidationError('include takes gym and water, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+      if (!names || names.some((n) => !INCLUDES.includes(n)) || new Set(names).size !== names.length) {
+        throw new errors.ValidationError('include takes gym, water and recipes, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
       }
-      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: names.includes('gym'), water: names.includes('water') });
+      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: names.includes('gym'), water: names.includes('water'), recipes: names.includes('recipes') });
     },
 
     /**

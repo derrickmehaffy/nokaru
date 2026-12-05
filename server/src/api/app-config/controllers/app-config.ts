@@ -57,7 +57,9 @@ import { offContact } from '../../../services/off';
  * - `mcpRecipesArea`: this server has the connector's `recipes` area (mcp-recipes.md §1), so the app
  *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key);
  * - `mcpWater`: Claude's changes include water items with `?include=water` (mcp-write.md req. 22), so
- *   the app may ask for them and offer their Undo.
+ *   the app may ask for them and offer their Undo;
+ * - `mcpRecipes`: Claude can create, edit and delete the user's own recipes (mcp-recipes.md §4), and
+ *   `GET /api/me/claude-changes?include=recipes` lists those changes, with Undo.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -86,6 +88,7 @@ export default {
       eatingDisorderSafe: true,
       mcpRecipesArea: true,
       mcpWater: true,
+      mcpRecipes: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
