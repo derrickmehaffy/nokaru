@@ -9,84 +9,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Recipes ranked by your food answers (food profile B) (#710)
-- Sync the push-up rung with the server behind its flag (#699)
-- Food profile questions, hidden until the server flag (#707)
-- Push-up rung on the profile and connector, behind a flag (#704)
-- Changes by claude lists water, with undo (#584)
-- A setting that hides food suggestions (#601)
-- Usual bedtime and a bedtime you set, in the check-in (#690)
-- Incline push-up ladder on the desk break (#689)
-- Build log lists the fingerprinted files (#686)
-- Month in review on progress (#684)
-- The gym's confirms ask in the app's own sheet (#668)
-- Recipes up to write in claude access, behind mcpRecipes (#680)
-- Claude access recipes row, when the server has the area (#645)
-- Golden photo eval — open-licence set and results (#22)
-- History adds only to the last 365 days (#258)
-- Editable protein target in settings (#676)
-- Food profile type and endpoints, off until privacy is live (#673)
-- 10 dinners, lunches and snacks (batch 12) (#675)
-- 15 breakfasts, snacks and dinners (batch 11) (#665)
-- Discard an imported recipe from the app's own sheet (#664)
-- Changes by claude lists recipe edits with undo (#662)
-- 12 breakfasts, snacks and quick dinners (batch 10) (#661)
-- Added by claude badge on your own recipes (#659)
-- 13 breakfasts, snacks and meal-prep recipes (batch 9) (#653)
-- Two panes for Move on the inner screen (#649)
-- Per-scoop protein powder wording in recipe summaries (#652)
-- Recipe ingredients beside the steps on the inner screen (#656)
-- Recent meals in the meal box, one tap to log again (#647)
-- A light haptic when you tick a working set (#655)
-- 10 s Undo toasts; Back on an imported recipe asks first (#648)
-- Progress section chips on the cover (#641)
-- The meal box right after the numbers on Today's cover (#644)
-- 12 quick dinners (batch 8) for the recipe library (#634)
-- Find_recipes leaves out the user's hidden recipes (#635)
-- Confirm token for Claude's deletes and overwrites (#633)
-- 10 s gym undo toasts, and #636/#637 test follow-ups (#638)
-- A "log as planned" action on the rest notification (#637)
-- Desk break on Move, a short walk then optional extras (#636)
-- 13 breakfasts and snacks for the recipe library (#632)
-- Recipes connector area with find_recipes and get_recipe (#627)
-- 12 meal-prep recipes for the recipe library (#630)
-- Recipes browse with search, filters, sort and made count (#629)
-- 12 quick dinners for the recipe library (#628)
-- Optional core and stretch extra on gym days and Move (#624)
-- Use generic protein powder wording in seeded recipes (#619)
-- Use generic protein powder wording in the recipe library (#622)
-- Log a recipe or Fill through a compact bar and a sheet (#621)
-- 13 snacks for the recipe library (#617)
-- 13 lunches for the recipe library (#615)
-- Recipe library read in pages, list rendered as you scroll (#603)
-- 13 breakfasts for the recipe library (#607)
-- Music buttons on gym screens (media keys, no permission) (#604)
-- Source fingerprint in /api/health (#597)
-- 12 more dinners for the recipe library (#593)
-- Muscles worked in the gym session review (P5) (#592)
-- Seed recipes added to recipes.json after first boot (#591)
+- Recipe library: browse about 175 breakfasts, lunches, dinners, snacks and meal-prep recipes, with search, filters, sort and how often you've made each. The list loads as you scroll (#593, #603, #607, #615, #617, #628, #629, #630, #632, #634, #653, #661, #665, #675).
+- Log a recipe, or use it in Fill, from a compact bar and a sheet. On the inner screen, a recipe's ingredients sit beside its steps (#621, #656).
+- Recent meals in the meal box: tap one to log it again (#647).
+- Muscles worked: the gym session review shows the muscles you trained on a body figure, male or female as you choose in Settings (#592).
+- Music buttons on gym screens play, pause and skip what you're listening to, with no extra permission (#604).
+- "Log as planned" on the rest notification ticks the set without opening the app; the gym day then tells you, with Undo (#637).
+- Desk break on Move: a short walk, then optional extras, including an incline push-up ladder (#636, #689).
+- Optional core and stretch extras on gym days and on Move (#624).
+- A light buzz when you tick a working set. It follows the Settings › Gym switch and Android's touch feedback setting (#655).
+- Month in review on Progress (#684).
+- Your usual bedtime, or one you set, in the check-in (#690).
+- Edit your protein target in Settings (#676).
+- A setting that hides food suggestions (#601, #706).
+- Claude access has a Recipes row: Claude can find and read recipes in the library, leaving out any you've hidden (#627, #635, #645).
+- Water in Claude access: on a server that supports it, Claude can log water for you, and its changes appear in Changes by Claude with Undo (#584).
+
+### Changed
+
+- On the cover screen, Progress has section chips and Today's meal box comes right after the numbers (#641, #644).
+- Move uses two panes on the inner screen (#649).
+- The gym's confirmations use the app's own sheet, Undo messages stay for 10 seconds, and Back on an imported recipe asks before leaving (#638, #648, #664, #668).
+- Claude asks you to confirm before it deletes or overwrites anything (#633).
+- A short line says why before each permission request (#640).
+- Recipe summaries give protein powder per scoop (#619, #622, #652).
+- History lets you add entries for the last 365 days only (#258).
 
 ### Fixed
 
-- Auth, changes and today log the error's kind, not the error (#709)
-- Food suggestions setting is a switch, without the hide icon (#706)
-- A failed bedtime save never crashes the check-in (#701)
-- Fingerprint skips Cloud's files; health parts behind a flag (#696)
-- The recovery hint reads every night of a dense HRV writer (#658)
-- Changes by claude re-reads rows after an undo (#666)
-- A deleted row no longer flashes back as its Undo ends (#660)
-- No doubled leftover chip name; fill search says no match (#663)
-- Walk reason card eases shut; empty progress sections hide chip (#654)
-- Room above and below a two-line recent meal chip (#657)
-- One line on why before a permission sheet, none from past data (#640)
-- First run says sign in, never session expired or welcome back (#639)
-- Reset recipe browse on account switch; pin filter footer (#643)
-- Gym day moves on after working sets; ask at Start; Discard (#620)
-- Log sheets' confirm sits above the tab-bar spot (#623)
-- Recipe load errors don't assume the phone is offline (#618)
-- A partly loaded recipe library says so (#616)
-- Muscle map polish: 3:1 secondary tone and list wrapping (#612)
-- The connector profile reader is an allow-list (#590)
+- The gym day moves on properly after your working sets, when you start, and when you discard a session (#620).
+- The recovery hint reads every night from watches that record heart-rate variability often (#658).
+- Changes by Claude refreshes after an Undo, and a deleted row no longer flashes back as its Undo ends (#660, #666).
+- The first launch asks you to sign in, never "session expired" or "welcome back" (#639).
+- A failed bedtime save never crashes the check-in (#701).
+- Recipes: a load error doesn't assume you're offline, a partly loaded library says so, and browsing resets when you switch accounts (#616, #618, #643).
+- Smaller fixes to leftover chips, Fill search, recent-meal chips, the walk reason card, empty Progress sections, log sheets near the tab bar, and the muscle map (#612, #623, #654, #657, #663).
+
+### Security
+
+- Security hardening (#590, #709).
 
 ## [1.7.0] - 2026-12-03
 
