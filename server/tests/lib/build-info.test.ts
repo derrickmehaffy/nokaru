@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -41,6 +42,14 @@ describe('buildCommit (what /api/health reads)', () => {
     resetBuildCommit();
     rmSync(path.join(dir, 'build-info.json'));
     expect(buildSourceParts(dir)).toBeNull();
+    // At most 2000 parts (QA 3 on #686)
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, part]));
+    resetBuildCommit();
+    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ sourceParts: many(2000) }));
+    expect(Object.keys(buildSourceParts(dir) ?? {})).toHaveLength(2000);
+    resetBuildCommit();
+    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ sourceParts: many(2001) }));
+    expect(buildSourceParts(dir)).toBeNull();
   });
 
   it('the build writes sourceParts equal to --parts, and they add up to the fingerprint\'s files', () => {
@@ -58,12 +67,25 @@ describe('buildCommit (what /api/health reads)', () => {
       const cli = JSON.parse(execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--parts', appDir]).toString()) as typeof info;
       expect(info.sourceParts).toEqual(cli.sourceParts);
       expect(info.source).toBe(cli.source);
-      expect(Object.keys(info.sourceParts)).toEqual(['config', 'config/server.ts', 'package.json', 'src', 'src/api', 'src/api/a', 'src/index.ts']);
+      expect(Object.keys(info.sourceParts)).toEqual(['config', 'config/server.ts', 'src', 'src/api', 'src/api/a', 'src/index.ts']);
       expect(info.sourceParts['src/api/a'].files).toBe(1);
       expect(info.sourceParts.src.files).toBe(2);
+      // A part's hash is health.md's formula: SHA-256 of its own entries' `<path>\0<sha256>\n` lines,
+      // rebuilt here from --list (QA 3 on #686), so a rename changes it
+      const listed = execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--list', appDir])
+        .toString()
+        .split('\n')
+        .map((line) => /^\[build-info\] file ([0-9a-f]{64}) (.+)$/.exec(line))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .map((m) => ({ path: m[2], sha256: m[1] }));
+      const partHash = (prefix: string) =>
+        createHash('sha256')
+          .update(listed.filter((e) => e.path === prefix || e.path.startsWith(`${prefix}/`)).map((e) => `${e.path}\0${e.sha256}\n`).join(''))
+          .digest('hex');
+      for (const key of Object.keys(info.sourceParts)) expect([key, info.sourceParts[key].sha256]).toEqual([key, partHash(key)]);
       // The top-level parts cover every file once
-      const total = ['config', 'package.json', 'src'].reduce((n, k) => n + info.sourceParts[k].files, 0);
-      expect(total).toBe(4);
+      const total = ['config', 'src'].reduce((n, k) => n + info.sourceParts[k].files, 0);
+      expect(total).toBe(3);
       // A change inside src/api/a changes exactly its chain of parts
       writeFileSync(path.join(appDir, 'src', 'api', 'a', 'b.ts'), 'export const b = 2;\n');
       const after = (JSON.parse(execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--parts', appDir]).toString()) as typeof info).sourceParts;
@@ -210,7 +232,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       const value = listed.pop();
       const logged = log.split('\n').filter((line) => /^\[build-info\] files? /.test(line));
       expect(logged).toEqual(listed);
-      expect(logged).toHaveLength(4);
+      expect(logged).toHaveLength(3);
       expect((JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { source: string }).source).toBe(value);
       expect(log).not.toContain('file-content-marker');
       expect(log).not.toContain('variable-value-marker');
