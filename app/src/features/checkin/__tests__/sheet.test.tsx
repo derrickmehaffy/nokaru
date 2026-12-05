@@ -1341,7 +1341,8 @@ describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () =
       });
   }
   beforeEach(() => useAppConfig.setState({ sleepNights: true }));
-  afterEach(() => resetAppConfig());
+  // In act: the screen is still mounted until the file's cleanup runs after this
+  afterEach(() => act(() => resetAppConfig()));
 
   it('on the cover: once, after the stats, with the line and one spoken label for the week', async () => {
     seedWeeks({ kgPerWeek: 0.5 });
@@ -1508,7 +1509,8 @@ describe('body (P10): the 4-week waist line, worked out on the device, never sto
     waist(last, after, 2);
   }
   beforeEach(() => useAppConfig.setState({ bodyMeasurements: true }));
-  afterEach(() => resetAppConfig());
+  // In act: the screen is still mounted until the file's cleanup runs after this
+  afterEach(() => act(() => resetAppConfig()));
 
   it('on the cover: once, for a change of 2 cm or more, in the user unit', async () => {
     seedWeeks({ kgPerWeek: 0.5 });
