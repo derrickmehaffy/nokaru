@@ -53,9 +53,12 @@ One script computes it on both sides: `server/scripts/source-fingerprint.mjs`.
   extracted GitHub tarball (`commit-archive.txt`, the one file `git archive` rewrites, is outside
   the include list).
 
-**`GET /api/health?parts=1`** (exactly `parts=1`) adds one key, `sourceParts`: the fingerprint
-split by folder, from `build-info.json`, or `null` when the build wrote none. Without it the answer
-keeps exactly the keys above; the app never sends it.
+**`GET /api/health?parts=1`** (exactly `parts=1`), **only while `NOKARU_HEALTH_PARTS` is set**
+(`1`, `true`, `yes` or `on`; off by default, read per request, so no restart), adds one key,
+`sourceParts`: the fingerprint split by folder, from `build-info.json`, or `null` when the build
+wrote none. Unset, or without the parameter, the answer keeps exactly the keys above; the app never
+sends it. Turn it on only while finding why a host's `source` differs, then unset it (Security on
+#686).
 
 ```json
 "sourceParts": { "config": { "files": 8, "sha256": "a1…(64 hex)" }, "config/server.ts": { "files": 1, "sha256": "…" }, "src": { … }, "src/api": { … }, "src/api/meal-entry": { … } }

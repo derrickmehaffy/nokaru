@@ -29,7 +29,19 @@ it('GET /api/health → 200 {ok:true, strapiVersion:string, serverTime}', async 
   expect(body.source).toMatch(/^(sha256:[0-9a-f]{64}|unknown)$/);
 });
 
-it('GET /api/health?parts=1 adds sourceParts (the fingerprint by folder, or null without a build); anything else leaves the plain answer', async () => {
+it('GET /api/health?parts=1 answers the plain keys while NOKARU_HEALTH_PARTS is unset (off by default)', async () => {
+  delete process.env.NOKARU_HEALTH_PARTS;
+  for (const q of ['?parts=1', '']) {
+    const res = await request().get(`/api/health${q}`);
+    expect(Object.keys(res.body).sort()).toEqual(['commit', 'ok', 'serverTime', 'source', 'strapiVersion']);
+  }
+  process.env.NOKARU_HEALTH_PARTS = 'off';
+  expect(Object.keys((await request().get('/api/health?parts=1')).body)).not.toContain('sourceParts');
+  delete process.env.NOKARU_HEALTH_PARTS;
+});
+
+it('with NOKARU_HEALTH_PARTS set, ?parts=1 adds sourceParts (the fingerprint by folder, or null without a build); anything else leaves the plain answer', async () => {
+  process.env.NOKARU_HEALTH_PARTS = '1';
   const res = await request().get('/api/health?parts=1');
   expect(res.status).toBe(200);
   expect(Object.keys(res.body).sort()).toEqual(['commit', 'ok', 'serverTime', 'source', 'sourceParts', 'strapiVersion']);
@@ -45,6 +57,7 @@ it('GET /api/health?parts=1 adds sourceParts (the fingerprint by folder, or null
     const plain = await request().get(`/api/health${q}`);
     expect(Object.keys(plain.body).sort()).toEqual(['commit', 'ok', 'serverTime', 'source', 'strapiVersion']);
   }
+  delete process.env.NOKARU_HEALTH_PARTS;
 });
 
 it('GET /api/health needs no token and ignores a bad one', async () => {
