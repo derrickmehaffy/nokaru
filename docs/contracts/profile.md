@@ -201,7 +201,7 @@ The app's copy (names, where the hands go) stays in the app.
     - `profileInputOf` doesn't copy it from a fetched profile (as for `targetsVersion`).
   - **The first time the flag is seen:**
     - if the server answers `null` and kv holds a rung, the app sends that rung once, so the owner
-      keeps his place;
+      keeps the same rung;
     - if the server already has a rung, it wins and overwrites kv.
   - **Without the flag:** today's kv-only behaviour, unchanged.
 - **Announced:** `GET /api/app-config` answers **`pushupRung: true`**, a literal `true` (the app
