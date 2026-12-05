@@ -49,8 +49,10 @@ export function UsualsScreen({ embedded = false }: { embedded?: boolean } = {}) 
     setHidden((h) => new Set(h).add(id));
     showToast('Usual deleted', unhide, () => {
       deleteUsual(db, id)
-        .catch((e: unknown) => console.warn('usuals: could not delete', errorKind(e)))
-        .finally(unhide);
+        .catch((e: unknown) => {
+          console.warn('usuals: could not delete', errorKind(e));
+          unhide();
+        });
     });
   };
   // Called through a ref, as Today does for a meal's Delete from its detail

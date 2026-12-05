@@ -15,8 +15,8 @@ const v16Profile = {
   birthDate: '1968-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 70,
-  startWeightKg: 88,
+  goalWeightKg: 50,
+  startWeightKg: 68,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -88,7 +88,7 @@ describe('omit keeps (an older app, or a device that fetched the profile earlier
 describe('the connector’s targets follow the stored version', () => {
   const targetsOf = async (raw: string) => okOf(await callTool(raw, 'get_targets', {})).targets as { calories: number; proteinG: number };
   // seedUser's fictional profile (tests/helpers/mcp.ts); the connector computes at today's date
-  const seeded = { formulaBasis: 'male', birthDate: '1990-01-01', heightCm: 170, weightKg: 80, activityLevel: 'sedentary', goalWeightKg: 70 } as const;
+  const seeded = { formulaBasis: 'male', birthDate: '1990-01-01', heightCm: 170, weightKg: 60, activityLevel: 'sedentary', goalWeightKg: 50 } as const;
 
   it('version 1, then version 2; an override still wins', async () => {
     const u = await seedUser('Targets reader');

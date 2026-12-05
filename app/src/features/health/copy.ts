@@ -34,12 +34,12 @@ export const healthCopy = {
   'health.sleep.pick': 'Nights come from',
   'health.sleep.denied': "Nokaru can't read your sleep yet. Allow it in Health Connect.",
   'health.recovery.title': 'Recovery hint',
-  'health.recovery.why': 'On gym days, a quiet line when your overnight resting heart rate is above your usual. Read from Health Connect when the app is open; it stays on this phone.',
+  'health.recovery.why': 'On gym days, a quiet line when your overnight heart rate is above your usual or your HRV is below it. Read from Health Connect when the app is open; it stays on this phone.',
   'health.recovery.learning': 'Learning your usual: {n} of 14 nights.',
   'health.recovery.noData': 'No resting heart rate or HRV from your apps yet. The hint starts when one arrives.',
   'health.recovery.ready': 'Comparing each night with your usual from {app}.',
-  'health.recovery.denied': "Nokaru can't read your resting heart rate yet. Allow it in Health Connect.",
-  'health.recovery.revoked': 'Resting heart rate access was turned off in Health Connect, so the recovery hint is off.',
+  'health.recovery.denied': "Nokaru can't read your resting heart rate or HRV yet. Allow either one in Health Connect.",
+  'health.recovery.revoked': 'Resting heart rate and HRV access were turned off in Health Connect, so the recovery hint is off.',
   'health.sleep.revoked': 'Sleep access was turned off in Health Connect, so Sleep from your watch is off. Nights already here stay.',
   // Connect (Setup3-cover, Settings)
   // deck (kept: this phase reads steps only)

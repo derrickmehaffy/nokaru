@@ -216,3 +216,16 @@ it('steppers are 48 dp, on their own row under the name (cover at 2.0)', async (
   expect(within(more.parent!).queryByText('Greek yogurt')).toBeNull();
   expect(StyleSheet.flatten(more.parent!.props.style)).toMatchObject({ flexDirection: 'row' });
 });
+
+it('a search with no match says "No match." rather than that there is nothing here (UX review 1.7)', async () => {
+  await eaten(1000, 70);
+  await renderRouter(routes, { initialUrl: '/' });
+  await fireEvent.press(await screen.findByRole('button', { name: FILL_COPY.entry }));
+  await screen.findByRole('checkbox', { name: /^Greek yogurt/ });
+  await fireEvent.changeText(screen.getByLabelText(FILL_COPY.search), 'zzz');
+  expect(await screen.findByText(FILL_COPY.noMatch)).toBeOnTheScreen();
+  expect(screen.queryByText(FILL_COPY.none)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText(FILL_COPY.search), 'yog');
+  expect(await screen.findByRole('checkbox', { name: /^Greek yogurt/ })).toBeOnTheScreen();
+  expect(screen.queryByText(FILL_COPY.noMatch)).toBeNull();
+});

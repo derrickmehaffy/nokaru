@@ -13,7 +13,7 @@ import { levelsFromForm, WRITE_OFFER } from '../../src/plugins/end-users-mcp/ser
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { BOTH, HOST, MCP, WRITE_ALL, issueGrant, q, seedUser, type McpUser } from '../helpers/mcp';
-import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { getStrapi, pgSchema, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
 
 const GYM_MCP = '/api/fitness/gym/mcp';
@@ -601,7 +601,7 @@ describe('caps (§8)', () => {
     expect((await gym(third.raw, 'do_later', { clientId: randomUUID() })).result.isError).toBe(true);
     // Live attempts never count against M7's write caps
     const main = await issueGrant(u, WRITE_ALL);
-    expect((await rpcAt(MCP, main.raw, 'tools/call', { name: 'log_weight', arguments: { clientId: randomUUID(), kg: 80 } }, 'log_weight')).result.isError).toBeFalsy();
+    expect((await rpcAt(MCP, main.raw, 'tools/call', { name: 'log_weight', arguments: { clientId: randomUUID(), kg: 60 } }, 'log_weight')).result.isError).toBeFalsy();
   });
 
   it('50 pending per session', async () => {
@@ -664,7 +664,7 @@ describe('retention, the account and export (§3, §9)', () => {
     const indexes =
       knex.client.config.client === 'sqlite' || String(knex.client.config.client).includes('sqlite')
         ? JSON.stringify(await knex.raw("select name, sql from sqlite_master where tbl_name = 'live_sessions' and type = 'index'"))
-        : JSON.stringify((await knex.raw("select indexname, indexdef from pg_indexes where tablename = 'live_sessions'")).rows);
+        : JSON.stringify((await knex.raw("select indexname, indexdef from pg_indexes where tablename = 'live_sessions' and schemaname = ?", [pgSchema()])).rows);
     let inserted = false;
     try {
       await knex('live_sessions').insert({ document_id: randomUUID(), owner_id: u.id, session_client_id: randomUUID(), opened_at: now, version: 0, snapshot: JSON.stringify(snap()), received_at: now, created_at: now, updated_at: now });

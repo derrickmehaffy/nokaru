@@ -42,6 +42,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, displayXL, fonts, headline, label, title } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { Icon } from '@/ui/Icon';
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
 import { findGym, gymRefLabel, listGyms, updateGym } from '@/features/gyms/data';
@@ -112,6 +113,7 @@ import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { catchUpGymRekeys, saveTrip, type GymPick } from './gymToday';
 import { chipWords, gymLabelText } from './MoveSummary';
+import { CARD_PANE_MIN_DP, LIST_PANE_DP, LIST_PANE_MIN_DP, PANE_GAP, PANE_PAD, paneLayout, TWO_PANE_MIN_DP } from './paneLayout';
 import { cardTopTarget, nextUndoneSet, revealBy, type Box } from './reveal';
 import { SkippedSlotRow } from './SkippedSlotRow';
 import { newId } from './ids';
@@ -163,6 +165,7 @@ import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { useWarmupMode } from './warmupSetting';
 import { MusicRow } from './MusicRow';
 import { useMusicButtons } from './musicButtons';
+import { setTickHaptic } from './haptics';
 import { RecoveryLine, recoveryLineShows, workingSetDoneOn } from './RecoveryLine';
 import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
@@ -1151,6 +1154,9 @@ function GymDay({
     // suggestion from it.
     const lifted = setWeight(draftRef.current.exercises[e.slot], setIdx, platesSetupOf(e.slot));
     patchExercise(e.slot, (x) => ({ ...x, sets: tickSet(x.sets, setIdx, at, lifted) }));
+    // One light pulse for a working set ticked by tap: never a warm-up or an untick. Voice and
+    // "Log as planned" ticks don't come through here (no touch to confirm), nor do SessionEdit's.
+    if (nowDone && !cur.warmup) setTickHaptic();
     if (nowDone) {
       // This card stays open through the rest (no yank); the list advances when the rest ends.
       setPick(e.slot);
@@ -1241,11 +1247,13 @@ function GymDay({
   const finishNow = () => {
     const left = setsLeft(draftRef.current);
     if (left === 0) return doSave();
-    Alert.alert(fmt('lift.finish.confirm', { n: left, setsWord: plural(left, 'set', 'sets') }), undefined, [
-      { text: copy['lift.finish.no'], style: 'cancel' },
-      { text: copy['lift.finish.yes'], onPress: doSave },
-    ]);
+    // Asks in the app's own sheet (UX review 1.7), not the stock Android dialog
+    setFinishLeft(left);
+    setFinishAsk(true);
   };
+  const [finishAsk, setFinishAsk] = useState(false);
+  // Kept after closing, so the title doesn't change while the sheet slides away
+  const [finishLeft, setFinishLeft] = useState(0);
 
   // Discard asks first in the app's own sheet (QA 2's audit: the stock Android alert, and a 56 dp
   // button under Finish one slip away): "Discard this session? Nothing is saved." Keep going / Discard.
@@ -2085,6 +2093,18 @@ function GymDay({
       {warmupSheet}
       {setWeightSheet}
       {warmupMenu}
+      <ConfirmSheet
+        open={finishAsk}
+        title={fmt('lift.finish.confirm', { n: finishLeft, setsWord: plural(finishLeft, 'set', 'sets') })}
+        confirm={copy['lift.finish.yes']}
+        cancel={copy['lift.finish.no']}
+        onConfirm={() => {
+          setFinishAsk(false);
+          doSave();
+        }}
+        onCancel={() => setFinishAsk(false)}
+        testID="finish-confirm"
+      />
       <AdaptiveSheet
         open={discardAsk}
         onClose={() => setDiscardAsk(false)}
@@ -2168,29 +2188,8 @@ function WillSyncLine({ db, clientId }: { db: Db; clientId: string }) {
 /** Kept stable across renders: the list keeps the first visible card in place when one above it changes size. */
 const MAINTAIN_POSITION = { minIndexForVisible: 0 } as const;
 
-/** The two-pane gym day (gym density H): the list pane's widest, and the gap to the exercise pane. */
-export const LIST_PANE_DP = 300;
-/** The list pane's narrowest: its rows still read at this width (they wrap at large text). */
-export const LIST_PANE_MIN_DP = 200;
-/** The exercise pane's narrowest: a card at least as wide as the cover's (a set row on one line). */
-export const CARD_PANE_MIN_DP = 320;
-const PANE_GAP = 12;
-/** The panes' side padding. */
-const PANE_PAD = 12;
-/** The narrowest window that gets two panes: both panes at their narrowest, plus the padding and the gap. */
-export const TWO_PANE_MIN_DP = LIST_PANE_MIN_DP + CARD_PANE_MIN_DP + 2 * PANE_PAD + PANE_GAP;
-
-/**
- * One column or two panes, by whether two panes fit the window (task COVER). The old rule was a
- * fixed 600 dp, so the inner screen at a larger Display size (564 dp on the emulator's "Larger")
- * fell back to the cover's column. The list pane gives up width first (300 down to 200 dp); the
- * card pane never goes below 320 dp.
- */
-export function paneLayout(width: number): { wide: boolean; listWidth: number } {
-  const wide = width >= TWO_PANE_MIN_DP;
-  const listWidth = Math.min(LIST_PANE_DP, Math.max(LIST_PANE_MIN_DP, width - 2 * PANE_PAD - PANE_GAP - CARD_PANE_MIN_DP));
-  return { wide, listWidth };
-}
+// paneLayout lives in its own module (Move shares it); re-exported for the gym day's importers.
+export { CARD_PANE_MIN_DP, LIST_PANE_DP, LIST_PANE_MIN_DP, paneLayout, TWO_PANE_MIN_DP };
 /** Room under each pane's last item, plus the navigation bar's inset (the taskbar overlays the app). */
 const PANE_BOTTOM = 24;
 /** Let the newly current card lay out (and TalkBack see it) before its title takes the focus. */

@@ -851,7 +851,7 @@ export interface HcVital {
   devSample?: true;
 }
 
-/** At most this many readings of one type in one read (35 nights with spot checks fit easily). */
+/** At most this many resting heart rates in one read (one a day: 35 nights fit easily). HRV has its own per-night cap. */
 export const MAX_VITAL_READS = 1000;
 /** The clientRecordId prefix of the developer sample readings (insertSampleRecovery). */
 export const SAMPLE_RECOVERY_PREFIX = 'nokaru-dev-sample-recovery-';
@@ -908,10 +908,53 @@ export async function restingHrReadings(startIso: string, endIso: string): Promi
   return vitals('RestingHeartRate', 'restingHr', startIso, endIso);
 }
 
-/** HRV (RMSSD) readings in [startIso, endIso], every app, oldest first. A native error is rethrown. */
+/**
+ * At most this many HRV readings from one day's window. Zepp writes about one a minute during
+ * sleep (docs/health-connect/zepp-observed.md), about 450 a night; a whole day at one a minute is
+ * 1,440.
+ */
+export const MAX_HRV_PER_NIGHT = 1500;
+/** HRV pages: one page holds a Zepp night, so a night is about one call. */
+const HRV_PAGE_SIZE = 1000;
+
+/**
+ * HRV (RMSSD) readings in [startIso, endIso], every app, oldest first. A native error is rethrown.
+ *
+ * Read a day's window at a time, newest first, each capped on its own: one cap over the whole range,
+ * read oldest first, filled up on the oldest two nights of a dense writer and never reached last
+ * night (Zepp: one reading a minute overnight).
+ */
 export async function hrvReadings(startIso: string, endIso: string): Promise<HcVital[]> {
   if (fake?.hrvReadings) return fake.hrvReadings(startIso, endIso);
-  return vitals('HeartRateVariabilityRmssd', 'hrv', startIso, endIso);
+  if (!(await usable())) return [];
+  const start = Date.parse(startIso);
+  let end = Date.parse(endIso);
+  const days: HcVital[][] = [];
+  const seen = new Set<string>();
+  while (end > start) {
+    const from = Math.max(start, end - DAY_MS);
+    const day: HcVital[] = [];
+    let pageToken: string | undefined;
+    do {
+      const res = await readRecords('HeartRateVariabilityRmssd', {
+        timeRangeFilter: { operator: 'between', startTime: new Date(from).toISOString(), endTime: new Date(end).toISOString() },
+        ascendingOrder: true,
+        pageSize: HRV_PAGE_SIZE,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      for (const r of res.records) {
+        const v = vitalOf(r as RawVital, 'hrv');
+        if (!v || seen.has(v.id)) continue;
+        seen.add(v.id);
+        day.push(v);
+        if (day.length >= MAX_HRV_PER_NIGHT) break;
+      }
+      pageToken = res.pageToken || undefined;
+    } while (pageToken && day.length < MAX_HRV_PER_NIGHT);
+    days.push(day);
+    end = from;
+  }
+  return days.reverse().flat();
 }
 
 // ── Developer sample readings (__DEV__ only, like the sample nights) ────────────────────────────

@@ -2,7 +2,8 @@
  * Ad-hoc workout screens (1.4.0): the type tiles, the live screen (moving time, pause and resume,
  * hold to finish) and the summary, all from the kv draft, so a remount picks up where it was.
  */
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, Animated } from 'react-native';
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -16,7 +17,13 @@ import { setHcForTests, type WindowTotals, type WorkoutRead } from '@/features/h
 import { clearActivityDraft, finish, loadActivityDraft, saveActivityDraft, start } from '../timer';
 
 const mockEnsurePermission = jest.fn(async () => true);
-jest.mock('@/features/gym/notify', () => ({ ensurePermission: () => mockEnsurePermission() }));
+let mockShouldAsk = false;
+const mockNotNow = jest.fn();
+jest.mock('@/features/gym/notify', () => ({
+  ensurePermission: () => mockEnsurePermission(),
+  shouldAskNotifications: async () => mockShouldAsk,
+  notificationsNotNow: () => mockNotNow(),
+}));
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
 
 let t = Date.parse('2026-12-02T15:00:00.000Z');
@@ -208,9 +215,12 @@ describe('hold to finish and the first-use ask', () => {
 
   it('notifications denied: the workout still runs, finishes and saves', async () => {
     mockEnsurePermission.mockResolvedValueOnce(false);
+    mockShouldAsk = true;
     const onDone = jest.fn();
     await renderIt(onDone);
     await fireEvent.press(screen.getByTestId('activity-type-run'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continue' }));
+    mockShouldAsk = false;
     await advance(65_000);
     expect(screen.getByTestId('activity-elapsed')).toHaveTextContent('1:05');
     await holdToFinish();
@@ -218,12 +228,56 @@ describe('hold to finish and the first-use ask', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it('starting a workout asks for notifications (the shared, once-only ask)', async () => {
+  it('starting a workout: one line on why first, and the system ask (shared, once-only) only from Continue', async () => {
     mockEnsurePermission.mockClear();
+    mockShouldAsk = true;
     await renderIt();
-    expect(mockEnsurePermission).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('activity-type-walk'));
+    expect(await screen.findByTestId('activity-notif-ask-why')).toHaveTextContent('Your workout timer can show on your lock screen while you move.');
+    expect(mockEnsurePermission).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
     expect(mockEnsurePermission).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('activity-notif-ask')).toBeNull();
+    mockShouldAsk = false;
+  });
+
+  it('Not now: nothing asked, and the line goes', async () => {
+    mockEnsurePermission.mockClear();
+    mockNotNow.mockClear();
+    mockShouldAsk = true;
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('activity-type-walk'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Not now' }));
+    expect(mockNotNow).toHaveBeenCalledTimes(1);
+    expect(mockEnsurePermission).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('activity-notif-ask')).toBeNull();
+    mockShouldAsk = false;
+  });
+
+  for (const reduce of [false, true]) {
+    it(`closing the line ${reduce ? 'moves the timer and buttons at once with less motion' : 'folds the card away, then it is gone'} (QA 2 on #640, #654)`, async () => {
+      const timing = jest.spyOn(Animated, 'timing');
+      const calm = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduce);
+      mockShouldAsk = true;
+      await renderIt();
+      await fireEvent.press(screen.getByTestId('activity-type-walk'));
+      await screen.findByRole('button', { name: 'Not now' });
+      await fireEvent(screen.getByTestId('activity-notif-ask-fold'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 140 } } });
+      await fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
+      expect(timing).toHaveBeenCalledTimes(reduce ? 0 : 1);
+      if (!reduce) expect(timing.mock.calls[0][1]).toMatchObject({ toValue: 0, useNativeDriver: false });
+      await waitFor(() => expect(screen.queryByTestId('activity-notif-ask')).toBeNull());
+      mockShouldAsk = false;
+      timing.mockRestore();
+      calm.mockRestore();
+    });
+  }
+
+  it('nothing to ask (granted, asked before or put off): no line at all', async () => {
+    await renderIt();
+    await fireEvent.press(screen.getByTestId('activity-type-walk'));
+    expect(screen.getByTestId('activity-live')).toBeOnTheScreen();
+    expect(screen.queryByTestId('activity-notif-ask')).toBeNull();
   });
 });
 
@@ -258,6 +312,24 @@ describe('Health Connect numbers on the summary', () => {
       activeKcal: 212.6,
       from: [ZEPP],
     });
+  });
+
+  it('nothing granted yet: one line on why on the summary, and Health Connect’s sheet only from Continue', async () => {
+    const request = jest.fn(async () => new Set<WorkoutRead>(['HeartRate']));
+    setHcForTests({
+      hcStatus: async () => 'available',
+      grantedWorkoutReads: async () => new Set<WorkoutRead>(),
+      requestWorkoutReads: request,
+      workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] }),
+    });
+    saveActivityDraft(finish(start('walk', '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b', t - 1_800_000), t));
+    await renderIt();
+    expect(await screen.findByTestId('workout-reads-ask-why')).toHaveTextContent('Nokaru can add heart rate, calories and distance from Health Connect to your workouts.');
+    expect(request).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    await act(async () => undefined);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('workout-reads-ask')).toBeNull();
   });
 
   it('a watch that writes only a total: labelled as including resting, saved as totalKcal', async () => {

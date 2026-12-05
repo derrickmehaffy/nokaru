@@ -15,6 +15,7 @@ import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { UNDO_MS } from '@/features/today/UndoToast';
 import { UsualsScreen } from '@/features/usuals/UsualsScreen';
+import * as usualsLogic from '@/features/usuals/logic';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
@@ -270,5 +271,58 @@ describe('My usuals', () => {
     await fireEvent.changeText(await screen.findByLabelText('Name'), '  ');
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByText('Give it a name.')).toBeOnTheScreen();
+  });
+});
+
+// QA 1's mutants on #660: the row stays hidden as the delete commits, and comes back if the delete fails
+describe('a delete from the edit screen, when the Undo window ends (#660)', () => {
+  async function deleteTurkeyWrap() {
+    const id = await seedUsual('Turkey wrap');
+    await renderRouter(routes, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByRole('button', { name: /^Turkey wrap,/ }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete usual' }));
+    expect(await screen.findByText('Usual deleted')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Log Turkey wrap' })).toBeNull();
+    return id;
+  }
+  const endWindow = async () => {
+    await act(async () => {
+      jest.advanceTimersByTime(UNDO_MS + 100);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+
+  it('the row stays hidden while the delete commits (no flash back)', async () => {
+    jest.useFakeTimers();
+    try {
+      const id = await deleteTurkeyWrap();
+      // Hold the list as it is: an un-hide before the live read drops the row would show it again
+      setDbChangeSource(() => () => undefined);
+      await endWindow();
+      expect(screen.queryByText('Usual deleted')).toBeNull();
+      expect(usual(id).deletedAt).not.toBeNull();
+      expect(screen.queryByRole('button', { name: 'Log Turkey wrap' })).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a failed delete brings the row back', async () => {
+    const del = jest.spyOn(usualsLogic, 'deleteUsual').mockRejectedValueOnce(new Error('disk full'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.useFakeTimers();
+    try {
+      const id = await deleteTurkeyWrap();
+      await endWindow();
+      expect(del).toHaveBeenCalledWith(expect.anything(), id);
+      expect(screen.getByRole('button', { name: 'Log Turkey wrap' })).toBeOnTheScreen();
+      expect(usual(id).deletedAt).toBeNull();
+    } finally {
+      jest.useRealTimers();
+      del.mockRestore();
+      warn.mockRestore();
+    }
   });
 });
