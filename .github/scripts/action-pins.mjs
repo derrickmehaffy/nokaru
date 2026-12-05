@@ -1,10 +1,11 @@
 // Fails when a workflow or local action uses an action by a tag or branch instead of a full commit
 // sha. A tag can be moved to other code; a 40-hex sha can't (Security OA-002, Actions hardening).
 // It also fails when an actions/checkout step doesn't set persist-credentials explicitly: `false`,
-// or `true` with a same-line `# persist: <reason>` (release-prepare pushes with it).
+// or `true` with a same-line `# persist: <reason>` (release-prepare pushes with it). And it fails when
+// a workflow other than qa-gate.yml and promotion.yml mentions pull_request_target.
 // Run: node .github/scripts/action-pins.mjs   (scans .github/workflows and .github/actions)
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // `uses:` as a YAML key, with or without a list dash, the key and the value each quoted or not; a
@@ -97,6 +98,35 @@ export function yamlFiles(dir) {
   });
 }
 
+/**
+ * The only workflows that may run on `pull_request_target`. Both judge PRs from the base branch and
+ * never run PR code (docs/ops/qa-gate.md). GitHub has blocked the event in public repositories by
+ * default since 2026-12-02. The owner's Actions policy allows it again for exactly these two files
+ * (docs/ops/actions-policy.md), so a third workflow must not start using it without review.
+ */
+export const PR_TARGET_ALLOWED = ['.github/workflows/qa-gate.yml', '.github/workflows/promotion.yml'];
+
+/**
+ * The non-comment lines of one workflow's text that mention `pull_request_target`, as `{ line }`.
+ * Any mention counts, in any trigger form (block, flow list, scalar), so the check fails closed; a
+ * trailing comment saying "never pull_request_target" is reported too: put it on its own line.
+ */
+export function prTargetLines(text) {
+  const found = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    if (!/^\s*#/.test(raw) && /\bpull_request_target\b/.test(raw)) found.push({ line: i + 1 });
+  });
+  return found;
+}
+
+/** Workflows outside PR_TARGET_ALLOWED that mention `pull_request_target`, as `{ file, line }`. */
+export function scanPrTarget(root) {
+  return yamlFiles(join(root, '.github/workflows'))
+    .map((file) => ({ file, rel: relative(root, file).split(sep).join('/') }))
+    .filter(({ rel }) => !PR_TARGET_ALLOWED.includes(rel))
+    .flatMap(({ file, rel }) => prTargetLines(readFileSync(file, 'utf8')).map((p) => ({ file: rel, ...p })));
+}
+
 /** The problems in a repository checkout, as `{ file, line, ref }`. */
 export function scan(root) {
   return ['.github/workflows', '.github/actions'].flatMap((d) =>
@@ -132,6 +162,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   }
   for (const { file, line, problem } of checkouts) console.error(`${file}:${line} actions/checkout ${problem}`);
   if (checkouts.length > 0) console.error(`${checkouts.length} checkout step(s) must set persist-credentials: false (or true with "# persist: <reason>")`);
-  if (found.length + checkouts.length > 0) process.exit(1);
-  console.log(`All action references in ${files.length} file(s) are pinned to a commit sha, and every checkout sets persist-credentials.`);
+  const prTarget = scanPrTarget(root);
+  for (const { file, line } of prTarget) console.error(`${file}:${line} mentions pull_request_target`);
+  if (prTarget.length > 0) {
+    console.error(`Only ${PR_TARGET_ALLOWED.join(' and ')} may use pull_request_target (docs/ops/actions-policy.md).`);
+    console.error('Use pull_request; a comment that only names the event goes on its own # line.');
+  }
+  if (found.length + checkouts.length + prTarget.length > 0) process.exit(1);
+  console.log(`All action references in ${files.length} file(s) are pinned to a commit sha, every checkout sets persist-credentials, and only the two gates use pull_request_target.`);
 }

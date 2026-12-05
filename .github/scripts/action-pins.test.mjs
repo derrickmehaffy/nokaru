@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isPinned, unpinned, scan, checkoutProblems, scanCheckouts } from './action-pins.mjs';
+import { isPinned, unpinned, scan, checkoutProblems, scanCheckouts, prTargetLines, scanPrTarget, PR_TARGET_ALLOWED } from './action-pins.mjs';
 
 const SHA = '11d5960a326750d5838078e36cf38b85af677262';
 const script = fileURLToPath(new URL('./action-pins.mjs', import.meta.url));
@@ -286,5 +286,89 @@ describe('checkoutProblems (persist-credentials, OA-002)', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('pull_request_target (GitHub default policy, 2026-12-02)', () => {
+  const withRepo = (files, fn) => {
+    const root = mkdtempSync(join(tmpdir(), 'action-pins-'));
+    try {
+      for (const [rel, text] of Object.entries(files)) {
+        mkdirSync(join(root, rel, '..'), { recursive: true });
+        writeFileSync(join(root, rel), text);
+      }
+      return fn(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const cli = (root) => {
+    try {
+      return { code: 0, out: execFileSync(process.execPath, [script], { cwd: root, encoding: 'utf8', stdio: 'pipe' }) };
+    } catch (e) {
+      return { code: e.status, out: `${e.stdout}${e.stderr}` };
+    }
+  };
+
+  it('allows exactly the two gates', () => {
+    assert.deepEqual(PR_TARGET_ALLOWED, ['.github/workflows/qa-gate.yml', '.github/workflows/promotion.yml']);
+  });
+
+  it('finds every trigger form, and skips comment lines', () => {
+    assert.deepEqual(prTargetLines('on:\n  pull_request_target:\n    types: [opened]\n'), [{ line: 2 }]);
+    assert.deepEqual(prTargetLines('on: [push, pull_request_target]\n'), [{ line: 1 }]);
+    assert.deepEqual(prTargetLines('on: pull_request_target\n'), [{ line: 1 }]);
+    assert.deepEqual(prTargetLines("on:\n  'pull_request_target':\n"), [{ line: 2 }]);
+    assert.deepEqual(prTargetLines('on:\r\n  "pull_request_target": {}\r\n'), [{ line: 2 }]);
+    assert.deepEqual(prTargetLines('# never pull_request_target\n  # nor pull_request_target\non: [pull_request]\n'), []);
+  });
+
+  it('reports a trailing comment that names the event, so it fails closed', () => {
+    assert.deepEqual(prTargetLines('on:\n  pull_request: # never pull_request_target\n'), [{ line: 2 }]);
+  });
+
+  it('ignores names that only contain the event', () => {
+    assert.deepEqual(prTargetLines('on:\n  pull_request:\nenv:\n  X: pull_request_targets\n'), []);
+    assert.deepEqual(prTargetLines('env:\n  X: no_pull_request_target\n'), []);
+  });
+
+  it('scanPrTarget skips the two gates and reports any other workflow', () => {
+    withRepo({
+      '.github/workflows/qa-gate.yml': 'on:\n  pull_request_target:\n',
+      '.github/workflows/promotion.yml': 'on:\n  pull_request_target:\n',
+      '.github/workflows/other.yml': '# fine: pull_request_target\non:\n  pull_request_target:\n',
+      '.github/workflows/sub/promotion.yml': 'on: pull_request_target\n',
+      '.github/workflows/qa-gate.yaml': 'on: pull_request_target\n',
+    }, (root) => {
+      assert.deepEqual(scanPrTarget(root), [
+        { file: '.github/workflows/other.yml', line: 3 },
+        { file: '.github/workflows/qa-gate.yaml', line: 1 },
+        { file: '.github/workflows/sub/promotion.yml', line: 1 },
+      ]);
+    });
+  });
+
+  it('scanPrTarget does not read local actions, which have no triggers', () => {
+    withRepo({
+      '.github/workflows/a.yml': 'on: [pull_request]\n',
+      '.github/actions/x/action.yml': 'description: pull_request_target\nruns:\n  using: composite\n  steps: []\n',
+    }, (root) => assert.deepEqual(scanPrTarget(root), []));
+  });
+
+  it('the CLI fails on a third workflow and names the file, the line and the rule', () => {
+    withRepo({ '.github/workflows/a.yml': 'on:\n  pull_request_target:\n' }, (root) => {
+      const { code, out } = cli(root);
+      assert.equal(code, 1);
+      assert.match(out, /\.github\/workflows\/a\.yml:2 mentions pull_request_target/);
+      assert.match(out, /Only \.github\/workflows\/qa-gate\.yml and \.github\/workflows\/promotion\.yml may use pull_request_target/);
+    });
+  });
+
+  it('the CLI passes when only the gates use it', () => {
+    withRepo({ '.github/workflows/qa-gate.yml': 'on:\n  pull_request_target:\n', '.github/workflows/a.yml': 'on: [pull_request]\n' }, (root) => {
+      const { code, out } = cli(root);
+      assert.equal(code, 0, out);
+      assert.match(out, /only the two gates use pull_request_target/);
+    });
   });
 });
