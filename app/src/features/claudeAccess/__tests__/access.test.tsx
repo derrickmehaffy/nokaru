@@ -337,6 +337,30 @@ it('the intro names recipes, as read only, once the server has the Recipes area;
   }
 });
 
+it('with recipe writes too, the intro lists your own recipes among what apps can change; with water as well (#650)', async () => {
+  useAppConfig.setState({ mcpRecipesArea: true, mcpRecipes: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins, days off and your own recipes only where you allow it below.');
+    useAppConfig.setState({ mcpWater: true });
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins, water, days off and your own recipes only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpRecipesArea: false, mcpRecipes: false, mcpWater: false });
+  }
+});
+
+it("recipe writes without the Recipes area name no recipes (there's no Recipes row)", async () => {
+  useAppConfig.setState({ mcpRecipes: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins and days off only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpRecipes: false });
+  }
+});
+
 it('with the Recipes area and water writes, the intro names both', async () => {
   useAppConfig.setState({ mcpRecipesArea: true, mcpWater: true });
   try {

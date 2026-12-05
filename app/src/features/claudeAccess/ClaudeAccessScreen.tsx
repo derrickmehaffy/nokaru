@@ -79,9 +79,13 @@ export function ClaudeAccessScreen() {
   const sentConnector = useAppConfig((st) => st.connectorUrl);
   // The intro names water once the server's connector logs it (app-config mcpWater, #578)
   const waterWrites = useAppConfig((st) => st.mcpWater);
-  // ...and recipes, as read only, once the server has the Recipes area (app-config mcpRecipesArea, #627)
+  // ...and recipes once the server has the Recipes area (app-config mcpRecipesArea, #627): as read
+  // only, or among what apps can change once it has the recipe writes too (mcpRecipes, #650), as the
+  // Recipes row then offers Write
   const recipesArea = useAppConfig((st) => st.mcpRecipesArea);
-  const perArea = claudeCopy[recipesArea ? (waterWrites ? 'perArea.recipes.water' : 'perArea.recipes') : waterWrites ? 'perArea.water' : 'perArea'];
+  const recipeWrites = useAppConfig((st) => st.mcpRecipes);
+  const recipes = !recipesArea ? '' : recipeWrites ? '.recipesWrite' : '.recipes';
+  const perArea = claudeCopy[`perArea${recipes}${waterWrites ? '.water' : ''}` as 'perArea'];
   const connector = connectorAddress(resolveServerUrl(stored), sentConnector);
 
   const sheet = confirm ? (
