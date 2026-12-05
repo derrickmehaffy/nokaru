@@ -7,7 +7,7 @@
  */
 import { breakableHost } from '../copy';
 import * as SecureStore from 'expo-secure-store';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setClock } from '@/data/clock';
@@ -293,4 +293,81 @@ it('a shown host may wrap after "." and "-"; the spoken label keeps the plain ho
   await renderIt();
   expect(await screen.findByText('mcp-​inspector.​example')).toBeOnTheScreen();
   expect(screen.getByLabelText(/^mcp-inspector\.example\. Connected/)).toBeOnTheScreen();
+});
+
+// #627: the connector's `recipes` area. A server without it refuses any levels change carrying the
+// key (400 invalid_areas), so without app-config `mcpRecipesArea: true` the app never shows or sends it.
+describe('the Recipes area (mcpRecipesArea)', () => {
+  const WITH_RECIPES: Levels = { ...WRITE_CEILING, recipes: 'read' };
+
+  it('rules: without the flag, presets and raises leave recipes out; with it, Recipes is read within the ceiling', () => {
+    for (const p of ['read_only', 'read_write_all'] as const) expect(applyPreset(p, { ...READ_ALL }, WITH_RECIPES)).not.toHaveProperty('recipes');
+    expect(raisesBetween({ ...READ_ALL }, { ...READ_ALL, recipes: 'read' })).toEqual([]);
+    useAppConfig.setState({ mcpRecipesArea: true });
+    expect(applyPreset('read_only', { ...READ_ALL }, WITH_RECIPES).recipes).toBe('read');
+    // A grant from before #627 has no recipes in its ceiling: the preset sets it to none, never above
+    expect(applyPreset('read_write_all', { ...READ_ALL }, WRITE_CEILING).recipes).toBe('none');
+    expect(choicesFor('recipes', WITH_RECIPES)).toEqual([
+      { level: 'none', allowed: true },
+      { level: 'read', allowed: true },
+    ]);
+    const raises = raisesBetween({ ...READ_ALL }, { ...READ_ALL, recipes: 'read' });
+    expect(raises).toEqual([{ id: 'recipes', level: 'read' }]);
+    expect(raiseWords(raises, 'claude.ai')).toBe('claude.ai will be able to see your recipes and the recipe library.');
+  });
+
+  it('preset matching: a recipes level the app can’t show never makes a preset look Custom; with the flag it counts', () => {
+    // The server already has the area (its levels carry recipes) but this app hasn't read the flag yet
+    const levels: Levels = { ...READ_ALL, recipes: 'none' };
+    expect(currentOption(levels, WITH_RECIPES)).toBe('read_only');
+    expect(currentOption({ ...levels, meals: 'write', weights: 'write', days_off: 'write' }, WITH_RECIPES)).toBe('read_write_all');
+    // Once the app shows Recipes, Read only means recipes read too
+    useAppConfig.setState({ mcpRecipesArea: true });
+    expect(currentOption(levels, WITH_RECIPES)).toBe('custom');
+    expect(currentOption({ ...levels, recipes: 'read' }, WITH_RECIPES)).toBe('read_only');
+  });
+
+  it('the Recipes row appears when app-config turns the flag on while Claude access is open', async () => {
+    server.apps = [app('g1', { ...READ_ALL }, WITH_RECIPES)];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-advanced-g1'));
+    expect(screen.queryByTestId('claude-area-recipes-read')).toBeNull();
+    await act(async () => {
+      useAppConfig.setState({ mcpRecipesArea: true });
+    });
+    expect(await screen.findByTestId('claude-area-recipes-read')).toBeOnTheScreen();
+  });
+
+  it('without the flag: no Recipes row, and a preset sends no recipes key', async () => {
+    server.apps = [app('g1', { ...READ_ALL, meals: 'write' }, WRITE_CEILING)];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-advanced-g1'));
+    expect(screen.getByTestId('claude-area-water-read')).toBeOnTheScreen();
+    expect(screen.queryByTestId('claude-area-recipes-read')).toBeNull();
+    await fireEvent.press(screen.getByTestId('claude-option-read_only'));
+    await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0].body!.areas).not.toHaveProperty('recipes');
+  });
+
+  it('with the flag: the Recipes row; a grant from before it needs a reconnect, and a raise confirms in words', async () => {
+    useAppConfig.setState({ mcpRecipesArea: true });
+    server.recent = true;
+    server.apps = [
+      app('g1', { ...READ_ALL, recipes: 'none' }, WITH_RECIPES),
+      app('g2', { ...READ_ALL }, WRITE_CEILING, { clientHost: 'old.example' }),
+    ];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-advanced-g2'));
+    expect(screen.getByTestId('claude-area-recipes-read').props.accessibilityLabel).toBe('Recipes: Read, Reconnect in Claude to allow');
+    expect(screen.getByTestId('claude-area-recipes-read').props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.queryByTestId('claude-area-recipes-write')).toBeNull();
+    await fireEvent.press(screen.getByTestId('claude-advanced-g1'));
+    const [row] = screen.getAllByTestId('claude-area-recipes-read');
+    await fireEvent.press(row);
+    expect(screen.getByTestId('claude-dialog-words')).toHaveTextContent('claude.ai will be able to see your recipes and the recipe library.');
+    await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect((patches()[0].body!.areas as Levels).recipes).toBe('read');
+  });
 });
