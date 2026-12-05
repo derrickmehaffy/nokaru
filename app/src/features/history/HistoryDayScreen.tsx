@@ -40,7 +40,6 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { backfillMealAt, backfillWeighInAt } from './backfill';
 import { hfmt, historyCopy } from './copy';
 import { canBackfill, longDay, weekdayName } from './logic';
-import { useLocalDate } from '@/features/today/useTodayData';
 import { stepsBetween, weighInOn } from './queries';
 
 /**
