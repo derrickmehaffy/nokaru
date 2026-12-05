@@ -55,6 +55,13 @@ describe('computeTargets', () => {
     expect(t.calories).toBe(1350);
   });
 
+  it('above the floor, rounded to the nearest 10', () => {
+    const t = computeTargets({ ...sample, sex: 'male', birthDate: '1996-11-28' }, '2026-11-28');
+    expect(t.bmr).toBeCloseTo(1728.75, 6); // 680 + 1,193.75 − 150 + 5
+    expect(t.tdee).toBeCloseTo(2074.5, 6);
+    expect(t.calories).toBe(1570); // 1,574.5 → 1,570
+  });
+
   it('age is counted at asOf, birthday not yet reached', () => {
     // 2026-11-22: still 57
     expect(computeTargets(sample, '2026-11-22').bmr).toBeCloseTo(1510.75, 6);
