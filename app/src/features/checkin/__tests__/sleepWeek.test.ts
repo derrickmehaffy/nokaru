@@ -54,6 +54,9 @@ describe('bedtime (review-share-sleep-media.md §3)', () => {
     // 22:58, 23:04, 23:07, 23:12: median 23:05.5, to 23:05
     const v = sleepWeek(DATES, [n('2026-11-23', 420, '22:58'), n('2026-11-24', 420, '23:04'), n('2026-11-25', 420, '23:07'), n('2026-11-26', 420, '23:12')]);
     expect(v?.usualBedtime).toBe('23:05');
+    // 23:06, 23:08, 23:08, 23:12: median 23:08, rounded up to 23:10 (not cut to 23:08)
+    const u = sleepWeek(DATES, [n('2026-11-23', 420, '23:06'), n('2026-11-24', 420, '23:08'), n('2026-11-25', 420, '23:08'), n('2026-11-26', 420, '23:12')]);
+    expect(u?.usualBedtime).toBe('23:10');
   });
 
   it('no usual bedtime with fewer than 2 starts', () => {
