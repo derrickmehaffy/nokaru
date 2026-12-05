@@ -11,7 +11,8 @@
  *    per-side countdowns, the hurt link) with Back to extras, Skip this one and Stop here. "Done"
  *    skips the rest.
  *    The push-up is on the user's rung of the ladder (pushupLadder.ts): the surface by name, "Step n
- *    of 6" and "Change surface" (the six as a list, the current one marked in words). Once its sets
+ *    of 6" and "Change surface" (the six as a list, the current one marked in words), with a quiet
+ *    "Changed by Claude" when the connector set it (profile.md `pushupRung`). Once its sets
  *    are done, "How did the sets go?" applies the plan's rule for next time (12 on every set with
  *    2–3 left: up a rung; under 8 on a set: back one; not yet: the same) and says where next time is.
  *    This break stays on the surface it was done on.
@@ -38,7 +39,8 @@ import { BREAK_WALK_MINUTES, deskBreakMoves } from './deskBreak';
 import { doseSpoken, stepsOf } from './extra';
 import { Countdown, DoneLine, MOVE_TITLE, MoveGuide, navButtonStyle } from './ExtraScreen';
 import { installForegroundHandler, setWalkNotification } from './notify';
-import { loadRung, nextRung, RUNG_IDS, RUNGS, rungAt, rungStep, saveRung, type LadderAnswer, type RungId } from './pushupLadder';
+import { loadRung, nextRung, RUNG_IDS, RUNGS, rungAt, rungStep, type LadderAnswer, type RungId } from './pushupLadder';
+import { changeRung, rungByClaude } from './rungSync';
 import { isCleared, useReadiness } from './readiness';
 import { END_VIBRATION } from './timer';
 import { Card, GYM_TARGET, GymButton, Muted, StopSignsSheet } from './ui';
@@ -81,6 +83,8 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
   const pushups = isCleared(useReadiness());
   // The push-up ladder's rung for this break, read once; a surface pick changes it, an answer doesn't.
   const [rung, setRung] = useState<RungId>(loadRung);
+  // "Changed by Claude" (profile.md `pushupRung`): until the user's next pick or answer
+  const [byClaude, setByClaude] = useState(rungByClaude);
   const [picking, setPicking] = useState(false);
   const [nextLine, setNextLine] = useState<string | null>(null);
   const moves = useMemo(() => deskBreakMoves({ pushups, rung }), [pushups, rung]);
@@ -142,13 +146,15 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
   };
 
   const pickRung = (id: RungId) => {
-    saveRung(id);
+    changeRung(id);
+    setByClaude(false);
     setRung(id);
     setPicking(false);
   };
   const answerLadder = (answer: LadderAnswer) => {
     const to = nextRung(rung, answer);
-    saveRung(to);
+    changeRung(to);
+    setByClaude(false);
     const line =
       answer === 'up' && to !== rung
         ? fmt('break.ladder.next.up', { next: rungAt(to).next })
@@ -231,6 +237,11 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
         <Text testID="break-ladder-step" style={[body, { color: t.muted }]}>
           {fmt('break.ladder.step', { n: rungStep(rung), total: RUNG_IDS.length })}
         </Text>
+        {byClaude ? (
+          <Text testID="break-ladder-by-claude" style={[body, { color: t.muted }]}>
+            {copy['break.ladder.byClaude']}
+          </Text>
+        ) : null}
         {nextLine === null ? (
           <Pressable
             testID="break-ladder-change"

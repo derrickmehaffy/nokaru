@@ -15,6 +15,9 @@ import { DeskBreakScreen } from '../DeskBreakScreen';
 import { stepsOf } from '../extra';
 import { PUSHUP_RUNG_KEY, RUNG_IDS, saveRung } from '../pushupLadder';
 import { resetReadinessCache, setReadiness } from '../readiness';
+import { RUNG_BY_CLAUDE_KEY, RUNG_PENDING_KEY } from '../rungSync';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { useNetwork } from '@/state/network';
 import { GYM_TARGET } from '../ui';
 
 jest.mock('expo-keep-awake', () => ({
@@ -60,7 +63,8 @@ const realFetch = global.fetch;
 beforeEach(() => {
   resetReadinessCache();
   setReadiness(CLEARED);
-  Storage.removeItemSync(PUSHUP_RUNG_KEY);
+  for (const k of [PUSHUP_RUNG_KEY, RUNG_BY_CLAUDE_KEY, RUNG_PENDING_KEY]) Storage.removeItemSync(k);
+  useAppConfig.setState({ pushupRung: false });
   setDims({ width: 360, height: 840, fontScale: 1 });
   jest.spyOn(PixelRatio, 'getFontScale').mockImplementation(() => mockDims.value.fontScale);
   fetchSpy = jest.fn();
@@ -240,4 +244,50 @@ it('held by the readiness check: no push-ups, so no ladder, and the rung is left
   expect(screen.queryByTestId('break-extra-incline-pushup')).toBeNull();
   expect(Storage.getItemSync(PUSHUP_RUNG_KEY)).toBe('desk');
   await act(async () => undefined);
+});
+
+describe('synced with the server (app-config pushupRung: true, profile.md, #694)', () => {
+  afterEach(() => {
+    useAppConfig.setState({ pushupRung: false });
+    useNetwork.getState().setOnline(null);
+  });
+
+  it('"Changed by Claude" under the surface line when Claude set it, gone after a pick', async () => {
+    useAppConfig.setState({ pushupRung: true });
+    useNetwork.getState().setOnline(false);
+    saveRung('desk');
+    Storage.setItemSync(RUNG_BY_CLAUDE_KEY, '1');
+    await open();
+    await toPushups();
+    expect(screen.getByTestId('break-ladder-by-claude')).toHaveTextContent('Changed by Claude');
+    await fireEvent.press(screen.getByTestId('break-ladder-change'));
+    await fireEvent.press(screen.getByTestId('break-ladder-rung-bench'));
+    expect(screen.queryByTestId('break-ladder-by-claude')).toBeNull();
+    expect(Storage.getItemSync(RUNG_BY_CLAUDE_KEY)).toBeNull();
+    // Offline: the pick waits to be sent
+    expect(Storage.getItemSync(RUNG_PENDING_KEY)).toBe('1');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('an answer with the flag on waits to be sent too', async () => {
+    useAppConfig.setState({ pushupRung: true });
+    useNetwork.getState().setOnline(false);
+    saveRung('counter');
+    await open();
+    await toPushups();
+    await doSets();
+    await fireEvent.press(screen.getByTestId('break-ladder-up'));
+    expect(Storage.getItemSync(PUSHUP_RUNG_KEY)).toBe('desk');
+    expect(Storage.getItemSync(RUNG_PENDING_KEY)).toBe('1');
+  });
+
+  it('without the flag, nothing waits and no Claude line shows, even with a stale marker', async () => {
+    Storage.setItemSync(RUNG_BY_CLAUDE_KEY, '1');
+    await open();
+    await toPushups();
+    expect(screen.queryByTestId('break-ladder-by-claude')).toBeNull();
+    await fireEvent.press(screen.getByTestId('break-ladder-change'));
+    await fireEvent.press(screen.getByTestId('break-ladder-rung-desk'));
+    expect(Storage.getItemSync(RUNG_PENDING_KEY)).toBeNull();
+  });
 });

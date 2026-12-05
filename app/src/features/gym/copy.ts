@@ -876,6 +876,8 @@ export const copy = {
   'break.ladder.change.a11y': 'Change surface, now {name}',
   'break.ladder.pick.title': 'Pick a surface',
   'break.ladder.pick.now': '{name} · now',
+  // App copy, new for sign-off: under the surface line when Claude set the rung (profile.md `pushupRung`, #694).
+  'break.ladder.byClaude': 'Changed by Claude',
   // App copy, new for sign-off: after the sets, the plan's rule as a question with three answers.
   'break.ladder.ask': 'How did the sets go?',
   'break.ladder.up': '12 on every set, 2–3 left',

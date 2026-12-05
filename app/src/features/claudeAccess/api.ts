@@ -131,7 +131,7 @@ const ChangeSchema = z.object({
   tool: z.string(),
   // 'gym': a voice-logged gym command (mcp-live-gym.md §8a), only when the app asks (?include=gym)
   // 'recipe': the user's own recipe, added, edited or deleted by Claude (mcp-recipes.md §4), only with ?include=recipes
-  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe']),
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'pushup_rung']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),

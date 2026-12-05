@@ -24,6 +24,7 @@ import { addNetworkStateListener, type NetworkState } from 'expo-network';
 
 import { apiFetch } from '../api/client';
 import { flushProfileChanges } from '../features/checkin/profileSync';
+import { flushRung } from '../features/gym/rungSync';
 import { useSession } from '../state/session';
 import { UNREACHABLE_STOPS, useSyncStatus } from '../state/syncStatus';
 import type { Db } from './db';
@@ -31,7 +32,13 @@ import { onEnqueued } from './outbox';
 import { setBeforeFlush, syncAll, type Api, type SyncOptions } from './sync';
 import { readStepsBeforeSync } from '../features/health/readSteps';
 
-setBeforeFlush((db, api, opts) => flushProfileChanges(db, api, opts.onForbidden));
+// Before each sync pass: the profile's queued change, then a waiting push-up rung (profile.md
+// `pushupRung`; does nothing without the app-config flag)
+setBeforeFlush(async (db, api, opts) => {
+  const r = await flushProfileChanges(db, api, opts.onForbidden);
+  await flushRung(api);
+  return r;
+});
 
 export const ENQUEUE_DEBOUNCE_MS = 500;
 export const FOREGROUND_INTERVAL_MS = 5 * 60_000;
