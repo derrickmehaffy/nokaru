@@ -354,6 +354,11 @@ describe('pull_request_target (GitHub default policy, 2026-12-02)', () => {
     assert.deepEqual(lines('on: !<tag:yaml.org,2002:str> "pull_request_\\u0074arget"\n'), [[1, E]]);
     assert.deepEqual(lines('on: [push, !foo &x "pull_request_\\x74arget"]\n'), [[1, E]]);
     assert.deepEqual(lines('on:\n  - !!str &x "pull_request_\\U00000074arget"\n'), [[2, E]]);
+    // QA 3's four cases on #685, each loaded by PyYAML as the event
+    assert.deepEqual(lines('on: &a "pull\\x5frequest_target"\n'), [[1, E]]);
+    assert.deepEqual(lines('on: !!str "pull\\x5frequest_target"\n'), [[1, E]]);
+    assert.deepEqual(lines('on:\n  &k "pull\\x5frequest_target": {}\n'), [[2, E]]);
+    assert.deepEqual(lines('on:\n  !!str "pull\\x5frequest_target": {}\n'), [[2, E]]);
     // an open string after a tag still counts
     assert.deepEqual(lines('on:\n  !!str "pull_request_\\\n  target": {}\n'), [[2, O]]);
     // tags and anchors before plain or harmless quoted values are fine
@@ -386,6 +391,15 @@ describe('pull_request_target (GitHub default policy, 2026-12-02)', () => {
     assert.deepEqual(lines('x: !!str |\n  - "y\n'), []);
     assert.deepEqual(lines('x: &a >\n  - "y\n'), []);
     assert.deepEqual(lines('|\n  - "y\n'), []);
+  });
+
+  it('cuts the comment off before looking for a block header (security review, #685)', () => {
+    assert.deepEqual(lines('on: #a: |\n  "pull_request_\\u0074arget": {}\n'), [[2, E]]);
+    assert.deepEqual(lines('on: # - |\n  "pull_request_\\u0074arget": {}\n'), [[2, E]]);
+    assert.deepEqual(lines('on: # |\n  - "x\n'), [[2, O]]);
+    // a # inside quotes or a plain value is not a comment, and a real header keeps its comment
+    assert.deepEqual(lines('x: "#a" |\n  - "y\n'), [[2, O]]);
+    assert.deepEqual(lines('x: | # note: |\n  - "y\n'), []);
   });
 
   it('reports every mention, not just the first (QA 3, #682)', () => {
@@ -443,24 +457,24 @@ describe('pull_request_target (GitHub default policy, 2026-12-02)', () => {
 
   it('unescapeDouble and quoting', () => {
     assert.equal(unescapeDouble('a\\u0062\\x63\\U00000064\\"\\\\\\t\\q'), 'abcd"\\\tq');
-    assert.deepEqual(quoting('k: "a\\"b" # "c'), { bodies: ['a\\"b'], open: false, alias: false });
-    assert.deepEqual(quoting("k: 'it''s' \"x"), { bodies: [], open: false, alias: false });
-    assert.deepEqual(quoting('- [ "a", "b'), { bodies: ['a', 'b'], open: true, alias: false });
-    assert.deepEqual(quoting('k:#"x'), { bodies: [], open: false, alias: false });
+    assert.deepEqual(quoting('k: "a\\"b" # "c'), { bodies: ['a\\"b'], open: false, alias: false, end: 10 });
+    assert.deepEqual(quoting("k: 'it''s' \"x"), { bodies: [], open: false, alias: false, end: 13 });
+    assert.deepEqual(quoting('- [ "a", "b'), { bodies: ['a', 'b'], open: true, alias: false, end: 11 });
+    assert.deepEqual(quoting('k:#"x'), { bodies: [], open: false, alias: false, end: 5 });
     // a comment ends the line only after a space
-    assert.deepEqual(quoting('k: x # - "c'), { bodies: [], open: false, alias: false });
-    assert.deepEqual(quoting('k: a#- "c'), { bodies: ['c'], open: true, alias: false });
+    assert.deepEqual(quoting('k: x # - "c'), { bodies: [], open: false, alias: false, end: 5 });
+    assert.deepEqual(quoting('k: a#- "c'), { bodies: ['c'], open: true, alias: false, end: 9 });
     // single-quoted text, '' included, hides what's inside it
-    assert.deepEqual(quoting(`k: 'a, "b'`), { bodies: [], open: false, alias: false });
-    assert.deepEqual(quoting(`k: 'it''s, "x'`), { bodies: [], open: false, alias: false });
+    assert.deepEqual(quoting(`k: 'a, "b'`), { bodies: [], open: false, alias: false, end: 10 });
+    assert.deepEqual(quoting(`k: 'it''s, "x'`), { bodies: [], open: false, alias: false, end: 14 });
     // properties are read past, an alias is flagged, and a * inside a plain value is text
-    assert.deepEqual(quoting('k: !!str &a "x"'), { bodies: ['x'], open: false, alias: false });
-    assert.deepEqual(quoting('k: !<tag:x> "y"'), { bodies: ['y'], open: false, alias: false });
-    assert.deepEqual(quoting('[*a, "b"]'), { bodies: ['b'], open: false, alias: true });
-    assert.deepEqual(quoting('k: a*b'), { bodies: [], open: false, alias: false });
-    assert.deepEqual(quoting('k: *a "b'), { bodies: [], open: false, alias: true });
+    assert.deepEqual(quoting('k: !!str &a "x"'), { bodies: ['x'], open: false, alias: false, end: 15 });
+    assert.deepEqual(quoting('k: !<tag:x> "y"'), { bodies: ['y'], open: false, alias: false, end: 15 });
+    assert.deepEqual(quoting('[*a, "b"]'), { bodies: ['b'], open: false, alias: true, end: 9 });
+    assert.deepEqual(quoting('k: a*b'), { bodies: [], open: false, alias: false, end: 6 });
+    assert.deepEqual(quoting('k: *a "b'), { bodies: [], open: false, alias: true, end: 8 });
     // after a quoted scalar, another quote is text
-    assert.deepEqual(quoting('k: "a" "b'), { bodies: ['a'], open: false, alias: false });
+    assert.deepEqual(quoting('k: "a" "b'), { bodies: ['a'], open: false, alias: false, end: 9 });
   });
 
   it('scanPrTarget does not read local actions, which have no triggers', () => {
