@@ -1,5 +1,5 @@
 /**
- * The desk break (gym-extras.md §2, option A, without the ladder or a count), from Move on any day.
+ * The desk break (gym-extras.md §2, option A, without a count), from Move on any day.
  * Route-agnostic: the host says how to leave (always back to Move).
  *
  * 1. "Walk for a few minutes": a big "Start 3 min" and a countdown in the rest timer's numerals. When
@@ -10,10 +10,16 @@
  *    one row each. A row opens the extra's one-move screen (MoveGuide: the dose, cue, holds with
  *    per-side countdowns, the hurt link) with Back to extras, Skip this one and Stop here. "Done"
  *    skips the rest.
+ *    The push-up is on the user's rung of the ladder (pushupLadder.ts): the surface by name, "Step n
+ *    of 6" and "Change surface" (the six as a list, the current one marked in words). Once its sets
+ *    are done, "How did the sets go?" applies the plan's rule for next time (12 on every set with
+ *    2–3 left: up a rung; under 8 on a set: back one; not yet: the same) and says where next time is.
+ *    This break stays on the surface it was done on.
  * 3. "Break done" and Back to Move.
  *
  * Stop here (on every step) and the system Back (the route pops) leave for Move. Nothing is logged:
- * no db, kv, outbox, fetch or count; progress lives in this component's state only. The one
+ * no db, outbox, fetch or count; progress lives in this component's state only. The one kv write is
+ * the ladder's rung, on a surface pick or an answer. The one
  * notification is the walk's end ("Walk done") for a locked screen: only when notifications are
  * already allowed, hidden in the foreground, and cancelled however the walk ends.
  * Keep-awake is held under its own tag while the screen is focused.
@@ -32,6 +38,7 @@ import { BREAK_WALK_MINUTES, deskBreakMoves } from './deskBreak';
 import { doseSpoken, stepsOf } from './extra';
 import { Countdown, DoneLine, MOVE_TITLE, MoveGuide, navButtonStyle } from './ExtraScreen';
 import { installForegroundHandler, setWalkNotification } from './notify';
+import { loadRung, nextRung, RUNG_IDS, RUNGS, rungAt, rungStep, saveRung, type LadderAnswer, type RungId } from './pushupLadder';
 import { isCleared, useReadiness } from './readiness';
 import { END_VIBRATION } from './timer';
 import { Card, GYM_TARGET, GymButton, Muted, StopSignsSheet } from './ui';
@@ -72,7 +79,11 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
   const large = fontScale > 1.3;
   // The push-ups wait for the readiness check, as the gym plan does (held or unanswered: not cleared).
   const pushups = isCleared(useReadiness());
-  const moves = useMemo(() => deskBreakMoves({ pushups }), [pushups]);
+  // The push-up ladder's rung for this break, read once; a surface pick changes it, an answer doesn't.
+  const [rung, setRung] = useState<RungId>(loadRung);
+  const [picking, setPicking] = useState(false);
+  const [nextLine, setNextLine] = useState<string | null>(null);
+  const moves = useMemo(() => deskBreakMoves({ pushups, rung }), [pushups, rung]);
   const [step, setStep] = useState<Step>({ kind: 'walk' });
   const [walkEndAt, setWalkEndAt] = useState<number | null>(null);
   // Steps done per extra, and the extras skipped. Memory only.
@@ -128,6 +139,25 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
     setWalkEndAt(null);
     setStatus('');
     setStep({ kind: 'extras' });
+  };
+
+  const pickRung = (id: RungId) => {
+    saveRung(id);
+    setRung(id);
+    setPicking(false);
+  };
+  const answerLadder = (answer: LadderAnswer) => {
+    const to = nextRung(rung, answer);
+    saveRung(to);
+    const line =
+      answer === 'up' && to !== rung
+        ? fmt('break.ladder.next.up', { next: rungAt(to).next })
+        : answer === 'up'
+          ? copy['break.ladder.next.top']
+          : answer === 'down' && to !== rung
+            ? fmt('break.ladder.next.down', { next: rungAt(to).next })
+            : fmt('break.ladder.next.same', { next: rungAt(to).next });
+    setNextLine(line);
   };
 
   const navButton = navButtonStyle(large);
@@ -194,6 +224,61 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
   if (step.kind === 'move') {
     const m = moves.find((x) => x.id === step.id)!;
     const moveDone = (doneSteps[m.id] ?? 0) >= stepsOf(m).length;
+    const ladder = m.id === 'incline-pushup';
+    const now = rungAt(rung);
+    const surface = ladder ? (
+      <View testID="break-ladder" style={{ gap: 8 }}>
+        <Text testID="break-ladder-step" style={[body, { color: t.muted }]}>
+          {fmt('break.ladder.step', { n: rungStep(rung), total: RUNG_IDS.length })}
+        </Text>
+        {nextLine === null ? (
+          <Pressable
+            testID="break-ladder-change"
+            accessibilityRole="button"
+            accessibilityLabel={fmt('break.ladder.change.a11y', { name: now.name })}
+            accessibilityState={{ expanded: picking }}
+            onPress={() => setPicking((p) => !p)}
+            style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}
+          >
+            <Text style={[body, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['break.ladder.change']}</Text>
+          </Pressable>
+        ) : null}
+        {picking && nextLine === null ? (
+          <View testID="break-ladder-pick" style={{ gap: 8 }}>
+            <Text accessibilityRole="header" style={[body, { color: t.text }]}>
+              {copy['break.ladder.pick.title']}
+            </Text>
+            {RUNGS.map((r) => {
+              const current = r.id === rung;
+              const words = current ? fmt('break.ladder.pick.now', { name: r.name }) : r.name;
+              return (
+                <Pressable
+                  key={r.id}
+                  testID={`break-ladder-rung-${r.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={words}
+                  accessibilityState={{ selected: current }}
+                  onPress={() => pickRung(r.id)}
+                  style={({ pressed }) => ({
+                    minHeight: GYM_TARGET,
+                    borderRadius: radii.lg,
+                    paddingHorizontal: 16,
+                    paddingVertical: 8,
+                    backgroundColor: t.surface,
+                    borderWidth: current ? 2 : 0,
+                    borderColor: t.accent,
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.8 : 1,
+                  })}
+                >
+                  <Text style={[body, { color: t.text }]}>{words}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
+    ) : null;
     return frame(
       <>
         <MoveGuide
@@ -202,7 +287,33 @@ export function DeskBreakScreen({ onLeave, keepAwake = true }: DeskBreakScreenPr
           done={doneSteps[m.id] ?? 0}
           onStepDone={() => setDoneSteps((d) => ({ ...d, [m.id]: (d[m.id] ?? 0) + 1 }))}
           onHurt={() => setStopsOpen(true)}
+          about={surface}
         />
+        {ladder && moveDone ? (
+          <Card testID="break-ladder-ask" dense>
+            {nextLine === null ? (
+              <>
+                <Text accessibilityRole="header" style={[body, { color: t.text }]}>
+                  {copy['break.ladder.ask']}
+                </Text>
+                <View testID="break-ladder-answers" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {(['up', 'same', 'down'] as const).map((a) => (
+                    <GymButton
+                      key={a}
+                      testID={`break-ladder-${a}`}
+                      label={copy[`break.ladder.${a}`]}
+                      onPress={() => answerLadder(a)}
+                      style={{ flexGrow: 1 }}
+                    />
+                  ))}
+                </View>
+              </>
+            ) : null}
+            <Text testID="break-ladder-next" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
+              {nextLine ?? ''}
+            </Text>
+          </Card>
+        ) : null}
         <View testID="break-nav" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <GymButton
             testID="break-move-back"

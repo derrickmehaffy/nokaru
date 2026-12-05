@@ -100,19 +100,19 @@ expected value. `commit` is often `unknown` on Cloud, so don't compare it with a
 [`contracts/health.md`](contracts/health.md).
 
 **When `source` never matches** (production-verify times out with a different value), Cloud's
-build changed a fingerprinted file. To find which folder, with no owner step, from a clean
-checkout of `production`:
+build changed a fingerprinted file. To find which folder: set `NOKARU_HEALTH_PARTS=1` in Cloud's
+variables (no redeploy needed; it's read per request), then from a clean checkout of `production`:
 
 ```bash
 diff <(curl -s 'https://YOUR-PROJECT.strapiapp.com/api/health?parts=1' | jq -S .sourceParts) <(node server/scripts/source-fingerprint.mjs --parts server | jq -S .sourceParts)
 ```
 
 Each differing part is a folder (down to `src/api/<type>`) or a file Cloud added, removed or
-rewrote. To name the exact file:
+rewrote. Unset `NOKARU_HEALTH_PARTS` afterwards. To name the exact file:
 
 1. **The owner** opens the Cloud build log of that deploy (Strapi Cloud → project → Deployments →
    the deploy → build logs) and copies **every line containing `[build-info]`**: one `files`
-   line, one `file` line per source file (about 870), and the `commit … source …` line. They're
+   line, one `file` line per source file (about 860), and the `commit … source …` line. They're
    paths and SHA-256 hashes only. Save them to a file (`cloud-build.log`), or paste them to the PM.
 2. **Anyone** runs, from a clean checkout of `production`:
 

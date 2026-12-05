@@ -601,7 +601,7 @@ describe('caps (§8)', () => {
     expect((await gym(third.raw, 'do_later', { clientId: randomUUID() })).result.isError).toBe(true);
     // Live attempts never count against M7's write caps
     const main = await issueGrant(u, WRITE_ALL);
-    expect((await rpcAt(MCP, main.raw, 'tools/call', { name: 'log_weight', arguments: { clientId: randomUUID(), kg: 80 } }, 'log_weight')).result.isError).toBeFalsy();
+    expect((await rpcAt(MCP, main.raw, 'tools/call', { name: 'log_weight', arguments: { clientId: randomUUID(), kg: 60 } }, 'log_weight')).result.isError).toBeFalsy();
   });
 
   it('50 pending per session', async () => {
