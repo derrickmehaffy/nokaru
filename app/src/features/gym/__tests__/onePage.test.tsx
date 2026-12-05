@@ -9,7 +9,7 @@
  * Positions are checked through what decides them (quickWins.test.tsx's placement style).
  */
 import { Alert, PixelRatio, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -324,11 +324,13 @@ describe('on by default, at 360 dp (the cover)', () => {
     await openDay();
     expect(screen.getByTestId('up-next')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert.mock.calls[0][0]).toBe(fmt('lift.finish.confirm', { n: 6, setsWord: 'sets' }));
+    // Finish asks in the app's own sheet (ConfirmSheet), not a stock alert; Keep going closes it.
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(fmt('lift.finish.confirm', { n: 6, setsWord: 'sets' }))).toBeOnTheScreen();
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.no'] }));
+    expect(screen.queryByTestId('finish-confirm-panel')).toBeNull();
     await fireEvent.press(screen.getByTestId('discard'));
     // Discard asks in the app's own sheet, not a stock alert; Keep going closes it.
-    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).not.toHaveBeenCalled();
     expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('discard-keep'));
     expect(screen.getByTestId('readiness-open')).toBeOnTheScreen();

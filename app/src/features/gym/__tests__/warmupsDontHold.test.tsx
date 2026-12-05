@@ -5,8 +5,7 @@
  * holds the session; while one is left, its warm-ups still come first. The counts say working sets,
  * with the warm-ups done said apart ("4 of 12 sets · 2 warm-ups").
  */
-import { Alert } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SLOTS } from '@nokaru/shared';
@@ -147,12 +146,12 @@ describe('counts: working sets, warm-ups apart', () => {
   it('Finish early counts working sets left only', async () => {
     saveDraft(working(week2(), 'leg-press'));
     await openDay();
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await fireEvent.press(screen.getByTestId('finish-save'));
     const left = setsLeft(loadDraft()!);
     // Five lifts of two working sets left; the warm-ups left (one per lift at least) aren't in it.
     expect(left).toBe(10);
-    expect(alert.mock.calls[0][0]).toBe(fmt('lift.finish.confirm', { n: left, setsWord: 'sets' }));
+    // It asks in the app's own sheet (ConfirmSheet)
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(fmt('lift.finish.confirm', { n: left, setsWord: 'sets' }))).toBeOnTheScreen();
   });
 
   it("the saved summary says the warm-ups done after the working sets, and nothing when there were none", async () => {
@@ -160,8 +159,9 @@ describe('counts: working sets, warm-ups apart', () => {
     const n = warm.exercises['leg-press'].sets.filter((s) => s.warmup).length;
     saveDraft(warm);
     await openDay();
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.finish.yes'])?.onPress?.());
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     await act(async () => undefined);
     const word = n === 1 ? 'warm‑up' : 'warm‑ups';
     expect(screen.getByTestId('gym-summary')).toHaveTextContent(new RegExp(`2 sets · ${n} ${word}`));

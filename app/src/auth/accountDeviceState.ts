@@ -15,6 +15,8 @@
  *   out. Sign-out does it too (auth/state.ts clearLocalSession).
  * - the Recipes list's search, filters and sort (features/recipes/browse/store.ts, kv
  *   `recipes.browse.sort`): the next account starts from the defaults (QA 2 on #629).
+ * - the month-in-review dismissals (features/progress/MonthReview.tsx, kv
+ *   `progress.monthReviewDismissed`): the next account sees its own last month.
  * Device-level keys (notification asks, the sample-steps dev record handled by wipeLocal) stay.
  */
 import { clearActivityAccountState } from '../features/activity/accountState';
@@ -22,6 +24,7 @@ import { clearGymAccountState } from '../features/gym/accountState';
 import { clearStepsAutoMarks } from '../features/checkin/stepsTarget';
 import { clearHealthConnection } from '../features/health/healthState';
 import { resetBrowse } from '../features/recipes/browse/store';
+import { clearMonthReviewDismissed } from '../features/progress/MonthReview';
 import { clearReminders } from '../features/reminders/notify';
 import { resetWidgetForSignOut } from '../features/widget/store';
 
@@ -33,4 +36,5 @@ export function clearAccountDeviceState(): void {
   clearStepsAutoMarks();
   resetWidgetForSignOut();
   resetBrowse();
+  clearMonthReviewDismissed();
 }
