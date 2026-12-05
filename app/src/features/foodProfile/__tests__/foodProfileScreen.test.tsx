@@ -151,7 +151,7 @@ describe('the food questions (food-profile.md §3)', () => {
     expect(screen.getByTestId('settings-scroll')).not.toBe(second);
   });
 
-  it('a quick second tap on a new question is ignored until it has been on screen a moment', async () => {
+  it('a quick second tap on a new question (Next, Skip or a choice) is ignored until it has been on screen a moment', async () => {
     await renderRouter(routes, { initialUrl: '/settings/food-profile' });
     await tap('food-profile-start');
     await tap('food-profile-pick-korean');
@@ -161,8 +161,10 @@ describe('the food questions (food-profile.md §3)', () => {
     await fireEvent.press(screen.getByTestId('food-profile-next'));
     clockMs += STEP_SETTLE_MS - 1;
     await fireEvent.press(screen.getByTestId('food-profile-skip'));
+    await fireEvent.press(screen.getByTestId('food-profile-rate-tofu-love'));
     expect(screen.getByText('Question 2 of 10')).toBeTruthy();
     expect(screen.getByTestId('food-profile-question-proteins')).toBeTruthy();
+    expect(within(screen.getByTestId('food-profile-rate-tofu-love')).queryByText('Picked')).toBeNull();
     // Once it has settled, a tap counts
     clockMs += 1;
     await fireEvent.press(screen.getByTestId('food-profile-skip'));
