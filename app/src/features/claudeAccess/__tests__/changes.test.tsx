@@ -19,6 +19,7 @@ import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ChangesScreen } from '../ChangesScreen';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { waterEntries } from '@/features/water/schema';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
@@ -245,6 +246,55 @@ describe('voice-logged gym commands (mcp-live-gym.md §8a)', () => {
     }
     // The meal still has its Undo
     expect(screen.getByTestId('claude-change-undo-c1')).toBeOnTheScreen();
+  });
+});
+
+describe('water logged by Claude (mcp-write.md req. 22, log_water)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false, mcpWater: false }));
+  const drink = (clientId: string, documentId: string, amountMl: number, deletedAt: string | null = null) =>
+    db
+      .insert(waterEntries)
+      .values({ clientId, documentId, updatedAt: '2026-12-01T11:40:00.000Z', deletedAt, loggedAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', amountMl, source: 'manual', timeZone: 'UTC' })
+      .run();
+  const waterItem = (id: string, p: Partial<Change> = {}) => change(id, { tool: 'log_water', type: 'water', ...p });
+
+  it('asks for them only while the server says its connector logs water, beside gym in one include', async () => {
+    useAppConfig.setState({ mcpWater: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=water'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, mcpWater: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Cwater'));
+  });
+
+  it("each shows the phone's own amount in the profile's unit, with Undo while undoable", async () => {
+    useAppConfig.setState({ mcpWater: true });
+    drink('w-1', 'doc-w2', 500);
+    drink('w-2', 'doc-w1', 250, NOW.toString());
+    list = [waterItem('w3', { documentId: 'not-here' }), waterItem('w2'), waterItem('w1', { undoable: false })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-w2')).toHaveTextContent(/^Logged water · 16\.9 oz20 min ago · claude\.​aiUndo$/);
+    expect(screen.getByTestId('claude-change-undo-w2')).toBeOnTheScreen();
+    // Not on this phone yet: just what was done, still undoable
+    expect(screen.getByTestId('claude-change-w3')).toHaveTextContent(/^Logged water20 min ago/);
+    // Deleted since on the phone: no Undo, and says why
+    expect(screen.queryByTestId('claude-change-undo-w1')).toBeNull();
+    expect(screen.getByTestId('claude-change-note-w1')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  });
+
+  it('metric shows ml; Undo asks first, naming the amount, then undoes', async () => {
+    useAppConfig.setState({ mcpWater: true });
+    useProfile.setState({ profile: { timezone: 'UTC', units: 'metric', theme: 'dark' } as unknown as Profile });
+    drink('w-1', 'doc-w2', 500);
+    list = [waterItem('w2')];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-w2')).toHaveTextContent(/^Logged water · 500 ml/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-w2'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the water Claude logged\?500 ml/);
+    await fireEvent.press(screen.getByTestId('claude-undo-confirm-ok'));
+    expect(await screen.findByTestId('claude-change-note-w2')).toHaveTextContent('Undone');
+    expect(calls).toContain('POST /api/me/claude-changes/w2/undo');
   });
 });
 

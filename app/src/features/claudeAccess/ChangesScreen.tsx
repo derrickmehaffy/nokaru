@@ -13,6 +13,8 @@ import { syncAll } from '@/data/sync';
 import { loadRung, rungAt } from '@/features/gym/pushupLadder';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { Section, SettingsScreen } from '@/features/settings/ui';
+import { waterEntries } from '@/features/water/schema';
+import { formatAmount, unitFor } from '@/features/water/units';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -32,6 +34,7 @@ export const changesCopy = {
   delete_meal: 'Deleted a meal',
   log_weight: 'Logged a weigh-in',
   mark_day_off: 'Marked a day off',
+  log_water: 'Logged water',
   // The user's own recipes (mcp-recipes.md §4)
   create_recipe: 'Added a recipe',
   update_recipe: 'Edited a recipe',
@@ -68,6 +71,7 @@ export const changesCopy = {
   confirm_delete_meal: 'Bring back the meal Claude deleted?',
   confirm_log_weight: 'Remove the weigh-in Claude logged?',
   confirm_mark_day_off: 'Remove the day off Claude marked?',
+  confirm_log_water: 'Remove the water Claude logged?',
   confirm_create_recipe: 'Remove the recipe Claude added?',
   confirm_update_recipe: 'Put the recipe back as it was?',
   confirm_delete_recipe: 'Bring back the recipe Claude deleted?',
@@ -82,13 +86,14 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   delete_meal: 'delete_meal',
   log_weight: 'log_weight',
   mark_day_off: 'mark_day_off',
+  log_water: 'log_water',
   create_recipe: 'create_recipe',
   update_recipe: 'update_recipe',
   delete_recipe: 'delete_recipe',
   set_pushup_rung: 'set_pushup_rung',
 };
 
-/** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, a date. */
+/** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
 export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>, units: 'imperial' | 'metric'): string | null {
   return localEntry(db, c, units).detail;
 }
@@ -115,6 +120,11 @@ export function localEntry(
     const w = ids(weightEntries);
     const row = w ? db.select({ kg: weightEntries.weightKg, deletedAt: weightEntries.deletedAt }).from(weightEntries).where(w).get() : undefined;
     return { detail: row?.kg != null ? formatWeight(row.kg, units) : null, state: state(row) };
+  }
+  if (c.type === 'water') {
+    const w = ids(waterEntries);
+    const row = w ? db.select({ ml: waterEntries.amountMl, deletedAt: waterEntries.deletedAt }).from(waterEntries).where(w).get() : undefined;
+    return { detail: row?.ml != null ? formatAmount(row.ml, unitFor(units)) : null, state: state(row) };
   }
   if (c.type === 'recipe') {
     const w = ids(userRecipes);
