@@ -44,17 +44,22 @@ We'd rather tell you than have you find out. As of app version 1.7:
   screen and flow with TalkBack from start to finish. Reading order, announcements of changes
   (such as an estimate filling in) and custom controls may be rough.
 - **Some text stops growing before your font size does**, so large numbers and fixed-width layouts
-  still fit:
-  - tab and navigation rail labels, and small badges in Settings, stop at 1.3×;
-  - screen titles and the big numbers (Today's calories, protein and stat chips, Progress, meal
-    totals, the check-in stats, setup, and the gym timers and steppers), the meal log box, the
-    sign-in code digits, and date and time pickers stop at 1.6×;
-  - a few small labels in gym set rows, the consistency card and the effort weeks stop at 1.5×;
-  - the meal breakdown table stops at 1.3×, and its column headings don't grow at all;
+  still fit. The main cases:
+  - **1.3×:** tab and navigation rail labels, the small line above screen titles, small badges in
+    Settings, and number cells and small labels in tables and editors (meal totals, the meal breakdown
+    table and its column headings, the food and saved-meal editors, photo and barcode results, the recipe
+    page's stats, and some chart labels);
+  - **1.4×:** a few summary numbers (the Activity screen's time, a History day's total and the week
+    summary tiles);
+  - **1.5×:** a few small labels in gym set rows, the consistency card and the effort weeks;
+  - **1.6×:** screen titles and the big numbers (Today's calories, protein and stat chips, Progress,
+    the check-in stats, setup, and the gym timers and steppers), the meal log box, the sign-in code
+    digits, and date and time pickers;
   - icons don't scale with text.
 
-  Other text, such as body copy, lists and labels, follows your font size. At 200%, the capped text is
-  smaller than the text around it.
+  Other text, such as body copy, lists and most labels, follows your font size. At 200%, the capped
+  text is smaller than the text around it. This list covers the main cases rather than every
+  screen.
 - **Charts** on the Progress screen each have a summary sentence and a list of every value, read by
   TalkBack, but like the rest of the app they haven't had a full TalkBack pass.
 - **Logging a meal from a photo** needs a photo; typing a meal always works instead.
@@ -65,7 +70,7 @@ If one of these stops you, tell us: reports decide what gets fixed first.
 ## Report a barrier
 
 - **On GitHub:** [open a bug report](https://github.com/derrickmehaffy/nokaru/issues/new?template=bug_report.yml)
-  and say it's an accessibility issue, so it gets the `accessibility` label.
+  and say it's an accessibility issue; a maintainer adds the `accessibility` label.
 
 It helps to know the screen or page, what you were trying to do, what assistive technology or
 settings you use (for example TalkBack, font size 200%), and your device and app version. Please
