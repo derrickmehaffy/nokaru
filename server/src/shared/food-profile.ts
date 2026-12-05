@@ -165,8 +165,13 @@ export const DAIRY_WORDS: Record<Dairy, WordRow> = {
  */
 const wordsOf = (text: string): string[] => text.toLocaleLowerCase('und').match(/[a-z0-9\u00c0-\u024f]+/g) ?? [];
 
-/** A line word is the phrase word, or it with a plural `s`/`es`. */
-const sameWord = (lineWord: string | null, word: string) => lineWord === word || lineWord === `${word}s` || lineWord === `${word}es`;
+/**
+ * Two words are the same ignoring a plural `s`/`es` on either side (§5), so a typed "Onions" catches
+ * "1 onion" as "onion" catches "2 onions".
+ */
+const sameWord = (lineWord: string | null, word: string) =>
+  lineWord !== null &&
+  (lineWord === word || lineWord === `${word}s` || lineWord === `${word}es` || word === `${lineWord}s` || word === `${lineWord}es`);
 
 /** Where `phrase` starts in `line` (whole words in a row), from `from`; -1 when it doesn't. */
 const indexOf = (line: ReadonlyArray<string | null>, phrase: readonly string[], from = 0): number => {

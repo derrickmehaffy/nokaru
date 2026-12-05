@@ -226,9 +226,13 @@ its tests:
   so it needs no flag.
 
 **Free-text `avoid` items** use plain token matching (§8a): the item's words, whole-word, ignoring
-case and a plural `s`/`es`, with no exclusions. One exception: when the folded item equals a table
-item's name or one of its `include` phrases, the app uses that table row instead. So "fish" typed
-as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
+case and a plural `s`/`es` on either side (a typed "Onions" catches "1 onion", and "onion" catches
+"2 onions"), with no exclusions. One exception: when the folded item equals a table item's name or
+one of its `include` phrases, the app uses that table row instead. So "fish" typed as an avoided item
+catches tuna, and "butter" doesn't catch peanut butter. Otherwise a typed item **matches as
+written**: "peppers" also catches "salt and pepper" and "black pepper" (95 of 165 library recipes
+today); "bell peppers" is narrower. Whether the form helps the user narrow a broad item is the app's
+call.
 - **Higher:** proteins rated `love` or `like`, and `prepMinutes` within `weeknightMinutes`.
 - **Not used yet:** `cuisines`, `equipment`, `spice` and `textures`. Recipes have no such tags
   today; the 1.9 recipe fields (equipment, keeps N days) and later tagging will use them. They're

@@ -168,7 +168,9 @@ describe('on', () => {
     const secret = 'Sesame-Secret-Marker';
     const res = await patch(u, { notes: `${secret}\nsecond line` });
     expect(res.status).toBe(400);
-    expect(res.body.error.details.issues).toEqual([expect.objectContaining({ path: ['notes'], code: expect.any(String) })]);
+    expect(res.body.error.details.issues).toEqual([{ path: ['notes'], code: expect.any(String) }]);
+    // Each issue is its field and code only: the mapping is what keeps a sent value out (QA 3 on #673)
+    for (const issue of res.body.error.details.issues) expect(Object.keys(issue).sort()).toEqual(['code', 'path']);
     expect(JSON.stringify(res.body)).not.toContain(secret);
     expect((await get(u)).body.data).toMatchObject({ spice: 'mild', notes: null });
   });
@@ -209,6 +211,48 @@ describe('on', () => {
     expect((await patch(u, { spice: 'mild' })).status).toBe(200);
     expect((await get(u)).body.data.spice).toBe('mild');
     expect((await remove(u)).status).toBe(204);
+  });
+
+  it('the database itself refuses a second row for the same ownerId (§2: the unique index)', async () => {
+    const u = await createUser({ role: 'Member' });
+    await patch(u, { spice: 'mild' });
+    const id = await idOf(u);
+    const second = getStrapi().db.query(FOOD_PROFILE).create({ data: { ownerId: id, spice: 'hot' } });
+    await expect(second).rejects.toMatchObject({ message: expect.stringMatching(/UNIQUE constraint failed|duplicate key/i) });
+    expect(await rowsOf(u)).toBe(1);
+    expect((await get(u)).body.data.spice).toBe('mild');
+  });
+
+  it('a create the database refuses as a second row is retried, and the patch lands on the one row (§2)', async () => {
+    const u = await createUser({ role: 'Member' });
+    const repo = getStrapi().db.query(FOOD_PROFILE);
+    const create = jest.spyOn(repo, 'create').mockImplementationOnce(async () => {
+      throw Object.assign(new Error('duplicate key value violates unique constraint "food_profiles_owner_id_unique"'), { code: '23505' });
+    });
+    try {
+      const res = await patch(u, { spice: 'mild', batchStyle: 'mix' });
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({ spice: 'mild', batchStyle: 'mix' });
+      expect(create).toHaveBeenCalledTimes(2);
+    } finally {
+      create.mockRestore();
+    }
+    expect(await rowsOf(u)).toBe(1);
+  });
+
+  it('any other create error is not retried', async () => {
+    const u = await createUser({ role: 'Member' });
+    const repo = getStrapi().db.query(FOOD_PROFILE);
+    const create = jest.spyOn(repo, 'create').mockImplementationOnce(async () => {
+      throw new Error('connection reset');
+    });
+    try {
+      expect((await patch(u, { spice: 'mild' })).status).toBe(500);
+      expect(create).toHaveBeenCalledTimes(1);
+    } finally {
+      create.mockRestore();
+    }
+    expect(await rowsOf(u)).toBe(0);
   });
 
   describe('racing first PATCHes: one row, every patch applied (§2)', () => {

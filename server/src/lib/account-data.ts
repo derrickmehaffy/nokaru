@@ -20,6 +20,7 @@ export { TOMBSTONE_RETENTION_DAYS };
  */
 export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo', 'api::mcp-change.mcp-change', 'api::mcp-confirm.mcp-confirm', 'api::food-profile.food-profile', ...LIVE_UIDS] as const;
 const USAGE = 'api::ai-usage.ai-usage';
+const FOOD_PROFILE = 'api::food-profile.food-profile';
 
 type Knex = Core.Strapi['db']['connection'];
 type OwnerLink = { joinTable: { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } } };
@@ -55,6 +56,12 @@ export async function deleteAccountData(strapi: Core.Strapi, userId: number, trx
     await trx(link).where(owner, userId).delete();
     done[uid] = await trx(table).whereIn('id', idList).delete();
   }
+
+  // The food profile also goes by its ownerId column (Security on #673, required before the feature
+  // is on): a row whose owner link is missing is still the user's, and none may survive (§8.5)
+  const profile = strapi.db.metadata.get(FOOD_PROFILE);
+  const ownerColumn = (profile.attributes.ownerId as unknown as { columnName?: string }).columnName ?? 'owner_id';
+  done[FOOD_PROFILE] = (done[FOOD_PROFILE] ?? 0) + (await trx(profile.tableName).where(ownerColumn, userId).delete());
 
   // The ledger: keep the costs (the budget), drop who made them
   const usage = ownerLink(strapi, USAGE);

@@ -76,6 +76,27 @@ describe('free-text avoid items (§5, §8a)', () => {
     expect(matchAvoidItem('nonfat greek yogurt', 'Greek yogurt')).toBe('full');
   });
 
+  it('a plural typed item catches the singular line, and the other way round (QA 3 on #673)', () => {
+    expect(matchAvoidItem('1 large onion, diced', 'Onions')).toBe('full');
+    expect(matchAvoidItem('2 onions', 'onion')).toBe('full');
+    expect(matchAvoidItem('1 medium potato', 'Potatoes')).toBe('full');
+    expect(matchAvoidItem('kalamata olive', 'Olives')).toBe('full');
+    expect(matchAvoidItem('onion powder', 'onions')).toBe('full');
+    expect(matchAvoidItem('green onionsauce', 'onions')).toBeNull();
+    // Table rows too: a singular line meets a plural phrase word
+    expect(matchLine('1 green bean', PROTEIN_WORDS.beans)).toBeNull();
+    expect(matchLine('1 cup black bean', PROTEIN_WORDS.beans)).toBe('full');
+  });
+
+  it('library check: a plural typed item catches as many recipes as its singular', () => {
+    const lines = (library as LibraryRecipe[]).map((r) => r.ingredients.map((i) => i.name));
+    const caught = (item: string) => lines.filter((ls) => ls.some((l) => matchAvoidItem(l, item) === 'full')).length;
+    for (const [plural, singular] of [['Onions', 'onion'], ['Olives', 'olive'], ['Apples', 'apple'], ['Bananas', 'banana'], ['Potatoes', 'potato']]) {
+      expect([plural, caught(plural)]).toEqual([plural, caught(singular)]);
+      expect(caught(singular)).toBeGreaterThan(0);
+    }
+  });
+
   it('any other item matches as whole words with an optional plural, never as a pattern', () => {
     expect(matchAvoidItem('2 ribs celery, sliced', 'Celery')).toBe('full');
     expect(matchAvoidItem('fresh okra pods', 'okra')).toBe('full');
