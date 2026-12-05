@@ -19,8 +19,11 @@ import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ChangesScreen } from '../ChangesScreen';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { waterEntries } from '@/features/water/schema';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { eq } from 'drizzle-orm';
+import Storage from 'expo-sqlite/kv-store';
+import { rungAt } from '@/features/gym/pushupLadder';
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
@@ -35,6 +38,9 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack
 // The pull after an undo: by default a pass that changes nothing
 const mockSyncAll = jest.fn(async (..._args: unknown[]) => ({}));
 jest.mock('@/data/sync', () => ({ ...jest.requireActual('@/data/sync'), syncAll: (...args: unknown[]) => mockSyncAll(...args) }));
+// The profile read after a push-up surface undo
+const mockRefreshAuth = jest.fn(async () => 'signedIn');
+jest.mock('@/auth/state', () => ({ ...jest.requireActual('@/auth/state'), refreshAuth: () => mockRefreshAuth() }));
 const secure = SecureStore as unknown as { __store: Map<string, string> };
 
 const NOW = Date.parse('2026-12-01T12:00:00.000Z');
@@ -243,6 +249,55 @@ describe('voice-logged gym commands (mcp-live-gym.md §8a)', () => {
   });
 });
 
+describe('water logged by Claude (mcp-write.md req. 22, log_water)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false, mcpWater: false }));
+  const drink = (clientId: string, documentId: string, amountMl: number, deletedAt: string | null = null) =>
+    db
+      .insert(waterEntries)
+      .values({ clientId, documentId, updatedAt: '2026-12-01T11:40:00.000Z', deletedAt, loggedAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', amountMl, source: 'manual', timeZone: 'UTC' })
+      .run();
+  const waterItem = (id: string, p: Partial<Change> = {}) => change(id, { tool: 'log_water', type: 'water', ...p });
+
+  it('asks for them only while the server says its connector logs water, beside gym in one include', async () => {
+    useAppConfig.setState({ mcpWater: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=water'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, mcpWater: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Cwater'));
+  });
+
+  it("each shows the phone's own amount in the profile's unit, with Undo while undoable", async () => {
+    useAppConfig.setState({ mcpWater: true });
+    drink('w-1', 'doc-w2', 500);
+    drink('w-2', 'doc-w1', 250, NOW.toString());
+    list = [waterItem('w3', { documentId: 'not-here' }), waterItem('w2'), waterItem('w1', { undoable: false })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-w2')).toHaveTextContent(/^Logged water · 16\.9 oz20 min ago · claude\.​aiUndo$/);
+    expect(screen.getByTestId('claude-change-undo-w2')).toBeOnTheScreen();
+    // Not on this phone yet: just what was done, still undoable
+    expect(screen.getByTestId('claude-change-w3')).toHaveTextContent(/^Logged water20 min ago/);
+    // Deleted since on the phone: no Undo, and says why
+    expect(screen.queryByTestId('claude-change-undo-w1')).toBeNull();
+    expect(screen.getByTestId('claude-change-note-w1')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  });
+
+  it('metric shows ml; Undo asks first, naming the amount, then undoes', async () => {
+    useAppConfig.setState({ mcpWater: true });
+    useProfile.setState({ profile: { timezone: 'UTC', units: 'metric', theme: 'dark' } as unknown as Profile });
+    drink('w-1', 'doc-w2', 500);
+    list = [waterItem('w2')];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-w2')).toHaveTextContent(/^Logged water · 500 ml/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-w2'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the water Claude logged\?500 ml/);
+    await fireEvent.press(screen.getByTestId('claude-undo-confirm-ok'));
+    expect(await screen.findByTestId('claude-change-note-w2')).toHaveTextContent('Undone');
+    expect(calls).toContain('POST /api/me/claude-changes/w2/undo');
+  });
+});
+
 describe('your own recipes (mcp-recipes.md §4)', () => {
   afterEach(() => useAppConfig.setState({ liveCommands: false, mcpRecipes: false }));
   const recipe = (clientId: string, documentId: string, title: string, deletedAt: string | null = null) =>
@@ -331,5 +386,62 @@ describe('your own recipes (mcp-recipes.md §4)', () => {
     await undoIt('r7');
     expect(await screen.findByTestId('claude-change-note-r7')).toBeOnTheScreen();
     expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('the push-up surface (profile.md, pushupRung)', () => {
+  beforeEach(() => {
+    mockRefreshAuth.mockClear();
+    Storage.removeItemSync('gym.pushupRung');
+  });
+  afterEach(() => useAppConfig.setState({ liveCommands: false, mcpRecipes: false, pushupRung: false }));
+
+  it('asks for them only while the server has the push-up rung, alongside gym and recipes', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ pushupRung: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=pushup_rung'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, mcpRecipes: true, pushupRung: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Crecipes%2Cpushup_rung'));
+  });
+
+  it('names the surface as it is on the phone, and Undo asks in its own words', async () => {
+    Storage.setItemSync('gym.pushupRung', 'bench');
+    list = [{ ...change('p1', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc' }), pushupRung: { from: 'floor', to: 'bench' } } as Change];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Changed your push-up surface · /);
+    expect(screen.getByTestId('claude-change-p1')).toHaveTextContent(new RegExp(rungAt('bench').name));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-p1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/^Put your push-up surface back as it was\?/);
+    expect(screen.getByTestId('claude-undo-confirm')).not.toHaveTextContent(/Undo this change\?/);
+  });
+
+  it('after an undo, reads the profile again (not a table pull) and names the surface as it is now', async () => {
+    Storage.setItemSync('gym.pushupRung', 'floor');
+    mockRefreshAuth.mockImplementationOnce(async () => {
+      Storage.setItemSync('gym.pushupRung', 'knees');
+      return 'signedIn';
+    });
+    list = [change('p2', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: null })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p2')).toHaveTextContent(new RegExp(rungAt('floor').name));
+    await undoIt('p2');
+    expect(await screen.findByTestId('claude-change-note-p2')).toHaveTextContent('Undone');
+    await waitFor(() => expect(screen.getByTestId('claude-change-p2')).toHaveTextContent(new RegExp(rungAt('knees').name)));
+    expect(mockRefreshAuth).toHaveBeenCalledTimes(1);
+    expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+
+  it('no refresh when the undo did not happen', async () => {
+    undoAnswer = { status: 409, code: 'changed_since' };
+    list = [change('p3', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: null })];
+    await renderIt();
+    await undoIt('p3');
+    expect(await screen.findByTestId('claude-change-note-p3')).toBeOnTheScreen();
+    expect(mockRefreshAuth).not.toHaveBeenCalled();
   });
 });

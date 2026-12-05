@@ -4,6 +4,7 @@ import type { AccessGrant } from '../plugins/end-users-mcp/server/services/token
 import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
 import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
+import { pushupRungOn } from './pushup-rung';
 
 /**
  * Owner-scoped reads for the Claude connector's tools (spec §14, plan D6). Tool code reads data
@@ -186,6 +187,19 @@ export const PROFILE_NEVER_ON_CONNECTOR = ['eatingDisorderSafe'];
 /** Every profile field the connector may ever read (Security on #579): anything else is refused. */
 export const PROFILE_CONNECTOR_FIELDS: readonly string[] = [...PROFILE_PREFERENCES, ...PROFILE_TARGET_FIELDS];
 
+/**
+ * Profile fields one area reads, beyond the global allow-list (profile.md `pushupRung`, Security on
+ * #694): only a grant with that area at read gets them, whatever else it holds, and only while their
+ * feature is on. Never in PROFILE_CONNECTOR_FIELDS, so no other grant can read them.
+ */
+export const PROFILE_AREA_FIELDS: Readonly<Partial<Record<Area, readonly string[]>>> = { gym: ['pushupRung'] };
+const areaOfProfileField = (field: string): Area | null => {
+  for (const [area, fields] of Object.entries(PROFILE_AREA_FIELDS) as Array<[Area, readonly string[]]>) if (fields.includes(field)) return area;
+  return null;
+};
+/** Whether an area field's feature is on (each is behind its own flag until it ships). */
+const areaFieldOn = (field: string): boolean => (field === 'pushupRung' ? pushupRungOn() : false);
+
 /** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
 export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
 /** At most this many library recipes per read: a guard, well above the library's size. */
@@ -263,6 +277,17 @@ export interface OwnedWriters {
   logSet?(input: LogSetInput): Promise<LiveAnswer>;
   doLater?(input: { clientId: string }): Promise<LiveAnswer>;
   undoLast?(input: { clientId: string }): Promise<LiveAnswer>;
+  /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
+  setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
+}
+
+/** What the rung tools answer (profile.md `pushupRung`): the rung (null: not chosen), its step of six. */
+export interface PushupRungAnswer {
+  rung: string | null;
+  step: number;
+  of: number;
+  /** set_pushup_rung only: `unchanged` when it was already that rung (nothing written, no change row). */
+  status?: 'updated' | 'unchanged';
 }
 
 /** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
@@ -292,8 +317,15 @@ export const ownedReaders =
       // so a refusal is always a rejected promise
       profile: async (fields) => {
         if (!Array.isArray(fields) || fields.length === 0) throw new Error('Ask for at least one profile field.');
-        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || !PROFILE_CONNECTOR_FIELDS.includes(f))) throw new Error('That profile field is not available to connected apps.');
-        if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
+        const ofArea = (f: string) => (PROFILE_CONNECTOR_FIELDS.includes(f) ? null : areaOfProfileField(f));
+        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || (!PROFILE_CONNECTOR_FIELDS.includes(f) && !(ofArea(f) && areaFieldOn(f)))))
+          throw new Error('That profile field is not available to connected apps.');
+        if (fields.some((f) => PROFILE_CONNECTOR_FIELDS.includes(f) && !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
+        // An area's own fields (PROFILE_AREA_FIELDS): that area at read, never targets or any other
+        for (const f of fields) {
+          const area = ofArea(f);
+          if (area && !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
+        }
         return getOwnProfile(strapi, grant.userDocumentId, fields);
       },
       library: (fields) => readLibrary(strapi, reader, fields),

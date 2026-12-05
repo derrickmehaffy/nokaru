@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 
 import { connectorKey, type McpConnector } from '../config';
 import { CONSENT_AREAS_WORDING_VERSION, CONSENT_GYM_WORDING_VERSION, CONSENT_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../lib/copy';
+import type { ConsentWording } from '../lib/consent-areas';
 import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
@@ -107,7 +108,17 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
      * touches the main one's grant, and the reverse.
      */
     async upsert(
-      input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean; areas?: Record<string, string>; connector?: McpConnector },
+      input: {
+        userId: number;
+        clientId: string;
+        clientHost: string;
+        scope: string;
+        includeHealthConnect: boolean;
+        areas?: Record<string, string>;
+        connector?: McpConnector;
+        /** The app's versions for the screen shown (registry.consentWording), else the plugin's. */
+        wording?: ConsentWording | null;
+      },
       now = new Date()
     ) {
       const query = strapi.db.query(GRANT);
@@ -132,8 +143,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             : !areas
               ? CONSENT_WORDING_VERSION
               : Object.values(areas).includes('write')
-                ? CONSENT_WRITE_WORDING_VERSION
-                : CONSENT_AREAS_WORDING_VERSION,
+                ? (input.wording?.write ?? CONSENT_WRITE_WORDING_VERSION)
+                : (input.wording?.areas ?? CONSENT_AREAS_WORDING_VERSION),
         consentedAt: now,
         connector: connector === 'main' ? null : connector,
       };

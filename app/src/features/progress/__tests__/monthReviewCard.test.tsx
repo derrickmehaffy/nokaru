@@ -17,6 +17,8 @@ import { activitySessions } from '@/features/activity/schema';
 import { exerciseInfo } from '@/features/gym/library';
 import { workoutSessions, type WorkoutSet } from '@/features/gym/schema';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
+import { foodIdeasHidden } from '@/features/foods/foodIdeas';
+import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
 import { dismissMonthReview, isMonthReviewDismissed, MONTH_REVIEW_DISMISSED_KEY, monthReviewOf, MonthReviewTop } from '../MonthReview';
@@ -49,10 +51,10 @@ function seedNovember(db: Db) {
   walk(db, '2026-11-10');
   gym(db, '2026-11-18', [set('leg-press', 110)]); // a best
   gym(db, '2026-11-25', [set('leg-press', 200)], T); // deleted: neither a day nor a best
-  weigh(db, '2026-10-25', 80);
-  weigh(db, '2026-11-05', 79.6);
-  weigh(db, '2026-11-15', 79.4);
-  weigh(db, '2026-11-28', 79.0);
+  weigh(db, '2026-10-25', 66);
+  weigh(db, '2026-11-05', 65.6);
+  weigh(db, '2026-11-15', 65.4);
+  weigh(db, '2026-11-28', 65.0);
   weigh(db, '2026-11-29', 60, T); // deleted
 }
 
@@ -83,6 +85,23 @@ describe('the top card', () => {
     expect(screen.getByTestId('month-review-bests')).toHaveProp('accessibilityLabel', `1 personal best: ${LEG}`);
     expect(screen.getByTestId('month-review-trend').props.accessibilityLabel).toMatch(/^Trend: down \d\.\d kg$/);
     expect(screen.queryByText(/streak|best month|last month|0 /i)).toBeNull();
+  });
+
+  it('the trend line follows the eating-disorder setting as the weight views on Progress do: it stays (#601; Security on #684)', async () => {
+    // The setting (profile.md eatingDisorderSafe, food-ideas.md Q2) hides food suggestions only:
+    // the taste profile, better-order cards and fasting lines. Progress's weight views keep
+    // showing, so the month's trend line does too. If the setting ever hides weight views, hide
+    // this line with them.
+    const before = useProfile.getState().profile;
+    useProfile.setState({ profile: { ...(before ?? {}), eatingDisorderSafe: true } as never });
+    try {
+      expect(foodIdeasHidden(useProfile.getState().profile)).toBe(true);
+      seedNovember(db);
+      await wrap(<MonthReviewTop db={db} today="2026-12-03" startDate="2026-09-01" units="metric" />);
+      expect(screen.getByTestId('month-review-trend').props.accessibilityLabel).toMatch(/^Trend: down \d\.\d kg$/);
+    } finally {
+      useProfile.setState({ profile: before });
+    }
   });
 
   it('gold only on the personal-best icon (spec §15; QA 2 on #684)', async () => {

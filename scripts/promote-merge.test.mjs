@@ -310,10 +310,188 @@ printf '%s\\n' "$@" > "$FAKE_API/merge.log"
     assert.equal(existsSync(join(fake, 'merge.log')), false);
   });
 
+  it('DRY_RUN=1 refuses a pull_request_target status without dispatching or merging', () => {
+    put(`repos/${REPO}/actions/runs/555`, {
+      path: WORKFLOW, event: 'pull_request_target', head_branch: 'promote/x', head_sha: c2, conclusion: 'success',
+      repository: { full_name: REPO }, head_repository: { full_name: REPO },
+    });
+    const r = runSh(['9'], { DRY_RUN: '1' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /^REFUSED: the promotion status came from a pull_request_target run/);
+    assert.equal(existsSync(join(fake, 'merge.log')), false, 'no dispatch and no merge');
+  });
+
   it('DRY_RUN=1 checks without merging', () => {
     const r = runSh(['9'], { DRY_RUN: '1' });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /would merge #9/);
     assert.equal(existsSync(join(fake, 'merge.log')), false);
+  });
+});
+
+// Since the Actions policy (#695) lets pull_request_target run, GitHub reports such a run's
+// head_branch and head_sha as the PR's, so nothing in it proves the YAML was production's. When the
+// latest status comes from one, promote-merge dispatches production's promotion.yml for this PR
+// itself and trusts only that run (Security's conditions on the #698 refusal).
+describe('promote-merge dispatches production\'s check when the status came from pull_request_target', () => {
+  let t, c0, c2, routes, pull, run, logs, dispatched, clock;
+  const ACTOR = 'owner';
+  const api = (path) => {
+    if (!routes.has(path)) throw new Error(`unexpected API call ${path}`);
+    return structuredClone(routes.get(path));
+  };
+  const DISPATCH_RUN = (over = {}) => ({
+    id: 900, path: WORKFLOW, event: 'workflow_dispatch', head_branch: 'production', head_sha: c0,
+    status: 'completed', conclusion: 'success', created_at: new Date(clock + 2000).toISOString(),
+    actor: { login: ACTOR }, html_url: `https://github.com/${REPO}/actions/runs/900`,
+    repository: { full_name: REPO }, head_repository: { full_name: REPO }, ...over,
+  });
+  const LOG = (pr) => `2026-12-05T08:22:48.5597467Z ##[group]Run if [ -n "$PR" ]; then\n2026-12-05T08:22:48.5629533Z   GH_TOKEN: ***\n2026-12-05T08:22:48.5629653Z   PR: ${pr}\n2026-12-05T08:22:48.5630000Z ##[endgroup]\n`;
+  const deps = (over = {}) => ({
+    dispatch: (pr) => { dispatched.push(pr); return { workflow_run_id: 900 }; },
+    jobLog: (id) => logs.get(id),
+    sleep: async (ms) => { clock += ms; },
+    now: () => clock,
+    ...over,
+  });
+  const go = (over) => check({ api, git: gitTools(t.work), repo: REPO, pr: '9', ...deps(over) });
+  const refused = (re, over) => assert.rejects(() => go(over), (e) => e instanceof Refused && re.test(e.message));
+  const runs = (list) => routes.set(`repos/${REPO}/actions/workflows/promotion.yml/runs?event=workflow_dispatch&branch=production&per_page=20`, { workflow_runs: list });
+
+  beforeEach(() => {
+    t = setup();
+    stub({});
+    clock = Date.parse('2026-12-05T09:00:00Z');
+    dispatched = [];
+    c0 = t.commit('init', { 'a.txt': 'a0\n', ...scripts(STUB) });
+    t.push('HEAD:refs/heads/main', 'HEAD:refs/heads/production');
+    c2 = t.commit('feat: two (#2)', { 'b.txt': 'b1\n' });
+    t.push('HEAD:refs/heads/main', `${c2}:refs/pull/9/head`);
+    pull = { state: 'open', base: { ref: 'production' }, head: { ref: `promote/${c2.slice(0, 7)}`, sha: c2, repo: { full_name: REPO } } };
+    // What GitHub reports for a real pull_request_target run (#698's run 47502485515)
+    run = {
+      path: WORKFLOW, event: 'pull_request_target', head_branch: pull.head.ref, head_sha: c2, conclusion: 'success',
+      repository: { full_name: REPO }, head_repository: { full_name: REPO },
+    };
+    routes = new Map([
+      [`repos/${REPO}/pulls/9`, pull],
+      [`repos/${REPO}/commits/${c2}/status`, { statuses: [{ context: 'promotion', state: 'success', target_url: `https://github.com/${REPO}/actions/runs/555` }] }],
+      [`repos/${REPO}/actions/runs/555`, run],
+      [`repos/${REPO}/actions/runs/900`, DISPATCH_RUN()],
+      [`repos/${REPO}/actions/runs/900/jobs`, { jobs: [{ id: 31, name: 'promotion-evaluate' }] }],
+      ['user', { login: ACTOR }],
+    ]);
+    logs = new Map([[31, LOG(9)]]);
+  });
+
+  it('dispatches for this PR, trusts the dispatched run, and returns the head to pin', async () => {
+    assert.equal(await go(), c2);
+    assert.deepEqual(dispatched, ['9']);
+  });
+
+  it('refuses a pull_request_target status alone when it can\'t dispatch (DRY_RUN)', async () => {
+    await refused(/came from a pull_request_target run.*can't show it ran production's promotion\.yml/, { dispatch: undefined });
+    assert.deepEqual(dispatched, []);
+  });
+
+  it('waits for the dispatched run to finish', async () => {
+    let polls = 0;
+    const real = routes.get(`repos/${REPO}/actions/runs/900`);
+    const api2 = (path) => {
+      if (path === `repos/${REPO}/actions/runs/900` && polls++ < 3) return { ...real, status: 'in_progress', conclusion: null };
+      return api(path);
+    };
+    assert.equal(await check({ api: api2, git: gitTools(t.work), repo: REPO, pr: '9', ...deps() }), c2);
+    assert.equal(polls, 4);
+  });
+
+  it('gives up after 5 minutes with the run URL, and never merges', async () => {
+    routes.set(`repos/${REPO}/actions/runs/900`, DISPATCH_RUN({ status: 'queued', conclusion: null }));
+    await refused(/did not finish within 5 minutes: https:\/\/github\.com\/owner\/nokaru\/actions\/runs\/900/);
+  });
+
+  for (const [what, over, re] of [
+    ['is for another PR', null, /was for PR 8, not #9/],
+    ['ran on an older production head', { head_sha: 'e'.repeat(40) }, /ran on production at eeeeeee, not at its head/],
+    ['ran from another branch', { head_branch: 'sneaky' }, /ran from sneaky, not production/],
+    ['was not a dispatch', { event: 'push' }, /was a push event, not workflow_dispatch/],
+    ['is another workflow', { path: '.github/workflows/promotion-copy.yml' }, /is \.github\/workflows\/promotion-copy\.yml, not/],
+    ['failed', { conclusion: 'failure' }, /conclusion is failure/],
+    ['is in another repository', { repository: { full_name: 'someone/fork' } }, /not in this repository/],
+  ]) {
+    it(`refuses when the dispatched run ${what}`, async () => {
+      if (over) routes.set(`repos/${REPO}/actions/runs/900`, DISPATCH_RUN(over));
+      else logs.set(31, LOG(8));
+      await refused(re);
+    });
+  }
+
+  it('refuses when the run\'s log names the PR twice or not at all', async () => {
+    logs.set(31, LOG(9) + LOG(9));
+    await refused(/can't read which PR the dispatched run judged/);
+    logs.set(31, 'nothing here\n');
+    await refused(/can't read which PR the dispatched run judged/);
+  });
+
+  it('refuses before dispatching when it can\'t tell the token\'s user', async () => {
+    routes.set('user', {});
+    await refused(/can't tell which user this token is/);
+    assert.deepEqual(dispatched, []);
+  });
+
+  it('refuses a dispatched run started by another user', async () => {
+    routes.set(`repos/${REPO}/actions/runs/900`, DISPATCH_RUN({ actor: { login: 'someone' } }));
+    await refused(/was started by someone, not this token's user/);
+  });
+
+  it('refuses when the dispatched run has more than one job', async () => {
+    routes.set(`repos/${REPO}/actions/runs/900/jobs`, { jobs: [{ id: 31, name: 'promotion-evaluate' }, { id: 32, name: 'x' }] });
+    await refused(/expected one promotion-evaluate job/);
+  });
+
+  it('refuses when production moved while waiting', async () => {
+    const moved = async (ms) => {
+      clock += ms;
+      t.g('checkout', '-q', '--detach', c0);
+      const p = t.commit('moved', { 'c.txt': 'c\n' });
+      t.push(`+${p}:refs/heads/production`);
+    };
+    routes.set(`repos/${REPO}/actions/runs/900`, DISPATCH_RUN({ status: 'queued', conclusion: null }));
+    let n = 0;
+    const api2 = (path) => (path === `repos/${REPO}/actions/runs/900` && n++ > 0 ? DISPATCH_RUN() : api(path));
+    await assert.rejects(() => check({ api: api2, git: gitTools(t.work), repo: REPO, pr: '9', ...deps({ sleep: moved }) }),
+      (e) => e instanceof Refused && /production moved while waiting/.test(e.message));
+  });
+
+  it('still re-judges with production\'s own check after a good dispatched run', async () => {
+    stub({ state: 'failure', description: 'from production' });
+    await refused(/production's promotion check says failure for #9: from production/);
+  });
+
+  describe('without a run id from the dispatch call', () => {
+    const noId = { dispatch: (pr) => { dispatched.push(pr); return {}; } };
+
+    it('finds the one matching run', async () => {
+      runs([DISPATCH_RUN(), DISPATCH_RUN({ id: 1, created_at: new Date(clock - 3600_000).toISOString() })]);
+      assert.equal(await go(noId), c2);
+    });
+
+    it('refuses two matching runs', async () => {
+      runs([DISPATCH_RUN(), DISPATCH_RUN({ id: 901 })]);
+      await refused(/2 dispatched promotion runs match/, noId);
+    });
+
+    for (const [what, over] of [
+      ['another actor', () => ({ actor: { login: 'someone' } })],
+      ['another production head', () => ({ head_sha: 'e'.repeat(40) })],
+      ['another branch', () => ({ head_branch: 'sneaky' })],
+      ['another workflow file', () => ({ path: '.github/workflows/promotion-copy.yml' })],
+      ['a run from before the dispatch', () => ({ created_at: new Date(clock - 3600_000).toISOString() })],
+    ]) {
+      it(`ignores a run by ${what}, then gives up`, async () => {
+        runs([DISPATCH_RUN(over())]);
+        await refused(/did not finish within 5 minutes/, noId);
+      });
+    }
   });
 });

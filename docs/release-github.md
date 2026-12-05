@@ -85,10 +85,19 @@ publishes.
    scripts/promote.sh <cut sha7>     # the release's cut: git merge-base origin/release/vX.Y.Z origin/main
    scripts/promote-merge.sh <PR>     # once the promotion PR's `promotion` status is green
    ```
+   When that status came from the PR's own `pull_request_target` run, promote-merge dispatches
+   production's `promotion.yml` for the PR itself and waits for that run (at most 5 minutes), because
+   a `pull_request_target` run can't show which branch's workflow ran. `DRY_RUN=1` never dispatches,
+   so it refuses that case.
    Then wait for **production-verify** (Actions) to go green for production's new head: it waits for
    Cloud's deploy and checks `/api/health`'s `source` fingerprint. If a server fix reached the release
    by cherry-pick, promote the main commit that has it, not just the cut. Promoting a later main
    commit is fine: the gate only needs the cut to be on production.
+   **If the promotion changed only `server/package.json` or `server/package-lock.json`,**
+   production-verify passes as soon as health answers: the fingerprint leaves both files out
+   ([`contracts/health.md`](contracts/health.md)). Before publishing, the owner checks in Strapi
+   Cloud → Deployments that the deploy of production's head finished, and tells the PM. No workflow
+   reads Cloud's deploy status, and only the owner can see it.
 7. **Publish:**
    ```bash
    gh workflow run release-publish.yml -f version=X.Y.Z

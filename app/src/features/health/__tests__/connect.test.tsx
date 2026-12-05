@@ -264,7 +264,7 @@ describe('Weight from your scale (P3)', () => {
         return grant;
       },
       weightChanges: async () => ({ upserts: [], deletions: [], nextToken: 't0', expired: false, hasMore: false }),
-      weightRecords: async () => [{ id: 'a', origin: 'com.withings.wiscale2', time: '2026-11-28T15:00:00.000Z', offsetSeconds: 0, kg: 90.5, automatic: true }],
+      weightRecords: async () => [{ id: 'a', origin: 'com.withings.wiscale2', time: '2026-11-28T15:00:00.000Z', offsetSeconds: 0, kg: 65.5, automatic: true }],
       openHcSettings: async () => {
         asked.push('settings');
       },

@@ -29,6 +29,11 @@ it('GET /api/health → 200 {ok:true, strapiVersion:string, serverTime}', async 
   expect(body.source).toMatch(/^(sha256:[0-9a-f]{64}|unknown)$/);
 });
 
+// A failed assertion never leaves the flag on for the next test (Security on #696)
+afterEach(() => {
+  delete process.env.NOKARU_HEALTH_PARTS;
+});
+
 it('GET /api/health?parts=1 answers the plain keys while NOKARU_HEALTH_PARTS is unset (off by default)', async () => {
   delete process.env.NOKARU_HEALTH_PARTS;
   for (const q of ['?parts=1', '']) {

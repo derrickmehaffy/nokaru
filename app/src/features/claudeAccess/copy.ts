@@ -9,6 +9,14 @@ export const claudeCopy = {
   'readOnly': 'Apps you connect can read your food log, calories and protein, weight and trend, gym sessions, steps and targets. They can’t change anything.',
   // M7: once the server sends per-area access, apps may write where the user allowed it
   'perArea': 'Apps you connect can read your data, and log or change meals, weigh-ins and days off only where you allow it below.',
+  // With water writes on the server (app-config mcpWater, #578): the same line naming water
+  'perArea.water': 'Apps you connect can read your data, and log or change meals, weigh-ins, water and days off only where you allow it below.',
+  // With the Recipes area on the server (app-config mcpRecipesArea, #627): recipes named as read only
+  'perArea.recipes': 'Apps you connect can read your data, your recipes too, and log or change meals, weigh-ins and days off only where you allow it below.',
+  'perArea.recipes.water': 'Apps you connect can read your data, your recipes too, and log or change meals, weigh-ins, water and days off only where you allow it below.',
+  // With recipe writes on the server too (app-config mcpRecipes, #650): your own recipes in the change list
+  'perArea.recipesWrite': 'Apps you connect can read your data, and log or change meals, weigh-ins, days off and your own recipes only where you allow it below.',
+  'perArea.recipesWrite.water': 'Apps you connect can read your data, and log or change meals, weigh-ins, water, days off and your own recipes only where you allow it below.',
   'apps.title': 'Connected apps',
   'app.connected': 'Connected {date}',
   'app.lastUsed': 'Last used {when}',
