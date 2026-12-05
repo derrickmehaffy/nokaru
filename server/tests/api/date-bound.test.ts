@@ -68,7 +68,7 @@ describe.each(CASES)('$name.$field', ({ name, t, field, uid, tooOld, tooNew, ins
     // An old row, as stored before the bound (written straight through the Document Service)
     const old = (await getStrapi()
       .documents(uid as never)
-      .create({ data: { ...at(t.input(), field, tooOld), owner: user.documentId } } as never)) as { documentId: string };
+      .create({ data: { ...at(t.input(), field, tooOld), owner: user.documentId } } as never)) as unknown as { documentId: string };
     const put = (data: Record<string, unknown>) => request().put(`${t.path}/${old.documentId}`).set(as(user.token)).send({ data });
     expect((await put(t.update)).status).toBe(200);
     // Sending its own stored date again is not "setting" it
@@ -87,7 +87,7 @@ it("the refusal never reads another user's row: their old date isn't a pass", as
   const t = TYPES.find((x) => x.name === 'weight-entry')!;
   const theirs = (await getStrapi()
     .documents('api::weight-entry.weight-entry' as never)
-    .create({ data: { ...t.input(), localDate: '2020-01-01', owner: b.documentId } } as never)) as { documentId: string };
+    .create({ data: { ...t.input(), localDate: '2020-01-01', owner: b.documentId } } as never)) as unknown as { documentId: string };
   const res = await request().put(`${t.path}/${theirs.documentId}`).set(as(a.token)).send({ data: { localDate: '2020-01-01' } });
   expect([400, 404]).toContain(res.status);
 });
