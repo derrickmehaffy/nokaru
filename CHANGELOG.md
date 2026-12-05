@@ -5,6 +5,48 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-05
+
+### Added
+
+- Recipe library: browse about 175 breakfasts, lunches, dinners, snacks and meal-prep recipes, with search, filters, sort and how often you've made each. The list loads as you scroll (#593, #603, #607, #615, #617, #628, #629, #630, #632, #634, #653, #661, #665, #675).
+- Log a recipe, or use it in Fill, from a compact bar and a sheet. On the inner screen, a recipe's ingredients sit beside its steps (#621, #656).
+- Recent meals in the meal box: tap one to log it again (#647).
+- Muscles worked: the gym session review shows the muscles you trained on a body figure, male or female as you choose in Settings (#592).
+- Music buttons on gym screens: turn them on in Settings to play, pause and skip what you're listening to, with no extra permission (#604).
+- "Log as planned" on the rest notification ticks the set without opening the app; the gym day then tells you, with Undo (#637).
+- Desk break on Move: a short walk, then optional extras. Once the readiness check clears you, the extras include an incline push-up ladder (#636, #689).
+- Optional core and stretch extras on gym days and on Move (#624).
+- A light buzz when you tick a working set. It follows the vibrate switch in Settings › Gym and Android's touch feedback setting (#655).
+- Month in review on Progress (#684).
+- Your usual bedtime, or one you set, in the check-in (#690).
+- Edit your protein target in Settings (#676).
+- Claude access has a Recipes row, so Claude can find and read the library's recipes and your own (#627, #635, #645).
+- Changes by Claude is ready to list water Claude logs, with Undo, once the server supports it (#584).
+
+### Changed
+
+- On the cover screen, Progress has section chips and Today's meal box comes right after the numbers (#641, #644).
+- Move uses two panes on the inner screen (#649).
+- The gym's confirmations use the app's own sheet, Undo messages stay for 10 seconds, and Back on an imported recipe asks before leaving (#638, #648, #664, #668).
+- A short line says why before workout-related permission requests (#640).
+- Newly added recipes give protein powder per scoop in their summaries (#619, #622, #652).
+- History lets you add entries for the last 365 days only (#258).
+
+### Fixed
+
+- Gym day fixes: it moves on after your working sets, and starting and discarding a session behave as expected (#620).
+- The recovery hint reads every night from watches that record heart-rate variability often (#658).
+- A deleted entry no longer flashes back as its Undo ends, on Today, History, Usuals and Foods (#660).
+- Changes by Claude refreshes after an Undo (#666).
+- The first launch asks you to sign in, never "session expired" or "welcome back" (#639).
+- A recipe load error doesn't assume you're offline (#618).
+- No doubled leftover chip name, and Fill's search says when nothing matches (#663).
+
+### Security
+
+- Security hardening (#590, #709).
+
 ## [1.7.0] - 2026-12-03
 
 ### Added
@@ -221,6 +263,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.8.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.4.0...v1.5.0
