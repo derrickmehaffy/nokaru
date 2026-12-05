@@ -233,6 +233,23 @@ describe('Changes by Claude and Undo', () => {
     for (const bad of ['recipe', 'recipes,recipes', 'gym,meals', '']) expect([bad, (await changes(u, bad)).status]).toEqual([bad, 400]);
   });
 
+  it('include=gym,recipes,water (the 1.8 app), in any order: 200 with both water and recipe changes, each name once', async () => {
+    const u = await seedUser('Recipe And Water Changes');
+    const t = (await issueGrant(u, { ...WRITE, water: 'write' })).raw;
+    const r = okOf(await callTool(t, 'create_recipe', recipeArgs({ caloriesPerServing: 300 })));
+    const w = okOf(await callTool(t, 'log_water', { clientId: randomUUID(), amountMl: 250 }));
+    okOf(await callTool(t, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    expect((await changes(u)).body.changes.map((c: { type: string }) => c.type)).toEqual(['weight']);
+    for (const include of ['gym,recipes,water', 'gym,water,recipes', 'recipes,gym,water', 'recipes,water,gym', 'water,gym,recipes', 'water,recipes,gym']) {
+      const res = await changes(u, include);
+      expect([include, res.status]).toEqual([include, 200]);
+      expect(res.body.changes.map((c: { type: string }) => c.type)).toEqual(['weight', 'water', 'recipe']);
+      expect(res.body.changes.find((c: { type: string }) => c.type === 'recipe')).toMatchObject({ documentId: r.documentId, tool: 'create_recipe', undoable: true });
+      expect(res.body.changes.find((c: { type: string }) => c.type === 'water')).toMatchObject({ documentId: w.documentId, tool: 'log_water', undoable: true });
+    }
+    for (const bad of ['gym,recipes,water,water', 'gym,recipes,recipes', 'gym,recipes,water,meals', 'gym,,water']) expect([bad, (await changes(u, bad)).status]).toEqual([bad, 400]);
+  });
+
   it('undo restores an edit and a delete, and tombstones a create', async () => {
     const u = await seedUser('Recipe Undo');
     const t = (await issueGrant(u, WRITE)).raw;
