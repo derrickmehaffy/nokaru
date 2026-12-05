@@ -215,7 +215,7 @@ export function ChangesScreen() {
       if (r === 'undone' && c.type === 'pushup_rung') {
         refreshAuth()
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
-          .catch((e: unknown) => console.warn('changes: refresh after undo failed', e));
+          .catch((e: unknown) => console.warn('changes: refresh after undo failed', errorKind(e)));
       } else if (r === 'undone') {
         syncAll(db, apiFetch, { onForbidden: () => handleForbidden() })
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
