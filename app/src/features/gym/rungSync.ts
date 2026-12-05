@@ -16,12 +16,13 @@
  *   account signs in.
  */
 import Storage from 'expo-sqlite/kv-store';
+import type { ProfilePatchInput } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 import { runGuarded, type Api } from '@/data/sync';
 import { serverHasPushupRung } from '@/features/appConfig/appConfig';
 import { useNetwork } from '@/state/network';
-import { loadRung, PUSHUP_RUNG_KEY, RUNG_IDS, saveRung, type RungId } from './pushupLadder';
+import { isRung, loadRung, PUSHUP_RUNG_KEY, saveRung, type RungId } from './pushupLadder';
 
 /** '1' while a change of the user's waits to be sent. */
 export const RUNG_PENDING_KEY = 'gym.pushupRungPending';
@@ -29,8 +30,6 @@ export const RUNG_PENDING_KEY = 'gym.pushupRungPending';
 export const RUNG_SEEDED_KEY = 'gym.pushupRungSeeded';
 /** '1' while the server says Claude made the last change (`pushupRungBy: 'mcp'`). */
 export const RUNG_BY_CLAUDE_KEY = 'gym.pushupRungByClaude';
-
-const isRung = (v: unknown): v is RungId => typeof v === 'string' && (RUNG_IDS as readonly string[]).includes(v);
 
 function get(key: string): string | null {
   try {
@@ -110,7 +109,9 @@ async function send(api: Api): Promise<void> {
   if (!serverHasPushupRung() || get(RUNG_PENDING_KEY) !== '1') return;
   const rung = loadRung();
   try {
-    await api('/api/me/profile', { method: 'PATCH', body: JSON.stringify({ pushupRung: rung }) });
+    // Only the rung: the shared patch type (#704) keeps the body to fields the server takes
+    const body: ProfilePatchInput = { pushupRung: rung };
+    await api('/api/me/profile', { method: 'PATCH', body: JSON.stringify(body) });
   } catch (e) {
     // Refused (400, or no profile yet): drop the change; the phone keeps its rung, the next pull decides
     if (e instanceof ApiError && (e.kind === 'invalid' || e.status === 409)) {

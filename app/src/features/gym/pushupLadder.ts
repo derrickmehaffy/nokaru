@@ -15,13 +15,15 @@
  *   cache: rungSync.ts. Nothing is logged.
  */
 import Storage from 'expo-sqlite/kv-store';
+import { PUSHUP_RUNGS, PushupRungSchema, type PushupRung } from '@nokaru/shared';
 
 import { copy, type CopyKey } from './copy';
 
 export const PUSHUP_RUNG_KEY = 'gym.pushupRung';
 
-export const RUNG_IDS = ['wall', 'counter', 'desk', 'bench', 'knees', 'floor'] as const;
-export type RungId = (typeof RUNG_IDS)[number];
+/** The six surfaces, easiest first: the shared list the server checks `pushupRung` against (#704). */
+export const RUNG_IDS = PUSHUP_RUNGS;
+export type RungId = PushupRung;
 
 export interface Rung {
   id: RungId;
@@ -37,7 +39,8 @@ const text = (id: RungId, part: 'name' | 'where' | 'next') => copy[`break.ladder
 
 export const RUNGS: readonly Rung[] = RUNG_IDS.map((id) => ({ id, name: text(id, 'name'), where: text(id, 'where'), next: text(id, 'next') }));
 
-const isRung = (v: unknown): v is RungId => typeof v === 'string' && (RUNG_IDS as readonly string[]).includes(v);
+/** One of the six rung ids (anything else, from kv or the server, isn't a rung). */
+export const isRung = (v: unknown): v is RungId => PushupRungSchema.safeParse(v).success;
 
 /** The rung by id; the wall for anything else. */
 export function rungAt(id: RungId): Rung {
