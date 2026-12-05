@@ -7,13 +7,24 @@ import Storage from 'expo-sqlite/kv-store';
 
 import { clearGymAccountState } from '../accountState';
 import { copy } from '../copy';
-import { loadRung, nextRung, PUSHUP_RUNG_KEY, RUNGS, rungAt, saveRung } from '../pushupLadder';
+import { ProfilePatchInput, PUSHUP_RUNGS } from '@nokaru/shared';
+
+import { isRung, loadRung, nextRung, PUSHUP_RUNG_KEY, RUNGS, rungAt, saveRung } from '../pushupLadder';
 
 beforeEach(() => Storage.removeItemSync(PUSHUP_RUNG_KEY));
 
 describe('the rungs', () => {
   it('wall, counter, desk, braced bench, knees, floor: six, in that order', () => {
     expect(RUNGS.map((r) => r.id)).toEqual(['wall', 'counter', 'desk', 'bench', 'knees', 'floor']);
+  });
+
+  it("are the shared list the server checks (#704): every shared rung has the app's words, and the server takes each one", () => {
+    expect(RUNGS.map((r) => r.id)).toEqual([...PUSHUP_RUNGS]);
+    for (const id of PUSHUP_RUNGS) {
+      expect(isRung(id)).toBe(true);
+      expect(ProfilePatchInput.safeParse({ pushupRung: id }).success).toBe(true);
+    }
+    for (const v of ['trampoline', '', 'Wall', null, 3, undefined]) expect(isRung(v)).toBe(false);
   });
 
   it('each has a name, a placement in words and the words "Next time: try …" uses', () => {
