@@ -26,8 +26,17 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The folders and files the server runs from, relative to the server folder. */
-export const INCLUDE = ['src', 'config', 'database', 'providers', 'data', 'package.json', 'package-lock.json', 'tsconfig.json'];
+/**
+ * The folders and files the server runs from, relative to the server folder.
+ *
+ * **Not `package.json` or `package-lock.json`** (the PM's decision on the Cloud mismatch, #686):
+ * Strapi Cloud rewrites both during its build, when it installs its own packages, so they can never
+ * match the promoted commit. So production-verify does **not** cover a dependency-only change: such
+ * a promotion keeps the same value, and verify passes as soon as health answers. For those, the
+ * release gate relies on the health check plus Cloud's deploy status (docs/ops/production-branch.md
+ * §3a). A test fails if either file comes back into the set.
+ */
+export const INCLUDE = ['src', 'config', 'database', 'providers', 'data', 'tsconfig.json'];
 
 /** Build output and dependency folders inside the included ones: never source. */
 export const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.cache', '.strapi', 'coverage']);

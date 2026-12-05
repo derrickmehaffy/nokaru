@@ -81,12 +81,19 @@ prints the same lines for a checkout, then the value. The value is the SHA-256 o
 entries, so the two lists diff to the file that differs (see `docs/deploy-strapi-cloud.md`).
 
 **The input is an include list**, relative to `server/`: `src/`, `config/`, `database/`,
-`providers/`, `data/`, `package.json`, `package-lock.json`, `tsconfig.json`. Nothing outside it
-counts, so files a host or the build adds (`.npmrc`, `.env*`, `build-info.json`) never change it.
-Inside those folders, `node_modules`, `dist`, `build`, `.cache`, `.strapi` and `coverage` are
-skipped, and so is `config/env/production/`, which Strapi Cloud writes during its build (seen with
-`?parts=1` on #686; the repository never commits there), and symlinks are skipped, never followed. A test checks that the files it hashes are
-exactly the files git tracks under the list.
+`providers/`, `data/`, `tsconfig.json`. Nothing outside it counts, so files a host or the build
+adds (`.npmrc`, `.env*`, `build-info.json`) never change it. Inside those folders, `node_modules`,
+`dist`, `build`, `.cache`, `.strapi` and `coverage` are skipped, symlinks are skipped (never
+followed), and so is `config/env/production/`, which Strapi Cloud writes during its build (seen
+with `?parts=1` on #686; the repository never commits there).
+
+**`package.json` and `package-lock.json` are not in it** (the PM's decision, #686): Strapi Cloud
+rewrites both when it installs its own packages, so they could never match. So production-verify
+doesn't cover a dependency-only change. That promotion keeps the same value, and verify passes as
+soon as health answers. For those, the release gate relies on the health check plus Cloud's deploy
+status. A test fails if either file, or anything under `config/env/production/`, comes back into
+the set, and another checks that the files it hashes are exactly the files git tracks under the
+list.
 
 **The value:** `sha256:` and the SHA-256 (hex) of the lines `<path>\0<SHA-256 hex of the file's bytes>\n`, one per
 file, paths with `/`, sorted by code unit. File modes and times don't

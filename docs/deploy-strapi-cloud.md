@@ -112,7 +112,7 @@ rewrote. Unset `NOKARU_HEALTH_PARTS` afterwards. To name the exact file:
 
 1. **The owner** opens the Cloud build log of that deploy (Strapi Cloud → project → Deployments →
    the deploy → build logs) and copies **every line containing `[build-info]`**: one `files`
-   line, one `file` line per source file (about 870), and the `commit … source …` line. They're
+   line, one `file` line per source file (about 860), and the `commit … source …` line. They're
    paths and SHA-256 hashes only. Save them to a file (`cloud-build.log`), or paste them to the PM.
 2. **Anyone** runs, from a clean checkout of `production`:
 

@@ -67,7 +67,7 @@ describe('buildCommit (what /api/health reads)', () => {
       const cli = JSON.parse(execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--parts', appDir]).toString()) as typeof info;
       expect(info.sourceParts).toEqual(cli.sourceParts);
       expect(info.source).toBe(cli.source);
-      expect(Object.keys(info.sourceParts)).toEqual(['config', 'config/server.ts', 'package.json', 'src', 'src/api', 'src/api/a', 'src/index.ts']);
+      expect(Object.keys(info.sourceParts)).toEqual(['config', 'config/server.ts', 'src', 'src/api', 'src/api/a', 'src/index.ts']);
       expect(info.sourceParts['src/api/a'].files).toBe(1);
       expect(info.sourceParts.src.files).toBe(2);
       // A part's hash is health.md's formula: SHA-256 of its own entries' `<path>\0<sha256>\n` lines,
@@ -84,8 +84,8 @@ describe('buildCommit (what /api/health reads)', () => {
           .digest('hex');
       for (const key of Object.keys(info.sourceParts)) expect([key, info.sourceParts[key].sha256]).toEqual([key, partHash(key)]);
       // The top-level parts cover every file once
-      const total = ['config', 'package.json', 'src'].reduce((n, k) => n + info.sourceParts[k].files, 0);
-      expect(total).toBe(4);
+      const total = ['config', 'src'].reduce((n, k) => n + info.sourceParts[k].files, 0);
+      expect(total).toBe(3);
       // A change inside src/api/a changes exactly its chain of parts
       writeFileSync(path.join(appDir, 'src', 'api', 'a', 'b.ts'), 'export const b = 2;\n');
       const after = (JSON.parse(execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--parts', appDir]).toString()) as typeof info).sourceParts;
@@ -232,7 +232,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       const value = listed.pop();
       const logged = log.split('\n').filter((line) => /^\[build-info\] files? /.test(line));
       expect(logged).toEqual(listed);
-      expect(logged).toHaveLength(4);
+      expect(logged).toHaveLength(3);
       expect((JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { source: string }).source).toBe(value);
       expect(log).not.toContain('file-content-marker');
       expect(log).not.toContain('variable-value-marker');
