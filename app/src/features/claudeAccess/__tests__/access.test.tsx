@@ -312,7 +312,7 @@ it('"Changes by Claude ›" is its own row (the cover screen stays short), with 
   expect(await screen.findByTestId('claude-changes-row')).toHaveTextContent(/Changes by Claude/);
   // With per-area access the intro no longer says apps can't change anything
   expect(screen.getByTestId('claude-intro')).toHaveTextContent(/only where you allow it below\.$/);
-  expect(screen.getByTestId('claude-intro')).not.toHaveTextContent(/water/);
+  expect(screen.getByTestId('claude-intro')).not.toHaveTextContent(/water|recipe/);
 });
 
 it('the intro names water once the server logs water (app-config mcpWater; QA 2 on #584)', async () => {
@@ -323,6 +323,28 @@ it('the intro names water once the server logs water (app-config mcpWater; QA 2 
     expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins, water and days off only where you allow it below.');
   } finally {
     useAppConfig.setState({ mcpWater: false });
+  }
+});
+
+it('the intro names recipes, as read only, once the server has the Recipes area; with water too (#627, #680)', async () => {
+  useAppConfig.setState({ mcpRecipesArea: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, your recipes too, and log or change meals, weigh-ins and days off only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpRecipesArea: false });
+  }
+});
+
+it('with the Recipes area and water writes, the intro names both', async () => {
+  useAppConfig.setState({ mcpRecipesArea: true, mcpWater: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, your recipes too, and log or change meals, weigh-ins, water and days off only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpRecipesArea: false, mcpWater: false });
   }
 });
 

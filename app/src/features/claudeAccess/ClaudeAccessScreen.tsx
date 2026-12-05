@@ -79,6 +79,9 @@ export function ClaudeAccessScreen() {
   const sentConnector = useAppConfig((st) => st.connectorUrl);
   // The intro names water once the server's connector logs it (app-config mcpWater, #578)
   const waterWrites = useAppConfig((st) => st.mcpWater);
+  // ...and recipes, as read only, once the server has the Recipes area (app-config mcpRecipesArea, #627)
+  const recipesArea = useAppConfig((st) => st.mcpRecipesArea);
+  const perArea = claudeCopy[recipesArea ? (waterWrites ? 'perArea.recipes.water' : 'perArea.recipes') : waterWrites ? 'perArea.water' : 'perArea'];
   const connector = connectorAddress(resolveServerUrl(stored), sentConnector);
 
   const sheet = confirm ? (
@@ -143,7 +146,7 @@ export function ClaudeAccessScreen() {
               </View>
             </Pressable>
           </Section>
-          <Text testID="claude-intro" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{data.apps.some((x) => x.areas) ? (waterWrites ? claudeCopy['perArea.water'] : claudeCopy.perArea) : claudeCopy.readOnly}</Text>
+          <Text testID="claude-intro" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{data.apps.some((x) => x.areas) ? perArea : claudeCopy.readOnly}</Text>
           {error && !confirm ? (
             <Text accessibilityLiveRegion="polite" style={[label, { color: t.text, paddingHorizontal: 6 }]}>
               {error}
