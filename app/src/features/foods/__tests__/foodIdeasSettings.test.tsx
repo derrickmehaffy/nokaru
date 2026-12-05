@@ -18,6 +18,7 @@ import { ME_CACHE_KEY, useAuth } from '@/auth/state';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { resetSyncRuntime } from '@/data/sync';
+import { checkinCopy } from '@/features/checkin/copy';
 import { FOOD_IDEAS_COPY } from '@/features/foods/copy';
 import { foodIdeasHidden } from '@/features/foods/foodIdeas';
 import { saveProfileChange } from '@/features/settings/targets';
@@ -78,6 +79,10 @@ const BASE: Profile = {
 
 let serverProfile: Record<string, unknown>;
 let online = true;
+/** A PUT waits for this while set (a save still on its way). */
+let putHold: Promise<void> | null = null;
+/** A PUT answers with this status while set (a refused save). */
+let putStatus: number | null = null;
 let saves = 0;
 const calls: { method: string; path: string; body: unknown }[] = [];
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -89,6 +94,8 @@ const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {
   if (!online) throw new TypeError('Network request failed');
   if (method === 'GET' && url.pathname === '/api/me') return json(200, { user: SAM, role: 'Member', profile: serverProfile });
   if (method === 'PUT' && url.pathname === '/api/me/profile') {
+    if (putHold) await putHold;
+    if (putStatus) return json(putStatus, { error: { status: putStatus, name: 'ValidationError', message: 'Refused' } });
     // Each save stamps a later updatedAt, as the server does
     saves += 1;
     const updatedAt = new Date(Date.parse(NOW) + saves * 1000).toISOString();
@@ -130,6 +137,8 @@ beforeEach(async () => {
   useSession.setState({ role: 'Member', expired: false });
   useAuth.setState({ status: 'member' });
   useSettings.setState({ themePreference: 'dark' });
+  putHold = null;
+  putStatus = null;
   calls.length = 0;
   saves = 0;
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -206,5 +215,38 @@ describe('Hide food suggestions (profile.md eatingDisorderSafe)', () => {
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]).toMatchObject({ proteinTargetG: 120 });
     expect(puts()[0]).not.toHaveProperty('eatingDisorderSafe');
+  });
+
+  it('a second tap while a save is on its way is ignored; a tap after it lands sends the next change', async () => {
+    useAppConfig.setState({ eatingDisorderSafe: true });
+    serverProfile = { ...BASE, eatingDisorderSafe: false };
+    setProfile({ ...BASE, eatingDisorderSafe: false });
+    await openSettings();
+    let release!: () => void;
+    putHold = new Promise<void>((r) => (release = r));
+    await tap();
+    await tap(); // still saving: ignored
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    putHold = null;
+    await act(async () => release());
+    expect(await screen.findByText(FOOD_IDEAS_COPY.onNote)).toBeOnTheScreen();
+    expect(puts()).toEqual([expect.objectContaining({ eatingDisorderSafe: true })]);
+
+    await tap(); // the first save landed: this one counts
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]).toMatchObject({ eatingDisorderSafe: false });
+    expect(await screen.findByText(FOOD_IDEAS_COPY.offNote)).toBeOnTheScreen();
+  });
+
+  it('a refused save says it could not save', async () => {
+    useAppConfig.setState({ eatingDisorderSafe: true });
+    serverProfile = { ...BASE, eatingDisorderSafe: false };
+    setProfile({ ...BASE, eatingDisorderSafe: false });
+    await openSettings();
+    putStatus = 400;
+    await tap();
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
+    expect(screen.queryByText(FOOD_IDEAS_COPY.onNote)).toBeNull();
   });
 });
