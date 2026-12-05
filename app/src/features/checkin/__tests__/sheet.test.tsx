@@ -738,7 +738,7 @@ describe('the adaptive offer', () => {
     expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
 
     // Back online, the next sync pass sends it, then records the answer
-    useNetwork.setState({ online: true });
+    await act(async () => useNetwork.setState({ online: true }));
     await act(async () => {
       await flushProfileNow(db);
     });
@@ -1223,7 +1223,7 @@ describe('completing, layout and copy', () => {
     expect(left.getByTestId('card-ifthen')).toBeOnTheScreen();
     expect(right.getByTestId('card-stats')).toBeOnTheScreen();
     expect(right.getByTestId('card-offer')).toBeOnTheScreen();
-    setDims({ width: 752, fontScale: 2 });
+    await act(async () => setDims({ width: 752, fontScale: 2 }));
     for (const t of screen.getAllByText(/./)) expect(t.props.numberOfLines).toBeUndefined();
   });
 
