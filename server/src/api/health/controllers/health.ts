@@ -11,9 +11,13 @@ import type { HealthResponse } from '../../../shared/schemas';
  *
  * `?parts=1` adds `sourceParts`, the fingerprint split by folder (scripts/source-fingerprint.mjs
  * `partsOf`), so a host whose `source` differs from the promoted commit's says where, with no build
- * log. Off unless asked: the app's "Test connection" never sends it, and the plain answer keeps
- * exactly its keys. Paths of the server's own source folders and their hashes, from build-info.json.
+ * log. Only while NOKARU_HEALTH_PARTS is set (off by default, read per request; Security on #686):
+ * otherwise, and without the parameter, the answer keeps exactly its keys. The app's "Test
+ * connection" never sends it. Paths of the server's own source folders and their hashes, from
+ * build-info.json.
  */
+export const healthPartsOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|true|yes|on)$/i.test((env.NOKARU_HEALTH_PARTS ?? '').trim());
+
 export default {
   index(ctx: { body: unknown; query?: Record<string, unknown> }) {
     const body: HealthResponse & { sourceParts?: ReturnType<typeof buildSourceParts> } = {
@@ -23,7 +27,7 @@ export default {
       commit: buildCommit(strapi.dirs.app.root),
       source: buildSource(strapi.dirs.app.root),
     };
-    if (ctx.query?.parts === '1') body.sourceParts = buildSourceParts(strapi.dirs.app.root);
+    if (ctx.query?.parts === '1' && healthPartsOn()) body.sourceParts = buildSourceParts(strapi.dirs.app.root);
     ctx.body = body;
   },
 };
