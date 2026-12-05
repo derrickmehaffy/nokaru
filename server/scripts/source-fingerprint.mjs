@@ -32,6 +32,13 @@ export const INCLUDE = ['src', 'config', 'database', 'providers', 'data', 'packa
 /** Build output and dependency folders inside the included ones: never source. */
 export const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.cache', '.strapi', 'coverage']);
 
+/**
+ * Host-owned paths inside the include list, never source: Strapi Cloud writes its own production
+ * config into `config/env/production/` during its build (seen on Cloud via `?parts=1`, #686), and
+ * the repository never commits there (COMMON §7).
+ */
+export const HOST_PATHS = new Set(['config/env/production']);
+
 /** Every file the fingerprint covers, sorted, as paths relative to `root` with `/`. */
 export function sourceFiles(root) {
   const out = [];
@@ -44,6 +51,7 @@ export function sourceFiles(root) {
       return; // an included path that doesn't exist (yet) adds nothing
     }
     if (st.isSymbolicLink()) return;
+    if (HOST_PATHS.has(rel.split(path.sep).join('/'))) return;
     if (st.isFile()) {
       out.push(rel.split(path.sep).join('/'));
       return;

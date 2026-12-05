@@ -82,6 +82,18 @@ describe('the fingerprint', () => {
     expect(mod.sourceFingerprint(dir)).toBe(base);
   });
 
+  it("Strapi Cloud's own config/env/production never feeds it; another env folder does (#686)", () => {
+    const base = mod.sourceFingerprint(dir);
+    mkdirSync(path.join(dir, 'config/env/production'), { recursive: true });
+    writeFileSync(path.join(dir, 'config/env/production/database.js'), 'module.exports = {};\n');
+    writeFileSync(path.join(dir, 'config/env/production/plugins.js'), 'module.exports = {};\n');
+    expect(mod.sourceFingerprint(dir)).toBe(base);
+    expect(mod.sourceFiles(dir).some((f) => f.startsWith('config/env/production'))).toBe(false);
+    mkdirSync(path.join(dir, 'config/env/staging'), { recursive: true });
+    writeFileSync(path.join(dir, 'config/env/staging/server.ts'), 'export default {};\n');
+    expect(mod.sourceFingerprint(dir)).not.toBe(base);
+  });
+
   it('symlinks are skipped, never followed (a file or a folder)', () => {
     const base = mod.sourceFingerprint(dir);
     const outside = mkdtempSync(path.join(tmpdir(), 'nokaru-out-'));

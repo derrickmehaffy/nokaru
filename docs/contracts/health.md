@@ -84,7 +84,8 @@ entries, so the two lists diff to the file that differs (see `docs/deploy-strapi
 `providers/`, `data/`, `package.json`, `package-lock.json`, `tsconfig.json`. Nothing outside it
 counts, so files a host or the build adds (`.npmrc`, `.env*`, `build-info.json`) never change it.
 Inside those folders, `node_modules`, `dist`, `build`, `.cache`, `.strapi` and `coverage` are
-skipped, and symlinks are skipped, never followed. A test checks that the files it hashes are
+skipped, and so is `config/env/production/`, which Strapi Cloud writes during its build (seen with
+`?parts=1` on #686; the repository never commits there), and symlinks are skipped, never followed. A test checks that the files it hashes are
 exactly the files git tracks under the list.
 
 **The value:** `sha256:` and the SHA-256 (hex) of the lines `<path>\0<SHA-256 hex of the file's bytes>\n`, one per
