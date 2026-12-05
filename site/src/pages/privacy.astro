@@ -58,6 +58,8 @@ const updated = '2026-12-05';
       <li><strong>Food:</strong> each meal's description, its items with their amounts, calories and protein, any correction you type ("whole milk, not skim"), the names of items you removed (so a re-estimate doesn't bring them back), and, for a meal from a label, the label's numbers. A meal from a receipt is marked as one. Also your saved meals (<em>My usuals</em>, with how often and when you last logged each), leftovers (offered for 3 days, then deleted), recipe favourites and recipes you marked not for you.</li>
       <li><strong>My foods:</strong> each food's name, serving size, calories and protein per serving, and the label's other nutrients (fat, carbs, sugar, fibre, sodium) when it came from a label, and, for a food you scanned and saved with its label values, its barcode and that its data came from Open Food Facts.</li>
       <li><strong>My recipes:</strong> recipes you write yourself: the title, a short summary, ingredients with amounts, steps, servings, prep time, tags, and calories and protein per serving (estimated, or your own numbers), and where it came from, a note you can edit (such as "Imported from a photo"). They're private to you: never public and never cached. Claude can see them only if you allow the connector's Recipes area (see <a href="#connector">The Claude connector</a>).</li>
+      {/* HELD: food preferences (contract food-profile.md §8.5, server #673). Live once the owner decides to set NOKARU_FOOD_PROFILE, before the app release that shows the form. */}
+      <li><strong>Food preferences</strong>, if you answer the food questions: the cuisines, foods and textures you like or avoid, how spicy, how long a weeknight dinner can take and what you cook with, how you like to cook and whether the same lunch is fine, and any note you add. Every question can be skipped. Nokaru uses them only to put recipes that suit you first; the app does the sorting on your phone, which keeps a copy for that. They're never sent to Anthropic, never shared with Claude and never logged, and you can clear them in Settings at any time.</li>
       <li><strong>Meal photos:</strong> for a meal logged from a photo, a 512 px thumbnail, so you can see what the meal was; a receipt photo keeps none (details in <a href="#photos">Meal, label and receipt photos</a>).</li>
       <li><strong>Water:</strong> each drink's amount and when you logged it, and your daily water goal.</li>
       <li><strong>Body and activity:</strong> weigh-ins (typed, or read from Health Connect if you turn that on, with the Health Connect record id), gym workouts and the sets you log (with when each set was ticked done, and when each cardio block started), how hard each session was if you rate it (Easy to Very hard), which earlier session a repeat comes from (when you use <em>Do this again</em>), steps per day (read from Health Connect, if you connect it), one sleep total per night (if you turn on Sleep from your watch), days off, and weekly check-ins.</li>
@@ -261,12 +263,13 @@ const updated = '2026-12-05';
     <ul>
       <li><strong>An entry:</strong> delete it in the app (with undo). It disappears from the app on all your devices straight away. The server keeps a marker that the entry was deleted, so your other devices learn about it, and removes it for good after 90 days.</li>
       <li><strong>Saved meals</strong> can be deleted in Settings, and are removed the same way.</li>
+      <li><strong>Food preferences:</strong> <em>Clear my answers</em> in Settings deletes them from the server for good, straight away, with no marker kept.</li>
       <li><strong>Sessions:</strong> signing out removes that session, with its device label and times.</li>
       <li>
         <strong>Your whole account:</strong> you can delete your account at any time. You are asked
         for your password to confirm. Deleting it signs you out on every device and permanently
         deletes, at once, your profile, your sign-in details and sessions, and everything you
-        logged: meals and their photo thumbnails, My foods, My recipes, saved meals and leftovers, water, steps,
+        logged: meals and their photo thumbnails, My foods, My recipes, food preferences, saved meals and leftovers, water, steps,
         weigh-ins, body measurements, sleep nights, days off, check-ins, gym workouts and other workouts with their heart rate and calories, including entries you had already deleted. It
         can't be undone. The app also clears its copy on that phone, including any photo still
         waiting to sync.
