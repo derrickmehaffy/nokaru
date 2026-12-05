@@ -172,7 +172,7 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
           <View testID="plan-pane" style={{ flex: 1 }}>
             <ScrollView key={selected?.slot ?? 'none'} contentContainerStyle={{ paddingTop: 4, gap: 12, paddingBottom: 24 }}>
               {selected ? (
-                <LiftDetail row={selected} week={planWeek} atGym={otherGymWords(db, preview.inputs.lastAt[selected.variantId])} />
+                <LiftDetail row={selected} week={planWeek} lighter={preview.draft.lighter === true} atGym={otherGymWords(db, preview.inputs.lastAt[selected.variantId])} />
               ) : null}
               {warmupSets ? <Muted testID="plan-warmup-sets">{warmupSets}</Muted> : null}
             </ScrollView>
@@ -282,11 +282,11 @@ function LiftRowCompact({ row, selected, onPress }: { row: LiftPreviewRow; selec
 }
 
 /** Inner: the selected lift. Its prescription, where it starts and why, last time, and how to set up. */
-function LiftDetail({ row, week, atGym }: { row: LiftPreviewRow; week: number; atGym: string | null }) {
+function LiftDetail({ row, week, lighter, atGym }: { row: LiftPreviewRow; week: number; lighter: boolean; atGym: string | null }) {
   const { t } = useTheme();
   const info = exerciseInfo(row.variantId);
   // The gym card's target line.
-  const n = setsFor({ planWeek: week, exercise: row.variantId, lighterWeek: false }).requiredSets;
+  const n = setsFor({ planWeek: week, exercise: row.variantId, lighterWeek: lighter }).requiredSets;
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: n, rir: rirFor(week), setsWord: plural(n, 'set', 'sets') });
   // Set-up tips open for a first time, as on the gym card.

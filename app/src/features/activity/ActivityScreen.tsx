@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -17,10 +17,12 @@ import { distanceText as gpsDistanceText, isGpsType, paceText, type GpsType } fr
 import type { WorkoutLocationSnapshot } from '../../../modules/nokaru-rest-countdown';
 import { askLocation, disclosed, gpsOffered, gpsPreferred, locationHeld, openAppSettings, setGpsPreferred, startTracking, stopTracking, trackedNow, useTracked } from './gps/tracking';
 import { EFFORT_CHIPS, effortCopy } from './effort';
-import { ensurePermission } from '@/features/gym/notify';
-import { askWorkoutReadsOnce, readEnrichment } from './enrichment';
+import { ensurePermission, notificationsNotNow, shouldAskNotifications } from '@/features/gym/notify';
+import { PermissionReason } from '@/ui/PermissionReason';
+import { readEnrichment } from './enrichment';
+import { WorkoutReadsAsk } from './WorkoutReadsAsk';
 import { EnrichmentLine } from './EnrichmentLine';
-import { clearWorkoutNotification } from './notification';
+import { clearWorkoutNotification, showWorkoutNotification } from './notification';
 import type { ActivityEnrichment } from './schema';
 import {
   ACTIVITY_TYPES,
@@ -65,9 +67,8 @@ export function ActivityScreen({ db, onDone }: { db: Db; onDone: () => void }) {
           // GPS starts here, from the open app (Security §10). Refused (no permission, say): no GPS
           const tracking = gps && startTracking(d, true, units, at);
           update(tracking ? d : { ...d, gps: undefined });
-          // The ongoing notification needs POST_NOTIFICATIONS (Android 13+). Asked here, at first
-          // use, and only once: the same ask (and "asked" flag) as the gym rest timer's.
-          void ensurePermission();
+          // The ongoing notification needs POST_NOTIFICATIONS (Android 13+): asked on the live
+          // screen, after its one line on why (NotifReason, UX audit), never straight from here.
         }}
       />
     );
@@ -226,6 +227,87 @@ function GpsStart({ type, onBack, onStart }: { type: ActivityType; onBack: () =>
   );
 }
 
+/**
+ * The ongoing workout notification's ask: one line on why, then Continue (the system sheet, once,
+ * the same "asked" flag as the gym rest timer's) or Not now. Nothing when there's nothing to ask.
+ */
+function NotifReason({ draft }: { draft: ActivityDraft }) {
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Closing the card re-centres the timer and buttons: the card folds away, not a jump (QA 2 on #640
+  // and #654: LayoutAnimation does nothing on the new architecture, so an Animated collapse of the
+  // card's measured height), unless the system asks for less motion
+  const calm = useRef(false);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(AccessibilityInfo.isReduceMotionEnabled())
+      .then((on) => {
+        if (live) calm.current = on === true;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const [height, setHeight] = useState<number | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [fold] = useState(() => new Animated.Value(1));
+  const close = () => {
+    if (closing) return;
+    // Not measured yet, or less motion: gone at once
+    if (calm.current || height == null) {
+      setShow(false);
+      return;
+    }
+    setClosing(true);
+    Animated.timing(fold, { toValue: 0, duration: 220, easing: Easing.inOut(Easing.ease), useNativeDriver: false }).start(() => setShow(false));
+  };
+  useEffect(() => {
+    let live = true;
+    void shouldAskNotifications().then((ask) => {
+      if (live) setShow(ask);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!show) return null;
+  return (
+    <Animated.View
+      testID="activity-notif-ask-fold"
+      onLayout={(e) => {
+        if (!closing) setHeight(e.nativeEvent.layout.height);
+      }}
+      style={[
+        { paddingHorizontal: 16, paddingTop: 8, overflow: 'hidden' },
+        closing && height != null ? { height: fold.interpolate({ inputRange: [0, 1], outputRange: [0, height] }), opacity: fold } : null,
+      ]}
+    >
+      <PermissionReason
+        testID="activity-notif-ask"
+        line={activityCopy.notifWhy}
+        busy={busy}
+        onContinue={() => {
+          if (busy) return;
+          setBusy(true);
+          void ensurePermission()
+            .then((granted) => {
+              if (granted) showWorkoutNotification(draft, clockNow());
+            })
+            .finally(() => {
+              close();
+              setBusy(false);
+            });
+        }}
+        onNotNow={() => {
+          notificationsNotNow();
+          close();
+        }}
+      />
+    </Animated.View>
+  );
+}
+
 function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: ActivityDraft) => void }) {
   const { t } = useTheme();
   const [now, setNow] = useState(clockNow());
@@ -264,6 +346,7 @@ function Live({ draft, onChange }: { draft: ActivityDraft; onChange: (d: Activit
   return (
     <View testID="activity-live" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title={typeName(draft.type)} eyebrow={activityCopy.inProgress} />
+      <NotifReason draft={draft} />
       <View style={styles.live}>
         <Text style={[sectionLabel, { color: t.muted }]}>{paused ? activityCopy.pausedLabel : activityCopy.moving}</Text>
         <Text
@@ -387,20 +470,20 @@ function Summary({
   onDiscard: () => void;
 }) {
   const { t } = useTheme();
-  // Health Connect's numbers for the window (asked for the first time here, §4). null: none granted.
+  // Health Connect's numbers for the window (§4). null: none granted. Asked for the first time here,
+  // only from the one-line reason's Continue (WorkoutReadsAsk, UX audit), then read again.
   const [enrichment, setEnrichment] = useState<ActivityEnrichment | null>(null);
+  const [reads, setReads] = useState(0);
   useEffect(() => {
     let live = true;
     const endedAt = draft.endedAt ?? clockNow();
-    void (async () => {
-      await askWorkoutReadsOnce();
-      const e = await readEnrichment(draft.startedAt, endedAt, clockNow());
+    void readEnrichment(draft.startedAt, endedAt, clockNow()).then((e) => {
       if (live) setEnrichment(e);
-    })();
+    });
     return () => {
       live = false;
     };
-  }, [draft.startedAt, draft.endedAt]);
+  }, [draft.startedAt, draft.endedAt, reads]);
   const [feel, setFeel] = useState<Feel | null>(null);
   // Session effort (P13): with the server's sessionEffort, the four effort chips ask "how hard
   // overall?" instead of the three feel chips; the choice also sets `feel` (Easy→easy, OK→ok,
@@ -431,6 +514,7 @@ function Summary({
           </Text>
           {enrichment ? <EnrichmentLine e={enrichment} units={units} /> : null}
         </View>
+        <WorkoutReadsAsk onAsked={() => setReads((n) => n + 1)} />
 
         <Text style={[label, { color: t.muted, paddingHorizontal: 4 }]}>{distanceLabel}</Text>
         <TextInput

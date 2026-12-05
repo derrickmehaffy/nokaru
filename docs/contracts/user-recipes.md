@@ -154,10 +154,10 @@ strings, not relations, so **nothing changes on the server**:
   never given a token.
 - **On the phone:** the app keeps them in an owner-wiped local table (account wipe, server switch,
   deletion), never in the public `recipes.cache` kv.
-- **The connector (MCP):** `user-recipe` maps to the **`meals`** area now (every per-user type
-  maps to one; mcp-write.md already says "meals … recipes"), but **no tool reads it in 1.5**. When
-  `list_recipes` / `create_recipe` come (§9) they inherit `meals`, read the caller's own recipes
-  only, and need a fresh consent wording.
+- **The connector (MCP):** `user-recipe` is in its own **`recipes`** area (owner decision on
+  #575), not `meals`. `find_recipes` and `get_recipe` read the caller's own recipes, never
+  another user's or a tombstone; the area is outside the legacy grant and needs the `draft-C`
+  consent wording. See [`mcp-recipes.md`](mcp-recipes.md).
 
 ## 7. App-config and older apps
 
@@ -198,8 +198,9 @@ strings, not relations, so **nothing changes on the server**:
   - `visibility: private | pending | community` with an admin review queue, as the backlog
     describes, **as a separate public type or read path**, never by opening `/api/user-recipes`.
   - It needs its own contract, its own caching rules and moderation.
-- **Claude `create_recipe` / `list_recipes`:** `meals` area, own recipes only, private, the same
-  validation and estimate rules, rate-limited and logged.
+- **Claude `create_recipe` / `update_recipe` / `delete_recipe`:** the `recipes` area
+  ([`mcp-recipes.md`](mcp-recipes.md)), own recipes only, private, the same validation and estimate
+  rules, rate-limited, logged, and undoable. Never a share or approve tool.
 
 ## Errors at a glance
 

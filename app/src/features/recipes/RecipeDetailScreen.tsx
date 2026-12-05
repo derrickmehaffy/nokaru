@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { defaultSlot, type Recipe } from '@nokaru/shared';
 
 import { Button } from '@/auth/ui/kit';
@@ -9,21 +8,27 @@ import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import type { Slot } from '@/data/schema';
-import { groupThousands, SLOT_LABEL, SLOTS } from '@/features/today/logic';
+import { deleteMeal, groupThousands, SLOT_LABEL, SLOTS } from '@/features/today/logic';
+import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { deviceTimeZone } from '@/setup/profile';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
+import { WIDE_MIN_DP } from '@/ui/layout';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { fitOf, fitText, madeThis, MAX_RECIPE_SERVINGS, RECIPE_SERVING_STEP, recipeAt, servingsText, TAG_LABEL } from './logic';
 import { hideRecipe, toggleFavorite, useFavoriteIds } from './prefs';
+import { CLAUDE_COPY, LOG_COPY } from './copy';
+import { LogBar, SheetConfirm } from './LogBar';
 import { useLeftToday } from './RecipesScreen';
 import { deleteMyRecipe, isMine, reestimateMyRecipe, reestimateState } from './mine/data';
 import { useMyRecipe } from './mine/use';
 import { refreshRecipes, useRecipes } from './store';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Route `/recipe/[documentId]` (REC-01, REC-02): one recipe, and "I made this". */
 export function RecipeDetailScreen({ documentId }: { documentId: string }) {
@@ -51,13 +56,16 @@ function Detail({ recipe }: { recipe: Recipe }) {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const left = useLeftToday();
   const [servings, setServings] = useState(1);
   // The meal for the time of day, like every other way to log; changeable below before saving.
   const [slot, setSlot] = useState<Slot>(() => defaultSlot(new Date(now()), tz));
   const [busy, setBusy] = useState(false);
+  // Logging is two deliberate taps: the bar opens this sheet, and "I made this" in it logs
+  const [logOpen, setLogOpen] = useState(false);
+  const openRef = useRef<ComponentRef<typeof View>>(null);
+  const { toast, show: showToast, undo } = useUndoToast();
   const [error, setError] = useState<string | null>(null);
   const favorite = useFavoriteIds().includes(recipe.documentId);
   const own = isMine(recipe) ? recipe.mine : null;
@@ -68,21 +76,30 @@ function Detail({ recipe }: { recipe: Recipe }) {
   const reestimate = useLive(() => (own ? reestimateState(db, own.clientId) : 'none'), [db, own?.clientId], ['outbox']);
   const at = recipeAt(recipe, servings);
   const fit = left ? fitOf(recipe, left, servings) : null;
+  // The inner screen (UX fixes, item 3): ingredients beside the steps, so both stay in view while
+  // cooking. Only with room for both: steps to show, and the width still wide at this text size,
+  // so large text keeps the one column (and the cover always does).
+  const { width, fontScale } = useWindowDimensions();
+  const sideBySide = recipe.steps.length > 0 && width / Math.max(fontScale, 1) >= WIDE_MIN_DP;
 
   const made = async () => {
     setBusy(true);
     setError(null);
     const t0 = now();
     try {
-      await madeThis(db, recipe, servings, { slot, tz, at: t0 });
+      const id = await madeThis(db, recipe, servings, { slot, tz, at: t0 });
+      // Stay on the recipe with Undo (QA 2's UX audit): a mistaken log is one tap to take back
+      setLogOpen(false);
+      setServings(1);
+      showToast(LOG_COPY.added(SLOT_LABEL[slot]), () => {
+        deleteMeal(db, id).catch((e: unknown) => console.warn('recipes: undo failed', errorKind(e)));
+      });
       AccessibilityInfo.announceForAccessibility(`Added ${recipe.title} to ${SLOT_LABEL[slot]}`);
-      if (router.canGoBack()) router.back();
-      else router.replace('/');
     } catch (e) {
-      console.warn('recipes: could not log it', e instanceof Error ? e.message : e);
+      console.warn('recipes: could not log it', errorKind(e));
       setError("Couldn't log that. Try again.");
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   const remove = async () => {
@@ -93,7 +110,7 @@ function Detail({ recipe }: { recipe: Recipe }) {
       if (router.canGoBack()) router.back();
       else router.replace('/recipes');
     } catch (e) {
-      console.warn('recipes: could not delete', e instanceof Error ? e.message : e);
+      console.warn('recipes: could not delete', errorKind(e));
       setError("Couldn't delete that. Try again.");
     }
   };
@@ -155,6 +172,12 @@ function Detail({ recipe }: { recipe: Recipe }) {
             ))}
           </View>
         ) : null}
+        {own?.byClaude ? (
+          <View testID="recipe-added-by" style={[styles.byClaude, { backgroundColor: t.surface2 }]}>
+            <Icon name="auto_awesome" size={16} color={t.accent} />
+            <Text style={[caption, { color: t.text }]}>{CLAUDE_COPY.addedBy}</Text>
+          </View>
+        ) : null}
         {recipe.summary ? <Text style={[body, { color: t.text }]}>{recipe.summary}</Text> : null}
         {own?.source ? (
           <Text testID="recipe-source-line" style={[caption, { color: t.muted }]}>
@@ -191,32 +214,34 @@ function Detail({ recipe }: { recipe: Recipe }) {
           </View>
         )}
 
-        <View style={[styles.card, { backgroundColor: t.surface }]}>
-          <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
-            {`Ingredients · makes ${servingsText(recipe.servings)} ${recipe.servings === 1 ? 'serving' : 'servings'}`}
-          </Text>
-          {recipe.ingredients.map((i, n) => (
-            <View key={n} style={styles.ingredient}>
-              <Text style={[body, styles.qty, { color: t.muted }]}>{i.qty}</Text>
-              <Text style={[body, { color: t.text, flex: 1 }]}>{i.name}</Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Steps are optional on your own recipes: no empty card (QA 2) */}
-        {recipe.steps.length > 0 ? (
-          <View style={[styles.card, { backgroundColor: t.surface }]}>
+        <View testID="recipe-columns" style={sideBySide ? styles.columns : styles.stack}>
+          <View testID="recipe-ingredients" style={[styles.card, sideBySide && styles.ingredientsCol, { backgroundColor: t.surface }]}>
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
-              Steps
+              {`Ingredients · makes ${servingsText(recipe.servings)} ${recipe.servings === 1 ? 'serving' : 'servings'}`}
             </Text>
-            {recipe.steps.map((step, n) => (
-              <View key={n} style={styles.step}>
-                <Text style={[label, styles.stepN, { color: t.accent, fontFamily: fonts.body600 }]}>{n + 1}</Text>
-                <Text style={[body, { color: t.text, flex: 1 }]}>{step}</Text>
+            {recipe.ingredients.map((i, n) => (
+              <View key={n} style={styles.ingredient}>
+                <Text style={[body, styles.qty, { color: t.muted }]}>{i.qty}</Text>
+                <Text style={[body, { color: t.text, flex: 1 }]}>{i.name}</Text>
               </View>
             ))}
           </View>
-        ) : null}
+
+          {/* Steps are optional on your own recipes: no empty card (QA 2) */}
+          {recipe.steps.length > 0 ? (
+            <View testID="recipe-steps" style={[styles.card, sideBySide && styles.stepsCol, { backgroundColor: t.surface }]}>
+              <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
+                Steps
+              </Text>
+              {recipe.steps.map((step, n) => (
+                <View key={n} style={styles.step}>
+                  <Text style={[label, styles.stepN, { color: t.accent, fontFamily: fonts.body600 }]}>{n + 1}</Text>
+                  <Text style={[body, { color: t.text, flex: 1 }]}>{step}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
 
         {own ? (
           <View style={{ gap: 8 }}>
@@ -242,77 +267,116 @@ function Detail({ recipe }: { recipe: Recipe }) {
       </ScrollView>
 
       {canLog ? (
-      <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
-        <View accessibilityRole="radiogroup" accessibilityLabel="Meal" style={styles.slots}>
-          {SLOTS.map((s) => {
-            const on = s === slot;
-            return (
-              <Pressable
-                key={s}
-                accessibilityRole="radio"
-                accessibilityLabel={SLOT_LABEL[s]}
-                accessibilityState={{ checked: on }}
-                onPress={() => setSlot(s)}
-                style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
-              >
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  maxFontSizeMultiplier={1.3}
-                  style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}
-                >
-                  {SLOT_LABEL[s]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <View style={styles.stepperRow}>
-          <Text style={[body, { color: t.text, flex: 1 }]}>Servings eaten</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Fewer servings"
-            disabled={servings <= RECIPE_SERVING_STEP}
-            onPress={() => setServings((s) => Math.max(RECIPE_SERVING_STEP, s - RECIPE_SERVING_STEP))}
-            style={styles.stepper}
-          >
-            <Icon name="remove" color={servings <= RECIPE_SERVING_STEP ? t.muted : t.accent} />
-          </Pressable>
-          <Text testID="recipe-servings" accessibilityLabel={`${servingsText(servings)} servings`} style={[styles.count, { color: t.text }]}>
-            {servingsText(servings)}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="More servings"
-            disabled={servings >= MAX_RECIPE_SERVINGS}
-            onPress={() => setServings((s) => Math.min(MAX_RECIPE_SERVINGS, s + RECIPE_SERVING_STEP))}
-            style={styles.stepper}
-          >
-            <Icon name="add" color={servings >= MAX_RECIPE_SERVINGS ? t.muted : t.accent} />
-          </Pressable>
-        </View>
-        <Text testID="recipe-total" accessibilityLiveRegion="polite" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
-          {`= ${groupThousands(at.calories)} kcal · ${at.proteinG} g protein${fit ? ` · ${fitText(fit)}` : ''}`}
-        </Text>
-        {error ? (
-          <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
-            {error}
-          </Text>
-        ) : null}
-        <Button title="I made this" busy={busy} onPress={() => void made()} />
-      </View>
+        <LogBar
+          testID="recipe-log-bar"
+          action={
+            <View ref={openRef} collapsable={false}>
+              <Button
+                title={LOG_COPY.open}
+                accessibilityLabel={LOG_COPY.openLabel}
+                onPress={() => {
+                  setError(null);
+                  setLogOpen(true);
+                }}
+              />
+            </View>
+          }
+          summary={`${LOG_COPY.servings(servingsText(servings), servings === 1)} · ${groupThousands(at.calories)} kcal · ${at.proteinG} g`}
+          notice={
+            // Favorite, hide and delete errors show here; a log error shows in the sheet
+            error && !logOpen ? (
+              <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+                {error}
+              </Text>
+            ) : null
+          }
+        />
       ) : (
-        <View testID="recipe-cant-log" style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
-          <Text style={[caption, { color: t.muted }]}>
-            {own && !own.synced ? 'Saving your recipe… You can log it once it has synced.' : 'Add calories to log this recipe.'}
+        <LogBar
+          testID="recipe-cant-log"
+          action={null}
+          summary={own && !own.synced ? 'Saving your recipe… You can log it once it has synced.' : 'Add calories to log this recipe.'}
+          notice={
+            error ? (
+              <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+                {error}
+              </Text>
+            ) : null
+          }
+        />
+      )}
+      <UndoToast toast={toast} onUndo={undo} />
+      <AdaptiveSheet
+        open={logOpen}
+        onClose={() => setLogOpen(false)}
+        cover="bottom"
+        inner="side"
+        title={LOG_COPY.sheetTitle(recipe.title)}
+        testID="recipe-log-sheet"
+        returnFocusRef={openRef}
+      >
+        <View style={styles.sheet}>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Meal" style={styles.slots}>
+            {SLOTS.map((s) => {
+              const on = s === slot;
+              return (
+                <Pressable
+                  key={s}
+                  accessibilityRole="radio"
+                  accessibilityLabel={SLOT_LABEL[s]}
+                  accessibilityState={{ checked: on }}
+                  onPress={() => setSlot(s)}
+                  style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    maxFontSizeMultiplier={1.3}
+                    style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}
+                  >
+                    {SLOT_LABEL[s]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.stepperRow}>
+            <Text style={[body, { color: t.text, flex: 1 }]}>Servings eaten</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Fewer servings"
+              disabled={servings <= RECIPE_SERVING_STEP}
+              onPress={() => setServings((s) => Math.max(RECIPE_SERVING_STEP, s - RECIPE_SERVING_STEP))}
+              style={styles.stepper}
+            >
+              <Icon name="remove" color={servings <= RECIPE_SERVING_STEP ? t.muted : t.accent} />
+            </Pressable>
+            <Text testID="recipe-servings" accessibilityLabel={`${servingsText(servings)} servings`} style={[styles.count, { color: t.text }]}>
+              {servingsText(servings)}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="More servings"
+              disabled={servings >= MAX_RECIPE_SERVINGS}
+              onPress={() => setServings((s) => Math.min(MAX_RECIPE_SERVINGS, s + RECIPE_SERVING_STEP))}
+              style={styles.stepper}
+            >
+              <Icon name="add" color={servings >= MAX_RECIPE_SERVINGS ? t.muted : t.accent} />
+            </Pressable>
+          </View>
+          <Text testID="recipe-total" accessibilityLiveRegion="polite" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+            {`= ${groupThousands(at.calories)} kcal · ${at.proteinG} g protein${fit ? ` · ${fitText(fit)}` : ''}`}
           </Text>
           {error ? (
             <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
               {error}
             </Text>
           ) : null}
+          <SheetConfirm>
+            <Button title={LOG_COPY.made} busy={busy} onPress={() => void made()} />
+          </SheetConfirm>
         </View>
-      )}
+      </AdaptiveSheet>
     </View>
   );
 }
@@ -335,15 +399,21 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 12, paddingBottom: 24 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tag: { borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4 },
+  byClaude: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', borderRadius: radii.full, paddingHorizontal: 10, paddingVertical: 4 },
   stats: { flexDirection: 'row', borderRadius: radii.lg, padding: 12 },
   stat: { flex: 1, alignItems: 'center', gap: 2 },
   statValue: { fontFamily: fonts.numeral700, fontSize: 24, lineHeight: 30, fontVariant: ['tabular-nums'] },
   card: { borderRadius: radii.lg, padding: 16, gap: 8 },
+  stack: { gap: 12 },
+  // Top-aligned, so a short list doesn't stretch to the steps' height
+  columns: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  ingredientsCol: { flex: 2 },
+  stepsCol: { flex: 3 },
   ingredient: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   qty: { width: 88 },
   step: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   stepN: { width: 20 },
-  footer: { paddingHorizontal: 16, paddingTop: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  sheet: { gap: 8 },
   headerBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.4 },
   hide: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, alignSelf: 'center', paddingHorizontal: 8 },

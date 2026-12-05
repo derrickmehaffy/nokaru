@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,16 +18,19 @@ import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
+import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { useMyRecipes } from '../mine/use';
 import { useHiddenIds } from '../prefs';
+import { LogBar, SheetConfirm } from '../LogBar';
 import { useLeftToday } from '../RecipesScreen';
 import { useRecipes } from '../store';
 import { FILL_COPY } from './copy';
 import { foodCandidate, hasNumbers, recipeCandidate, usualCandidate, type Candidate, type PickKind } from './picks';
 import { MAX_PICKS, MAX_SERVINGS, SERVING_STEP, sizePicks, totalsOf } from './sizing';
+import { errorKind } from '@/features/meal/logSafe';
 
 type Filter = 'all' | PickKind;
 const FILTERS: readonly { key: Filter; label: string }[] = [
@@ -103,7 +106,8 @@ function PickList({
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
-  const shown = candidates.filter((c) => (filter === 'all' || c.kind === filter) && (!q || c.name.toLowerCase().includes(q)));
+  const inFilter = candidates.filter((c) => filter === 'all' || c.kind === filter);
+  const shown = inFilter.filter((c) => !q || c.name.toLowerCase().includes(q));
   const full = picked.length >= MAX_PICKS;
 
   return (
@@ -138,7 +142,7 @@ function PickList({
           style={[styles.search, { color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface2 }]}
         />
         <View style={[styles.card, { backgroundColor: t.surface }]}>
-          {shown.length === 0 ? <Text style={[body, { color: t.muted }]}>{FILL_COPY.none}</Text> : null}
+          {shown.length === 0 ? <Text style={[body, { color: t.muted }]}>{q && inFilter.length > 0 ? FILL_COPY.noMatch : FILL_COPY.none}</Text> : null}
           {shown.map((c) => {
             const on = picked.includes(c.key);
             const off = !on && full;
@@ -176,7 +180,6 @@ function PickList({
 function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calories: number; proteinG: number }; onChange: () => void }) {
   const { t } = useTheme();
   const db = useDb();
-  const insets = useSafeAreaInsets();
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   // Sized once, when the result opens; the steppers then change one pick at a time
   const [initial] = useState(() => sizePicks(picks, left));
@@ -190,6 +193,9 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
   // One log per sizing: after Log all, the button is done until Undo (QA 2 on #421: a second tap
   // logged the same meal twice)
   const [logged, setLogged] = useState<string | null>(null);
+  // Two deliberate taps (QA 2's UX audit): the bar opens the sheet, and Log all in it logs
+  const [logOpen, setLogOpen] = useState(false);
+  const openRef = useRef<ComponentRef<typeof View>>(null);
 
   const total = totalsOf(picks, servings);
   const room = Math.max(0, left.calories);
@@ -224,13 +230,14 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
         { slot, tz, at: now() },
       );
       setLogged(id);
+      setLogOpen(false);
       showToast(`${FILL_COPY.logged} · ${SLOT_LABEL[slot]}`, () => {
         setLogged(null);
-        deleteMeal(db, id).catch((e: unknown) => console.warn('fill: undo failed', e instanceof Error ? e.message : e));
+        deleteMeal(db, id).catch((e: unknown) => console.warn('fill: undo failed', errorKind(e)));
       });
       AccessibilityInfo.announceForAccessibility(`${FILL_COPY.logged} to ${SLOT_LABEL[slot]}`);
     } catch (e) {
-      console.warn('fill: could not log', e instanceof Error ? e.message : e);
+      console.warn('fill: could not log', errorKind(e));
       setError(FILL_COPY.couldntLog);
     }
     setBusy(false);
@@ -288,43 +295,79 @@ function Result({ picks, left, onChange }: { picks: Candidate[]; left: { calorie
             </View>
           );
         })}
-        <View accessibilityRole="radiogroup" accessibilityLabel={FILL_COPY.meal} style={styles.slots}>
-          {SLOTS.map((sl) => {
-            const on = sl === slot;
-            return (
-              <Pressable
-                key={sl}
-                accessibilityRole="radio"
-                accessibilityLabel={SLOT_LABEL[sl]}
-                accessibilityState={{ checked: on }}
-                onPress={() => setSlot(sl)}
-                style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
-              >
-                <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>
-                  {SLOT_LABEL[sl]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
         <Button variant="plain" title={FILL_COPY.change} onPress={onChange} />
       </ScrollView>
-      <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
-        {error ? (
-          <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
-            {error}
-          </Text>
-        ) : null}
-        {logged ? (
-          <>
-            <Button title={FILL_COPY.logged} disabled onPress={() => undefined} />
+      <LogBar
+        testID="fill-log-bar"
+        action={
+          logged ? (
             <Button variant="secondary" title={FILL_COPY.done} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-          </>
-        ) : (
-          <Button title={FILL_COPY.logAll} busy={busy} disabled={busy || toLog.length === 0} onPress={() => void logAll()} />
-        )}
-      </View>
+          ) : (
+            <View ref={openRef} collapsable={false}>
+              <Button
+                title={FILL_COPY.logAllOpen}
+                accessibilityLabel={FILL_COPY.logAllOpenLabel}
+                disabled={toLog.length === 0}
+                onPress={() => {
+                  setError(null);
+                  setLogOpen(true);
+                }}
+              />
+            </View>
+          )
+        }
+        summary={logged ? `${FILL_COPY.logged} · ${SLOT_LABEL[slot]}` : FILL_COPY.barFills(groupThousands(total.kcal), groupThousands(room))}
+        notice={
+          !logOpen && error ? (
+            <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+              {error}
+            </Text>
+          ) : null
+        }
+      />
       <UndoToast toast={toast} onUndo={undo} />
+      <AdaptiveSheet
+        open={logOpen && !logged}
+        onClose={() => setLogOpen(false)}
+        cover="bottom"
+        inner="side"
+        title={FILL_COPY.sheetTitle}
+        testID="fill-log-sheet"
+        returnFocusRef={openRef}
+      >
+        <View style={{ gap: 8 }}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={FILL_COPY.meal} style={styles.slots}>
+            {SLOTS.map((sl) => {
+              const on = sl === slot;
+              return (
+                <Pressable
+                  key={sl}
+                  accessibilityRole="radio"
+                  accessibilityLabel={SLOT_LABEL[sl]}
+                  accessibilityState={{ checked: on }}
+                  onPress={() => setSlot(sl)}
+                  style={[styles.slot, { backgroundColor: on ? t.accent : t.surface2 }]}
+                >
+                  <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>
+                    {SLOT_LABEL[sl]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+            {FILL_COPY.fills(groupThousands(total.kcal), groupThousands(room), String(total.proteinG), Math.max(0, Math.round(left.proteinG)))}
+          </Text>
+          {error ? (
+            <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
+              {error}
+            </Text>
+          ) : null}
+          <SheetConfirm>
+            <Button title={FILL_COPY.logAll} busy={busy} disabled={busy || toLog.length === 0} onPress={() => void logAll()} />
+          </SheetConfirm>
+        </View>
+      </AdaptiveSheet>
     </View>
   );
 }

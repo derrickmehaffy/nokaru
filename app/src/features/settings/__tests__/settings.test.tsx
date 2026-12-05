@@ -82,10 +82,10 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
 const PROFILE = {
   sex: 'average',
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   heightCm: 191,
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   activityLevel: 'sedentary',
   timezone: 'UTC',
   calorieTarget: null,
@@ -146,7 +146,7 @@ function seedEverything(db: Db) {
     .values({ ...base, clientId: 'm1', eatenAt: NOW, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', source: 'text' } as never)
     .run();
   db.insert(weightEntries)
-    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' } as never)
+    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 72, source: 'manual' } as never)
     .run();
   db.insert(savedMeals)
     .values({ ...base, clientId: 's1', name: 'Bowl', description: 'Bowl', items: [], calories: 400, proteinG: 30 } as never)
@@ -505,6 +505,15 @@ describe('Test connection', () => {
   });
 });
 
+describe('Settings › Gym rows (QA 1 on #604)', () => {
+  it('shows the body figure choice, the music buttons switch and the set-tick vibrate switch (on)', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByTestId('body-figure-row')).toBeOnTheScreen());
+    expect(screen.getByTestId('music-buttons-row')).toBeOnTheScreen();
+    expect(screen.getByTestId('tick-vibrate-row').props.accessibilityState).toMatchObject({ checked: true });
+  });
+});
+
 describe('sign out', () => {
   it('sign-out clears the token and keeps the outbox', async () => {
     enqueueOne(mockDb);
@@ -512,8 +521,8 @@ describe('sign out', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
-    expect(screen.getByText('1,550')).toBeOnTheScreen();
-    expect(screen.getByText('125 g')).toBeOnTheScreen();
+    expect(screen.getByText('1,560')).toBeOnTheScreen();
+    expect(screen.getByText('95 g')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Saved meals, Coming soon' })).toBeDisabled();
     // Security is real now (phase 4): a row into Settings › Security
     expect(screen.getByRole('button', { name: 'Security' })).toBeEnabled();
@@ -622,12 +631,12 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     queueProfilePatch({ calorieTarget: 1700 });
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
-    // The server's copy (computed 1,550) is not shown over the change
+    // The server's copy (computed 1,560) is not shown over the change
     expect(screen.getByText('1,700')).toBeOnTheScreen();
-    expect(screen.queryByText('1,550')).toBeNull();
+    expect(screen.queryByText('1,560')).toBeNull();
     expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     // Protein didn't change: its usual sub-line
-    expect(screen.getByText('105 g counts as a protein day')).toBeOnTheScreen();
+    expect(screen.getByText('80 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('a pending protein target notes the Protein row only (review 4)', async () => {
@@ -663,7 +672,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
-    expect(screen.getByText('105 g counts as a protein day')).toBeOnTheScreen();
+    expect(screen.getByText('80 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('offline with nothing pending: the cached targets, no note', async () => {
@@ -675,7 +684,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     try {
       await renderRouter(routes, { initialUrl: '/settings' });
       await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
-      expect(screen.getByText('1,550')).toBeOnTheScreen();
+      expect(screen.getByText('1,560')).toBeOnTheScreen();
       expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     } finally {
       fetchMock.mockImplementation(original);

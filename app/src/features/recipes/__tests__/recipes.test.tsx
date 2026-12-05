@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
+import { StyleSheet } from 'react-native';
 import type { Profile, Recipe } from '@nokaru/shared';
 
 import { listRecipes } from '@/api/recipes';
@@ -11,6 +12,7 @@ import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { outbox } from '@/data/schema';
+import { SHEET_TAB_CLEARANCE } from '@/features/recipes/LogBar';
 import { RecipesScreen } from '@/features/recipes/RecipesScreen';
 import { RECIPES_CACHE_KEY, RECIPES_FRESH_MS, refreshRecipes, resetRecipes, useRecipes } from '@/features/recipes/store';
 import { useNetwork } from '@/state/network';
@@ -32,11 +34,11 @@ const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-28',
   calorieTarget: 2000,
   proteinTargetG: 150,
@@ -114,13 +116,16 @@ describe('Recipes tab', () => {
     expect(screen.getByText('Over by 500 kcal')).toBeOnTheScreen();
   });
 
-  it('filters by tag and by what fits today', async () => {
+  it('filters by meal and by what fits today', async () => {
     await renderRouter(routes, { initialUrl: '/' });
     await screen.findByText('Protein oats');
+    // Meal ▾ opens a small menu of meals (any of them)
+    await fireEvent.press(screen.getByRole('button', { name: 'Meal' }));
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Dinner' }));
     await waitFor(() => expect(screen.queryByText('Protein oats')).toBeNull());
     expect(screen.getByText('Big lasagna')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Dinner' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Close the menu' }));
     await screen.findByText('Protein oats');
     await fireEvent.press(screen.getByRole('checkbox', { name: 'Fits today' }));
     await waitFor(() => expect(screen.queryByText('Big lasagna')).toBeNull());
@@ -140,6 +145,7 @@ describe('Recipes tab', () => {
     await fireEvent.press(await screen.findByRole('button', { name: /^Protein oats/ }));
     expect(await screen.findByText('Stir in the whey.')).toBeOnTheScreen();
     expect(screen.getByText('Rolled oats')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     await fireEvent.press(screen.getByRole('button', { name: 'More servings' }));
     await waitFor(() => expect(screen.getByTestId('recipe-servings')).toHaveTextContent('1.5'));
     expect(screen.getByTestId('recipe-total')).toHaveTextContent('= 600 kcal · 52.5 g protein · Fits');
@@ -157,7 +163,25 @@ describe('Recipes tab', () => {
       description: 'Protein oats',
       items: [{ name: 'Protein oats', portion: '1.5 × serving', calories: 600, proteinG: 52.5 }],
     });
-    expect(await screen.findByText('Big lasagna')).toBeOnTheScreen();
+    // It stays on the recipe, with Undo (QA 2's UX audit)
+    expect(await screen.findByText('Added to Breakfast')).toBeOnTheScreen();
+    expect(screen.getByText('Stir in the whey.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(0));
+  });
+
+  it('one tap on the log bar logs nothing: it only opens the sheet (QA 2: the tab-bar tap)', async () => {
+    await renderRouter(routes, { initialUrl: '/recipe/rec-oats' });
+    await screen.findByText('Stir in the whey.');
+    expect(screen.getByTestId('recipe-log-bar-summary')).toHaveTextContent('1 serving · 400 kcal · 35 g');
+    expect(screen.queryByRole('button', { name: 'I made this' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
+    expect(await screen.findByRole('button', { name: 'I made this' })).toBeOnTheScreen();
+    expect(db.select().from(outbox).all()).toHaveLength(0);
+    // The confirm sits above the tab-bar spot (QA 2 on #621): Today-spot then Recipes-spot can't log
+    const confirm = screen.getByTestId('log-sheet-confirm');
+    expect(StyleSheet.flatten(confirm.props.style).paddingBottom).toBeGreaterThanOrEqual(SHEET_TAB_CLEARANCE);
+    expect(within(confirm).getByRole('button', { name: 'I made this' })).toBeOnTheScreen();
   });
 
   it('logs in the meal for the time of day, whatever the tags', async () => {
@@ -165,6 +189,8 @@ describe('Recipes tab', () => {
     list.mockResolvedValue([{ ...LASAGNA, tags: ['dinner', 'lunch'] }]);
     setClock(() => at('12:30'));
     await renderRouter(routes, { initialUrl: '/recipe/rec-lasagna' });
+    await screen.findByText('Big lasagna');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     expect(await screen.findByRole('radio', { name: 'Lunch' })).toBeChecked();
     await fireEvent.press(screen.getByRole('button', { name: 'I made this' }));
     await waitFor(() => expect(db.select().from(outbox).all()).toHaveLength(1));
@@ -174,6 +200,8 @@ describe('Recipes tab', () => {
   it('lets the meal be changed before saving', async () => {
     setClock(() => at('12:30'));
     await renderRouter(routes, { initialUrl: '/recipe/rec-oats' });
+    await screen.findByText('Stir in the whey.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     await fireEvent.press(await screen.findByRole('radio', { name: 'Snack' }));
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Snack' })).toBeChecked());
     expect(screen.getByRole('radio', { name: 'Lunch' })).not.toBeChecked();
@@ -185,6 +213,7 @@ describe('Recipes tab', () => {
   it('keeps the servings between ½ and 10', async () => {
     await renderRouter(routes, { initialUrl: '/recipe/rec-oats' });
     await screen.findByText('Stir in the whey.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Fewer servings' }));
     await waitFor(() => expect(screen.getByTestId('recipe-servings')).toHaveTextContent('0.5'));
     expect(screen.getByRole('button', { name: 'Fewer servings' })).toBeDisabled();
@@ -208,7 +237,7 @@ describe('recipe cache (offline)', () => {
     list.mockRejectedValue(new Error('Network request failed'));
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     await renderRouter(routes, { initialUrl: '/' });
-    expect(await screen.findByText(/Offline · showing the recipes saved/)).toBeOnTheScreen();
+    expect(await screen.findByText("Couldn't refresh · showing recipes saved on this phone")).toBeOnTheScreen();
     expect(screen.getByText('Protein oats')).toBeOnTheScreen();
     expect(useRecipes.getState().failed).toBe(true);
     warn.mockRestore();
@@ -218,7 +247,7 @@ describe('recipe cache (offline)', () => {
     list.mockRejectedValueOnce(new Error('Network request failed'));
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     await renderRouter(routes, { initialUrl: '/' });
-    expect(await screen.findByText(/Couldn't load the recipes/)).toBeOnTheScreen();
+    expect(await screen.findByText("Couldn't load the recipes.")).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Protein oats')).toBeOnTheScreen();
     warn.mockRestore();

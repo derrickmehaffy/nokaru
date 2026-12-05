@@ -9,7 +9,7 @@ import { approvedEmailMiddleware } from './emails/senders/approved';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { publicUrlSourceMessage } from './lib/public-url';
-import { seedRecipes } from './bootstrap/seed-recipes';
+import { applyIngredientRenames, seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { ownedWriters } from './lib/mcp-write';
@@ -119,6 +119,7 @@ export default {
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);
+    await applyIngredientRenames(strapi);
     // Local development only (NODE_ENV, SEED_DEV_ADMIN and a local database all required)
     await seedDevAdmin(strapi);
 

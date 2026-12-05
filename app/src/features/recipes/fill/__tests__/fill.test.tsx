@@ -15,6 +15,7 @@ import { enqueue } from '@/data/outbox';
 import { outbox } from '@/data/schema';
 import { addFood } from '@/features/foods/logic';
 import { FILL_COPY } from '@/features/recipes/fill/copy';
+import { SHEET_TAB_CLEARANCE } from '@/features/recipes/LogBar';
 import { RecipesScreen } from '@/features/recipes/RecipesScreen';
 import { resetRecipes } from '@/features/recipes/store';
 import { useNetwork } from '@/state/network';
@@ -35,11 +36,11 @@ const PROFILE = {
   documentId: 'prof1',
   updatedAt: '2026-12-02T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-01',
   calorieTarget: 2000,
   proteinTargetG: 150,
@@ -112,6 +113,12 @@ async function pickAndSize(names: RegExp[]) {
   await screen.findByTestId('fill-summary');
 }
 
+/** The bar only opens the sheet; Log all in the sheet logs (QA 2's UX audit). */
+async function openLog() {
+  await fireEvent.press(screen.getByRole('button', { name: FILL_COPY.logAllOpenLabel }));
+  await screen.findByRole('button', { name: FILL_COPY.logAll });
+}
+
 it('sizes the picks protein first within what’s left, then logs one exact meal, with Undo', async () => {
   await eaten(1000, 70); // 1,000 kcal and 80 g left
   await renderRouter(routes, { initialUrl: '/' });
@@ -120,6 +127,7 @@ it('sizes the picks protein first within what’s left, then logs one exact meal
   const yogurt = Number(screen.getByTestId('fill-servings-food:' + db.select().from(outbox).all().find((o) => o.entity === 'my_foods' && (o.payload as { name: string }).name === 'Greek yogurt')!.clientId).props.children);
   expect(yogurt).toBeGreaterThanOrEqual(2);
   expect(screen.getByTestId('fill-summary')).toHaveTextContent(/Fills [\d,]+ of 1,000 kcal/);
+  await openLog();
   expect(screen.getByRole('radio', { name: 'Dinner' })).toBeChecked();
 
   await fireEvent.press(screen.getByRole('button', { name: FILL_COPY.logAll }));
@@ -141,21 +149,37 @@ it('logs once per sizing: the summary stays put, Log all is done until Undo (QA 
   await pickAndSize([/^Greek yogurt/, /^Turkey chili/]);
   const summaryText = () => String(within(screen.getByTestId('fill-summary')).getByText(/^Fills /).props.children);
   const was = summaryText();
+  await openLog();
   await fireEvent.press(screen.getByRole('button', { name: FILL_COPY.logAll }));
   await waitFor(() => expect(meals()).toHaveLength(1));
   // Sized against the day as it was: logging doesn't re-size against the new "left"
   expect(summaryText()).toBe(was);
   expect(screen.queryByText(/^Over by/)).toBeNull();
+  // Logged: the sheet is closed and the bar offers nothing that logs again
   expect(screen.queryByRole('button', { name: FILL_COPY.logAll })).toBeNull();
-  expect(screen.getByRole('button', { name: FILL_COPY.logged })).toBeDisabled();
-  await fireEvent.press(screen.getByRole('button', { name: FILL_COPY.logged }));
+  expect(screen.queryByRole('button', { name: FILL_COPY.logAllOpenLabel })).toBeNull();
+  expect(screen.getByTestId('fill-log-bar-summary')).toHaveTextContent(`${FILL_COPY.logged} · Dinner`);
   expect(meals()).toHaveLength(1);
   expect(screen.getByRole('button', { name: FILL_COPY.done })).toBeOnTheScreen();
 
   // Undo: the meal goes, and Log all is back for this sizing
   await fireEvent.press(await screen.findByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(meals()).toHaveLength(0));
-  expect(await screen.findByRole('button', { name: FILL_COPY.logAll })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: FILL_COPY.logAllOpenLabel })).toBeEnabled();
+});
+
+it('one tap on the bar logs nothing: it only opens the sheet (QA 2: the tab-bar tap)', async () => {
+  await eaten(1000, 70);
+  await renderRouter(routes, { initialUrl: '/' });
+  await pickAndSize([/^Greek yogurt/]);
+  expect(screen.queryByRole('radio', { name: 'Dinner' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: FILL_COPY.logAllOpenLabel }));
+  expect(await screen.findByRole('radio', { name: 'Dinner' })).toBeChecked();
+  expect(meals()).toHaveLength(0);
+  // The confirm sits above the tab-bar spot (QA 2 on #621): Today-spot then Recipes-spot can't log
+  const confirm = screen.getByTestId('log-sheet-confirm');
+  expect(StyleSheet.flatten(confirm.props.style).paddingBottom).toBeGreaterThanOrEqual(SHEET_TAB_CLEARANCE);
+  expect(within(confirm).getByRole('button', { name: FILL_COPY.logAll })).toBeOnTheScreen();
 });
 
 it('protein past its target reads as what\u2019s left, not "66.5 of 40" (QA 2\u2019s nit)', () => {
@@ -191,4 +215,17 @@ it('steppers are 48 dp, on their own row under the name (cover at 2.0)', async (
   // The stepper row is a sibling of the name, not beside it
   expect(within(more.parent!).queryByText('Greek yogurt')).toBeNull();
   expect(StyleSheet.flatten(more.parent!.props.style)).toMatchObject({ flexDirection: 'row' });
+});
+
+it('a search with no match says "No match." rather than that there is nothing here (UX review 1.7)', async () => {
+  await eaten(1000, 70);
+  await renderRouter(routes, { initialUrl: '/' });
+  await fireEvent.press(await screen.findByRole('button', { name: FILL_COPY.entry }));
+  await screen.findByRole('checkbox', { name: /^Greek yogurt/ });
+  await fireEvent.changeText(screen.getByLabelText(FILL_COPY.search), 'zzz');
+  expect(await screen.findByText(FILL_COPY.noMatch)).toBeOnTheScreen();
+  expect(screen.queryByText(FILL_COPY.none)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText(FILL_COPY.search), 'yog');
+  expect(await screen.findByRole('checkbox', { name: /^Greek yogurt/ })).toBeOnTheScreen();
+  expect(screen.queryByText(FILL_COPY.noMatch)).toBeNull();
 });

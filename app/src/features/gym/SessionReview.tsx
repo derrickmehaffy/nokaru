@@ -10,7 +10,7 @@ import { pendingOpState } from '@/data/outbox';
 import { activityCopy } from '@/features/activity/copy';
 import { chipFor, EFFORT_CHIPS, effortCopy } from '@/features/activity/effort';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { askWorkoutReadsOnce } from '@/features/activity/enrichment';
+import { WorkoutReadsAsk } from '@/features/activity/WorkoutReadsAsk';
 import { EnrichmentLine } from '@/features/activity/EnrichmentLine';
 import type { ActivityEnrichment } from '@/features/activity/schema';
 import { gymRefLabel } from '@/features/gyms/data';
@@ -38,6 +38,7 @@ import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
 import { setSessionEffort } from './sessionEffort';
 import { SessionEdit } from './SessionEdit';
+import { SessionMusclesCard } from './SessionMuscles';
 import { GymButton } from './ui';
 
 /**
@@ -68,16 +69,15 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const effortOn = useAppConfig((c) => c.sessionEffort);
   const repeat = useRepeatAction(db, row);
   const [editing, setEditing] = useState(false);
-  // Heart rate (design goal 6): asked for the first time here if a workout summary hasn't yet, then
-  // this session read at once (the band may have synced since)
+  // Heart rate (design goal 6): this session read at once when the reads are held (the band may have
+  // synced since). Health Connect's sheet is never opened from here on its own (UX audit): right after
+  // Finish (onDone) the WorkoutReadsAsk line offers it, and from History nothing is asked.
   const finished = !!row?.endedAt;
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     if (!finished) return;
-    void (async () => {
-      await askWorkoutReadsOnce();
-      await rereadGymNumbers(db, clockNow(), { clientId });
-    })();
-  }, [db, clientId, finished]);
+    void rereadGymNumbers(db, clockNow(), { clientId });
+  }, [db, clientId, finished, asked]);
 
   if (!row) {
     return (
@@ -122,8 +122,14 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           {row.enrichment && hasNumbers(row.enrichment) ? <EnrichmentLine e={localEnrichment(row.enrichment)} units={units} /> : null}
         </View>
 
+        {/* Just finished: the one line on why before Health Connect's sheet; never from History */}
+        {onDone && finished ? <WorkoutReadsAsk onAsked={() => setAsked((n) => n + 1)} /> : null}
+
         {/* Under the summary, so it's on the cover screen right after Finish without a scroll; no sheet */}
         {effortOn ? <EffortCard db={db} clientId={clientId} effort={row.effort} /> : null}
+
+        {/* The muscles this session trained (P5): nothing for a session without done working sets */}
+        <SessionMusclesCard sets={row.sets} />
 
         {r.items.map((item) => (
           <Item
@@ -313,7 +319,7 @@ const styles = StyleSheet.create({
 
 /** The shared (server) shape, every number present, for the activity line. */
 function localEnrichment(e: SharedEnrichment): ActivityEnrichment {
-  return { avgHr: e.avgHr ?? null, maxHr: e.maxHr ?? null, activeKcal: e.activeKcal ?? null, distanceM: e.distanceM ?? null, from: e.from ?? [], readAt: e.readAt };
+  return { avgHr: e.avgHr ?? null, maxHr: e.maxHr ?? null, activeKcal: e.activeKcal ?? null, totalKcal: e.totalKcal ?? null, distanceM: e.distanceM ?? null, from: e.from ?? [], readAt: e.readAt };
 }
 
 /** A cardio block's numbers: "Avg 131 bpm · max 150 · 96 kcal". */
@@ -322,6 +328,7 @@ function cardioNumbers(e: SharedEnrichment): string {
   if (e.avgHr != null) parts.push(activityCopy.avgHr(e.avgHr));
   if (e.maxHr != null) parts.push(activityCopy.maxHr(e.maxHr));
   if (e.activeKcal != null) parts.push(activityCopy.kcal(Math.round(e.activeKcal)));
+  else if (e.totalKcal != null) parts.push(activityCopy.totalKcal(Math.round(e.totalKcal)));
   return parts.join(' · ');
 }
 

@@ -22,6 +22,7 @@ import { shortDate } from './plan';
 import { startInputs } from './preview';
 import { sessionById } from './reviewData';
 import type { WorkoutSessionRow } from './schema';
+import { requestStart } from './sessionStart';
 
 export type { RepeatFill };
 
@@ -66,6 +67,8 @@ export function repeatRequestOf(params: { repeat?: string | string[]; fill?: str
  * The draft is built there, after the readiness gate (see the file comment).
  */
 export function startRepeat(clientId: string, mode: RepeatFill = DEFAULT_REPEAT_FILL): void {
+  // An explicit tap (sessionStart.ts): the gym day may create the repeat. A bare repeat link can't.
+  requestStart();
   router.push(repeatHref(clientId, mode) as never);
 }
 

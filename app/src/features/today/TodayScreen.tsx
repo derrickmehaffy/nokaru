@@ -23,6 +23,8 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import type { ShownHint } from '@/features/gym/RecoveryLine';
+import { RecoveryInfoSheet } from '@/features/health/recovery/hint';
 import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
 import { TodaySessionRow } from '@/features/gym/TodaySessionRow';
 import type { Slot } from '@/data/schema';
@@ -63,6 +65,7 @@ import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
 import { WaterCard } from '@/features/water/WaterCard';
 import { recipeMeal } from '@/features/recipes/logic';
+import { RecentMeals } from '@/features/meal/RecentMeals';
 import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
@@ -125,7 +128,7 @@ export function TodayScreen() {
   const units = profile?.units ?? 'imperial';
 
   const localDate = useLocalDate(tz);
-  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers } = useTodayData(db, localDate);
+  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers, week } = useTodayData(db, localDate);
   const favoriteRecipes = useFavoriteRecipes();
 
   // --- toast + deferred delete -------------------------------------------------
@@ -236,9 +239,13 @@ export function TodayScreen() {
       'Meal deleted',
       unhide,
       () => {
+        // Undo window over: the delete commits. The row stays hidden on success (it is tombstoned and
+        // leaves the list on the next live read); un-hiding first flashed it back for a frame (QA 2, #648).
         deleteMeal(db, clientId)
-          .catch((e: unknown) => console.warn('today: could not delete the meal', e))
-          .finally(unhide);
+          .catch((e: unknown) => {
+            console.warn('today: could not delete the meal', e);
+            unhide();
+          });
       },
     );
   };
@@ -364,6 +371,7 @@ export function TodayScreen() {
       segments={segments}
       proteinG={sum.proteinG}
       proteinTarget={targets?.proteinG ?? null}
+      week={week}
       onOpen={() => router.push('/nutrition?period=day' as Href)}
     />
   );
@@ -371,7 +379,13 @@ export function TodayScreen() {
     <LogBox
       tz={tz}
       onSend={send}
-      chips={<QuickChips chips={quickChips} />}
+      chips={
+        <>
+          <QuickChips chips={quickChips} />
+          {/* The last few distinct meals, one tap each (meal/RecentMeals, App 3) */}
+          <RecentMeals localDate={localDate} onLog={quickLog} />
+        </>
+      }
       autoFocus={focusOnMount}
       focusRequest={linkRequest}
       focusReady={focused && !gateCovered}
@@ -381,7 +395,9 @@ export function TodayScreen() {
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
   // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
-  // its gym button the gym picker; Resume and the readiness check open Move.
+  // its gym button the gym picker; Resume and the readiness check open Move. Its recovery hint's
+  // "Why?" opens the sheet here, at screen level (COMMON §3: never inside a card).
+  const [recoveryWhy, setRecoveryWhy] = useState<ShownHint | null>(null);
   const workoutEl = (
     <TodayWorkoutCard
       db={db}
@@ -389,6 +405,7 @@ export function TodayScreen() {
       onOpen={() => router.push('/move')}
       onPlan={() => router.push('/gym/plan')}
       onAddGym={() => router.push('/settings/gyms/add')}
+      onRecoveryWhy={setRecoveryWhy}
     />
   );
   const listEl = (
@@ -448,17 +465,20 @@ export function TodayScreen() {
             </View>
           </View>
         ) : (
+          // The cover: logging comes right after the numbers (QA 2's audit, N3/T3): the meal box's
+          // field and hint sit in the first screen at 1.0, first run and with data. Water, the
+          // readiness/workout card and the rows under it follow, in their old order.
           <>
             {bannerEl}
             {checkInEl}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
+            {logEl}
+            {listEl}
             {waterEl}
             {workoutEl}
             <StartWorkoutRow refreshKey={focused} />
             <TodaySessionRow db={db} refreshKey={focused} />
-            {logEl}
-            {listEl}
           </>
         )}
       </ScrollView>
@@ -467,6 +487,7 @@ export function TodayScreen() {
       {targetsSheet && targetsUpdate ? (
         <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
       ) : null}
+      {recoveryWhy ? <RecoveryInfoSheet hint={recoveryWhy} onClose={() => setRecoveryWhy(null)} /> : null}
     </View>
   );
 }

@@ -3,7 +3,7 @@
  * (session-only), Not at this gym (Remove edits the gym and this session's snapshot),
  * no options left (Skip, Wait), and the cover/inner layouts. Through the real routes.
  */
-import { Alert, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
@@ -36,6 +36,7 @@ import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
+import { copy } from '../copy';
 import { DRAFT_KEY, loadDraft, setsLeft, slotName } from '../draft';
 import { estimateMinutes } from '../preview';
 import type { SlotId } from '../library';
@@ -171,8 +172,11 @@ const addGym = (name: string, over: Partial<Parameters<typeof createGym>[1]> = {
 };
 
 
-const finishOnConfirm = () =>
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+/** Finish, with sets left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves. */
+async function finishAndSave() {
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
+}
 
 async function openDay() {
   await renderRouter(routes, { initialUrl: '/move' });
@@ -237,14 +241,13 @@ describe('Busy right now', () => {
 
   it('busy is session-only: the next session at this gym starts with busy []', async () => {
     addGym('Downtown', { isDefault: true });
-    finishOnConfirm();
     await openDay();
     await openSwap('chest-press');
     await fireEvent.press(screen.getByTestId('swap-chest-press-db-bench'));
     expect(loadDraft()?.busy).toEqual(['chest-press']);
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     await fireEvent.press(await screen.findByTestId('session-review-done'));
     expect(screen).toHavePathname('/move');
     await fireEvent.press(screen.getByTestId('move-start'));
@@ -253,13 +256,12 @@ describe('Busy right now', () => {
 
   it('the swap is remembered through swapId: the next session at this gym picks it via lastUsed', async () => {
     addGym('Downtown', { isDefault: true });
-    finishOnConfirm();
     await openDay();
     await openSwap('chest-press');
     await fireEvent.press(screen.getByTestId('swap-chest-press-db-bench'));
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     await fireEvent.press(await screen.findByTestId('session-review-done'));
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(loadDraft()?.exercises['chest-press']).toMatchObject({ exercise: 'db-bench', status: 'lastUsed' });
@@ -370,7 +372,6 @@ describe('no options left', () => {
 
   it("Skip marks the slot skipped for this session only, and it isn't counted", async () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
-    finishOnConfirm();
     await openDay();
     // The estimate is the plan preview's (estimateMinutes): a skipped lift takes its minutes off.
     const before = estimateMinutes(loadDraft()!);
@@ -383,7 +384,7 @@ describe('no options left', () => {
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ skippedForSession: true, sets: [] });
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     // The review lists the 4 slots with nothing done here (3 not possible at home, and the skipped one)
     await screen.findByTestId('session-review');
     expect(screen.queryAllByTestId(/^review-skipped-/)).toHaveLength(4);
@@ -397,7 +398,6 @@ describe('no options left', () => {
 
   it('Wait keeps the row open and the busy list unchanged; finishing without it counts its sets as left', async () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await openDay();
     const before = setsLeft(loadDraft()!);
     const s = await openSwap('leg-press');
@@ -407,7 +407,7 @@ describe('no options left', () => {
     expect(loadDraft()).toMatchObject({ busy: [], exercises: { 'leg-press': { exercise: 'box-squat-bw' } } });
     expect(setsLeft(loadDraft()!)).toBe(before);
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(alert.mock.calls[0][0]).toBe(`${before} sets left. Finish anyway?`);
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${before} sets left. Finish anyway?`)).toBeOnTheScreen();
   });
 });
 
@@ -452,7 +452,6 @@ describe('layout', () => {
 describe('review fixes: logged sets are never lost', () => {
   it('Skip is not offered once the slot has a logged set; logged sets are saved', async () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
-    finishOnConfirm();
     await openDay();
     await expand('leg-press');
     await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
@@ -464,7 +463,7 @@ describe('review fixes: logged sets are never lost', () => {
     expect(within(s).getByRole('button', { name: 'Wait' })).toBeOnTheScreen();
     expect(within(s).getByRole('button', { name: 'Do later' })).toBeOnTheScreen();
     await fireEvent.press(within(s).getByRole('button', { name: 'Wait' }));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const [row] = listSessions(db, 1);
     const leg = row.sets.filter((x) => x.exerciseId === 'leg-press');
     expect(leg.find((x) => x.setIndex === 1)).toMatchObject({ done: true, weight: 25, swapId: 'box-squat-bw' });
@@ -472,7 +471,6 @@ describe('review fixes: logged sets are never lost', () => {
 
   it('a slot with a done set offers no swap through any path, and its sets save unchanged', async () => {
     addGym('Hotel', { preset: 'hotel', isDefault: true });
-    finishOnConfirm();
     await openDay();
     await expand('chest-press');
     await fireEvent.changeText(screen.getByTestId('weight-chest-press'), '40');
@@ -503,7 +501,7 @@ describe('review fixes: logged sets are never lost', () => {
     expect(loadDraft()!.exercises['chest-press']).toEqual(before);
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('40');
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const chest = listSessions(db, 1)[0].sets.filter((x) => x.exerciseId === 'chest-press');
     expect(chest.every((x) => x.swapId === 'db-bench')).toBe(true);
     // Its working sets keep the lift's weight; its warm-ups (the first lift's, warm-up ramp) have

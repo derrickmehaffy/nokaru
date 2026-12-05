@@ -13,7 +13,7 @@ import { MAX_USER_RECIPES } from '@nokaru/shared';
 import { createMyRecipe, deleteMyRecipe, myRecipeById, myRecipes, reestimateMyRecipe, rescaledPerServing, toRecipe, TooManyRecipesError, updateMyRecipe } from '../mine/data';
 import { editPatch, EMPTY_FIELDS, recipeDraft, RECIPE_FORM_COPY, type RecipeFields } from '../mine/form';
 import { userRecipes } from '../mine/schema';
-import { shownRecipes } from '../logic';
+import { browse, NO_FILTERS } from '../browse/model';
 
 const fields = (f: Partial<RecipeFields> = {}): RecipeFields => ({
   ...EMPTY_FIELDS,
@@ -181,11 +181,11 @@ describe('writes', () => {
       documentId: 'prof1',
       updatedAt: '2026-11-28T12:00:00.000Z',
       heightCm: 191,
-      birthDate: '1968-11-23',
+      birthDate: '2003-11-23',
       formulaBasis: 'average',
       activityLevel: 'sedentary',
-      startWeightKg: 88,
-      goalWeightKg: 70,
+      startWeightKg: 72,
+      goalWeightKg: 54,
       startDate: '2026-11-28',
       calorieTarget: 2000,
       proteinTargetG: 150,
@@ -204,15 +204,16 @@ describe('writes', () => {
 });
 
 describe('how a recipe of yours looks to the library code', () => {
-  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null, source: null };
+  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null, source: null, addedBy: null };
 
   it('before it syncs it has a local id; without numbers it never shows under Fits today', () => {
     const r = toRecipe(row);
     expect(r.documentId).toBe('local:c1');
     expect(r.mine).toMatchObject({ synced: false, numbers: false });
-    // The screen leaves it out of Fits today itself; with numbers it's a recipe like any other
+    // Left out of Fits today; with numbers it's a recipe like any other
     const known = toRecipe({ ...row, documentId: 'ur1', caloriesPerServing: 300, proteinPerServing: 20 });
-    expect(shownRecipes([known], { tags: new Set(), fitsToday: true, left: { calories: 500, proteinG: 50 } }).map((x) => x.documentId)).toEqual(['ur1']);
+    const ctx = { left: { calories: 500, proteinG: 50 }, favourites: new Set<string>(), made: new Map(), isMine: () => true };
+    expect(browse([r, known], { ...NO_FILTERS, fitsToday: true }, '', 'az', ctx).map((x) => x.documentId)).toEqual(['ur1']);
   });
 
   it('found by its documentId, or by its local id before it syncs', () => {

@@ -35,6 +35,7 @@ import { addFood, foodById, MAX_MY_FOODS, TooManyFoods, updateFood, usePendingFo
 import type { MyFoodRow } from './schema';
 import { ScanBarcodeButton } from './barcode/ScanBarcodeButton';
 import { clearFoodPrefill, peekFoodPrefill } from './prefill';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Routes `/foods/new` and `/foods/[clientId]`: one food of the user's own (my-foods.md §2). */
 export function FoodEditScreen({ clientId }: { clientId: string | null }) {
@@ -104,7 +105,7 @@ function Editor({ food }: { food: MyFoodRow | null }) {
       if (e instanceof TooManyFoods) {
         setError({ field: 'name', message: `My foods holds up to ${MAX_MY_FOODS}. Delete one you no longer use first.` });
       } else {
-        console.warn('foods: could not save', e);
+        console.warn('foods: could not save', errorKind(e));
         setError({ field: 'name', message: "Couldn't save that. Try again." });
       }
     } finally {

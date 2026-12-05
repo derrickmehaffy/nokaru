@@ -23,7 +23,7 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 
 | Area | What it covers | Read tools | Write tools (M7b) | Highest level |
 |---|---|---|---|---|
-| `meals` | meal entries, saved meals, recipes | `get_today`, `get_days`, `list_meals` | `log_meal`, `update_meal`, `delete_meal` | write |
+| `meals` | meal entries, saved meals | `get_today`, `get_days`, `list_meals` | `log_meal`, `update_meal`, `delete_meal` | write |
 | `weights` | weight entries | `get_weights` | `log_weight` (insert-only) | write |
 | `days_off` | days off | the day-off flags in `get_today` and `get_days` | `mark_day_off` (insert-only) | write |
 | `gym` | gyms, workout sessions (sets, cardio, slot outcomes), the next session; activity sessions only for grants on the v1.4.0 wording ([`activity.md`](activity.md) §6) | `get_gym`, `list_workouts`, `get_next_session` | none in v1 | read |
@@ -34,6 +34,7 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 | `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area, and weigh-ins with an `externalId` (an edited import, SEC-069) | the same tools, with those rows included | none | read |
 | `hurt_reports` | **health-sensitive:** a workout session's `somethingHurt` | (later, inside `list_workouts`) | none | read |
 | `body` | **health-sensitive:** body measurements ([`body-measurements.md`](body-measurements.md) §3); not offered at consent until a tool reads it | (later) | none | read |
+| `recipes` | the user's own recipes and the shared recipe library ([`mcp-recipes.md`](mcp-recipes.md)); not in a legacy grant; consent wording `draft-C` | `find_recipes`, `get_recipe` | (later: create, update, delete own recipes) | read |
 
 **Presets** (the consent screen and the app's settings):
 - **"Read only":** every area at `read`, except the health-sensitive ones.
@@ -301,6 +302,84 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
 
 **In the app:** "Added by Claude" or "Edited by Claude" (or the `byClient` host), with **Undo**
 while a change is `undoable`.
+
+## 6a. Confirming a delete or an overwrite (MCP parity, Security's confirm-token review)
+
+A delete, or an update that overwrites values the user already has, needs the user's yes. This is
+how a tool asks for it. Creates are exempt, since they can be undone and are idempotent by
+`clientId`. `update_meal` and `delete_meal` stay as they are for now; moving them onto this step is a
+follow-up. The first tools to use it are `update_recipe` and `delete_recipe`.
+
+**Flow:**
+1. **Preview.** The tool is called without `confirmToken`. It changes nothing and answers:
+   - `preview`, written by the server from stored values: no model call, the user's text marked
+     with `TEXT_NOTE` and capped;
+   - `confirmToken`;
+   - `expiresAt`.
+
+   The tool's description says to read the preview to the user and to call again with
+   `confirmToken` only after a clear yes, never on its own (`CONFIRM_NOTE`).
+2. **Confirm.** The same call again, with the same arguments plus `confirmToken`.
+
+**The token** (`src/lib/mcp-confirm.ts`, table `api::mcp-confirm`, no routes, hidden in the admin):
+- 32 random bytes, base64url. Only its SHA-256 is stored.
+- **Bound to:**
+  - the grant;
+  - the user;
+  - the tool;
+  - the SHA-256 of the zod-parsed arguments as canonical JSON (sorted keys, `undefined` dropped,
+    `confirmToken` left out);
+  - the entry's `documentId`;
+  - the entry's `updatedAt` at the preview, stored as milliseconds.
+- **It lives 2 minutes and works once.**
+- **Never in a log, an audit row, a change snapshot or an error text.**
+
+**The confirmed call, in this order:**
+1. **Claim.**
+   - The token is looked up by its hash together with the grant, the user and the tool, unused and
+     unexpired. Anything else is `confirm_invalid`. An unknown token, another grant's and another
+     user's all give the same text.
+   - It is **burned at once**, in its own committed statement (`usedAt` set where it was null), so
+     of two concurrent confirms exactly one gets it.
+   - Then the arguments are compared: different ones are `confirm_mismatch`.
+2. **Write.** Inside the write's own transaction, under the owner's lock (`inChange`), the entry is
+   read again. It must be the same entry, with the same `updatedAt`; otherwise `changed_since`.
+   Only then does the write run, with the marker and the change row as in §6.
+
+A refused confirm writes nothing. The token stays burned whatever happened after the claim: a
+mismatch, `changed_since` or a failed write. The model must preview again and ask the user again.
+
+| Code | When | Text (each says nothing was changed) |
+|---|---|---|
+| `confirm_invalid` | No such token for this grant, user and tool; used; expired | "That confirmation isn't valid or has expired…" |
+| `confirm_mismatch` | Other arguments, or another entry | "That confirmation was for a different change…" |
+| `changed_since` | The entry changed after the preview | "This entry changed since the preview…" |
+| `too_many_pending` | A preview past the pending caps | "Too many changes are waiting for confirmation…" |
+
+**Caps:**
+- A grant can have at most **10** pending tokens (unused and unexpired), and a user at most **20**
+  across their grants. Past either one, a preview is refused with `too_many_pending`.
+- A preview is **not a write**:
+  - it isn't reserved against the §5 write caps;
+  - its audit row has status `preview` and the grant's id;
+  - it still counts against the endpoint's rate limit.
+- The confirmed call is reserved as any write (§5). Its audit row's status is `confirmed`.
+
+**Deleted:**
+- on every preview, the user's used and expired tokens, and those of grants that aren't live;
+- when the user revokes a connection or all connections, or turns sharing off (the connected-apps
+  endpoints);
+- with the account (`OWNED_UIDS`).
+
+Other revocations, such as the admin's disconnect, a password change or a reset, leave a token
+row until the next preview or its expiry. A revoked grant can't call any tool, so such a row can
+never be used.
+
+**For a tool** (`registerTool`): set `confirm: true`. Only a write tool on the write caps may.
+Add `confirmToken: z.string().max(100).optional()` to the input schema. Then:
+- without a token: `issueConfirm(strapi, scope, args, entry)`, and answer the preview;
+- with a token: `claimConfirm(strapi, scope, token, args)` outside the transaction, then
+  `assertUnchanged(claim, entryReadInside)` inside `inChange`, before the write.
 
 ## 7. Audit, revocation and consent wording (condition 7)
 

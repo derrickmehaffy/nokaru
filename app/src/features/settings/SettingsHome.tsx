@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
+import type { Profile } from '@nokaru/shared';
 
 import { getMe, signOut } from '@/auth/client';
 import { pfmt, photoCopy } from '@/features/progress/body/photos/copy';
@@ -18,6 +19,7 @@ import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
 import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
+import { BodyFigureRow } from '@/features/gym/BodyFigureRow';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
 import { claudeCopy } from '@/features/claudeAccess/copy';
@@ -26,8 +28,12 @@ import { HealthConnectRow } from '@/features/health/HealthConnectRow';
 import { targetSummary } from './appInfo';
 import { TargetsUpdateSheet, targetsUpdateCopy, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { CalorieTargetSheet } from './CalorieTargetSheet';
+import { ProteinTargetSheet } from './ProteinTargetSheet';
 import { MedicationRow, medicationRowShown } from './MedicationRow';
-import { saveCalorieTarget } from './targets';
+import { saveCalorieTarget, saveProfileChange, saveProteinTarget } from './targets';
+import { stepRampCapOf } from '@nokaru/shared';
+import { StepCapSheet, stepCapCopy } from './StepCapSheet';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { basisOfProfile } from '../../setup/formulaBasis';
 import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
@@ -35,6 +41,8 @@ import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
+import { MusicButtonsRow } from '@/features/gym/MusicButtonsRow';
+import { TickVibrateRow } from '@/features/gym/TickVibrateRow';
 import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
@@ -79,6 +87,21 @@ export function AppearancePicker() {
 
 type Me = MeResponse | 'offline' | null;
 
+/**
+ * With nothing pending, the newer of the /api/me copy and the cached profile (by the server's
+ * `updatedAt`; the /api/me copy on a tie). A background flush caches the server's saved answer
+ * after this screen fetched /api/me: without this the rows showed the old copy until the screen
+ * remounted (QA 2 on #565).
+ */
+export function newerProfile(fetched: unknown, cached: Profile | null): unknown {
+  if (fetched == null) return cached;
+  if (!cached) return fetched;
+  const at = (fetched as { updatedAt?: unknown }).updatedAt;
+  const fetchedAt = typeof at === 'string' ? Date.parse(at) : NaN;
+  const cachedAt = Date.parse(cached.updatedAt);
+  return Number.isFinite(fetchedAt) && !(cachedAt > fetchedAt) ? fetched : Number.isFinite(cachedAt) ? cached : fetched;
+}
+
 export function SettingsHome() {
   const { t } = useTheme();
   const router = useRouter();
@@ -88,8 +111,13 @@ export function SettingsHome() {
   const [confirm, setConfirm] = useState<{ unsynced: number; photos: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [editCalories, setEditCalories] = useState(false);
+  const [editProtein, setEditProtein] = useState(false);
   const [savingTarget, setSavingTarget] = useState(false);
   const [targetNote, setTargetNote] = useState<string | null>(null);
+  // Step ceiling (Research #522 S3): offered only while the server stores it
+  const stepCapOn = useAppConfig((c) => c.stepRampCap);
+  const [editStepCap, setEditStepCap] = useState(false);
+  const [savingStepCap, setSavingStepCap] = useState(false);
   // "Update targets" (targets-v2.md §3; PM): always here while the user is on version 1
   const targetsUpdate = useTargetsUpdate();
   const [updatingTargets, setUpdatingTargets] = useState(false);
@@ -111,7 +139,7 @@ export function SettingsHome() {
   const cached = useProfile((s) => s.profile);
   const pendingPatch = useProfilePatch((s) => s.record?.patch ?? null);
   const changePending = pendingPatch !== null && Object.keys(pendingPatch).length > 0;
-  const source = changePending ? cached : me && me !== 'offline' ? me.profile : cached;
+  const source = changePending ? cached : newerProfile(me && me !== 'offline' ? me.profile : null, cached);
   const targets = targetSummary(source as Record<string, unknown> | null);
   const targetSub = (field: 'calorieTarget' | 'proteinTargetG', usual: string) =>
     pendingPatch && field in pendingPatch ? settingsCopy['settings.savePending'] : usual;
@@ -136,6 +164,42 @@ export function SettingsHome() {
       setSavingTarget(false);
     }
   };
+  const proteinOverride = typeof (source as { proteinTargetG?: unknown } | null)?.proteinTargetG === 'number';
+  const saveProtein = async (requested: number | null) => {
+    setSavingTarget(true);
+    try {
+      const r = await saveProteinTarget(db, requested);
+      if (r === 'invalid' || r === 'failed') setTargetNote(checkinCopy['checkin.saveFailed']);
+      else setTargetNote(requested === null ? null : settingsCopy['settings.protein.saved'].replace('{n}', String(requested)));
+      if (r !== 'failed') setEditProtein(false);
+      // The rows read the fresh /api/me copy when nothing is pending: fetch it again after a send
+      if (r === 'sent') {
+        await getMe()
+          .then(setMe)
+          .catch(() => undefined);
+      }
+    } finally {
+      setSavingTarget(false);
+    }
+  };
+  const stepCapStored = (source as { stepRampCap?: unknown } | null)?.stepRampCap;
+  // Clamped as the check-in clamps it (stepRampCapOf), so the row never shows a ceiling the ramp won't use
+  const stepCap = stepRampCapOf(typeof stepCapStored === 'number' ? stepCapStored : null);
+  const saveStepCap = async (n: number) => {
+    setSavingStepCap(true);
+    try {
+      const r = await saveProfileChange(db, { stepRampCap: n });
+      if (r === 'invalid' || r === 'failed') setTargetNote(checkinCopy['checkin.saveFailed']);
+      else setEditStepCap(false);
+      if (r === 'sent') {
+        await getMe()
+          .then(setMe)
+          .catch(() => undefined);
+      }
+    } finally {
+      setSavingStepCap(false);
+    }
+  };
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
   const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0, photos: bodyPhotoCount() });
@@ -157,6 +221,16 @@ export function SettingsHome() {
       busy={savingTarget}
       onSave={(v) => void saveCalories(v)}
       onDismiss={() => setEditCalories(false)}
+    />
+  ) : null;
+
+  const proteinSheet = editProtein ? (
+    <ProteinTargetSheet
+      current={targets ? parseInt(targets.protein, 10) : null}
+      override={proteinOverride}
+      busy={savingTarget}
+      onSave={(v) => void saveProtein(v)}
+      onDismiss={() => setEditProtein(false)}
     />
   ) : null;
 
@@ -193,6 +267,8 @@ export function SettingsHome() {
       overlay={
         sheet ??
         caloriesSheet ??
+        proteinSheet ??
+        (editStepCap ? <StepCapSheet current={stepCap} busy={savingStepCap} onPick={(n) => void saveStepCap(n)} onDismiss={() => setEditStepCap(false)} /> : null) ??
         (updatingTargets && targetsUpdate ? (
           <TargetsUpdateSheet
             db={db}
@@ -250,8 +326,20 @@ export function SettingsHome() {
           title="Protein"
           sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
-          last={!targetsUpdate}
+          onPress={targets ? () => setEditProtein(true) : undefined}
+          last={!stepCapOn && !targetsUpdate}
         />
+        {stepCapOn ? (
+          <Row
+            testID="step-cap-row"
+            icon="directions_walk"
+            title={stepCapCopy.row}
+            sub={pendingPatch && 'stepRampCap' in pendingPatch ? settingsCopy['settings.savePending'] : stepCapCopy.rowSub}
+            value={groupThousands(stepCap)}
+            onPress={() => setEditStepCap(true)}
+            last={!targetsUpdate}
+          />
+        ) : null}
         {targetsUpdate ? (
           <Row
             testID="targets-update-row"
@@ -270,7 +358,7 @@ export function SettingsHome() {
       ) : null}
 
       {medicationRowShown(me && me !== 'offline' ? me.profile : null) ? (
-        <MedicationRow db={db} profile={(changePending ? cached : me && me !== 'offline' ? me.profile : cached) as Record<string, unknown> | null} />
+        <MedicationRow db={db} profile={source as Record<string, unknown> | null} />
       ) : null}
 
       <Section title="Food">
@@ -288,6 +376,9 @@ export function SettingsHome() {
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
         <OnePageRow />
         <WarmupSetsRow />
+        <BodyFigureRow />
+        <MusicButtonsRow />
+        <TickVibrateRow />
         <CheckInReminderRow />
       </Section>
 

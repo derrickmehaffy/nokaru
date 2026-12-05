@@ -52,7 +52,7 @@ const SAM: Profile = {
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
+  startWeightKg: 72,
   goalWeightKg: 70,
   startDate: '2026-11-24',
   calorieTarget: null,

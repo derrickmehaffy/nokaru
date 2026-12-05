@@ -16,6 +16,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { foodNumbers, nutrientsText } from './draft';
 import { deleteFood, filterFoods, foodsList, foodUsesText, MAX_MY_FOODS, usePendingFoodDelete } from './logic';
 import { ScanBarcodeButton } from './barcode/ScanBarcodeButton';
+import { errorKind } from '@/features/meal/logSafe';
 
 /** Route `/foods`: My foods, most used first, with search (my-foods.md §2). */
 export function FoodsScreen() {
@@ -38,8 +39,10 @@ export function FoodsScreen() {
     setHidden((h) => new Set(h).add(id));
     showToast('Food deleted', unhide, () => {
       deleteFood(db, id)
-        .catch((e: unknown) => console.warn('foods: could not delete', e))
-        .finally(unhide);
+        .catch((e: unknown) => {
+          console.warn('foods: could not delete', errorKind(e));
+          unhide();
+        });
     });
   };
   const removeRef = useRef(remove);

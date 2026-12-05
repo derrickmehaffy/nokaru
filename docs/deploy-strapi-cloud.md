@@ -24,7 +24,10 @@ echo "END_USERS_SECRET=$(openssl rand -base64 48)"
 
 ## 2. Create the project
 
-In Strapi Cloud, **Create project** → GitHub → repository `derrickmehaffy/nokaru`, branch `main`.
+In Strapi Cloud, **Create project** → GitHub → repository `derrickmehaffy/nokaru`, branch
+`production`. Cloud deploys `production`, never `main` directly: merging to main deploys nothing, and
+the server goes live when the PM promotes main and merges the promotion PR
+([ops/production-branch.md](ops/production-branch.md)). Before that branch existed, this was `main`.
 Then, under **Show advanced settings**:
 
 | Setting | Value |
@@ -88,10 +91,38 @@ Optional, with their defaults:
 curl https://YOUR-PROJECT.strapiapp.com/api/health
 ```
 
-That should answer `{"ok":true,"strapiVersion":"0.0.0-experimental.…","serverTime":"…","commit":"…"}`.
-`commit` is the short SHA of the build that's running: compare it with the latest commit on `main`
-to see whether a deploy has landed (`unknown` if the build couldn't tell; see
-[`contracts/health.md`](contracts/health.md)).
+That should answer `{"ok":true,"strapiVersion":"0.0.0-experimental.…","serverTime":"…","commit":"…","source":"sha256:…"}`.
+**Whether a deploy has landed** is production-verify's job: after every push to `production` it
+waits for `source` (the server's fingerprint of its own code) to equal the fingerprint of
+production's head, and says why if it doesn't (Actions → production-verify). By hand:
+`node server/scripts/source-fingerprint.mjs server` on a clean checkout of `production` gives the
+expected value. `commit` is often `unknown` on Cloud, so don't compare it with a branch; see
+[`contracts/health.md`](contracts/health.md).
+
+**When `source` never matches** (production-verify times out with a different value), Cloud's
+build changed a fingerprinted file. To find which folder: set `NOKARU_HEALTH_PARTS=1` in Cloud's
+variables (no redeploy needed; it's read per request), then from a clean checkout of `production`:
+
+```bash
+diff <(curl -s 'https://YOUR-PROJECT.strapiapp.com/api/health?parts=1' | jq -S .sourceParts) <(node server/scripts/source-fingerprint.mjs --parts server | jq -S .sourceParts)
+```
+
+Each differing part is a folder (down to `src/api/<type>`) or a file Cloud added, removed or
+rewrote. Unset `NOKARU_HEALTH_PARTS` afterwards. To name the exact file:
+
+1. **The owner** opens the Cloud build log of that deploy (Strapi Cloud → project → Deployments →
+   the deploy → build logs) and copies **every line containing `[build-info]`**: one `files`
+   line, one `file` line per source file (about 860), and the `commit … source …` line. They're
+   paths and SHA-256 hashes only. Save them to a file (`cloud-build.log`), or paste them to the PM.
+2. **Anyone** runs, from a clean checkout of `production`:
+
+   ```bash
+   diff <(grep -o '\[build-info\] files\? .*' cloud-build.log | sort) <(node server/scripts/source-fingerprint.mjs --list server | grep '^\[build-info\]' | sort)
+   ```
+
+   Each differing line is a file Cloud added, removed or rewrote (`files` also shows if the count
+   changed). Both sides are sorted, so lines the log viewer interleaved don't show up as
+   differences; a copy cut short shows as missing lines and a different `files` count.
 
 ```bash
 curl https://YOUR-PROJECT.strapiapp.com/.well-known/assetlinks.json

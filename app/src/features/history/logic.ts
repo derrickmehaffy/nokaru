@@ -18,6 +18,14 @@ const utc = (date: string) => {
 };
 /** `date` plus `n` calendar days (n may be negative); no timezone involved. */
 export const addDays = (date: string, n: number): string => new Date(utc(date) + n * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * How far back History can add to a day (a forgotten meal, a weigh-in, a day off): the server
+ * refuses a new record dated more than a year from its today (#245, date_out_of_range), so the
+ * app stops a little inside that. Older days are still shown; deleting stays possible.
+ */
+export const BACKFILL_DAYS = 365;
+export const canBackfill = (date: string, today: string): boolean => date >= addDays(today, -BACKFILL_DAYS);
 /** Whole days from `a` to `b` (b − a). */
 export const daysBetween = (a: string, b: string): number => Math.round((utc(b) - utc(a)) / DAY_MS);
 
