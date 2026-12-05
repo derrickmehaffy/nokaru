@@ -8,8 +8,6 @@
 export const FOOD_IDEAS_COPY = {
   title: 'Hide food suggestions',
   sub: 'Taste questions, lighter-order ideas and meal-timing lines',
-  on: 'On',
-  off: 'Off',
   /** Said once the change is in. */
   onNote: "Food suggestions are hidden. Logging works the same, and you can turn this off at any time.",
   offNote: 'Food suggestions can show again.',
