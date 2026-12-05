@@ -171,3 +171,125 @@ switch later; the server stores it now.
   - the flag;
   - the reader's refusal;
   - no tool answer carries it.
+
+## `pushupRung`: the push-up ladder's surface (proposed, 2026-12-05)
+
+Status: **proposed** (App 1, for the PM's MCP-parity list). Nothing is built until this merges.
+Build: Server owns the field, the flag and the tools; App 1 builds the app side.
+
+**What it's for:** the desk break's incline push-up sits on a six-rung ladder (#689,
+[`gym-extras.md`](../reference/gym-extras.md) §2). Today the rung is device-only (kv
+`gym.pushupRung`), so it doesn't follow the user to a new phone, and Claude can't read or change
+it. The owner wants everything the user can edit in the app reachable through the connector.
+
+| Field | Type | Rules |
+|---|---|---|
+| `pushupRung` | `wall` \| `counter` \| `desk` \| `bench` \| `knees` \| `floor`, or `null` | `null` (and absent) means **not chosen**; the app starts at `wall`. Any other value is 400 |
+
+The six ids and their order come from one shared constant, `PUSHUP_RUNGS` in `@nokaru/shared`.
+The app's copy (names, where the hands go) stays in the app.
+
+- **Writes:**
+  - a `PUT` that **leaves it out keeps it**, like `stepRampCap`, so an older app never resets it;
+    a `PUT` that sends it, `null` included, sets it;
+  - `PATCH` changes it like any field;
+  - the profile always answers it, `null` until set.
+- **The app:**
+  - **With `pushupRung: true`** (below), the server's value is the rung:
+    - a surface pick or a ladder answer sends `{ pushupRung }` through the offline profile patch;
+    - the kv value stays as the offline cache;
+    - `profileInputOf` doesn't copy it from a fetched profile (as for `targetsVersion`).
+  - **The first time the flag is seen:**
+    - if the server answers `null` and kv holds a rung, the app sends that rung once, so the owner
+      keeps his place;
+    - if the server already has a rung, it wins and overwrites kv.
+  - **Without the flag:** today's kv-only behaviour, unchanged.
+- **Announced:** `GET /api/app-config` answers **`pushupRung: true`**, a literal `true`. Without it,
+  the app never sends the field, because an older server's `PATCH` refuses an unknown key and its
+  `PUT` drops it silently.
+- **No migration:** it's a new nullable enum column, and existing rows read `null`.
+- **Account deletion** removes it with the profile.
+
+### On the connector
+
+- **Read (`gym: read`):** a new tool, **`get_pushup_rung`**, answers `{ rung, step, of }`:
+  - for example `{ "rung": "counter", "step": 2, "of": 6 }`;
+  - `null` when not chosen, with `step` 1 (the app's start);
+  - no other profile field;
+  - its own tool rather than a key on `get_gym`, which describes the default gym and is unrelated.
+  - The connector's profile reader stays an **allow-list** (`PROFILE_CONNECTOR_FIELDS`, Security on
+    #579): `pushupRung` joins it **for `gym` grants only**. Every other grant is refused, as for an
+    unknown field.
+- **Write, if Security agrees (`gym: write`):** **`set_pushup_rung { rung }`**.
+  - **Input:** one of the six ids. **No `null`:** clearing is app-only.
+  - **Rule:** the rung is set as given; it never checks the ladder rule. The rule needs the
+    user's own answer after the sets, and moving a rung by hand in the app ("Change surface")
+    doesn't check it either.
+  - **The first gym write tool:**
+    - **The area's highest level becomes `write`**, so the presets and Advanced offer it.
+    - **Existing grants keep `gym: read`**, since a grant stores its levels and a raise above the
+      ceiling needs fresh consent (`mcp-write.md` §2). Nothing is widened silently.
+    - **Consent wording** gains one line under Gym: "Change your push-up surface".
+  - **Caps:** it counts toward the 50-a-day per grant and 100-a-day per user write caps
+    (`mcp-write.md` §5). No model spend.
+  - **Undo:** an `mcp-change` row (`mcp-write.md` §6) holds the rung before the call and the
+    profile's `updatedAt` after it, so Undo in Settings › Claude access restores it. A later change
+    in the app makes the undo stale, as for meals.
+  - **Marker:** the profile has no per-entry marker. Instead, the push-up screen shows a quiet
+    "Changed by Claude" under the surface line until the user next picks or answers. It needs one
+    server-owned field, `pushupRungBy` (`mcp` or null): set only by `set_pushup_rung`, cleared by any
+    app write of `pushupRung`, and stripped from app input as `owner` is. **Security's call:**
+    keep this marker, or rely on the undo row alone for a preference.
+  - **Annotations:** `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`.
+  - **Voice:** the gym voice connector (`mcp-live-gym.md`) is unchanged. The rung is a setting, not
+    a live-session command.
+
+### Design review
+
+1. **What the server can't tell apart:** a user who never opened the ladder from one who is on the
+   wall and never answered. Both read as the wall in the app, and as `null` with step 1 on the
+   connector. It also can't tell a rung moved by the rule from one picked by hand, and it doesn't
+   need to.
+2. **Older apps:**
+   - An app ≤ 1.8 (kv only) never sends the field, and its `PUT` keeps it. On that phone the rung
+     stays the kv one, so two phones on different versions can disagree. That's accepted, since the
+     owner uses the current app.
+   - An older **server** answers no flag, so the newer app stays on kv.
+3. **Offline:** the field goes with the profile's usual offline patch, and kv answers meanwhile.
+   Last write wins on the field (a `PATCH` sends only this field, so it never overwrites another
+   field's newer edit).
+   - **Edits on two devices:** the later write wins.
+   - **A Claude write while the phone is offline:** the phone's next pull brings it unless the phone
+     queued its own change, which then wins, as for meals.
+4. **Abuse and caps:**
+   - A closed set of six values, with no free text.
+   - The write tool is behind `gym: write` and the existing per-grant and per-user daily write caps.
+   - It can't touch any other profile field: the allow-list for reads, and a one-key input for the
+     write.
+   - The worst a hijacked conversation can do is move the surface, which the user sees on the next
+     break, can change back with one tap, and can undo.
+5. **Privacy:**
+   - **New server data:** a preference, one of six surfaces. It isn't health data. It isn't in any
+     health-sensitive area and isn't logged; errors name the error kind only.
+   - **Privacy page:** under "Body and activity", one clause: "the push-up surface you're on (wall to
+     floor), if you use the desk break".
+   - **Connector section:** the Gym area's read list gains it, and the "What Claude can change"
+     paragraph gains it **only if** the write is approved.
+   - **Sign-out:** it's cleared from the phone. On the server it stays with the profile.
+
+**Tests (when built):**
+- **Server:**
+  - stored and returned; values outside the six are 400;
+  - omit keeps on `PUT`, `null` clears, and `PATCH` works;
+  - the flag;
+  - `get_pushup_rung` is hidden without `gym: read`, and the reader is refused the field for any
+    other grant;
+  - and, if approved:
+    - `set_pushup_rung`: refused below `gym: write`, a bad id writes nothing, it counts toward the
+      caps, and undo restores the earlier value;
+    - `pushupRungBy`: stripped from app input, set by the tool, and cleared by an app write.
+- **App:**
+  - the first-flag seed in both directions (server `null` with kv set; server set);
+  - a pick or an answer sends one `PATCH` with only `pushupRung`;
+  - no send without the flag;
+  - with the flag, the account guard still clears kv, and the next pull brings the rung back.
