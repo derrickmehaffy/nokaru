@@ -267,7 +267,7 @@ describe('a manual protein target (1.8, owner request)', () => {
     expect(useProfile.getState().profile?.proteinTargetG).toBe(150);
   });
 
-  it('Save is off outside 20 to 400 g; "150 g" typed with its unit is fine', async () => {
+  it('Save is off outside 20 to 400 g, on at 20 and 400; "150 g" typed with its unit is fine', async () => {
     await openSettings();
     await fireEvent.press(proteinRow());
     const input = await screen.findByTestId('protein-input');
@@ -275,6 +275,11 @@ describe('a manual protein target (1.8, owner request)', () => {
     for (const bad of ['', '19', '401', '1.5', 'abc']) {
       await fireEvent.changeText(input, bad);
       expect(save()).toBeDisabled();
+    }
+    // The edges are in (QA 2 on #676)
+    for (const edge of ['20', '400']) {
+      await fireEvent.changeText(input, edge);
+      expect(save()).toBeEnabled();
     }
     await fireEvent.changeText(input, '150 g');
     expect(save()).toBeEnabled();
