@@ -24,7 +24,8 @@ promotion PR now gets its `promotion` status on its own.
 **Fallback:** if a promotion PR shows no `promotion` status, look for a startup_failure run under
 Actions and check Policy insights. To re-judge it meanwhile, run
 `gh workflow run promotion.yml --ref production -f pr=<n>`. This is not the normal path, so tell CI
-when you need it.
+when you need it. (`scripts/promote-merge.sh` runs that same dispatch by itself when the status came
+from a `pull_request_target` run, which can't show it ran production's YAML; that's expected.)
 
 A workflow that starts using a new event needs that event added to its file's policy, or the event
 is blocked.
