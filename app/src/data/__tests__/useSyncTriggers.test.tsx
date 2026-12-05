@@ -6,6 +6,7 @@ import { useSyncStatus } from '../../state/syncStatus';
 import type { Db } from '../db';
 import { setBeforeFlush, syncAll } from '../sync';
 import { flushProfileChanges } from '../../features/checkin/profileSync';
+import { flushFoodProfileIfOn } from '../../features/foodProfile/store';
 import { flushRung } from '../../features/gym/rungSync';
 import { ENQUEUE_DEBOUNCE_MS, FOREGROUND_INTERVAL_MS, useSyncTriggers } from '../useSyncTriggers';
 
@@ -15,6 +16,8 @@ jest.mock('../sync', () => ({
 }));
 // The profile step it registers (its own suite: features/checkin/__tests__/profilePatch.test.ts)
 jest.mock('../../features/checkin/profileSync', () => ({ flushProfileChanges: jest.fn() }));
+// The food profile's pending answers next (its own suite: features/foodProfile/__tests__/store.test.ts)
+jest.mock('../../features/foodProfile/store', () => ({ flushFoodProfileIfOn: jest.fn(async () => ({ result: 'none' })) }));
 // The push-up rung step after it (its own suite: features/gym/__tests__/rungSync.test.ts)
 jest.mock('../../features/gym/rungSync', () => ({ flushRung: jest.fn(async () => undefined) }));
 
@@ -76,6 +79,18 @@ describe('useSyncTriggers', () => {
     await step(db, api, { onForbidden: jest.fn() });
     expect(flushRung).toHaveBeenCalledWith(api);
     expect(order).toEqual(['profile', 'rung']);
+  });
+
+  it('the same step sends the food profile\'s pending answers between the profile and the rung', async () => {
+    const order: string[] = [];
+    (flushProfileChanges as jest.Mock).mockImplementationOnce(async () => void order.push('profile'));
+    (flushFoodProfileIfOn as jest.Mock).mockImplementationOnce(async () => void order.push('foodProfile'));
+    (flushRung as jest.Mock).mockImplementationOnce(async () => void order.push('rung'));
+    const step = (setBeforeFlush as jest.Mock).mock.calls[0][0] as (d: Db, a: unknown, o: object) => Promise<unknown>;
+    const onForbidden = jest.fn();
+    await step(db, api, { onForbidden });
+    expect(flushFoodProfileIfOn).toHaveBeenCalledWith(api, onForbidden);
+    expect(order).toEqual(['profile', 'foodProfile', 'rung']);
   });
 
   it('syncs on foreground, on reconnect, after an enqueue and every 5 min while active', async () => {
