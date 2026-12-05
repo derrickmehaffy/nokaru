@@ -4,6 +4,7 @@
  * code or hash, and the app parses only the fields it shows: nothing else can reach the screen.
  */
 import { z } from 'zod';
+import { PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
@@ -144,6 +145,15 @@ const ChangeSchema = z.object({
     .object({ sessionClientId: z.string().nullable().optional(), status: z.enum(['pending', 'applied', 'refused']).nullable() })
     .nullable()
     .optional(),
+  /**
+   * Push-up surface items only (#704): the rung before Claude's change and the one it set. Rung ids,
+   * no numbers. A value the app doesn't know reads as absent (the row isn't dropped).
+   */
+  pushupRung: z
+    .object({ from: PushupRungSchema.nullable(), to: PushupRungSchema })
+    .nullable()
+    .optional()
+    .catch(undefined),
 });
 export type ClaudeChange = z.infer<typeof ChangeSchema>;
 /** The server's page size cap (requirement 22). */
