@@ -13,10 +13,10 @@ export const kgToLb = (kg: number): number => kg / KG_PER_LB;
 
 /**
  * Pounds to kilograms, rounded to 3 dp: what is stored. Every tenth of a pound survives the
- * round trip (`kgToLb(lbToKg(200.4))` rounds to 200.4), since 0.001 kg is under 0.0023 lb.
+ * round trip (`kgToLb(lbToKg(150.4))` rounds to 150.4), since 0.001 kg is under 0.0023 lb.
  */
 export const lbToKg = (lb: number): number => round(lb * KG_PER_LB, 3);
 
-/** `'200.4 lb'` or `'90.9 kg'`: one decimal, in the user's units. */
+/** `'150.4 lb'` or `'68.2 kg'`: one decimal, in the user's units. */
 export const formatWeight = (kg: number, units: Units): string =>
   units === 'imperial' ? `${round(kgToLb(kg), 1).toFixed(1)} lb` : `${round(kg, 1).toFixed(1)} kg`;

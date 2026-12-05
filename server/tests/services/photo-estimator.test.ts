@@ -44,7 +44,7 @@ const labelOutput: ModelPhotoEstimate = {
   kind: 'label',
   label: { servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20 },
 };
-const scaleOutput: ModelPhotoEstimate = { ...base, kind: 'scale', scale: { value: 200.4, unit: 'lb' } };
+const scaleOutput: ModelPhotoEstimate = { ...base, kind: 'scale', scale: { value: 150.4, unit: 'lb' } };
 
 let image: EncodedImage;
 beforeAll(async () => {
@@ -79,9 +79,9 @@ describe('each kind maps to a PhotoEstimate', () => {
 
   it('scale: the value as shown, with weightKg converted', async () => {
     const { result } = await estimate({ kind: 'ok', output: scaleOutput });
-    expect(result).toMatchObject({ status: 'ok', estimate: { kind: 'scale', value: 200.4, unit: 'lb', weightKg: 90.9 } });
-    const kg = await estimate({ kind: 'ok', output: { ...base, kind: 'scale', scale: { value: 82.35, unit: 'kg' } } });
-    expect(kg.result).toMatchObject({ estimate: { value: 82.35, unit: 'kg', weightKg: 82.35 } });
+    expect(result).toMatchObject({ status: 'ok', estimate: { kind: 'scale', value: 150.4, unit: 'lb', weightKg: 68.22 } });
+    const kg = await estimate({ kind: 'ok', output: { ...base, kind: 'scale', scale: { value: 59.67, unit: 'kg' } } });
+    expect(kg.result).toMatchObject({ estimate: { value: 59.67, unit: 'kg', weightKg: 59.67 } });
   });
 
   it('unknown: the reason', async () => {

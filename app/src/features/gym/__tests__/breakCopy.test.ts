@@ -55,9 +55,17 @@ describe('the desk break copy', () => {
     expect(copy['break.pushup.held']).not.toMatch(/doctor|warning|stop|held|danger|urgent|medical/i);
   });
 
-  it('digits only in the row (2–5 min) and the push-up dose (1–2 sets)', () => {
+  it("digits only in the row (2–5 min), the push-up dose and the ladder's rule (12, 2–3 left, under 8)", () => {
     const withDigits = BREAK_KEYS.filter((k) => /\d/.test(copy[k].replace(/\{[^}]+\}/g, '')));
-    expect(withDigits.sort()).toEqual(['break.pushup.dose', 'break.pushup.dose.a11y', 'break.row', 'break.row.a11y']);
+    expect(withDigits.sort()).toEqual([
+      'break.ladder.down',
+      'break.ladder.up',
+      'break.pushup.dose',
+      'break.pushup.dose.a11y',
+      'break.pushup.set',
+      'break.row',
+      'break.row.a11y',
+    ]);
   });
 
   it('pain is left to the extra\'s stop rule: no break string names it', () => {

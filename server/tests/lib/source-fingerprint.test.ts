@@ -4,6 +4,7 @@
  * only read by /api/health; one script CI runs from a checkout to get the same value.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,16 @@ import { buildSource, resetBuildCommit } from '../../src/lib/build-info';
 
 const SERVER = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(SERVER, 'scripts', 'source-fingerprint.mjs');
-type Mod = { INCLUDE: string[]; SKIP_DIRS: Set<string>; sourceFiles(root: string): string[]; sourceFingerprint(root: string): string };
+type Entry = { path: string; sha256: string };
+type Mod = {
+  INCLUDE: string[];
+  SKIP_DIRS: Set<string>;
+  sourceFiles(root: string): string[];
+  sourceFingerprint(root: string): string;
+  sourceEntries(root: string): Entry[];
+  fingerprintOf(entries: Entry[]): string;
+  listLines(entries: Entry[]): string[];
+};
 let mod: Mod;
 beforeAll(async () => {
   mod = (await import(SCRIPT)) as Mod;
@@ -86,6 +96,36 @@ describe('the fingerprint', () => {
   it('the CLI prints the same value as the function, for a folder given or its own', () => {
     expect(execFileSync(process.execPath, [SCRIPT, dir]).toString().trim()).toBe(mod.sourceFingerprint(dir));
     expect(execFileSync(process.execPath, [SCRIPT]).toString().trim()).toBe(mod.sourceFingerprint(SERVER));
+  });
+
+  it('--list prints a count and one line per hashed file, and the value rebuilt from those lines is the fingerprint', () => {
+    const out = execFileSync(process.execPath, [SCRIPT, '--list', dir]).toString().trim().split('\n');
+    const value = out.pop();
+    expect(value).toBe(mod.sourceFingerprint(dir));
+    expect(out[0]).toBe('[build-info] files 4');
+    const files = out.slice(1).map((line) => {
+      const m = /^\[build-info\] file ([0-9a-f]{64}) (.+)$/.exec(line);
+      expect(m).not.toBeNull();
+      return { path: m![2], sha256: m![1] };
+    });
+    expect(files.map((f) => f.path)).toEqual(mod.sourceFiles(dir));
+    expect(files).toHaveLength(4);
+    // The list is the value's own input: hashing the listed lines gives the fingerprint
+    const rebuilt = `sha256:${createHash('sha256').update(files.map((f) => `${f.path}\0${f.sha256}\n`).join('')).digest('hex')}`;
+    expect(rebuilt).toBe(value);
+    expect(mod.fingerprintOf(mod.sourceEntries(dir))).toBe(value);
+    // The folder may come before or after --list
+    expect(execFileSync(process.execPath, [SCRIPT, dir, '--list']).toString()).toBe(execFileSync(process.execPath, [SCRIPT, '--list', dir]).toString());
+  });
+
+  it('a host that changes or adds a file differs from --list by exactly that line (and the count)', () => {
+    const before = mod.listLines(mod.sourceEntries(dir));
+    writeFileSync(path.join(dir, 'config/server.ts'), 'export default { host: 1 };\n');
+    writeFileSync(path.join(dir, 'config/extra.ts'), '');
+    const after = mod.listLines(mod.sourceEntries(dir));
+    const changed = after.filter((line) => !before.includes(line));
+    expect(changed.map((line) => line.replace(/ [0-9a-f]{64} /, ' <sha> '))).toEqual(['[build-info] files 5', '[build-info] file <sha> config/extra.ts', '[build-info] file <sha> config/server.ts']);
+    expect(after.join('\n')).not.toContain('host: 1');
   });
 
   it('a folder that is not a server folder fails, with a non-zero exit, rather than hashing nothing', () => {
