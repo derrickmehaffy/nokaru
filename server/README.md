@@ -1,7 +1,7 @@
 # Nokaru server
 
 Strapi 5 on the experimental core build
-(`0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123`), with the end-users plugin
+(`0.0.0-experimental.1677faee8a888398519c2e721228bb596101efc9`), with the end-users plugin
 (Better Auth) vendored at `src/plugins/end-users/` (see its `VENDORED.md`). It serves the app's
 auth, its synced data (meals, weights, saved meals, days off, workout sessions), the recipe library, and the
 Claude meal estimates. `src/shared/` is pure TypeScript that the app imports as `@nokaru/shared`.
@@ -15,7 +15,7 @@ Node 24 (`nvm use 24`).
 
 ```bash
 cd server
-cp .env.example .env      # then fill in Strapi's secrets (openssl rand -base64 48)
+scripts/local-env.sh      # a fresh dev-only .env: new secrets, AI_FAKE=1, SQLite here (--port N, --force)
 npm install
 npm run develop           # http://localhost:1337/admin
 ```

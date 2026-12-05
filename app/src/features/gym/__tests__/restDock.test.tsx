@@ -22,6 +22,7 @@ import { DRAFT_KEY } from '../draft';
 import { GymDayScreen, paneFooterEstimate, restDockEstimate } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { SETUP_SEEN_KEY } from '../setupSeen';
+import { MUSIC_BUTTONS_KEY, setMusicButtons } from '../musicButtons';
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -143,11 +144,12 @@ function placement(testID: string) {
 }
 /**
  * Words that take room (a sibling's height depends on them). Icons are left out: each is a glyph of
- * a fixed size (a check filling in, a chevron) whatever its name. The countdown is in the dock,
- * never here.
+ * a fixed size (a check filling in, a chevron) whatever its name. So is one-line text (the header's
+ * "Leg press · Set 1 of 1", task COVER): it is one line tall whatever it says. The countdown is in
+ * the dock, never here.
  */
 const textOf = (el: El): string =>
-  String(flat(el).fontFamily ?? '').startsWith(ICON_FAMILY)
+  String(flat(el).fontFamily ?? '').startsWith(ICON_FAMILY) || el.props.numberOfLines === 1
     ? ''
     : ((el.children ?? []) as (El | string)[]).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 
@@ -166,7 +168,8 @@ describe.each([
   const watched = ['toggle-leg-press-1', 'toggle-leg-press-0', 'row-chest-press', ...(wide ? [] : ['finish-save']), 'finisher-card'];
   // The dock: the rest dock on the cover (only while resting), the pane's footer at 752 (always).
   const dockId = wide ? 'gym-pane-footer' : 'rest-dock';
-  const estimateAt = (fs: number) => (wide ? paneFooterEstimate : restDockEstimate)(fs, BOTTOM_INSET);
+  // The frame pads the bottom inset (as #534's frames): the dock and its room don't count it.
+  const estimateAt = (fs: number) => (wide ? paneFooterEstimate : restDockEstimate)(fs, 0);
   /** At 752, Finish and save is the footer's last child; the footer is pinned to the pane's bottom. */
   const expectFinishPinned = () => {
     if (!wide) return;
@@ -182,7 +185,9 @@ describe.each([
     const dock = screen.getByTestId(dockId);
     expect(isInside(screen.getByTestId('rest-panel'), dock)).toBe(true);
     expectFinishPinned();
-    expect(flat(dock)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 + BOTTOM_INSET });
+    expect(flat(dock)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 });
+    // Above the bottom inset: the frame pads it, so the dock's bottom is the bar's top.
+    expect(flat(screen.getByTestId('gym-day')).paddingBottom).toBe(BOTTOM_INSET);
     // It is not in any scroll content, and it's the last thing in its container (drawn over the list).
     for (const id of ['gym-day-list', ...(wide ? ['gym-pane-scroll'] : [])]) expect(isInside(dock, screen.getByTestId(id))).toBe(false);
     const box = dock.parent as El;
@@ -229,6 +234,28 @@ describe.each([
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
     expect(screen.queryByTestId('rest-panel')).toBeNull();
     expect(pad()).toEqual(padBefore);
+  });
+
+  it('with music buttons on, the taller dock: a rest still moves nothing, and the room counts the row from the start', async () => {
+    setMusicButtons(true);
+    try {
+      await openDay();
+      const extra = wide ? 24 : 48;
+      const tall = (wide ? paneFooterEstimate(1, 0, Infinity, true) : restDockEstimate(1, 0, true));
+      expect(tall).toBeGreaterThanOrEqual(estimateAt(1) + 60);
+      expect(listContent(wide).paddingBottom).toBe(tall + extra);
+      const before = Object.fromEntries(watched.map((id) => [id, placement(id)]));
+      await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+      expect(isInside(screen.getByTestId('rest-music'), screen.getByTestId(dockId))).toBe(true);
+      expect(Object.fromEntries(watched.map((id) => [id, placement(id)]))).toEqual(before);
+      expect(listContent(wide).paddingBottom).toBe(tall + extra);
+      await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
+      expect(Object.fromEntries(watched.map((id) => [id, placement(id)]))).toEqual(before);
+      expect(listContent(wide).paddingBottom).toBe(tall + extra);
+    } finally {
+      setMusicButtons(false);
+      Storage.removeItemSync(MUSIC_BUTTONS_KEY);
+    }
   });
 
   it('a rest ending with a set left on the card moves nothing at all (skip)', async () => {
@@ -281,11 +308,13 @@ describe.each([
         height: undefined,
         maxHeight: undefined,
         overflow: undefined,
-        lines: undefined,
+        // The cover's one-row bar cuts the next exercise's name with an ellipsis (task COVER).
+        lines: v.props.testID === 'rest-next' ? 1 : undefined,
       });
     }
     expect(screen.getByTestId('rest-remaining').props.maxFontSizeMultiplier).toBe(1.6);
-    expect(flat(screen.getByTestId('rest-remaining')).fontSize).toBe(88);
+    // The cover's one-row bar shows the time at Title size; the inner pane keeps the 88 (task COVER).
+    expect(flat(screen.getByTestId('rest-remaining')).fontSize).toBe(wide ? 88 : 18);
   });
 });
 
@@ -312,7 +341,8 @@ describe('QA: Finish and save stays in view on the inner screen, however long th
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     expect(screen.getAllByTestId(/^toggle-leg-press-\d+$/).length).toBeGreaterThanOrEqual(3);
     const footer = screen.getByTestId('gym-pane-footer');
-    expect(flat(footer)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 + BOTTOM_INSET });
+    expect(flat(footer)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 });
+    expect(flat(screen.getByTestId('gym-day')).paddingBottom).toBe(BOTTOM_INSET);
     expect(isInside(screen.getByTestId('finish-save'), footer)).toBe(true);
     expect(isInside(footer, screen.getByTestId('gym-pane-scroll'))).toBe(false);
     expect(isInside(footer, screen.getByTestId('gym-pane'))).toBe(true);
@@ -321,7 +351,7 @@ describe('QA: Finish and save stays in view on the inner screen, however long th
     expect(screen.getAllByTestId('finish-save')).toHaveLength(1);
     // The scroll keeps room for the whole footer (bar and Finish), rested or not.
     const room = listContent(true).paddingBottom;
-    expect(room).toBe(paneFooterEstimate(1, BOTTOM_INSET) + 24);
+    expect(room).toBe(paneFooterEstimate(1, 0) + 24);
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     expect(isInside(screen.getByTestId('rest-panel'), footer)).toBe(true);
     expect(listContent(true).paddingBottom).toBe(room);

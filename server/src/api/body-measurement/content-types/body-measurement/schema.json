@@ -1,0 +1,129 @@
+{
+  "kind": "collectionType",
+  "collectionName": "body_measurements",
+  "info": {
+    "singularName": "body-measurement",
+    "pluralName": "body-measurements",
+    "displayName": "Body measurement",
+    "description": "One day's body measurements in cm (body-measurements.md). Health data."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "measuredAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "waistCm": {
+      "type": "decimal",
+      "min": 20,
+      "max": 250,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          4,
+          1
+        ]
+      }
+    },
+    "hipsCm": {
+      "type": "decimal",
+      "min": 20,
+      "max": 250,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          4,
+          1
+        ]
+      }
+    },
+    "chestCm": {
+      "type": "decimal",
+      "min": 20,
+      "max": 250,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          4,
+          1
+        ]
+      }
+    },
+    "armCm": {
+      "type": "decimal",
+      "min": 20,
+      "max": 250,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          4,
+          1
+        ]
+      }
+    },
+    "thighCm": {
+      "type": "decimal",
+      "min": 20,
+      "max": 250,
+      "columnType": {
+        "type": "decimal",
+        "args": [
+          4,
+          1
+        ]
+      }
+    },
+    "armSide": {
+      "type": "enumeration",
+      "enum": [
+        "left",
+        "right"
+      ]
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "body_measurements_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "body_measurements_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
+}

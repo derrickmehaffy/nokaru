@@ -1,0 +1,100 @@
+{
+  "kind": "collectionType",
+  "collectionName": "user_recipes",
+  "info": {
+    "singularName": "user-recipe",
+    "pluralName": "user-recipes",
+    "displayName": "User recipe",
+    "description": "A user's own private recipe (docs/contracts/user-recipes.md). Never public."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "title": {
+      "type": "string",
+      "required": true,
+      "maxLength": 120
+    },
+    "summary": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "source": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "ingredients": {
+      "type": "json",
+      "required": true
+    },
+    "steps": {
+      "type": "json"
+    },
+    "servings": {
+      "type": "decimal",
+      "required": true,
+      "columnType": {
+        "type": "decimal",
+        "args": [6, 2]
+      }
+    },
+    "prepMinutes": {
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "max": 1440
+    },
+    "tags": {
+      "type": "json"
+    },
+    "caloriesPerServing": {
+      "type": "integer",
+      "min": 1,
+      "max": 5000
+    },
+    "proteinPerServing": {
+      "type": "decimal",
+      "columnType": {
+        "type": "decimal",
+        "args": [5, 1]
+      }
+    },
+    "estimate": {
+      "type": "json"
+    },
+    "estimateKey": {
+      "type": "string",
+      "maxLength": 64,
+      "private": true
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "user_recipes_sync_cursor_idx",
+      "columns": ["updated_at", "document_id"]
+    }
+  ]
+}

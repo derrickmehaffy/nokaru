@@ -63,12 +63,12 @@ const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
   startWeightKg: lbToKg(220.4),
-  goalWeightKg: 82,
+  goalWeightKg: 70,
   startDate: '2026-11-21',
   calorieTarget: null,
   proteinTargetG: null,
@@ -221,6 +221,15 @@ describe('Progress: weight', () => {
     expect(rows).toHaveLength(7);
     expect(rows[0]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 27: 216\.5 lb/));
     expect(rows[6]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 21: 219\.5 lb/));
+  });
+
+  it('a weigh-in from Health Connect is labelled as one (P3)', async () => {
+    db.insert(weightEntries)
+      .values({ clientId: 'hc1', documentId: 'w-hc1', updatedAt: '2026-11-27T15:00:00.000Z', measuredAt: '2026-11-27T15:00:00.000Z', localDate: '2026-11-27', weightKg: 99, source: 'health_connect', externalId: 'rec-1' })
+      .run();
+    await renderProgress();
+    expect(screen.getByText('via Health Connect')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('weigh-in')[0]).toHaveProp('accessibilityLabel', expect.stringContaining('via Health Connect'));
   });
 
   it('refuses a weight that is not a number in range, and writes nothing', async () => {

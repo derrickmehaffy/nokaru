@@ -22,6 +22,7 @@ import { createDraft, DRAFT_KEY, saveDraft } from '@/features/gym/draft';
 import { lastUsedBySlot } from '@/features/gym/lastUsed';
 import { createGym, listGyms, updateGym } from '@/features/gyms/data';
 import { deviceCurrency, firstWeekday, uses24hClock } from '@/features/gyms/locale';
+import { UNDO_TOAST_MS } from '@/features/gyms/notice';
 import { gyms, type GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
@@ -383,7 +384,8 @@ describe('Gym detail', () => {
     expect(screen.getByRole('button', { name: 'Change' })).toBeOnTheScreen();
   });
 
-  it('with no screen reader, the toast with Change goes after 6 s', async () => {
+  it('with no screen reader, the toast with Change is still up at 9.9 s and goes after 10 s (UNDO_TOAST_MS)', async () => {
+    expect(UNDO_TOAST_MS).toBe(10_000);
     const a = addGym('Downtown');
     addGym('Hotel', { preset: 'hotel' });
     await openDetail(a);
@@ -391,7 +393,12 @@ describe('Gym detail', () => {
     await fireEvent.press(within(screen.getByTestId('gym-delete-panel')).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Hotel is now your default')).toBeOnTheScreen();
     await act(async () => {
-      jest.advanceTimersByTime(6300);
+      jest.advanceTimersByTime(9_900);
+    });
+    expect(screen.getByText('Hotel is now your default')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Change' })).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(100);
     });
     expect(screen.queryByText('Hotel is now your default')).toBeNull();
   });
@@ -406,9 +413,9 @@ describe('Gym detail', () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
       await fireEvent.press(within(screen.getByTestId('gym-delete-panel')).getByRole('button', { name: 'Delete' }));
       expect(await screen.findByText('Hotel is now your default')).toBeOnTheScreen();
-      // Past the 6 s a toast with an action normally stays for (renderRouter's fake timers).
+      // Well past the 10 s a toast with an action normally stays for (renderRouter's fake timers).
       await act(async () => {
-        jest.advanceTimersByTime(6300);
+        jest.advanceTimersByTime(UNDO_TOAST_MS * 3);
       });
       expect(screen.getByText('Hotel is now your default')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: 'Change' })).toBeOnTheScreen();

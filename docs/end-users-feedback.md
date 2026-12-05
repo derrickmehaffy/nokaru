@@ -8,8 +8,9 @@ assumes no knowledge of the app that wrote it.
 - **Who wrote this:** a production Strapi 5 app that uses the plugin for all of its end users: a
   mobile app with **Bearer tokens only** (no cookies), and email and password sign-in.
 - **Exact versions in use:**
-  - Strapi core and every `@strapi/*` package at `0.0.0-experimental.898ca17fdc380f670f306be159b15cd4ef13f123`
-    (strapi/strapi commit `898ca17fdc380f670f306be159b15cd4ef13f123`, draft PR strapi/strapi#28503);
+  - Strapi core and every `@strapi/*` package at `0.0.0-experimental.1677faee8a888398519c2e721228bb596101efc9`
+    (strapi/strapi commit `1677faee8a888398519c2e721228bb596101efc9`, draft PR strapi/strapi#28503;
+    `898ca17` before 2026-12-01, the plugin unchanged between the two but for `publishConfig`);
   - the plugin **vendored byte-for-byte** from that commit (`packages/plugins/end-users`), with
     **no local patches**;
   - `better-auth` and `@better-auth/core` **1.7.14**, `@better-auth/utils` 0.5.1; Node 24.
@@ -438,9 +439,9 @@ assumes no knowledge of the app that wrote it.
 
 ## Local patches
 
-None. Nothing under the vendored plugin differs from upstream `898ca17`, and
+None. Nothing under the vendored plugin differs from upstream `1677fae`, and
 `server/patches/end-users/` doesn't exist: every workaround above is a host-side shim, not a patch.
-A future patch would be committed there as `NNN-<slug>.patch` (a diff against `898ca17`) and
+A future patch would be committed there as `NNN-<slug>.patch` (a diff against `1677fae`) and
 referenced from its entry.
 
 ---

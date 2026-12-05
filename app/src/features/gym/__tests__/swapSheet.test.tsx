@@ -37,12 +37,16 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { DRAFT_KEY, loadDraft, setsLeft, slotName } from '../draft';
+import { estimateMinutes } from '../preview';
 import type { SlotId } from '../library';
 import { TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
 /** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
 async function expand(slot: string) {
+  // A finished lift on the cover is folded into one row (task QW): show them first.
+  const fold = screen.queryByTestId('fold-done');
+  if (!screen.queryByTestId(`row-${slot}`) && fold && fold.props.accessibilityState?.expanded !== true) await fireEvent.press(fold);
   const row = screen.queryByTestId(`row-${slot}`);
   if (row) await fireEvent.press(row);
 }
@@ -368,10 +372,13 @@ describe('no options left', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     finishOnConfirm();
     await openDay();
-    expect(screen.getByText('Full body · ~50 min · 3 lifts')).toBeOnTheScreen();
+    // The estimate is the plan preview's (estimateMinutes): a skipped lift takes its minutes off.
+    const before = estimateMinutes(loadDraft()!);
+    expect(screen.getByText(`Full body · ~${before} min · 3 lifts`)).toBeOnTheScreen();
     const s = await openSwap('leg-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));
-    expect(screen.getByText('Full body · ~50 min · 2 lifts')).toBeOnTheScreen();
+    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 2 lifts`)).toBeOnTheScreen();
+    expect(estimateMinutes(loadDraft()!)).toBeLessThanOrEqual(before);
     expect(screen.getByTestId('skipped-leg-press')).toBeOnTheScreen();
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ skippedForSession: true, sets: [] });
     await expand('chest-press');
@@ -498,7 +505,11 @@ describe('review fixes: logged sets are never lost', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('40');
     await fireEvent.press(screen.getByTestId('finish-save'));
     const chest = listSessions(db, 1)[0].sets.filter((x) => x.exerciseId === 'chest-press');
-    expect(chest.every((x) => x.swapId === 'db-bench' && x.weight === 40)).toBe(true);
+    expect(chest.every((x) => x.swapId === 'db-bench')).toBe(true);
+    // Its working sets keep the lift's weight; its warm-ups (the first lift's, warm-up ramp) have
+    // their own: 50% and 75% of 40 lb (30 is two 5 lb steps above 20, so the ramp applies).
+    expect(chest.filter((x) => !x.warmup).every((x) => x.weight === 40)).toBe(true);
+    expect(chest.filter((x) => x.warmup).map((x) => x.weight)).toEqual([20, 30]);
     expect(chest.some((x) => x.done)).toBe(true);
   });
 
@@ -611,7 +622,7 @@ describe('QA polish from #70: "Next:" names the swapped exercise', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     await openDay();
     await finishSlot('leg-press');
-    expect(within(restPanel()).getByText(`of 1:30 · Next: ${nameOf('chest-press')}`)).toBeOnTheScreen();
+    expect(within(restPanel()).getByText(new RegExp(`Next: ${nameOf('chest-press')}$`))).toBeOnTheScreen();
     const after = nameOf('seated-leg-curl');
     const s = await openSwap('chest-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));

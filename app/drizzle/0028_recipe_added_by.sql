@@ -1,0 +1,1 @@
+ALTER TABLE `user_recipes` ADD `addedBy` text;

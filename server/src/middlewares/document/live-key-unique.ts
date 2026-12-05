@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
-import { acquireOwnerLock } from '../../lib/owner-lock';
+import { acquireLocalLock, sharedLockInTransaction } from '../../lib/owner-lock';
 
 /**
  * The per-user types where an owner has at most one **live** row (not tombstoned) per key, so two
@@ -12,6 +12,12 @@ export const LIVE_KEYS = {
   'api::day-off.day-off': 'localDate',
   'api::weight-entry.weight-entry': 'externalId',
   'api::check-in.check-in': 'weekOf',
+  // activity.md §1: one live import per Health Connect record (per owner; another user may hold it)
+  'api::activity-session.activity-session': 'hcRecordId',
+  // sleep.md §1: one night per wake-up date (the day-offs rule)
+  'api::sleep-night.sleep-night': 'localDate',
+  // body-measurements.md §1: one row per day measured
+  'api::body-measurement.body-measurement': 'localDate',
 } as const;
 
 type KeyedUid = keyof typeof LIVE_KEYS;
@@ -77,9 +83,11 @@ export const liveKeyUniqueMiddleware =
     if (ownerId === null || !present(key)) return next();
 
     const owner = ownerId;
-    const release = await acquireOwnerLock(`${uid}:${owner}`);
+    const release = await acquireLocalLock(`${uid}:${owner}`);
     try {
-      return await strapi.db.transaction(async ({ onCommit, onRollback }: { onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+      return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        // SEC-064: the same key across instances (Postgres), held until this transaction ends
+        await sharedLockInTransaction(strapi, trx, `${uid}:${owner}`);
         // Held until the (outer) transaction ends, whichever way
         onCommit(release);
         onRollback(release);

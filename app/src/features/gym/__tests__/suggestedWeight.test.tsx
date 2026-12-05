@@ -232,6 +232,8 @@ describe('the weight field starts at the suggestion', () => {
     await openDay();
     expect(weightOf('leg-press')).toBe('100');
     expect(screen.getByTestId('hint-leg-press')).toHaveTextContent(copy['hint.startLight']);
+    // A neutral "hold" glyph, never the upward arrow (QA nit after #221).
+    expect(screen.getByTestId('hint-icon-leg-press', { includeHiddenElements: true })).toHaveTextContent('pause_circle');
     expect(screen.queryByText(/try 105/)).toBeNull();
     expect(loadDraft()!.holdIncrease).toBe(true);
   });
@@ -257,6 +259,8 @@ describe('the weight field starts at the suggestion', () => {
     expect(weightOf('leg-press')).toBe('100');
     // It didn't start at the suggestion, so the card keeps the "Next time" hint.
     expect(line('leg-press').shown).toBe('Next time: try 105 lb');
+    // An increase keeps its upward arrow; only start light holds.
+    expect(screen.getByTestId('hint-icon-leg-press', { includeHiddenElements: true })).toHaveTextContent('trending_up');
   });
 });
 
@@ -316,6 +320,10 @@ describe('spoken units: never "lb" or "kg" in what the screen reader says', () =
     setDims({ ...dims, fontScale: 1 });
     await midSession(unit);
     await act(async () => undefined);
+    // On the cover the finished lifts are folded into one row (task QW): show them, so their rows'
+    // labels are checked too (the fold row's own label is in what's said either way).
+    const fold = screen.queryByTestId('fold-done');
+    if (fold) await fireEvent.press(fold);
     expect(screen.getByTestId('weight-cap-chest-press')).toBeOnTheScreen();
     expect(screen.getByTestId('hint-chest-press')).toBeOnTheScreen();
     const said = spokenWords();

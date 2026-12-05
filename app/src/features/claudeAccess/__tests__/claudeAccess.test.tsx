@@ -14,7 +14,7 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ClaudeAccessScreen } from '../ClaudeAccessScreen';
-import { claudeCopy, CONNECT_GUIDE_URL, relativeWhen } from '../copy';
+import { breakableHost, claudeCopy, CONNECT_GUIDE_URL, relativeWhen } from '../copy';
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
@@ -102,10 +102,10 @@ describe('Claude access', () => {
   it('lists apps with when they connected and were last used, with the Bearer token', async () => {
     server.apps = [app('g1', { includeHealthConnect: true }), app('g2', { clientHost: 'mcp.example.org', verified: false, lastUsedAt: null })];
     await renderIt();
-    expect(await screen.findByText('claude.ai')).toBeOnTheScreen();
+    expect(await screen.findByText(breakableHost('claude.ai'))).toBeOnTheScreen();
     expect(screen.getByText('Connected Nov 28 · Last used 2 h ago')).toBeOnTheScreen();
     expect(screen.getByText('Verified app · Includes Health Connect data')).toBeOnTheScreen();
-    expect(screen.getByText('mcp.example.org')).toBeOnTheScreen();
+    expect(screen.getByText(breakableHost('mcp.example.org'))).toBeOnTheScreen();
     expect(screen.getByText('Connected Nov 28 · Not used yet')).toBeOnTheScreen();
     expect(server.calls[0]).toMatchObject({ method: 'GET', path: '/api/me/connected-apps', auth: 'Bearer test-token' });
   });
@@ -116,7 +116,7 @@ describe('Claude access', () => {
       { id: 'bad', clientHost: 42 },
     ];
     await renderIt();
-    await screen.findByText('claude.ai');
+    await screen.findByText(breakableHost('claude.ai'));
     const text = JSON.stringify(screen.toJSON());
     expect(text).not.toMatch(/SECRET/);
     expect(screen.queryByTestId('claude-app-bad')).toBeNull();
@@ -131,9 +131,9 @@ describe('Claude access', () => {
     expect(calls('DELETE')).toEqual([]);
     await fireEvent.press(screen.getByRole('button', { name: 'Disconnect claude.ai' }));
     await fireEvent.press(screen.getAllByRole('button', { name: 'Disconnect' }).pop()!);
-    await waitFor(() => expect(screen.queryByText('claude.ai')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(breakableHost('claude.ai'))).toBeNull());
     expect(calls('DELETE').map((c) => c.path)).toEqual(['/api/me/connected-apps/g1']);
-    expect(screen.getByText('other.example')).toBeOnTheScreen();
+    expect(screen.getByText(breakableHost('other.example'))).toBeOnTheScreen();
   });
 
   it('Disconnect all shows only with two or more apps, asks first, then revokes all', async () => {

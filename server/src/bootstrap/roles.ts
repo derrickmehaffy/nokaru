@@ -78,8 +78,20 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::me.connected-apps.list'),
   route('api::me.connected-apps.setSharing'),
   route('api::me.connected-apps.revoke'),
+  route('api::me.connected-apps.setAreas'),
   route('api::me.connected-apps.revokeAll'),
+  route('api::me.claude-changes.list'),
+  route('api::me.claude-changes.undo'),
+  // Live gym logging (mcp-live-gym.md §2–§3): the snapshot and the commands, the caller's own only
+  route('api::live-session.live.put'),
+  route('api::live-session.live.remove'),
+  route('api::live-session.live.pending'),
+  route('api::live-session.live.result'),
   route('api::me.me.patchProfile'),
+  // The food profile (food-profile.md §4): the caller's own row only; 404 while it's off
+  route('api::food-profile.food-profile.find'),
+  route('api::food-profile.food-profile.patch'),
+  route('api::food-profile.food-profile.remove'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
   ),
@@ -88,6 +100,10 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::photo.photo.scale'),
   route('api::photo.photo.createMeal'),
   route('api::photo.photo.thumbnail'),
+  // Barcode lookup (docs/contracts/foods-barcode.md); counted per caller, nothing of theirs stored
+  route('api::food-lookup.food-lookup.lookup'),
+  // Recipe import from a link (recipe-import.md §5); counted per caller, nothing stored
+  route('api::recipe-import.recipe-import.import'),
   // Developer options: the model and tokens of the user's own estimate (spec §8.8)
   route('api::meal-entry.estimate-info.find'),
   read('api::recipe.recipe', 'find'),

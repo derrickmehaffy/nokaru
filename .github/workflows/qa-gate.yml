@@ -1,0 +1,61 @@
+name: qa-gate-evaluate
+
+# Sets the `qa-gate` commit status on a PR's head: success only when the owner account's latest
+# `QA:` comment is `QA: APPROVED <sha>` and its latest `SECURITY:` comment is `SECURITY: GO <sha>`,
+# both naming the current head (docs/ops/qa-gate.md). A push resets it to pending, because the new
+# head has no verdicts yet.
+#
+# Security (security review of #304):
+# - `pull_request_target` and `issue_comment`, so this YAML always comes from the BASE branch: a PR
+#   can't edit the workflow that judges it. Neither trigger checks out or runs PR code: the job
+#   takes .github/scripts from the DEFAULT BRANCH, on every trigger. (Not the PR's base sha: a
+#   branch cut before the gate existed has no scripts at its base, and every push failed.)
+# - A PR that changes anything under .github/ is judged normally, but is failure while auto-merge is
+#   enabled on it: such PRs are merged by hand after review (docs/ops/qa-gate.md). The status links
+#   to this run (target_url), so the hand merge can check it came from this workflow.
+# - Comment text never reaches a shell. The script reads comments from the API as JSON and calls gh
+#   with an argv array. Only the PR number (digits) is passed in through env.
+# - Only the owner account's comments run the job (numeric user id, not login); the script checks
+#   the id again. Fork PRs are skipped.
+on:
+  pull_request_target:
+    # auto_merge_*: the .github/ tripwire re-evaluates when auto-merge is turned on or off
+    types: [opened, synchronize, reopened, auto_merge_enabled, auto_merge_disabled]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: qa-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Not named qa-gate: a check run with the status's name would turn green whenever this job runs
+  # (even when it sets the status to pending) and could satisfy the required `qa-gate` by itself.
+  qa-gate-evaluate:
+    name: qa-gate-evaluate
+    if: >-
+      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.id == 8593673)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Test the gate rules
+        run: node --test .github/scripts/qa-gate.test.mjs
+      - name: Set the qa-gate status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: node .github/scripts/qa-gate.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR"

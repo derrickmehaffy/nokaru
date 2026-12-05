@@ -1,0 +1,125 @@
+{
+  "kind": "collectionType",
+  "collectionName": "activity_sessions",
+  "info": {
+    "singularName": "activity-session",
+    "pluralName": "activity-sessions",
+    "displayName": "Activity session",
+    "description": "A workout outside the gym plan (walk, run, ride…), timed in Nokaru or imported from Health Connect."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "type": {
+      "type": "enumeration",
+      "enum": ["walk", "run", "ride", "hike", "elliptical", "row", "swim", "yoga", "other"],
+      "required": true
+    },
+    "startedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "endedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "movingSeconds": {
+      "type": "integer",
+      "required": true,
+      "min": 0,
+      "max": 86400
+    },
+    "pauses": {
+      "type": "json"
+    },
+    "distanceM": {
+      "type": "decimal",
+      "min": 0,
+      "max": 1000000,
+      "columnType": {
+        "type": "decimal",
+        "args": [9, 1]
+      }
+    },
+    "distanceSource": {
+      "type": "enumeration",
+      "enum": ["gps", "health_connect", "typed"]
+    },
+    "feel": {
+      "type": "enumeration",
+      "enum": ["easy", "ok", "hard"]
+    },
+    "effort": {
+      "type": "integer",
+      "min": 0,
+      "max": 10
+    },
+    "notes": {
+      "type": "text",
+      "maxLength": 500
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": ["nokaru", "health_connect"],
+      "required": true
+    },
+    "hcRecordId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "hcOrigin": {
+      "type": "string",
+      "maxLength": 255
+    },
+    "enrichment": {
+      "type": "json"
+    },
+    "timeZone": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "activity_sessions_sync_cursor_idx",
+      "columns": ["updated_at", "document_id"]
+    },
+    {
+      "name": "activity_sessions_local_date_idx",
+      "columns": ["local_date"]
+    },
+    {
+      "name": "activity_sessions_hc_record_id_idx",
+      "columns": ["hc_record_id"]
+    }
+  ]
+}

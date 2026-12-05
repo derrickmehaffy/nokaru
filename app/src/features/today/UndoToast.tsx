@@ -7,9 +7,10 @@ import { radii } from '@/theme/tokens';
 import { body, fonts, label } from '@/theme/type';
 import { useAnnounceUnderSheet, useCoveredBySheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
+import { UNDO_TOAST_MS } from '@/ui/toast';
 
-/** How long an Undo stays on screen. */
-export const UNDO_MS = 5000;
+/** How long an Undo stays on screen: the app-wide toast-with-an-action time (10 s). */
+export const UNDO_MS = UNDO_TOAST_MS;
 /** The shortest Undo window while a screen reader is on. */
 export const SCREEN_READER_UNDO_MS = 15_000;
 
@@ -29,7 +30,8 @@ export async function undoTimeoutMs(): Promise<number> {
 export interface Toast {
   id: number;
   message: string;
-  onUndo: () => void;
+  /** Null: a notice with nothing to undo (no Undo button, an info icon). */
+  onUndo: (() => void) | null;
 }
 
 interface ActiveToast extends Toast {
@@ -88,9 +90,13 @@ export function useUndoToast() {
     };
   }, []);
   const reader = useScreenReaderOn();
+  const readerNow = useRef(reader);
   const covered = useCoveredBySheet();
   const holding = reader && covered;
   const holdingNow = useRef(holding);
+  useEffect(() => {
+    readerNow.current = reader;
+  }, [reader]);
 
   const stopTimer = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -121,14 +127,29 @@ export function useUndoToast() {
   );
 
   const show = useCallback(
-    (message: string, onUndo: () => void, onExpire?: () => void) => {
+    (message: string, onUndo: (() => void) | null, onExpire?: () => void) => {
       end(true);
       const next: ActiveToast = { id: nextId.current++, message, onUndo, onExpire };
       current.current = next;
       setToast(next);
+      const shownAt = Date.now();
+      // The time as known now: a screen reader on (kept current by its listener) gets at least
+      // SCREEN_READER_UNDO_MS, even if it wasn't reported when the screen mounted (QA 1).
+      const ms = Math.max(timeout.current, readerNow.current ? SCREEN_READER_UNDO_MS : 0);
       // Shown under an open sheet with a screen reader on: held until the sheet closes.
-      if (holdingNow.current) held.current = timeout.current;
-      else run(timeout.current);
+      if (holdingNow.current) held.current = ms;
+      else run(ms);
+      // Asked again for this toast: a longer answer (TalkBack just turned on, or "Time to take
+      // action" changed) extends it; a shorter one never cuts it.
+      void undoTimeoutMs().then((fresh) => {
+        timeout.current = fresh;
+        if (current.current?.id !== next.id || fresh <= ms) return;
+        if (held.current !== null) held.current = Math.max(held.current, fresh - (Date.now() - shownAt));
+        else if (deadline.current !== null) {
+          const left = fresh - (Date.now() - shownAt);
+          if (left > deadline.current - Date.now()) run(left);
+        }
+      });
     },
     [end, run],
   );
@@ -147,7 +168,7 @@ export function useUndoToast() {
     }
   }, [holding, run, stopTimer]);
 
-  const undo = useCallback(() => end(false)?.onUndo(), [end]);
+  const undo = useCallback(() => end(false)?.onUndo?.(), [end]);
 
   useEffect(() => () => void end(true), [end]);
   return { toast, show, undo };
@@ -158,7 +179,7 @@ export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () =
   const { t } = useTheme();
   // Above the system navigation / taskbar (edge-to-edge): seen on the inner screen.
   const insets = useSafeAreaInsets();
-  useAnnounceUnderSheet(toast?.message, toast?.id, 'Undo');
+  useAnnounceUnderSheet(toast?.message, toast?.id, toast?.onUndo ? 'Undo' : null);
   if (!toast) return null;
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { bottom: 12 + insets.bottom }]}>
@@ -166,13 +187,15 @@ export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () =
         accessibilityLiveRegion="polite"
         style={[styles.toast, { backgroundColor: t.text }]}
       >
-        <Icon name="check_circle" size={20} color={t.bg} />
+        <Icon name={toast.onUndo ? 'check_circle' : 'info'} size={20} color={t.bg} />
         <Text numberOfLines={3} style={[body, { color: t.bg, flex: 1 }]}>
           {toast.message}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={onUndo} style={styles.undo}>
-          <Text style={[label, { color: t.bg, fontFamily: fonts.body600 }]}>Undo</Text>
-        </Pressable>
+        {toast.onUndo ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Undo" onPress={onUndo} style={styles.undo}>
+            <Text style={[label, { color: t.bg, fontFamily: fonts.body600 }]}>Undo</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

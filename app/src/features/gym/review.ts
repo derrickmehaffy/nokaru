@@ -8,8 +8,11 @@
  * A slot with no sets in a strength session was skipped; why (not here, nothing possible, all
  * busy) and "Do later" aren't stored.
  */
-import { exerciseLoad, SLOTS } from '@nokaru/shared';
+import { exerciseLoad, sessionKind, SLOTS, type SetHeartRate } from '@nokaru/shared';
 
+import { effortCopy } from '@/features/activity/effort';
+
+import { withWarmups } from './copy';
 import { doneWorkingSets } from './setCount';
 import { exerciseInfo, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
@@ -17,17 +20,26 @@ import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 
 export const reviewCopy = {
   title: 'Gym session',
+  'hr.avg': '{n} avg',
+  'hr.max': '{n} max',
+  'hr.drop': '−{n} in 1 min',
+  'hr.a11y': 'Heart rate {parts}',
+  'hr.a11y.avg': '{n} average',
+  'hr.a11y.max': '{n} highest',
+  'hr.a11y.drop': 'fell {n} in the minute after',
   'title.walk': 'Incline walk',
   'eyebrow.session': 'Session {n} · Week {week}',
   'at.gym': 'At {gym}',
   'at.removed': 'At a removed gym',
   'time.range': '{start} – {end} · {min} min',
   'time.open': 'Started {start} · not finished',
-  'set.warmup': 'Warm-up',
+  // A non-breaking hyphen (U+2011): never "Warm / -up" at 200% (QA)
+  'set.warmup': 'Warm‑up',
   'set.n': 'Set {n}',
   'set.notDone': 'not done',
   'set.text': '{weight} {unit} × {reps}',
   'set.bodyweight': 'BW × {reps}',
+  'set.bodyweightPlus': 'BW + {weight} {unit} × {reps}',
   'set.band': 'Band × {reps}',
   'set.help': '{weight} {unit} of help × {reps}',
   'set.noHelp': 'No help × {reps}',
@@ -35,7 +47,7 @@ export const reviewCopy = {
   'head.a11y': '{n}. {name}, {done} of {total} sets done',
   swapped: 'Swapped from {name}',
   skipped: 'Skipped',
-  'cardio.warmup': 'Warm-up',
+  'cardio.warmup': 'Warm‑up',
   'cardio.finisher': 'Finisher',
   'cardio.incline_walk': 'Incline walk',
   'cardio.minutes': '{min} min',
@@ -61,10 +73,12 @@ export interface ReviewSet {
   text: string;
   done: boolean;
   warmup: boolean;
+  /** Its heart rate (activity.md §2), once Health Connect has it; null otherwise. */
+  hr: SetHeartRate | null;
 }
 
 export type ReviewItem =
-  | { kind: 'cardio'; cardio: WorkoutCardio['kind']; name: string; minutes: number }
+  | { kind: 'cardio'; cardio: WorkoutCardio['kind']; name: string; minutes: number; enrichment: WorkoutCardio['enrichment'] | null }
   | {
       kind: 'exercise';
       slot: SlotId;
@@ -94,7 +108,10 @@ export interface SessionReview {
   /** Whole minutes from start to end (at least 1), or null while not finished. */
   minutes: number | null;
   items: ReviewItem[];
-  totals: { exercisesDone: number; exercisesTotal: number; setsDone: number; setsTotal: number; cardio: { kind: WorkoutCardio['kind']; minutes: number }[] };
+  /** The user's own 0–10 rating (P13, session-effort.md), or null: not rated (or not a whole 0–10). */
+  effort: number | null;
+  /** setsDone/setsTotal: working sets only; warmupsDone: warm-up sets done, said apart ("· 2 warm-ups"). */
+  totals: { exercisesDone: number; exercisesTotal: number; setsDone: number; setsTotal: number; warmupsDone: number; cardio: { kind: WorkoutCardio['kind']; minutes: number }[] };
 }
 
 const nameOf = (id: string) => exerciseInfo(id)?.name ?? id;
@@ -107,7 +124,12 @@ const nameOf = (id: string) => exerciseInfo(id)?.name ?? id;
 function setText(s: WorkoutSet, exerciseId: string): string {
   if (!s.done || s.reps == null) return reviewCopy['set.notDone'];
   const load = exerciseLoad(exerciseId);
-  if (load === 'bodyweight') return rfmt('set.bodyweight', { reps: s.reps });
+  // Added weight on a bodyweight move (a vest, a dumbbell held): say it, never drop it (QA)
+  if (load === 'bodyweight') {
+    return s.weight > 0
+      ? rfmt('set.bodyweightPlus', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps })
+      : rfmt('set.bodyweight', { reps: s.reps });
+  }
   if (load === 'band') return rfmt('set.band', { reps: s.reps });
   if (load === 'assisted') {
     return s.weight === 0
@@ -125,7 +147,9 @@ export function sessionMinutes(startedAt: string, endedAt: string | null): numbe
   return Math.max(1, Math.round(ms / 60_000));
 }
 
-export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate' | 'sequenceNo' | 'startedAt' | 'endedAt' | 'sets' | 'cardio'>): SessionReview {
+export function buildReview(
+  row: Pick<WorkoutSessionRow, 'clientId' | 'localDate' | 'sequenceNo' | 'startedAt' | 'endedAt' | 'sets' | 'cardio'> & Partial<Pick<WorkoutSessionRow, 'effort' | 'repeatOf' | 'routineId'>>,
+): SessionReview {
   const sets = row.sets ?? [];
   const cardio = row.cardio ?? [];
   const walkOnly = sets.length === 0;
@@ -135,6 +159,7 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
     cardio: c.kind,
     name: reviewCopy[`cardio.${c.kind}`],
     minutes: c.minutes,
+    enrichment: c.enrichment ?? null,
   });
 
   for (const c of cardio) if (c.kind === 'warmup') items.push(cardioItem(c));
@@ -142,9 +167,12 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
   let exercisesDone = 0;
   let setsDone = 0;
   let setsTotal = 0;
+  let warmupsDone = 0;
   const known = new Set<string>(SLOTS);
   // Program order, then any slot this app doesn't know (a newer library), in saved order.
-  const slots = [...SLOTS, ...[...new Set(sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))] as SlotId[];
+  const all = [...SLOTS, ...[...new Set(sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))] as SlotId[];
+  // A repeat (gym-repeats.md) copies only the lifts it repeats: the plan's other slots weren't skipped
+  const slots = sessionKind(row) === 'repeat' ? all.filter((slot) => sets.some((s) => s.exerciseId === slot)) : all;
   if (!walkOnly) {
     for (const slot of slots) {
       const mine = sets.filter((s) => s.exerciseId === slot).sort((a, b) => a.setIndex - b.setIndex);
@@ -159,6 +187,7 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
         text: setText(s, swapId ?? slot),
         done: s.done && s.reps != null,
         warmup: s.warmup,
+        hr: s.done ? (s.hr ?? null) : null,
       }));
       const working = rows.filter((r) => !r.warmup);
       // The one count (setCount.ts), as Move's recent sessions and the saved card
@@ -176,6 +205,7 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
       if (done > 0) exercisesDone++;
       setsDone += done;
       setsTotal += working.length;
+      warmupsDone += rows.filter((r) => r.warmup && r.done).length;
     }
   }
 
@@ -191,11 +221,13 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
     endedAt: row.endedAt,
     minutes: sessionMinutes(row.startedAt, row.endedAt),
     items,
+    effort: row.effort != null && Number.isInteger(row.effort) && row.effort >= 0 && row.effort <= 10 ? row.effort : null,
     totals: {
       exercisesDone,
       exercisesTotal: walkOnly ? 0 : slots.length,
       setsDone,
       setsTotal,
+      warmupsDone,
       // As the list shows them: the warm-up first, then the rest as saved
       cardio: [...cardio.filter((c) => c.kind === 'warmup'), ...cardio.filter((c) => c.kind !== 'warmup')].map((c) => ({
         kind: c.kind,
@@ -207,12 +239,15 @@ export function buildReview(row: Pick<WorkoutSessionRow, 'clientId' | 'localDate
 
 const minutesText = (m: number) => formatWeight(Math.round(m * 10) / 10);
 
-/** "5 of 6 exercises · 15 of 17 sets · Warm-up 5 min · Finisher 8 min" (a walk: just its cardio). */
+/**
+ * "5 of 6 exercises · 15 of 17 sets · 2 warm-ups · Warm-up 5 min · Finisher 8 min" (a walk: just its
+ * cardio). The sets count working sets only; warm-up sets done are said apart, and only when any were.
+ */
 export function totalsLine(r: SessionReview): string {
   const parts: string[] = [];
   if (!r.walkOnly) {
     parts.push(rfmt('totals.exercises', { done: r.totals.exercisesDone, total: r.totals.exercisesTotal }));
-    parts.push(rfmt('totals.sets', { done: r.totals.setsDone, total: r.totals.setsTotal }));
+    parts.push(withWarmups(rfmt('totals.sets', { done: r.totals.setsDone, total: r.totals.setsTotal }), r.totals.warmupsDone));
   }
   for (const c of r.totals.cardio) {
     parts.push(rfmt('totals.cardio', { kind: reviewCopy[`cardio.${c.kind}`], min: minutesText(c.minutes) }));
@@ -220,12 +255,13 @@ export function totalsLine(r: SessionReview): string {
   return parts.join(' · ');
 }
 
-/** History's row for a session: "Gym session · 52 min · 15 sets", or "Incline walk · 25 min". */
+/** History's row for a session: "Gym session · 52 min · 15 sets", or "Incline walk · 25 min"; then "Effort 7" when rated (P13). */
 export function historyRowText(r: SessionReview): string {
   const title = r.walkOnly ? reviewCopy['title.walk'] : reviewCopy.title;
   const detail: string[] = [];
   if (r.minutes != null) detail.push(rfmt('cardio.minutes', { min: r.minutes }));
   if (!r.walkOnly) detail.push(`${r.totals.setsDone} ${r.totals.setsDone === 1 ? 'set' : 'sets'}`);
+  if (r.effort != null) detail.push(effortCopy.effort(r.effort));
   return detail.length ? rfmt('history.row', { title, detail: detail.join(' · ') }) : title;
 }
 
@@ -235,3 +271,25 @@ export function clockLabel(iso: string, tz: string, uses24h: boolean): string {
     new Date(iso),
   );
 }
+
+/** A set's heart-rate line ("128 avg · 151 max · −24 in 1 min") and how it's read aloud; null without numbers. */
+export function setHrText(hr: SetHeartRate | null): { text: string; spoken: string } | null {
+  if (!hr) return null;
+  const text: string[] = [];
+  const spoken: string[] = [];
+  if (hr.avg != null) {
+    text.push(rfmt('hr.avg', { n: hr.avg }));
+    spoken.push(rfmt('hr.a11y.avg', { n: hr.avg }));
+  }
+  if (hr.max != null) {
+    text.push(rfmt('hr.max', { n: hr.max }));
+    spoken.push(rfmt('hr.a11y.max', { n: hr.max }));
+  }
+  if (hr.recoveryDrop != null) {
+    text.push(rfmt('hr.drop', { n: hr.recoveryDrop }));
+    spoken.push(rfmt('hr.a11y.drop', { n: hr.recoveryDrop }));
+  }
+  if (text.length === 0) return null;
+  return { text: text.join(' · '), spoken: rfmt('hr.a11y', { parts: spoken.join(', ') }) };
+}
+

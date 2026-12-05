@@ -6,7 +6,8 @@ Owner: Server session. Changes go through the PM.
 
 Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions`, `gyms`
 ([`gym.md`](gym.md)), `check-ins` and `daily-steps` (phase 2; shapes in `CheckInInput` and
-`DailyStepsInput` in `server/src/shared/schemas.ts`) and `water-entries` (v1.3.0, [`water.md`](water.md))
+`DailyStepsInput` in `server/src/shared/schemas.ts`), `water-entries` (v1.3.0, [`water.md`](water.md)),
+`my-foods` ([`my-foods.md`](my-foods.md)) and `activity-sessions` (v1.4.0, [`activity.md`](activity.md))
 (all under `/api`, Bearer, role **Member**).
 
 **Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
@@ -42,6 +43,13 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   to a duplicate of the caller's own row, and the clientId lookup then finds nothing. In that case
   the app regenerates the clientId and retries once. The client
   treats 409 as success and fetches the row with `filters[clientId][$eq]=<clientId>`.
+- **A 409 means the row exists.** A retried meal create (typed, or a photo on
+  `/api/meal-entries/photo`) whose first request is still estimating
+  waits (up to 10 s) for that row, then answers 409. When none appears (the first request's save
+  failed after its estimate, or it's slower than the wait) the retry is saved without an estimate
+  (`estimateStatus: failed`, `estimateError: model`, the user's own values kept): never billed
+  twice, and never a 409 that would make the app regenerate the clientId and estimate again.
+  User recipes do the same without the wait (user-recipes.md §3).
 - **The clientId lookup includes tombstones.** `filters[clientId][$eq]=<id>` returns the caller's
   row even when `deletedAt` is set, so a 409 can always be resolved.
 - **Meal entries edited by hand.** A `PUT` may send `calories`, `proteinG` and `items` (same caps as

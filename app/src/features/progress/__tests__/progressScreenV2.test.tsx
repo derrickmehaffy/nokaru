@@ -4,7 +4,7 @@
  */
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -21,6 +21,9 @@ import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+
+/** The drawing's parts are hidden from TalkBack (ChartFrame): one image, its summary as the label. */
+const HIDDEN = { includeHiddenElements: true } as const;
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -58,9 +61,9 @@ const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00
 const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
   startWeightKg: lbToKg(225),
   goalWeightKg: lbToKg(182),
@@ -127,10 +130,10 @@ describe('Progress v2', () => {
     await renderProgress();
     await layoutChart();
     const hero = screen.getByTestId('weight-hero').props.children as string;
-    expect(screen.getAllByTestId('chart-dot')).toHaveLength(10);
-    expect(screen.getByTestId('chart-trend')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('chart-dot', HIDDEN)).toHaveLength(10);
+    expect(screen.getByTestId('chart-trend', HIDDEN)).toBeOnTheScreen();
     expect(screen.getByLabelText(`Weigh-ins from 225.0 down to 222.0 lb since Nov 2; trend weight ${hero}; next milestone 220 marked`)).toBeOnTheScreen();
-    expect(screen.getByTestId('chart-milestone')).toBeOnTheScreen();
+    expect(screen.getByTestId('chart-milestone', HIDDEN)).toBeOnTheScreen();
   });
 
   it('ranges: 30d shows the last 30 days, All the whole history with the end still the hero value (Q2)', async () => {
@@ -142,12 +145,12 @@ describe('Progress v2', () => {
     await layoutChart();
     const hero = screen.getByTestId('weight-hero').props.children as string;
     expect(screen.getByText('Last 30 days')).toBeOnTheScreen();
-    expect(screen.getAllByTestId('chart-dot')).toHaveLength(30);
+    expect(screen.getAllByTestId('chart-dot', HIDDEN)).toHaveLength(30);
 
     await fireEvent.press(screen.getByRole('radio', { name: 'All time' }));
     await layoutChart();
     expect(screen.getByText('All time')).toBeOnTheScreen();
-    expect(screen.getAllByTestId('chart-dot')).toHaveLength(65);
+    expect(screen.getAllByTestId('chart-dot', HIDDEN)).toHaveLength(65);
     expect(screen.getByLabelText(new RegExp(`since Aug 1; trend weight ${hero.replace('.', '\\.')}`))).toBeOnTheScreen();
     expect(screen.getByRole('radio', { name: 'All time' })).toHaveProp('accessibilityState', expect.objectContaining({ checked: true }));
   });
@@ -165,7 +168,7 @@ describe('Progress v2', () => {
     await weighInsFrom('2026-09-01', Array.from({ length: 30 }, () => 217));
     await weighInsFrom('2026-11-10', Array.from({ length: 19 }, () => 221.5));
     await renderProgress();
-    expect(screen.getAllByTestId('stair-done')).toHaveLength(1);
+    expect(screen.getAllByTestId('stair-done', HIDDEN)).toHaveLength(1);
     expect(screen.getByText(/^Best so far 21\d(\.\d)? lb$/)).toBeOnTheScreen();
   });
 
@@ -198,6 +201,10 @@ describe('Progress v2', () => {
     await renderProgress();
     await layoutChart();
     expect(screen.getByTestId('staircase-next')).toHaveTextContent(/^Next 205 · /);
+    // The time-aware trend (weight-trend.md B2) is back at 211 after October's gap, so the 30-day
+    // range sits too far above 205 to draw it; 90 days reach September's lows and mark it
+    await fireEvent.press(screen.getByRole('radio', { name: 'Last 90 days' }));
+    await layoutChart();
     expect(screen.getByLabelText(/; next milestone 205 marked$/)).toBeOnTheScreen();
     expect(screen.queryByLabelText(/next milestone 210/)).toBeNull();
   });
@@ -223,13 +230,13 @@ describe('Progress v2', () => {
     await weighInsFrom('2026-11-20', [224, 223.4, 223.2]);
     setDims({ fontScale: 2 });
     await renderProgress();
-    expect(StyleSheet.flatten(screen.getByTestId('chart-head').props.style)).toMatchObject({ flexDirection: 'column' });
+    expect(StyleSheet.flatten(screen.getByTestId('weight-card-head').props.style)).toMatchObject({ flexDirection: 'column' });
     for (const name of ['Last 30 days', 'Last 90 days', 'All time']) expect(screen.getByRole('radio', { name })).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('radio', { name: 'All time' }));
     expect(screen.getByRole('radio', { name: 'All time' })).toHaveProp('accessibilityState', expect.objectContaining({ checked: true }));
 
     await act(async () => setDims({ fontScale: 1 }));
-    expect(StyleSheet.flatten(screen.getByTestId('chart-head').props.style)).toMatchObject({ flexDirection: 'row' });
+    expect(StyleSheet.flatten(screen.getByTestId('weight-card-head').props.style)).toMatchObject({ flexDirection: 'row' });
   });
 
   it('TalkBack: "Trend weight" is a header; the field is named and reads its error (accessibility sweep)', async () => {
@@ -254,3 +261,47 @@ describe('Progress v2', () => {
     expect(screen.getAllByTestId('weigh-in')).toHaveLength(3);
   });
 });
+
+// UX audit: Progress is ~8 cover screens long. One row of chips jumps to each section (cover only).
+describe('section chips', () => {
+  const scrollTo = (ScrollView.prototype as unknown as { scrollTo: jest.Mock }).scrollTo;
+
+  it('on the cover: Weight, Body, Activity, Lifts, History, each a 48 dp button that jumps to its section', async () => {
+    await renderProgress();
+    const chips = screen.getAllByRole('button').filter((b) => /^progress-chip-/.test(b.props.testID ?? ''));
+    expect(chips.map((c) => c.props.accessibilityLabel)).toEqual(['Weight', 'Body', 'Activity', 'Lifts', 'History']);
+    expect(StyleSheet.flatten(screen.getByTestId('progress-chip-body').props.style).minHeight).toBe(48);
+    // The row never shrinks below its chips (QA 2 on #641: clipped pills under 48 dp)
+    expect(StyleSheet.flatten(screen.getByTestId('progress-sections').props.style)).toMatchObject({ flexGrow: 0, flexShrink: 0 });
+    expect(StyleSheet.flatten(screen.getByTestId('progress-chip-body').props.style).flexShrink).toBe(0);
+    const ys = { weight: 0, body: 900, activity: 2600, lifts: 3900, history: 5200 };
+    for (const [id, y] of Object.entries(ys)) {
+      await fireEvent(screen.getByTestId(`progress-section-${id}`), 'layout', { nativeEvent: { layout: { x: 0, y, width: 328, height: 400 } } });
+    }
+    scrollTo.mockClear();
+    await fireEvent.press(screen.getByTestId('progress-chip-lifts'));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 3892, animated: true });
+    await fireEvent.press(screen.getByTestId('progress-chip-weight'));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: true });
+    await fireEvent.press(screen.getByTestId('progress-chip-history'));
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 5192, animated: true });
+  });
+
+  it('a section with nothing in it (Lifts with no workouts) has no chip, so none lands on the next section', async () => {
+    await renderProgress();
+    await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 3900, width: 328, height: 0 } } });
+    expect(screen.queryByTestId('progress-chip-lifts')).toBeNull();
+    expect(screen.getByTestId('progress-chip-history')).toBeOnTheScreen();
+    // Once it has something, the chip is back
+    await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 3900, width: 328, height: 300 } } });
+    expect(screen.getByTestId('progress-chip-lifts')).toBeOnTheScreen();
+  });
+
+  it('the inner screen (two columns) has no chips', async () => {
+    setDims({ width: 700 });
+    await renderProgress();
+    expect(screen.getByTestId('progress-wide')).toBeOnTheScreen();
+    expect(screen.queryByTestId('progress-sections')).toBeNull();
+  });
+});
+

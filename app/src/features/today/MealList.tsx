@@ -1,11 +1,14 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MealRow } from '@/data/queries';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { AMOUNT_COPY } from '@/features/meal/copy';
+import { guessCount } from '@/features/meal/logic';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { groupThousands, mealStatus, SLOT_LABEL, statusLine, timeLabel, type MealStatus } from './logic';
+import { eatenText, groupThousands, mealStatus, SLOT_LABEL, statusLine, timeLabel, type MealStatus } from './logic';
 
 const STATUS_ICON: Partial<Record<MealStatus, string>> = {
   estimating: 'hourglass_empty',
@@ -40,8 +43,10 @@ export function MealList({
 }) {
   const { t } = useTheme();
   const tints = [t.seg1, t.seg2, t.seg3, t.seg4];
+  // Guessed amounts waiting for "About how much?" (portion-questions.md): a quiet line, asked on the meal itself
+  const amountOn = useAppConfig((st) => st.amountQuestions);
   return (
-    <View style={[styles.card, { backgroundColor: t.surface }]}>
+    <View testID="meal-list" style={[styles.card, { backgroundColor: t.surface }]}>
       <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
         {title}
       </Text>
@@ -50,7 +55,9 @@ export function MealList({
       ) : null}
       {meals.map((m, i) => {
         const status = mealStatus(m, offline);
-        const line = statusLine(status, m);
+        const eaten = eatenText(m.servings);
+        const toCheck = amountOn ? guessCount(m.items) : 0;
+        const line = [statusLine(status, m), eaten, toCheck > 0 ? AMOUNT_COPY.toCheck(toCheck) : null].filter(Boolean).join(' · ');
         const when = `${SLOT_LABEL[m.slot]} · ${timeLabel(m.eatenAt, tz)}`;
         const approx = status === 'estimated' || status === 'low';
         const kcal = m.calories != null ? `${approx ? '~' : ''}${groupThousands(m.calories)}` : null;

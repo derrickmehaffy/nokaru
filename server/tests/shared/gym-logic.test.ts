@@ -145,9 +145,9 @@ describe('progression by load', () => {
 
 describe('the bundled exercise library (single source, D6)', () => {
   const withoutLoad = (lib: unknown) =>
-    JSON.parse(JSON.stringify(lib), (key, value) => (key === 'load' ? undefined : value)) as unknown;
+    JSON.parse(JSON.stringify(lib), (key, value) => (key === 'load' || key === 'muscleMap' ? undefined : value)) as unknown;
 
-  it('equals tests/fixtures/gym/exercise-library.json, apart from the derived `load`', () => {
+  it('equals tests/fixtures/gym/exercise-library.json, apart from the added `load` and `muscleMap`', () => {
     expect(withoutLoad(EXERCISE_LIBRARY)).toEqual(read('exercise-library.json'));
   });
 

@@ -37,6 +37,12 @@
  * write with a `label` sets the one exact item and totals, `source: 'label'` and
  * `estimateExact: true`; `label: null`, or a hand edit of the totals or items, sets
  * `estimateExact: false` and keeps the label. A label entry is never estimated.
+ * Meal corrections (meal-finetune.md §C, server #222): `correction` on a PUT is stored and
+ * re-estimates the meal: fixed rows stay first, the rest becomes one estimated row (420 kcal,
+ * 28 g), `source: 'ai'`. `correction: null` clears it with no estimate; the same text again is not
+ * re-estimated unless the last estimate failed. 400 `correction_with_numbers` with items, calories
+ * or protein in the same PUT, and `label_exact` on a label-exact meal; never echoing the text.
+ * `failNextEstimate()` makes the next correction's estimate fail (`model`), keeping the numbers.
  * Owners: requests act as `server.user` ('user-1'). clientId is unique across ALL owners
  * (spec §12 / server #4): a POST with another owner's clientId gets 409, but list GETs
  * only return the caller's rows, so the clientId lookup finds nothing. seedForeign()
@@ -69,6 +75,8 @@ export interface RecordedRequest {
   /** Decoded query parameters (key → value), e.g. { 'filters[clientId][$eq]': '…' }. */
   query: Record<string, string>;
   body?: { data: Record<string, unknown> };
+  /** A multipart photo create (`POST /api/meal-entries/photo`): its mode, and whether an image came. */
+  photo?: { mode: string; image: boolean };
 }
 
 const BASE_MS = Date.parse('2026-11-28T00:00:00.000Z');
@@ -132,6 +140,12 @@ const NATURAL_KEYS: Record<string, string> = {
   'check-ins': 'weekOf',
   // The server has no unique index for daily steps today; enforced only when a test asks.
   'daily-steps': 'localDate',
+  // activity.md §1: one live row per owner and hcRecordId, on POST and on PUT
+  'activity-sessions': 'hcRecordId',
+  // sleep.md §1: one live night per owner and localDate
+  'sleep-nights': 'localDate',
+  // body-measurements.md §1: one live row per owner and localDate
+  'body-measurements': 'localDate',
 };
 
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
@@ -191,6 +205,45 @@ export function createFakeServer() {
     }
     table(type).push(row);
     applyGymDefault(type, row);
+    // meal-finetune §G: a meal naming the owner's live leftover uses it up (tombstoned now)
+    if (type === 'meal-entries' && row.source === 'saved' && typeof row.savedMeal === 'string') {
+      const l = table('saved-meals').find((r) => r.documentId === row.savedMeal && r.owner === owner && !r.deletedAt && r.kind === 'leftover');
+      if (l) Object.assign(l, { deletedAt: ts, updatedAt: stamp() });
+    }
+    return row;
+  }
+
+  /** meal-estimate.ts with a correction (#222): see the header. */
+  function applyCorrection(row: ServerRow, data: Record<string, unknown>): ServerRow {
+    const correction = data.correction as string | null;
+    if (['items', 'calories', 'proteinG'].some((k) => k in data)) {
+      throw validationError('A correction comes on its own', 'correction_with_numbers', 'correction');
+    }
+    if (correction != null && row.estimateExact === true) throw validationError('This meal is exact from its label', 'label_exact', 'correction');
+    const { correction: _c, ...rest } = data;
+    Object.assign(row, rest, { updatedAt: stamp() });
+    const same = correction != null && correction === row.correction && row.estimateStatus !== 'failed';
+    row.correction = correction;
+    if (correction == null || same) return row;
+    correctionsEstimated++;
+    if (estimateFails > 0) {
+      estimateFails--;
+      Object.assign(row, { estimateStatus: 'failed', estimateError: 'model' });
+      return row;
+    }
+    const fixed = ((row.items as Record<string, unknown>[] | null) ?? []).filter((it) => it.fixed);
+    // The model's estimate is for one serving: × servings (the amount eaten), fixed rows unscaled (#222)
+    const servings = typeof row.servings === 'number' ? row.servings : 1;
+    const estimate = { calories: Math.round(420 * servings), proteinG: Math.round(28 * servings * 10) / 10 };
+    const items = [...fixed, { name: String(row.description), portion: '1 serving', ...estimate }];
+    Object.assign(row, {
+      items,
+      calories: items.reduce((a, it) => a + Number(it.calories), 0),
+      proteinG: Math.round(items.reduce((a, it) => a + Number(it.proteinG), 0) * 10) / 10,
+      source: 'ai',
+      estimateStatus: 'done',
+      estimateError: null,
+    });
     return row;
   }
 
@@ -319,8 +372,46 @@ export function createFakeServer() {
       }
       checkGymWrite(type, { ...row, ...data }, false);
       checkSessionGym(type, data);
+      // activity.md §2: the heart-rate patch, applied onto the stored sets and blocks (write-only)
+      if (type === 'workout-sessions' && ('setHeartRates' in data || 'cardioEnrichment' in data)) {
+        if ('sets' in data || 'cardio' in data) {
+          throw new ApiError('invalid', { status: 400, message: 'heart_rate_patch_with_arrays', issues: [{ path: ['setHeartRates'], message: 'heart_rate_patch_with_arrays' }] });
+        }
+        const sets = ((row.sets as Record<string, unknown>[] | undefined) ?? []).map((x) => ({ ...x }));
+        for (const p of (data.setHeartRates as { exerciseId: string; setIndex: number; hr: unknown }[] | undefined) ?? []) {
+          const target = sets.find((x) => x.exerciseId === p.exerciseId && x.setIndex === p.setIndex && x.done);
+          if (target) target.hr = p.hr;
+        }
+        const cardio = ((row.cardio as Record<string, unknown>[] | undefined) ?? []).map((x) => ({ ...x }));
+        for (const p of (data.cardioEnrichment as { index: number; kind: string; enrichment: unknown }[] | undefined) ?? []) {
+          if (cardio[p.index]?.kind === p.kind) cardio[p.index].enrichment = p.enrichment;
+        }
+        delete data.setHeartRates;
+        delete data.cardioEnrichment;
+        data.sets = sets;
+        data.cardio = cardio;
+      }
+      // activity.md §1: a PUT that would make a second live row hold an hcRecordId is 409 too
+      if (server.enforceNaturalKeys && type === 'activity-sessions') {
+        const next = { ...row, ...data };
+        const taken = next.hcRecordId != null && !next.deletedAt
+          ? rows.find((r) => r !== row && r.owner === server.user && !r.deletedAt && r.hcRecordId === next.hcRecordId)
+          : undefined;
+        if (taken) {
+          const details = { code: 'already_exists', field: 'hcRecordId', documentId: taken.documentId, clientId: taken.clientId };
+          throw new ApiError('conflict', { status: 409, message: 'already_exists', body: { error: { status: 409, name: 'ConflictError', message: 'already_exists', details } } });
+        }
+      }
+      if (type === 'meal-entries' && 'correction' in data) return respond(applyCorrection(row, data));
+      const wasLive = !row.deletedAt;
       Object.assign(row, data, { updatedAt: stamp() });
       if (type === 'meal-entries') applyMealLabel(row, data, String(row.description ?? ''));
+      // meal-finetune §G: deleting a meal logged from a leftover restores it, unless it expired
+      if (type === 'meal-entries' && wasLive && row.deletedAt && row.source === 'saved' && typeof row.savedMeal === 'string') {
+        const now = stamp();
+        const l = table('saved-meals').find((r) => r.documentId === row.savedMeal && r.owner === server.user && r.deletedAt && r.kind === 'leftover');
+        if (l && typeof l.expiresAt === 'string' && Date.parse(l.expiresAt) > Date.parse(now)) Object.assign(l, { deletedAt: null, updatedAt: now });
+      }
       applyGymDefault(type, row);
       return respond(row);
     }
@@ -328,11 +419,34 @@ export function createFakeServer() {
     throw new ApiError('server', { status: 405 });
   }
 
+  /**
+   * `POST /api/meal-entries/photo` (camera contract): `data` is the entry as JSON text, `image` a
+   * part. Created as a JSON create would be (estimated when calories are null), with `hasPhoto`;
+   * the answer is the whole entry. A taken clientId is 409.
+   */
+  async function photoCreate<T>(method: string, path: string, query: Record<string, string>, form: FormData): Promise<T> {
+    const data = JSON.parse(String(form.get('data'))) as Record<string, unknown>;
+    requests.push({ method, path, query, body: { data: clone(data) }, photo: { mode: String(form.get('mode')), image: form.has('image') } });
+    await Promise.resolve();
+    if (server.offline) throw new ApiError('offline');
+    if (pendingWriteFailures.length > 0) {
+      const f = pendingWriteFailures.shift()!;
+      if (f instanceof ApiError) throw f;
+      throw new ApiError(f.kind, { status: f.status, issues: f.issues });
+    }
+    if (method !== 'POST' || path !== '/api/meal-entries/photo') throw new ApiError('server', { status: 404 });
+    if (typeof data.clientId !== 'string') throw new ApiError('invalid', { status: 400 });
+    if (table('meal-entries').some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
+    const { owner: _o, hasPhoto: _h, estimateStatus: _s, ...rest } = data;
+    return clone({ data: insert('meal-entries', { ...rest, hasPhoto: true }) }) as T;
+  }
+
   const api: Api = async <T,>(rawPath: string, init: RequestInit = {}): Promise<T> => {
     const method = (init.method ?? 'GET').toUpperCase();
     const [path, qs = ''] = rawPath.split('?');
     const query: Record<string, string> = {};
     new URLSearchParams(qs).forEach((v, k) => (query[k] = v));
+    if (init.body instanceof FormData) return photoCreate<T>(method, path, query, init.body);
     const body = init.body ? (JSON.parse(String(init.body)) as { data: Record<string, unknown> }) : undefined;
     requests.push({ method, path, query, body: clone(body) });
     await Promise.resolve(); // responses are always async, like fetch
@@ -356,7 +470,17 @@ export function createFakeServer() {
     return clone(result) as T;
   };
 
+  let estimateFails = 0;
+  let correctionsEstimated = 0;
   const server = {
+    /** The next correction's estimate fails (`model`): the meal keeps its numbers. */
+    failNextEstimate() {
+      estimateFails++;
+    },
+    /** How many corrections reached the (fake) model. */
+    get correctionsEstimated() {
+      return correctionsEstimated;
+    },
     /** Emulate server #84: a second live row per owner and natural key is 409 already_exists. */
     enforceNaturalKeys: false,
     api,

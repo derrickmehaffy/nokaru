@@ -7,6 +7,8 @@
 import { sql } from 'drizzle-orm';
 
 import type { Db } from './db';
+import { clearBodyPhotos } from '../features/progress/body/photos/files';
+import { clearQueuedPhotos } from './photoFiles';
 
 /** Not account data: drizzle's migrations journal (and SQLite's own tables). */
 const isUserTable = (name: string) => !name.startsWith('sqlite_') && !name.startsWith('__drizzle');
@@ -35,4 +37,8 @@ export function wipeTables(db: Db, { includeOutbox }: { includeOutbox: boolean }
   db.transaction((tx) => {
     for (const name of names) tx.run(sql.raw(`DELETE FROM ${quote(name)}`));
   });
+  // Photos of queued meals go with the outbox (data/photoFiles.ts)
+  if (includeOutbox) clearQueuedPhotos();
+  // Progress photos go with body_photos, on every wipe (P10 S5): the files are never left behind
+  clearBodyPhotos();
 }

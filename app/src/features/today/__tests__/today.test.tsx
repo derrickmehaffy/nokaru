@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, DeviceEventEmitter, StyleSheet } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { and, eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
@@ -12,9 +12,12 @@ import { DbProvider } from '@/data/DbProvider';
 import { isUuidV4 } from '@/data/ids';
 import { setDbChangeSource } from '@/data/live';
 import { enqueue } from '@/data/outbox';
-import { mealEntries, outbox } from '@/data/schema';
+import { mealEntries, outbox, savedMeals } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer } from '@/data/__tests__/fakeServer';
+import type { LeftoverRow, MealRow } from '@/data/queries';
+import { logLeftover, saveRest } from '@/features/leftovers/logic';
+import { deleteMeal } from '@/features/today/logic';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
@@ -60,17 +63,17 @@ const YESTERDAY = '2026-11-27';
 /** 10:00 on Nov 28 in Los Angeles (PST, UTC−8). */
 const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md): computed target 1,830 kcal, 145 g protein.
+// The fictional sample user (constraints.md): computed target 1,550 kcal, 125 g protein.
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -177,15 +180,60 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+// Before 'Today': its last test restores a spy on the mocked AppState.addEventListener, which leaves it returning undefined
+describe('the weekly view under the hero (weekly-budget.md K1)', () => {
+  const seedDays = async (days: [string, number][]) => {
+    for (const [date, calories] of days) await seedMeal({ calories, date });
+  };
+
+  it('shows the past 7 days\' average of logged days and how many, against the target; today is left out', async () => {
+    await seedDays([
+      ['2026-11-27', 1500],
+      ['2026-11-25', 1700],
+      ['2026-11-22', 1600],
+    ]);
+    await seedMeal({ calories: 900 });
+    await renderToday();
+    const line = screen.getByTestId('hero-week');
+    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,550');
+    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,550.');
+    expect(colours().filter(isRed)).toEqual([]);
+  });
+
+  it('no line with fewer than 3 logged days, and a day off is not a logged day here', async () => {
+    await seedDays([
+      ['2026-11-27', 1500],
+      ['2026-11-25', 1700],
+      ['2026-11-24', 1300],
+    ]);
+    await enqueue(db, { entity: 'day_offs', clientId: globalThis.crypto.randomUUID(), op: 'create', payload: { localDate: '2026-11-24', note: null } });
+    await renderToday();
+    expect(screen.queryByTestId('hero-week')).toBeNull();
+  });
+
+  it('updates when a past day is logged', async () => {
+    await seedDays([
+      ['2026-11-27', 1500],
+      ['2026-11-25', 1700],
+    ]);
+    await renderToday();
+    expect(screen.queryByTestId('hero-week')).toBeNull();
+    await act(async () => {
+      await seedMeal({ calories: 1600, date: '2026-11-26' });
+    });
+    await waitFor(() => expect(screen.getByTestId('hero-week')).toHaveTextContent(/1,600 a day on average \(3 logged days\)/));
+  });
+});
+
 describe('Today', () => {
-  it('1,000 eaten of 1,830 → "830" "kcal left" and 3 segments', async () => {
+  it('1,000 eaten of 1,550 → "550" "kcal left" and 3 segments', async () => {
     await seedMeal({ calories: 300, slot: 'breakfast' });
     await seedMeal({ calories: 400, slot: 'lunch' });
     await seedMeal({ calories: 300, slot: 'snack' });
     await renderToday();
-    expect(screen.getByText('830')).toBeOnTheScreen();
+    expect(screen.getByText('550')).toBeOnTheScreen();
     expect(screen.getByText('kcal left')).toBeOnTheScreen();
-    expect(screen.getByLabelText('830 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('550 kcal left')).toBeOnTheScreen();
     expect(screen.getAllByTestId('segment')).toHaveLength(3);
     expect(screen.queryByTestId('segment-overflow')).toBeNull();
     expect(screen.getByTestId('target-tick')).toBeOnTheScreen();
@@ -208,7 +256,7 @@ describe('Today', () => {
   it('a calorie target below the floor is shown at the floor', async () => {
     useProfile.setState({ profile: { ...SAM_PROFILE, calorieTarget: 1200 } });
     await renderToday();
-    expect(screen.getByLabelText('1,500 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('1,350 kcal left')).toBeOnTheScreen();
   });
 
   it('send creates a local row with estimateStatus pending and clears the box', async () => {
@@ -327,6 +375,26 @@ describe('Today', () => {
     expect(StyleSheet.flatten(screen.getByTestId('log-box').props.style)).toMatchObject({ padding: 16 });
   });
 
+  it('while the keyboard is up, Today has room to scroll the composer above it (edge to edge)', async () => {
+    await renderToday();
+    const padding = () => StyleSheet.flatten(screen.getByTestId('today-scroll').props.contentContainerStyle).paddingBottom;
+    expect(padding()).toBe(96);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300, screenY: 540, screenX: 0, width: 360 } });
+    });
+    expect(padding()).toBe(396);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidHide', { endCoordinates: { height: 0, screenY: 840, screenX: 0, width: 360 } });
+    });
+    expect(padding()).toBe(96);
+  });
+
+  it('the composer: Send and the slot are 48 dp targets', async () => {
+    await renderToday();
+    expect(StyleSheet.flatten(screen.getByRole('button', { name: 'Log meal' }).props.style)).toMatchObject({ width: 48, height: 48 });
+    expect(StyleSheet.flatten(screen.getByRole('button', { name: /tap to change$/ }).props.style)).toMatchObject({ minHeight: 48, minWidth: 48 });
+  });
+
   it('the date at 20:30 America/Los_Angeles is still today, not tomorrow (UTC)', async () => {
     clockMs = at('20:30'); // 04:30 UTC on Nov 29
     expect(new Date(clockMs).toISOString().slice(0, 10)).toBe('2026-11-29');
@@ -349,7 +417,7 @@ describe('Today', () => {
     expect(await screen.findByText("↻ Yesterday's dinner")).toBeOnTheScreen();
   });
 
-  it('chip tap logs exact numbers and shows Undo for 5 s; Undo removes it', async () => {
+  it('chip tap logs exact numbers and shows Undo for 10 s; Undo removes it', async () => {
     await seedMeal({ calories: 620, proteinG: 32, slot: 'dinner', date: YESTERDAY, description: 'Curry and rice' });
     await renderToday();
     await fireEvent.press(screen.getByRole('button', { name: "↻ Yesterday's dinner" }));
@@ -362,13 +430,13 @@ describe('Today', () => {
     expect(db.select().from(outbox).where(eq(outbox.clientId, meal.clientId)).all()).toEqual([]);
     await waitFor(() => expect(screen.queryByText('Curry and rice')).toBeNull());
 
-    // The toast goes after 5 s, and the meal stays.
+    // The toast goes after 10 s (the app-wide toast time), and the meal stays.
     jest.useFakeTimers();
     await fireEvent.press(screen.getByRole('button', { name: "↻ Yesterday's dinner" }));
     [meal] = liveMeals();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
     await act(async () => {
-      jest.advanceTimersByTime(4900);
+      jest.advanceTimersByTime(9900);
     });
     expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
     await act(async () => {
@@ -388,6 +456,195 @@ describe('Today', () => {
     await renderToday();
     await fireEvent.press(screen.getByRole('button', { name: 'Protein shake' }));
     expect(liveMeals()[0]).toMatchObject({ description: 'Shake with milk', calories: 160, proteinG: 25, source: 'saved' });
+  });
+
+  it('leftovers come first ("Leftover: … (½)"), log with one tap, and the server uses them up (meal-finetune §G)', async () => {
+    const server = createFakeServer();
+    const leftover = server.seed('saved-meals', {
+      clientId: globalThis.crypto.randomUUID(),
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 22 }],
+      calories: 400,
+      proteinG: 22,
+      kind: 'leftover',
+      expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString(),
+    });
+    server.seed('saved-meals', {
+      clientId: globalThis.crypto.randomUUID(),
+      name: 'Old curry (½)',
+      description: 'Old curry',
+      items: [],
+      calories: 300,
+      proteinG: 10,
+      kind: 'leftover',
+      // Expired an hour ago: hidden on the device, even before the server sweeps it
+      expiresAt: new Date(at('10:00') - 3600_000).toISOString(),
+    });
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    await renderToday();
+    const chip = await screen.findByRole('button', { name: /^Leftover: Burrito bowl \(½\)/ });
+    expect(screen.queryByRole('button', { name: /^Leftover: Old curry/ })).toBeNull();
+    await fireEvent.press(chip);
+    await waitFor(() =>
+      expect(liveMeals()[0]).toMatchObject({ description: 'Burrito bowl', calories: 400, source: 'saved', savedMeal: leftover.documentId }),
+    );
+    // Gone at once on the device; the server uses it up when the meal syncs
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Leftover: Burrito bowl/ })).toBeNull());
+    await act(async () => {
+      await syncAll(db, server.api);
+    });
+    expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /^Leftover: Burrito bowl/ })).toBeNull();
+  });
+
+  describe('Undo after logging a leftover puts it back (QA 2 on #263)', () => {
+    const LEFTOVER = {
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [{ name: 'Burrito bowl', portion: '1/2 bowl', calories: 400, proteinG: 22 }],
+      calories: 400,
+      proteinG: 22,
+      kind: 'leftover',
+    };
+    const chipName = /^Leftover: Burrito bowl \(½\)/;
+    const pull = (server: ReturnType<typeof createFakeServer>) =>
+      act(async () => {
+        await syncAll(db, server.api);
+      });
+
+    async function logAndUndo(server: ReturnType<typeof createFakeServer>, opts: { syncFirst: boolean }) {
+      await renderToday();
+      await fireEvent.press(await screen.findByRole('button', { name: chipName }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: chipName })).toBeNull());
+      if (opts.syncFirst) await pull(server);
+      await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+      // Back at once, before any sync
+      expect(await screen.findByRole('button', { name: chipName })).toBeOnTheScreen();
+      await waitFor(() => expect(liveMeals()).toEqual([]));
+    }
+
+    it('after the meal synced: the server restores it, and it stays after a pull', async () => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      await logAndUndo(server, { syncFirst: true });
+      expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).not.toBeNull();
+      await pull(server);
+      expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).toBeNull();
+      expect(server.rows('meal-entries').every((m) => m.deletedAt)).toBe(true);
+      expect(screen.getByRole('button', { name: chipName })).toBeOnTheScreen();
+      expect(server.violations).toEqual([]);
+    });
+
+    it('before the meal synced (offline): back at once; on reconnect the server ends with it live', async () => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      server.offline = true;
+      await logAndUndo(server, { syncFirst: false });
+      server.offline = false;
+      await pull(server);
+      expect(server.rows('saved-meals').find((r) => r.documentId === leftover.documentId)?.deletedAt).toBeNull();
+      expect(server.rows('meal-entries').filter((m) => !m.deletedAt)).toEqual([]);
+      expect(screen.getByRole('button', { name: chipName })).toBeOnTheScreen();
+      expect(server.violations).toEqual([]);
+    });
+
+    it('a leftover never synced: created again as it was', async () => {
+      const server = createFakeServer();
+      const clientId = globalThis.crypto.randomUUID();
+      const expiresAt = new Date(at('10:00') + 48 * 3600_000).toISOString();
+      await enqueue(db, { entity: 'saved_meals', clientId, op: 'create', payload: { ...LEFTOVER, expiresAt } });
+      await logAndUndo(server, { syncFirst: false });
+      await pull(server);
+      const live = server.rows('saved-meals').filter((r) => !r.deletedAt);
+      expect(live).toEqual([expect.objectContaining({ clientId, name: 'Burrito bowl (½)', kind: 'leftover', expiresAt, calories: 400 })]);
+      expect(server.rows('meal-entries').filter((m) => !m.deletedAt)).toEqual([]);
+      expect(screen.getByRole('button', { name: chipName })).toBeOnTheScreen();
+      expect(server.violations).toEqual([]);
+    });
+
+    it.each([
+      // A leftover with no description is logged under its own name ("Burrito bowl (½)")
+      ['', 0.5, 'Burrito bowl (½)', 'Burrito bowl (¼)'],
+      ['Leftover: Burrito bowl (½)', 0.5, 'Burrito bowl (½)', 'Burrito bowl (¼)'],
+      ['', 0.6, 'Burrito bowl (40%)', 'Burrito bowl (16%)'],
+    ])('the rest of a leftover meal (description %j, eaten %s of %s) is named %s: no prefix, no fraction twice (QA 2 on #279)', async (description, eaten, name, restName) => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', {
+        clientId: globalThis.crypto.randomUUID(),
+        ...LEFTOVER,
+        name,
+        description,
+        expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString(),
+      });
+      await pull(server);
+      const l = db.select().from(savedMeals).where(eq(savedMeals.documentId, leftover.documentId)).get()!;
+      const { clientId: mealId } = await logLeftover(db, l as LeftoverRow, { tz: TZ, at: clockMs });
+      db.update(mealEntries).set({ servings: eaten }).where(eq(mealEntries.clientId, mealId)).run();
+      const meal = db.select().from(mealEntries).where(eq(mealEntries.clientId, mealId)).get()!;
+      const rest = await saveRest(db, meal as MealRow, clockMs);
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, rest.clientId)).get()?.name).toBe(restName);
+    });
+
+    it('a rest saved from that meal goes with it: the restored leftover covers the whole rest (server #272)', async () => {
+      const server = createFakeServer();
+      const leftover = server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      const l = db.select().from(savedMeals).where(eq(savedMeals.documentId, leftover.documentId)).get()!;
+      const { clientId: mealId } = await logLeftover(db, l as LeftoverRow, { tz: TZ, at: clockMs });
+      // Half of it eaten, the rest saved for later
+      db.update(mealEntries).set({ servings: 0.5 }).where(eq(mealEntries.clientId, mealId)).run();
+      const meal = db.select().from(mealEntries).where(eq(mealEntries.clientId, mealId)).get()!;
+      const rest = await saveRest(db, meal as MealRow, clockMs);
+      await pull(server);
+      expect(server.rows('saved-meals').filter((r) => !r.deletedAt).map((r) => r.clientId)).toEqual([rest.clientId]);
+      // Half of the (½) leftover: named as a quarter of the original meal, never "(½)" again
+      expect(server.rows('saved-meals').find((r) => r.clientId === rest.clientId)?.name).toBe('Burrito bowl (¼)');
+
+      await act(async () => {
+        await deleteMeal(db, mealId);
+      });
+      // At once: the original back, the rest gone
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, l.clientId)).get()?.deletedAt).toBeNull();
+      expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, rest.clientId)).get()?.deletedAt).not.toBeNull();
+      await pull(server);
+      expect(server.rows('saved-meals').filter((r) => !r.deletedAt).map((r) => r.documentId)).toEqual([leftover.documentId]);
+      expect(server.violations).toEqual([]);
+    });
+
+    it('deleting the meal later (not Undo) shows the leftover again too, offline', async () => {
+      const server = createFakeServer();
+      server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 48 * 3600_000).toISOString() });
+      await pull(server);
+      await renderToday();
+      await fireEvent.press(await screen.findByRole('button', { name: chipName }));
+      await waitFor(() => expect(liveMeals()).toHaveLength(1));
+      await pull(server);
+      server.offline = true;
+      await act(async () => {
+        await deleteMeal(db, liveMeals()[0].clientId);
+      });
+      expect(await screen.findByRole('button', { name: chipName })).toBeOnTheScreen();
+    });
+
+    it('expired by the time of Undo: the meal goes, the leftover stays gone', async () => {
+      const server = createFakeServer();
+      server.seed('saved-meals', { clientId: globalThis.crypto.randomUUID(), ...LEFTOVER, expiresAt: new Date(at('10:00') + 60_000).toISOString() });
+      await pull(server);
+      await renderToday();
+      await fireEvent.press(await screen.findByRole('button', { name: chipName }));
+      await waitFor(() => expect(liveMeals()).toHaveLength(1));
+      await waitFor(() => expect(screen.queryByRole('button', { name: chipName })).toBeNull());
+      clockMs = at('10:02');
+      await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(liveMeals()).toEqual([]));
+      await waitFor(() => expect(screen.queryByRole('button', { name: chipName })).toBeNull());
+      expect(db.select().from(savedMeals).get()?.deletedAt).not.toBeNull();
+    });
   });
 
   it('online but the server unreachable shows "Can\'t reach the server · saving here" until a good pass', async () => {
@@ -468,7 +725,7 @@ describe('Today', () => {
       await syncAll(db, server.api);
     });
     expect(await screen.findByText('~620 kcal · 32 g protein')).toBeOnTheScreen();
-    expect(screen.getByLabelText('1,210 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('930 kcal left')).toBeOnTheScreen();
   });
 
   it('failed and daily-limit estimates show their status in words', async () => {
@@ -532,7 +789,7 @@ describe('Today', () => {
     await renderToday();
     expect(screen.getByLabelText('Steps: not connected')).toBeOnTheScreen();
     expect(screen.getByLabelText('Trend weight: —')).toBeOnTheScreen();
-    // No weigh-in yet: no milestone either (QA nit: never "220.0 · 0.0 to go").
+    // No weigh-in yet: no milestone either (QA nit: never "194.0 · 0.0 to go").
     expect(screen.getByLabelText('Next milestone: —')).toBeOnTheScreen();
     expect(screen.queryByText(/to go/)).toBeNull();
     await act(async () => {
@@ -540,11 +797,11 @@ describe('Today', () => {
         entity: 'weight_entries',
         clientId: globalThis.crypto.randomUUID(),
         op: 'create',
-        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 99, source: 'manual' },
+        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 87, source: 'manual' },
       });
     });
-    expect(await screen.findByLabelText('Trend weight: 218.3 lb')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Next milestone: 215.0 lb')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Trend weight: 191.8 lb')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Next milestone: 190.0 lb')).toBeOnTheScreen();
   });
 
   it('switches to the new day when the app returns on a new local date', async () => {
@@ -557,7 +814,9 @@ describe('Today', () => {
     expect(handlers.length).toBeGreaterThan(0);
     await act(async () => handlers.forEach((h) => h('active')));
     expect(await screen.findByText('Sunday, Nov 29')).toBeOnTheScreen();
-    expect(screen.queryByText('Toast')).toBeNull();
+    // Yesterday's toast left today's list; it's only offered again in Recent
+    expect(within(screen.getByTestId('recent-meals')).getByText('Toast')).toBeOnTheScreen();
+    expect(screen.getAllByText('Toast')).toHaveLength(1);
     appStateSpy.mockRestore();
   });
 });
@@ -565,7 +824,7 @@ describe('Today', () => {
 describe('profile cache', () => {
   it('keeps a valid server profile on the device and forgets it on sign-out', () => {
     setProfile({ ...SAM_PROFILE, extra: 'dropped' });
-    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 100 });
+    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 88 });
     expect(JSON.parse(Storage.getItemSync(PROFILE_KEY) ?? 'null')).not.toHaveProperty('extra');
     // An answer that fails the shared schema doesn't replace the cached profile.
     setProfile({ ...SAM_PROFILE, timezone: 'Not/AZone' });

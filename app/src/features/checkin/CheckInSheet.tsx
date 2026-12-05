@@ -25,6 +25,9 @@ import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
 import type { Db } from '@/data/db';
 import { syncAll } from '@/data/sync';
+import { useLive } from '@/data/live';
+import { useWaterSettings } from '@/features/water/settings';
+import { formatAmount, unitFor } from '@/features/water/units';
 import { useNetwork } from '@/state/network';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -33,6 +36,9 @@ import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { DoctorCard, FastCard, LowIntakeCard } from './cards/SafetyCard';
 import { HeroCard, StatsCard } from './cards/HeroStats';
+import { SleepCard } from './cards/SleepCard';
+import { BodyLine } from './cards/BodyLine';
+import { CheckInNudges } from './cards/Nudges';
 import { IfThenCard, type Suggestion } from './cards/IfThenCard';
 import { OfferCard } from './cards/OfferCard';
 import { StepsCard } from './cards/StepsCard';
@@ -42,6 +48,7 @@ import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
 import { queueProfileChange } from './profileSync';
+import { reviewWeekDates, weekWater } from './water';
 import { applyStepsAtCheckIn, stepsChangeFor, stepsView, autoStepsMarked, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
 
@@ -75,6 +82,11 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const dismiss = (k: Dismissable) => setDismissed((d) => new Set(d).add(k));
 
   const { decision, row, profile } = week;
+  // The week's water (owner request): read-only, device-local, never stored on the check-in row
+  const waterUnit = unitFor(profile.units);
+  const waterGoal = useWaterSettings(waterUnit).goalMl;
+  const waterDates = reviewWeekDates(profile.startDate, week.weekOf);
+  const waterWeek = useLive(() => weekWater(db, waterDates), [db, waterDates.join()], ['water_entries']);
   // The steps ramp's live decision (the shared slow offer already sees the ramp, A33)
   const liveSteps = applyStepsAtCheckIn({ inputs: week.inputs.steps });
   const keys = decision.messages.map((m) => m.key);
@@ -273,9 +285,26 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       rate={week.rateShown}
       units={profile.units}
       onTrack={decision.noOfferReason === 'onTrack'}
+      atGoal={decision.noOfferReason === 'atGoal'}
     />
   );
-  const stats = <StatsCard key="stats" stats={week.inputs.stats} showSteps={week.hasSteps} targets={week.targets} />;
+  const stats = (
+    <StatsCard
+      key="stats"
+      stats={week.inputs.stats}
+      showSteps={week.hasSteps}
+      targets={week.targets}
+      water={{ ...waterWeek, goalMl: waterGoal, amount: (ml) => formatAmount(ml, waterUnit) }}
+    />
+  );
+  // Sleep (P7): its own card, worked out from sleep_nights here, never part of the week's stats
+  const sleep = <SleepCard key="sleep" db={db} dates={waterDates} />;
+  // Body (P10): the 4-week waist line, worked out here, never part of the week's stats
+  const bodyLine = <BodyLine key="body" db={db} dates={waterDates} units={profile.units} />;
+  // Waist and photo nudges ride inside the check-in (the reminder budget, #495), as of the day after the review week
+  const lastReviewDay = waterDates[waterDates.length - 1];
+  const nudgeDay = lastReviewDay ? new Date(Date.parse(`${lastReviewDay}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : null;
+  const nudges = nudgeDay ? <CheckInNudges key="nudges" db={db} today={nudgeDay} onClose={onClose} /> : null;
   const ifThen = <IfThenCard key="ifthen" view={ifThenView} onTry={onTry} onSkip={onSkip} onStick={onStick} onRemove={onRemove} />;
   // An answered offer renders from the row: after Accept the live decision is computed from the
   // new target and may have no offer left (noOptionLeft at the floor)
@@ -369,6 +398,9 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
               </View>
               <View testID="checkin-col-right" style={styles.column}>
                 {stats}
+                {sleep}
+                {bodyLine}
+                {nudges}
                 {offer}
                 {steps}
               </View>
@@ -388,6 +420,9 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
           {safety}
           {hero}
           {stats}
+          {sleep}
+          {bodyLine}
+          {nudges}
           {ifThen}
           {offer}
           {steps}

@@ -104,6 +104,9 @@ answers are the same for every caller. The app keeps its own seen and dismissed 
     every connector route answers 503), or when no public URL is configured (local development). It
     comes from the server's config only, never from the request, as this answer is cached publicly.
     No secret is in it.
+  - `gymPlates` (proposed for 1.5, literal `true` only): the server stores the gym `plates` field
+    with its omit-keeps rule (gym.md, "Plates"). Absent or anything else means the app shows no
+    plate controls and sends no `plates`.
   - Other keys may be added later; the app ignores keys it doesn't know.
 - **Caching:** `Cache-Control: public, max-age=300`, with no `Set-Cookie`. It's the same for
   everyone.

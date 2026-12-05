@@ -21,10 +21,15 @@
  * or "Unfinished walk from {date} · Finish or discard" when stale (incline.ts walkIsStale). It
  * opens the walk screen on the draft. A strength draft is independent: its Resume stays in the
  * main card, the walk's in the card below, so both can show at once.
+ *
+ * On the inner screen the host passes `panes` (movePaneLayout, the gym day's rule): the plan (the
+ * card, the walk, the extra, the desk break and the host's `planFooter`) in the left pane, Recent
+ * sessions in the right, each scrolling on its own. On the cover it's one column, as before.
  */
-import { useEffect, useMemo, useReducer, useState } from 'react';
-import { weekOf } from '@nokaru/shared';
-import { AppState, Pressable, Text, View } from 'react-native';
+import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
+import { sessionKind, weekOf } from '@nokaru/shared';
+import { AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -38,19 +43,26 @@ import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { Icon } from '@/ui/Icon';
+import { RAIL_WIDTH } from '@/ui/NavRail';
+import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { body, label, title } from '@/theme/type';
 import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
+import { EXTRA_MINUTES } from './extra';
 import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
-import { loadDraft } from './draft';
+import { isOpenDraft, loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
+import { PANE_GAP, PANE_PAD, paneLayout } from './paneLayout';
 import { catchUpGymRekeys, gymForSession, pickForNextSession, saveTrip, tripToday, type GymPick } from './gymToday';
 import { bonusWalkOffered, loadWalk, planWalk, walkGymNow, walkResumeState, type WalkResume } from './incline';
 import type { WorkoutSessionRow } from './schema';
 import { shortDate, weekLabel } from './plan';
-import { isCleared, localToday, setReadiness, useReadiness } from './readiness';
-import { WalkingCard } from './ReadinessGate';
+import { profileToday, useProfileToday } from './profileDate';
+import { getReadiness, holdRecheckDue, holdsIncrease, isCleared, localToday, setReadiness, useReadiness } from './readiness';
+import { ReadinessFlow, WalkingCard } from './ReadinessGate';
+import { repeatSourceOf, type RepeatSourceRef } from './repeat';
+import { sessionsOn } from './reviewData';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
 
 // Done working sets, as the review and History count them (setCount.ts): warm-ups don't count
@@ -60,23 +72,29 @@ const done = (s: { sets: readonly CountedSet[] }) => doneWorkingSets(s.sets);
 const walkMinutes = (s: WorkoutSessionRow): number | null =>
   s.sets.length === 0 && s.cardio.length > 0 ? s.cardio.reduce((a, c) => a + c.minutes, 0) : null;
 
-/** The Recent sessions row for a session or a bonus walk. */
-function recentRow(s: WorkoutSessionRow): string {
+/**
+ * The Recent sessions row for a session or a bonus walk. A repeat (gym-repeats.md) reads "Repeat ·
+ * Session 7 · Dec 2 · 12 sets": its source's number and its own day; "Repeat · Dec 2 · 12 sets"
+ * when the source isn't on this phone (§3: no number).
+ */
+export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null = null): string {
   const min = walkMinutes(s);
   if (min !== null) {
     const walk = s.cardio.some((c) => c.kind === 'incline_walk');
     return fmt(walk ? 'move.recent.walk' : 'move.recent.finisher', { date: shortDate(s.localDate), min });
   }
-  return fmt('move.recent.row', { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') });
+  const vars = { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') };
+  if (sessionKind(s) === 'repeat') return source ? fmt('move.recent.repeat', { ...vars, n: source.sequenceNo }) : fmt('move.recent.repeat.unknown', vars);
+  return fmt('move.recent.row', vars);
 }
 
 /** How often the card re-checks the date while it is open (a midnight rollover). */
 export const MOVE_DATE_CHECK_MS = 60_000;
 
 /**
- * The device-local date (what Start's session uses), re-checked when the app comes to the
- * foreground and every minute, like Today's date. After midnight the chip then reads the
- * new day's pick and trip, matching what Start will use.
+ * The device-local date, re-checked when the app comes to the foreground and every minute.
+ * Daily steps only (PM ruling: steps use the phone's days). The gym uses the profile's day
+ * (useProfileToday in profileDate.ts), which is what Start's session uses.
  */
 export function useDeviceToday(): string {
   const [today, setToday] = useState(() => localToday(clockNow()));
@@ -176,7 +194,7 @@ export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
     const d = loadDraft();
     const n = nextSequenceNo(db);
     const all = listGyms(db);
-    const open = d !== null && d.sequenceNo >= n;
+    const open = isOpenDraft(d, n);
     return {
       next: n,
       draft: d,
@@ -187,7 +205,7 @@ export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey/gymTick/choice are refresh keys
   }, [db, version, refreshKey, gymTick, choiceId, choiceDate, today]);
-  const resuming = draft !== null && draft.sequenceNo >= next;
+  const resuming = isOpenDraft(draft, next);
   const hours = useHoursChipText(gym);
   let chipText: string;
   if (resuming) chipText = gym ? chipWords(gym, hours, '') : (sessionGymLabel ?? gymsCopy['gyms.none.label']);
@@ -198,28 +216,53 @@ export function useNextSessionGym(db: Db, today: string, refreshKey?: unknown) {
 export function MoveSummary({
   db,
   onStart,
+  onPlan,
   onAddGym,
   onWalk,
+  onExtra,
+  onBreak,
   refreshKey,
   focused = true,
+  panes,
+  planFooter,
 }: {
   db: Db;
   onStart: () => void;
+  /** "See the plan" beside Start (4a): open the plan preview. No button without it. */
+  onPlan?: () => void;
   /** The bonus incline walk card (from week 5): open the walk. No card without it. */
   onWalk?: () => void;
   /** "+ Add a gym" in the picker: open Add a gym (the picker reopens on return). */
   onAddGym?: () => void;
+  /**
+   * The optional core and stretch extra (gym-extras.md §1): its entry on a day with no gym session
+   * (extraOffered). No entry without it.
+   */
+  onExtra?: () => void;
+  /**
+   * The desk break (gym-extras.md §2): its entry on every day, whatever the session or the readiness
+   * check (it's a walk, never logged). No entry without it.
+   */
+  onBreak?: () => void;
   /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
   refreshKey?: unknown;
   /** Whether the host is the focused screen (the picker reopens after Add a gym only then). */
   focused?: boolean;
+  /**
+   * Two panes (the inner screen, movePaneLayout): the plan on the left, the sessions pane
+   * `listWidth` wide on the right, each its own scroll ending `bottomInset` above the screen's
+   * bottom. Without it, one column the host scrolls (the cover).
+   */
+  panes?: { listWidth: number; bottomInset: number } | null;
+  /** In two panes, under the plan's entries (Move's "Start a workout"). The cover's host places it itself. */
+  planFooter?: ReactNode;
 }) {
   const { t } = useTheme();
   const readiness = useReadiness();
-  const today = useDeviceToday();
-  const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
+  const today = useProfileToday();
+  const { next, draft, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
   const recent = useMemo(
-    () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)) })),
+    () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)), source: repeatSourceOf(db, s) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
     [db, version, refreshKey],
   );
@@ -235,6 +278,13 @@ export function MoveSummary({
     return p.at.kind === 'walk' ? { min: p.at.durationMin } : { min: null };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a saved walk, a pain answer)
   }, [db, next, gym, onWalk, version, refreshKey]);
+
+  // A day with no gym session: none open (Resume) and no strength session saved on the profile's day.
+  const strengthToday = useMemo(
+    () => sessionsOn(db, today).some((s) => s.sets.length > 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a session saved)
+    [db, today, version, refreshKey],
+  );
 
   const [picker, setPicker] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null });
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
@@ -267,6 +317,17 @@ export function MoveSummary({
     bumpGym();
   };
 
+  // "Recheck how you feel": the same questions and flow as the gym day's readiness check. A recheck
+  // stores new answers dated today (readiness.ts), so one that no longer holds increases lifts the
+  // hold from the next session on; a held one keeps it and restarts the 14 days.
+  const [recheckOpen, setRecheckOpen] = useState(false);
+  const [lifted, setLifted] = useState(false);
+  const recheckDone = () => {
+    setRecheckOpen(false);
+    const after = getReadiness();
+    setLifted(after !== null && isCleared(after) && !holdsIncrease(after));
+  };
+
   let main;
   if (!readiness) {
     main = (
@@ -287,7 +348,7 @@ export function MoveSummary({
         <GymButton
           testID="move-held-cleared"
           label={copy['move.held.cleared']}
-          onPress={() => setReadiness({ ...readiness, cleared: true, date: localToday() })}
+          onPress={() => setReadiness({ ...readiness, cleared: true, date: profileToday() })}
         />
       </>
     );
@@ -307,16 +368,40 @@ export function MoveSummary({
         <GymButton
           testID="move-start"
           primary
-          label={resuming ? fmt('move.resume', { n: next }) : copy['move.start']}
+          label={
+            resuming
+              ? draft?.repeat
+                ? fmt('move.resume.repeat', { n: draft.repeat.sequenceNo })
+                : fmt('move.resume', { n: next })
+              : copy['move.start']
+          }
           onPress={onStart}
         />
+        {/* The plan before Start (4a); Start stays one tap. Not while a session is open: Resume
+            goes straight to the gym day, which is the plan. */}
+        {onPlan && !resuming ? <GymButton testID="move-see-plan" label={copy['move.seePlan']} onPress={onPlan} /> : null}
+        {/* The answers that hold increases are 14+ days old: a quiet link under the buttons (Start
+            stays where it was), never a modal or a notification. */}
+        {holdRecheckDue(readiness, today) ? (
+          <Pressable
+            testID="move-recheck"
+            accessibilityRole="button"
+            accessibilityLabel={copy['move.recheck.a11y']}
+            onPress={() => setRecheckOpen(true)}
+            style={{ minHeight: GYM_TARGET, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: 4 }}
+          >
+            <Text style={[label, { color: t.text, textDecorationLine: 'underline' }]}>{copy['move.recheck']}</Text>
+          </Pressable>
+        ) : null}
+        {lifted && !holdsIncrease(readiness) ? <Muted testID="move-recheck-lifted">{copy['move.recheck.lifted']}</Muted> : null}
       </>
     );
   }
 
   const cleared = readiness !== null && isCleared(readiness);
-  return (
-    <View style={{ gap: 12 }} testID="move-summary">
+  // The plan: the next session (Start or Resume) with its gym, then the start-list entries.
+  const plan = (
+    <>
       <Card active>{main}</Card>
       {onWalk && walk ? (
         <WalkCard testID="move-walk-resume" text={walkResumeLine(walk)} active onPress={onWalk} />
@@ -328,17 +413,46 @@ export function MoveSummary({
           onPress={onWalk}
         />
       ) : null}
+      {onExtra && extraOffered({ cleared, resuming, strengthToday }) ? (
+        <WalkCard
+          testID="move-extra"
+          icon="self_improvement"
+          text={fmt('extra.row', { min: EXTRA_MINUTES })}
+          accessibilityLabel={fmt('extra.row.a11y', { min: EXTRA_MINUTES })}
+          onPress={onExtra}
+        />
+      ) : null}
+      {/* Every day, under the walk and the extra: neither a session nor the readiness check hides it
+          (a walk; the held result itself says everyday movement works now). */}
+      {onBreak ? (
+        <WalkCard testID="move-break" text={copy['break.row']} accessibilityLabel={copy['break.row.a11y']} onPress={onBreak} />
+      ) : null}
+    </>
+  );
+  const sessions = (
+    <>
       <SectionLabel>{copy['move.recent']}</SectionLabel>
       {recent.length === 0 ? (
         <Muted>{copy['move.sessions.empty']}</Muted>
       ) : (
-        recent.map(({ s, gym: gymText }) => (
+        recent.map(({ s, gym: gymText, source }) => (
           <View key={s.clientId} testID="move-recent-row" style={{ gap: 2 }}>
-            <Text style={[body, { color: t.text }]}>{recentRow(s)}</Text>
+            <Text style={[body, { color: t.text }]}>{recentRow(s, source)}</Text>
             <Muted testID="move-recent-gym">{gymText}</Muted>
           </View>
         ))
       )}
+    </>
+  );
+  const overlays = (
+    <>
+      {/* A Modal is its own window: its own SafeAreaProvider measures that window's insets, so the
+          check's title clears the status bar (the outer provider's insets read 0 in here). */}
+      <Modal visible={recheckOpen} animationType="slide" onRequestClose={() => setRecheckOpen(false)}>
+        <SafeAreaProvider>
+          <ReadinessFlow onDone={recheckDone} onExit={() => setRecheckOpen(false)} />
+        </SafeAreaProvider>
+      </Modal>
       <GymPicker
         open={picker.open || returned !== null}
         ask={returned ?? picker.ask}
@@ -350,8 +464,65 @@ export function MoveSummary({
         onPick={pick}
         onAdd={addGym}
       />
+    </>
+  );
+
+  if (panes) {
+    // The inner screen (movePaneLayout): the plan on the left, the sessions on the right, each
+    // scrolling on its own and ending above the navigation bar.
+    return (
+      <View testID="move-summary" style={{ flex: 1 }}>
+        <View testID="move-panes" style={{ flex: 1, flexDirection: 'row', gap: PANE_GAP, paddingHorizontal: PANE_PAD }}>
+          <ScrollView
+            testID="move-plan-pane"
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: MOVE_PANE_BOTTOM + panes.bottomInset }}
+          >
+            {plan}
+            {planFooter}
+          </ScrollView>
+          <ScrollView
+            testID="move-sessions-pane"
+            style={{ width: panes.listWidth, flexGrow: 0, flexShrink: 0 }}
+            contentContainerStyle={{ paddingTop: 12, gap: 12, paddingBottom: MOVE_PANE_BOTTOM + panes.bottomInset }}
+          >
+            {sessions}
+          </ScrollView>
+        </View>
+        {overlays}
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 12 }} testID="move-summary">
+      {plan}
+      {sessions}
+      {overlays}
     </View>
   );
+}
+
+/** Room under each Move pane's last item, above the navigation bar's inset. */
+const MOVE_PANE_BOTTOM = 20;
+
+/**
+ * One column or two panes for the Move tab: the gym day's rule (paneLayout), on the width the tab
+ * actually has. At WIDE_BREAKPOINT and up the nav rail takes RAIL_WIDTH on the left, so the tab is
+ * that much narrower than the window: 752 dp at the default Display size leaves 664 (two panes),
+ * and 564 at "Larger" has no rail (two panes); the 360 dp cover is one column.
+ */
+export function movePaneLayout(windowWidth: number): { wide: boolean; listWidth: number } {
+  return paneLayout(windowWidth >= WIDE_BREAKPOINT ? windowWidth - RAIL_WIDTH : windowWidth);
+}
+
+/**
+ * Whether Move offers the core and stretch extra: on a day with no gym session, which is no session
+ * open (Resume) and no strength session (one with sets) saved on the profile's day. The app has no
+ * weekday schedule, so "a plan session today" is one done today. Only once the readiness check is
+ * cleared, as the bonus walk.
+ */
+export function extraOffered({ cleared, resuming, strengthToday }: { cleared: boolean; resuming: boolean; strengthToday: boolean }): boolean {
+  return cleared && !resuming && !strengthToday;
 }
 
 /**
@@ -359,13 +530,27 @@ export function MoveSummary({
  * progress (`active`: outlined, and its words say Resume, so state isn't colour alone). The
  * whole card opens the walk.
  */
-function WalkCard({ testID, text, active = false, onPress }: { testID: string; text: string; active?: boolean; onPress: () => void }) {
+function WalkCard({
+  testID,
+  text,
+  active = false,
+  onPress,
+  icon = 'directions_walk',
+  accessibilityLabel,
+}: {
+  testID: string;
+  text: string;
+  active?: boolean;
+  onPress: () => void;
+  icon?: string;
+  accessibilityLabel?: string;
+}) {
   const { t } = useTheme();
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={text}
+      accessibilityLabel={accessibilityLabel ?? text}
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: GYM_TARGET,
@@ -380,7 +565,7 @@ function WalkCard({ testID, text, active = false, onPress }: { testID: string; t
         opacity: pressed ? 0.8 : 1,
       })}
     >
-      <Icon name="directions_walk" color={t.accent} />
+      <Icon name={icon} color={t.accent} />
       <Text style={[body, { color: t.text, flex: 1 }]}>{text}</Text>
       <Icon name="chevron_right" color={t.muted} />
     </Pressable>

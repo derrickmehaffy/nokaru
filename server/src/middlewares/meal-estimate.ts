@@ -5,9 +5,9 @@ import { errors } from '@strapi/utils';
 
 import type { EstimateInput, EstimateResult, Estimator } from '../services/estimator';
 import type { MealItem } from '../shared/schemas';
-import { acquireOwnerLock } from '../lib/owner-lock';
+import { withSharedLock } from '../lib/owner-lock';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
-import { reserve, settle } from '../services/ledger';
+import { awaitInFlight, isRefusal, reserve, settle } from '../services/ledger';
 import { totalsOf } from './validate-input';
 
 export { DAILY_LIMIT, monthSpentUsd } from '../services/ledger';
@@ -22,6 +22,9 @@ type Ctx = {
 };
 
 const modelName = () => process.env.AI_MODEL_TEXT || DEFAULT_TEXT_MODEL;
+
+/** A meal's stored removed names, as a clean list. */
+const removedOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : []);
 
 /** A description the meal-entry schema accepts (1–500 characters), or null. */
 const description = (v: unknown): string | null =>
@@ -44,7 +47,7 @@ const servings = (v: unknown): number | null => {
  * - on create, the entry keeps what the client sent: its items with totals recomputed from them,
  *   else its own calories and protein (null when it sent none).
  */
-const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' }, isCreate: boolean) => {
+export const applyEstimate = (data: Data, result: EstimateResult | { status: 'failed'; error: 'daily_limit' | 'budget' | 'model' }, isCreate: boolean) => {
   if (result.status === 'failed') {
     if (!isCreate) {
       Object.assign(data, { estimateStatus: 'failed', estimateError: result.error });
@@ -80,7 +83,7 @@ const apply = (data: Data, result: EstimateResult | { status: 'failed'; error: '
  * time (a lock per entry, held until the update has been written), and each reads the stored row
  * inside the lock: a retried or concurrent `restaurantPortion: true` finds it already on and goes to
  * the controller without a model call. (A create is deduplicated by its clientId in the ledger
- * instead.) The lock is per instance, like the ledger's: Strapi Cloud runs one.
+ * instead.) The lock holds across instances on Postgres (lib/owner-lock.ts, SEC-064).
  *
  * A correction (meal-finetune.md §C) is the other trigger: a `PUT` with a non-null `correction`
  * re-estimates from the description, the stored items (fixed rows kept as they are) and the
@@ -96,12 +99,13 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const reEstimates =
       ctx.request.method !== 'POST' && typeof data === 'object' && !!ctx.params.id && (data?.restaurantPortion === true || typeof data?.correction === 'string');
     if (!reEstimates) return estimateThenWrite(ctx, next);
-    const release = await acquireOwnerLock(`${MEAL}:re-estimate:${ctx.params.id}`);
-    try {
-      return await estimateThenWrite(ctx, next);
-    } finally {
-      release();
-    }
+    // Only the caller's own meal takes a lock: another id goes on unlocked to its 404, so no one can
+    // hold a lock on someone else's meal (security review, SEC-064)
+    const user = ctx.state.user?.documentId;
+    const own = typeof user === 'string' && (await strapi.db.query(MEAL).count({ where: { documentId: ctx.params.id, owner: { documentId: user } } })) > 0;
+    if (!own) return estimateThenWrite(ctx, next);
+    // Once per meal at a time, on every instance (SEC-064): the model call and the write it leads to
+    return withSharedLock(strapi, `${MEAL}:re-estimate:${ctx.params.id}`, () => estimateThenWrite(ctx, next), 'model');
   };
 };
 
@@ -131,7 +135,7 @@ const estimating = (strapi: Core.Strapi) => {
     } else if (ctx.params.id && (data.restaurantPortion === true || typeof data.correction === 'string')) {
       const current = (await strapi.db.query(MEAL).findOne({
         where: { documentId: ctx.params.id, owner: { documentId: userDocumentId } },
-        select: ['description', 'servings', 'restaurantPortion', 'estimateExact', 'source', 'items', 'correction', 'estimateStatus'],
+        select: ['description', 'servings', 'restaurantPortion', 'estimateExact', 'source', 'items', 'correction', 'estimateStatus', 'removedItems'],
       })) as {
         description: string;
         servings: number;
@@ -141,6 +145,7 @@ const estimating = (strapi: Core.Strapi) => {
         items: MealItem[] | null;
         correction: string | null;
         estimateStatus: string | null;
+        removedItems: unknown;
       } | null;
       // Not the caller's entry: leave it to the controller, which answers 404
       if (!current) return next();
@@ -171,6 +176,8 @@ const estimating = (strapi: Core.Strapi) => {
         ...(correction ? { correction } : {}),
         // With a correction the model sees every item; otherwise only the fixed rows it must keep
         ...(correction ? { items } : items.some((i) => i.fixed) ? { items: items.filter((i) => i.fixed) } : {}),
+        // Foods the user removed: never brought back (meal-finetune.md §C addendum)
+        ...(removedOf(current.removedItems).length > 0 ? { removed: removedOf(current.removedItems) } : {}),
       };
     }
 
@@ -192,12 +199,20 @@ const estimating = (strapi: Core.Strapi) => {
 
     if (reservation === 'saved') return next();
     if (reservation === 'in_flight') {
-      const conflict = createError(409, 'An entry with this clientId already exists');
-      conflict.name = 'ConflictError';
-      throw conflict;
+      // The same clientId is being (or was) estimated: wait for that request's row. A 409 only
+      // when it exists; otherwise saved unestimated, billed once
+      if ((await awaitInFlight(strapi, MEAL, clientId as string)) === 'saved') {
+        const conflict = createError(409, 'An entry with this clientId already exists');
+        conflict.name = 'ConflictError';
+        throw conflict;
+      }
+      applyEstimate(data, { status: 'failed', error: 'model' }, isCreate);
+      return next();
     }
-    if (reservation === 'daily_limit' || reservation === 'budget') {
-      apply(data, { status: 'failed', error: reservation }, isCreate);
+    if (isRefusal(reservation)) {
+      // Any other refusal is a spent allowance. A user's own monthly cap, and any refusal added
+      // later, is stored as `budget`: 1.2.x parses estimateError strictly (S1)
+      applyEstimate(data, { status: 'failed', error: reservation === 'daily_limit' ? 'daily_limit' : 'budget' }, isCreate);
       return next();
     }
 
@@ -205,9 +220,11 @@ const estimating = (strapi: Core.Strapi) => {
 
     await settle(strapi, reservation, model, result.usage);
 
-    apply(data, result, isCreate);
+    applyEstimate(data, result, isCreate);
     // meal-finetune.md §C: the re-estimated numbers are the model's now; `estimateExact` stays false
     if (fromLabel && result.status !== 'failed') data.source = 'ai';
+    // A re-estimate's numbers are the text model's: no photo factor on them (camera contract S2)
+    if (!isCreate && result.status !== 'failed') data.estimateAdjustment = null;
     return next();
   };
 };

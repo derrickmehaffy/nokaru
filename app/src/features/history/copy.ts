@@ -16,6 +16,7 @@ export const historyCopy = {
   'day.markOff': 'Mark {day} as a day off',
   'day.steps': 'Steps',
   'day.weighIn': 'Weigh-in',
+  'day.water': 'Water',
   'day.weighIn.add': 'Add',
   'menu.weighIn': 'Log a weigh-in for {day}',
   'menu.anotherDay': 'Log for another day',

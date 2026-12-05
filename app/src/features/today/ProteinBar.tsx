@@ -5,7 +5,7 @@ import { radii } from '@/theme/tokens';
 import { fonts, label } from '@/theme/type';
 import { HERO_MAX_SCALE } from './logic';
 
-/** "95 / 145 g" with a thin bar (copy: today.protein). */
+/** "95 / 125 g" with a thin bar (copy: today.protein). */
 export function ProteinBar({ proteinG, target }: { proteinG: number; target: number | null }) {
   const { t } = useTheme();
   const p = Math.round(proteinG);

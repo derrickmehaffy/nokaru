@@ -2,6 +2,7 @@
  * History screens (phase 3 PR 2): the list, a past day, backfill from it (a meal, a weigh-in),
  * its day menu, and a delete from a past day's meal detail with its Undo on that day.
  */
+import { logWater } from '@/features/water/data';
 import { Stack } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
@@ -57,13 +58,13 @@ const WED = '2026-11-25';
 const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   startDate: '2026-11-01',
   calorieTarget: 1860,
   proteinTargetG: 145,
@@ -212,6 +213,32 @@ describe('A past day', () => {
     expect(screen.getByLabelText('about 210 over')).toBeOnTheScreen();
     expect(screen.getByLabelText('Protein 112 of 145 grams')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Weigh-in: Add' })).toBeOnTheScreen();
+  });
+
+  // Owner request: the day's water, and a tap to its drinks
+  it("shows the day's water total; a tap lists its drinks, and Remove has Undo", async () => {
+    await logWater(db, { ml: 473.2, tz: TZ, at: Date.parse(`${WED}T09:00:00-08:00`) });
+    const second = await logWater(db, { ml: 236.6, tz: TZ, at: Date.parse(`${WED}T15:30:00-08:00`) });
+    await logWater(db, { ml: 1000, tz: TZ, at: Date.parse('2026-11-26T09:00:00-08:00') }); // another day
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    expect(screen.getByRole('button', { name: 'Water: 24 oz' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('history-day-water'));
+    expect(await screen.findByText('Water on Wed, Nov 25')).toBeOnTheScreen();
+    expect(screen.getByText('9:00 AM · 16 oz')).toBeOnTheScreen();
+    expect(screen.getByText('3:30 PM · 8 oz')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId(`water-day-remove-${second}`));
+    expect(await screen.findByText('8 oz of water removed')).toBeOnTheScreen();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 16 oz' })).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 24 oz' })).toBeOnTheScreen());
+  });
+
+  it('a day with no water shows "—", and its list says so', async () => {
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByRole('button', { name: 'Water: —' }));
+    expect(await screen.findByText('No water logged on Wed, Nov 25.')).toBeOnTheScreen();
   });
 
   it('a forgotten meal is stamped on that day at the slot time in the profile zone, with Undo', async () => {

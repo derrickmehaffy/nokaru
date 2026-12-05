@@ -41,9 +41,19 @@ Run `aapt2 dump xmltree --file AndroidManifest.xml <apk>` and check:
   - `RECEIVE_BOOT_COMPLETED`
   - `SCHEDULE_EXACT_ALARM` (on-time rest alerts; user-granted)
   - the app's own `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
-  - `health.READ_STEPS`, once Health Connect ships (see section 5)
+  - from 1.6, GPS distance: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `FOREGROUND_SERVICE` and
+    `FOREGROUND_SERVICE_LOCATION` (while in use only)
+  - the Health Connect reads (see section 5): `health.READ_STEPS`, and from 1.4.0 `health.READ_EXERCISE`,
+    `health.READ_HEART_RATE`, `health.READ_ACTIVE_CALORIES_BURNED`, `health.READ_DISTANCE` and
+    `health.READ_HEALTH_DATA_HISTORY`, and from the scale weigh-ins (P3) `health.READ_WEIGHT`. These are exactly `HEALTH_READS` in
+    `app/plugins/withHealthPrivacyRationale.js`, and the privacy page names each. No health write permission.
 
   Never `USE_EXACT_ALARM`, `SYSTEM_ALERT_WINDOW`, storage, biometrics, FCM or launcher-badge permissions.
+  Never `ACCESS_BACKGROUND_LOCATION`, and no `FOREGROUND_SERVICE_*` type but `LOCATION`.
+- [ ] **Foreground services** (from 1.6): the only `<service>` with an `android:foregroundServiceType` is
+  `app.nokaru.restcountdown.WorkoutLocationService`, with type `location` and `exported="false"`, and no
+  intent filter. If WorkManager's `androidx.work.impl.foreground.SystemForegroundService` is merged, it
+  has no `foregroundServiceType` and is not exported.
 - [ ] Run `pm get-app-links app.nokaru` on a test device after install. `api.nokaru.app` should show `verified`.
 
 ## 5. Health Connect gate (hard gate)
@@ -102,6 +112,21 @@ SMOKE_EMAIL=… SMOKE_PASSWORD=… ADB_EMU_SERIAL=emulator-5554 SMOKE_SERVER=htt
 - [ ] Flow 09 passes on the release APK itself, before hand-off.
 - Maestro's output goes to a temp dir outside the repo (or `SMOKE_OUTPUT`). **It records the test password**: delete it after the run, and never attach it to a PR or issue.
 - [ ] All 9 flows pass on the release commit. Send the PM the pass list. A failure blocks the release until it's understood.
+
+## 6b. Upgrade and cover smoke (adb only, emulator, local server)
+`app/scripts/smoke-release.sh` runs the release QA's cover-screen pass without Maestro, in about 4 minutes. It needs two qa APKs: one built from the previous release's tag and one from the release commit, both from `build-qa.sh` with the same debug key.
+- It folds the emulator, installs the previous APK, and signs in only after the **DEV** pill names a local host. Then it logs water, goes offline and installs the new APK over it with `-r`. It checks the app is still signed in, didn't crash, and still shows the same water.
+- Then, on the cover screen:
+  - Recipes: **Fits today**, star a recipe, then **I made this** (today's kcal in History go up).
+  - Today: the favorite's chip with **Undo**.
+  - A walk: Pause, then 15 s with the screen off (the ongoing notification shows and the clock keeps counting), then hold to finish and one tap on Save. Today then counts one more workout, and today's History row lists it.
+- The test account needs a profile and recipes on the local server. Every run adds a glass of water, a recipe meal and a walk to it.
+```bash
+SMOKE_EMAIL=… SMOKE_PASSWORD=… ADB_EMU_SERIAL=emulator-5556 SMOKE_SERVER=http://127.0.0.1:<port> \
+  app/scripts/smoke-release.sh --prev qa-previous.apk --apk qa-release.apk --out <a folder outside the repo>
+```
+- It writes numbered cover screenshots and `summary.txt` (one PASS/FAIL line per check) to `--out`. They show the test account's data, so keep them out of the repo, PRs and issues.
+- [ ] `RESULT: PASS` on the release commit. Send the PM the summary. What it doesn't cover: a release-key upgrade over the published build, Health Connect data, and 200% text.
 
 ## 7. Hand-off
 - [ ] Put the APK at `app/dist/nokaru-<version>.apk` (git-ignored). Send the PM the path, sha256, signer check, manifest results and smoke-test results.

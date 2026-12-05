@@ -131,14 +131,14 @@ describe('lastWeights at a gym', () => {
     expect(lastLine()).toHaveTextContent(/^Last time: 80 lb × 11$/);
   });
 
-  it('a first time at an exercise shows lift.firstTime', async () => {
+  it('a first time at an exercise shows the first-time line by load', async () => {
     gym('Downtown', true);
     await openDay();
     expect(screen.queryByTestId('last-leg-press')).toBeNull();
-    // Only the open card shows its setup (gym density A); each card says it when opened.
-    expect(screen.getAllByText('First time: pick a weight you could lift about 15 times').length).toBe(1);
+    // Only the open card says it (gym density A), under its plan line; each card says it when opened.
+    expect(screen.getAllByText('Pick a weight you could lift about 15 times').length).toBe(1);
     await expand('shoulder-press');
-    expect(screen.getAllByText('First time: pick a weight you could lift about 15 times').length).toBe(1);
+    expect(screen.getAllByText('Pick a weight you could lift about 15 times').length).toBe(1);
   });
 
   it('the weight prefill follows the same here-then-elsewhere rule', async () => {

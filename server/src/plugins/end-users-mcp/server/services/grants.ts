@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
-import { CONSENT_WORDING_VERSION } from '../lib/copy';
+import { connectorKey, type McpConnector } from '../config';
+import { CONSENT_AREAS_WORDING_VERSION, CONSENT_GYM_WORDING_VERSION, CONSENT_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../lib/copy';
 import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
@@ -100,12 +101,42 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       return { ok: true, cookies: answer.headers.getSetCookie() };
     },
 
-    /** Records consent: updates the live grant of (user, client) or creates one. */
-    async upsert(input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean }, now = new Date()) {
+    /**
+     * Records consent: updates the live grant of (user, client, connector) or creates one. Each
+     * connector's grant is its own (mcp-live-gym.md §7): consenting to the gym connector never
+     * touches the main one's grant, and the reverse.
+     */
+    async upsert(
+      input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean; areas?: Record<string, string>; connector?: McpConnector },
+      now = new Date()
+    ) {
       const query = strapi.db.query(GRANT);
-      const live = await query.findOne({ where: { user: input.userId, clientId: input.clientId, revokedAt: null } });
+      const connector = connectorKey(input.connector);
+      const candidates = (await query.findMany({ where: { user: input.userId, clientId: input.clientId, revokedAt: null }, select: ['id', 'connector'] })) as Array<{ id: number; connector: string | null }>;
+      const live = candidates.find((g) => connectorKey(g.connector) === connector);
       // Memo 23: each consent is logged with its time and the wording version shown
-      const data = { clientHost: input.clientHost, scope: input.scope, includeHealthConnect: input.includeHealthConnect, lastUsedAt: now, consentVersion: CONSENT_WORDING_VERSION, consentedAt: now };
+      // A consent sets exactly what was picked, as both the levels in effect and the ceiling (only a
+      // consent sets the ceiling). Without per-area levels (the old screen), both are null, which
+      // the app reads as the legacy grant. Either way a re-consent never keeps wider levels
+      const areas = input.areas ? { ...input.areas } : null;
+      const data = {
+        clientHost: input.clientHost,
+        scope: input.scope,
+        includeHealthConnect: input.includeHealthConnect,
+        areas,
+        ceiling: areas,
+        lastUsedAt: now,
+        consentVersion:
+          connector === 'gym'
+            ? CONSENT_GYM_WORDING_VERSION
+            : !areas
+              ? CONSENT_WORDING_VERSION
+              : Object.values(areas).includes('write')
+                ? CONSENT_WRITE_WORDING_VERSION
+                : CONSENT_AREAS_WORDING_VERSION,
+        consentedAt: now,
+        connector: connector === 'main' ? null : connector,
+      };
       if (live) return (await query.update({ where: { id: live.id }, data })) as { id: number };
       return (await query.create({ data: { ...data, user: input.userId, clientId: input.clientId } })) as { id: number };
     },
@@ -114,7 +145,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     async listForUser(userId: number) {
       const rows = (await strapi.db.query(GRANT).findMany({
         where: { user: { id: userId }, revokedAt: null },
-        select: ['documentId', 'clientId', 'clientHost', 'scope', 'includeHealthConnect', 'createdAt', 'lastUsedAt'],
+        select: ['documentId', 'clientId', 'clientHost', 'scope', 'includeHealthConnect', 'areas', 'ceiling', 'createdAt', 'lastUsedAt', 'connector'],
         orderBy: [{ lastUsedAt: 'desc' }, { id: 'desc' }],
         limit: 100,
       })) as Array<Record<string, unknown>>;
@@ -124,9 +155,30 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         verified: typeof g.clientId === 'string' && (g.clientId as string).startsWith('https://'),
         scopes: String(g.scope ?? '').split(' ').filter(Boolean),
         includeHealthConnect: Boolean(g.includeHealthConnect),
+        // As stored: the app turns them into levels in effect (null is a legacy grant)
+        areas: g.areas ?? null,
+        ceiling: g.ceiling ?? null,
+        // Each connector's grant is listed, and revoked, on its own (mcp-live-gym.md §7)
+        connector: connectorKey(g.connector),
         connectedAt: g.createdAt,
         lastUsedAt: g.lastUsedAt ?? null,
       }));
+    },
+
+    /** One of the user's live grants by its documentId, or null when it isn't theirs or is gone. */
+    async ownLive(userId: number, grantDocumentId: string) {
+      return (await strapi.db.query(GRANT).findOne({
+        where: { documentId: grantDocumentId, user: { id: userId }, revokedAt: null },
+        select: ['id', 'clientId', 'includeHealthConnect', 'areas', 'ceiling', 'connector'],
+      })) as { id: number; clientId: string; includeHealthConnect: boolean | null; areas: unknown; ceiling: unknown; connector: string | null } | null;
+    },
+
+    /**
+     * Sets a grant's levels in effect (the app's settings, within the ceiling the app checked).
+     * Never the ceiling: only a consent sets that. Live tokens see it on their next call.
+     */
+    async setAreas(grantId: number, areas: Record<string, string>, includeHealthConnect: boolean) {
+      await strapi.db.query(GRANT).update({ where: { id: grantId }, data: { areas: { ...areas }, includeHealthConnect } });
     },
 
     /** Revokes one of the user's grants (by its documentId) and every token of it. False when it isn't theirs or is gone. */

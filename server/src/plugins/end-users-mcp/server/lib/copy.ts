@@ -5,7 +5,7 @@
  * string is HTML-escaped by the page.
  */
 export const COPY = {
-  // The consent screen (Draft A, read-only: no write opt-in is shown)
+  // The consent screen (Draft A; the write part only when the client asks for the write scope)
   'consent.title': 'Let {client} use your {resource} data?',
   'consent.read': '{client} will be able to read your food log, calories and protein, weight and trend, gym sessions, steps and targets, so you can ask it about your progress. It can’t change anything.',
   'consent.calledItself': 'It calls itself “{name}”.',
@@ -18,6 +18,24 @@ export const COPY = {
   'consent.healthConnect.label': 'Include Health Connect data',
   'consent.healthConnect.disclosure': 'Steps and workouts that {resource} reads from Health Connect will also be available to Claude in your Claude account. Off unless you tick it.',
   'consent.allow': 'Allow',
+  // Per-area consent (M7a): the "Read only" preset and Advanced
+  'consent.areasLead': 'Read only shares: {areas}. It can’t change anything.',
+  'consent.allowReadOnly': 'Allow (read only)',
+  'consent.advanced': 'Advanced: choose for each area',
+  'consent.allowChoices': 'Allow my choices',
+  'consent.level.none': 'Don’t share',
+  'consent.level.read': 'Read',
+  'consent.level.write': 'Read and write',
+  // M7b (mcp-write.md §7): shown with the write choices, which only the write scope offers
+  'consent.write': 'With write, {client} can log meals, weigh-ins and days off, and change or delete meals. It can’t change your weights, days off or targets. You can see and undo every change in {resource}.',
+  'consent.allowReadWrite': 'Allow (read & write)',
+  // The gym connector (mcp-live-gym.md §7): its own screen, which names it and says what it can and can't do
+  'consent.gym.title': 'Let {client} connect to {resource}?',
+  'consent.gym.name': '{resource}: log sets by voice during a workout.',
+  'consent.gym.can': 'It can see the workout you have open now (whether you’re working out, the exercise and set), and log sets in it, move a lift to later, or undo the last set it logged.',
+  'consent.gym.cannot': 'It can’t see or change anything else: meals, weights, health data or your account.',
+  'consent.gym.allowWrite': 'Allow (log sets)',
+  'consent.gym.allowRead': 'Allow (see only)',
   'consent.deny': 'Don’t allow',
   'consent.privacyPolicy': 'Consumer health privacy policy',
   // Sign-in
@@ -53,6 +71,22 @@ export type CopyKey = keyof typeof COPY;
 
 /** The version of the wording a consent was given with, stored on the grant (memo 23: log it). */
 export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
+/**
+ * The wording version of the per-area consent screen. `draft-C`: a Recipes row (mcp-recipes.md §1).
+ * `draft-B` (v1.4.0): the app's gym area names activities ("workouts (gym sessions, activities) and
+ * gyms"); `draft-A-areas-2026-12-01` was M7a's. The app's ACTIVITY_CONSENT_VERSIONS lists each one
+ * that names activities (a test checks this one is there).
+ */
+export const CONSENT_AREAS_WORDING_VERSION = 'draft-C-areas-2026-12-04';
+/** The wording version of a per-area consent that granted a `write` level (`draft-B-…-12-01` before the Recipes row; `draft-A-areas-write-2026-12-01` was M7b's). */
+export const CONSENT_WRITE_WORDING_VERSION = 'draft-C-areas-write-2026-12-04';
+
+/**
+ * The wording version of the gym connector's consent (mcp-live-gym.md §7): the only screen that names
+ * the workout open now and logging sets, so only its grants read the live types (the app's
+ * CONSENT_GATED_UIDS) and no existing grant widens.
+ */
+export const CONSENT_GYM_WORDING_VERSION = 'draft-C-gym-voice-2026-12-02';
 
 /** A translator over the defaults and the app's overrides. */
 export const translator =
