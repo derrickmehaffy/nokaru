@@ -3,6 +3,6 @@ contact_links:
   - name: Report a security issue
     url: https://github.com/derrickmehaffy/nokaru/security/advisories/new
     about: Please report security problems privately here (private vulnerability reporting), not in a public issue.
-  - name: Report an accessibility barrier by email
-    url: mailto:accessibility@nokaru.app
-    about: Prefer not to use GitHub? Email the barrier you hit. See ACCESSIBILITY.md.
+  - name: Accessibility
+    url: https://github.com/derrickmehaffy/nokaru/blob/main/ACCESSIBILITY.md
+    about: What's supported and known limitations. Report a barrier with a bug report and say it's an accessibility issue.
