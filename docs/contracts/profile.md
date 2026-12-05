@@ -174,7 +174,8 @@ switch later; the server stores it now.
 
 ## `pushupRung`: the push-up ladder's surface (proposed, 2026-12-05)
 
-Status: **proposed** (App 1, for the PM's MCP-parity list). Nothing is built until this merges.
+Status: **agreed** (#694). Server: built behind **`NOKARU_PUSHUP_RUNG`**, off by default and read
+per request (below, "Server build"). App 1 builds the app side.
 Build: Server owns the field, the flag and the tools; App 1 builds the app side.
 
 **What it's for:** the desk break's incline push-up sits on a six-rung ladder (#689,
@@ -281,6 +282,26 @@ named. Putting either tool on the voice connector would need its own wording ver
   - **Annotations:** `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`.
   - **Voice:** the gym voice connector (`mcp-live-gym.md`) is unchanged. The rung is a setting, not
     a live-session command.
+
+### Server build
+
+- **The field is always stored and answered** (`null` until set), flag or not: an app sends it only
+  after app-config announces it. `pushupRungBy` is answered too (`mcp` or `null`).
+- **Only while `NOKARU_PUSHUP_RUNG` is on:**
+  - app-config answers `pushupRung: true`;
+  - both tools are listed and callable (main connector), and the profile reader serves `pushupRung`
+    to `gym: read`;
+  - `gym`'s highest level on the main connector is `write`: the consent screen offers it, with the
+    line "Change your push-up surface" under Gym and after the write wording;
+  - a per-area consent is logged on `draft-F-areas-2026-12-05` or `draft-F-areas-write-2026-12-05`.
+  Off, consent stays on the plugin's current wording. **Turn it on only after draft-E has shipped**
+  and the privacy lines are live: draft-F is draft-E's screen with the gym line.
+- **`set_pushup_rung` answers** `{ rung, step, of, status }`, `status` `updated` or `unchanged`. The
+  same rung again writes nothing: no marker, no change row, but it still counts toward the caps.
+- **The change list:** a `pushup_rung` item appears only with `?include=pushup_rung` (or
+  `gym,pushup_rung`), so an older app never gets a type it doesn't parse. It is the usual item with
+  `clientId: null`, `documentId` the profile's, and `pushupRung: { from, to }` (rung ids; `from`
+  null when not chosen). Undo answers 409 `changed_since` when stale, as for meals.
 
 ### Design review
 

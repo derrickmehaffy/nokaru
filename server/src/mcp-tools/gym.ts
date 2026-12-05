@@ -16,8 +16,8 @@ const GYM = 'api::gym.gym';
 /** The rung tools' answer (profile.md `pushupRung`): the surface, or null when not chosen (step 1). */
 const RungAnswer = z.object({ rung: z.enum(PUSHUP_RUNGS).nullable(), step: z.number().int().min(1).max(PUSHUP_RUNGS.length), of: z.literal(PUSHUP_RUNGS.length) });
 const rungOf = (value: unknown) => {
-  const i = PUSHUP_RUNGS.indexOf(value as (typeof PUSHUP_RUNGS)[number]);
-  return i < 0 ? { rung: null, step: 1, of: PUSHUP_RUNGS.length } : { rung: PUSHUP_RUNGS[i], step: i + 1, of: PUSHUP_RUNGS.length };
+  const known = z.enum(PUSHUP_RUNGS).safeParse(value);
+  return known.success ? { rung: known.data, step: PUSHUP_RUNGS.indexOf(known.data) + 1, of: PUSHUP_RUNGS.length } : { rung: null, step: 1, of: PUSHUP_RUNGS.length };
 };
 const LADDER = PUSHUP_RUNGS.join(' → ');
 

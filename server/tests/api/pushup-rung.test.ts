@@ -10,7 +10,8 @@ import { ownedReaders } from '../../src/lib/owned';
 import { PUSHUP_CONSENT_WORDING, pushupRungOn } from '../../src/lib/pushup-rung';
 import { defaultConfig } from '../../src/plugins/end-users-mcp/server/config';
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
-import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
+import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
+import { ownedWriters } from '../../src/lib/mcp-write';
 import { PUSHUP_RUNGS, Profile } from '../../src/shared/schemas';
 import { BOTH, CLIENT, HOST, WRITE_ALL, callTool, errorOf, issueGrant, listTools, okOf, q, seedUser, type McpUser } from '../helpers/mcp';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -113,6 +114,9 @@ describe('the flag', () => {
     expect(names).not.toContain('set_pushup_rung');
     errorOf(await set(g.raw, 'desk'));
     errorOf(await callTool(g.raw, 'get_pushup_rung', {}));
+    // The writer's own backstop, past the registry: off, it writes nothing
+    const grant = { userId: u.id, userDocumentId: u.documentId, grantId: g.grantId, clientId: CLIENT, clientHost: 'claude.ai', scope: [], includeHealthConnect: false, areas: GYM_WRITE } as unknown as AccessGrant;
+    await expect(ownedWriters(getStrapi())(grant, 'set_pushup_rung').setPushupRung?.({ rung: 'desk' })).rejects.toThrow();
     expect((await me(u)).pushupRung).toBeNull();
     expect(await rungRows(u)).toHaveLength(0);
     expect(mainConsentAreas().find((a) => a.key === 'gym')).toMatchObject({ highest: 'read' });
