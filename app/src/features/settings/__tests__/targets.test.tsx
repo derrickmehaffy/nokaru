@@ -8,12 +8,13 @@
  */
 import { Stack } from 'expo-router';
 import { Text } from 'react-native';
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
 import { computeTargets, type Profile } from '@nokaru/shared';
 
 import SettingsIndex from '@/app/settings/index';
-import { AUTH_TOKEN_KEY } from '@/api/client';
+import { newerProfile } from '@/features/settings/SettingsHome';
+import { apiFetch, AUTH_TOKEN_KEY } from '@/api/client';
 import { ME_CACHE_KEY, useAuth } from '@/auth/state';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
@@ -25,7 +26,7 @@ import { noteNotNow } from '@/features/targetsUpdate/model';
 import { groupThousands } from '@/setup/targets';
 import { useNetwork } from '@/state/network';
 import { setProfile, useProfile } from '@/state/profile';
-import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
+import { clearProfilePatch, flushProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
 import { useSettings } from '@/state/settings';
@@ -79,6 +80,7 @@ const BASE: Profile = {
 
 let serverProfile: Record<string, unknown>;
 let online = true;
+let saves = 0;
 const calls: { method: string; path: string; body: unknown }[] = [];
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -89,7 +91,10 @@ const fetchMock = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {
   if (!online) throw new TypeError('Network request failed');
   if (method === 'GET' && url.pathname === '/api/me') return json(200, { user: SAM, role: 'Member', profile: serverProfile });
   if (method === 'PUT' && url.pathname === '/api/me/profile') {
-    serverProfile = { ...serverProfile, ...(body as { data: Record<string, unknown> }).data, updatedAt: NOW };
+    // Each save stamps a later updatedAt, as the server does
+    saves += 1;
+    const updatedAt = new Date(Date.parse(NOW) + saves * 1000).toISOString();
+    serverProfile = { ...serverProfile, ...(body as { data: Record<string, unknown> }).data, updatedAt };
     return json(200, serverProfile);
   }
   return json(404, {});
@@ -134,6 +139,7 @@ beforeEach(async () => {
   useAuth.setState({ status: 'member' });
   useSettings.setState({ themePreference: 'dark' });
   calls.length = 0;
+  saves = 0;
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 afterEach(() => {
@@ -175,6 +181,40 @@ describe('a manual calorie target (A17)', () => {
     expect(screen.getByText('1,350 kcal is the lowest Nokaru sets for this formula basis. Saved as 1,350.')).toBeOnTheScreen();
   });
 
+  it('a background flush of the waiting change updates the rows without leaving the screen (QA 2 on #565)', async () => {
+    await openSettings();
+    online = false;
+    useNetwork.setState({ online: false });
+    await editCalories('1344');
+    expect(screen.getByText(settingsCopy['settings.savePending'])).toBeOnTheScreen();
+    // Back online: the sync loop sends the change while Settings stays open
+    online = true;
+    useNetwork.setState({ online: true });
+    await act(async () => {
+      await expect(flushProfilePatch(apiFetch)).resolves.toBe('sent');
+    });
+    expect(serverProfile.calorieTarget).toBe(1350);
+    await waitFor(() => expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull());
+    expect(screen.getByText('1,350')).toBeOnTheScreen();
+    expect(screen.getByText('Your override')).toBeOnTheScreen();
+  });
+
+  it('a change from another device, carried in the flush\'s saved answer, shows too', async () => {
+    await openSettings();
+    online = false;
+    useNetwork.setState({ online: false });
+    await editCalories('1744');
+    // Meanwhile another device set the protein target
+    serverProfile = { ...serverProfile, proteinTargetG: 150 };
+    online = true;
+    useNetwork.setState({ online: true });
+    await act(async () => {
+      await flushProfilePatch(apiFetch);
+    });
+    await waitFor(() => expect(screen.getByText('1,740')).toBeOnTheScreen());
+    expect(screen.getByText('150 g')).toBeOnTheScreen();
+  });
+
   it('Save is off until a number is typed, and Use auto clears an override', async () => {
     serverProfile = { ...BASE, calorieTarget: 1800 };
     setProfile({ ...BASE, calorieTarget: 1800 });
@@ -186,6 +226,88 @@ describe('a manual calorie target (A17)', () => {
     await waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0].calorieTarget).toBeNull();
     expect(useProfile.getState().profile?.calorieTarget).toBeNull();
+  });
+});
+
+describe('newerProfile: which copy the rows read with nothing pending', () => {
+  const at = (iso: string) => ({ ...BASE, updatedAt: iso });
+  it('the /api/me copy on a tie and when it is newer (a stale cache never hides a fresh fetch)', () => {
+    const fetched = at('2026-11-28T12:00:05.000Z');
+    expect(newerProfile(fetched, at('2026-11-28T12:00:05.000Z'))).toBe(fetched);
+    expect(newerProfile(fetched, at('2026-11-28T12:00:00.000Z'))).toBe(fetched);
+  });
+  it('the cached copy when a flush saved after the fetch, or when nothing was fetched', () => {
+    const cached = at('2026-11-28T12:00:06.000Z');
+    expect(newerProfile(at('2026-11-28T12:00:05.000Z'), cached)).toBe(cached);
+    expect(newerProfile(null, cached)).toBe(cached);
+  });
+});
+
+describe('a manual protein target (1.8, owner request)', () => {
+  const auto = () =>
+    computeTargets({ formulaBasis: 'average', birthDate: BASE.birthDate, heightCm: BASE.heightCm, weightKg: BASE.startWeightKg, activityLevel: 'sedentary', goalWeightKg: BASE.goalWeightKg }, '2026-11-28');
+  const proteinRow = () => screen.getByRole('button', { name: /^Protein/ });
+  async function editProtein(value: string) {
+    await fireEvent.press(proteinRow());
+    await fireEvent.changeText(await screen.findByTestId('protein-input'), value);
+    await fireEvent.press(screen.getByRole('button', { name: settingsCopy['settings.protein.save'] }));
+  }
+
+  it('tap Protein, type 150: saved as proteinTargetG, the row shows it, and the protein day follows it', async () => {
+    await openSettings();
+    expect(proteinRow()).toHaveTextContent(new RegExp(`${auto().proteinDayG} g counts as a protein day.*${auto().proteinG} g`));
+    await editProtein('150');
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].proteinTargetG).toBe(150);
+    // Only the protein target changes: the calorie target is left as it was
+    expect(puts()[0].calorieTarget).toBeNull();
+    expect(screen.getByText('Protein target saved: 150 g.')).toBeOnTheScreen();
+    // 85% of 150, down to 5 g: the same protein day the check-in counts (proteinDayFor)
+    await waitFor(() => expect(proteinRow()).toHaveTextContent(/125 g counts as a protein day.*150 g/));
+    expect(useProfile.getState().profile?.proteinTargetG).toBe(150);
+  });
+
+  it('Save is off outside 20 to 400 g, on at 20 and 400; "150 g" typed with its unit is fine', async () => {
+    await openSettings();
+    await fireEvent.press(proteinRow());
+    const input = await screen.findByTestId('protein-input');
+    const save = () => screen.getByRole('button', { name: settingsCopy['settings.protein.save'] });
+    for (const bad of ['', '19', '401', '1.5', 'abc']) {
+      await fireEvent.changeText(input, bad);
+      expect(save()).toBeDisabled();
+    }
+    // The edges are in (QA 2 on #676)
+    for (const edge of ['20', '400']) {
+      await fireEvent.changeText(input, edge);
+      expect(save()).toBeEnabled();
+    }
+    await fireEvent.changeText(input, '150 g');
+    expect(save()).toBeEnabled();
+    // No override yet: no "Use Nokaru's target"
+    expect(screen.queryByRole('button', { name: settingsCopy['settings.protein.auto'] })).toBeNull();
+  });
+
+  it("with an override, Use Nokaru's target clears it back to the computed target", async () => {
+    serverProfile = { ...BASE, proteinTargetG: 150 };
+    setProfile({ ...BASE, proteinTargetG: 150 });
+    await openSettings();
+    await fireEvent.press(proteinRow());
+    await fireEvent.press(await screen.findByRole('button', { name: settingsCopy['settings.protein.auto'] }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].proteinTargetG).toBeNull();
+    await waitFor(() => expect(proteinRow()).toHaveTextContent(`${auto().proteinDayG} g counts as a protein day${auto().proteinG} g`, { exact: false }));
+    expect(screen.queryByText(/Protein target saved/)).toBeNull();
+  });
+
+  it('offline it waits in the profile patch, shown at once with the pending note', async () => {
+    await openSettings();
+    online = false;
+    useNetwork.setState({ online: false });
+    calls.length = 0;
+    await editProtein('160');
+    expect(puts()).toHaveLength(0);
+    expect(useProfilePatch.getState().record?.patch).toEqual({ proteinTargetG: 160 });
+    expect(proteinRow()).toHaveTextContent(new RegExp(`${settingsCopy['settings.savePending'].replace(/[.?]/g, '\\$&')}.*160 g`));
   });
 });
 

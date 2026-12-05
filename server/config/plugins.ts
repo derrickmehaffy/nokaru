@@ -105,6 +105,10 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
   },
   upload: {
     config: {
+      // The body parser refuses any file over 4 MB first (config/middlewares.ts, lib/image.ts), so
+      // this says the same instead of the upload plugin's default. The app sends photos resized to
+      // 1568 px at JPEG quality 0.8, well under it. A test keeps it equal to MAX_IMAGE_BYTES
+      sizeLimit: 4 * 1024 * 1024,
       security: {
         allowedTypes: allowedMediaTypes,
         deniedTypes,

@@ -3,10 +3,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatWeight } from '@nokaru/shared';
 
+import { apiFetch } from '@/api/client';
+import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useDb } from '@/data/DbProvider';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { syncAll } from '@/data/sync';
+import { userRecipes } from '@/features/recipes/mine/schema';
 import { Section, SettingsScreen } from '@/features/settings/ui';
 import { waterEntries } from '@/features/water/schema';
 import { formatAmount, unitFor } from '@/features/water/units';
@@ -30,6 +34,10 @@ export const changesCopy = {
   log_weight: 'Logged a weigh-in',
   mark_day_off: 'Marked a day off',
   log_water: 'Logged water',
+  // The user's own recipes (mcp-recipes.md §4)
+  create_recipe: 'Added a recipe',
+  update_recipe: 'Edited a recipe',
+  delete_recipe: 'Deleted a recipe',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
   gym_log_set: 'Logged a set by voice',
   gym_do_later: 'Moved a lift to later',
@@ -61,6 +69,9 @@ export const changesCopy = {
   confirm_log_weight: 'Remove the weigh-in Claude logged?',
   confirm_mark_day_off: 'Remove the day off Claude marked?',
   confirm_log_water: 'Remove the water Claude logged?',
+  confirm_create_recipe: 'Remove the recipe Claude added?',
+  confirm_update_recipe: 'Put the recipe back as it was?',
+  confirm_delete_recipe: 'Bring back the recipe Claude deleted?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -72,6 +83,9 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   log_weight: 'log_weight',
   mark_day_off: 'mark_day_off',
   log_water: 'log_water',
+  create_recipe: 'create_recipe',
+  update_recipe: 'update_recipe',
+  delete_recipe: 'delete_recipe',
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
@@ -107,6 +121,11 @@ export function localEntry(
     const row = w ? db.select({ ml: waterEntries.amountMl, deletedAt: waterEntries.deletedAt }).from(waterEntries).where(w).get() : undefined;
     return { detail: row?.ml != null ? formatAmount(row.ml, unitFor(units)) : null, state: state(row) };
   }
+  if (c.type === 'recipe') {
+    const w = ids(userRecipes);
+    const row = w ? db.select({ title: userRecipes.title, deletedAt: userRecipes.deletedAt }).from(userRecipes).where(w).get() : undefined;
+    return { detail: row?.title ?? null, state: state(row) };
+  }
   const w = ids(dayOffs);
   const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
   return { detail: row?.d ? shortDay(`${row.d}T12:00:00.000Z`) : null, state: state(row) };
@@ -123,8 +142,8 @@ export function gymWhat(c: Pick<ClaudeChange, 'tool' | 'live'>): string {
 
 /** Why a change that isn't undone has no Undo. */
 export function whyNoUndo(tool: string, state: 'live' | 'deleted' | 'unknown'): string {
-  // A deleted meal's undo brings it back, so a deleted row explains nothing for delete_meal
-  if (state === 'deleted' && tool !== 'delete_meal') return changesCopy.whyDeleted;
+  // A deleted meal's or recipe's undo brings it back, so a deleted row explains nothing for those deletes
+  if (state === 'deleted' && tool !== 'delete_meal' && tool !== 'delete_recipe') return changesCopy.whyDeleted;
   if (state === 'live' || state === 'deleted') return changesCopy.whyChanged;
   return changesCopy.whyOther;
 }
@@ -180,6 +199,14 @@ export function ChangesScreen() {
       const r = await undoClaudeChange(c.id);
       setNotes((n) => ({ ...n, [c.id]: r === 'undone' ? changesCopy.undone : r === 'changed_since' ? changesCopy.changedSince : r === 'gone' ? changesCopy.gone : changesCopy.already }));
       setChanges((cur) => cur?.map((x) => (x.id === c.id ? { ...x, undoable: false, undoneAt: r === 'undone' ? new Date(now()).toISOString() : x.undoneAt } : x)) ?? cur);
+      // The undo changed the entry on the server: pull it, then read the rows again, so a row names
+      // the entry as it is now (an edited recipe's old title back), not as the phone last had it
+      // (QA 2 on #662)
+      if (r === 'undone') {
+        syncAll(db, apiFetch, { onForbidden: () => handleForbidden() })
+          .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
+          .catch((e: unknown) => console.warn('changes: sync after undo failed', e));
+      }
     } catch {
       setNotes((n) => ({ ...n, [c.id]: changesCopy.failed }));
     } finally {

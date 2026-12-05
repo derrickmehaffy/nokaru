@@ -23,7 +23,7 @@ let bob: Seeded;
 const q = (uid: string) => getStrapi().db.query(uid);
 const cid = () => randomBytes(16).toString('hex');
 
-const PROFILE = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70, startWeightKg: 80, startDate: '2026-01-01', units: 'metric', timezone: 'UTC', theme: 'dark', proteinTargetG: 140, stepsTarget: 9000 };
+const PROFILE = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 48, startWeightKg: 58, startDate: '2026-01-01', units: 'metric', timezone: 'UTC', theme: 'dark', proteinTargetG: 140, stepsTarget: 9000 };
 
 async function seedUser(name: string, marker: string, kg: number) {
   const made = await createUser({ role: 'Member', name });
@@ -83,8 +83,8 @@ const TOOLS: Array<[string, Record<string, unknown>]> = [
 beforeAll(async () => {
   await setupStrapi();
   getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
-  alice = await seedUser('Alice Sample', 'ALICEMARK', 77.7);
-  bob = await seedUser('Bob Sample', 'BOBMARK', 93.3);
+  alice = await seedUser('Alice Sample', 'ALICEMARK', 55.7);
+  bob = await seedUser('Bob Sample', 'BOBMARK', 71.3);
 });
 
 afterAll(async () => {
@@ -105,10 +105,10 @@ describe('the Nokaru tools', () => {
 
   it.each(TOOLS)('%s: B never sees a value of A’s, and A sees its own', async (name, args) => {
     const forBob = JSON.stringify(await call(await issue(bob, true), name, args));
-    expect(forBob).not.toMatch(/ALICEMARK|77\.7|78\.2/);
+    expect(forBob).not.toMatch(/ALICEMARK|\b55\.7\b|\b56\.2\b/);
     const forAlice = await call(await issue(alice, true), name, args);
     expect(forAlice.isError).toBeFalsy();
-    expect(JSON.stringify(forAlice)).not.toMatch(/BOBMARK|93\.3|93\.8/);
+    expect(JSON.stringify(forAlice)).not.toMatch(/BOBMARK|71\.3|71\.8/);
   });
 
   it.each(TOOLS)('%s: the result validates against its outputSchema, and the text twin equals it', async (name, args) => {
@@ -204,7 +204,7 @@ describe('the Nokaru tools', () => {
     const next = (await call(await issue(alice), 'get_next_session')).structuredContent as { sequenceNo: number; planWeek: number; exercises: Array<{ slot: string; exercise: string; hint: { type: string; nextWeight?: number } }> };
     expect(next).toMatchObject({ sequenceNo: 3, planWeek: 1 });
     const legPress = next.exercises.find((e) => e.slot === 'leg-press');
-    expect(legPress?.hint).toMatchObject({ type: 'addWeight', nextWeight: 80.2 });
+    expect(legPress?.hint).toMatchObject({ type: 'addWeight', nextWeight: 58.2 });
   });
 
   it('a repeat shares its sequenceNo: the latest startedAt is the last session even when it synced first, and the number advances once', async () => {
@@ -313,7 +313,7 @@ describe('Claude Duet feedback: labelled protein targets and actual steps', () =
   });
 
   it('no steps at all: null, never 0; a tombstoned row is not counted', async () => {
-    const dave = await seedUser('Dave Sample', 'DAVEMARK', 80);
+    const dave = await seedUser('Dave Sample', 'DAVEMARK', 58);
     const gone = await steps(dave.id, today(), 5000, 'manual');
     await q('api::daily-step.daily-step').update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
     const out = (await call(await issue(dave), 'get_today')).structuredContent as { steps: { actual: number | null } };

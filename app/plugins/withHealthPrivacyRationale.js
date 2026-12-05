@@ -50,6 +50,8 @@ const HEALTH_READS = [
   'android.permission.health.READ_EXERCISE',
   'android.permission.health.READ_HEART_RATE',
   'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+  // Total calories (1.7, #496): a workout's own window only, when a watch writes no active figure
+  'android.permission.health.READ_TOTAL_CALORIES_BURNED',
   'android.permission.health.READ_DISTANCE',
   'android.permission.health.READ_HEALTH_DATA_HISTORY',
   // Weigh-ins from a smart scale (backlog P3): asked only when the user turns on Weight from your scale

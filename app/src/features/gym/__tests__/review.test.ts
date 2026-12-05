@@ -73,7 +73,7 @@ it('lists the slots in program order (sets saved out of order too), each set as 
   expect(d.kind === 'exercise' && d.sets[0].text).toBe('92.5 lb × 10');
   expect(r.items[6]).toEqual({ kind: 'skipped', slot: F, name: name(F) });
   expect(r.minutes).toBe(52);
-  expect(totalsLine(r)).toBe('5 of 6 exercises · 7 of 8 sets · Warm‑up 5 min · Finisher 8 min');
+  expect(totalsLine(r)).toBe('5 of 6 exercises · 7 of 8 sets · 1 warm\u2011up · Warm‑up 5 min · Finisher 8 min');
   expect(historyRowText(r)).toBe('Gym session · 52 min · 7 sets');
 });
 

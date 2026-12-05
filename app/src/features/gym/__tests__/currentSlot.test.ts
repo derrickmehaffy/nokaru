@@ -25,8 +25,12 @@ const tick = (d: GymDraft, slot: SlotId, n?: number): GymDraft => ({
 describe('currentSlot', () => {
   it('is the first slot in the day with a set left', () => {
     expect(currentSlot(draft())).toBe('leg-press');
-    // The warm-up set alone keeps it current; the working set too.
+    // Its warm-up ticked: the working set left keeps it current.
     expect(currentSlot(tick(draft(), 'leg-press', 1))).toBe('leg-press');
+    // The working set ticked and the warm-up not: warm-ups never hold a lift (QA 2's audit).
+    const leg = draft().exercises['leg-press'];
+    const workingOnly = { ...draft(), exercises: { ...draft().exercises, 'leg-press': { ...leg, sets: leg.sets.map((s) => (s.warmup ? s : { ...s, done: true })) } } };
+    expect(currentSlot(workingOnly)).toBe('chest-press');
     expect(currentSlot(tick(draft(), 'leg-press'))).toBe('chest-press');
   });
 

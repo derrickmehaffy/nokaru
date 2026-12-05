@@ -172,5 +172,8 @@ export async function undoLeftover(db: Db, mealClientId: string, l: LeftoverRow,
   });
 }
 
-/** "Leftover: Burrito bowl (½)". */
-export const leftoverChipTitle = (l: Pick<LeftoverRow, 'name'>) => `Leftover: ${l.name}`;
+/**
+ * "Leftover: Burrito bowl (½)". A name that already says so ("Leftover turkey spaghetti") keeps its
+ * own words, so the chip doesn't double them (UX review 1.7, polish).
+ */
+export const leftoverChipTitle = (l: Pick<LeftoverRow, 'name'>) => (/^\s*leftovers?\b/i.test(l.name) ? l.name.trim() : `Leftover: ${l.name}`);

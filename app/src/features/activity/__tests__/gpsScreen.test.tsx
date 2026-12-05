@@ -19,7 +19,7 @@ import { ActivityScreen, HOLD_MS } from '../ActivityScreen';
 import { GPS_DISCLOSED_KEY, GPS_PREFS_KEY, setGpsModule } from '../gps/tracking';
 import { clearActivityDraft, loadActivityDraft } from '../timer';
 
-jest.mock('@/features/gym/notify', () => ({ ensurePermission: async () => true }));
+jest.mock('@/features/gym/notify', () => ({ ensurePermission: async () => true, shouldAskNotifications: async () => false, notificationsNotNow: () => undefined }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
 
 let t = Date.parse('2026-12-02T15:00:00.000Z');

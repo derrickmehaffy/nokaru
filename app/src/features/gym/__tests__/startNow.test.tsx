@@ -5,7 +5,7 @@
  * order (currentSlot) is current again. The choice is device-only (the draft, never the session
  * sent), survives a fold and a relaunch, and goes with the draft on save or discard.
  */
-import { AccessibilityInfo, Alert } from 'react-native';
+import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -278,13 +278,12 @@ describe('Start now on the gym day', () => {
   });
 
   it('saving clears the choice with the draft; the next session starts in the day\'s order', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === copy['lift.finish.yes'])?.onPress?.();
-    });
     const first = await openDay();
     await fireEvent.press(screen.getByTestId('row-seated-row'));
     await finishOpen('seated-row');
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     expect(screen.getByTestId('gym-summary')).toBeOnTheScreen();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     await first.unmount();
@@ -295,13 +294,14 @@ describe('Start now on the gym day', () => {
   });
 
   it('discarding clears the choice with the draft', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.();
-    });
     const first = await openDay();
     await fireEvent.press(screen.getByTestId('row-chest-press'));
     expect(loadDraft()!.startNow?.slot).toBe('chest-press');
     await fireEvent.press(screen.getByTestId('discard'));
+    // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+    await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     await first.unmount();
     await openDay();
@@ -495,9 +495,6 @@ describe('gates unchanged', () => {
 
 describe('progression stays with the exercise actually logged', () => {
   it('a session that jumps around saves each exercise\'s own sets; the next hint for each is from them', async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === copy['lift.finish.yes'])?.onPress?.();
-    });
     const weights: Partial<Record<SlotId, string>> = { 'seated-row': '70', 'chest-press': '50', 'leg-press': '90' };
     const first = await openDay();
     // Out of order: seated row, then chest press, then leg press (the busy one) last.
@@ -509,6 +506,8 @@ describe('progression stays with the exercise actually logged', () => {
       await skipRest();
     }
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     const [saved] = listSessions(db, 1);
     for (const slot of ['seated-row', 'chest-press', 'leg-press'] as SlotId[]) {
       const working = saved.sets.filter((s) => s.exerciseId === slot && !s.warmup);

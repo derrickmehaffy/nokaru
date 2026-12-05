@@ -41,7 +41,7 @@ it('reject refuses a Pending account that owns a per-user row', async () => {
   const u = await createUser({ role: 'Pending' });
   const row = await getStrapi().db.query(USER).findOne({ where: { documentId: u.documentId } });
   await getStrapi().db.query('api::weight-entry.weight-entry').create({
-    data: { owner: row.id, kg: 80, localDate: '2026-11-01', source: 'manual', clientId: crypto.randomUUID() },
+    data: { owner: row.id, kg: 60, localDate: '2026-11-01', source: 'manual', clientId: crypto.randomUUID() },
   });
   const out = await getStrapi().plugin('nokaru-admin').service('signups').reject(1, u.documentId);
   expect(out.result).toBe('has_data');

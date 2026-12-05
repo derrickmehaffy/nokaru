@@ -193,8 +193,12 @@ export function zonedMidnightIso(localDate: string, tz: string): string {
 // ── Workout reads (1.4.0, docs/contracts/activity.md §2 and §4) ────────────────────────────────
 
 /** The Health Connect record types a workout's numbers come from. */
-export type WorkoutRead = 'HeartRate' | 'ActiveCaloriesBurned' | 'Distance';
-export const WORKOUT_READS: readonly WorkoutRead[] = ['HeartRate', 'ActiveCaloriesBurned', 'Distance'];
+export type WorkoutRead = 'HeartRate' | 'ActiveCaloriesBurned' | 'Distance' | 'TotalCaloriesBurned';
+/**
+ * TotalCaloriesBurned (1.7, Research #496): a fallback for watches that write only a total. Read
+ * only over a workout's own window, never a whole day, and only when active calories came back empty.
+ */
+export const WORKOUT_READS: readonly WorkoutRead[] = ['HeartRate', 'ActiveCaloriesBurned', 'Distance', 'TotalCaloriesBurned'];
 
 const readOf = (recordType: WorkoutRead) => ({ accessType: 'read', recordType }) as const;
 const grantedReads = (ps: readonly unknown[]): Set<WorkoutRead> => {
@@ -217,14 +221,15 @@ export async function grantedWorkoutReads(): Promise<Set<WorkoutRead>> {
 }
 
 /**
- * Health Connect's sheet for the workout reads (heart rate, active calories, distance). Each is
- * optional: resolves to the ones granted (empty when HC is missing, the sheet fails or all are declined).
+ * Health Connect's sheet for the workout reads (heart rate, active and total calories, distance), or
+ * just `only` of them. Each is optional: resolves to the ones granted (empty when HC is missing, the
+ * sheet fails or all are declined).
  */
-export async function requestWorkoutReads(): Promise<Set<WorkoutRead>> {
-  if (fake?.requestWorkoutReads) return fake.requestWorkoutReads();
+export async function requestWorkoutReads(only?: readonly WorkoutRead[]): Promise<Set<WorkoutRead>> {
+  if (fake?.requestWorkoutReads) return fake.requestWorkoutReads(only);
   try {
     if (!(await usable())) return new Set();
-    return grantedReads(await requestPermission(WORKOUT_READS.map(readOf)));
+    return grantedReads(await requestPermission((only ?? WORKOUT_READS).map(readOf)));
   } catch {
     return new Set();
   }
@@ -235,6 +240,11 @@ export interface WindowTotals {
   avgHr: number | null;
   maxHr: number | null;
   activeKcal: number | null;
+  /**
+   * Total calories (resting included) over the window: read only when activeKcal is null, and kept
+   * only when an app wrote them (Health Connect can fill a total from resting-rate estimates alone).
+   */
+  totalKcal: number | null;
   distanceM: number | null;
   /** Package names of the apps that wrote the data, as Health Connect reports them. */
   origins: string[];
@@ -250,7 +260,7 @@ const positive = (n: unknown): number | null => (typeof n === 'number' && Number
  */
 export async function workoutWindowTotals(startIso: string, endIso: string, reads: ReadonlySet<WorkoutRead>): Promise<WindowTotals> {
   if (fake?.workoutWindowTotals) return fake.workoutWindowTotals(startIso, endIso, reads);
-  const out: WindowTotals = { avgHr: null, maxHr: null, activeKcal: null, distanceM: null, origins: [] };
+  const out: WindowTotals = { avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] };
   if (reads.size === 0 || !(await usable())) return out;
   const timeRangeFilter = { operator: 'between', startTime: startIso, endTime: endIso } as const;
   const origins = new Set<string>();
@@ -272,6 +282,17 @@ export async function workoutWindowTotals(startIso: string, endIso: string, read
       const r = await aggregateRecord({ recordType: 'ActiveCaloriesBurned', timeRangeFilter });
       out.activeKcal = positive(r.ACTIVE_CALORIES_TOTAL?.inKilocalories);
       if (out.activeKcal != null) note(r);
+    } catch {
+      // stays null
+    }
+  }
+  // The fallback (#496): only this window, only without active calories, only with a writing app
+  if (out.activeKcal == null && reads.has('TotalCaloriesBurned')) {
+    try {
+      const r = await aggregateRecord({ recordType: 'TotalCaloriesBurned', timeRangeFilter });
+      const writers = Array.isArray(r.dataOrigins) ? r.dataOrigins.filter((o: unknown) => typeof o === 'string' && o !== '') : [];
+      out.totalKcal = writers.length > 0 ? positive(r.ENERGY_TOTAL?.inKilocalories) : null;
+      if (out.totalKcal != null) note(r);
     } catch {
       // stays null
     }
@@ -830,7 +851,7 @@ export interface HcVital {
   devSample?: true;
 }
 
-/** At most this many readings of one type in one read (35 nights with spot checks fit easily). */
+/** At most this many resting heart rates in one read (one a day: 35 nights fit easily). HRV has its own per-night cap. */
 export const MAX_VITAL_READS = 1000;
 /** The clientRecordId prefix of the developer sample readings (insertSampleRecovery). */
 export const SAMPLE_RECOVERY_PREFIX = 'nokaru-dev-sample-recovery-';
@@ -887,10 +908,53 @@ export async function restingHrReadings(startIso: string, endIso: string): Promi
   return vitals('RestingHeartRate', 'restingHr', startIso, endIso);
 }
 
-/** HRV (RMSSD) readings in [startIso, endIso], every app, oldest first. A native error is rethrown. */
+/**
+ * At most this many HRV readings from one day's window. Zepp writes about one a minute during
+ * sleep (docs/health-connect/zepp-observed.md), about 450 a night; a whole day at one a minute is
+ * 1,440.
+ */
+export const MAX_HRV_PER_NIGHT = 1500;
+/** HRV pages: one page holds a Zepp night, so a night is about one call. */
+const HRV_PAGE_SIZE = 1000;
+
+/**
+ * HRV (RMSSD) readings in [startIso, endIso], every app, oldest first. A native error is rethrown.
+ *
+ * Read a day's window at a time, newest first, each capped on its own: one cap over the whole range,
+ * read oldest first, filled up on the oldest two nights of a dense writer and never reached last
+ * night (Zepp: one reading a minute overnight).
+ */
 export async function hrvReadings(startIso: string, endIso: string): Promise<HcVital[]> {
   if (fake?.hrvReadings) return fake.hrvReadings(startIso, endIso);
-  return vitals('HeartRateVariabilityRmssd', 'hrv', startIso, endIso);
+  if (!(await usable())) return [];
+  const start = Date.parse(startIso);
+  let end = Date.parse(endIso);
+  const days: HcVital[][] = [];
+  const seen = new Set<string>();
+  while (end > start) {
+    const from = Math.max(start, end - DAY_MS);
+    const day: HcVital[] = [];
+    let pageToken: string | undefined;
+    do {
+      const res = await readRecords('HeartRateVariabilityRmssd', {
+        timeRangeFilter: { operator: 'between', startTime: new Date(from).toISOString(), endTime: new Date(end).toISOString() },
+        ascendingOrder: true,
+        pageSize: HRV_PAGE_SIZE,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      for (const r of res.records) {
+        const v = vitalOf(r as RawVital, 'hrv');
+        if (!v || seen.has(v.id)) continue;
+        seen.add(v.id);
+        day.push(v);
+        if (day.length >= MAX_HRV_PER_NIGHT) break;
+      }
+      pageToken = res.pageToken || undefined;
+    } while (pageToken && day.length < MAX_HRV_PER_NIGHT);
+    days.push(day);
+    end = from;
+  }
+  return days.reverse().flat();
 }
 
 // ── Developer sample readings (__DEV__ only, like the sample nights) ────────────────────────────

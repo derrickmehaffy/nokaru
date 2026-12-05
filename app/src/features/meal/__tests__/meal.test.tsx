@@ -15,6 +15,7 @@ import { mealEntries, outbox, savedMeals } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { TodayScreen } from '@/features/today/TodayScreen';
+import * as todayLogic from '@/features/today/logic';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { readStash } from '@/features/meal/logic';
 import { useAppConfig } from '@/features/appConfig/appConfig';
@@ -351,6 +352,69 @@ describe('meal detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Toast and jam')).toBeOnTheScreen();
     expect(row(id).deletedAt).toBeNull();
+  });
+
+  describe('a sync during the Undo window (QA 2, #648)', () => {
+    async function deleteFromDetail(description: string) {
+      await renderRouter(routes, { initialUrl: '/' });
+      await screen.findByTestId('today');
+      await fireEvent.press(screen.getByRole('button', { name: new RegExp(`^${description}`) }));
+      await screen.findByTestId('meal-detail');
+      await fireEvent.press(screen.getByRole('button', { name: 'Delete meal' }));
+      await screen.findByTestId('today');
+      expect(await screen.findByText('Meal deleted')).toBeOnTheScreen();
+      await waitFor(() => expect(screen.queryByText(description)).toBeNull());
+    }
+
+    it('keeps the toast and the meal hidden through a sync of a synced meal', async () => {
+      const id = await seedMeal({ items: SANDWICH, calories: 620, description: 'Toast and jam' });
+      await sync();
+      await deleteFromDetail('Toast and jam');
+      await sync();
+      expect(screen.getByText('Meal deleted')).toBeOnTheScreen();
+      expect(screen.queryByText('Toast and jam')).toBeNull();
+      expect(row(id).deletedAt).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+      expect(await screen.findByText('Toast and jam')).toBeOnTheScreen();
+    });
+
+    it('when the window ends the row stays hidden while the delete commits (no one-frame flash back, QA 2 on #648)', async () => {
+      const id = await seedMeal({ items: SANDWICH, calories: 620, description: 'Toast and jam' });
+      await renderRouter(routes, { initialUrl: '/' });
+      await screen.findByTestId('today');
+      await fireEvent.press(screen.getByRole('button', { name: /^Toast and jam/ }));
+      await screen.findByTestId('meal-detail');
+      jest.useFakeTimers();
+      try {
+        await fireEvent.press(screen.getByRole('button', { name: 'Delete meal' }));
+        await screen.findByTestId('today');
+        expect(screen.getByText('Meal deleted')).toBeOnTheScreen();
+        expect(screen.queryByText('Toast and jam')).toBeNull();
+        // Hold the list as it is: the deleted row would show again if the screen un-hid it before the
+        // live read drops it (the frame QA 2 saw)
+        setDbChangeSource(() => () => undefined);
+        await act(async () => {
+          jest.advanceTimersByTime(10_100);
+        });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(screen.queryByText('Meal deleted')).toBeNull();
+        expect(row(id).deletedAt).not.toBeNull();
+        expect(screen.queryByText('Toast and jam')).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('keeps the toast and the meal hidden through a sync of a meal still waiting to sync', async () => {
+      const id = await seedMeal({ calories: null, description: 'Two eggs and toast' });
+      await deleteFromDetail('Two eggs and toast');
+      await sync();
+      expect(screen.getByText('Meal deleted')).toBeOnTheScreen();
+      expect(screen.queryByText('Two eggs and toast')).toBeNull();
+      expect(row(id).deletedAt).toBeNull();
+    });
   });
 
   it('inner screen shows the day\'s meals on the left', async () => {
@@ -1456,4 +1520,35 @@ describe('"About how much?" on guessed items (portion-questions.md)', () => {
     await screen.findByTestId('today');
     expect(screen.queryByText(/item to check/)).toBeNull();
   });
+});
+
+// QA 1's mutant on #660: a failed delete on Today brings the row back
+it('a delete from the meal detail that fails when the Undo window ends brings the row back on Today (#660)', async () => {
+  const id = await seedMeal({ items: SANDWICH, calories: 620, description: 'Toast and jam' });
+  const del = jest.spyOn(todayLogic, 'deleteMeal').mockRejectedValueOnce(new Error('disk full'));
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await renderRouter(routes, { initialUrl: '/' });
+  await screen.findByTestId('today');
+  await fireEvent.press(screen.getByRole('button', { name: /^Toast and jam/ }));
+  await screen.findByTestId('meal-detail');
+  jest.useFakeTimers();
+  try {
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete meal' }));
+    await screen.findByTestId('today');
+    expect(screen.getByText('Meal deleted')).toBeOnTheScreen();
+    expect(screen.queryByText('Toast and jam')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(10_100);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(del).toHaveBeenCalledWith(expect.anything(), id);
+    expect(screen.getByText('Toast and jam')).toBeOnTheScreen();
+    expect(row(id).deletedAt).toBeNull();
+  } finally {
+    jest.useRealTimers();
+    del.mockRestore();
+    warn.mockRestore();
+  }
 });

@@ -58,18 +58,18 @@ export function sameSet(a: DraftSet, b: DraftSet): boolean {
 const nearest = (w: number, lo: number, hi: number | null) => (hi === null || w - lo <= hi - w + 1e-6 ? lo : hi);
 
 /**
- * A spoken weight for a lift in `liftUnit`: as said in the same unit; from the other unit converted,
- * then snapped to the NEAREST weight the lift can load (a tie goes down): its plates, when the gym
- * has them for it in this unit, else its stepper's grid (5 lb, 2.5 kg). Nearest, not at or below:
- * a 50 kg lift said as "110 lb" (49.9 kg) must stay 50, not drop a plate step (QA 1 on #562).
- */
-/**
  * At most this many loadable totals are tried above the one below (Security on #562): the search
  * walks in steps of two of the plates' common size, so an odd plate set could otherwise cost
  * thousands of platesPerSide calls. Past it, the weight below is used, as before #562's fix.
  */
 export const PLATE_SEARCH_MAX = 200;
 
+/**
+ * A spoken weight for a lift in `liftUnit`: as said in the same unit; from the other unit converted,
+ * then snapped to the NEAREST weight the lift can load (a tie goes down): its plates, when the gym
+ * has them for it in this unit, else its stepper's grid (5 lb, 2.5 kg). Nearest, not at or below:
+ * a 50 kg lift said as "110 lb" (49.9 kg) must stay 50, not drop a plate step (QA 1 on #562).
+ */
 export function liftWeight(weight: number, unit: WeightUnit, liftUnit: WeightUnit, plates: ReturnType<PlatesOf>): number {
   if (unit === liftUnit) return weight;
   const w = liftUnit === 'lb' ? kgToLb(weight) : lbToKg(weight);

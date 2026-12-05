@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
 import { PlanPreview } from '@/features/gym';
+import { requestStart } from '@/features/gym/sessionStart';
 
 /**
  * The plan preview (4a), full screen over the tabs like the gym day. Read only: Start session
@@ -16,7 +17,10 @@ export default function GymPlanRoute() {
   return (
     <PlanPreview
       db={db}
-      onStart={() => router.replace('/gym/day')}
+      onStart={() => {
+        requestStart();
+        router.replace('/gym/day');
+      }}
       onBack={back}
       onUnavailable={() => router.replace('/gym/day')}
       onAddGym={() => router.push('/settings/gyms/add')}
