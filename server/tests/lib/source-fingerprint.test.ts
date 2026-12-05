@@ -82,6 +82,18 @@ describe('the fingerprint', () => {
     expect(mod.sourceFingerprint(dir)).toBe(base);
   });
 
+  it("Strapi Cloud's own config/env/production never feeds it; another env folder does (#686)", () => {
+    const base = mod.sourceFingerprint(dir);
+    mkdirSync(path.join(dir, 'config/env/production'), { recursive: true });
+    writeFileSync(path.join(dir, 'config/env/production/database.js'), 'module.exports = {};\n');
+    writeFileSync(path.join(dir, 'config/env/production/plugins.js'), 'module.exports = {};\n');
+    expect(mod.sourceFingerprint(dir)).toBe(base);
+    expect(mod.sourceFiles(dir).some((f) => f.startsWith('config/env/production'))).toBe(false);
+    mkdirSync(path.join(dir, 'config/env/staging'), { recursive: true });
+    writeFileSync(path.join(dir, 'config/env/staging/server.ts'), 'export default {};\n');
+    expect(mod.sourceFingerprint(dir)).not.toBe(base);
+  });
+
   it('symlinks are skipped, never followed (a file or a folder)', () => {
     const base = mod.sourceFingerprint(dir);
     const outside = mkdtempSync(path.join(tmpdir(), 'nokaru-out-'));
@@ -102,14 +114,14 @@ describe('the fingerprint', () => {
     const out = execFileSync(process.execPath, [SCRIPT, '--list', dir]).toString().trim().split('\n');
     const value = out.pop();
     expect(value).toBe(mod.sourceFingerprint(dir));
-    expect(out[0]).toBe('[build-info] files 4');
+    expect(out[0]).toBe('[build-info] files 3');
     const files = out.slice(1).map((line) => {
       const m = /^\[build-info\] file ([0-9a-f]{64}) (.+)$/.exec(line);
       expect(m).not.toBeNull();
       return { path: m![2], sha256: m![1] };
     });
     expect(files.map((f) => f.path)).toEqual(mod.sourceFiles(dir));
-    expect(files).toHaveLength(4);
+    expect(files).toHaveLength(3);
     // The list is the value's own input: hashing the listed lines gives the fingerprint
     const rebuilt = `sha256:${createHash('sha256').update(files.map((f) => `${f.path}\0${f.sha256}\n`).join('')).digest('hex')}`;
     expect(rebuilt).toBe(value);
@@ -124,7 +136,7 @@ describe('the fingerprint', () => {
     writeFileSync(path.join(dir, 'config/extra.ts'), '');
     const after = mod.listLines(mod.sourceEntries(dir));
     const changed = after.filter((line) => !before.includes(line));
-    expect(changed.map((line) => line.replace(/ [0-9a-f]{64} /, ' <sha> '))).toEqual(['[build-info] files 5', '[build-info] file <sha> config/extra.ts', '[build-info] file <sha> config/server.ts']);
+    expect(changed.map((line) => line.replace(/ [0-9a-f]{64} /, ' <sha> '))).toEqual(['[build-info] files 4', '[build-info] file <sha> config/extra.ts', '[build-info] file <sha> config/server.ts']);
     expect(after.join('\n')).not.toContain('host: 1');
   });
 
@@ -157,7 +169,7 @@ describe('this repository', () => {
 
   it('the include list is exactly the server\'s runtime paths, and each one that exists feeds the value', () => {
     // A path dropped from the list would let production run code the fingerprint never covered
-    expect(mod.INCLUDE).toEqual(['src', 'config', 'database', 'providers', 'data', 'package.json', 'package-lock.json', 'tsconfig.json']);
+    expect(mod.INCLUDE).toEqual(['src', 'config', 'database', 'providers', 'data', 'tsconfig.json']);
     const hashed = mod.sourceFiles(SERVER);
     for (const entry of mod.INCLUDE) {
       if (!existsSync(path.join(SERVER, entry))) continue;
@@ -176,9 +188,32 @@ describe('this repository', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("never hashes the files Strapi Cloud rewrites or writes: package.json, package-lock.json, config/env/production/ (#686)", () => {
+    // Removing this guard needs the PM's decision: Cloud changes these, so verify could never pass
+    const hashed = mod.sourceFiles(SERVER);
+    expect(hashed.filter((rel) => rel === 'package.json' || rel === 'package-lock.json' || rel === 'config/env/production' || rel.startsWith('config/env/production/'))).toEqual([]);
+    expect(mod.INCLUDE.filter((entry) => ['package.json', 'package-lock.json'].includes(entry) || entry.startsWith('config/env/production'))).toEqual([]);
+    // In a folder that has all three, they change nothing
+    const dir = mkdtempSync(path.join(tmpdir(), 'nokaru-host-'));
+    try {
+      mkdirSync(path.join(dir, 'src'));
+      writeFileSync(path.join(dir, 'package.json'), '{"name":"x"}');
+      writeFileSync(path.join(dir, 'src', 'index.ts'), 'export {};\n');
+      const base = mod.sourceFingerprint(dir);
+      writeFileSync(path.join(dir, 'package.json'), '{"name":"x","dependencies":{"added-by-host":"1.0.0"}}');
+      writeFileSync(path.join(dir, 'package-lock.json'), '{"lockfileVersion":3}');
+      mkdirSync(path.join(dir, 'config', 'env', 'production'), { recursive: true });
+      writeFileSync(path.join(dir, 'config', 'env', 'production', 'plugins.js'), 'module.exports = {};\n');
+      expect(mod.sourceFingerprint(dir)).toBe(base);
+      expect(mod.sourceFiles(dir)).toEqual(['src/index.ts']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('includes the server code and config, and never build-info.json, .npmrc or tests', () => {
     const hashed = mod.sourceFiles(SERVER);
-    expect(hashed).toEqual(expect.arrayContaining(['package.json', 'package-lock.json', 'config/server.ts', 'src/index.ts', 'data/recipes.json']));
+    expect(hashed).toEqual(expect.arrayContaining(['tsconfig.json', 'config/server.ts', 'src/index.ts', 'data/recipes.json']));
     expect(hashed.some((rel) => rel.startsWith('tests/') || rel.startsWith('scripts/') || rel === 'build-info.json' || rel.endsWith('.npmrc'))).toBe(false);
     expect(hashed.some((rel) => rel.split('/').some((part) => mod.SKIP_DIRS.has(part)))).toBe(false);
   });
