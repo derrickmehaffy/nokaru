@@ -3,7 +3,7 @@
  * "in bed" when any night was unstaged; bedtime within ±45 minutes of the week's median start,
  * counted from 18:00 so midnight doesn't split nights.
  */
-import { bedtimeMinutes, hoursMinutes, sleepWeek, type NightLite } from '../sleepWeek';
+import { afterSixOf, bedtimeMinutes, clockOf, hoursMinutes, nearAimedBedtime, sleepWeek, type NightLite } from '../sleepWeek';
 
 const TZ = 'America/Chicago';
 const DATES = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'];
@@ -44,4 +44,39 @@ it('bedtime within ±45 minutes of the median, across midnight', () => {
 it('a night without a start, or with a zone the device does not know, leaves the bedtime count out', () => {
   const nights = [n('2026-11-23', 420), n('2026-11-24', 420), n('2026-11-25', 420), { ...n('2026-11-26', 420), sleepStart: null }, { ...n('2026-11-27', 420), timeZone: 'Not/AZone' }];
   expect(sleepWeek(DATES, nights)).toMatchObject({ recorded: 5, nearUsualBedtime: 3 });
+});
+
+describe('bedtime (review-share-sleep-media.md §3)', () => {
+  it('the usual bedtime is the median start to the nearest 5 minutes, across midnight', () => {
+    // 23:30, 00:10, 23:50, 00:15, 02:00: median 00:10
+    const w = sleepWeek(DATES, [n('2026-11-23', 420, '23:30'), n('2026-11-24', 420, '00:10'), n('2026-11-25', 420, '23:50'), n('2026-11-26', 420, '00:15'), n('2026-11-27', 300, '02:00')]);
+    expect(w?.usualBedtime).toBe('00:10');
+    // 22:58, 23:04, 23:07, 23:12: median 23:05.5, to 23:05
+    const v = sleepWeek(DATES, [n('2026-11-23', 420, '22:58'), n('2026-11-24', 420, '23:04'), n('2026-11-25', 420, '23:07'), n('2026-11-26', 420, '23:12')]);
+    expect(v?.usualBedtime).toBe('23:05');
+  });
+
+  it('no usual bedtime with fewer than 2 starts', () => {
+    const one = (d: string) => ({ ...n(d, 420), sleepStart: null });
+    const w = sleepWeek(DATES, [n('2026-11-23', 420, '23:00'), one('2026-11-24'), one('2026-11-25'), one('2026-11-26')]);
+    expect(w?.usualBedtime).toBeNull();
+    expect(w?.starts).toHaveLength(1);
+  });
+
+  it('nights within 30 minutes of the bedtime aimed for, the edges in, across midnight', () => {
+    // 23:30, 00:00, 00:30, 00:31, 22:59
+    const w = sleepWeek(DATES, [n('2026-11-23', 420, '23:30'), n('2026-11-24', 420, '00:00'), n('2026-11-25', 420, '00:30'), n('2026-11-26', 420, '00:31'), n('2026-11-27', 420, '22:59')])!;
+    expect(nearAimedBedtime(w, '00:00', 30)).toBe(3);
+    expect(nearAimedBedtime(w, '23:00', 30)).toBe(2);
+    expect(nearAimedBedtime(w, '03:00', 30)).toBe(0);
+  });
+
+  it('clock times and minutes after 18:00 convert both ways', () => {
+    expect(afterSixOf('18:00')).toBe(0);
+    expect(afterSixOf('23:00')).toBe(300);
+    expect(afterSixOf('02:00')).toBe(480);
+    expect(clockOf(300)).toBe('23:00');
+    expect(clockOf(480)).toBe('02:00');
+    expect(clockOf(1440)).toBe('18:00');
+  });
 });

@@ -50,8 +50,18 @@ export const checkinCopy = {
   'checkin.sleep.sparkNight': '{day} {time}',
   'checkin.sleep.sparkNone': '{day} not recorded',
   'checkin.sleep.about': 'About these numbers',
-  'checkin.sleep.info': "Sleep times come from {app} via Health Connect and are your device's estimate. When a night has no sleep stages, the time shown is time in bed. Many adults aim for 7 hours or more.",
+  'checkin.sleep.info': "Sleep times come from {app} via Health Connect and are your device's estimate. When a night has no sleep stages, the time shown is time in bed. Many adults aim for 7 hours or more. Many people find a regular bedtime helps them feel rested. Needs vary.",
   'checkin.sleep.yourWatch': 'your watch',
+  // Bedtime (review-share-sleep-media.md §3, option B): the user's own pattern and an optional aim they set
+  'checkin.sleep.usual': 'Usual bedtime this week: around {time}',
+  'checkin.sleep.aimed': 'You aimed for {time} · within {window} min on {n} nights',
+  'checkin.sleep.aimedOne': 'You aimed for {time} · within {window} min on 1 night',
+  // No night near it: the aim alone, never "0 nights" or "missed"
+  'checkin.sleep.aimedOnly': 'You aimed for {time}',
+  'checkin.sleep.setBedtime': 'Set a bedtime',
+  'checkin.sleep.changeBedtime': 'Change bedtime',
+  'checkin.sleep.removeBedtime': 'Remove bedtime',
+  'checkin.sleep.bedtimeSheet': 'Bedtime you’re aiming for',
   // Body (P10, design 2026-12-02-p10-body-tracking §2): only for a 4-week waist change of 2 cm or
   // more, worked out on the device, never stored in stats. Neutral both ways; no target or verdict
   'checkin.body.down': 'Waist: {value}, down {change} over 4 weeks',
