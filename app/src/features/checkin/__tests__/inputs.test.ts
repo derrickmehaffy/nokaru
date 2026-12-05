@@ -21,7 +21,7 @@ const SAMPLE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-12-07T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1994-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
   startWeightKg: 72,
@@ -34,7 +34,7 @@ const SAMPLE: Profile = {
   timezone: 'UTC',
   theme: 'dark',
 };
-const TARGETS = { calories: 1510, proteinG: 125, tdee: 2010.9 };
+const TARGETS = { calories: 1560, proteinG: 125, tdee: 2064.9 };
 
 let db: Db;
 let seq = 0;
@@ -612,7 +612,7 @@ describe('the trend', () => {
 
 it('the decision gets the profile and targets as they are now', () => {
   const a = assemble(day(29), { medicationMode: true, profile: { ...SAMPLE, calorieTarget: 1700 }, targets: { ...TARGETS, calories: 1700 } });
-  expect(a.decision).toMatchObject({ formulaBasis: 'average', target: 1700, tdee: 2010.9, medicationMode: true, completeWeeks: 4, asOfDay: 29, windowFromDay: 8 });
+  expect(a.decision).toMatchObject({ formulaBasis: 'average', target: 1700, tdee: 2064.9, medicationMode: true, completeWeeks: 4, asOfDay: 29, windowFromDay: 8 });
   // Research #525 A1: the goal and the current trend go to the decision (no weigh-ins: no trend)
   expect(a.decision).toMatchObject({ goalWeightKg: SAMPLE.goalWeightKg, trendKg: null });
   for (let n = 1; n <= 28; n++) addWeight(day(n), 66 - n * 0.1);

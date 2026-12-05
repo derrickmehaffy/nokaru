@@ -63,12 +63,12 @@ const YESTERDAY = '2026-11-27';
 /** 10:00 on Nov 28 in Los Angeles (PST, UTC−8). */
 const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md): computed target 1,510 kcal, 95 g protein.
+// The fictional sample user (constraints.md): computed target 1,560 kcal, 95 g protein.
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1994-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
@@ -195,8 +195,8 @@ describe('the weekly view under the hero (weekly-budget.md K1)', () => {
     await seedMeal({ calories: 900 });
     await renderToday();
     const line = screen.getByTestId('hero-week');
-    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,510');
-    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,510.');
+    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,560');
+    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,560.');
     expect(colours().filter(isRed)).toEqual([]);
   });
 
@@ -226,14 +226,14 @@ describe('the weekly view under the hero (weekly-budget.md K1)', () => {
 });
 
 describe('Today', () => {
-  it('1,000 eaten of 1,510 → "510" "kcal left" and 3 segments', async () => {
+  it('1,000 eaten of 1,560 → "560" "kcal left" and 3 segments', async () => {
     await seedMeal({ calories: 300, slot: 'breakfast' });
     await seedMeal({ calories: 400, slot: 'lunch' });
     await seedMeal({ calories: 300, slot: 'snack' });
     await renderToday();
-    expect(screen.getByText('510')).toBeOnTheScreen();
+    expect(screen.getByText('560')).toBeOnTheScreen();
     expect(screen.getByText('kcal left')).toBeOnTheScreen();
-    expect(screen.getByLabelText('510 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('560 kcal left')).toBeOnTheScreen();
     expect(screen.getAllByTestId('segment')).toHaveLength(3);
     expect(screen.queryByTestId('segment-overflow')).toBeNull();
     expect(screen.getByTestId('target-tick')).toBeOnTheScreen();
@@ -725,7 +725,7 @@ describe('Today', () => {
       await syncAll(db, server.api);
     });
     expect(await screen.findByText('~620 kcal · 32 g protein')).toBeOnTheScreen();
-    expect(screen.getByLabelText('890 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('940 kcal left')).toBeOnTheScreen();
   });
 
   it('failed and daily-limit estimates show their status in words', async () => {

@@ -172,7 +172,7 @@ describe('sign-out', () => {
       documentId: 'prof1',
       updatedAt: '2026-11-02T12:00:00.000Z',
       heightCm: 191,
-      birthDate: '1994-11-23',
+      birthDate: '2003-11-23',
       formulaBasis: 'average',
       activityLevel: 'sedentary',
       startWeightKg: 72,

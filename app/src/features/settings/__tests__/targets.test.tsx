@@ -63,7 +63,7 @@ const BASE: Profile = {
   documentId: 'prof1',
   updatedAt: NOW,
   heightCm: 191,
-  birthDate: '1994-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
   startWeightKg: 72,

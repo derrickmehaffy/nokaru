@@ -82,7 +82,7 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
 const PROFILE = {
   sex: 'average',
-  birthDate: '1994-11-23',
+  birthDate: '2003-11-23',
   heightCm: 191,
   startWeightKg: 72,
   goalWeightKg: 54,
@@ -521,7 +521,7 @@ describe('sign out', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
-    expect(screen.getByText('1,510')).toBeOnTheScreen();
+    expect(screen.getByText('1,560')).toBeOnTheScreen();
     expect(screen.getByText('95 g')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Saved meals, Coming soon' })).toBeDisabled();
     // Security is real now (phase 4): a row into Settings › Security
@@ -631,9 +631,9 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     queueProfilePatch({ calorieTarget: 1700 });
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
-    // The server's copy (computed 1,510) is not shown over the change
+    // The server's copy (computed 1,560) is not shown over the change
     expect(screen.getByText('1,700')).toBeOnTheScreen();
-    expect(screen.queryByText('1,510')).toBeNull();
+    expect(screen.queryByText('1,560')).toBeNull();
     expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     // Protein didn't change: its usual sub-line
     expect(screen.getByText('80 g counts as a protein day')).toBeOnTheScreen();
@@ -684,7 +684,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     try {
       await renderRouter(routes, { initialUrl: '/settings' });
       await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
-      expect(screen.getByText('1,510')).toBeOnTheScreen();
+      expect(screen.getByText('1,560')).toBeOnTheScreen();
       expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     } finally {
       fetchMock.mockImplementation(original);

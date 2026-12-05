@@ -66,7 +66,7 @@ const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-02T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1994-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
@@ -267,7 +267,7 @@ describe('queue and flush', () => {
     expect(server.puts).toHaveLength(1);
     expect(server.puts[0]).toEqual({
       heightCm: 191,
-      birthDate: '1994-11-23',
+      birthDate: '2003-11-23',
       formulaBasis: 'average',
       activityLevel: 'sedentary',
       startWeightKg: 72,
@@ -407,7 +407,7 @@ describe('review fixes', () => {
     await put.reached;
     const setupInput = {
       heightCm: 191,
-      birthDate: '1994-11-23',
+      birthDate: '2003-11-23',
       formulaBasis: 'average' as const,
       activityLevel: 'sedentary' as const,
       startWeightKg: 72,
@@ -529,7 +529,7 @@ describe('the setup kill window (PM on #95)', () => {
   /** What setup's Finish queues (setup/profile.ts saveProfile, before its flush): a full ProfileInput. */
   const SETUP = {
     heightCm: 191,
-    birthDate: '1994-11-23',
+    birthDate: '2003-11-23',
     formulaBasis: 'average' as const,
     activityLevel: 'sedentary' as const,
     startWeightKg: 72,

@@ -4,7 +4,7 @@ import { z } from 'zod';
 // The fictional sample user (constraints.md); never a real person's stats.
 const sampleUser: TargetInput = {
   sex: 'average',
-  birthDate: '1994-11-23',
+  birthDate: '2003-11-23',
   heightCm: 191,
   weightKg: 72,
   activityLevel: 'sedentary',
@@ -13,7 +13,7 @@ const sampleUser: TargetInput = {
 
 describe('@nokaru/shared import alias', () => {
   it("computeTargets for the sample user at asOf '2026-11-28'", () => {
-    expect(computeTargets(sampleUser, '2026-11-28')).toMatchObject({ calories: 1510, proteinG: 95, proteinDayG: 80 });
+    expect(computeTargets(sampleUser, '2026-11-28')).toMatchObject({ calories: 1560, proteinG: 95, proteinDayG: 80 });
   });
 
   it('uses the app’s own zod (one instance)', () => {

@@ -6,21 +6,21 @@ import { basisOfProfile, FORMULA_BASIS_COPY } from '../formulaBasis';
 import { revealTargets } from '../targets';
 
 // The fictional sample user (constraints.md).
-const SAMPLE = { birthDate: '1994-11-23', heightCm: 191, goalWeightKg: 54 };
+const SAMPLE = { birthDate: '2003-11-23', heightCm: 191, goalWeightKg: 54 };
 const AS_OF = '2026-11-28';
 const reveal = (formulaBasis: 'male' | 'female' | 'average') =>
   revealTargets({ ...SAMPLE, formulaBasis, startWeightKg: 72, units: 'metric', asOf: AS_OF })[0].value;
 
 describe('formula basis on the shared targets', () => {
-  it('the sample user (average) gets 1,510 kcal / 95 g; male and female give 1,610 and 1,410', () => {
+  it('the sample user (average) gets 1,560 kcal / 95 g; male and female give 1,660 and 1,470', () => {
     const average = computeTargets({ ...SAMPLE, weightKg: 72, formulaBasis: 'average', activityLevel: 'sedentary' }, AS_OF);
-    expect([average.calories, average.proteinG, average.proteinDayG]).toEqual([1510, 95, 80]);
-    expect(reveal('male')).toBe('1,610');
-    expect(reveal('female')).toBe('1,410');
+    expect([average.calories, average.proteinG, average.proteinDayG]).toEqual([1560, 95, 80]);
+    expect(reveal('male')).toBe('1,660');
+    expect(reveal('female')).toBe('1,470');
   });
 
   it('average sits between male and female', () => {
-    expect(reveal('average')).toBe('1,510');
+    expect(reveal('average')).toBe('1,560');
   });
 
   it('the usual day never changes the starting target (×1.2)', () => {
@@ -44,13 +44,13 @@ describe('Settings › Targets and Today', () => {
   const profile = { ...SAMPLE, startWeightKg: 72, timezone: 'UTC', calorieTarget: null, proteinTargetG: null };
   const at = new Date('2026-11-28T12:00:00.000Z');
 
-  it('Settings uses formulaBasis (average → 1,510) and ignores the usual day', () => {
-    expect(targetSummary({ ...profile, formulaBasis: 'average', activityLevel: 'sedentary' }, at)?.calories).toBe('1,510');
-    expect(targetSummary({ ...profile, formulaBasis: 'male', activityLevel: 'active' }, at)?.calories).toBe('1,610');
-    expect(targetSummary({ ...profile, sex: 'male', activityLevel: 'sedentary' }, at)?.calories).toBe('1,610');
+  it('Settings uses formulaBasis (average → 1,560) and ignores the usual day', () => {
+    expect(targetSummary({ ...profile, formulaBasis: 'average', activityLevel: 'sedentary' }, at)?.calories).toBe('1,560');
+    expect(targetSummary({ ...profile, formulaBasis: 'male', activityLevel: 'active' }, at)?.calories).toBe('1,660');
+    expect(targetSummary({ ...profile, sex: 'male', activityLevel: 'sedentary' }, at)?.calories).toBe('1,660');
   });
 
-  it('a server profile for In between parses and gives Today 1,510', () => {
+  it('a server profile for In between parses and gives Today 1,560', () => {
     const p = Profile.parse({
       ...profile,
       documentId: 'prof1',
@@ -64,7 +64,7 @@ describe('Settings › Targets and Today', () => {
       theme: 'dark',
       favoriteRecipes: [],
     });
-    expect(dailyTargets(p, AS_OF)).toEqual({ calories: 1510, proteinG: 95 });
+    expect(dailyTargets(p, AS_OF)).toEqual({ calories: 1560, proteinG: 95 });
   });
 
   it('Today never guesses a basis: none → no targets', () => {
@@ -80,16 +80,16 @@ describe('targets version 2 at every caller (targets-v2.md §4)', () => {
     Profile.parse({ ...profile, documentId: 'prof1', updatedAt: '2026-11-28T12:00:00.000Z', startDate: '2026-11-28', stepsTarget: null, units: 'metric', theme: 'dark', favoriteRecipes: [], targetsVersion });
   const v2 = computeTargets({ ...SAMPLE, weightKg: 72, formulaBasis: 'average', activityLevel: 'sedentary', targetsVersion: 2 }, AS_OF);
 
-  it('version 2 is ×1.4 and 2.0 g/kg of goal: 1,850 kcal and 110 g for the sample user (v1: 1,510 and 95)', () => {
-    expect([v2.calories, v2.proteinG]).toEqual([1850, 110]);
+  it('version 2 is ×1.4 and 2.0 g/kg of goal: 1,910 kcal and 110 g for the sample user (v1: 1,560 and 95)', () => {
+    expect([v2.calories, v2.proteinG]).toEqual([1910, 110]);
   });
 
   it('Today and Settings follow the stored version; null and 1 stay on version 1', () => {
-    expect(dailyTargets(server(2), AS_OF)).toEqual({ calories: 1850, proteinG: 110 });
-    expect(dailyTargets(server(null), AS_OF)).toEqual({ calories: 1510, proteinG: 95 });
-    expect(dailyTargets(server(1), AS_OF)).toEqual({ calories: 1510, proteinG: 95 });
-    expect(targetSummary({ ...profile, targetsVersion: 2 }, at)).toMatchObject({ calories: '1,850', protein: '110 g' });
-    expect(targetSummary({ ...profile, targetsVersion: null }, at)).toMatchObject({ calories: '1,510', protein: '95 g' });
+    expect(dailyTargets(server(2), AS_OF)).toEqual({ calories: 1910, proteinG: 110 });
+    expect(dailyTargets(server(null), AS_OF)).toEqual({ calories: 1560, proteinG: 95 });
+    expect(dailyTargets(server(1), AS_OF)).toEqual({ calories: 1560, proteinG: 95 });
+    expect(targetSummary({ ...profile, targetsVersion: 2 }, at)).toMatchObject({ calories: '1,910', protein: '110 g' });
+    expect(targetSummary({ ...profile, targetsVersion: null }, at)).toMatchObject({ calories: '1,560', protein: '95 g' });
   });
 
   it('an override still wins on version 2', () => {
@@ -98,7 +98,7 @@ describe('targets version 2 at every caller (targets-v2.md §4)', () => {
 
   it('the setup reveal shows version 2 with the "tunes it after 4 weeks" estimate copy', () => {
     const r = revealTargets({ ...SAMPLE, formulaBasis: 'average', startWeightKg: 72, units: 'metric', asOf: AS_OF, targetsVersion: 2 });
-    expect(r[0]).toMatchObject({ value: '1,850', why: expect.stringContaining('The app tunes it after 4 weeks') });
+    expect(r[0]).toMatchObject({ value: '1,910', why: expect.stringContaining('The app tunes it after 4 weeks') });
     expect(r[0].why).toMatch(/estimated/i);
     expect(r[1].value).toBe('110');
   });

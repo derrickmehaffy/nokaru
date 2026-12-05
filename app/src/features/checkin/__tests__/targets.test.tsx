@@ -75,7 +75,7 @@ const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-02T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1994-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
@@ -604,7 +604,7 @@ describe('the slow offer gets the step ramp (shared A33)', () => {
     await openSheet();
     expect(stepsCard().getByRole('button', { name: 'Set to 7,100' })).toBeOnTheScreen();
     const offer = within(screen.getByTestId('card-offer'));
-    expect(offer.getByText('Eat 150 less a day (1,360 kcal)')).toBeOnTheScreen();
+    expect(offer.getByText('Eat 150 less a day (1,410 kcal)')).toBeOnTheScreen();
     expect(offer.queryByText(/^Add .* steps a day/)).toBeNull();
     await act(async () => screen.unmount());
 
