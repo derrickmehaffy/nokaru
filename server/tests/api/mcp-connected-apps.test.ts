@@ -197,7 +197,7 @@ describe('per-area consent (M7a slice 1b): the grant stores exactly what was pic
 });
 
 describe('write consent (M7b): offered only when asked for, granted only when picked', () => {
-  const WRITABLE = ['days_off', 'meals', 'water', 'weights'];
+  const WRITABLE = ['days_off', 'meals', 'recipes', 'water', 'weights'];
   const grantNow = () => getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null }, orderBy: { id: 'desc' } });
   const consentWith = async (scope: string, fields: Record<string, string>) => {
     const p = params(pkce().challenge, { scope });
@@ -222,6 +222,9 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     for (const area of ['gym', 'steps', 'targets', 'checkins']) expect(consent.text).not.toMatch(new RegExp(`name="area_${area}" value="write"`));
     expect(consent.text).toMatch(/value="allow_all">Allow \(read &amp; write\)<\/button>/);
     expect(consent.text).toContain('can’t change your weights, water, days off or targets');
+    // draft-E (the 1.8 cut): one write wording names water and recipes together
+    expect(consent.text).toContain('log meals, weigh-ins, water and days off, add recipes, and change or delete meals and your own recipes');
+    expect(consent.text).toContain('or the recipe library');
   });
 
   it('"Read & write all": the writable areas at write, the rest at read, health none; the write scope is granted and logged', async () => {
@@ -233,6 +236,8 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     expect(g.ceiling).toEqual(g.areas);
     expect(g.scope).toBe('nokaru.read nokaru.write');
     expect(g.consentVersion).toBe(CONSENT_WRITE_WORDING_VERSION);
+    expect(CONSENT_WRITE_WORDING_VERSION).toBe('draft-E-areas-write-2026-12-05');
+    expect(CONSENT_AREAS_WORDING_VERSION).toBe('draft-E-areas-2026-12-05');
     expect(await codeScope()).toBe('nokaru.read nokaru.write offline_access');
   });
 

@@ -211,13 +211,13 @@ describe('in the app: the marker, the history and Undo', () => {
     const weight = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
     const water = okOf(await callTool(raw, 'log_water', { clientId: randomUUID(), amountMl: 250 }));
     expect((await changes(u)).body.changes.map((c: { documentId: string }) => c.documentId)).toEqual([weight.documentId]);
-    for (const query of ['?include=water', '?include=gym,water', '?include=water,gym']) {
+    for (const query of ['?include=water', '?include=gym,water', '?include=water,gym', '?include=gym,water,recipes', '?include=recipes,water']) {
       const res = await changes(u, query);
       expect(res.status).toBe(200);
       expect(res.body.changes.map((c: { documentId: string }) => c.documentId)).toEqual([water.documentId, weight.documentId]);
       expect(res.body.changes[0]).toMatchObject({ tool: 'log_water', type: 'water', clientId: water.clientId, undoable: true, undoneAt: null });
     }
-    for (const query of ['?include=water,water', '?include=water,meal', '?include=WATER', '?include=water&include=gym']) expect((await changes(u, query)).status).toBe(400);
+    for (const query of ['?include=water,water', '?include=water,meal', '?include=WATER', '?include=water&include=gym', '?include=water,recipes,water']) expect((await changes(u, query)).status).toBe(400);
   });
 
   it('Undo tombstones the drink once; after an app edit it is changed_since', async () => {
