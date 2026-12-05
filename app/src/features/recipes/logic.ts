@@ -11,7 +11,7 @@ import { logExactMeal, type ExactMeal } from '@/features/today/logic';
 
 export type RecipeTag = Recipe['tags'][number];
 
-/** Filter chips, in the order shown. */
+/** Every tag with its name (a recipe page lists them). */
 export const TAG_CHIPS: readonly { tag: RecipeTag; label: string }[] = [
   { tag: 'breakfast', label: 'Breakfast' },
   { tag: 'lunch', label: 'Lunch' },
@@ -21,6 +21,18 @@ export const TAG_CHIPS: readonly { tag: RecipeTag; label: string }[] = [
   { tag: 'meal-prep', label: 'Meal prep' },
   { tag: 'protein-powder', label: 'Protein powder' },
 ];
+/**
+ * The tags a recipe of yours can be given in its form. Quick isn't one: it's worked out from the
+ * prep minutes when saved ({@link quickFromMinutes}), and browsing uses the minutes themselves.
+ */
+export const FORM_TAG_CHIPS = TAG_CHIPS.filter((c) => c.tag !== 'quick');
+/** Prep minutes at or under this make a recipe "quick" (the tag older apps' Quick chip reads). */
+export const QUICK_MINUTES = 30;
+/** `tags` with `quick` set when prep minutes are known and 30 or less, and cleared otherwise. */
+export function quickFromMinutes(tags: readonly RecipeTag[], prepMinutes: number): RecipeTag[] {
+  const rest = tags.filter((t) => t !== 'quick');
+  return prepMinutes > 0 && prepMinutes <= QUICK_MINUTES ? [...rest, 'quick'] : rest;
+}
 export const TAG_LABEL: Record<RecipeTag, string> = Object.fromEntries(TAG_CHIPS.map((c) => [c.tag, c.label])) as Record<RecipeTag, string>;
 
 /** The servings stepper: halves, from ½ to 10. */
@@ -50,21 +62,6 @@ export function fitOf(r: Pick<Recipe, 'caloriesPerServing'>, left: Left, serving
 }
 
 export const fitText = (fit: Fit) => (fit.fits ? 'Fits' : `Over by ${fit.overBy.toLocaleString('en-US')} kcal`);
-
-/**
- * The list as shown: only the chosen tags (all of them, when several), only what fits when
- * "Fits today" is on, and then sorted. With "Fits today" the most protein for what is left comes
- * first (the protein still to get matters most), else the order is the library's (by title).
- */
-export function shownRecipes(recipes: readonly Recipe[], opts: { tags: ReadonlySet<RecipeTag>; fitsToday: boolean; left: Left | null }): Recipe[] {
-  let out = recipes.filter((r) => [...opts.tags].every((t) => r.tags.includes(t)));
-  if (opts.fitsToday && opts.left) {
-    const left = opts.left;
-    out = out.filter((r) => fitOf(r, left).fits);
-    return out.sort((a, b) => b.proteinPerServing - a.proteinPerServing || a.caloriesPerServing - b.caloriesPerServing || a.title.localeCompare(b.title));
-  }
-  return out.sort((a, b) => a.title.localeCompare(b.title));
-}
 
 /**
  * A recipe as one exact meal at `servings`: the recipe's own numbers as one row, with

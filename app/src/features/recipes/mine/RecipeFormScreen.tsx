@@ -14,14 +14,16 @@ import { useLive } from '@/data/live';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
+import { useBackCloses } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
+import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
 import { IMPORT_COPY } from '../import/copy';
 import { useRecipeImportOn } from '../import/use';
 import { clearRecipePrefill, peekRecipePrefill } from '../import/prefill';
-import { TAG_CHIPS, type RecipeTag } from '../logic';
+import { FORM_TAG_CHIPS, type RecipeTag } from '../logic';
 import { MAX_USER_RECIPES, USER_RECIPE_LIMITS as C } from '@nokaru/shared';
 import { createMyRecipe, LOCAL_PREFIX, TooManyRecipesError, updateMyRecipe } from './data';
 import { editPatch, EMPTY_FIELDS, fieldsOf, recipeDraft, type FieldKey, type RecipeFields } from './form';
@@ -63,6 +65,16 @@ function Form({ row }: { row: UserRecipeRow | null }) {
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof RecipeFields>(k: K, v: RecipeFields[K]) => setF((cur) => ({ ...cur, [k]: v }));
 
+  // An imported recipe is filled in for you: Back asks before throwing it away (the owner's UX fixes).
+  // The banner is there exactly when the form started from an import.
+  const fromImport = banner != null;
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  // In the app's own sheet, not the stock Android dialog (UX review 1.7)
+  const [asking, setAsking] = useState(false);
+  const askDiscard = () => setAsking(true);
+  // Android Back too; not while saving (saving leaves by itself). While asking, Back closes the sheet.
+  useBackCloses(fromImport && !busy && !asking, askDiscard);
+
   const save = async () => {
     const r = recipeDraft(f);
     if ('errors' in r) {
@@ -90,7 +102,7 @@ function Form({ row }: { row: UserRecipeRow | null }) {
 
   return (
     <View testID="recipe-form" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title={row ? 'Edit recipe' : 'New recipe'} back />
+      <ScreenHeader title={row ? 'Edit recipe' : 'New recipe'} back onBack={fromImport ? askDiscard : undefined} />
       <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={32} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, keyboardPadding(32)]}>
         {banner ? (
           <View testID="recipe-import-banner" accessibilityLiveRegion="polite" style={[styles.banner, { backgroundColor: t.surface2 }]}>
@@ -169,7 +181,7 @@ function Form({ row }: { row: UserRecipeRow | null }) {
           Tags
         </Text>
         <View style={styles.chips}>
-          {TAG_CHIPS.map((c) => {
+          {FORM_TAG_CHIPS.map((c) => {
             const on = f.tags.includes(c.tag);
             return (
               <Pressable
@@ -213,6 +225,19 @@ function Form({ row }: { row: UserRecipeRow | null }) {
         ) : null}
         <Button title={row ? 'Save recipe' : 'Add recipe'} busy={busy} onPress={() => void save()} />
       </ScrollView>
+      <ConfirmSheet
+        open={asking}
+        title={IMPORT_COPY.discardTitle}
+        message={IMPORT_COPY.discardBody}
+        confirm={IMPORT_COPY.discardYes}
+        cancel={IMPORT_COPY.discardNo}
+        onConfirm={() => {
+          setAsking(false);
+          leave();
+        }}
+        onCancel={() => setAsking(false)}
+        testID="recipe-discard"
+      />
     </View>
   );
 }

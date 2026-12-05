@@ -18,11 +18,13 @@ import { notifySessionsChanged } from './data';
 import { clearDraft } from './draft';
 import { TRIP_KEY } from './gymToday';
 import { WALK_KEY } from './incline';
+import { PUSHUP_RUNG_KEY } from './pushupLadder';
 import { setReadiness, STOP_SIGNS_SEEN_KEY } from './readiness';
 import { SETUP_SEEN_KEY } from './setupSeen';
 import { GYM_HR_AT_KEY } from './hrRereads';
 import { resetLiveState } from './live/session';
 import { clearRecoveryDay } from './recoveryDay';
+import { clearBodyFigure } from './bodyFigureSetting';
 
 export function clearGymAccountState(): void {
   setReadiness(null);
@@ -30,7 +32,7 @@ export function clearGymAccountState(): void {
   // Live voice logging: anything queued for this account (a snapshot, results, a close) never goes
   // with another account's token.
   resetLiveState();
-  for (const key of [STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY, FIRST_GYM_ASKED_KEY, GYM_HR_AT_KEY, CHECK_SLED_KEY]) {
+  for (const key of [STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, TRIP_KEY, BANDS_TIP_KEY, WALK_KEY, FIRST_GYM_ASKED_KEY, GYM_HR_AT_KEY, CHECK_SLED_KEY, PUSHUP_RUNG_KEY]) {
     try {
       Storage.removeItemSync(key);
     } catch {
@@ -39,6 +41,8 @@ export function clearGymAccountState(): void {
   }
   // The recovery hint's choices for today (Go lighter, Not today).
   clearRecoveryDay();
+  // The muscle figure's body (P5): it says something about the person, so it goes with the account.
+  clearBodyFigure();
   useGymChoice.getState().clear();
   useGymPickerReturn.getState().clear();
   // The tables were just wiped: the Move summary re-reads (it isn't a live query).

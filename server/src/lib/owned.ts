@@ -171,10 +171,40 @@ export async function listAllOwned<T extends Record<string, unknown>>(strapi: Co
 export const PROFILE_PREFERENCES = ['timezone', 'units'];
 
 /**
+ * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`).
+ */
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion'];
+
+/**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
  * build notes): the eating-disorder setting. A tool asking for one gets an error, never the value.
+ * The allow-list already leaves it out; this list says so by name, and a test keeps them apart.
  */
 export const PROFILE_NEVER_ON_CONNECTOR = ['eatingDisorderSafe'];
+
+/** Every profile field the connector may ever read (Security on #579): anything else is refused. */
+export const PROFILE_CONNECTOR_FIELDS: readonly string[] = [...PROFILE_PREFERENCES, ...PROFILE_TARGET_FIELDS];
+
+/** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
+export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
+/** At most this many library recipes per read: a guard, well above the library's size. */
+export const MAX_LIBRARY_READ = 2000;
+
+/**
+ * The shared recipe library (`api::recipe.recipe`, not per-user): for a grant with `recipes` at
+ * read only (mcp-recipes.md §1), and only the listed fields.
+ */
+async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
+  if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
+  if (!Array.isArray(fields) || fields.length === 0 || fields.some((f) => !LIBRARY_RECIPE_FIELDS.includes(f))) throw new Error('owned: not a library recipe field');
+  return (await strapi.db.query('api::recipe.recipe').findMany({
+    select: [...new Set(['id', 'documentId', ...fields])],
+    where: documentId === undefined ? {} : { documentId },
+    orderBy: [{ id: 'asc' }],
+    limit: documentId === undefined ? MAX_LIBRARY_READ : 1,
+  })) as Record<string, unknown>[];
+}
 
 /** The user's own profile fields (the end-users profile), or null before setup. */
 export async function getOwnProfile(strapi: Core.Strapi, userDocumentId: string, fields: string[]): Promise<Record<string, unknown> | null> {
@@ -192,6 +222,15 @@ export interface OwnedReaders {
   get<T extends Record<string, unknown>>(uid: string, documentId: string, fields: string[]): Promise<T | null>;
   /** The user's own profile fields. */
   profile(fields: string[]): Promise<Record<string, unknown> | null>;
+  /** The shared recipe library (mcp-recipes.md §2): needs `recipes` at read; only LIBRARY_RECIPE_FIELDS. */
+  library(fields: string[]): Promise<Record<string, unknown>[]>;
+  /** One library recipe by documentId, or null. Same rules as `library`. */
+  libraryRecipe(documentId: string, fields: string[]): Promise<Record<string, unknown> | null>;
+  /**
+   * Whether the user hid a recipe (mcp-recipes.md §2–§3): a test, never the list, so a tool can leave
+   * hidden recipes out without being able to answer them. Needs `recipes` at read.
+   */
+  hiddenRecipes(): Promise<(documentId: string) => boolean>;
   /**
    * The workout open on the phone, from the projection (mcp-live-gym.md §5–§6): only for a gym
    * connector grant with `gym` at read on the gym wording, else refused.
@@ -254,12 +293,23 @@ export const ownedReaders =
       list: (uid, opts) => listOwned(strapi, uid, reader, opts),
       listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),
       get: (uid, documentId, fields) => getOwned(strapi, uid, reader, documentId, fields),
-      // Anything beyond the preferences is the targets area, and the never-fields are refused for
-      // every grant. Async, so a refusal is always a rejected promise
+      // An allow-list (Security on #579): at least one field, each one the connector may read; anything
+      // else (an empty list, an unknown field, a never-field) is refused for every grant, so no
+      // future tool can read the whole profile. Beyond the preferences is the targets area. Async,
+      // so a refusal is always a rejected promise
       profile: async (fields) => {
-        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f))) throw new Error('That profile field is not available to connected apps.');
+        if (!Array.isArray(fields) || fields.length === 0) throw new Error('Ask for at least one profile field.');
+        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || !PROFILE_CONNECTOR_FIELDS.includes(f))) throw new Error('That profile field is not available to connected apps.');
         if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
         return getOwnProfile(strapi, grant.userDocumentId, fields);
+      },
+      library: (fields) => readLibrary(strapi, reader, fields),
+      libraryRecipe: async (documentId, fields) => (await readLibrary(strapi, reader, fields, documentId))[0] ?? null,
+      hiddenRecipes: async () => {
+        if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
+        const row = await getOwnProfile(strapi, grant.userDocumentId, ['hiddenRecipes']);
+        const hidden = new Set(Array.isArray(row?.hiddenRecipes) ? (row.hiddenRecipes as unknown[]).filter((id): id is string => typeof id === 'string') : []);
+        return (documentId: string) => hidden.has(documentId);
       },
       liveStatus: liveReader(strapi, grant as AccessGrant),
     } as OwnedReaders);

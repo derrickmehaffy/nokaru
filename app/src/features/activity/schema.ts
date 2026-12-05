@@ -18,6 +18,8 @@ export interface ActivityEnrichment {
   avgHr: number | null;
   maxHr: number | null;
   activeKcal: number | null;
+  /** Total calories, resting included (#496): only when activeKcal is null. Absent on older rows. */
+  totalKcal?: number | null;
   distanceM: number | null;
   from: string[];
   readAt: string;

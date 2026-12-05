@@ -234,21 +234,22 @@ describe('A. accordion: one exercise open, the others one row each', () => {
     expect(loadDraft()!.exercises['leg-press'].sets).toHaveLength(3);
   });
 
-  it('a typed weight shows on the row, and a partial row says how many are done', async () => {
+  it('a typed weight shows on the row; the working set done with the warm-ups left is a done row', async () => {
     await openDay();
     await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '90');
     await expand('chest-press');
     expect(screen.getByTestId('row-weight-leg-press')).toHaveTextContent('90 lb');
-    // The working set done, the warm-up set not: "1 of 1 · 90 lb", without a check.
+    // The working set done, the warm-up sets not: warm-ups never hold a lift (QA 2's audit), so the
+    // day moves on and the row reads "1 of 1 · 90 lb" with the check, in the fold of done lifts.
     await expand('leg-press');
     // Set 1: at 90 lb leg press has two warm-ups (45 × 8 → 65 × 4, warm-up ramp), rows 0 and 1.
     await fireEvent.press(screen.getByTestId('toggle-leg-press-2'));
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
-    expect(openSlots()).toEqual(['leg-press']);
-    await expand('chest-press');
+    expect(openSlots()).toEqual(['chest-press']);
+    await fireEvent.press(screen.getByTestId('fold-done'));
     const row = screen.getByTestId('row-leg-press');
-    expect(within(row).getByText(fmt('lift.row.partial', { machine: 'Leg press', n: 1, sets: 1, weight: '90 lb' }))).toBeOnTheScreen();
-    expect(within(row).queryByText('check_circle', { includeHiddenElements: true })).toBeNull();
+    expect(within(row).getByText(fmt('lift.row.done', { machine: 'Leg press', n: 1, sets: 1, weight: '90 lb' }))).toBeOnTheScreen();
+    expect(within(row).queryByText('check_circle', { includeHiddenElements: true })).not.toBeNull();
   });
 
   it('QA: an assisted move done at 0 says "no help" on its row, never "0 lb of help"', async () => {

@@ -39,6 +39,9 @@ export const AREAS = {
   // body-measurements.md §3: health-sensitive, read only; no tool reads it and the consent screen
   // doesn't offer it until one does, so no grant has it yet
   body: 'read',
+  // Recipes (owner decision on #575, mcp-recipes.md): the user's own recipes and the shared library.
+  // Read only until the write tools exist
+  recipes: 'read',
 } as const satisfies Record<string, Level>;
 export type Area = keyof typeof AREAS;
 
@@ -77,8 +80,8 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   'api::my-food.my-food': 'foods',
   // activity.md §5: workouts; only grants consented on the 1.4.0 wording read them (lib/owned.ts)
   'api::activity-session.activity-session': 'gym',
-  // user-recipes.md §5: the meals area; no connector tool reads them in 1.5
-  'api::user-recipe.user-recipe': 'meals',
+  // mcp-recipes.md §1 (owner decision on #575): their own area, no longer meals
+  'api::user-recipe.user-recipe': 'recipes',
   // sleep.md §2: Health Connect data; no connector tool reads it in 1.6
   'api::sleep-night.sleep-night': 'health_connect',
   // body-measurements.md §3: its own area, so a grant without `body` reads no row
@@ -95,7 +98,15 @@ export type Areas = Partial<Record<Area, Level>>;
  * explicit allowlist (the version strings don't sort). A grant on any other version, or none, reads
  * no activity sessions even with `gym` at read: its screen said "gym sessions and gyms".
  */
-export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = ['draft-B-areas-2026-12-01', 'draft-B-areas-write-2026-12-01', 'draft-C-areas-write-2026-12-03'];
+export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = [
+  'draft-B-areas-2026-12-01',
+  'draft-B-areas-write-2026-12-01',
+  // draft-C (mcp-recipes.md §1): the same screen with a Recipes row added
+  'draft-C-areas-2026-12-04',
+  'draft-C-areas-write-2026-12-04',
+  // draft-C (#578, never served): the write line named water
+  'draft-C-areas-write-2026-12-03',
+];
 
 /**
  * The gym connector's consent wording (mcp-live-gym.md §7): the only one that named "the workout you
@@ -118,9 +129,10 @@ const isLevel = (value: unknown): value is Level => typeof value === 'string' &&
  * Areas the read-only consent wording never named ("food log, calories and protein, weight and
  * trend, gym sessions, steps and targets", copy.ts `consent.read`), so a legacy grant never covers
  * them: they need a fresh per-area consent. Water (added in v1.3.0), check-ins (security) and My
- * foods (security, on #273), and body measurements (body-measurements.md §3).
+ * foods (security, on #273), body measurements (body-measurements.md §3), and recipes (security on
+ * #598: find_recipes).
  */
-export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body'];
+export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body', 'recipes'];
 
 /**
  * The legacy grant (from before areas, or consented on the read-only screen): every non-health
@@ -181,6 +193,7 @@ export const CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read' | 
   { key: 'steps', label: 'steps', highest: AREAS.steps, health: false },
   { key: 'water', label: 'water', highest: AREAS.water, health: false },
   { key: 'targets', label: 'your targets and settings', highest: AREAS.targets, health: false },
+  { key: 'recipes', label: 'recipes (your own and the recipe library)', highest: AREAS.recipes, health: false },
   { key: 'health_connect', label: 'Health Connect data', highest: AREAS.health_connect, health: true, field: 'include_health_connect' },
   {
     key: 'hurt_reports',

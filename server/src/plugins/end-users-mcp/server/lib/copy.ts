@@ -72,16 +72,14 @@ export type CopyKey = keyof typeof COPY;
 /** The version of the wording a consent was given with, stored on the grant (memo 23: log it). */
 export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
 /**
- * The wording version of the per-area consent screen. `draft-B` (v1.4.0): the app's gym area names
- * activities ("workouts (gym sessions, activities) and gyms"); `draft-A-areas-2026-12-01` was M7a's.
+ * The wording version of the per-area consent screen. `draft-C`: a Recipes row (mcp-recipes.md §1).
+ * `draft-B` (v1.4.0): the app's gym area names activities ("workouts (gym sessions, activities) and
+ * gyms"); `draft-A-areas-2026-12-01` was M7a's. The app's ACTIVITY_CONSENT_VERSIONS lists each one
+ * that names activities (a test checks this one is there).
  */
-export const CONSENT_AREAS_WORDING_VERSION = 'draft-B-areas-2026-12-01';
-/**
- * The wording version of a per-area consent that granted a `write` level. `draft-C` (2026-12-03):
- * the write line names water (`log_water`); `draft-B-areas-write-2026-12-01` didn't, and
- * `draft-A-areas-write-2026-12-01` was M7b's.
- */
-export const CONSENT_WRITE_WORDING_VERSION = 'draft-C-areas-write-2026-12-03';
+export const CONSENT_AREAS_WORDING_VERSION = 'draft-C-areas-2026-12-04';
+/** The wording version of a per-area consent that granted a `write` level (`draft-B-…-12-01` before the Recipes row; `draft-A-areas-write-2026-12-01` was M7b's). */
+export const CONSENT_WRITE_WORDING_VERSION = 'draft-C-areas-write-2026-12-04';
 
 /**
  * The wording version of the gym connector's consent (mcp-live-gym.md §7): the only screen that names

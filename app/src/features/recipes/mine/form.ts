@@ -3,7 +3,7 @@
  * (docs/contracts/user-recipes.md §2). Pure, so every rule is pinned by tests; the screen only
  * shows what this returns.
  */
-import type { RecipeTag } from '../logic';
+import { quickFromMinutes, type RecipeTag } from '../logic';
 import { USER_RECIPE_LIMITS as C, UserRecipeInput } from '@nokaru/shared';
 import type { MyRecipeDraft } from './data';
 import type { UserRecipeRow } from './schema';
@@ -105,7 +105,8 @@ export function recipeDraft(f: RecipeFields): { draft: MyRecipeDraft } | { error
     steps: steps.map((s) => s.slice(0, C.step)),
     servings: servings!,
     prepMinutes: prep,
-    tags: [...new Set(f.tags)].slice(0, C.tags),
+    // Quick comes from the minutes, so older apps' Quick chip still finds it (browse option B)
+    tags: quickFromMinutes([...new Set(f.tags)], prep).slice(0, C.tags),
     caloriesPerServing: both ? kcal : null,
     proteinPerServing: both ? Math.round(protein! * 10) / 10 : null,
     source: f.source.trim().slice(0, C.source) || null,

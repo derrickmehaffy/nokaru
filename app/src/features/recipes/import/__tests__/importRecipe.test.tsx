@@ -6,7 +6,8 @@
  */
 import { Stack } from 'expo-router';
 import { File } from 'expo-file-system';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { Alert, BackHandler } from 'react-native';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
 
 import * as apiClient from '@/api/client';
@@ -117,6 +118,12 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** New recipe and Import live in the header's ⋯ (browse option B). */
+async function openMore() {
+  await fireEvent.press(await screen.findByRole('button', { name: 'More recipe actions' }));
+}
+const importEntry = () => screen.findByRole('menuitem', { name: IMPORT_COPY.entry });
+
 describe('the entry', () => {
   it.each([
     ['no flags', { userRecipes: false, recipeImportPhoto: false }],
@@ -126,6 +133,9 @@ describe('the entry', () => {
     useAppConfig.setState(flags);
     await renderRouter(routes, { initialUrl: '/' });
     await waitFor(() => expect(listRecipes).toHaveBeenCalled());
+    // The ⋯ shows only with My recipes; when it's there it has New recipe alone
+    if (flags.userRecipes) await openMore();
+    else expect(screen.queryByRole('button', { name: 'More recipe actions' })).toBeNull();
     expect(screen.queryByText(IMPORT_COPY.entry)).toBeNull();
   });
 
@@ -140,7 +150,8 @@ describe('the entry', () => {
 describe('importing', () => {
   it('photo → read → New recipe filled in, with the banner and Source → saved with the printed numbers', async () => {
     await renderRouter(routes, { initialUrl: '/' });
-    await fireEvent.press(await screen.findByText(IMPORT_COPY.entry));
+    await openMore();
+    await fireEvent.press(await importEntry());
     api.mockResolvedValueOnce({ data: ANSWER });
     await fireEvent.press(await screen.findByText(IMPORT_COPY.camera));
 
@@ -208,6 +219,87 @@ describe('importing', () => {
   });
 });
 
+describe('Back on an imported recipe asks first (the owner\'s UX fixes)', () => {
+  // Android's BackHandler: the newest handler is asked first, and the first to return true wins
+  type Handler = () => boolean | null | undefined;
+  let handlers: Handler[] = [];
+  beforeEach(() => {
+    handlers = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as Handler);
+      return { remove: () => void (handlers = handlers.filter((x) => x !== h)) };
+    });
+  });
+  const pressAndroidBack = async () => {
+    let taken = false;
+    await act(async () => {
+      taken = [...handlers].reverse().some((h) => h() === true);
+    });
+    return taken;
+  };
+  const imported = async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    await openMore();
+    await fireEvent.press(await importEntry());
+    api.mockResolvedValueOnce({ data: ANSWER });
+    await fireEvent.press(await screen.findByText(IMPORT_COPY.camera));
+    await screen.findByTestId('recipe-import-banner');
+  };
+  // The question is the app's own sheet (UX review 1.7), never the stock Android dialog
+  const sheet = () => screen.queryByTestId('recipe-discard-panel');
+  const press = async (name: string) => fireEvent.press(within(screen.getByTestId('recipe-discard-panel')).getByRole('button', { name }));
+
+  it('header Back: "Discard this recipe?"; Keep editing stays with everything, Discard leaves and saves nothing', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    await imported();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText(IMPORT_COPY.discardTitle)).toBeOnTheScreen();
+    expect(within(screen.getByTestId('recipe-discard-panel')).getByText(IMPORT_COPY.discardBody)).toBeOnTheScreen();
+    await press(IMPORT_COPY.discardNo);
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(screen.getByTestId('recipe-title')).toHaveProp('value', 'Weeknight chicken chili');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await press(IMPORT_COPY.discardYes);
+    await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
+    expect(db.select().from(outbox).all()).toHaveLength(0);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('Android Back asks the same; Back again closes the question and keeps the recipe', async () => {
+    await imported();
+    expect(await pressAndroidBack()).toBe(true);
+    expect(await screen.findByTestId('recipe-discard-panel')).toBeOnTheScreen();
+    // A second Back answers "Keep editing"
+    expect(await pressAndroidBack()).toBe(true);
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(screen.getByTestId('recipe-form')).toBeOnTheScreen();
+    expect(screen.getByTestId('recipe-title')).toHaveProp('value', 'Weeknight chicken chili');
+
+    expect(await pressAndroidBack()).toBe(true);
+    await press(IMPORT_COPY.discardYes);
+    await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
+    expect(db.select().from(outbox).all()).toHaveLength(0);
+  });
+
+  it('a New recipe typed by hand leaves without asking', async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    await openMore();
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'New recipe' }));
+    await fireEvent.changeText(await screen.findByTestId('recipe-title'), 'Toast');
+    // Android Back goes straight to navigation, which leaves
+    await pressAndroidBack();
+    await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
+    // Header Back too
+    await openMore();
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'New recipe' }));
+    await screen.findByTestId('recipe-form');
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.queryByTestId('recipe-form')).toBeNull());
+    expect(sheet()).toBeNull();
+  });
+});
+
 describe('New recipe without an import', () => {
   it('no banner; Source shown blank when the server has import, and hidden when it doesn’t', async () => {
     await renderRouter(routes, { initialUrl: '/recipe/new' });
@@ -231,10 +323,13 @@ describe('import from a link (recipe-import.md §5)', () => {
     useAppConfig.setState({ recipeImportPhoto: false, recipeImportUrl: false });
     await renderRouter(routes, { initialUrl: '/' });
     await waitFor(() => expect(listRecipes).toHaveBeenCalled());
+    await openMore();
     expect(screen.queryByText(IMPORT_COPY.entry)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close the menu' }));
 
     linkOnly();
-    await fireEvent.press(await screen.findByText(IMPORT_COPY.entry));
+    await openMore();
+    await fireEvent.press(await importEntry());
     expect(await screen.findByLabelText(IMPORT_COPY.linkA11y)).toBeOnTheScreen();
     expect(screen.queryByText(IMPORT_COPY.camera)).toBeNull();
   });

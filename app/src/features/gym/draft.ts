@@ -31,6 +31,13 @@ import { startWeightText } from './progress';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
+/**
+ * The "Rest done" notification's pending "Log as planned" (restAction.ts): its one-time nonce and the
+ * set's expected values. Device-only, beside the draft and cleared with it (clearDraft): never in
+ * the notification, never in toSessionInput. A key of its own, not a draft field, because the gym
+ * day keeps the draft in memory and saves all of it on every edit: a field would be written over.
+ */
+export const REST_ACTION_KEY = 'gym.restAction';
 
 export interface DraftSet {
   setIndex: number;
@@ -61,6 +68,11 @@ export interface DraftSet {
    * Device-only: toSessionInput never sends it.
    */
   byVoice?: true;
+  /**
+   * Ticked by the "Rest done" notification's "Log as planned" (restAction.ts). Device-only, like
+   * byVoice: toSessionInput never sends it.
+   */
+  fromNotification?: true;
   /**
    * The set's key in the live snapshot (live/snapshot.ts stampLiveKeys), given once when it's first
    * published and kept through every edit that keeps the row (a warm-up made a working set keeps
@@ -302,6 +314,34 @@ export interface GymDraft {
    * voice command. Device-only: toSessionInput never sends it, and it goes with the draft.
    */
   live?: LiveDraft;
+  /**
+   * The sets "Log as planned" ticked from the notification (restAction.ts), for the gym day's toast
+   * and its Undo. Device-only: toSessionInput never sends it, and it goes with the draft.
+   */
+  notif?: NotifDraft;
+}
+
+/** A set ticked from the notification: where, and the row before and after, for the toast's Undo. */
+export interface NotifTick {
+  /** The nonce the press used (single use, so unique in the session). */
+  id: string;
+  slot: SlotId;
+  /** The set as restAction.ts names it (setKeyOf). */
+  setKey: string;
+  before: DraftSet;
+  after: DraftSet;
+  /** The end of the rest this tick started: the toast's Undo ends that rest too, if still running as it was. */
+  restEndAt?: number;
+  /** The toast has said so. */
+  shown?: true;
+  /** Unticked by the toast's Undo. */
+  undone?: true;
+}
+
+export interface NotifDraft {
+  /** Bumped by every tick from the notification: the open gym day adopts the stored draft when it's ahead. */
+  seq: number;
+  ticks: NotifTick[];
 }
 
 /** A voice-ticked set (set_done applied): where it is, and the row before and after, for an undo. */
@@ -369,12 +409,21 @@ export function slotName(d: GymDraft, slot: SlotId): string {
   return (pick ? exerciseInfo(pick)?.name : undefined) ?? exerciseInfo(slot)!.name;
 }
 
-const hasUnticked = (d: GymDraft, slot: SlotId) => d.exercises[slot].sets.some((s) => !s.done);
+/**
+ * Whether a slot has a working set still to tick (an optional one too). Warm-ups don't count: a lift
+ * whose working sets are all done no longer holds the session, whatever its warm-ups (QA 2's audit).
+ */
+const hasUnticked = (d: GymDraft, slot: SlotId) => workingSetLeft(d.exercises[slot].sets);
+
+/** Whether `sets` has a working set (not a warm-up) not ticked yet, an optional one included. */
+export function workingSetLeft(sets: readonly Pick<DraftSet, 'done' | 'warmup'>[]): boolean {
+  return sets.some((s) => !s.done && !s.warmup);
+}
 
 /**
  * What comes after a set of `afterSlot` (null: the finisher), for the draft as it is now.
- * Only a slot with a set still to do is ever named (skipped ones, and ones whose sets are
- * all done, are passed over):
+ * Only a slot with a working set still to do is ever named (skipped ones, and ones whose working
+ * sets are all done, are passed over; a warm-up left unticked never holds a lift):
  *  - `afterSlot` itself while it is still done this session and has a set to do;
  *  - else the next such slot in the day's order;
  *  - else, with nothing left after it, the first such slot before it (a slot left
@@ -408,12 +457,18 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
 }
 
 /**
- * Whether a slot still has a required set to tick: its warm-up set or one of the plan
- * week's required sets (an optional "+ 2nd set" never keeps a slot current).
+ * Whether a slot still has a required set to tick: one of the plan week's required working sets.
+ * Warm-ups never hold a lift (QA 2's audit: with both working sets done and the warm-ups left, the
+ * day stayed on the lift); while a working set is left, its warm-ups still come first on the card.
+ * An optional "+ 2nd set" never keeps a slot current either.
  */
 export function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
-  const { requiredSets } = slotSets(d, slot);
-  return d.exercises[slot].sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
+  return requiredWorkingLeft(d.exercises[slot].sets, slotSets(d, slot).requiredSets);
+}
+
+/** Whether `sets` has a required working set (setIndex up to `requiredSets`) not ticked yet. */
+export function requiredWorkingLeft(sets: readonly Pick<DraftSet, 'done' | 'warmup' | 'setIndex'>[], requiredSets: number): boolean {
+  return sets.some((s) => !s.done && !s.warmup && s.setIndex <= requiredSets);
 }
 
 /**
@@ -968,6 +1023,13 @@ export function setsLeft(draft: GymDraft): number {
   return n;
 }
 
+/** Done warm-up sets, in slots done this session: counted apart from the working sets ("· 2 warm-ups"). */
+export function doneWarmupCount(draft: GymDraft): number {
+  let n = 0;
+  for (const slot of possibleSlots(draft)) n += draft.exercises[slot].sets.filter((s) => s.done && s.warmup).length;
+  return n;
+}
+
 /** Done working sets (warm-up sets and skipped slots don't count). */
 export function doneSetCount(draft: GymDraft): number {
   let n = 0;
@@ -1065,12 +1127,14 @@ function cleanSet(s: DraftSet): DraftSet {
   const okWeight = s.weight === undefined || (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0);
   const okAdjusted = s.adjusted === undefined || s.adjusted === true;
   const okVoice = s.byVoice === undefined || s.byVoice === true;
+  const okNotif = s.fromNotification === undefined || s.fromNotification === true;
   const okKey = s.liveKey === undefined || (Number.isInteger(s.liveKey) && s.liveKey >= 0 && s.liveKey < 60);
-  if (okWeight && okAdjusted && okVoice && okKey) return s;
+  if (okWeight && okAdjusted && okVoice && okNotif && okKey) return s;
   const out = { ...s };
   if (!okWeight) delete out.weight;
   if (!okAdjusted) delete out.adjusted;
   if (!okVoice) delete out.byVoice;
+  if (!okNotif) delete out.fromNotification;
   if (!okKey) delete out.liveKey;
   return out;
 }
@@ -1122,6 +1186,22 @@ function liveDraftOf(v: unknown): LiveDraft | null {
   return out;
 }
 
+const isNotifTick = (v: unknown): v is NotifTick =>
+  isObj(v) &&
+  typeof v.id === 'string' &&
+  (SLOTS as readonly string[]).includes(v.slot as string) &&
+  typeof v.setKey === 'string' &&
+  isSets([v.before, v.after]) &&
+  (v.restEndAt === undefined || (typeof v.restEndAt === 'number' && Number.isFinite(v.restEndAt))) &&
+  (v.shown === undefined || v.shown === true) &&
+  (v.undone === undefined || v.undone === true);
+
+/** A stored draft's notification ticks, keeping only well-formed ones (a bad one is dropped, never the draft). */
+function notifDraftOf(v: unknown): NotifDraft | null {
+  if (!isObj(v) || typeof v.seq !== 'number' || !Number.isInteger(v.seq) || v.seq < 0 || !Array.isArray(v.ticks)) return null;
+  return { seq: v.seq, ticks: v.ticks.filter(isNotifTick).slice(-60) };
+}
+
 /**
  * A stored draft as v2, or null when it isn't one (it is then dropped: the screen starts
  * a fresh session). The checks are the ones the screen relies on: a clientId, a
@@ -1158,13 +1238,15 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
         ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
       };
     }
-    const { startNow: storedChoice, repeatOf, repeat, lighter, live, ...v2 } = raw;
+    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, ...v2 } = raw;
     const liveState = liveDraftOf(live);
+    const notifState = notifDraftOf(notif);
     return {
       ...(v2 as unknown as GymDraft),
       // Only `true` counts (Go lighter today); anything else resumes as the full session.
       ...(lighter === true ? { lighter: true as const } : {}),
       ...(liveState ? { live: liveState } : {}),
+      ...(notifState ? { notif: notifState } : {}),
       ...(isStartNow(storedChoice) ? { startNow: { slot: storedChoice.slot, exercise: storedChoice.exercise } } : {}),
       // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
@@ -1231,10 +1313,13 @@ export function saveDraft(draft: GymDraft): void {
 }
 
 export function clearDraft(): void {
-  try {
-    Storage.removeItemSync(DRAFT_KEY);
-  } catch {
-    // ignore
+  // The pending "Log as planned" goes with the draft (finish, discard, an account wipe).
+  for (const key of [REST_ACTION_KEY, DRAFT_KEY]) {
+    try {
+      Storage.removeItemSync(key);
+    } catch {
+      // ignore
+    }
   }
 }
 

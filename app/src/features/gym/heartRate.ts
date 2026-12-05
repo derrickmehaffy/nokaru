@@ -124,8 +124,8 @@ export async function readGymNumbers(
 }
 
 /** Whether an enrichment holds any number (a read that found something). */
-export const hasNumbers = (e: Partial<Pick<ActivityEnrichment, 'avgHr' | 'maxHr' | 'activeKcal' | 'distanceM'>> | null | undefined): boolean =>
-  e != null && [e.avgHr, e.maxHr, e.activeKcal, e.distanceM].some((v) => v != null);
+export const hasNumbers = (e: Partial<Pick<ActivityEnrichment, 'avgHr' | 'maxHr' | 'activeKcal' | 'totalKcal' | 'distanceM'>> | null | undefined): boolean =>
+  e != null && [e.avgHr, e.maxHr, e.activeKcal, e.totalKcal, e.distanceM].some((v) => v != null);
 
 /** True when a read found anything at all (the session, a block or a set). */
 export function gymNumbersFound(n: GymNumbers): boolean {

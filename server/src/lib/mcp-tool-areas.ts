@@ -25,6 +25,9 @@ export const TOOL_AREAS: Record<string, { all?: Area[]; any?: Area[]; write?: Ar
   delete_meal: { write: ['meals'] },
   list_water: { all: ['water'] },
   log_water: { write: ['water'] },
+  // mcp-recipes.md §2: "made before" from meals is added only when meals is granted too
+  find_recipes: { all: ['recipes'] },
+  get_recipe: { all: ['recipes'] },
   // mcp-live-gym.md §6: the gym connector's tools (the registry lists them only there)
   workout_status: { all: ['gym'] },
   log_set: { write: ['gym'] },

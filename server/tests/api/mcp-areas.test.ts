@@ -4,7 +4,7 @@
  */
 import { randomBytes } from 'node:crypto';
 
-import { AREAS, HEALTH_AREAS, NOT_IN_LEGACY, UID_AREA, effectiveAreas, legacyAreas, unmappedUids } from '../../src/lib/mcp-areas';
+import { AREAS, HEALTH_AREAS, UID_AREA, effectiveAreas, legacyAreas, unmappedUids, NOT_IN_LEGACY } from '../../src/lib/mcp-areas';
 import { AreaDenied, listOwned } from '../../src/lib/owned';
 import { TOOL_AREAS } from '../../src/lib/mcp-tool-areas';
 import { nokaruTools } from '../../src/mcp-tools';
@@ -76,15 +76,14 @@ afterAll(async () => {
 });
 
 
-/**
- * Every read tool a legacy grant sees (a write tool needs the write scope and a `write` level, M7b):
- * the main connector's (workout_status is the gym connector's, mcp-live-gym.md §7), less those that
- * need an area the legacy wording never named (list_water)
- */
+/** Every read tool (a write tool needs the write scope and a `write` level, M7b). */
+// The main connector's read tools: workout_status is the gym connector's (mcp-live-gym.md §7)
 const READ_TOOLS = Object.entries(TOOL_AREAS)
-  .filter(([name, needs]) => !needs.write && name !== 'workout_status' && !(needs.all ?? []).some((a) => NOT_IN_LEGACY.includes(a)))
+  .filter(([name, needs]) => !needs.write && name !== 'workout_status')
   .map(([name]) => name)
   .sort();
+/** The read tools a legacy grant sees: none whose areas are all outside its screen (NOT_IN_LEGACY, e.g. recipes). */
+const LEGACY_READ_TOOLS = READ_TOOLS.filter((name) => !(TOOL_AREAS[name].all ?? []).some((area) => NOT_IN_LEGACY.includes(area)));
 
 describe('the area table', () => {
   it('every per-user type is mapped to an area (req. 5)', () => {
@@ -125,9 +124,10 @@ describe('the area table', () => {
 });
 
 describe('tools follow the levels (req. 1 and 4)', () => {
-  it('a legacy grant (null areas) sees every tool, as before', async () => {
+  it('a legacy grant (null areas) sees every tool its screen named, as before; nothing added since (recipes)', async () => {
     const { raw } = await issue(user, null);
-    expect(await listTools(raw)).toEqual(READ_TOOLS);
+    expect(await listTools(raw)).toEqual(LEGACY_READ_TOOLS);
+    expect(LEGACY_READ_TOOLS).not.toContain('find_recipes');
   });
 
   it('meals only: the meal tools, and get_today without the other areas’ parts (absent, never empty)', async () => {
@@ -221,7 +221,7 @@ describe('levels are read on every call (req. 1)', () => {
       expect(await listTools(raw)).toEqual([]);
     }
     // A stored null is still the legacy grant
-    expect(await listTools((await issue(user, null)).raw)).toEqual(READ_TOOLS);
+    expect(await listTools((await issue(user, null)).raw)).toEqual(LEGACY_READ_TOOLS);
   });
 
   it('a revoked grant keeps no areas or ceiling, and its token is dead (SEC-054)', async () => {

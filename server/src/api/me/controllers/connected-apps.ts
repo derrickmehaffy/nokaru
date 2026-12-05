@@ -3,6 +3,7 @@ import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
 import { PRESETS, connectorOf, effectiveAreas, planAreaChange, type Preset } from '../../../lib/mcp-areas';
+import { dropDeadConfirms } from '../../../lib/mcp-confirm';
 import { refuseDeadGrantCommands } from '../../../lib/mcp-live';
 import { INTERNAL_HEADER, internalStepUpSecret, isFresh } from '../../../lib/step-up';
 import { McpSharingInput } from '../../../shared/schemas';
@@ -165,7 +166,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const revoked = parsed.data.enabled ? 0 : ((await mcp('oauth').revokeUser(user.id)) as number);
       // Sharing off: no pending live command is applied, whether or not a grant was still live
       // (mcp-live-gym.md §3, Security on #547)
-      if (!parsed.data.enabled) await refuseDeadGrantCommands(strapi, user.id);
+      if (!parsed.data.enabled) {
+        await refuseDeadGrantCommands(strapi, user.id);
+        // No confirmation Claude was waiting on outlives its connection (mcp-write.md §6a)
+        await dropDeadConfirms(strapi, user.id);
+      }
       ctx.body = { sharing: parsed.data.enabled, revoked };
     },
 
@@ -175,6 +180,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (!id || id.length > 64 || !(await mcp('grants').revokeForUser(user.id, id))) throw new errors.NotFoundError('Not found');
       // A revoked gym grant's pending live commands are never applied (mcp-live-gym.md §3)
       await refuseDeadGrantCommands(strapi, user.id);
+      await dropDeadConfirms(strapi, user.id);
       ctx.status = 204;
       ctx.body = null;
     },
@@ -183,6 +189,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const user = await signedIn(ctx);
       const revoked = (await mcp('oauth').revokeUser(user.id)) as number;
       await refuseDeadGrantCommands(strapi, user.id);
+      await dropDeadConfirms(strapi, user.id);
       ctx.body = { revoked };
     },
   };

@@ -5,6 +5,35 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-03
+
+### Added
+
+- Log gym sets by voice: with the separate "Nokaru gym" connector, tell Claude when you finish a set and the app fills it in. Each voice change is listed in Changes by Claude; untick a set in the app to take it back. Turning sharing off stops it (#545, #555, #556, #562).
+- A recovery hint, if you turn it on: after a rough night by your resting heart rate and HRV, Today and the gym day offer "Go lighter today", which takes a set off each lift for that day only. The plan stays as it is (#493, #582).
+- Updated targets: an "Update my targets?" card offers new calorie and protein targets worked out from your profile (#539).
+- Choose a daily step ceiling in Settings, 8,000 by default (#550, #565).
+- Under Today's calories, your average over the past 7 days next to your target, once you've logged at least 3 of those days (#567).
+- When an estimate had to guess an item's amount, the app asks "About how much?" (Small, Medium, Large or type it) to refine it (#561, #563).
+- Workouts from a watch that records only total calories now show their calories (#551).
+- Barcode scanning: on a server with barcode lookup turned on, scan a packaged food to look it up at Open Food Facts. 1.6 apps show it too (#406, #412, #416).
+
+### Changed
+
+- Your weight trend uses each day's first weigh-in, and handles gaps between weigh-ins more fairly (#537).
+- Once your trend reaches your goal weight, the check-in stops suggesting cuts or more steps (#540).
+- Reminders: at most 3 a day, one per window (morning, afternoon, evening), with quiet hours from 21:30 to 07:00 by default. New optional weigh-in and gym-day reminders (#501).
+- Clearer water and steps wording (#536).
+- Progress charts read better with TalkBack (#527).
+
+### Fixed
+
+- Cover screen: rows you edit stay in view, the gym day sits clear of the bars, and the log-food shortcut works (#564).
+- Opening a gym day scrolls just enough to show your current set (#582).
+- Settings targets update straight after offline changes sync (#580).
+- Voice weights can't get stuck searching plate combinations (#569).
+- Food screens no longer write what you typed into error logs (#581).
+
 ## [1.6.0] - 2026-12-03
 
 ### Added
@@ -192,6 +221,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.7.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.3.0...v1.4.0

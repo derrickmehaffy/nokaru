@@ -4,7 +4,7 @@
  * announces it. Never on the Claude connector: the owned profile reader refuses it, and tool code
  * can't name it (lint).
  */
-import { ownedReaders, PROFILE_NEVER_ON_CONNECTOR } from '../../src/lib/owned';
+import { ownedReaders, PROFILE_CONNECTOR_FIELDS, PROFILE_NEVER_ON_CONNECTOR } from '../../src/lib/owned';
 import { Profile } from '../../src/shared/schemas';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
@@ -16,8 +16,8 @@ const olderProfile = {
   birthDate: '1985-04-02',
   formulaBasis: 'average',
   activityLevel: 'light',
-  goalWeightKg: 72,
-  startWeightKg: 84,
+  goalWeightKg: 52,
+  startWeightKg: 64,
   startDate: '2026-11-20',
   calorieTarget: null,
   proteinTargetG: null,
@@ -84,6 +84,29 @@ describe('never on the connector', () => {
     await expect(reader.profile(['timezone', 'eatingDisorderSafe'])).rejects.toThrow(/not available/);
     // Other fields still read as before
     expect(await reader.profile(['timezone'])).toMatchObject({ timezone: 'UTC' });
+  });
+
+  it('the reader is an allow-list: an empty list, an unknown field or a never-field is refused for every grant', async () => {
+    for (const f of PROFILE_NEVER_ON_CONNECTOR) expect(PROFILE_CONNECTOR_FIELDS).not.toContain(f);
+    const u = await seedUser('Allow List');
+    const reader = ownedReaders(getStrapi())({ userId: u.id, userDocumentId: u.documentId, includeHealthConnect: true, areas: { ...WRITE_ALL, targets: 'read' } });
+    await expect(reader.profile([])).rejects.toThrow(/at least one/);
+    for (const f of ['medicationMode', 'mcpSharing', 'favoriteRecipes', 'hiddenRecipes', 'theme', 'documentId', 'user', 'notAField']) {
+      await expect(reader.profile([f])).rejects.toThrow(/not available/);
+      await expect(reader.profile(['timezone', f])).rejects.toThrow(/not available/);
+    }
+    // Every allowed field reads with targets
+    expect(await reader.profile([...PROFILE_CONNECTOR_FIELDS])).toMatchObject({ timezone: 'UTC', units: 'metric' });
+  });
+
+  it('every profile field a tool asks for is on the allow-list (the tools still answer)', async () => {
+    const u = await seedUser('Tools Still Work');
+    const { raw } = await issueGrant(u, WRITE_ALL);
+    for (const [name, args] of [
+      ['get_targets', {}],
+      ['get_today', {}],
+      ['get_days', { from: '2026-12-01', to: '2026-12-02' }],
+    ] as const) okOf(await callTool(raw, name, args));
   });
 
   it('no tool answer carries it', async () => {
