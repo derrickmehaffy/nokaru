@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client';
 import { clearAccountDeviceState } from '@/auth/accountDeviceState';
 import type { Api } from '@/data/sync';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { useSession } from '@/state/session';
 import { plainText, avoidKey, readFoodProfile, withPicked, withRated, CUISINES, PROTEINS } from '../schema';
 import {
   clearFoodProfile,
@@ -116,6 +117,39 @@ describe('flush', () => {
     expect(useFoodProfile.getState().record?.patch).toEqual({ lunchRepeat: 'same' });
   });
 
+  it('a 400: a new value for a field that was sent, queued meanwhile, survives', async () => {
+    const { state, api } = fakeServer();
+    queueFoodProfilePatch({ spice: 'mild', notes: 'x' });
+    state.fail = { method: 'PATCH', error: new ApiError('invalid', { status: 400, issues: [{ path: ['notes'] }] }) };
+    const racing = (async (path: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') queueFoodProfilePatch({ notes: 'y' });
+      return api(path, init);
+    }) as Api;
+    expect((await flushFoodProfile(racing)).result).toBe('invalid');
+    expect(useFoodProfile.getState().record?.patch).toEqual({ notes: 'y' });
+  });
+
+  it('a 401 marks the session expired and keeps the patch', async () => {
+    const { state, api } = fakeServer();
+    useSession.setState({ expired: false });
+    queueFoodProfilePatch({ spice: 'mild' });
+    state.fail = { method: 'PATCH', error: new ApiError('unauthorized', { status: 401 }) };
+    expect((await flushFoodProfile(api)).result).toBe('offline');
+    expect(useSession.getState().expired).toBe(true);
+    expect(useFoodProfile.getState().record?.patch).toEqual({ spice: 'mild' });
+    useSession.setState({ expired: false });
+  });
+
+  it('refreshing with nothing pending and no profile on the server forgets the local copy', async () => {
+    const { state, api } = fakeServer({ spice: 'hot' });
+    expect(await refreshFoodProfile(api)).toBe(true);
+    expect(useFoodProfile.getState().copy.profile?.spice).toBe('hot');
+    state.row = null;
+    expect(await refreshFoodProfile(api)).toBe(true);
+    expect(useFoodProfile.getState().copy.profile).toBeNull();
+    expect(shownProfile(useFoodProfile.getState())).toBeNull();
+  });
+
   it('after "Clear my answers" elsewhere: drops the pending answers and the copy, sends nothing (§8.3)', async () => {
     const { state, api } = fakeServer({ spice: 'hot' });
     await refreshFoodProfile(api);
@@ -163,6 +197,60 @@ describe('clear', () => {
     state.fail = { method: 'DELETE', error: new ApiError('offline') };
     expect(await clearFoodProfile(api)).toBe(false);
     expect(useFoodProfile.getState().copy.profile?.spice).toBe('hot');
+  });
+
+  /** Holds every `method` request until `open()`: a request still on its way. */
+  function gated(api: Api, method: string) {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const slow = (async (path: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === method) await gate;
+      return api(path, init);
+    }) as Api;
+    return { slow, open };
+  }
+
+  it('Done then a quick Clear: the PATCH on its way lands first, so nothing comes back after the DELETE', async () => {
+    const { state, api } = fakeServer(null);
+    const { slow, open } = gated(api, 'PATCH');
+    queueFoodProfilePatch({ spice: 'mild' }, { finished: true });
+    const flushing = flushFoodProfile(slow);
+    const clearing = clearFoodProfile(slow);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(state.reqs.map((r) => r.method)).toEqual(['GET']); // the DELETE waits for the PATCH
+    open();
+    await flushing;
+    expect(await clearing).toBe(true);
+    expect(state.reqs.map((r) => r.method)).toEqual(['GET', 'PATCH', 'DELETE']);
+    expect(state.row).toBeNull();
+    expect(useFoodProfile.getState()).toMatchObject({ copy: { profile: null }, record: null });
+  });
+
+  it('a sync during a Clear waits for it, then has nothing to send', async () => {
+    const { state, api } = fakeServer({ spice: 'hot' });
+    await refreshFoodProfile(api);
+    queueFoodProfilePatch({ notes: 'later' });
+    const { slow, open } = gated(api, 'DELETE');
+    const clearing = clearFoodProfile(slow);
+    const flushing = flushFoodProfile(slow);
+    await new Promise((r) => setTimeout(r, 0));
+    open();
+    expect(await clearing).toBe(true);
+    expect(await flushing).toEqual({ result: 'none' });
+    expect(state.reqs.map((r) => r.method)).toEqual(['GET', 'DELETE']);
+    expect(state.row).toBeNull();
+  });
+
+  it('a sync during a Clear that fails offline still sends the answers after it', async () => {
+    const { state, api } = fakeServer({ spice: 'hot' });
+    await refreshFoodProfile(api);
+    queueFoodProfilePatch({ notes: 'later' });
+    state.fail = { method: 'DELETE', error: new ApiError('offline') };
+    const clearing = clearFoodProfile(api);
+    const flushing = flushFoodProfile(api);
+    expect(await clearing).toBe(false);
+    expect(await flushing).toMatchObject({ result: 'sent' });
+    expect(state.row).toMatchObject({ spice: 'hot', notes: 'later' });
   });
 
   it('every account wipe clears it (accountDeviceState)', () => {

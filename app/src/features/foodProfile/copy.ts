@@ -14,7 +14,7 @@ export const FOOD_PROFILE_COPY = {
   start: 'Answer the questions',
   restart: 'Go through them again',
   edit: (q: string) => `Change: ${q}`,
-  skipped: 'Skipped',
+  notAnswered: 'Not answered',
   none: 'None',
   next: 'Next',
   noneOfThese: 'None of these',

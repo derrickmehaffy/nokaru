@@ -2,17 +2,18 @@
  * Settings › Food you like (docs/contracts/food-profile.md §3): ten skippable questions, one per
  * step, then "Anything else?". Each Next queues that question's answer (one PATCH per finished
  * question at most, coalesced offline); the last step sends `finished: true`. A summary lists the
- * answers ("Skipped" for null, "None" for an empty list) and opens any one question on its own.
+ * answers ("Not answered" for null, "None" for an empty list) and opens any one question on its own.
  *
  * Cover first: 48 dp rows and buttons, Skip the same size as Next, "Picked" spelled out on picked
  * rows (never colour alone). Shown only with app-config `foodProfile` and while the
  * eating-disorder setting is off (#601's `tasteProfile` kind; the row isn't shown otherwise).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
+import { now } from '@/data/clock';
 import { runGuarded } from '@/data/sync';
 import { SettingsScreen, Toast } from '@/features/settings/ui';
 import { useNetwork } from '@/state/network';
@@ -78,10 +79,10 @@ async function sendNow(): Promise<void> {
   }
 }
 
-/** One line for the summary: the answer in words, "Skipped" or "None". */
+/** One line for the summary: the answer in words, "Not answered" or "None". */
 export function summaryOf(p: FoodProfile | null, key: QuestionKey): string {
   const v = p?.[key];
-  if (v === null || v === undefined) return C.skipped;
+  if (v === null || v === undefined) return C.notAnswered;
   if (Array.isArray(v)) {
     if (v.length === 0) return C.none;
     // Every stored answer is shown, a value this app doesn't know as stored (Security on the food
@@ -160,7 +161,10 @@ export function FoodProfileScreen() {
     const q = QUESTIONS[at.i];
     const last = !at.one && at.i === QUESTIONS.length - 1;
     return (
-      <SettingsScreen title={C.screenTitle} keyboard overlay={overlay}>
+      // Keyed by step: each question gets a new scroll view that starts at the top. A reused one kept
+      // the last question's scroll, so a quick second tap landed on the next question's answers
+      // unseen ("None of these" sat where Next had been on the cover screen)
+      <SettingsScreen key={`step-${at.i}-${at.one ? 'one' : 'all'}`} title={C.screenTitle} keyboard overlay={overlay}>
         <Question
           key={q.key}
           qkey={q.key}
@@ -244,6 +248,12 @@ function Choice({ text, picked, onPress, multi, testID }: { text: string; picked
   );
 }
 
+/**
+ * How long a new question ignores Skip and Next after it appears. The second tap of a quick double
+ * tap lands on the new question; without this it could answer it unseen (Next becomes "None of these").
+ */
+export const STEP_SETTLE_MS = 400;
+
 function Question({
   qkey,
   title,
@@ -295,6 +305,15 @@ function Question({
 
   const nothingPicked = (multi && picks.length === 0) || (rated && Object.values(ratings).every((r) => !r)) || (qkey === 'avoid' && avoid.length === 0);
   const nextLabel = one || last ? C.done : nothingPicked ? C.noneOfThese : C.next;
+
+  // Skip and Next count only once this question has been on screen for STEP_SETTLE_MS
+  const shownAt = useRef(now());
+  useEffect(() => {
+    shownAt.current = now();
+  }, []);
+  const settled = (fn: () => void) => () => {
+    if (now() - shownAt.current >= STEP_SETTLE_MS) fn();
+  };
 
   const add = () => {
     const item = plainText(typed).slice(0, AVOID_ITEM_MAX);
@@ -408,10 +427,10 @@ function Question({
 
       <View style={styles.footer}>
         <View style={{ flex: 1 }}>
-          <Big testID="food-profile-skip" label={one ? C.back : C.skip} onPress={onSkip} />
+          <Big testID="food-profile-skip" label={one ? C.back : C.skip} onPress={settled(onSkip)} />
         </View>
         <View style={{ flex: 1 }}>
-          <Big testID="food-profile-next" label={nextLabel} primary onPress={() => onAnswer(value)} />
+          <Big testID="food-profile-next" label={nextLabel} primary onPress={settled(() => onAnswer(value))} />
         </View>
       </View>
     </View>

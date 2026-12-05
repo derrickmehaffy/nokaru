@@ -93,6 +93,11 @@ publishes.
    Cloud's deploy and checks `/api/health`'s `source` fingerprint. If a server fix reached the release
    by cherry-pick, promote the main commit that has it, not just the cut. Promoting a later main
    commit is fine: the gate only needs the cut to be on production.
+   **If the promotion changed only `server/package.json` or `server/package-lock.json`,**
+   production-verify passes as soon as health answers: the fingerprint leaves both files out
+   ([`contracts/health.md`](contracts/health.md)). Before publishing, the owner checks in Strapi
+   Cloud → Deployments that the deploy of production's head finished, and tells the PM. No workflow
+   reads Cloud's deploy status, and only the owner can see it.
 7. **Publish:**
    ```bash
    gh workflow run release-publish.yml -f version=X.Y.Z
