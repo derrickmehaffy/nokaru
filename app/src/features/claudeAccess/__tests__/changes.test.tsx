@@ -432,6 +432,13 @@ describe('the push-up surface (profile.md, pushupRung)', () => {
     expect(screen.getByTestId('claude-change-p5')).toHaveTextContent(new RegExp(`^Changed your push-up surface · ${rungAt('bench').name}`));
   });
 
+  it("Claude's first choice (from: null) still names the surface Claude set (QA 1 on #720, M5)", async () => {
+    Storage.setItemSync('gym.pushupRung', 'bench');
+    list = [{ ...change('p6', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc' }), pushupRung: { from: null, to: 'desk' } } as Change];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p6')).toHaveTextContent(new RegExp(`^Changed your push-up surface · ${rungAt('desk').name}`));
+  });
+
   it('after an undo, reads the profile again (not a table pull) and names the surface as it is now', async () => {
     Storage.setItemSync('gym.pushupRung', 'floor');
     mockRefreshAuth.mockImplementationOnce(async () => {
