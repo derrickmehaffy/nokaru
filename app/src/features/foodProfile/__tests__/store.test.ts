@@ -165,6 +165,60 @@ describe('clear', () => {
     expect(useFoodProfile.getState().copy.profile?.spice).toBe('hot');
   });
 
+  /** Holds every `method` request until `open()`: a request still on its way. */
+  function gated(api: Api, method: string) {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const slow = (async (path: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === method) await gate;
+      return api(path, init);
+    }) as Api;
+    return { slow, open };
+  }
+
+  it('Done then a quick Clear: the PATCH on its way lands first, so nothing comes back after the DELETE', async () => {
+    const { state, api } = fakeServer(null);
+    const { slow, open } = gated(api, 'PATCH');
+    queueFoodProfilePatch({ spice: 'mild' }, { finished: true });
+    const flushing = flushFoodProfile(slow);
+    const clearing = clearFoodProfile(slow);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(state.reqs.map((r) => r.method)).toEqual(['GET']); // the DELETE waits for the PATCH
+    open();
+    await flushing;
+    expect(await clearing).toBe(true);
+    expect(state.reqs.map((r) => r.method)).toEqual(['GET', 'PATCH', 'DELETE']);
+    expect(state.row).toBeNull();
+    expect(useFoodProfile.getState()).toMatchObject({ copy: { profile: null }, record: null });
+  });
+
+  it('a sync during a Clear waits for it, then has nothing to send', async () => {
+    const { state, api } = fakeServer({ spice: 'hot' });
+    await refreshFoodProfile(api);
+    queueFoodProfilePatch({ notes: 'later' });
+    const { slow, open } = gated(api, 'DELETE');
+    const clearing = clearFoodProfile(slow);
+    const flushing = flushFoodProfile(slow);
+    await new Promise((r) => setTimeout(r, 0));
+    open();
+    expect(await clearing).toBe(true);
+    expect(await flushing).toEqual({ result: 'none' });
+    expect(state.reqs.map((r) => r.method)).toEqual(['GET', 'DELETE']);
+    expect(state.row).toBeNull();
+  });
+
+  it('a sync during a Clear that fails offline still sends the answers after it', async () => {
+    const { state, api } = fakeServer({ spice: 'hot' });
+    await refreshFoodProfile(api);
+    queueFoodProfilePatch({ notes: 'later' });
+    state.fail = { method: 'DELETE', error: new ApiError('offline') };
+    const clearing = clearFoodProfile(api);
+    const flushing = flushFoodProfile(api);
+    expect(await clearing).toBe(false);
+    expect(await flushing).toMatchObject({ result: 'sent' });
+    expect(state.row).toMatchObject({ spice: 'hot', notes: 'later' });
+  });
+
   it('every account wipe clears it (accountDeviceState)', () => {
     queueFoodProfilePatch({ spice: 'mild' });
     clearAccountDeviceState();

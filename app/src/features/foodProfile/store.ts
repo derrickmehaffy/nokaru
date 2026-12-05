@@ -17,7 +17,9 @@
  * - 'cleared': cleared elsewhere (above): the patch and the copy are gone.
  *
  * Private user text (§8.5): nothing here logs a value; console calls pass string literals only.
- * Cleared with every account wipe (auth/accountDeviceState.ts).
+ * Cleared with every account wipe (auth/accountDeviceState.ts), as when a different account signs in.
+ * A plain sign-out keeps them on this phone for the same account's return,
+ * like the outbox; the next account's sign-in clears them before anything is shown or sent.
  */
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
@@ -213,11 +215,18 @@ async function send(api: Api, onForbidden?: () => void): Promise<FoodFlushDetail
 }
 
 let flight: Promise<FoodFlushDetail> | null = null;
+/** A Clear in progress: a flush waits for it, so no PATCH lands after its DELETE. */
+let clearing: Promise<boolean> | null = null;
 
-/** Sends the pending patch (see the header). Single-flight. Call with a guarded api (a sync run). */
+/**
+ * Sends the pending patch (see the header). Single-flight. Call with a guarded api (a sync run).
+ * While a Clear is running it waits for it first: after a Clear that worked there's nothing left to
+ * send, and after one that failed the answers are sent as usual.
+ */
 export function flushFoodProfile(api: Api, onForbidden?: () => void): Promise<FoodFlushDetail> {
   if (!flight) {
-    const p = send(api, onForbidden).finally(() => {
+    const before = clearing ? clearing.then(() => undefined, () => undefined) : Promise.resolve();
+    const p = before.then(() => send(api, onForbidden)).finally(() => {
       if (flight === p) flight = null;
     });
     flight = p;
@@ -253,14 +262,25 @@ export async function refreshFoodProfile(api: Api): Promise<boolean> {
  * profile). Returns false when it couldn't reach the server; nothing changed then.
  */
 export async function clearFoodProfile(api: Api): Promise<boolean> {
+  // A flush already sending finishes first: its PATCH landing after the DELETE would bring back a
+  // partial profile (Done, then a quick Clear)
+  while (flight) await flight.then(() => undefined, () => undefined);
+  const p = (async () => {
+    try {
+      await api(FOOD_PROFILE_PATH, { method: 'DELETE' });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      return false;
+    }
+    clearFoodProfileLocal();
+    return true;
+  })();
+  clearing = p;
   try {
-    await api(FOOD_PROFILE_PATH, { method: 'DELETE' });
-  } catch (e) {
-    if (!(e instanceof ApiError)) throw e;
-    return false;
+    return await p;
+  } finally {
+    if (clearing === p) clearing = null;
   }
-  clearFoodProfileLocal();
-  return true;
 }
 
 /** The sync step (data/useSyncTriggers.ts): sends a pending patch only on a server with the type (§6). */
