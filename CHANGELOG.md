@@ -13,37 +13,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Log a recipe, or use it in Fill, from a compact bar and a sheet. On the inner screen, a recipe's ingredients sit beside its steps (#621, #656).
 - Recent meals in the meal box: tap one to log it again (#647).
 - Muscles worked: the gym session review shows the muscles you trained on a body figure, male or female as you choose in Settings (#592).
-- Music buttons on gym screens play, pause and skip what you're listening to, with no extra permission (#604).
+- Music buttons on gym screens: turn them on in Settings to play, pause and skip what you're listening to, with no extra permission (#604).
 - "Log as planned" on the rest notification ticks the set without opening the app; the gym day then tells you, with Undo (#637).
-- Desk break on Move: a short walk, then optional extras, including an incline push-up ladder (#636, #689).
+- Desk break on Move: a short walk, then optional extras. Once the readiness check clears you, the extras include an incline push-up ladder (#636, #689).
 - Optional core and stretch extras on gym days and on Move (#624).
-- A light buzz when you tick a working set. It follows the Settings › Gym switch and Android's touch feedback setting (#655).
+- A light buzz when you tick a working set. It follows the vibrate switch in Settings › Gym and Android's touch feedback setting (#655).
 - Month in review on Progress (#684).
 - Your usual bedtime, or one you set, in the check-in (#690).
 - Edit your protein target in Settings (#676).
-- A setting that hides food suggestions (#601, #706).
-- Claude access has a Recipes row: Claude can find and read recipes in the library, leaving out any you've hidden (#627, #635, #645).
-- Water in Claude access: on a server that supports it, Claude can log water for you, and its changes appear in Changes by Claude with Undo (#584).
+- Claude access has a Recipes row, so Claude can find and read the library's recipes and your own (#627, #635, #645).
+- Changes by Claude is ready to list water Claude logs, with Undo, once the server supports it (#584).
 
 ### Changed
 
 - On the cover screen, Progress has section chips and Today's meal box comes right after the numbers (#641, #644).
 - Move uses two panes on the inner screen (#649).
 - The gym's confirmations use the app's own sheet, Undo messages stay for 10 seconds, and Back on an imported recipe asks before leaving (#638, #648, #664, #668).
-- Claude asks you to confirm before it deletes or overwrites anything (#633).
-- A short line says why before each permission request (#640).
-- Recipe summaries give protein powder per scoop (#619, #622, #652).
+- A short line says why before workout-related permission requests (#640).
+- Newly added recipes give protein powder per scoop in their summaries (#619, #622, #652).
 - History lets you add entries for the last 365 days only (#258).
 
 ### Fixed
 
-- The gym day moves on properly after your working sets, when you start, and when you discard a session (#620).
+- Gym day fixes: it moves on after your working sets, and starting and discarding a session behave as expected (#620).
 - The recovery hint reads every night from watches that record heart-rate variability often (#658).
-- Changes by Claude refreshes after an Undo, and a deleted row no longer flashes back as its Undo ends (#660, #666).
+- A deleted entry no longer flashes back as its Undo ends, on Today, History, Usuals and Foods (#660).
+- Changes by Claude refreshes after an Undo (#666).
 - The first launch asks you to sign in, never "session expired" or "welcome back" (#639).
-- A failed bedtime save never crashes the check-in (#701).
-- Recipes: a load error doesn't assume you're offline, a partly loaded library says so, and browsing resets when you switch accounts (#616, #618, #643).
-- Smaller fixes to leftover chips, Fill search, recent-meal chips, the walk reason card, empty Progress sections, log sheets near the tab bar, and the muscle map (#612, #623, #654, #657, #663).
+- A recipe load error doesn't assume you're offline (#618).
+- No doubled leftover chip name, and Fill's search says when nothing matches (#663).
 
 ### Security
 
