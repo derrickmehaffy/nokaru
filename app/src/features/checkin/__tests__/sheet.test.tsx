@@ -39,6 +39,7 @@ import { StepsCard } from '@/features/checkin/cards/StepsCard';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
 import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
+import { useNotices } from '@/features/notices/store';
 import { sleepNights } from '@/features/health/sleep/schema';
 import { bodyMeasurements } from '@/features/progress/body/schema';
 import { reviewWeekDates } from '@/features/checkin/water';
@@ -300,6 +301,10 @@ beforeEach(() => {
   seq = 0;
   clockMs = local(MONDAY);
   setClock(() => clockMs);
+  // App start reads app-config and notices when their caches are stale: mark both fresh, so no test
+  // depends on an earlier one having fetched them (they'd show as extra GETs in `calls`)
+  useAppConfig.setState({ fetchedAt: clockMs });
+  useNotices.setState({ fetchedAt: clockMs });
   resetSyncRuntime();
   resetCheckInWeekCache();
   db = createMemoryDb();
