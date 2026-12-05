@@ -99,6 +99,31 @@ production's head, and says why if it doesn't (Actions → production-verify). B
 expected value. `commit` is often `unknown` on Cloud, so don't compare it with a branch; see
 [`contracts/health.md`](contracts/health.md).
 
+**When `source` never matches** (production-verify times out with a different value), Cloud's
+build changed a fingerprinted file. To find which folder, with no owner step, from a clean
+checkout of `production`:
+
+```bash
+diff <(curl -s 'https://YOUR-PROJECT.strapiapp.com/api/health?parts=1' | jq -S .sourceParts) <(node server/scripts/source-fingerprint.mjs --parts server | jq -S .sourceParts)
+```
+
+Each differing part is a folder (down to `src/api/<type>`) or a file Cloud added, removed or
+rewrote. To name the exact file:
+
+1. **The owner** opens the Cloud build log of that deploy (Strapi Cloud → project → Deployments →
+   the deploy → build logs) and copies **every line containing `[build-info]`**: one `files`
+   line, one `file` line per source file (about 870), and the `commit … source …` line. They're
+   paths and SHA-256 hashes only. Save them to a file (`cloud-build.log`), or paste them to the PM.
+2. **Anyone** runs, from a clean checkout of `production`:
+
+   ```bash
+   diff <(grep -o '\[build-info\] files\? .*' cloud-build.log | sort) <(node server/scripts/source-fingerprint.mjs --list server | grep '^\[build-info\]' | sort)
+   ```
+
+   Each differing line is a file Cloud added, removed or rewrote (`files` also shows if the count
+   changed). Both sides are sorted, so lines the log viewer interleaved don't show up as
+   differences; a copy cut short shows as missing lines and a different `files` count.
+
 ```bash
 curl https://YOUR-PROJECT.strapiapp.com/.well-known/assetlinks.json
 ```

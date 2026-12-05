@@ -29,6 +29,24 @@ it('GET /api/health → 200 {ok:true, strapiVersion:string, serverTime}', async 
   expect(body.source).toMatch(/^(sha256:[0-9a-f]{64}|unknown)$/);
 });
 
+it('GET /api/health?parts=1 adds sourceParts (the fingerprint by folder, or null without a build); anything else leaves the plain answer', async () => {
+  const res = await request().get('/api/health?parts=1');
+  expect(res.status).toBe(200);
+  expect(Object.keys(res.body).sort()).toEqual(['commit', 'ok', 'serverTime', 'source', 'sourceParts', 'strapiVersion']);
+  const parts = res.body.sourceParts as Record<string, { files: number; sha256: string }> | null;
+  if (parts !== null) {
+    for (const [key, part] of Object.entries(parts)) {
+      expect(key.length).toBeGreaterThan(0);
+      expect(Object.keys(part).sort()).toEqual(['files', 'sha256']);
+      expect(part.sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+  }
+  for (const q of ['', '?parts=0', '?parts=true', '?parts=1&parts=1', '?other=1']) {
+    const plain = await request().get(`/api/health${q}`);
+    expect(Object.keys(plain.body).sort()).toEqual(['commit', 'ok', 'serverTime', 'source', 'strapiVersion']);
+  }
+});
+
 it('GET /api/health needs no token and ignores a bad one', async () => {
   expect((await request().get('/api/health').set('Authorization', 'Bearer nope.nope')).status).toBe(200);
 });
