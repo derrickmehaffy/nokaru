@@ -57,12 +57,12 @@ const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '1994-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-21',
   calorieTarget: null,
   proteinTargetG: null,
@@ -116,7 +116,7 @@ async function seedData() {
     entity: 'weight_entries',
     clientId: globalThis.crypto.randomUUID(),
     op: 'create',
-    payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 87, source: 'manual' },
+    payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 71, source: 'manual' },
   });
 }
 

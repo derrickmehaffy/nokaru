@@ -1,7 +1,7 @@
 /**
  * K2: the check-in inputs, assembled from local data (decisions A1–A32 in checkin-vectors.md).
- * Fixtures use the fictional sample user (formulaBasis average, start 88 kg, goal 70 kg, 1,550 kcal,
- * TDEE 2,047, 125 g protein) and the vectors' startDate 2026-12-07, a Monday. Dates are injected;
+ * Fixtures use the fictional sample user (formulaBasis average, start 72 kg, goal 54 kg, 1,510 kcal,
+ * TDEE 2,011, a set protein target of 125 g) and the vectors' startDate 2026-12-07, a Monday. Dates are injected;
  * nothing here reads the clock or the time zone.
  */
 import type Database from 'better-sqlite3';
@@ -21,20 +21,20 @@ const SAMPLE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-12-07T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '1994-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: START,
   calorieTarget: null,
-  proteinTargetG: null,
+  proteinTargetG: 125,
   stepsTarget: null,
   units: 'metric',
   timezone: 'UTC',
   theme: 'dark',
 };
-const TARGETS = { calories: 1550, proteinG: 125, tdee: 2046.9 };
+const TARGETS = { calories: 1510, proteinG: 125, tdee: 2010.9 };
 
 let db: Db;
 let seq = 0;
@@ -173,7 +173,7 @@ describe('the tracking week', () => {
     expect(isCheckInDue({ today: '2026-12-14', startDate: wed, lastCompletedWeekOf: null })).toMatchObject({ due: false, completeWeeks: 0 });
     expect(isCheckInDue({ today: '2026-12-21', startDate: wed, lastCompletedWeekOf: null })).toMatchObject({ due: true, weekNo: 1 });
 
-    for (let n = 1; n <= 34; n++) addWeight(day(n, wed), 88 - n * 0.1);
+    for (let n = 1; n <= 34; n++) addWeight(day(n, wed), 72 - n * 0.1);
     const monday = '2027-01-11'; // day 34
     const a = assemble(monday, { profile: { ...SAMPLE, startDate: wed } });
     expect(a.week).toEqual({ weekOf: monday, weekNo: 4, completeWeeks: 4, asOfDay: 34 });
@@ -188,12 +188,12 @@ describe('the tracking week', () => {
 
 describe('the rate inputs', () => {
   it('weigh-ins in lb are converted with lbToKg before the slope (A6); the later entry wins a duplicate date (A1)', () => {
-    const lbs = Array.from({ length: 21 }, (_, i) => 194 - i * 0.3);
+    const lbs = Array.from({ length: 21 }, (_, i) => 150 - i * 0.3);
     lbs.forEach((lb, i) => addWeight(day(8 + i), lbToKg(lb))); // stored as entered: lbToKg (3 dp)
     // day 10 twice: the later one (19:00) wins, though it was written first
-    addWeight(day(10), lbToKg(204), '19:00');
+    addWeight(day(10), lbToKg(160), '19:00');
     addWeight(day(10), lbToKg(lbs[2]), '07:00');
-    lbs[2] = 204;
+    lbs[2] = 160;
 
     const a = assemble(day(29));
     expect(a.lossRate.weighIns).toEqual(lbs.map((lb, i) => ({ localDate: day(8 + i), weightKg: lbToKg(lb) })));
@@ -203,8 +203,8 @@ describe('the rate inputs', () => {
   });
 
   it("the window excludes today's weigh-in (A2)", () => {
-    for (let n = 1; n <= 29; n++) addWeight(day(n), 88 - n * 0.1);
-    addWeight(day(29), 108, '06:00');
+    for (let n = 1; n <= 29; n++) addWeight(day(n), 72 - n * 0.1);
+    addWeight(day(29), 72, '06:00');
     const a = assemble(day(29));
     expect(a.lossRate).toMatchObject({ startDate: START, asOf: day(29) });
     expect(a.lossRate.weighIns.map((w) => w.localDate)).not.toContain(day(29));
@@ -214,7 +214,7 @@ describe('the rate inputs', () => {
   });
 
   it('before week 4 the rate is tooEarly and no weigh-ins are passed', () => {
-    for (let n = 1; n <= 22; n++) addWeight(day(n), 88);
+    for (let n = 1; n <= 22; n++) addWeight(day(n), 72);
     const a = assemble(day(22));
     expect(a.lossRate.weighIns).toEqual([]);
     expect(lossRate(a.lossRate)).toEqual({ status: 'tooEarly', completeWeeks: 3 });
@@ -295,13 +295,13 @@ describe('protein days with estimating meals', () => {
 
 describe('the decision input', () => {
   it('decisionInput passes the exact rate: one that rounds to 0.250 % but is under 0.25 % is slow', () => {
-    // a straight line over the window, mean 88 kg; find a slope whose stored (3 dp) weights give
+    // a straight line over the window, mean 72 kg; find a slope whose stored (3 dp) weights give
     // an exact rate just under 0.25 % that the display rounding shows as 0.25
-    const stored = (k: number) => Array.from({ length: 21 }, (_, i) => Math.round((88 - k * (i - 10)) * 1000) / 1000);
+    const stored = (k: number) => Array.from({ length: 21 }, (_, i) => Math.round((72 - k * (i - 10)) * 1000) / 1000);
     const asIns = (ws: number[]) => ({ startDate: START, asOf: day(29), weighIns: ws.map((w, i) => ({ localDate: day(8 + i), weightKg: w })) });
     let found: number[] | null = null;
     for (let i = 0; i < 2000 && !found; i++) {
-      const ws = stored(0.0313 + i * 0.0000005);
+      const ws = stored(0.0256 + i * 0.0000005);
       const exact = lossRateExact(asIns(ws));
       const shown = lossRate(asIns(ws));
       if (exact.status === 'ok' && exact.lossPctPerWeek < 0.25 && shown.status === 'ok' && shown.lossPctPerWeek === 0.25) found = ws;
@@ -350,7 +350,7 @@ describe('from past check-ins (the history interface)', () => {
   it('declined on a Thursday at week 4, the offer is back at week 6 (asOfDay 43)', () => {
     // a slow rate with full logging, so only the cooldown could hold the offer back
     for (let n = 1; n <= 42; n++) {
-      addWeight(day(n), 88);
+      addWeight(day(n), 72);
       addMeal(day(n), 1800, 105);
     }
     const thursday = day(32); // week 4's check-in (Monday day 29), answered on day 32
@@ -598,7 +598,7 @@ describe('steps', () => {
 
 describe('the trend', () => {
   it('trendChangeKg is this week against last week; sinceStartKg against the start weight', () => {
-    for (let n = 1; n <= 28; n++) addWeight(day(n), 88 - n * 0.1);
+    for (let n = 1; n <= 28; n++) addWeight(day(n), 72 - n * 0.1);
     const a = assemble(day(29));
     expect(a.stats.trendChangeKg).toBeLessThan(0);
     expect(a.stats.sinceStartKg).toBeLessThan(a.stats.trendChangeKg as number);
@@ -612,7 +612,7 @@ describe('the trend', () => {
 
 it('the decision gets the profile and targets as they are now', () => {
   const a = assemble(day(29), { medicationMode: true, profile: { ...SAMPLE, calorieTarget: 1700 }, targets: { ...TARGETS, calories: 1700 } });
-  expect(a.decision).toMatchObject({ formulaBasis: 'average', target: 1700, tdee: 2046.9, medicationMode: true, completeWeeks: 4, asOfDay: 29, windowFromDay: 8 });
+  expect(a.decision).toMatchObject({ formulaBasis: 'average', target: 1700, tdee: 2010.9, medicationMode: true, completeWeeks: 4, asOfDay: 29, windowFromDay: 8 });
   // Research #525 A1: the goal and the current trend go to the decision (no weigh-ins: no trend)
   expect(a.decision).toMatchObject({ goalWeightKg: SAMPLE.goalWeightKg, trendKg: null });
   for (let n = 1; n <= 28; n++) addWeight(day(n), 66 - n * 0.1);

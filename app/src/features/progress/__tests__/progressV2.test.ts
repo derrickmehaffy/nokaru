@@ -182,7 +182,7 @@ describe('labelStride', () => {
   it('wider labels and larger text thin them more; the scale is capped', () => {
     expect(labelStride({ ...cover, count: 12, longest: 4 })).toBe(2);
     expect(labelStride({ ...cover, count: 12, longest: 4, fontScale: 1.3 })).toBe(2);
-    // "110.0" kg at the capped 1.3: every third
+    // "120.6" at the capped 1.3: every third
     expect(labelStride({ ...cover, count: 12, longest: 5, fontScale: 1.3 })).toBe(3);
     expect(labelStride({ ...cover, count: 12, longest: 5, fontScale: 2 })).toBe(3);
   });

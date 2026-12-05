@@ -210,13 +210,13 @@ describe('Progress v2', () => {
   });
 
   it('12 steps: every other label, counted back from the goal, so none is cut short (QA on #108)', async () => {
-    // 110 kg to 85 kg: 240 … 190 lb and the goal, 12 steps
-    useProfile.setState({ profile: { ...PROFILE, startWeightKg: 110, goalWeightKg: 85 } });
-    await weighInsFrom('2026-11-20', [242, 241.6, 241.2]);
+    // 72 kg to 47 kg: 155 … 105 lb and the goal, 12 steps
+    useProfile.setState({ profile: { ...PROFILE, startWeightKg: 72, goalWeightKg: 47 } });
+    await weighInsFrom('2026-11-20', [158, 157.6, 157.2]);
     await renderProgress();
     await fireEvent(screen.getByTestId('staircase-labels', { includeHiddenElements: true }), 'layout', { nativeEvent: { layout: { width: 315, height: 16 } } });
     expect(screen.getByLabelText(/^Staircase of 12 milestones;/)).toBeOnTheScreen();
-    expect(screen.getAllByTestId('stair-label', { includeHiddenElements: true }).map((l) => l.props.children)).toEqual(['235', '225', '215', '205', '195', '187']);
+    expect(screen.getAllByTestId('stair-label', { includeHiddenElements: true }).map((l) => l.props.children)).toEqual(['150', '140', '130', '120', '110', '104']);
   });
 
   it('9 steps: every label shows', async () => {

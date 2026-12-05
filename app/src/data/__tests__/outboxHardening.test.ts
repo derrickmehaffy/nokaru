@@ -308,10 +308,10 @@ describe('B4.2 failed state', () => {
   it("discarding a failed update drops it and the next pull restores the server's row", async () => {
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await syncAll(db, server.api);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 90 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 56 } });
     server.failNextWrite('invalid', 400, issues);
     await flush(db, server.api);
-    expect(localWeight(cid(1))?.weightKg).toBe(90);
+    expect(localWeight(cid(1))?.weightKg).toBe(56);
 
     expect(discardFailedOp(db, listFailedOps(db)[0].id)).toBe(true);
     expect(ops()).toEqual([]);
@@ -322,15 +322,15 @@ describe('B4.2 failed state', () => {
   it('a new local edit coalescing into a failed op re-arms it', async () => {
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 90 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 56 } });
     server.failNextWrite('invalid', 400, issues);
     await flush(db, server.api);
     expect(failedCount(db)).toBe(1);
 
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { localDate: '2026-11-27' } });
-    expect(ops()[0]).toMatchObject({ status: 'pending', failedAt: null, issues: null, payload: { weightKg: 90, localDate: '2026-11-27' } });
+    expect(ops()[0]).toMatchObject({ status: 'pending', failedAt: null, issues: null, payload: { weightKg: 56, localDate: '2026-11-27' } });
     expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
-    expect(server.liveRows('weight-entries')[0]).toMatchObject({ weightKg: 90, localDate: '2026-11-27' });
+    expect(server.liveRows('weight-entries')[0]).toMatchObject({ weightKg: 56, localDate: '2026-11-27' });
   });
 
   it('a delete onto a failed create cancels both (the server never stored it)', async () => {
@@ -343,21 +343,21 @@ describe('B4.2 failed state', () => {
   });
 
   it('a 404 on PUT (row gone or not ours) fails that op and the flush carries on', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(90) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(91) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(56) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(57) });
     await flush(db, server.api);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 92 } });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'update', payload: { weightKg: 93 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 58 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'update', payload: { weightKg: 59 } });
     server.failNextWrite('server', 404);
     expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 1 });
     expect(listFailedOps(db)).toEqual([expect.objectContaining({ clientId: cid(1), op: 'update', status: 'failed' })]);
-    expect(server.liveRows('weight-entries').find((r) => r.clientId === cid(2))?.weightKg).toBe(93);
+    expect(server.liveRows('weight-entries').find((r) => r.clientId === cid(2))?.weightKg).toBe(59);
   });
 
   it('an unexpected 409 on PUT fails the op instead of retrying it forever', async () => {
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 90 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 56 } });
     server.failNextWrite('conflict', 409);
     expect(await flush(db, server.api)).toEqual({ sent: 0, remaining: 1 });
     expect(ops()[0]).toMatchObject({ status: 'failed' });
@@ -474,8 +474,8 @@ describe('B4.4 input validators', () => {
     expect(run('meal_entries', { description: 'x', label: null }, 'update')).toBeNull();
     // notes is server-owned (contract: ignored on writes): refused locally so an edit is never lost.
     expect(run('meal_entries', { notes: 'x' }, 'update')).not.toBeNull();
-    expect(run('weight_entries', { clientId: cid(1), ...weight(90.9), externalId: null })).toBeNull();
-    expect(run('weight_entries', { weightKg: 91 }, 'update')).toBeNull();
+    expect(run('weight_entries', { clientId: cid(1), ...weight(56.9), externalId: null })).toBeNull();
+    expect(run('weight_entries', { weightKg: 57 }, 'update')).toBeNull();
     const items = [{ name: 'Rice', portion: '1 cup', calories: 200, proteinG: 4 }];
     expect(run('saved_meals', { clientId: cid(1), name: 'Bowl', description: '', items, calories: 200, proteinG: 4 })).toBeNull();
     expect(run('day_offs', { clientId: cid(1), localDate: '2026-11-28', note: null })).toBeNull();
@@ -486,14 +486,14 @@ describe('B4.4 input validators', () => {
     expect(run('weight_entries', { clientId: cid(1), ...weight(0) })).not.toBeNull();
     expect(run('meal_entries', { clientId: cid(1), ...meal, description: '  ' })).not.toBeNull();
     expect(run('meal_entries', { clientId: 'not-a-uuid', ...meal })).not.toBeNull();
-    expect(run('weight_entries', { ...weight(90), localDate: '2026-02-30' }, 'update')).not.toBeNull();
+    expect(run('weight_entries', { ...weight(56), localDate: '2026-02-30' }, 'update')).not.toBeNull();
     expect(run('meal_entries', { clientId: cid(1), ...meal, source: 'telepathy' })).not.toBeNull(); // 'photo'/'label' became valid sources in server #12 (phase 1b)
     expect(run('day_offs', { note: 'x'.repeat(501) }, 'update')).not.toBeNull();
     expect(run('day_offs', { note: 'x'.repeat(500) }, 'update')).toBeNull();
   });
 
   it('reject unknown keys, server-owned fields and clientId in updates', () => {
-    expect(run('weight_entries', { clientId: cid(1), ...weight(90), wieghtKg: 1 })).not.toBeNull();
+    expect(run('weight_entries', { clientId: cid(1), ...weight(56), wieghtKg: 1 })).not.toBeNull();
     expect(run('meal_entries', { estimateStatus: 'done' }, 'update')).not.toBeNull();
     expect(run('weight_entries', { clientId: cid(2) }, 'update')).not.toBeNull();
   });
@@ -529,11 +529,11 @@ describe('B4.4 input validators', () => {
     expect(ops()).toEqual([]);
     expect(localWeight(cid(1))).toBeUndefined();
 
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(90) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(56) });
     await expect(
       enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 500 } }),
     ).rejects.toMatchObject({ kind: 'invalid' });
-    expect(localWeight(cid(1))?.weightKg).toBe(90);
+    expect(localWeight(cid(1))?.weightKg).toBe(56);
     expect(ops()).toHaveLength(1);
   });
 });
@@ -542,7 +542,7 @@ describe('B4 iteration guards', () => {
   it("a flush that hits the op limit stops gracefully with stoppedBy 'limit'", async () => {
     setLoopLimitsForTests({ flush: 2 });
     for (let i = 1; i <= 3; i++) {
-      await enqueue(db, { entity: 'weight_entries', clientId: cid(i), op: 'create', payload: weight(90) });
+      await enqueue(db, { entity: 'weight_entries', clientId: cid(i), op: 'create', payload: weight(56) });
     }
     await expect(flush(db, server.api)).resolves.toEqual({ sent: 2, remaining: 1, stoppedBy: 'limit' });
     // What ran is committed; the rest is left for the next run.
@@ -556,7 +556,7 @@ describe('B4 iteration guards', () => {
     setLoopLimitsForTests({ flush: 2 });
     server.seed('meal-entries', { clientId: cid(50), ...meal });
     for (let i = 1; i <= 3; i++) {
-      await enqueue(db, { entity: 'weight_entries', clientId: cid(i), op: 'create', payload: weight(90) });
+      await enqueue(db, { entity: 'weight_entries', clientId: cid(i), op: 'create', payload: weight(56) });
     }
     await expect(syncAll(db, server.api)).resolves.toMatchObject({ sent: 2, remaining: 1, stoppedBy: 'limit' });
     // The pull phase ran.
@@ -570,7 +570,7 @@ describe('B4 iteration guards', () => {
 
   it('syncAll does not re-arm when a limited run made no progress', async () => {
     setLoopLimitsForTests({ flush: 0 });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(90) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(56) });
     await expect(syncAll(db, server.api)).resolves.toMatchObject({ sent: 0, remaining: 1, stoppedBy: 'limit' });
     server.clearRequests();
     for (let i = 0; i < 10; i++) await tick();
@@ -581,7 +581,7 @@ describe('B4 iteration guards', () => {
   it('exactly the guard number of ops completes without tripping it', async () => {
     setLoopLimitsForTests({ flush: 2 });
     for (let i = 1; i <= 2; i++) {
-      await enqueue(db, { entity: 'weight_entries', clientId: cid(i), op: 'create', payload: weight(90) });
+      await enqueue(db, { entity: 'weight_entries', clientId: cid(i), op: 'create', payload: weight(56) });
     }
     await expect(flush(db, server.api)).resolves.toMatchObject({ sent: 2, remaining: 0 });
   });
@@ -590,7 +590,7 @@ describe('B4 iteration guards', () => {
     setLoopLimitsForTests({ pull: 3 });
     let calls = 0;
     // Always a full page of the same row: a server bug that would page forever.
-    const row = { ...weight(90), clientId: cid(1), documentId: 'doc-1', updatedAt: '2026-11-28T08:00:00.000Z', deletedAt: null };
+    const row = { ...weight(56), clientId: cid(1), documentId: 'doc-1', updatedAt: '2026-11-28T08:00:00.000Z', deletedAt: null };
     const endless: Api = async <T,>() => {
       calls++;
       return { data: Array.from({ length: 200 }, () => row) } as T;

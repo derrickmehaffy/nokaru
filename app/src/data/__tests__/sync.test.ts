@@ -351,7 +351,7 @@ describe('flush', () => {
       entity: 'weight_entries',
       clientId: cid(1),
       op: 'update',
-      payload: { weightKg: 97, clientId: cid(9), owner: 'someone-else' },
+      payload: { weightKg: 72, clientId: cid(9), owner: 'someone-else' },
     });
     await flush(db, server.api);
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'delete' });
@@ -359,7 +359,7 @@ describe('flush', () => {
 
     const puts = byMethod('PUT');
     expect(puts.map((p) => p.body)).toEqual([
-      { data: { weightKg: 97 } },
+      { data: { weightKg: 72 } },
       { data: { deletedAt: new Date(T0).toISOString() } },
     ]);
     const doc = server.rows('weight-entries')[0].documentId;
@@ -580,16 +580,16 @@ describe('pull', () => {
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
     expect(localWeight(cid(2))?.documentId).toBeNull();
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'update', payload: { weightKg: 90 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'update', payload: { weightKg: 65 } });
 
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 95 } });
-    server.edit('weight-entries', localWeight(cid(1))?.documentId as string, { weightKg: 120 });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 70 } });
+    server.edit('weight-entries', localWeight(cid(1))?.documentId as string, { weightKg: 72 });
 
     await pull(db, server.api, 'weight_entries');
 
-    expect(localWeight(cid(1))?.weightKg).toBe(95);
+    expect(localWeight(cid(1))?.weightKg).toBe(70);
     const remote2 = server.rows('weight-entries').find((r) => r.clientId === cid(2));
-    expect(localWeight(cid(2))).toMatchObject({ weightKg: 90, documentId: remote2?.documentId });
+    expect(localWeight(cid(2))).toMatchObject({ weightKg: 65, documentId: remote2?.documentId });
     expect(ops()).toHaveLength(2);
   });
 
@@ -729,18 +729,18 @@ describe('review round 1', () => {
   });
 
   it('I3a: a never-sent local weight with the same externalId is dropped for the server row', async () => {
-    const srv = server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
+    const srv = server.seed('weight-entries', { clientId: cid(9), ...weight(55), externalId: 'hc-1' });
     await enqueue(db, {
       entity: 'weight_entries',
       clientId: cid(1),
       op: 'create',
-      payload: { ...weight(81), externalId: 'hc-1' },
+      payload: { ...weight(56), externalId: 'hc-1' },
     });
 
     await pull(db, server.api, 'weight_entries');
 
     expect(localWeight(cid(1))).toBeUndefined();
-    expect(localWeight(cid(9))).toMatchObject({ documentId: srv.documentId, weightKg: 80 });
+    expect(localWeight(cid(9))).toMatchObject({ documentId: srv.documentId, weightKg: 55 });
     expect(ops()).toHaveLength(0);
   });
 
@@ -791,13 +791,13 @@ describe('review round 1', () => {
       entity: 'weight_entries',
       clientId: cid(1),
       op: 'create',
-      payload: { ...weight(81), externalId: 'hc-1' },
+      payload: { ...weight(56), externalId: 'hc-1' },
     });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
     server.freezeTime('2026-11-27T00:00:00.000Z'); // older than the local row: the server row is still kept
-    server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
+    server.seed('weight-entries', { clientId: cid(9), ...weight(55), externalId: 'hc-1' });
 
     await pull(db, server.api, 'weight_entries');
     // The pull also brought cid(1)'s own row (its POST had landed): that create is settled
@@ -1323,8 +1323,8 @@ describe('natural-key clash: the lower documentId wins on every device', () => {
     await crossed({
       entity: 'weight_entries',
       type: 'weight-entries',
-      payloadA: { ...weight(80), externalId: 'hc-1' },
-      payloadB: { ...weight(80), externalId: 'hc-1' },
+      payloadA: { ...weight(55), externalId: 'hc-1' },
+      payloadB: { ...weight(55), externalId: 'hc-1' },
       rows: (d) => d.select().from(weightEntries).all(),
     });
   });
@@ -1360,11 +1360,11 @@ describe('409 already_exists: the server row is adopted, never a failed op', () 
   });
 
   it('weight entries (same externalId): the server reading is kept; one live row, nothing failed', async () => {
-    const srv = server.seed('weight-entries', { clientId: cid(9), ...weight(80), externalId: 'hc-1' });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: { ...weight(81), externalId: 'hc-1' } });
+    const srv = server.seed('weight-entries', { clientId: cid(9), ...weight(55), externalId: 'hc-1' });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: { ...weight(56), externalId: 'hc-1' } });
     await flush(db, server.api);
     expect(failedCount(db)).toBe(0);
-    expect(live(db.select().from(weightEntries).all()).map((w) => [w.clientId, w.documentId, w.weightKg])).toEqual([[cid(9), srv.documentId, 80]]);
+    expect(live(db.select().from(weightEntries).all()).map((w) => [w.clientId, w.documentId, w.weightKg])).toEqual([[cid(9), srv.documentId, 55]]);
     expect(ops()).toHaveLength(0);
     expect(server.liveRows('weight-entries')).toHaveLength(1);
   });

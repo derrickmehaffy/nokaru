@@ -242,10 +242,10 @@ describe('Progress: weight', () => {
   it('metric profile: the field is in kg and shows kg', async () => {
     useProfile.setState({ profile: { ...SAM_PROFILE, units: 'metric' } });
     await renderProgress();
-    await fireEvent.changeText(screen.getByLabelText('Weight in kilograms'), '90.9');
+    await fireEvent.changeText(screen.getByLabelText('Weight in kilograms'), '60.9');
     await fireEvent.press(screen.getByRole('button', { name: 'Save weight' }));
-    expect(db.select().from(weightEntries).get()?.weightKg).toBe(90.9);
-    await waitFor(() => expect(screen.getByTestId('weight-hero')).toHaveTextContent('90.9'));
+    expect(db.select().from(weightEntries).get()?.weightKg).toBe(60.9);
+    await waitFor(() => expect(screen.getByTestId('weight-hero')).toHaveTextContent('60.9'));
   });
 
   it('Progress v2: the chart, the staircase and the History preview are on (no feature flag)', async () => {

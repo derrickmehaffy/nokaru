@@ -38,7 +38,7 @@ const SAMPLE: Profile = {
   birthDate: '1968-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
+  startWeightKg: 72,
   goalWeightKg: 70,
   startDate: '2026-12-07',
   calorieTarget: null,

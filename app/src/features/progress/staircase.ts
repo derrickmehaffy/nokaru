@@ -17,14 +17,14 @@ export interface Stair {
 
 export interface StaircaseView {
   stairs: Stair[];
-  /** "Next 220 · 2.8 to go", or "Goal reached". */
+  /** "Next 140 · 2.8 to go", or "Goal reached". */
   nextLine: string;
   nextLabel: string | null;
   /** The next step in kg, for the chart's dashed line, so both read the same after a rebound (PM ruling on #108). */
   nextKg: number | null;
   toGo: string | null;
   goalLabel: string;
-  /** "Best so far 219.6" when the current trend is ≥ 0.5 lb above the best (A24). */
+  /** "Best so far 139.6" when the current trend is ≥ 0.5 lb above the best (A24). */
   bestLine: string | null;
   spoken: string;
 }
