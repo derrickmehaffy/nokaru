@@ -27,14 +27,14 @@ const trendOf = async (u: Awaited<ReturnType<typeof seedUser>>) => {
 
 it('a manual weigh-in beats an earlier Health Connect import on the same day', async () => {
   const u = await seedUser('Trend pick');
-  await add(u.id, '2026-11-02', 6, 90, 'health_connect');
-  await add(u.id, '2026-11-02', 20, 80, 'manual');
-  expect((await trendOf(u))[0]).toEqual({ date: '2026-11-02', trendKg: 80 });
+  await add(u.id, '2026-11-02', 6, 70, 'health_connect');
+  await add(u.id, '2026-11-02', 20, 60, 'manual');
+  expect((await trendOf(u))[0]).toEqual({ date: '2026-11-02', trendKg: 60 });
 });
 
 it('between two of a kind, the earliest of the day wins', async () => {
   const u = await seedUser('Trend earliest');
-  await add(u.id, '2026-11-03', 21, 82, 'manual');
-  await add(u.id, '2026-11-03', 7, 81, 'manual');
-  expect((await trendOf(u))[0]).toEqual({ date: '2026-11-03', trendKg: 81 });
+  await add(u.id, '2026-11-03', 21, 62, 'manual');
+  await add(u.id, '2026-11-03', 7, 61, 'manual');
+  expect((await trendOf(u))[0]).toEqual({ date: '2026-11-03', trendKg: 61 });
 });
