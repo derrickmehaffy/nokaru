@@ -300,9 +300,13 @@ describe('Today', () => {
     await renderToday();
     await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
     const button = screen.getByRole('button', { name: 'Log meal' });
+    // Both presses go through the button's own click handler (the path an
+    // accessibility tap takes) inside one act: fireEvent opens an act per press,
+    // and two of those at once overlap.
+    const click = () => button.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
     await act(async () => {
-      fireEvent.press(button);
-      fireEvent.press(button);
+      click();
+      click();
     });
     expect(liveMeals()).toHaveLength(1);
     expect(db.select().from(outbox).all()).toHaveLength(1);
