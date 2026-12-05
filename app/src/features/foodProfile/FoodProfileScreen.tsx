@@ -249,8 +249,9 @@ function Choice({ text, picked, onPress, multi, testID }: { text: string; picked
 }
 
 /**
- * How long a new question ignores Skip and Next after it appears. The second tap of a quick double
- * tap lands on the new question; without this it could answer it unseen (Next becomes "None of these").
+ * How long a new question ignores taps after it appears: its choices, Skip and Next. The second tap
+ * of a quick double tap lands on the new question; without this it could answer it unseen (Next
+ * becomes "None of these") or pick a choice there.
  */
 export const STEP_SETTLE_MS = 400;
 
@@ -306,7 +307,8 @@ function Question({
   const nothingPicked = (multi && picks.length === 0) || (rated && Object.values(ratings).every((r) => !r)) || (qkey === 'avoid' && avoid.length === 0);
   const nextLabel = one || last ? C.done : nothingPicked ? C.noneOfThese : C.next;
 
-  // Skip and Next count only once this question has been on screen for STEP_SETTLE_MS
+  // Every tap on a question (choices, ratings, Skip, Next) counts only once it has been on screen
+  // for STEP_SETTLE_MS
   const shownAt = useRef(now());
   useEffect(() => {
     shownAt.current = now();
@@ -341,7 +343,7 @@ function Question({
               multi
               text={LABELS[v] ?? v}
               picked={picks.includes(v)}
-              onPress={() => setPicks(picks.includes(v) ? picks.filter((p) => p !== v) : [...picks, v])}
+              onPress={settled(() => setPicks(picks.includes(v) ? picks.filter((p) => p !== v) : [...picks, v]))}
             />
           ))
         : null}
@@ -357,7 +359,7 @@ function Question({
                   multi={false}
                   text={RATING_LABELS[r]}
                   picked={ratings[item] === r}
-                  onPress={() => setRatings({ ...ratings, [item]: ratings[item] === r ? undefined : r })}
+                  onPress={settled(() => setRatings({ ...ratings, [item]: ratings[item] === r ? undefined : r }))}
                 />
               ))}
             </View>
@@ -366,7 +368,7 @@ function Question({
 
       {single
         ? single.values.map((v) => (
-            <Choice key={String(v)} testID={`food-profile-pick-${v}`} multi={false} text={single.labels[v]} picked={one1 === v} onPress={() => setOne1(one1 === v ? null : v)} />
+            <Choice key={String(v)} testID={`food-profile-pick-${v}`} multi={false} text={single.labels[v]} picked={one1 === v} onPress={settled(() => setOne1(one1 === v ? null : v))} />
           ))
         : null}
 
@@ -384,9 +386,9 @@ function Question({
             style={[body, styles.input, { color: t.text, backgroundColor: t.surface2 }]}
           />
           {AVOID_SCOPES.map((s) => (
-            <Choice key={s} testID={`food-profile-scope-${s}`} multi={false} text={SCOPE_LABELS[s]} picked={scope === s} onPress={() => setScope(s)} />
+            <Choice key={s} testID={`food-profile-scope-${s}`} multi={false} text={SCOPE_LABELS[s]} picked={scope === s} onPress={settled(() => setScope(s))} />
           ))}
-          <Big testID="food-profile-avoid-add" label={C.avoidAdd} onPress={add} />
+          <Big testID="food-profile-avoid-add" label={C.avoidAdd} onPress={settled(add)} />
           {avoidMsg ? (
             <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
               {avoidMsg}
@@ -399,7 +401,7 @@ function Question({
                 accessibilityRole="button"
                 accessibilityLabel={C.avoidRemove(a.item)}
                 testID={`food-profile-avoid-remove-${avoidKey(a.item)}`}
-                onPress={() => setAvoid(avoid.filter((x) => x !== a))}
+                onPress={settled(() => setAvoid(avoid.filter((x) => x !== a)))}
                 style={styles.remove}
               >
                 <Text style={[label, { color: t.text }]}>✕</Text>
