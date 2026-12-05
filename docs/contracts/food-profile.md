@@ -226,8 +226,8 @@ its tests:
   so it needs no flag.
 
 **Free-text `avoid` items** use plain token matching (§8a): the item's words, whole-word, ignoring
-case and a plural `s`/`es` on either side (a typed "Onions" catches "1 onion", and "onion" catches
-"2 onions"), with no exclusions. One exception: when the folded item equals a table item's name or
+case and a plural `s`/`es` on either side (a typed "Tomatoes" catches "1 tomato", and "tomato" catches
+"2 tomatoes"), with no exclusions. One exception: when the folded item equals a table item's name or
 one of its `include` phrases, the app uses that table row instead. So "fish" typed as an avoided item
 catches tuna, and "butter" doesn't catch peanut butter. Otherwise a typed item **matches as
 written**: "peppers" also catches "salt and pepper" and "black pepper" (95 of 165 library recipes
