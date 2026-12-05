@@ -316,7 +316,7 @@ describe('pull_request_target (GitHub default policy, 2026-12-02)', () => {
 
   const M = 'mentions pull_request_target';
   const E = 'spells pull_request_target with escapes';
-  const O = 'has a double-quoted string that continues on the next line: keep it on one line';
+  const O = 'has a quoted string that continues on the next line: keep it on one line';
   const lines = (text) => prTargetLines(text).map((p) => [p.line, p.problem]);
 
   it('finds every trigger form, and skips comment lines', () => {
@@ -391,6 +391,15 @@ describe('pull_request_target (GitHub default policy, 2026-12-02)', () => {
     assert.deepEqual(lines('x: !!str |\n  - "y\n'), []);
     assert.deepEqual(lines('x: &a >\n  - "y\n'), []);
     assert.deepEqual(lines('|\n  - "y\n'), []);
+  });
+
+  it('fails on a single-quoted string that runs on to the next line (security review, #685)', () => {
+    // PyYAML loads this as on: [True: ['a: | b', 'pull_request_target']]: the open quote made line 1
+    // look like a block header, which hid line 2
+    assert.deepEqual(lines("on: ['a: |\n  b', \"pull_request_\\u0074arget\"]\n"), [[1, O], [2, E]]);
+    assert.deepEqual(lines("name: 'a long\n  name'\n"), [[1, O]]);
+    // a closed one, '' included, is fine
+    assert.deepEqual(lines("name: 'it''s fine'\non: [push]\n"), []);
   });
 
   it('cuts the comment off before looking for a block header (security review, #685)', () => {

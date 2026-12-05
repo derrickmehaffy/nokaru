@@ -130,7 +130,7 @@ const tokenEnd = (raw, i) => {
 
 /**
  * One line's quoting, read outside block scalars: the bodies of the double-quoted scalars on it,
- * whether a double-quoted scalar is still open at the end of the line, whether an alias is used, and
+ * whether a quoted scalar is still open at the end of the line, whether an alias is used, and
  * `end`, where the line's YAML ends and a comment begins (its length if there's no comment).
  * A quote opens a scalar only where a scalar can start (the line's start, or after `:`, `-`, `?`, `[`,
  * `{`, `,`, or a property), so quotes inside a plain value (`run: echo "x"`) are read as text.
@@ -168,7 +168,9 @@ export function quoting(raw) {
     if (canStart && c === "'") {
       let j = i + 1;
       while (j < raw.length && !(raw[j] === "'" && raw[j + 1] !== "'")) j += raw[j] === "'" ? 2 : 1;
-      if (j >= raw.length) return { bodies, open: false, alias, end: raw.length }; // a single-quoted scalar can't spell the name across lines
+      // open at the end of the line: fail closed, like a double-quoted one (folding can't join the name,
+      // but the rest of the line, read as YAML, could look like a block header and hide the next lines)
+      if (j >= raw.length) return { bodies, open: true, alias, end: raw.length };
       i = j + 1;
       canStart = false;
       continue;
@@ -206,8 +208,8 @@ const UNREADABLE = /[\r\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\ufeff]/;
  *   put a comment that only names the event on its own `#` line;
  * - a double-quoted scalar whose escapes decode to it (`"pull_request_\u0074arget"`), after any
  *   anchor or tag;
- * - a double-quoted scalar that continues on the next line, outside block scalars (`run: |`), since
- *   an escaped line break joins its lines with no space;
+ * - a quoted scalar that continues on the next line, outside block scalars (`run: |`): an escaped
+ *   line break joins a double-quoted one's lines with no space, and either kind misleads the line reader;
  * - an alias (`*a`), which can stand in for an anchored spelling elsewhere in the file;
  * - a character the line split doesn't treat as a break but a YAML parser may (security review, #685).
  */
@@ -227,7 +229,7 @@ export function prTargetLines(text) {
     if (block || comment) return;
     const { bodies, open, alias, end } = quoting(raw);
     if (bodies.some((b) => PR_TARGET.test(unescapeDouble(b)))) return found.push({ line, problem: 'spells pull_request_target with escapes' });
-    if (open) return found.push({ line, problem: 'has a double-quoted string that continues on the next line: keep it on one line' });
+    if (open) return found.push({ line, problem: 'has a quoted string that continues on the next line: keep it on one line' });
     if (alias) return found.push({ line, problem: 'uses an alias (*name): write the value out' });
     if (isBlockHeader(raw.slice(0, end))) block = { parent: ind, indent: null };
   });
