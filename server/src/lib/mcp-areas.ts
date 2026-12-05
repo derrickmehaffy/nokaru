@@ -1,4 +1,5 @@
 import { PER_USER_UIDS, type PerUserUid } from './per-user';
+import { PUSHUP_CONSENT_WORDING, PUSHUP_WRITE_LINE, pushupRungOn } from './pushup-rung';
 
 /** The live gym types (mcp-live-gym.md §2–§3): owned, transient, not per-user (no sync, no Content API). */
 export const LIVE_SESSION = 'api::live-session.live-session';
@@ -57,8 +58,16 @@ export const GYM_CONNECTOR_AREAS = { gym: 'write' } as const satisfies Partial<R
 const CONNECTOR_AREAS: Record<Connector, Partial<Record<Area, Level>>> = { main: AREAS, gym: GYM_CONNECTOR_AREAS };
 /** The connector a grant is for: its stored key, and the main one for anything else (every grant from before). */
 export const connectorOf = (value: unknown): Connector => (value === 'gym' ? 'gym' : 'main');
-/** An area's highest level on a connector, or null when the connector never offers it. */
-export const highestOn = (connector: Connector, area: Area): Level | null => CONNECTOR_AREAS[connector][area] ?? null;
+/**
+ * An area's highest level on a connector, or null when the connector never offers it. On the main
+ * connector `gym` is `write` while NOKARU_PUSHUP_RUNG is on (profile.md `pushupRung`: its one write
+ * tool, `set_pushup_rung`), else `read`. Existing grants keep what they stored: a raise above a
+ * grant's ceiling still needs fresh consent (planAreaChange).
+ */
+export const highestOn = (connector: Connector, area: Area): Level | null => {
+  if (connector === 'main' && area === 'gym' && pushupRungOn()) return 'write';
+  return CONNECTOR_AREAS[connector][area] ?? null;
+};
 
 /** Health-sensitive areas: `none` by default, never in a preset, raised one at a time. */
 export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body'];
@@ -111,6 +120,9 @@ export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = [
   // draft-E (the 1.8 cut): one screen for #578 and #650; the write wording names water and recipes
   'draft-E-areas-2026-12-05',
   'draft-E-areas-write-2026-12-05',
+  // draft-F (profile.md `pushupRung`): the screen with the gym write line, only while NOKARU_PUSHUP_RUNG is on
+  PUSHUP_CONSENT_WORDING.areas,
+  PUSHUP_CONSENT_WORDING.write,
 ];
 
 /**
@@ -189,7 +201,7 @@ export const unmappedUids = (): string[] => PER_USER_UIDS.filter((uid) => !UID_A
  * The areas as the consent screen offers them (M7a slice 1b), in plain words. Health areas are
  * checkboxes of their own, off unless ticked; Health Connect keeps its form field and disclosure.
  */
-export const CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read' | 'write'; health: boolean; field?: string; disclosure?: string }> = [
+export const CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read' | 'write'; health: boolean; field?: string; disclosure?: string; writeLine?: string }> = [
   { key: 'meals', label: 'your food log (meals and saved meals)', highest: AREAS.meals, health: false },
   { key: 'weights', label: 'weight', highest: AREAS.weights, health: false },
   { key: 'days_off', label: 'days off', highest: AREAS.days_off, health: false },
@@ -209,6 +221,16 @@ export const CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read' | 
     disclosure: 'Whether something hurt during a workout, where, and your short note. Off unless you tick it.',
   },
 ];
+
+/**
+ * The main connector's consent screen as served now: CONSENT_AREAS, and while NOKARU_PUSHUP_RUNG is
+ * on, `gym` up to write with its write line (profile.md `pushupRung`). Read on every request.
+ */
+export const mainConsentAreas = (): typeof CONSENT_AREAS =>
+  pushupRungOn() ? CONSENT_AREAS.map((a) => (a.key === 'gym' ? { ...a, highest: 'write' as const, writeLine: PUSHUP_WRITE_LINE } : a)) : CONSENT_AREAS;
+
+/** The wording versions the main screen is logged with now: draft-F while NOKARU_PUSHUP_RUNG is on, else the plugin's. */
+export const mainConsentWording = (): { areas: string; write: string } | null => (pushupRungOn() ? { ...PUSHUP_CONSENT_WORDING } : null);
 
 /**
  * The gym connector's consent screen (mcp-live-gym.md §7): one area, `gym`, which defaults to none
@@ -252,7 +274,7 @@ export function planAreaChange(input: {
   if (input.preset) {
     for (const area of Object.keys(table) as Area[]) {
       if (HEALTH_AREAS.includes(area)) continue;
-      target[area] = input.preset === 'read_only' ? 'read' : (table[area] as Level);
+      target[area] = input.preset === 'read_only' ? 'read' : (highestOn(connector, area) as Level);
     }
   }
   for (const [key, value] of Object.entries(input.requested)) {

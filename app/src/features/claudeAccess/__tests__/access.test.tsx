@@ -77,6 +77,34 @@ describe('the rules (areas.ts)', () => {
     expect(currentOption(next, WRITE_CEILING)).toBe('read_write_all');
     expect(currentOption({ ...cur, meals: 'write' }, WRITE_CEILING)).toBe('custom');
   });
+
+  describe('Water (mcp-write.md req. 22): write only once the server logs water (app-config mcpWater)', () => {
+    afterEach(() => useAppConfig.setState({ mcpWater: false }));
+    const WATER_CEILING: Levels = { ...WRITE_CEILING, water: 'write' };
+
+    it('an older server: Water stops at read, even with water write in the ceiling', () => {
+      expect(choicesFor('water', WATER_CEILING).map((c) => c.level)).toEqual(['none', 'read']);
+      expect(applyPreset('read_write_all', { ...READ_ALL }, WATER_CEILING).water).toBe('read');
+      expect(presetReachable('read_write_all', { ...READ_ALL, water: 'write' })).toBe(false);
+    });
+
+    it('with the flag: write is offered within the ceiling, and Read & write all logs water', () => {
+      useAppConfig.setState({ mcpWater: true });
+      expect(choicesFor('water', WATER_CEILING)).toEqual([
+        { level: 'none', allowed: true },
+        { level: 'read', allowed: true },
+        { level: 'write', allowed: true },
+      ]);
+      // An existing grant keeps water at read in its ceiling: write shows, disabled (reconnect)
+      expect(choicesFor('water', WRITE_CEILING).at(-1)).toEqual({ level: 'write', allowed: false });
+      expect(applyPreset('read_write_all', { ...READ_ALL }, WRITE_CEILING).water).toBe('read');
+      const next = applyPreset('read_write_all', { ...READ_ALL }, WATER_CEILING);
+      expect(next.water).toBe('write');
+      expect(presetReachable('read_write_all', { ...READ_ALL, water: 'write' })).toBe(true);
+      expect(raiseWords([{ id: 'water', level: 'write' }], 'claude.ai')).toBe('claude.ai will be able to log water.');
+      expect(currentOption(next, WATER_CEILING)).toBe('read_write_all');
+    });
+  });
 });
 
 // --- the screen, against a fake server that follows the spec ---------------------------------
@@ -284,6 +312,64 @@ it('"Changes by Claude ›" is its own row (the cover screen stays short), with 
   expect(await screen.findByTestId('claude-changes-row')).toHaveTextContent(/Changes by Claude/);
   // With per-area access the intro no longer says apps can't change anything
   expect(screen.getByTestId('claude-intro')).toHaveTextContent(/only where you allow it below\.$/);
+  expect(screen.getByTestId('claude-intro')).not.toHaveTextContent(/water|recipe/);
+});
+
+it('the intro names water once the server logs water (app-config mcpWater; QA 2 on #584)', async () => {
+  useAppConfig.setState({ mcpWater: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins, water and days off only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpWater: false });
+  }
+});
+
+it('the intro names recipes, as read only, once the server has the Recipes area; with water too (#627, #680)', async () => {
+  useAppConfig.setState({ mcpRecipesArea: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, your recipes too, and log or change meals, weigh-ins and days off only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpRecipesArea: false });
+  }
+});
+
+it('with recipe writes too, the intro lists your own recipes among what apps can change; with water as well (#650)', async () => {
+  useAppConfig.setState({ mcpRecipesArea: true, mcpRecipes: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins, days off and your own recipes only where you allow it below.');
+    useAppConfig.setState({ mcpWater: true });
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins, water, days off and your own recipes only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpRecipesArea: false, mcpRecipes: false, mcpWater: false });
+  }
+});
+
+it("recipe writes without the Recipes area name no recipes (there's no Recipes row)", async () => {
+  useAppConfig.setState({ mcpRecipes: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, and log or change meals, weigh-ins and days off only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpRecipes: false });
+  }
+});
+
+it('with the Recipes area and water writes, the intro names both', async () => {
+  useAppConfig.setState({ mcpRecipesArea: true, mcpWater: true });
+  try {
+    server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-intro')).toHaveTextContent('Apps you connect can read your data, your recipes too, and log or change meals, weigh-ins, water and days off only where you allow it below.');
+  } finally {
+    useAppConfig.setState({ mcpRecipesArea: false, mcpWater: false });
+  }
 });
 
 // QA 1 on #256: at 200% the bare host wrapped as "mcp-inspector.exampl/e"

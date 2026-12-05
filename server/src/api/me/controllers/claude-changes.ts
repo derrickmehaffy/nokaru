@@ -26,24 +26,32 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   };
 
   /** What `include` may name (comma-separated, each once). */
-  const INCLUDES = ['gym', 'water', 'recipes'];
+  const INCLUDES = ['gym', 'water', 'recipes', 'pushup_rung'];
 
   return {
     /**
-     * GET /api/me/claude-changes?before=&limit=&include=gym,water,recipes → `{ changes, nextBefore }`.
-     * Live gym items only with `gym` (mcp-live-gym.md §8a), water items only with `water` (mcp-write.md
-     * req. 22), recipe changes only with `recipes` (mcp-recipes.md §4). `include` is one string of
-     * those names, comma-separated, each at most once; anything else (a repeated parameter included)
-     * is 400.
+     * GET /api/me/claude-changes?before=&limit=&include=gym,water,recipes,pushup_rung → `{ changes,
+     * nextBefore }`. Live gym items only with `gym` (mcp-live-gym.md §8a), water items only with
+     * `water` (mcp-write.md req. 22), recipe changes only with `recipes` (mcp-recipes.md §4), push-up
+     * surface changes only with `pushup_rung` (profile.md `pushupRung`). `include` is one string of
+     * those names, comma-separated, each at most once, in any order; anything else (a repeated
+     * parameter included) is 400.
      */
     async list(ctx: Ctx) {
       const userId = await signedIn(ctx);
       const include = ctx.query.include;
       const names = include === undefined ? [] : typeof include === 'string' ? include.split(',') : null;
       if (!names || names.some((n) => !INCLUDES.includes(n)) || new Set(names).size !== names.length) {
-        throw new errors.ValidationError('include takes gym, water and recipes, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+        throw new errors.ValidationError('include takes gym, water, recipes and pushup_rung, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
       }
-      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: names.includes('gym'), water: names.includes('water'), recipes: names.includes('recipes') });
+      ctx.body = await listChanges(strapi, userId, {
+        before: ctx.query.before,
+        limit: ctx.query.limit,
+        gym: names.includes('gym'),
+        water: names.includes('water'),
+        recipes: names.includes('recipes'),
+        pushupRung: names.includes('pushup_rung'),
+      });
     },
 
     /**

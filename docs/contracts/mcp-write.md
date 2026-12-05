@@ -301,13 +301,15 @@ On `meal-entry`, `weight-entry`, `day-off` and `water-entry` (2026-12-03), three
     - each item is exactly `{ id, at, tool, type, documentId, clientId, byClient, undoable,
       undoneAt }`:
       - `type` is `meal`, `weight` or `day_off`; also `gym` for the voice connector's live commands,
-        only when the app asks with `?include=gym` ([`mcp-live-gym.md`](mcp-live-gym.md) §8a), and
-        `water` for `log_water`, only with `?include=water` (older apps parse only the first three);
-        the names combine, comma-separated, each once (`include=gym,water,recipes`).
+        only when the app asks with `?include=gym` ([`mcp-live-gym.md`](mcp-live-gym.md) §8a),
+        `water` for `log_water`, only with `?include=water` (older apps parse only the first three),
+        and `pushup_rung` for `set_pushup_rung`, only with `?include=pushup_rung`, with
+        `pushupRung: { from, to }` ([`profile.md`](profile.md) `pushupRung`); the names combine,
+        comma-separated, each once, in any order (`include=gym,water,recipes,pushup_rung`).
         `GET /api/app-config` answers `mcpWater: true` (a literal) on a server that has it, so the
         app asks for water only there;
-      - `include` is one value, comma-separated names (`gym`, `water`), each at most once
-        (`?include=gym,water`); anything else, a repeated parameter included, is 400;
+      - `include` is one value, comma-separated names (`gym`, `water`, `recipes`, `pushup_rung`), each
+        at most once, in any order; anything else, a repeated parameter included, is 400;
       - `documentId` and `clientId` are the entry's, so the app can match its local row;
       - `byClient` is the host, plain text;
       - `undoable` is false once undone, when the entry changed since (`changed_since`), or when

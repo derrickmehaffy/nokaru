@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
 
-import { serverHasLiveCommands, serverHasMcpRecipes } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater } from '@/features/appConfig/appConfig';
 import { parseLevels, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
@@ -131,7 +131,8 @@ const ChangeSchema = z.object({
   tool: z.string(),
   // 'gym': a voice-logged gym command (mcp-live-gym.md §8a), only when the app asks (?include=gym)
   // 'recipe': the user's own recipe, added, edited or deleted by Claude (mcp-recipes.md §4), only with ?include=recipes
-  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe']),
+  // 'water': a drink logged by log_water (mcp-write.md req. 22), only when the app asks (?include=water)
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
@@ -154,8 +155,9 @@ const ChangesPage = z.object({ changes: z.array(z.unknown()), nextBefore: z.unio
 export async function fetchClaudeChanges(before?: string): Promise<{ changes: ClaudeChange[]; nextBefore: string | null }> {
   if (demo && inDemo()) return demo.demoChanges(before);
   // Gym items only when the server takes live commands (§8a), recipe changes only when it writes
-  // recipes (mcp-recipes.md §4): an older server never sees a name it would refuse (400)
-  const include = [...(serverHasLiveCommands() ? ['gym'] : []), ...(serverHasMcpRecipes() ? ['recipes'] : [])].join(',');
+  // recipes (mcp-recipes.md §4), water only when its connector logs water (req. 22): an older server
+  // never sees a name it would refuse (400)
+  const include = [...(serverHasLiveCommands() ? ['gym'] : []), ...(serverHasMcpRecipes() ? ['recipes'] : []), ...(serverHasMcpWater() ? ['water'] : [])].join(',');
   const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
   const changes: ClaudeChange[] = [];

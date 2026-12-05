@@ -250,6 +250,31 @@ describe('Changes by Claude and Undo', () => {
     for (const bad of ['gym,recipes,water,water', 'gym,recipes,recipes', 'gym,recipes,water,meals', 'gym,,water']) expect([bad, (await changes(u, bad)).status]).toEqual([bad, 400]);
   });
 
+  it('include=gym,water,recipes,pushup_rung (all four names), in any order: 200 with water, recipe and push-up surface changes', async () => {
+    process.env.NOKARU_PUSHUP_RUNG = '1';
+    try {
+      const u = await seedUser('Four Include Names');
+      const t = (await issueGrant(u, { ...WRITE, water: 'write', gym: 'write' })).raw;
+      const r = okOf(await callTool(t, 'create_recipe', recipeArgs({ caloriesPerServing: 300 })));
+      const w = okOf(await callTool(t, 'log_water', { clientId: randomUUID(), amountMl: 250 }));
+      okOf(await callTool(t, 'set_pushup_rung', { rung: 'desk' }));
+      const names = ['gym', 'water', 'recipes', 'pushup_rung'];
+      const orders = names.flatMap((a) => names.filter((b) => b !== a).flatMap((b) => names.filter((c) => c !== a && c !== b).map((c) => [a, b, c, names.find((d) => ![a, b, c].includes(d))!].join(','))));
+      expect(new Set(orders).size).toBe(24);
+      for (const include of orders) {
+        const res = await changes(u, include);
+        expect([include, res.status]).toEqual([include, 200]);
+        expect(res.body.changes.map((c: { type: string }) => c.type)).toEqual(['pushup_rung', 'water', 'recipe']);
+        expect(res.body.changes.find((c: { type: string }) => c.type === 'recipe')).toMatchObject({ documentId: r.documentId });
+        expect(res.body.changes.find((c: { type: string }) => c.type === 'water')).toMatchObject({ documentId: w.documentId });
+        expect(res.body.changes[0]).toMatchObject({ tool: 'set_pushup_rung', pushupRung: { from: null, to: 'desk' }, undoable: true });
+      }
+      for (const bad of ['gym,water,recipes,pushup_rung,gym', 'pushup_rung,pushup_rung', 'gym,water,recipes,rung']) expect([bad, (await changes(u, bad)).status]).toEqual([bad, 400]);
+    } finally {
+      delete process.env.NOKARU_PUSHUP_RUNG;
+    }
+  });
+
   it('undo restores an edit and a delete, and tombstones a create', async () => {
     const u = await seedUser('Recipe Undo');
     const t = (await issueGrant(u, WRITE)).raw;

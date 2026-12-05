@@ -1443,6 +1443,18 @@ describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () =
       expect(screen.getByTestId('checkin-sleep-aimed')).toHaveTextContent('You aimed for 9:00 PM · within 30 min on 1 night');
     });
 
+    it('Set, Change and Remove bedtime are each 48 dp or taller', async () => {
+      seedWeeks({ kgPerWeek: 0.5 });
+      nights(4);
+      await openSheet();
+      const tall = (name: string) => expect(StyleSheet.flatten(screen.getByRole('button', { name }).props.style)?.minHeight ?? 0).toBeGreaterThanOrEqual(48);
+      tall('Set a bedtime');
+      await fireEvent.press(screen.getByRole('button', { name: 'Set a bedtime' }));
+      await fireEvent.press(screen.getByRole('radio', { name: '11:15 PM' }));
+      tall('Change bedtime');
+      tall('Remove bedtime');
+    });
+
     it('the aim is never sent with the check-in', async () => {
       seedWeeks({ kgPerWeek: 0.5 });
       nights(7);
@@ -1465,6 +1477,12 @@ describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () =
       expect(keys.length).toBeGreaterThan(0);
       for (const k of keys) expect(k).not.toMatch(/sleep|bedtime/i);
       expect(values).not.toContain('23:00');
+      // Nor the aim in another form: in a string that isn't a timestamp ("23:00:00", "bed 23:00"),
+      // or as minutes (1380 after midnight, 300 after 18:00, as sleepWeek counts them)
+      const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+      for (const v of values) if (typeof v === 'string' && !ISO.test(v)) expect(v).not.toContain('23:00');
+      expect(values).not.toContain(1380);
+      expect(values).not.toContain(300);
     });
   });
 

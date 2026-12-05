@@ -44,7 +44,8 @@
         "day_off",
         "gym",
         "water",
-        "recipe"
+        "recipe",
+        "pushup_rung"
       ],
       "required": true
     },

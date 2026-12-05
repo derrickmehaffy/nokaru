@@ -90,8 +90,10 @@ with `?parts=1` on #686; the repository never commits there).
 **`package.json` and `package-lock.json` are not in it** (the PM's decision, #686): Strapi Cloud
 rewrites both when it installs its own packages, so they could never match. So production-verify
 doesn't cover a dependency-only change. That promotion keeps the same value, and verify passes as
-soon as health answers. For those, the owner checks in Strapi Cloud → Deployments that the deploy of production's head finished, and tells the PM, before release-publish (a person's step: no workflow reads Cloud's deploy status, and only the owner can see it). A test fails if either file, or anything under `config/env/production/`, comes back into
-the set, and another checks that the files it hashes are exactly the files git tracks under the
+soon as health answers. For those, the owner checks in Strapi Cloud → Deployments that the deploy
+of production's head finished, and tells the PM, before release-publish (a person's step: no
+workflow reads Cloud's deploy status, and only the owner can see it). A test fails if either file,
+or anything under `config/env/production/`, comes back into the set, and another checks that the files it hashes are exactly the files git tracks under the
 list.
 
 **The value:** `sha256:` and the SHA-256 (hex) of the lines `<path>\0<SHA-256 hex of the file's bytes>\n`, one per

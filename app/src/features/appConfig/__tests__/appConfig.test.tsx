@@ -24,6 +24,7 @@ import {
   serverHasMcpRecipes,
   serverHasMcpRecipesArea,
   serverHasEatingDisorderSafe,
+  serverHasMcpWater,
   serverHasRecipeImportPhoto,
   serverHasAmountQuestions,
   serverHasRecipeImportUrl,
@@ -91,7 +92,7 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, eatingDisorderSafe: false, fetchedAt: NOW, cachedFor: 2 });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, eatingDisorderSafe: false, mcpWater: false, fetchedAt: NOW, cachedFor: 2 });
   });
 
   it('gymHrPatch only when the server says exactly true (activity.md §2; QA 2 on #357)', async () => {
@@ -438,6 +439,33 @@ describe('refreshAppConfig', () => {
       });
     }
     expect(loaded).toEqual([true, false, false, false]);
+  });
+
+  it('mcpWater only when the server says exactly true, fresh and cached (mcp-write.md req. 22)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, mcpWater: true } };
+    await refreshAppConfig();
+    expect(serverHasMcpWater()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ mcpWater: true });
+    for (const odd of ['true', 1, {}, null]) {
+      resetAppConfig();
+      answer = { status: 200, body: { minVersionCode: 10200, mcpWater: odd } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasMcpWater()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, mcpWater: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.serverHasMcpWater());
+        mod.resetAppConfig();
+        loaded.push(mod.serverHasMcpWater());
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false, false, false, false, false]);
   });
 
 

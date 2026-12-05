@@ -7,10 +7,11 @@ import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
 import { isRefusal, reserve, settle } from '../services/ledger';
 import { applyEstimate } from '../middlewares/meal-estimate';
 import { defaultSlot, localDateOf } from '../shared/dates';
-import { DayOffInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, WaterEntryInput, WeightEntryInput } from '../shared/schemas';
+import { DayOffInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, WaterEntryInput, WeightEntryInput, type PushupRung } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
-import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type WaterAnswer, type WriteAnswer } from './owned';
+import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type WaterAnswer, type WriteAnswer } from './owned';
+import { pushupRungOn } from './pushup-rung';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 import { recipeWriters } from './mcp-recipe-write';
 
@@ -72,6 +73,21 @@ export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::user-recipe.user-recipe': 'recipe',
 };
 
+/**
+ * The change type of a `set_pushup_rung` row (profile.md `pushupRung`): the profile isn't a marked
+ * entry type, so it is its own. Its row's `entryDocumentId` is the profile's, and its snapshot is
+ * `{ pushupRung: <before>, written: <the rung set> }`; undo is lib/mcp-changes.ts's.
+ */
+export const PUSHUP_RUNG_CHANGE = 'pushup_rung' as const;
+/** Writes of the rung and their undo take this lock, per user. */
+export const pushupRungLock = (userId: number) => `mcp-write:pushup_rung:${userId}`;
+
+/** The rung's answer: its step on the ladder (null reads as the wall, step 1). */
+export const rungAnswer = (rung: unknown): { rung: PushupRung | null; step: number; of: number } => {
+  const known = PushupRungSchema.safeParse(rung);
+  return { rung: known.success ? known.data : null, step: known.success ? PUSHUP_RUNGS.indexOf(known.data) + 1 : 1, of: PUSHUP_RUNGS.length };
+};
+
 /** Which writer each write tool gets, and the area it writes. */
 export const TOOL_WRITERS = {
   log_weight: { method: 'logWeight', area: 'weights' },
@@ -84,6 +100,8 @@ export const TOOL_WRITERS = {
   create_recipe: { method: 'createRecipe', area: 'recipes' },
   update_recipe: { method: 'updateRecipe', area: 'recipes' },
   delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
+  // profile.md `pushupRung`: the first gym write on the main connector, only while NOKARU_PUSHUP_RUNG is on
+  set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
 } as const satisfies Record<string, { method: keyof OwnedWriters; area: Area }>;
 type WriteTool = keyof typeof TOOL_WRITERS;
 
@@ -380,6 +398,54 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         return { entry, snapshot: pick(before, MEAL_SNAPSHOT) };
       });
       return { documentId: answer.documentId, clientId: answer.clientId, localDate, status: 'deleted' };
+    },
+
+    /**
+     * profile.md `pushupRung`: sets the rung as given (no ladder rule), with Claude's marker
+     * (`pushupRungBy: 'mcp'`) and a change row holding the rung before, in one transaction under the
+     * user's rung lock. Only the one field; `null` isn't accepted (clearing is the app's). The same
+     * rung again writes nothing.
+     */
+    async setPushupRung(input): Promise<PushupRungAnswer> {
+      must('gym');
+      if (!pushupRungOn()) throw notAllowed();
+      const parsed = PushupRungSchema.safeParse(input?.rung);
+      if (!parsed.success) throw new ToolError(`The surface must be one of ${PUSHUP_RUNGS.join(', ')}. Nothing was saved.`);
+      const rung = parsed.data;
+      const profiles = () => strapi.plugin('end-users').service('profile');
+      const release = await acquireLocalLock(pushupRungLock(grant.userId));
+      try {
+        return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+          await sharedLockInTransaction(strapi, trx, pushupRungLock(grant.userId));
+          onCommit(release);
+          onRollback(release);
+          const before = (await profiles().findForUser(grant.userDocumentId, { fields: ['documentId', 'pushupRung'] })) as { documentId?: string; pushupRung?: string | null } | null;
+          if (!before?.documentId) throw new ToolError('This account has not finished setting up Nokaru yet. Finish setup in the app first.');
+          const previous = rungAnswer(before.pushupRung).rung;
+          if (previous === rung) return { ...rungAnswer(rung), status: 'unchanged' as const };
+          const row = (await profiles().updateForUser(grant.userDocumentId, { data: { pushupRung: rung, pushupRungBy: 'mcp' }, fields: ['documentId', 'updatedAt'] })) as {
+            documentId: string;
+            updatedAt: string | Date;
+          };
+          await strapi.db.query(CHANGE).create({
+            data: {
+              owner: grant.userId,
+              grantId: grant.grantId,
+              tool: 'set_pushup_rung',
+              type: PUSHUP_RUNG_CHANGE,
+              entryDocumentId: row.documentId,
+              entryClientId: null,
+              byClient: grant.clientHost || null,
+              snapshot: { pushupRung: previous, written: rung },
+              entryUpdatedAt: row.updatedAt,
+            },
+          });
+          return { ...rungAnswer(rung), status: 'updated' as const };
+        });
+      } catch (error) {
+        release();
+        throw error;
+      }
     },
   };
 
