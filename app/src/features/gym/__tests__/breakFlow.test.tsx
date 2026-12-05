@@ -139,17 +139,18 @@ describe('the extras (library moves, the push-up dose in copy)', () => {
     expect([...BREAK_EXTRA_IDS]).toEqual(['incline-pushup', 'hip-flexor', 'doorway-chest']);
   });
 
-  it("the push-up: the library swap's name and cues, no ladder, a dose in words", () => {
+  it("the push-up: the library swap's id and picture, on the ladder's first rung (the wall), the rule's dose in words", () => {
     const p = deskBreakMoves()[0];
     const info = exerciseInfo('incline-pushup')!;
-    expect(p.name).toBe('Incline push-up');
-    expect(p.cue).toBe(info.cues.join(' '));
-    expect(p.cue).toMatch(/Higher hands make it easier/);
-    expect(p.dose).toBe('1–2 sets, stop with a few left');
+    expect(p.id).toBe(info.id);
+    expect(p.imageId).toBe(info.imageId);
+    expect(p.name).toBe('Wall push-up');
+    expect(p.cue).toMatch(/^Hands on a wall/);
+    expect(p.dose).toBe('1–2 sets of up to 12, stop with 2–3 left');
     expect(p.kind).toBe('reps');
     expect(stepsOf(p)).toEqual([{ set: 1, side: null }, { set: 2, side: null }]);
-    expect(perSet(p)).toBe('stop with a few left');
-    expect(doseSpoken(p)).toBe('1 to 2 sets, stop with a few left');
+    expect(perSet(p)).toBe('up to 12, stop with 2–3 left');
+    expect(doseSpoken(p)).toBe('1 to 2 sets of up to 12, stop with 2 to 3 left');
   });
 
   it("the stretches are the extra's own, dose and cue as the library writes them", () => {
@@ -277,20 +278,20 @@ describe('the extras step', () => {
     await open();
     await toExtras();
     await fireEvent.press(screen.getByTestId('break-extra-incline-pushup'));
-    expect(name()).toBe('Incline push-up');
-    expect(screen.getByTestId('extra-dose')).toHaveTextContent('1–2 sets, stop with a few left');
-    expect(screen.getByTestId('extra-dose').props.accessibilityLabel).toBe('1 to 2 sets, stop with a few left');
-    expect(screen.getByTestId('extra-cue')).toHaveTextContent(/Higher hands make it easier/);
+    expect(name()).toBe('Wall push-up');
+    expect(screen.getByTestId('extra-dose')).toHaveTextContent('1–2 sets of up to 12, stop with 2–3 left');
+    expect(screen.getByTestId('extra-dose').props.accessibilityLabel).toBe('1 to 2 sets of up to 12, stop with 2 to 3 left');
+    expect(screen.getByTestId('extra-cue')).toHaveTextContent(/Hands on a wall at shoulder height/);
     expect(screen.getByTestId('extra-look')).toBeOnTheScreen();
-    expect(textOf(screen.getByTestId('extra-step-0'))).toContain('Set 1 of 2 · stop with a few left');
+    expect(textOf(screen.getByTestId('extra-step-0'))).toContain('Set 1 of 2 · up to 12, stop with 2–3 left');
     expect(screen.queryByTestId('extra-start')).toBeNull();
     await fireEvent.press(screen.getByTestId('extra-rep-done-0'));
     await fireEvent.press(screen.getByTestId('extra-rep-done-1'));
     expect(textOf(screen.getByTestId('extra-move-done'))).toBe('Done');
     await fireEvent.press(screen.getByTestId('break-move-back'));
-    expect(screen.getByTestId('break-extra-incline-pushup-done')).toHaveTextContent(/Incline push-up · done/);
+    expect(screen.getByTestId('break-extra-incline-pushup-done')).toHaveTextContent(/Wall push-up · done/);
     expect(checkOf('break-extra-incline-pushup-done')).toBe('check_circle');
-    expect(screen.getByTestId('break-extra-incline-pushup').props.accessibilityLabel).toBe('Incline push-up · done');
+    expect(screen.getByTestId('break-extra-incline-pushup').props.accessibilityLabel).toBe('Wall push-up · done');
   });
 
   it('the hip-flexor stretch: per-side countdowns, Left then Right, each ending in the vibration', async () => {
@@ -336,7 +337,7 @@ describe('the extras step', () => {
     await fireEvent.press(screen.getByTestId('extra-rep-done-0'));
     expect(screen.queryByTestId('extra-move-done')).toBeNull();
     await fireEvent.press(screen.getByTestId('break-move-back'));
-    notDone('incline-pushup', 'Incline push-up');
+    notDone('incline-pushup', 'Wall push-up');
     // Coming back finishes them: then they're done
     await fireEvent.press(screen.getByTestId('break-extra-incline-pushup'));
     await fireEvent.press(screen.getByTestId('extra-rep-done-1'));
@@ -436,7 +437,7 @@ describe('keep-awake and nothing written', () => {
     }
   });
 
-  it('a whole break writes nothing: no kv, no fetch, no notification', async () => {
+  it('a whole break with no ladder answer or surface pick writes nothing: no kv, no fetch, no notification', async () => {
     await open();
     await fireEvent.press(screen.getByTestId('break-walk-start'));
     await advance(WALK_MS);
