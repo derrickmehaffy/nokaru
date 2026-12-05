@@ -146,8 +146,11 @@ food is an ordinary meal-entry create or update.
 ## 4. Export and reads
 
 - `nutrients` and `food` come down on every meal-entry read and pull, and foods on their own
-  pulls. So the app's account export, which it assembles from its synced data, includes them as
-  the user's own data.
+  pulls. There's no server export: the app's account export will assemble the user's data from
+  what it has synced, these included.
+- **The app's export isn't built yet.** It's a later item of its own (App 3, after the food
+  profile's app PRs). Until it ships, no privacy text says data is exported, and the item must
+  cover every per-user type the app syncs, the food profile (food-profile.md §8.5) included.
 - Account deletion deletes foods with every other per-user type.
 
 ## 5. Coordination
