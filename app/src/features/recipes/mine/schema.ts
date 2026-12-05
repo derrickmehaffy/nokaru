@@ -38,6 +38,8 @@ export const userRecipes = sqliteTable('user_recipes', {
   source: text('source'),
   /** Server-owned (SERVER_OWNED): never sent. */
   estimate: text('estimate', { mode: 'json' }).$type<RecipeEstimate>(),
+  /** `mcp` when Claude added it through the connector (mcp-recipes.md §4), else null. Server-owned: never sent; pulled only with app-config `mcpRecipes`. */
+  addedBy: text('addedBy').$type<'mcp'>(),
 });
 
 export type UserRecipeRow = typeof userRecipes.$inferSelect;

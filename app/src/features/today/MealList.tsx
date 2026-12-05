@@ -46,7 +46,7 @@ export function MealList({
   // Guessed amounts waiting for "About how much?" (portion-questions.md): a quiet line, asked on the meal itself
   const amountOn = useAppConfig((st) => st.amountQuestions);
   return (
-    <View style={[styles.card, { backgroundColor: t.surface }]}>
+    <View testID="meal-list" style={[styles.card, { backgroundColor: t.surface }]}>
       <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
         {title}
       </Text>

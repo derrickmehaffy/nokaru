@@ -6,6 +6,12 @@ import { REST_SECONDS } from './plan';
 import type { RestState } from './draft';
 import type { SlotId } from './library';
 
+/**
+ * The vibration when a gym timer ends (the rest, the warm-up and finisher, the extra's holds):
+ * vibration only, no sound. The rest notification's channel uses the same pattern (notify.ts).
+ */
+export const END_VIBRATION = [0, 400, 200, 400];
+
 export function remainingMs(endAt: number | null, now: number): number {
   return endAt === null ? 0 : Math.max(0, endAt - now);
 }

@@ -4,6 +4,8 @@
  * area anywhere from `none` up to it (above it: "Reconnect in Claude to allow"). Presets never
  * touch the health-sensitive areas, which change only one at a time in Advanced.
  */
+import { serverHasMcpRecipes, serverHasMcpRecipesArea } from '@/features/appConfig/appConfig';
+
 export type Level = 'none' | 'read' | 'write';
 export type Levels = Record<string, Level>;
 
@@ -26,17 +28,40 @@ export const AREAS: readonly AreaInfo[] = [
   { id: 'checkins', label: 'Check-ins', highest: 'read', health: false, readWords: 'see your weekly check-ins' },
   { id: 'steps', label: 'Steps', highest: 'read', health: false, readWords: 'see your steps' },
   { id: 'water', label: 'Water', highest: 'read', health: false, readWords: 'see your water' },
+  // Write (add, edit, delete your own) only on a server with the recipe write tools: see live()
+  { id: 'recipes', label: 'Recipes', highest: 'read', health: false, readWords: 'see your recipes and the recipe library', writeWords: 'add, change and delete your own recipes' },
   { id: 'targets', label: 'Targets', highest: 'read', health: false, readWords: 'see your targets' },
   { id: 'health_connect', label: 'Health Connect data', highest: 'read', health: true, readWords: 'see data from Health Connect' },
   { id: 'hurt_reports', label: 'Hurt reports', highest: 'read', health: true, readWords: 'see when something hurt in a session' },
 ];
+
+/**
+ * The areas this server has: Recipes only when app-config says `mcpRecipesArea: true` (#627). A server
+ * without it refuses any levels change carrying a `recipes` key (400 invalid_areas), so presets, the
+ * confirm and the rows all go through this list, never through AREAS.
+ */
+export function shownAreas(): readonly AreaInfo[] {
+  return (serverHasMcpRecipesArea() ? AREAS : AREAS.filter((a) => a.id !== 'recipes')).map(live);
+}
+
+/**
+ * An area as this server has it. Recipes goes up to `write` only when app-config says
+ * `mcpRecipes: true` (#650, the recipe write tools); before that the server's highest is `read`, and
+ * offering Write would only ever show "Reconnect in Claude to allow".
+ */
+function live(a: AreaInfo): AreaInfo {
+  return a.id === 'recipes' && serverHasMcpRecipes() ? { ...a, highest: 'write' } : a;
+}
 
 const RANK: Record<Level, number> = { none: 0, read: 1, write: 2 };
 export const isLevel = (v: unknown): v is Level => v === 'none' || v === 'read' || v === 'write';
 const min = (a: Level, b: Level): Level => (RANK[a] <= RANK[b] ? a : b);
 export const above = (a: Level, b: Level): boolean => RANK[a] > RANK[b];
 
-const info = (id: string) => AREAS.find((a) => a.id === id);
+const info = (id: string) => {
+  const a = AREAS.find((x) => x.id === id);
+  return a && live(a);
+};
 export const levelOf = (levels: Levels, id: string): Level => levels[id] ?? 'none';
 
 /** The levels an area can be set to in the app: up to its highest; those above the ceiling are shown disabled. */
@@ -52,7 +77,7 @@ export type Preset = 'read_only' | 'read_write_all';
 /** A preset's levels within the ceiling. Health areas are left exactly as they are. */
 export function applyPreset(preset: Preset, current: Levels, ceiling: Levels): Levels {
   const next: Levels = { ...current };
-  for (const a of AREAS) {
+  for (const a of shownAreas()) {
     if (a.health) continue;
     const want: Level = preset === 'read_only' ? 'read' : a.highest;
     next[a.id] = min(min(want, a.highest), levelOf(ceiling, a.id));
@@ -62,8 +87,8 @@ export function applyPreset(preset: Preset, current: Levels, ceiling: Levels): L
 
 /** Which of the three options the levels are: a preset they exactly match, else Custom. */
 export function currentOption(levels: Levels, ceiling: Levels): Preset | 'custom' {
-  const same = (p: Preset) => AREAS.filter((a) => !a.health).every((a) => levelOf(applyPreset(p, levels, ceiling), a.id) === levelOf(levels, a.id));
-  const anyWrite = AREAS.some((a) => levelOf(levels, a.id) === 'write');
+  const same = (p: Preset) => shownAreas().filter((a) => !a.health).every((a) => levelOf(applyPreset(p, levels, ceiling), a.id) === levelOf(levels, a.id));
+  const anyWrite = shownAreas().some((a) => levelOf(levels, a.id) === 'write');
   if (anyWrite && same('read_write_all')) return 'read_write_all';
   if (same('read_only')) return 'read_only';
   return 'custom';
@@ -72,12 +97,12 @@ export function currentOption(levels: Levels, ceiling: Levels): Preset | 'custom
 /** Whether a preset would change anything the ceiling allows (no write in the ceiling: "Read & write all" needs a reconnect). */
 export function presetReachable(preset: Preset, ceiling: Levels): boolean {
   if (preset === 'read_only') return true;
-  return AREAS.some((a) => !a.health && a.highest === 'write' && levelOf(ceiling, a.id) === 'write');
+  return shownAreas().some((a) => !a.health && a.highest === 'write' && levelOf(ceiling, a.id) === 'write');
 }
 
 /** The areas that would go up from `from` to `to` (a raise needs a confirm, and maybe step-up). */
 export function raisesBetween(from: Levels, to: Levels): { id: string; level: Level }[] {
-  return AREAS.filter((a) => above(levelOf(to, a.id), levelOf(from, a.id))).map((a) => ({ id: a.id, level: levelOf(to, a.id) }));
+  return shownAreas().filter((a) => above(levelOf(to, a.id), levelOf(from, a.id))).map((a) => ({ id: a.id, level: levelOf(to, a.id) }));
 }
 
 /** The plain-words confirm for raises: "Claude will be able to log meals, and change or delete them, and log weigh-ins." */

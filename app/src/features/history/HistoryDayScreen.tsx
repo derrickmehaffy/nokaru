@@ -39,7 +39,7 @@ import { WaterDayList } from '@/features/water/WaterDayList';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { backfillMealAt, backfillWeighInAt } from './backfill';
 import { hfmt, historyCopy } from './copy';
-import { longDay, weekdayName } from './logic';
+import { canBackfill, longDay, weekdayName } from './logic';
 import { stepsBetween, weighInOn } from './queries';
 
 /**
@@ -65,6 +65,8 @@ export function HistoryDayScreen({
   const units = profile?.units ?? 'imperial';
   const offline = useNetwork((s) => s.online === false);
   const day = weekdayName(date);
+  // Within a year: adding to the day works (the server's date bound, #245); older days are view-only
+  const editable = canBackfill(date, useLocalDate(tz));
 
   const allMeals = useLive(() => mealsForDay(db, date), [db, date], ['meal_entries']);
   const isDayOff = useIsDayOff(db, date);
@@ -102,8 +104,10 @@ export function HistoryDayScreen({
       });
     showToast(historyCopy['meal.deleted'], unhide, () => {
       deleteMeal(db, clientId)
-        .catch((e: unknown) => console.warn('history: could not delete the meal', e))
-        .finally(unhide);
+        .catch((e: unknown) => {
+          console.warn('history: could not delete the meal', e);
+          unhide();
+        });
     });
   };
 
@@ -146,7 +150,7 @@ export function HistoryDayScreen({
   };
 
   // --- view -------------------------------------------------------------------------
-  const menu = (
+  const menu = !editable ? undefined : (
     <DayMenu
       isDayOff={isDayOff}
       onToggleDayOff={() => setDayOff(!isDayOff)}
@@ -183,8 +187,8 @@ export function HistoryDayScreen({
               icon="monitor_weight"
               tint={t.accent}
               name={historyCopy['day.weighIn']}
-              value={weighIn != null ? formatWeight(weighIn, units).replace(/ (lb|kg)$/, '') : historyCopy['day.weighIn.add']}
-              onPress={weighIn == null ? () => setWeighing(true) : undefined}
+              value={weighIn != null ? formatWeight(weighIn, units).replace(/ (lb|kg)$/, '') : editable ? historyCopy['day.weighIn.add'] : '—'}
+              onPress={weighIn == null && editable ? () => setWeighing(true) : undefined}
             />
             {/* The day's water: a tap lists its drinks (owner request) */}
             <Chip
@@ -201,7 +205,13 @@ export function HistoryDayScreen({
         <SessionRows db={db} date={date} />
         <ActivityRows db={db} date={date} tz={tz} />
 
-        <PastLogBox day={day} onSend={send} />
+        {editable ? (
+          <PastLogBox day={day} onSend={send} />
+        ) : (
+          <Text testID="history-too-old" style={[body, { color: t.muted, paddingHorizontal: 4 }]}>
+            {historyCopy['day.tooOld']}
+          </Text>
+        )}
 
         {meals.length > 0 ? (
           <MealList
@@ -216,7 +226,7 @@ export function HistoryDayScreen({
           <Text style={[body, { color: t.muted, paddingHorizontal: 4 }]}>{hfmt('day.noMeals', { day })}</Text>
         )}
 
-        {wide && !isDayOff ? (
+        {wide && !isDayOff && editable ? (
           <Button variant="secondary" title={hfmt('day.markOff', { day })} onPress={() => setDayOff(true)} />
         ) : null}
       </ScrollView>

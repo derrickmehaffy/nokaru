@@ -65,6 +65,7 @@ import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
 import { WaterCard } from '@/features/water/WaterCard';
 import { recipeMeal } from '@/features/recipes/logic';
+import { RecentMeals } from '@/features/meal/RecentMeals';
 import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
@@ -238,9 +239,13 @@ export function TodayScreen() {
       'Meal deleted',
       unhide,
       () => {
+        // Undo window over: the delete commits. The row stays hidden on success (it is tombstoned and
+        // leaves the list on the next live read); un-hiding first flashed it back for a frame (QA 2, #648).
         deleteMeal(db, clientId)
-          .catch((e: unknown) => console.warn('today: could not delete the meal', e))
-          .finally(unhide);
+          .catch((e: unknown) => {
+            console.warn('today: could not delete the meal', e);
+            unhide();
+          });
       },
     );
   };
@@ -374,7 +379,13 @@ export function TodayScreen() {
     <LogBox
       tz={tz}
       onSend={send}
-      chips={<QuickChips chips={quickChips} />}
+      chips={
+        <>
+          <QuickChips chips={quickChips} />
+          {/* The last few distinct meals, one tap each (meal/RecentMeals, App 3) */}
+          <RecentMeals localDate={localDate} onLog={quickLog} />
+        </>
+      }
       autoFocus={focusOnMount}
       focusRequest={linkRequest}
       focusReady={focused && !gateCovered}
@@ -454,17 +465,20 @@ export function TodayScreen() {
             </View>
           </View>
         ) : (
+          // The cover: logging comes right after the numbers (QA 2's audit, N3/T3): the meal box's
+          // field and hint sit in the first screen at 1.0, first run and with data. Water, the
+          // readiness/workout card and the rows under it follow, in their old order.
           <>
             {bannerEl}
             {checkInEl}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
+            {logEl}
+            {listEl}
             {waterEl}
             {workoutEl}
             <StartWorkoutRow refreshKey={focused} />
             <TodaySessionRow db={db} refreshKey={focused} />
-            {logEl}
-            {listEl}
           </>
         )}
       </ScrollView>
