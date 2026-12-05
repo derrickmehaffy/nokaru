@@ -11,6 +11,8 @@ import type { Recipe } from '@nokaru/shared';
 
 import type { RecipeQuery } from '@/api/recipes';
 
+import { suitPoints, type Suit } from '@/features/foodProfile/ranking';
+
 import { fitOf, type Left, type RecipeTag } from '../logic';
 import type { Made } from './made';
 
@@ -20,7 +22,7 @@ export type TimeCap = 15 | 30 | 45;
 export type KcalBand = 'le300' | '300to500' | '500to700' | '700plus';
 export type ProteinMin = 20 | 30 | 40;
 export type MineKey = 'favourites' | 'madeBefore' | 'mine';
-export type SortKey = 'bestFit' | 'protein' | 'quickest' | 'az' | 'madeMost';
+export type SortKey = 'suits' | 'bestFit' | 'protein' | 'quickest' | 'az' | 'madeMost';
 
 export interface BrowseFilters {
   meals: MealTag[];
@@ -58,6 +60,11 @@ export interface BrowseContext {
   favourites: ReadonlySet<string>;
   made: ReadonlyMap<string, Made>;
   isMine: (r: Recipe) => boolean;
+  /**
+   * The food profile's ranking (food-profile.md §5), only while sorting by "Suits you": recipes it
+   * leaves out don't match, and the rest sort by it. Absent otherwise.
+   */
+  suit?: ((r: Recipe) => Suit) | null;
 }
 
 export const MEALS: readonly { tag: MealTag; label: string }[] = [
@@ -84,6 +91,7 @@ export const MINE: readonly { key: MineKey; label: string }[] = [
   { key: 'mine', label: 'My recipes' },
 ];
 export const SORTS: readonly { key: SortKey; label: string }[] = [
+  { key: 'suits', label: 'Suits you' },
   { key: 'bestFit', label: 'Best fit for today' },
   { key: 'protein', label: 'Most protein per 100 kcal' },
   { key: 'quickest', label: 'Quickest' },
@@ -134,6 +142,7 @@ function inBand(kcal: number, b: KcalBand): boolean {
 
 /** Whether `r` matches the search and every filter group. */
 export function matches(r: Recipe, f: BrowseFilters, query: string, c: BrowseContext): boolean {
+  if (c.suit?.(r).out) return false;
   const ingredients = r.ingredients.map((i) => normalize(i.name));
   const q = words(query);
   if (q.length > 0) {
@@ -168,6 +177,12 @@ export const defaultSort = (hasTargets: boolean): SortKey => (hasTargets ? 'best
 
 /** A copy of `recipes` in `sort` order. Ties fall back to A–Z, so the order is stable. */
 export function sortRecipes(recipes: readonly Recipe[], sort: SortKey, c: BrowseContext): Recipe[] {
+  if (sort === 'suits') {
+    // Suits you: what the profile puts higher first and lower last; within each, today's order
+    const base = sortRecipes(recipes, defaultSort(!!c.left), c);
+    const suit = c.suit;
+    return suit ? base.sort((a, b) => suitPoints(suit(b)) - suitPoints(suit(a))) : base;
+  }
   const out = [...recipes];
   const per100 = (r: Recipe) => (known(r) ? proteinPer100(r) : -1);
   const density = (a: Recipe, b: Recipe) => per100(b) - per100(a) || byTitle(a, b);
