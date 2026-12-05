@@ -1444,7 +1444,22 @@ describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () =
       saveBedtime('23:00');
       await openSheet();
       await press('Done');
-      for (const o of weekOps()) expect(JSON.stringify(o.payload)).not.toMatch(/sleep|bedtime|23:00/i);
+      // No sleep or bedtime key, and no value that is the aim itself. A whole-value match, since
+      // timestamps like completedAt can contain "23:00" (e.g. in Pacific/Auckland)
+      const keys: string[] = [];
+      const values: unknown[] = [];
+      const walk = (v: unknown) => {
+        if (v && typeof v === 'object') {
+          for (const [k, x] of Object.entries(v)) {
+            keys.push(k);
+            walk(x);
+          }
+        } else values.push(v);
+      };
+      for (const o of weekOps()) walk(o.payload);
+      expect(keys.length).toBeGreaterThan(0);
+      for (const k of keys) expect(k).not.toMatch(/sleep|bedtime/i);
+      expect(values).not.toContain('23:00');
     });
   });
 
