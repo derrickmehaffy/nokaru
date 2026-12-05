@@ -3,9 +3,14 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 import { useRouter, type Href } from 'expo-router';
 import type { Recipe } from '@nokaru/shared';
 
+import { apiFetch } from '@/api/client';
 import { Button, TextLink } from '@/auth/ui/kit';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
+import { runGuarded } from '@/data/sync';
+import { useFoodProfileRowShown } from '@/features/foodProfile/FoodProfileRow';
+import { rankerOf, type Suit } from '@/features/foodProfile/ranking';
+import { refreshFoodProfile, useShownFoodProfile } from '@/features/foodProfile/store';
 import { mealsForDay } from '@/data/queries';
 import { dailyTargets, groupThousands, totals } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
@@ -30,7 +35,7 @@ import { BROWSE_COPY } from './browse/copy';
 import { CLAUDE_COPY } from './copy';
 import { FiltersSheet, RemovableChip } from './browse/FiltersSheet';
 import { useMadeCounts } from './browse/made';
-import { activeFilters, browse, defaultSort, freesMost, MEALS, sheetCount, SORTS, sortLabel, timeLabel, type BrowseContext, type SortKey } from './browse/model';
+import { activeFilters, browse, defaultSort, freesMost, matches, MEALS, sheetCount, SORTS, sortLabel, timeLabel, type BrowseContext, type SortKey } from './browse/model';
 import { PopMenu } from './browse/PopMenu';
 import { useBrowse } from './browse/store';
 
@@ -124,16 +129,30 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
   useEffect(() => {
     void refreshRecipes();
   }, []);
+  // The food profile (food-profile.md §5): only with the server's flag and the eating-disorder setting off
+  const profileOn = useFoodProfileRowShown();
+  const profile = useShownFoodProfile();
+  const ranker = useMemo(() => (profileOn ? rankerOf(profile) : null), [profileOn, profile]);
+  useEffect(() => {
+    if (profileOn) void runGuarded(apiFetch, (g) => refreshFoodProfile(g)).catch(() => undefined);
+  }, [profileOn]);
 
-  // "Best fit" needs targets; without them a remembered "Best fit" shows as protein per 100 kcal
-  const sort: SortKey = chosenSort === 'bestFit' && !left ? 'protein' : (chosenSort ?? defaultSort(!!left));
+  // "Suits you" needs a profile that ranks, "Best fit" needs targets; a remembered one falls back
+  const fallback = defaultSort(!!left);
+  const sort: SortKey =
+    chosenSort === 'suits' && !ranker ? fallback : chosenSort === 'bestFit' && !left ? 'protein' : (chosenSort ?? (ranker ? 'suits' : fallback));
   const ctx: BrowseContext = useMemo(
-    () => ({ left, favourites: new Set(favorites), made, isMine: (r: Recipe) => isMine(r) }),
-    [left, favorites, made],
+    () => ({ left, favourites: new Set(favorites), made, isMine: (r: Recipe) => isMine(r), suit: sort === 'suits' ? ranker : null }),
+    [left, favorites, made, sort, ranker],
   );
   // "Not for me" recipes are left out (Settings brings them back)
   const visible = useMemo(() => (hidden.length > 0 ? recipes.filter((r) => !hidden.includes(r.documentId)) : recipes), [recipes, hidden]);
   const shown = useMemo(() => browse(visible, filters, query, sort, ctx), [visible, filters, query, sort, ctx]);
+  // Recipes "Suits you" leaves out that the search and filters would show: said, never silent
+  const leftOut = useMemo(
+    () => (ctx.suit ? visible.filter((r) => ranker!(r).out && matches(r, filters, query, { ...ctx, suit: null })).length : 0),
+    [ctx, ranker, visible, filters, query],
+  );
   const active = activeFilters(filters, query);
   const applied = active.filter((a) => !a.quick && !a.search);
   const onCount = sheetCount(filters);
@@ -143,7 +162,7 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
   const flip = <T,>(list: readonly T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const mealsOn = filters.meals;
   const mealChip = mealsOn.length === 0 ? BROWSE_COPY.meal : mealsOn.length === 1 ? MEALS.find((m) => m.tag === mealsOn[0])!.label : `${BROWSE_COPY.meal} · ${mealsOn.length}`;
-  const sortItems = SORTS.filter((s) => s.key !== 'bestFit' || left).map((s) => ({ key: s.key, title: s.label, checked: s.key === sort, onPress: () => setSort(s.key) }));
+  const sortItems = SORTS.filter((s) => (s.key !== 'bestFit' || left) && (s.key !== 'suits' || ranker)).map((s) => ({ key: s.key, title: s.label, checked: s.key === sort, onPress: () => setSort(s.key) }));
 
   /** "No recipes match …", with the one removal that brings back the most, and Clear filters. */
   const noMatch = () => {
@@ -274,6 +293,12 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
         </View>
       ) : null}
 
+      {leftOut > 0 ? (
+        <Text testID="recipes-left-out" style={[caption, { color: t.muted }]}>
+          {BROWSE_COPY.leftOut(leftOut)}
+        </Text>
+      ) : null}
+
       {applied.length > 0 ? (
         <View testID="recipes-applied" style={styles.applied}>
           {applied.map((a) => (
@@ -328,7 +353,9 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
         testID="recipes-list"
         data={visible.length > 0 ? shown : []}
         keyExtractor={(r) => r.documentId}
-        renderItem={({ item }) => <RecipeRow recipe={item} left={left} favorite={favorites.includes(item.documentId)} made={made.get(item.documentId)?.count ?? 0} />}
+        renderItem={({ item }) => (
+          <RecipeRow recipe={item} left={left} favorite={favorites.includes(item.documentId)} made={made.get(item.documentId)?.count ?? 0} suit={ranker?.(item) ?? null} />
+        )}
         ListHeaderComponent={header}
         ListEmptyComponent={visible.length === 0 ? empty : undefined}
         ListFooterComponent={
@@ -362,7 +389,7 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
   );
 }
 
-function RecipeRow({ recipe: r, left, favorite: fav, made }: { recipe: Recipe; left: Left | null; favorite: boolean; made: number }) {
+function RecipeRow({ recipe: r, left, favorite: fav, made, suit }: { recipe: Recipe; left: Left | null; favorite: boolean; made: number; suit: Suit | null }) {
   const { t } = useTheme();
   const router = useRouter();
   const own = isMine(r) ? r.mine : null;
@@ -373,10 +400,12 @@ function RecipeRow({ recipe: r, left, favorite: fav, made }: { recipe: Recipe; l
     : `${r.prepMinutes} min · ${own?.synced ? 'Add calories' : 'Calories when online'}`;
   const madeText = made > 0 ? BROWSE_COPY.made(made) : null;
   const extra = [fit, madeText].filter(Boolean).join(' · ');
+  // A loved or liked protein, nothing lowering it: a line, never a score (food-profile.md §5)
+  const likes = suit && suit.liked && !suit.lower && !suit.out ? BROWSE_COPY.matchesYou : null;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${r.title}${own ? ', your recipe' : ''}${own?.byClaude ? `, ${CLAUDE_COPY.addedByLabel}` : ''}${fav ? ', favorite' : ''}, ${numbers}${known ? ' a serving' : ''}${fit ? `, ${fit}` : ''}${made > 0 ? `, made ${made} ${made === 1 ? 'time' : 'times'}` : ''}`}
+      accessibilityLabel={`${r.title}${own ? ', your recipe' : ''}${own?.byClaude ? `, ${CLAUDE_COPY.addedByLabel}` : ''}${fav ? ', favorite' : ''}, ${numbers}${known ? ' a serving' : ''}${fit ? `, ${fit}` : ''}${made > 0 ? `, made ${made} ${made === 1 ? 'time' : 'times'}` : ''}${likes ? `, ${likes}` : ''}`}
       onPress={() => router.push(`/recipe/${r.documentId}` as Href)}
       style={[styles.row, { backgroundColor: t.surface }]}
     >
@@ -387,6 +416,11 @@ function RecipeRow({ recipe: r, left, favorite: fav, made }: { recipe: Recipe; l
         {own ? <Text style={[caption, { color: t.accent }]}>{own.byClaude ? `Your recipe · ${CLAUDE_COPY.addedBy}` : 'Your recipe'}</Text> : null}
         <Text style={[caption, { color: t.muted }]}>{numbers}</Text>
         {extra ? <Text style={[caption, { color: t.text }]}>{extra}</Text> : null}
+        {likes ? (
+          <Text testID={`recipe-likes-${r.documentId}`} style={[caption, { color: t.accent }]}>
+            {likes}
+          </Text>
+        ) : null}
       </View>
       {fav ? <Icon name="star" filled size={20} color={t.accent} /> : null}
       <Icon name="chevron_right" color={t.muted} />
