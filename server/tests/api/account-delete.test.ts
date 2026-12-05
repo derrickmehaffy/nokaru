@@ -43,8 +43,8 @@ async function seed(user: U) {
     .set(as(user.token))
     .send({
       data: {
-        heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70,
-        startWeightKg: 80, startDate: '2026-11-28', units: 'metric', timezone: 'UTC', theme: 'dark',
+        heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 50,
+        startWeightKg: 60, startDate: '2026-11-28', units: 'metric', timezone: 'UTC', theme: 'dark',
       },
     });
   const month = new Date().toISOString().slice(0, 7);
