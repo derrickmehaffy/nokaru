@@ -117,14 +117,28 @@ export function unescapeDouble(body) {
     /^[xuU]./.test(e) ? String.fromCodePoint(parseInt(e.slice(1), 16)) : (ESCAPES[e] ?? e));
 }
 
+/** The end of a node property (`&anchor`, `!tag`, `!<verbatim>`) or alias (`*name`) starting at `i`. */
+const tokenEnd = (raw, i) => {
+  let j = i + 1;
+  if (raw[i] === '!' && raw[j] === '<') {
+    while (j < raw.length && raw[j] !== '>') j += 1;
+    j += 1;
+  }
+  while (j < raw.length && !/[\s,[\]{}]/.test(raw[j])) j += 1;
+  return j;
+};
+
 /**
- * One line's quoting, read outside block scalars: the bodies of the double-quoted scalars on it, and
- * whether a double-quoted scalar is still open at the end of the line. A quote opens a scalar only
- * where a scalar can start (the line's start, or after `:`, `-`, `?`, `[`, `{`, `,`), so quotes inside
- * a plain value (`run: echo "x"`) are read as text. A `#` after a space, outside quotes, ends the line.
+ * One line's quoting, read outside block scalars: the bodies of the double-quoted scalars on it,
+ * whether a double-quoted scalar is still open at the end of the line, and whether an alias is used.
+ * A quote opens a scalar only where a scalar can start (the line's start, or after `:`, `-`, `?`, `[`,
+ * `{`, `,`, or a property), so quotes inside a plain value (`run: echo "x"`) are read as text.
+ * Properties (`&anchor`, `!tag`) before a scalar are read past. A `#` after a space, outside quotes,
+ * ends the line.
  */
 export function quoting(raw) {
   const bodies = [];
+  let alias = false;
   let i = 0;
   let canStart = true; // at a place where a scalar may begin
   while (i < raw.length) {
@@ -134,10 +148,17 @@ export function quoting(raw) {
       continue;
     }
     if (c === '#' && (i === 0 || /\s/.test(raw[i - 1]))) break;
+    if (canStart && (c === '&' || c === '!' || c === '*')) {
+      // a property keeps the place a scalar may start; an alias is a whole node
+      if (c === '*') alias = true;
+      canStart = c !== '*';
+      i = tokenEnd(raw, i);
+      continue;
+    }
     if (canStart && c === '"') {
       let j = i + 1;
       while (j < raw.length && raw[j] !== '"') j += raw[j] === '\\' ? 2 : 1;
-      if (j >= raw.length) return { bodies: [...bodies, raw.slice(i + 1)], open: true };
+      if (j >= raw.length) return { bodies: [...bodies, raw.slice(i + 1)], open: true, alias };
       bodies.push(raw.slice(i + 1, j));
       i = j + 1;
       canStart = false;
@@ -146,7 +167,7 @@ export function quoting(raw) {
     if (canStart && c === "'") {
       let j = i + 1;
       while (j < raw.length && !(raw[j] === "'" && raw[j + 1] !== "'")) j += raw[j] === "'" ? 2 : 1;
-      if (j >= raw.length) return { bodies, open: false }; // a single-quoted scalar can't spell the name across lines
+      if (j >= raw.length) return { bodies, open: false, alias }; // a single-quoted scalar can't spell the name across lines
       i = j + 1;
       canStart = false;
       continue;
@@ -154,11 +175,25 @@ export function quoting(raw) {
     canStart = ':-?[{,'.includes(c);
     i += 1;
   }
-  return { bodies, open: false };
+  return { bodies, open: false, alias };
 }
 
-// `key: |`, `- >-`, `run: |2`: the line ends in a block scalar indicator (after a space)
-const BLOCK_HEADER = /(?:^|\s)[|>][1-9+-]{0,2}\s*(?:#.*)?$/;
+/**
+ * Does this line start a block scalar? Only when it ends in an indicator (`|`, `>-`, `|2`, maybe a
+ * comment) right after `key:`, `- `, `? ` or nothing, with any properties (`!!str`, `&a`) between.
+ * A plain value that ends in ` |` (`x: a |`) is not one: its next lines are still read as YAML.
+ */
+export function isBlockHeader(raw) {
+  const m = /^(.*?)[|>][1-9+-]{0,2}\s*(?:#.*)?$/.exec(raw);
+  if (!m || !(m[1] === '' || /\s$/.test(m[1]))) return false;
+  let before = m[1].trim();
+  while (/(?:^|\s)[&!]\S*$/.test(before)) before = before.replace(/(?:^|\s)[&!]\S*$/, '').trim();
+  return before === '' || before.endsWith(':') || /(?:^|\s)[-?]$/.test(before);
+}
+
+// Characters a YAML parser may read as a line break, or that YAML forbids, where the split below
+// sees none: a lone CR (CRLF pairs are split away), NEL, LS, PS, a BOM, and C0/C1 controls but tab
+const UNREADABLE = /[\r\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\ufeff]/;
 
 /**
  * The lines of one workflow's text that use `pull_request_target`, or could spell it, as
@@ -166,9 +201,12 @@ const BLOCK_HEADER = /(?:^|\s)[|>][1-9+-]{0,2}\s*(?:#.*)?$/;
  * check doesn't read (Security, #682):
  * - any non-comment line naming it, in any form (block, flow list, scalar, a trailing comment):
  *   put a comment that only names the event on its own `#` line;
- * - a double-quoted scalar whose escapes decode to it (`"pull_request_target"`);
+ * - a double-quoted scalar whose escapes decode to it (`"pull_request_\u0074arget"`), after any
+ *   anchor or tag;
  * - a double-quoted scalar that continues on the next line, outside block scalars (`run: |`), since
- *   an escaped line break joins its lines with no space.
+ *   an escaped line break joins its lines with no space;
+ * - an alias (`*a`), which can stand in for an anchored spelling elsewhere in the file;
+ * - a character the line split doesn't treat as a break but a YAML parser may (security review, #685).
  */
 export function prTargetLines(text) {
   const found = [];
@@ -180,13 +218,15 @@ export function prTargetLines(text) {
       if (block.indent === null && ind > block.parent) block.indent = ind;
       if (block.indent === null || ind < block.indent) block = null;
     }
+    if (UNREADABLE.test(raw)) return found.push({ line, problem: "has a character the check can't read as YAML (a lone CR, NEL, LS, PS, BOM or control character): remove it" });
     const comment = /^\s*#/.test(raw);
     if (!comment && PR_TARGET.test(raw)) return found.push({ line, problem: 'mentions pull_request_target' });
     if (block || comment) return;
-    const { bodies, open } = quoting(raw);
+    const { bodies, open, alias } = quoting(raw);
     if (bodies.some((b) => PR_TARGET.test(unescapeDouble(b)))) return found.push({ line, problem: 'spells pull_request_target with escapes' });
     if (open) return found.push({ line, problem: 'has a double-quoted string that continues on the next line: keep it on one line' });
-    if (BLOCK_HEADER.test(raw)) block = { parent: ind, indent: null };
+    if (alias) return found.push({ line, problem: 'uses an alias (*name): write the value out' });
+    if (isBlockHeader(raw)) block = { parent: ind, indent: null };
   });
   return found;
 }
