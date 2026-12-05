@@ -312,6 +312,43 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
       expect(await names(again.body.access_token)).toEqual(READ_TOOLS);
     });
   });
+
+  describe('with NOKARU_PUSHUP_RUNG on (profile.md `pushupRung`)', () => {
+    afterEach(() => {
+      delete process.env.NOKARU_PUSHUP_RUNG;
+    });
+
+    it('gym offers write with its line, "Read & write all" grants it, and the grant is logged on draft-F', async () => {
+      process.env.NOKARU_PUSHUP_RUNG = '1';
+      const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read nokaru.write offline_access' }));
+      expect(consent.text).toMatch(/name="area_gym" value="write"/);
+      expect(consent.text).toContain('Change your push-up surface');
+      expect(consent.text).toContain('With write, claude.ai can also:');
+      await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow_all', include_health_connect: '' });
+      const g = await grantNow();
+      expect(g.areas.gym).toBe('write');
+      expect(g.consentVersion).toBe('draft-F-areas-write-2026-12-05');
+      await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow' });
+      expect((await grantNow()).consentVersion).toBe('draft-F-areas-2026-12-05');
+    });
+
+    it('without the write scope: no gym write and no write line', async () => {
+      process.env.NOKARU_PUSHUP_RUNG = '1';
+      const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read offline_access' }));
+      expect(consent.text).not.toMatch(/name="area_gym" value="write"/);
+      expect(consent.text).not.toContain('Change your push-up surface');
+    });
+
+    it('off: no gym write, no line, and the plugin’s own wording versions', async () => {
+      const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read nokaru.write offline_access' }));
+      expect(consent.text).not.toMatch(/name="area_gym" value="write"/);
+      expect(consent.text).not.toContain('Change your push-up surface');
+      await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow_custom', area_gym: 'write', area_meals: 'write' });
+      const g = await grantNow();
+      expect(g.areas.gym).toBe('none');
+      expect(g.consentVersion).toBe(CONSENT_WRITE_WORDING_VERSION);
+    });
+  });
 });
 
 describe('Settings › Connected apps', () => {

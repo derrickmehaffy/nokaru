@@ -330,6 +330,7 @@ export default () => ({
       includeHealthConnect: req.connector === 'main' && (areas ? areas.health_connect === 'read' : form.include_health_connect === '1'),
       areas,
       connector: req.connector,
+      wording: req.connector === 'main' && areas ? svc('registry').consentWording('main') : null,
     });
     await svc('clients').touch(req.client.clientId);
     const code = await svc('oauth').createCode({

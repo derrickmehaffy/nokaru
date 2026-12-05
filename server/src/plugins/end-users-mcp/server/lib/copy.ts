@@ -28,6 +28,8 @@ export const COPY = {
   'consent.level.write': 'Read and write',
   // M7b (mcp-write.md §7): shown with the write choices, which only the write scope offers
   'consent.write': 'With write, {client} can log meals, weigh-ins and days off, and change or delete meals. It can’t change your weights, days off or targets. You can see and undo every change in {resource}.',
+  // An area's own write line (ConsentArea.writeLine), listed after the write wording when write is offered
+  'consent.writeAlso': 'With write, {client} can also:',
   'consent.allowReadWrite': 'Allow (read & write)',
   // The gym connector (mcp-live-gym.md §7): its own screen, which names it and says what it can and can't do
   'consent.gym.title': 'Let {client} connect to {resource}?',

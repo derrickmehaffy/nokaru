@@ -79,7 +79,8 @@ afterAll(async () => {
 /** Every read tool (a write tool needs the write scope and a `write` level, M7b). */
 // The main connector's read tools: workout_status is the gym connector's (mcp-live-gym.md §7)
 const READ_TOOLS = Object.entries(TOOL_AREAS)
-  .filter(([name, needs]) => !needs.write && name !== 'workout_status')
+  // get_pushup_rung is listed only while NOKARU_PUSHUP_RUNG is on (tests/api/pushup-rung.test.ts)
+  .filter(([name, needs]) => !needs.write && name !== 'workout_status' && name !== 'get_pushup_rung')
   .map(([name]) => name)
   .sort();
 /** The read tools a legacy grant sees: none whose areas are all outside its screen (NOT_IN_LEGACY, e.g. recipes). */
