@@ -5,9 +5,9 @@ const sample: TargetInput = {
   sex: 'average',
   birthDate: '1968-11-23',
   heightCm: 191,
-  weightKg: 88,
+  weightKg: 68,
   activityLevel: 'sedentary',
-  goalWeightKg: 70,
+  goalWeightKg: 50,
 };
 
 describe('proteinDayFor: 85% of the protein target, rounded down to 5 g', () => {
@@ -25,11 +25,11 @@ describe('proteinDayFor: 85% of the protein target, rounded down to 5 g', () => 
 describe('computeTargets', () => {
   it('sample user at 2026-11-28', () => {
     const t = computeTargets(sample, '2026-11-28');
-    expect(Math.round(t.bmr)).toBe(1706);
-    expect(Math.round(t.tdee)).toBe(2047);
-    expect(t.calories).toBe(1550); // 1,546.9 rounds to 1,550
-    expect(t.proteinG).toBe(125); // 0.8 × 154.3 lb = 123.5 → 125
-    expect(t.proteinDayG).toBe(105); // 0.85 × 125 = 106.25, rounded down to 105
+    expect(Math.round(t.bmr)).toBe(1506);
+    expect(Math.round(t.tdee)).toBe(1807);
+    expect(t.calories).toBe(1350); // 1,306.9 is under the 1,350 floor
+    expect(t.proteinG).toBe(90); // 0.8 × 110.2 lb = 88.2 → 90
+    expect(t.proteinDayG).toBe(75); // 0.85 × 90 = 76.5, rounded down to 75
   });
 
   it('female floor of 1,200', () => {
@@ -48,24 +48,24 @@ describe('computeTargets', () => {
     expect(t.calories).toBe(1500);
   });
 
-  it('sample user at 78 kg → 1,430', () => {
-    const t = computeTargets({ ...sample, weightKg: 78 }, '2026-11-28');
-    expect(t.bmr).toBeCloseTo(1605.75, 6);
-    expect(t.tdee).toBeCloseTo(1926.9, 6);
-    expect(t.calories).toBe(1430);
+  it('sample user at 58 kg → 1,350 (the floor)', () => {
+    const t = computeTargets({ ...sample, weightKg: 58 }, '2026-11-28');
+    expect(t.bmr).toBeCloseTo(1405.75, 6);
+    expect(t.tdee).toBeCloseTo(1686.9, 6);
+    expect(t.calories).toBe(1350);
   });
 
   it('age is counted at asOf, birthday not yet reached', () => {
     // 2026-11-22: still 57
-    expect(computeTargets(sample, '2026-11-22').bmr).toBeCloseTo(1710.75, 6);
-    expect(computeTargets(sample, '2026-11-23').bmr).toBeCloseTo(1705.75, 6);
+    expect(computeTargets(sample, '2026-11-22').bmr).toBeCloseTo(1510.75, 6);
+    expect(computeTargets(sample, '2026-11-23').bmr).toBeCloseTo(1505.75, 6);
   });
 
   it.each(['sedentary', 'light', 'moderate', 'active'] as const)(
     'activity %s gives the same target: the start always uses ×1.2 (spec §10)',
     (activityLevel) => {
       const t = computeTargets({ ...sample, activityLevel }, '2026-11-28');
-      expect(t.tdee).toBeCloseTo(1705.75 * 1.2, 6);
+      expect(t.tdee).toBeCloseTo(1505.75 * 1.2, 6);
       expect(t).toEqual(computeTargets({ ...sample, activityLevel: 'sedentary' }, '2026-11-28'));
     },
   );
@@ -89,7 +89,7 @@ describe('computeTargets', () => {
 });
 
 describe('formula basis (male, female, average)', () => {
-  const base = { birthDate: '1990-11-28', heightCm: 170, weightKg: 80, activityLevel: 'sedentary' as const, goalWeightKg: 70 };
+  const base = { birthDate: '1990-11-28', heightCm: 170, weightKg: 60, activityLevel: 'sedentary' as const, goalWeightKg: 50 };
 
   it("'average' uses the midpoint constant −78, between male (+5) and female (−161)", () => {
     const male = computeTargets({ ...base, formulaBasis: 'male' }, '2026-11-28');
@@ -115,16 +115,16 @@ describe('formula basis (male, female, average)', () => {
     }
   });
 
-  it('the sample (average, sedentary) is 1,550 kcal / 125 g / 105 g', () => {
-    expect(computeTargets(sample, '2026-11-28')).toMatchObject({ calories: 1550, proteinG: 125, proteinDayG: 105 });
+  it('the sample (average, sedentary) is 1,350 kcal / 90 g / 75 g', () => {
+    expect(computeTargets(sample, '2026-11-28')).toMatchObject({ calories: 1350, proteinG: 90, proteinDayG: 75 });
   });
 });
 
 describe("the app's current usage still compiles and works (one release of `sex`)", () => {
   it('a TargetInput with `sex`, CALORIE_FLOOR[sex] and the Sex type', () => {
     // Mirrors app/src/__tests__/shared-import.test.ts and app/src/setup/targets.ts on main
-    const sampleUser: TargetInput = { sex: 'average', birthDate: '1968-11-23', heightCm: 191, weightKg: 87.997, activityLevel: 'sedentary', goalWeightKg: 70 };
-    expect(computeTargets(sampleUser, '2026-11-28')).toMatchObject({ calories: 1550, proteinG: 125, proteinDayG: 105 });
+    const sampleUser: TargetInput = { sex: 'average', birthDate: '1968-11-23', heightCm: 191, weightKg: 67.997, activityLevel: 'sedentary', goalWeightKg: 50 };
+    expect(computeTargets(sampleUser, '2026-11-28')).toMatchObject({ calories: 1350, proteinG: 90, proteinDayG: 75 });
     const p: { sex: Sex } = { sex: 'female' };
     expect(CALORIE_FLOOR[p.sex]).toBe(1200);
   });
@@ -135,29 +135,29 @@ describe('targets version 2 (targets-v2.md): ×1.4 − 500, 2.0 g protein per kg
     const v1 = computeTargets(sample, '2026-11-28');
     expect(computeTargets({ ...sample, targetsVersion: null }, '2026-11-28')).toEqual(v1);
     expect(computeTargets({ ...sample, targetsVersion: 1 }, '2026-11-28')).toEqual(v1);
-    expect(v1.calories).toBe(1550);
-    expect(v1.proteinG).toBe(125);
+    expect(v1.calories).toBe(1350);
+    expect(v1.proteinG).toBe(90);
   });
 
-  it('the contract’s synthetic example: female basis, 45, 165 cm, 90 kg, goal 75 kg', () => {
-    const p: TargetInput = { formulaBasis: 'female', birthDate: '1981-06-01', heightCm: 165, weightKg: 90, activityLevel: 'light', goalWeightKg: 75 };
+  it('a synthetic example: female basis, 45, 165 cm, 70 kg, goal 55 kg', () => {
+    const p: TargetInput = { formulaBasis: 'female', birthDate: '1981-06-01', heightCm: 165, weightKg: 70, activityLevel: 'light', goalWeightKg: 55 };
     const v1 = computeTargets(p, '2026-11-28');
     const v2 = computeTargets({ ...p, targetsVersion: 2 }, '2026-11-28');
-    expect(v2.bmr).toBeCloseTo(1545.25, 6);
-    expect([v1.calories, v1.proteinG]).toEqual([1350, 130]);
-    expect(v2.tdee).toBeCloseTo(2163.35, 6);
-    expect([v2.calories, v2.proteinG, v2.proteinDayG]).toEqual([1660, 150, 125]);
+    expect(v2.bmr).toBeCloseTo(1345.25, 6);
+    expect([v1.calories, v1.proteinG]).toEqual([1200, 95]);
+    expect(v2.tdee).toBeCloseTo(1883.35, 6);
+    expect([v2.calories, v2.proteinG, v2.proteinDayG]).toEqual([1380, 110, 90]);
   });
 
   it.each([
-    ['male', 1788.75, 2000],
-    ['average', 1705.75, 1890],
+    ['male', 1588.75, 1720],
+    ['average', 1505.75, 1610],
   ] as const)('%s basis: BMR %d → %d kcal', (basis, bmr, calories) => {
     const t = computeTargets({ ...sample, sex: undefined, formulaBasis: basis, targetsVersion: 2 } as TargetInput, '2026-11-28');
     expect(t.bmr).toBeCloseTo(bmr, 6);
     expect(t.tdee).toBeCloseTo(bmr * 1.4, 6);
     expect(t.calories).toBe(calories);
-    expect(t.proteinG).toBe(140); // 2.0 × 70 = 140
+    expect(t.proteinG).toBe(100); // 2.0 × 50 = 100
   });
 
   it('the floor still applies', () => {
@@ -170,9 +170,9 @@ describe('targets version 2 (targets-v2.md): ×1.4 − 500, 2.0 g protein per kg
   });
 
   it.each([
-    [72.4, 145], // 144.8
-    [71.2, 140], // 142.4
-    [71.25, 145], // 142.5 rounds half up
+    [52.4, 105], // 104.8
+    [51.2, 100], // 102.4
+    [51.25, 105], // 102.5 rounds half up
   ])('protein for a goal of %d kg: %d g', (goal, protein) => {
     expect(computeTargets({ ...sample, goalWeightKg: goal, targetsVersion: 2 }, '2026-11-28').proteinG).toBe(protein);
   });

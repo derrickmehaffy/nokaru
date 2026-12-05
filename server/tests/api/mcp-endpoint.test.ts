@@ -81,7 +81,7 @@ beforeAll(async () => {
   registry.registerTool({ name: 'test_fail', title: 'Test: fails', scope: 'nokaru.read', description: 'Always fails.', annotations: { readOnlyHint: true }, handler: async () => { throw new Error('boom'); } });
   registry.registerTool({ name: 'test_big', title: 'Test: too big', scope: 'nokaru.read', description: 'Too large.', annotations: { readOnlyHint: true }, handler: async () => ({ text: 'x'.repeat(100_001) }) });
 
-  for (const [user, kg] of [[alice, [80, 79.5, 79, 78.4]], [bob, [90]]] as const) {
+  for (const [user, kg] of [[alice, [60, 59.5, 59, 58.4]], [bob, [70]]] as const) {
     for (const [i, weightKg] of kg.entries()) {
       await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: user.id, clientId: randomBytes(16).toString('hex'), localDate: `2026-11-2${i}`, measuredAt: new Date(`2026-11-2${i}T08:00:00Z`), weightKg, source: 'manual' } });
     }
@@ -213,12 +213,12 @@ describe('the registry', () => {
   it('owner-scoped: each user sees only their own rows, paged by an opaque cursor', async () => {
     const aliceToken = await issue(alice.id);
     const first = messageOf(await modernCall(aliceToken, 'test_weights')).result.structuredContent;
-    expect(first.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([80, 79.5]);
+    expect(first.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([60, 59.5]);
     const second = messageOf(await modernCall(aliceToken, 'test_weights', { cursor: first.nextCursor })).result.structuredContent;
-    expect(second.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([79, 78.4]);
+    expect(second.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([59, 58.4]);
     expect(second.nextCursor).toBeNull();
     const bobs = messageOf(await modernCall(await issue(bob.id), 'test_weights')).result.structuredContent;
-    expect(bobs.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([90]);
+    expect(bobs.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([70]);
   });
 
   it('a cursor from another user, a forged one, or garbage is refused (isError, no data)', async () => {
@@ -302,7 +302,7 @@ describe('SEC-029/030/031: batches, body size, Health Connect in owned reads', (
   });
 
   it('listOwned leaves Health Connect rows out unless the grant shares them, and refuses a caller-set source', async () => {
-    await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: bob.id, clientId: randomBytes(16).toString('hex'), localDate: '2026-11-25', measuredAt: new Date('2026-11-25T08:00:00Z'), weightKg: 91, source: 'health_connect' } });
+    await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: bob.id, clientId: randomBytes(16).toString('hex'), localDate: '2026-11-25', measuredAt: new Date('2026-11-25T08:00:00Z'), weightKg: 71, source: 'health_connect' } });
     const sources = async (includeHealthConnect: boolean) =>
       (await listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, areas: legacyAreas(includeHealthConnect) }, { fields: ['source'], limit: 50 })).rows.map((r) => r.source).sort();
     expect(await sources(false)).toEqual(['manual']);

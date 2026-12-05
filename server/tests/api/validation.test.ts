@@ -103,11 +103,11 @@ describe('clientId and owner are fixed after create', () => {
     const res = await request()
       .put(`${weight.path}/${created.body.data.documentId}`)
       .set(as(A.token))
-      .send({ data: { clientId: uuid(), weightKg: 91 } });
+      .send({ data: { clientId: uuid(), weightKg: 71 } });
     expect(res.status).toBe(200);
     const row = await getStrapi().db.query('api::weight-entry.weight-entry').findOne({ where: { documentId: created.body.data.documentId } });
     expect(row.clientId).toBe(created.body.data.clientId);
-    expect(Number(row.weightKg)).toBe(91);
+    expect(Number(row.weightKg)).toBe(71);
   });
 
   it("changing clientId to another user's value gives the same answer as a free value (no signal)", async () => {
@@ -115,8 +115,8 @@ describe('clientId and owner are fixed after create', () => {
     const mine = await request().post(weight.path).set(as(A.token)).send({ data: weight.input() });
     const url = `${weight.path}/${mine.body.data.documentId}`;
 
-    const taken = await request().put(url).set(as(A.token)).send({ data: { clientId: theirs.body.data.clientId, weightKg: 92 } });
-    const free = await request().put(url).set(as(A.token)).send({ data: { clientId: uuid(), weightKg: 92 } });
+    const taken = await request().put(url).set(as(A.token)).send({ data: { clientId: theirs.body.data.clientId, weightKg: 72 } });
+    const free = await request().put(url).set(as(A.token)).send({ data: { clientId: uuid(), weightKg: 72 } });
     expect(taken.status).toBe(200);
     expect(free.status).toBe(200);
     expect(Object.keys(taken.body.data).sort()).toEqual(Object.keys(free.body.data).sort());
