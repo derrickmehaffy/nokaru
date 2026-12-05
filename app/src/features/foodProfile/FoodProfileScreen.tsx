@@ -160,7 +160,10 @@ export function FoodProfileScreen() {
     const q = QUESTIONS[at.i];
     const last = !at.one && at.i === QUESTIONS.length - 1;
     return (
-      <SettingsScreen title={C.screenTitle} keyboard overlay={overlay}>
+      // Keyed by step: each question gets a new scroll view that starts at the top. A reused one kept
+      // the last question's scroll, so a quick second tap landed on the next question's answers
+      // unseen ("None of these" sat where Next had been on the cover screen)
+      <SettingsScreen key={`step-${at.i}-${at.one ? 'one' : 'all'}`} title={C.screenTitle} keyboard overlay={overlay}>
         <Question
           key={q.key}
           qkey={q.key}

@@ -128,6 +128,21 @@ describe('the food questions (food-profile.md §3)', () => {
     expect(screen.getByTestId('food-profile-start')).toHaveTextContent('Go through them again');
   });
 
+  it('each question starts at the top: a new scroll view per step, so a quick second tap never answers the next one unseen', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/food-profile' });
+    await tap('food-profile-start');
+    const first = screen.getByTestId('settings-scroll');
+    await fireEvent.scroll(first, { nativeEvent: { contentOffset: { x: 0, y: 600 }, contentSize: { width: 360, height: 1400 }, layoutMeasurement: { width: 360, height: 700 } } });
+    await tap('food-profile-next'); // question 2
+    await waitFor(() => expect(screen.getByText('Question 2 of 10')).toBeTruthy());
+    const second = screen.getByTestId('settings-scroll');
+    expect(second).not.toBe(first);
+    await waitFor(() => expect(screen.getByTestId('food-profile-skip')).toBeEnabled()); // the first answer has saved
+    await tap('food-profile-skip'); // question 3
+    await waitFor(() => expect(screen.getByText('Question 3 of 10')).toBeTruthy());
+    expect(screen.getByTestId('settings-scroll')).not.toBe(second);
+  });
+
   it('editing one question keeps a value this app does not know (§2)', async () => {
     mockServer.row = { cuisines: ['peruvian', 'thai'] };
     await renderRouter(routes, { initialUrl: '/settings/food-profile' });
