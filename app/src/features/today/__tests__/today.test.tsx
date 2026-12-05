@@ -63,17 +63,17 @@ const YESTERDAY = '2026-11-27';
 /** 10:00 on Nov 28 in Los Angeles (PST, UTC−8). */
 const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md): computed target 1,550 kcal, 125 g protein.
+// The fictional sample user (constraints.md): computed target 1,560 kcal, 95 g protein.
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -195,8 +195,8 @@ describe('the weekly view under the hero (weekly-budget.md K1)', () => {
     await seedMeal({ calories: 900 });
     await renderToday();
     const line = screen.getByTestId('hero-week');
-    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,550');
-    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,550.');
+    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,560');
+    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,560.');
     expect(colours().filter(isRed)).toEqual([]);
   });
 
@@ -226,14 +226,14 @@ describe('the weekly view under the hero (weekly-budget.md K1)', () => {
 });
 
 describe('Today', () => {
-  it('1,000 eaten of 1,550 → "550" "kcal left" and 3 segments', async () => {
+  it('1,000 eaten of 1,560 → "560" "kcal left" and 3 segments', async () => {
     await seedMeal({ calories: 300, slot: 'breakfast' });
     await seedMeal({ calories: 400, slot: 'lunch' });
     await seedMeal({ calories: 300, slot: 'snack' });
     await renderToday();
-    expect(screen.getByText('550')).toBeOnTheScreen();
+    expect(screen.getByText('560')).toBeOnTheScreen();
     expect(screen.getByText('kcal left')).toBeOnTheScreen();
-    expect(screen.getByLabelText('550 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('560 kcal left')).toBeOnTheScreen();
     expect(screen.getAllByTestId('segment')).toHaveLength(3);
     expect(screen.queryByTestId('segment-overflow')).toBeNull();
     expect(screen.getByTestId('target-tick')).toBeOnTheScreen();
@@ -725,7 +725,7 @@ describe('Today', () => {
       await syncAll(db, server.api);
     });
     expect(await screen.findByText('~620 kcal · 32 g protein')).toBeOnTheScreen();
-    expect(screen.getByLabelText('930 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('940 kcal left')).toBeOnTheScreen();
   });
 
   it('failed and daily-limit estimates show their status in words', async () => {
@@ -789,7 +789,7 @@ describe('Today', () => {
     await renderToday();
     expect(screen.getByLabelText('Steps: not connected')).toBeOnTheScreen();
     expect(screen.getByLabelText('Trend weight: —')).toBeOnTheScreen();
-    // No weigh-in yet: no milestone either (QA nit: never "194.0 · 0.0 to go").
+    // No weigh-in yet: no milestone either (QA nit: never "158.7 · 0.0 to go").
     expect(screen.getByLabelText('Next milestone: —')).toBeOnTheScreen();
     expect(screen.queryByText(/to go/)).toBeNull();
     await act(async () => {
@@ -797,11 +797,11 @@ describe('Today', () => {
         entity: 'weight_entries',
         clientId: globalThis.crypto.randomUUID(),
         op: 'create',
-        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 87, source: 'manual' },
+        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 71, source: 'manual' },
       });
     });
-    expect(await screen.findByLabelText('Trend weight: 191.8 lb')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Next milestone: 190.0 lb')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Trend weight: 156.5 lb')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Next milestone: 155.0 lb')).toBeOnTheScreen();
   });
 
   it('switches to the new day when the app returns on a new local date', async () => {
@@ -824,7 +824,7 @@ describe('Today', () => {
 describe('profile cache', () => {
   it('keeps a valid server profile on the device and forgets it on sign-out', () => {
     setProfile({ ...SAM_PROFILE, extra: 'dropped' });
-    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 88 });
+    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 72 });
     expect(JSON.parse(Storage.getItemSync(PROFILE_KEY) ?? 'null')).not.toHaveProperty('extra');
     // An answer that fails the shared schema doesn't replace the cached profile.
     setProfile({ ...SAM_PROFILE, timezone: 'Not/AZone' });
