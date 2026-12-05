@@ -95,8 +95,10 @@ GitHub's rules for a transfer ([docs](https://docs.github.com/en/repositories/cr
    - **Check Pages:** in **Settings › Pages**, the source is "GitHub Actions", the custom domain is `nokaru.app`, and **Enforce HTTPS** is on. The domain was verified for the org in step 3, so this is only a check; if anything is off, re-enter it and wait for the DNS check.
    - **DNS needs no change:** `nokaru.app` uses the GitHub Pages **apex A records** (`185.199.108–111.153`), and there's no `www` CNAME to repoint.
    - **Domain verification:** the org's Pages settings list `nokaru.app` as verified (step 3).
-   - **Redeploy:** `gh workflow run site.yml --repo nokaru-app/nokaru --ref production` (the
-     branch in the `PAGES_BRANCH` variable; `main` if it isn't set), then check https://nokaru.app/.
+   - **Redeploy:** `gh workflow run site.yml --repo nokaru-app/nokaru --ref <branch>`, then check
+     https://nokaru.app/. `<branch>` is the value of the `PAGES_BRANCH` variable: `production` once
+     the owner has set it, `main` if it isn't set. Only that branch deploys; any other one builds and
+     stops.
 11. **[PM] The `release` environment.** These should have moved with the repository. Compare with step 6:
    ```bash
    R=repos/nokaru-app/nokaru
