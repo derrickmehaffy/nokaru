@@ -33,6 +33,17 @@ it('saves and reads a picker time; null removes it; anything else is ignored', (
   expect(Storage.getItemSync(SLEEP_BEDTIME_KEY)).toBeNull();
 });
 
+it('a kv write that fails is quietly kept to this run, never a crash', () => {
+  const spy = jest.spyOn(Storage, 'setItemSync').mockImplementation(() => {
+    throw new Error('disk full');
+  });
+  try {
+    expect(() => saveBedtime('23:15')).not.toThrow();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it('an account wipe forgets it', () => {
   saveBedtime('22:30');
   clearAccountDeviceState();
