@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client';
 import { clearAccountDeviceState } from '@/auth/accountDeviceState';
 import type { Api } from '@/data/sync';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { useSession } from '@/state/session';
 import { plainText, avoidKey, readFoodProfile, withPicked, withRated, CUISINES, PROTEINS } from '../schema';
 import {
   clearFoodProfile,
@@ -114,6 +115,39 @@ describe('flush', () => {
     expect(r.result).toBe('invalid');
     expect(useFoodProfile.getState().rejected).toEqual([{ path: ['notes'] }]);
     expect(useFoodProfile.getState().record?.patch).toEqual({ lunchRepeat: 'same' });
+  });
+
+  it('a 400: a new value for a field that was sent, queued meanwhile, survives', async () => {
+    const { state, api } = fakeServer();
+    queueFoodProfilePatch({ spice: 'mild', notes: 'x' });
+    state.fail = { method: 'PATCH', error: new ApiError('invalid', { status: 400, issues: [{ path: ['notes'] }] }) };
+    const racing = (async (path: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') queueFoodProfilePatch({ notes: 'y' });
+      return api(path, init);
+    }) as Api;
+    expect((await flushFoodProfile(racing)).result).toBe('invalid');
+    expect(useFoodProfile.getState().record?.patch).toEqual({ notes: 'y' });
+  });
+
+  it('a 401 marks the session expired and keeps the patch', async () => {
+    const { state, api } = fakeServer();
+    useSession.setState({ expired: false });
+    queueFoodProfilePatch({ spice: 'mild' });
+    state.fail = { method: 'PATCH', error: new ApiError('unauthorized', { status: 401 }) };
+    expect((await flushFoodProfile(api)).result).toBe('offline');
+    expect(useSession.getState().expired).toBe(true);
+    expect(useFoodProfile.getState().record?.patch).toEqual({ spice: 'mild' });
+    useSession.setState({ expired: false });
+  });
+
+  it('refreshing with nothing pending and no profile on the server forgets the local copy', async () => {
+    const { state, api } = fakeServer({ spice: 'hot' });
+    expect(await refreshFoodProfile(api)).toBe(true);
+    expect(useFoodProfile.getState().copy.profile?.spice).toBe('hot');
+    state.row = null;
+    expect(await refreshFoodProfile(api)).toBe(true);
+    expect(useFoodProfile.getState().copy.profile).toBeNull();
+    expect(shownProfile(useFoodProfile.getState())).toBeNull();
   });
 
   it('after "Clear my answers" elsewhere: drops the pending answers and the copy, sends nothing (§8.3)', async () => {

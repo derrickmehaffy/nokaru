@@ -4,6 +4,7 @@ import { Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import FoodProfileRoute from '@/app/settings/food-profile';
+import { setClock } from '@/data/clock';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useFoodProfileRowShown } from '@/features/foodProfile/FoodProfileRow';
 import { useNetwork } from '@/state/network';
@@ -11,7 +12,7 @@ import { clearProfile, useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
-import { summaryOf } from '../FoodProfileScreen';
+import { STEP_SETTLE_MS, summaryOf } from '../FoodProfileScreen';
 import { readFoodProfile } from '../schema';
 import { clearFoodProfileLocal, useFoodProfile } from '../store';
 
@@ -58,11 +59,16 @@ function RowShown() {
 const routes = { _layout: Root, index: RowShown, 'settings/food-profile': FoodProfileRoute };
 
 const patches = () => mockServer.reqs.filter((r) => r.method === 'PATCH');
+/** The test clock: each tap comes a second after the last, so a question has settled (STEP_SETTLE_MS). */
+let clockMs = 0;
 const tap = async (id: string) => {
+  clockMs += 1000;
   await fireEvent.press(screen.getByTestId(id));
 };
 
 beforeEach(() => {
+  clockMs = Date.parse('2026-12-10T09:00:00.000Z');
+  setClock(() => clockMs);
   mockServer.row = null;
   mockServer.reqs = [];
   clearFoodProfileLocal();
@@ -71,6 +77,8 @@ beforeEach(() => {
   useNetwork.setState({ online: true });
   useSession.setState({ role: 'Member', expired: false });
 });
+
+afterEach(() => setClock(null));
 
 describe('the food questions (food-profile.md §3)', () => {
   it('goes through all of them: answers, skips and "None of these", then one save with finished', async () => {
@@ -121,10 +129,10 @@ describe('the food questions (food-profile.md §3)', () => {
       },
     });
     await waitFor(() => expect(useFoodProfile.getState().record).toBeNull());
-    // The summary: answers, "None" for an empty list, "Skipped" for a skipped one
+    // The summary: answers, "None" for an empty list, "Not answered" for a skipped one
     expect(within(screen.getByTestId('food-profile-q-cuisines')).getByText('Korean')).toBeTruthy();
     expect(within(screen.getByTestId('food-profile-q-textures')).getByText('None')).toBeTruthy();
-    expect(within(screen.getByTestId('food-profile-q-dairy')).getByText('Skipped')).toBeTruthy();
+    expect(within(screen.getByTestId('food-profile-q-dairy')).getByText('Not answered')).toBeTruthy();
     expect(screen.getByTestId('food-profile-start')).toHaveTextContent('Go through them again');
   });
 
@@ -141,6 +149,24 @@ describe('the food questions (food-profile.md §3)', () => {
     await tap('food-profile-skip'); // question 3
     await waitFor(() => expect(screen.getByText('Question 3 of 10')).toBeTruthy());
     expect(screen.getByTestId('settings-scroll')).not.toBe(second);
+  });
+
+  it('a quick second tap on a new question is ignored until it has been on screen a moment', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/food-profile' });
+    await tap('food-profile-start');
+    await tap('food-profile-pick-korean');
+    await tap('food-profile-next'); // question 2
+    expect(screen.getByText('Question 2 of 10')).toBeTruthy();
+    // The double tap's second half, at once and just under the settle time: Next and Skip both ignored
+    await fireEvent.press(screen.getByTestId('food-profile-next'));
+    clockMs += STEP_SETTLE_MS - 1;
+    await fireEvent.press(screen.getByTestId('food-profile-skip'));
+    expect(screen.getByText('Question 2 of 10')).toBeTruthy();
+    expect(screen.getByTestId('food-profile-question-proteins')).toBeTruthy();
+    // Once it has settled, a tap counts
+    clockMs += 1;
+    await fireEvent.press(screen.getByTestId('food-profile-skip'));
+    expect(screen.getByText('Question 3 of 10')).toBeTruthy();
   });
 
   it('editing one question keeps a value this app does not know (§2)', async () => {
@@ -168,7 +194,7 @@ describe('the food questions (food-profile.md §3)', () => {
     await tap('food-profile-clear-open');
     await fireEvent.press(within(screen.getByTestId('food-profile-clear-panel')).getByText('Clear answers'));
     await waitFor(() => expect(mockServer.reqs.some((r) => r.method === 'DELETE')).toBe(true));
-    await waitFor(() => expect(within(screen.getByTestId('food-profile-q-spice')).getByText('Skipped')).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByTestId('food-profile-q-spice')).getByText('Not answered')).toBeTruthy());
     expect(screen.queryByTestId('food-profile-clear-open')).toBeNull();
   });
 
