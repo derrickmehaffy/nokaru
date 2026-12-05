@@ -1,5 +1,5 @@
-import { Alert, AppState, Linking, Platform, Vibration, type AppStateStatus } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState, Linking, Platform, Vibration, type AppStateStatus } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -382,11 +382,10 @@ describe('GymDayScreen', () => {
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await flush();
     notif.cancelScheduledNotificationAsync.mockClear();
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === 'Finish')?.onPress?.();
-    });
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(alert).toHaveBeenCalled();
+    // Sets are left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves
+    expect(screen.getByTestId('finish-confirm-panel')).toBeOnTheScreen();
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     expect(notif.cancelScheduledNotificationAsync).toHaveBeenCalledWith('notif-1');
     expect(screen.getByTestId('gym-summary')).toBeTruthy();
 
@@ -558,10 +557,9 @@ describe('swap sheet', () => {
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await flush();
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === 'Finish')?.onPress?.();
-    });
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     const [row] = listSessions(db, 1);
     const legSets = row.sets.filter((x) => x.exerciseId === 'leg-press');
     expect(legSets.every((x) => x.swapId === 'goblet-squat')).toBe(true);
@@ -847,11 +845,10 @@ describe('rest countdown notification (background only)', () => {
 
   it('finish clears it, and backgrounding on the summary shows nothing', async () => {
     await startRestOnGymDay();
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === 'Finish')?.onPress?.();
-    });
     countdown.clearRestCountdown.mockClear();
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     expect(screen.getByTestId('gym-summary')).toBeTruthy();
     expect(countdown.clearRestCountdown).toHaveBeenCalled();
     await act(async () => appStateHandler?.('background'));

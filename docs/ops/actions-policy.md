@@ -25,6 +25,10 @@ Repository settings belong to the owner. Steps, in the browser:
    for those two files.
 5. Add **no actor rule**. Dependabot's PRs and the owner's verdict comments must keep starting the
    gates.
+   **Tighter, if the policy page allows it (Security's preference):** two policies, each with only
+   its own file's events. `qa-gate.yml` gets `pull_request_target` and `issue_comment`;
+   `promotion.yml` gets `pull_request_target`, `push` and `workflow_dispatch`. Either way is
+   acceptable, since each file's reviewed YAML still decides what starts it.
 6. Check it worked: push to any open PR, or close and reopen one. A `qa-gate-evaluate` run with event
    `pull_request_target` should start and finish. **Policy insights**, under Policies, lists any run
    that is still blocked.
@@ -33,9 +37,19 @@ Repository settings belong to the owner. Steps, in the browser:
 
 Whether a policy that targets two workflows also lifts the default block for every other workflow
 isn't stated in GitHub's docs (**unverified**). So repo-hygiene's `action-pins` check fails when any
-workflow other than these two mentions `pull_request_target`
-(`PR_TARGET_ALLOWED` in `.github/scripts/action-pins.mjs`). A third workflow on this event needs
-Security's review, a change to that list, and a change to the owner's policy.
+workflow other than these two could use `pull_request_target`
+(`PR_TARGET_ALLOWED` in `.github/scripts/action-pins.mjs`). It fails closed on:
+- any line naming the event, except a line that is only a `#` comment;
+- a double-quoted YAML string whose escapes spell it, like `"pull_request_\u0074arget"`, also
+  after an anchor or a tag (`!!str`);
+- an alias (`*name`), which can stand in for an anchored spelling elsewhere in the file;
+- a character the check doesn't split lines on but a YAML parser may: a lone CR, NEL, LS, PS, a BOM,
+  or a control character other than tab;
+- a quoted string that runs on to the next line outside a block scalar such as `run: |`,
+  since an escaped line break can join the name's halves.
+
+A third workflow on this event needs Security's review, a change to that list, and a change to the
+owner's policy.
 
 ## The gap, 2026-12-02 to the policy
 

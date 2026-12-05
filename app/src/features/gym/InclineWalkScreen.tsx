@@ -33,6 +33,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, display, displayXL, fonts, headline, label, title } from '@/theme/type';
 import { cardioFor, finisherCard } from './cardio';
+import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { copy, fmt } from './copy';
 import { nextSequenceNo } from './data';
 import { newId } from './ids';
@@ -268,18 +269,13 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     // Not ended yet: end it where the clock stopped (the planned end, or the pause).
     if (draftRef.current && draftRef.current.endedAt === null) endEarly();
   };
-  const discardStale = () => {
-    Alert.alert(copy['cardio.stale.discard.confirm'], undefined, [
-      { text: copy['cardio.stale.discard.no'], style: 'cancel' },
-      {
-        text: copy['lift.discard.yes'],
-        style: 'destructive',
-        onPress: () => {
-          setStaleAsk(false);
-          update(null);
-        },
-      },
-    ]);
+  // Asks in the app's own sheet (UX review 1.7), over the stale walk's question, not the stock dialog
+  const [staleDiscardAsk, setStaleDiscardAsk] = useState(false);
+  const discardStale = () => setStaleDiscardAsk(true);
+  const discardStaleNow = () => {
+    setStaleDiscardAsk(false);
+    setStaleAsk(false);
+    update(null);
   };
   const answer = (hurt: boolean) => {
     if (!pain) return;
@@ -360,6 +356,15 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
             </View>
           </Card>
         </ScrollView>
+        <ConfirmSheet
+          open={staleDiscardAsk}
+          title={copy['cardio.stale.discard.confirm']}
+          confirm={copy['lift.discard.yes']}
+          cancel={copy['cardio.stale.discard.no']}
+          onConfirm={discardStaleNow}
+          onCancel={() => setStaleDiscardAsk(false)}
+          testID="walk-stale-discard-confirm"
+        />
       </View>
     );
   }
