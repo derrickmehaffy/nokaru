@@ -148,6 +148,32 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
     return { out, info: JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { commit: string } };
   };
 
+  it('the build log lists every fingerprinted file with its hash, exactly as --list does, and no file content or variable', () => {
+    const appDir = mkdtempSync(path.join(tmpdir(), 'nokaru-app-'));
+    try {
+      execFileSync('mkdir', ['-p', path.join(appDir, 'src'), path.join(appDir, 'config'), path.join(appDir, 'scripts')]);
+      writeFileSync(path.join(appDir, 'package.json'), '{"name":"x"}');
+      writeFileSync(path.join(appDir, 'src', 'index.ts'), 'export const marker = "file-content-marker";\n');
+      writeFileSync(path.join(appDir, 'config', 'server.ts'), 'export default {};\n');
+      writeFileSync(path.join(appDir, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      writeFileSync(path.join(appDir, 'scripts', 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
+      const log = execFileSync(process.execPath, [path.join(appDir, 'scripts', 'write-build-info.mjs')], {
+        cwd: appDir,
+        env: { PATH: '', HOME: process.env.HOME ?? '', NOKARU_TEST_SECRET: 'variable-value-marker' },
+      }).toString();
+      const listed = execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--list', appDir]).toString().trim().split('\n');
+      const value = listed.pop();
+      const logged = log.split('\n').filter((line) => /^\[build-info\] files? /.test(line));
+      expect(logged).toEqual(listed);
+      expect(logged).toHaveLength(4);
+      expect((JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { source: string }).source).toBe(value);
+      expect(log).not.toContain('file-content-marker');
+      expect(log).not.toContain('variable-value-marker');
+    } finally {
+      rmSync(appDir, { recursive: true, force: true });
+    }
+  });
+
   it('a HEAD ref that climbs out of the .git directory ("..") is never followed', () => {
     const appDir = mkdtempSync(path.join(tmpdir(), 'nokaru-app-'));
     try {

@@ -53,6 +53,13 @@ One script computes it on both sides: `server/scripts/source-fingerprint.mjs`.
   extracted GitHub tarball (`commit-archive.txt`, the one file `git archive` rewrites, is outside
   the include list).
 
+**When the host's value differs**, the build log says which file. `write-build-info.mjs` prints
+every file it hashed, once per build: a `[build-info] files <count>` line, then one
+`[build-info] file <sha256> <path>` line per file, in hashing order. Paths and hashes only: never a
+file's content or an environment variable. `node server/scripts/source-fingerprint.mjs --list server`
+prints the same lines for a checkout, then the value. The value is the SHA-256 of exactly those
+entries, so the two lists diff to the file that differs (see `docs/deploy-strapi-cloud.md`).
+
 **The input is an include list**, relative to `server/`: `src/`, `config/`, `database/`,
 `providers/`, `data/`, `package.json`, `package-lock.json`, `tsconfig.json`. Nothing outside it
 counts, so files a host or the build adds (`.npmrc`, `.env*`, `build-info.json`) never change it.

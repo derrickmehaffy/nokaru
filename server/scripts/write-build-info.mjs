@@ -22,7 +22,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { sourceFingerprint } from './source-fingerprint.mjs';
+import { fingerprintOf, listLines, sourceEntries } from './source-fingerprint.mjs';
 
 const CANDIDATES = [
   'COMMIT_SHA',
@@ -135,7 +135,12 @@ if (isMain) {
     // which production-verify treats as a mismatch, never a pass
     let fingerprint = 'unknown';
     try {
-      fingerprint = sourceFingerprint(appDir);
+      const entries = sourceEntries(appDir);
+      fingerprint = fingerprintOf(entries);
+      // Every file the fingerprint hashes, with its SHA-256: when a host's value differs from the
+      // promoted commit's, diff these lines against `node scripts/source-fingerprint.mjs --list`
+      // run on that commit. Paths and hashes only, never content or environment values
+      for (const line of listLines(entries)) console.log(line);
     } catch (error) {
       console.log(`[build-info] source fingerprint skipped: ${error?.message ?? error}`);
     }
