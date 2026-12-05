@@ -8,15 +8,15 @@
  ],
  "sampleUser": {
   "formulaBasis": "average",
-  "birthDate": "2003-11-23",
+  "birthDate": "1968-11-23",
   "heightCm": 191,
   "startWeightKg": 72,
-  "goalWeightKg": 54,
+  "goalWeightKg": 68,
   "startDate": "2026-12-07",
-  "calorieTarget": 1560,
-  "proteinG": 95,
-  "proteinDayG": 80,
-  "tdee": 2064.9
+  "calorieTarget": 1350,
+  "proteinG": 120,
+  "proteinDayG": 100,
+  "tdee": 1854.9
  },
  "constants": {
   "rateWindowWeeks": 3,
@@ -2162,8 +2162,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2196,8 +2196,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2229,8 +2229,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2261,8 +2261,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2289,7 +2289,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -2309,8 +2309,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2343,8 +2343,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2371,7 +2371,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -2391,8 +2391,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2426,7 +2426,7 @@
     "windowFromDay": 8,
     "formulaBasis": "male",
     "target": 1600,
-    "tdee": 2064.9,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2474,7 +2474,7 @@
     "windowFromDay": 8,
     "formulaBasis": "male",
     "target": 1500,
-    "tdee": 2064.9,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2517,7 +2517,7 @@
     "windowFromDay": 8,
     "formulaBasis": "female",
     "target": 1250,
-    "tdee": 2064.9,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2565,7 +2565,7 @@
     "windowFromDay": 8,
     "formulaBasis": "average",
     "target": 1420,
-    "tdee": 2064.9,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2613,7 +2613,7 @@
     "windowFromDay": 8,
     "formulaBasis": "average",
     "target": 1350,
-    "tdee": 2064.9,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2655,8 +2655,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 13000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2683,7 +2683,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -2704,7 +2704,7 @@
     "windowFromDay": 8,
     "formulaBasis": "male",
     "target": 1500,
-    "tdee": 2064.9,
+    "tdee": 1854.9,
     "stepsTarget": 15000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2737,8 +2737,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": true,
     "loggedDaysPerWeek": [
@@ -2780,8 +2780,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2814,8 +2814,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2842,7 +2842,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -2862,8 +2862,8 @@
     "asOfDay": 36,
     "windowFromDay": 15,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2896,8 +2896,8 @@
     "asOfDay": 43,
     "windowFromDay": 22,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2924,7 +2924,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -2944,8 +2944,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -2978,8 +2978,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3005,7 +3005,7 @@
       "key": "safety.fast",
       "offer": {
        "kind": "increaseKcal",
-       "newTarget": 1760
+       "newTarget": 1550
       }
      }
     ],
@@ -3021,7 +3021,7 @@
     "windowFromDay": 8,
     "formulaBasis": "average",
     "target": 1970,
-    "tdee": 2064.9,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3047,7 +3047,7 @@
       "key": "safety.fast",
       "offer": {
        "kind": "increaseKcal",
-       "newTarget": 2060
+       "newTarget": 1850
       }
      }
     ],
@@ -3062,8 +3062,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": true,
     "loggedDaysPerWeek": [
@@ -3100,8 +3100,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3127,7 +3127,7 @@
       "key": "safety.fast",
       "offer": {
        "kind": "increaseKcal",
-       "newTarget": 1760
+       "newTarget": 1550
       }
      },
      {
@@ -3190,8 +3190,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3217,7 +3217,7 @@
       "key": "safety.fast",
       "offer": {
        "kind": "increaseKcal",
-       "newTarget": 1760
+       "newTarget": 1550
       }
      }
     ],
@@ -3232,8 +3232,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": true,
     "loggedDaysPerWeek": [
@@ -3273,8 +3273,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3311,8 +3311,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3352,8 +3352,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3386,8 +3386,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3423,8 +3423,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6600,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3451,7 +3451,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       }
      ]
@@ -3467,8 +3467,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3495,7 +3495,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       }
      ]
@@ -3511,8 +3511,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3539,7 +3539,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -3560,8 +3560,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 8000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3588,7 +3588,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -3609,8 +3609,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3637,7 +3637,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       }
      ]
@@ -3653,8 +3653,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3681,7 +3681,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       }
      ]
@@ -3697,8 +3697,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6600,
     "medicationMode": true,
     "loggedDaysPerWeek": [
@@ -3733,7 +3733,7 @@
     "windowFromDay": 8,
     "formulaBasis": "male",
     "target": 1500,
-    "tdee": 2064.9,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3766,8 +3766,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3786,8 +3786,8 @@
     "lastDeclineDay": null,
     "stepRampAction": "hold",
     "stepsTwoWeekAvg": 6500,
-    "goalWeightKg": 54,
-    "trendKg": 54
+    "goalWeightKg": 68,
+    "trendKg": 68
    },
    "expected": {
     "messages": [],
@@ -3802,8 +3802,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3822,8 +3822,8 @@
     "lastDeclineDay": null,
     "stepRampAction": "hold",
     "stepsTwoWeekAvg": 6500,
-    "goalWeightKg": 54,
-    "trendKg": 52.5
+    "goalWeightKg": 68,
+    "trendKg": 66.5
    },
    "expected": {
     "messages": [],
@@ -3838,8 +3838,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3858,8 +3858,8 @@
     "lastDeclineDay": null,
     "stepRampAction": "hold",
     "stepsTwoWeekAvg": 6500,
-    "goalWeightKg": 54,
-    "trendKg": 53.2
+    "goalWeightKg": 68,
+    "trendKg": 67.2
    },
    "expected": {
     "messages": [],
@@ -3874,8 +3874,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3894,8 +3894,8 @@
     "lastDeclineDay": null,
     "stepRampAction": "hold",
     "stepsTwoWeekAvg": 6500,
-    "goalWeightKg": 54,
-    "trendKg": 54.1
+    "goalWeightKg": 68,
+    "trendKg": 68.1
    },
    "expected": {
     "messages": [],
@@ -3904,7 +3904,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -3924,8 +3924,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1500,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3954,7 +3954,7 @@
      "options": [
       {
        "kind": "decreaseKcal",
-       "newTarget": 1410,
+       "newTarget": 1350,
        "delta": -150
       },
       {
@@ -3974,8 +3974,8 @@
     "asOfDay": 29,
     "windowFromDay": 8,
     "formulaBasis": "average",
-    "target": 1560,
-    "tdee": 2064.9,
+    "target": 1350,
+    "tdee": 1854.9,
     "stepsTarget": 6000,
     "medicationMode": false,
     "loggedDaysPerWeek": [
@@ -3994,8 +3994,8 @@
     "lastDeclineDay": null,
     "stepRampAction": "hold",
     "stepsTwoWeekAvg": 6500,
-    "goalWeightKg": 54,
-    "trendKg": 53
+    "goalWeightKg": 68,
+    "trendKg": 67
    },
    "expected": {
     "messages": [
@@ -4981,37 +4981,37 @@
  ],
  "proteinDays": [
   {
-   "name": "sample week: 80 counts, 79 doesn't; unlogged and day off excluded",
+   "name": "sample week: 100 counts, 99 doesn't; unlogged and day off excluded",
    "input": {
-    "proteinG": 95,
+    "proteinG": 120,
     "days": [
      {
-      "proteinG": 80
-     },
-     {
-      "proteinG": 79
-     },
-     {
       "proteinG": 100
+     },
+     {
+      "proteinG": 99
+     },
+     {
+      "proteinG": 120
      },
      {
       "proteinG": 0,
       "logged": false
      },
      {
-      "proteinG": 35,
+      "proteinG": 55,
       "dayOff": true
      },
      {
-      "proteinG": 85
+      "proteinG": 105
      },
      {
-      "proteinG": 78.5
+      "proteinG": 98.5
      }
     ]
    },
    "expected": {
-    "proteinDayG": 80,
+    "proteinDayG": 100,
     "reached": 3,
     "of": 5
    }
@@ -5044,7 +5044,7 @@
    "name": "start: nothing filled",
    "input": {
     "startWeightKg": 72,
-    "goalWeightKg": 54,
+    "goalWeightKg": 68,
     "trendKg": [
      72.042,
      71.952
@@ -5054,13 +5054,7 @@
     "stepsLb": [
      155,
      150,
-     145,
-     140,
-     135,
-     130,
-     125,
-     120,
-     119.05
+     149.91
     ],
     "filled": 0,
     "nextLb": 155,
@@ -5075,7 +5069,7 @@
    "name": "first step 155",
    "input": {
     "startWeightKg": 72,
-    "goalWeightKg": 54,
+    "goalWeightKg": 68,
     "trendKg": [
      72.042,
      70.092
@@ -5085,13 +5079,7 @@
     "stepsLb": [
      155,
      150,
-     145,
-     140,
-     135,
-     130,
-     125,
-     120,
-     119.05
+     149.91
     ],
     "filled": 1,
     "nextLb": 150,
@@ -5106,7 +5094,7 @@
    "name": "down to 152.7: 1 filled, 45.5% toward 150",
    "input": {
     "startWeightKg": 72,
-    "goalWeightKg": 54,
+    "goalWeightKg": 68,
     "trendKg": [
      72.042,
      71.543,
@@ -5119,13 +5107,7 @@
     "stepsLb": [
      155,
      150,
-     145,
-     140,
-     135,
-     130,
-     125,
-     120,
-     119.05
+     149.91
     ],
     "filled": 1,
     "nextLb": 150,
@@ -5140,7 +5122,7 @@
    "name": "drifts back up to 156.7: still 1 filled, best marker shows",
    "input": {
     "startWeightKg": 72,
-    "goalWeightKg": 54,
+    "goalWeightKg": 68,
     "trendKg": [
      72.042,
      71.543,
@@ -5155,13 +5137,7 @@
     "stepsLb": [
      155,
      150,
-     145,
-     140,
-     135,
-     130,
-     125,
-     120,
-     119.05
+     149.91
     ],
     "filled": 1,
     "nextLb": 150,
@@ -5176,7 +5152,7 @@
    "name": "back to 153.0: under 0.5 lb from best, no marker",
    "input": {
     "startWeightKg": 72,
-    "goalWeightKg": 54,
+    "goalWeightKg": 68,
     "trendKg": [
      72.042,
      69.275,
@@ -5188,13 +5164,7 @@
     "stepsLb": [
      155,
      150,
-     145,
-     140,
-     135,
-     130,
-     125,
-     120,
-     119.05
+     149.91
     ],
     "filled": 1,
     "nextLb": 150,
@@ -5206,35 +5176,29 @@
    }
   },
   {
-   "name": "new low 148.7: 2 filled; −5% (150.8 lb) reached",
+   "name": "new low 150.4: 1 filled, 92% toward 150; −5% (150.8 lb) reached",
    "input": {
     "startWeightKg": 72,
-    "goalWeightKg": 54,
+    "goalWeightKg": 68,
     "trendKg": [
      72.042,
      69.275,
      71.09,
      68.368,
-     67.461
+     68.22
     ]
    },
    "expected": {
     "stepsLb": [
      155,
      150,
-     145,
-     140,
-     135,
-     130,
-     125,
-     120,
-     119.05
+     149.91
     ],
-    "filled": 2,
-    "nextLb": 145,
-    "partial": 0.255,
-    "bestSoFarLb": 148.7,
-    "currentLb": 148.7,
+    "filled": 1,
+    "nextLb": 150,
+    "partial": 0.92,
+    "bestSoFarLb": 150.4,
+    "currentLb": 150.4,
     "showBestMarker": false,
     "fivePercentReached": true
    }
@@ -5243,32 +5207,26 @@
    "name": "goal reached",
    "input": {
     "startWeightKg": 72,
-    "goalWeightKg": 54,
+    "goalWeightKg": 68,
     "trendKg": [
-     72.042,
-     63.379,
-     56.575,
-     54.08,
-     53.944
+     72.009,
+     70.084,
+     68.572,
+     68.018,
+     67.988
     ]
    },
    "expected": {
     "stepsLb": [
      155,
      150,
-     145,
-     140,
-     135,
-     130,
-     125,
-     120,
-     119.05
+     149.91
     ],
-    "filled": 9,
+    "filled": 3,
     "nextLb": null,
     "partial": 1,
-    "bestSoFarLb": 118.9,
-    "currentLb": 118.9,
+    "bestSoFarLb": 149.9,
+    "currentLb": 149.9,
     "showBestMarker": false,
     "fivePercentReached": true
    }
@@ -5277,7 +5235,7 @@
    "name": "from raw weigh-ins via emaTrend (shared), 28 days",
    "input": {
     "startWeightKg": 72,
-    "goalWeightKg": 54,
+    "goalWeightKg": 68,
     "weighIns": [
      {
       "localDate": "2026-12-07",
@@ -5398,13 +5356,7 @@
     "stepsLb": [
      155,
      150,
-     145,
-     140,
-     135,
-     130,
-     125,
-     120,
-     119.05
+     149.91
     ],
     "filled": 1,
     "nextLb": 150,
@@ -6660,9 +6612,10 @@
    "version": "1.6",
    "date": "2026-12-05",
    "changes": [
-    "sampleUser: a new fictional sample (average basis, born 2003-11-23, 191 cm, start 72 kg, goal 54 kg); its targets recomputed with targets.ts: 1,560 kcal, TDEE 2,064.9, protein 95 g, protein day 80 g",
-    "Inputs that follow the sample user are re-based on it: weigh-ins, trend, start and goal (−16 kg, so start→goal is unchanged), the sample's target and TDEE, and lossKgPerWeek at the same %/week; the sample protein week moves with its protein-day line. Every expected output is recomputed by the shared code; each case's outcome (keys, statuses, offers, counts, filled steps) is unchanged",
-    "The heavy-user safety case keeps its own rate. Milestone and protein-day case names follow their new numbers. Still 129 cases"
+    "sampleUser: new fictional weights (start 72 kg, goal 68 kg), keeping the original birth date (1968-11-23) and height; its targets recomputed with targets.ts: 1,350 kcal (the average floor), TDEE 1,854.9, protein 120 g, protein day 100 g",
+    "Inputs that follow the sample user are re-based on it: weigh-ins and start (−16 kg), goal and trend-vs-goal (−2 kg, so each case keeps its distance to the goal), \"goal reached\" mapped start→start and goal→goal, the sample's target and TDEE, lossKgPerWeek at the same %/week, and the sample protein week against its new protein-day line. Every expected output is recomputed by the shared code",
+    "checkIn: the 13 cases that test an eat-less offer (slow, gaining, A33 and A1 offers) start from a 1,500 kcal current target, since −150 from the sample's 1,350 floor target cannot be offered; each still produces the offer its name describes. All other outcomes (keys, statuses, offers, counts) are unchanged",
+    "milestones: the 4 kg start-to-goal gives 3 steps (was 9). \"new low\" now stops short of the goal (150.4 lb: 1 filled, −5% reached). Names follow their new numbers. The heavy-user safety case keeps its own rate. Still 129 cases"
    ]
   },
   {

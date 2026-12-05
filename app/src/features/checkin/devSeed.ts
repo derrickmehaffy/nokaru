@@ -1,7 +1,7 @@
 /**
  * Developer options › "Seed sample weeks" (__DEV__ builds only; K5 device step). Writes four
  * tracking weeks of the check-in vectors' fictional sample user (checkin-vectors.json
- * `sampleUser`: average basis, born 2003-11-23, 191 cm, start 72 kg, goal 54 kg) so this Monday is
+ * `sampleUser`: average basis, born 1968-11-23, 191 cm, start 72 kg, goal 68 kg) so this Monday is
  * a week-4 check-in, on THIS DEVICE ONLY:
  * - the rows are inserted locally with no outbox op, so sync never sends them;
  * - the profile is replaced in the local cache only (setProfile), never PUT; while the sample is
@@ -90,13 +90,14 @@ export function sampleProfile(current: Profile, today: string): Profile {
     ...current,
     formulaBasis: 'average',
     sex: 'average',
-    birthDate: '2003-11-23',
+    birthDate: '1968-11-23',
     heightCm: 191,
     startWeightKg: 72,
-    goalWeightKg: 54,
+    goalWeightKg: 68,
     activityLevel: 'sedentary',
     startDate: addDays(mondayOf(today), -28),
-    calorieTarget: null,
+    // A set target above the floor (the computed one is 1,350), so the week-4 offer can step down
+    calorieTarget: 1500,
     proteinTargetG: null,
     stepsTarget: null,
   };
@@ -134,7 +135,7 @@ export function seedSampleWeeks(db: Db, today: string, opts: { steps?: SampleSte
         rec.rows.dayOffs.push(d);
         continue;
       }
-      const protein = [87, 83, 65, 80, 72, 70][dow];
+      const protein = [107, 103, 85, 100, 92, 90][dow];
       const kcal = [1620, 1460, 1750, 1590, 1380, 1520][dow];
       for (const [slot, share] of [['lunch', 0.45], ['dinner', 0.55]] as const) {
         const m = newClientId();
