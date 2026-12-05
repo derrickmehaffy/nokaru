@@ -2,12 +2,17 @@
  * Reads steps from Health Connect into daily_steps (spec §11).
  *
  * - The first read after connecting (no `lastSyncAt`, or no stored day in the window) takes the
- *   last 30 days: Health Connect's history window from the first grant. Every read after that
+ *   last 30 days: Health Connect keeps all its data, but an app may only read 30 days back from
+ *   before its first grant (later data it can read in full). Every read after that
  *   re-totals from 2 days before the last read's day (at least the last 3 days, because Samsung
  *   Health pushes late), so days the app wasn't opened on are never lost; at most 30 days back.
  * - One upsert per local day (saveDaySteps: update the live row, or create one), each a row plus
- *   its outbox op in one transaction. An unchanged or lower total on a Health Connect day writes
- *   nothing (two phones never ping-pong a day); 0 steps from Health Connect is "no data".
+ *   its outbox op in one transaction. An unchanged total writes nothing; 0 steps from Health
+ *   Connect is "no data". A lower total writes nothing when the stored day came from another
+ *   phone (two phones never ping-pong a day: between devices a day only rises), but a re-total
+ *   from the phone that wrote the stored total may lower it (a duplicate source removed, or the
+ *   priority list changed, in Health Connect): this phone remembers what it last wrote per day
+ *   (healthState `written`), and only a stored total equal to that is its own.
  * - Local dates are the phone's own days (PM ruling): the caller passes the device zone, which is
  *   also the zone Health Connect buckets in (hc.ts timezone caveat), so days are exact.
  * - Runs on foreground and Sync now only (useSyncTriggers, Settings), never in the background in
@@ -27,12 +32,20 @@ import { sampleStepsHere } from './devSample';
 import { hasStepsPermission, MAX_DAYS, stepsByLocalDay } from './hc';
 import { canReadSteps } from './connection';
 import { readHealthState, setHealthState } from './healthState';
+import { readWeights } from './readWeights';
+import { readRecovery } from './recovery/readRecovery';
+import { readSleep } from './sleep/readSleep';
 import { dailySteps } from './schema';
 
-/** The first read's window (Health Connect keeps 30 days of history from the first grant). */
+/**
+ * The first read's window: Health Connect keeps all its data, but reads of data from before the
+ * app's first grant are limited to 30 days back (best-practices §11).
+ */
 export const FIRST_READ_DAYS = 30;
 /** Every later read re-totals this many days. */
 export const RETOTAL_DAYS = 3;
+/** How long this phone remembers what it wrote for a day (past any re-total window). */
+export const WRITTEN_KEEP_DAYS = 40;
 
 const DAY_MS = 86_400_000;
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
@@ -79,6 +92,7 @@ export async function readSteps(db: Db, a: { now: Date; tz: string }): Promise<{
 
   let daysWritten = 0;
   let i = 0;
+  const written: Record<string, number> = { ...readHealthState().written };
   for (const d of days) {
     if (++i > MAX_DAYS) throw new Error('readSteps: read loop over the limit');
     if (d.localDate < from || d.localDate > today) continue;
@@ -87,19 +101,30 @@ export async function readSteps(db: Db, a: { now: Date; tz: string }): Promise<{
     const steps = Math.min(Math.round(d.steps), 100_000);
     const before = stepsForDay(db, d.localDate);
     // Two connected phones can read different totals for one day (their Health Connect priority
-    // lists differ): a Health Connect day only ever rises, so they never undo each other's write.
-    // A typed-in day is replaced; a missing day is created.
-    if (before && before.source === 'health_connect' && steps <= before.steps) continue;
-    saveDaySteps(db, { localDate: d.localDate, steps, source: 'health_connect' });
+    // lists differ): between devices a Health Connect day only rises, so they never undo each
+    // other's write. This phone's own day may go down: its stored total is still exactly what this
+    // phone last wrote (a duplicate source removed, or the priority changed). A typed-in day is
+    // replaced; a missing day is created.
+    if (before && before.source === 'health_connect') {
+      if (steps === before.steps) continue;
+      const own = written[d.localDate] === before.steps;
+      if (steps < before.steps && !own) continue;
+    }
+    // The zone the days were bucketed in (the phone's): stored on the row and sent with it
+    saveDaySteps(db, { localDate: d.localDate, steps, source: 'health_connect', timeZone: a.tz });
+    written[d.localDate] = steps;
     daysWritten += 1;
   }
+  // Remember recent days only
+  const keepFrom = addDays(today, -WRITTEN_KEEP_DAYS);
+  for (const k of Object.keys(written)) if (k < keepFrom) delete written[k];
   // A completed read: Settings shows its time, and the next read only re-totals
-  setHealthState({ lastSyncAt: a.now.toISOString() });
+  setHealthState({ lastSyncAt: a.now.toISOString(), written });
   return { daysWritten };
 }
 
 /**
- * The read the sync triggers run before a foreground flush and Sync now. Null when there is
+ * The reads the sync triggers run before a foreground flush and Sync now (steps, weigh-ins, sleep). Null when there is
  * nothing to read (not connected, or the developer sample steps are here), so the caller can flush
  * at once; otherwise a promise that never rejects (readSteps records `lastSyncAt` after a read).
  * Single-flight: a call while a read is running (a foreground and Sync now together) gets that
@@ -110,7 +135,13 @@ let inFlight: Promise<void> | null = null;
 export function readStepsBeforeSync(db: Db): Promise<void> | null {
   if (inFlight) return inFlight;
   if (!canReadSteps() || sampleStepsHere()) return null;
-  const run = readSteps(db, { now: new Date(clockNow()), tz: deviceTimeZone() })
+  const at = { now: new Date(clockNow()), tz: deviceTimeZone() };
+  // Steps, then scale weigh-ins (P3), sleep nights (P7) and the recovery hint's nights (P11, after
+  // sleep so its nights are there to tie to); each a no-op unless its switch is on
+  const run = readSteps(db, at)
+    .then(() => readWeights(db, at))
+    .then(() => readSleep(db, at))
+    .then(() => readRecovery(db, at))
     .then(() => undefined)
     .catch((e: unknown) => console.warn('health: reading steps failed', e))
     .finally(() => {

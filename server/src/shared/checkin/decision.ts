@@ -31,6 +31,23 @@ export type CheckInDecisionInput = {
   lastTargetChangeDay: number | null;
   /** The tracking day of the last declined offer, if any. */
   lastDeclineDay: number | null;
+  /**
+   * A33: this check-in's steps ramp action (the `stepRamp` result's `action`). Steps are offered
+   * only when it is `'hold'`. Optional for older callers: left out, no steps option is offered.
+   */
+  stepRampAction?: 'raise' | 'hold' | 'offerStepBack';
+  /**
+   * A33: the day-weighted 2-week steps average (the `stepRamp` result's `twoWeekAvg`), or `null`.
+   * Steps are offered only when it is at least `stepsTarget`. Left out or `null`: no steps option.
+   */
+  stepsTwoWeekAvg?: number | null;
+  /**
+   * The goal weight and the current weight trend, in kg (Research #525, A1): with the trend at or
+   * below the goal, a slow or gaining week offers no cut. Optional for older callers: left out, the
+   * check-in behaves as before.
+   */
+  goalWeightKg?: number | null;
+  trendKg?: number | null;
 };
 
 export type SafetyMessage =
@@ -49,6 +66,7 @@ export type NoOfferReason =
   | 'changeTooRecent'
   | 'declinedRecently'
   | 'onTrack'
+  | 'atGoal'
   | 'noOptionLeft';
 
 export type CheckInDecision = {
@@ -96,7 +114,9 @@ function safetyMessages(input: CheckInDecisionInput): { messages: SafetyMessage[
  * The slow offer's options (up to 2):
  * - `decreaseKcal`: `max(target − 150, floor)`; A11: within 150 of the floor it's clamped to it,
  *   at the floor it's left out; A13: never in medication mode;
- * - `increaseSteps`: steps target + 3,000, up to 15,000 (A12: past the 8,000 ramp cap is fine).
+ * - `increaseSteps`: steps target + 3,000, up to 15,000 (A12: past the 8,000 ramp cap is fine);
+ *   A33: only when this check-in's ramp holds (no raise, no step back) and the 2-week average is
+ *   at or above the current steps target. A caller that passes neither gets no steps option.
  */
 function slowOptions(input: CheckInDecisionInput): OfferOption[] {
   const options: OfferOption[] = [];
@@ -105,7 +125,12 @@ function slowOptions(input: CheckInDecisionInput): OfferOption[] {
     const newTarget = Math.max(input.target + C.slowKcalDelta, floor);
     options.push({ kind: 'decreaseKcal', newTarget, delta: newTarget - input.target });
   }
-  if (input.stepsTarget !== null && input.stepsTarget < C.stepsOfferMax) {
+  const stepsHolding =
+    input.stepRampAction === 'hold' &&
+    typeof input.stepsTwoWeekAvg === 'number' &&
+    input.stepsTarget !== null &&
+    input.stepsTwoWeekAvg >= input.stepsTarget;
+  if (stepsHolding && input.stepsTarget !== null && input.stepsTarget < C.stepsOfferMax) {
     const newStepsTarget = Math.min(input.stepsTarget + C.slowStepsDelta, C.stepsOfferMax);
     options.push({ kind: 'increaseSteps', newStepsTarget, delta: newStepsTarget - input.stepsTarget });
   }
@@ -121,7 +146,9 @@ function slowOptions(input: CheckInDecisionInput): OfferOption[] {
  * 4. `changeTooRecent`: A14, the window doesn't start after the last accepted change;
  * 5. `declinedRecently`: A14, declined under 14 days ago (Later needs no state);
  * 6. `onTrack`: `lossPctPerWeek ≥ 0.25`;
- * 7. otherwise slow (gaining included) → `offer.slow`, or `noOptionLeft` when no option remains.
+ * 7. `atGoal` (Research #525, A1): the trend is at or below the goal weight, so a slow or gaining
+ *    week never offers eating less or more steps. The safety messages above still run;
+ * 8. otherwise slow (gaining included) → `offer.slow`, or `noOptionLeft` when no option remains.
  * Pass the unrounded rate (`lossRateExact`): thresholds compare raw values (A5).
  */
 export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
@@ -137,6 +164,7 @@ export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
     return none('declinedRecently');
   }
   if ((rate.lossPctPerWeek ?? 0) >= C.slowPct) return none('onTrack');
+  if (typeof input.goalWeightKg === 'number' && typeof input.trendKg === 'number' && input.trendKg <= input.goalWeightKg) return none('atGoal');
 
   const options = slowOptions(input);
   if (options.length === 0) return none('noOptionLeft');

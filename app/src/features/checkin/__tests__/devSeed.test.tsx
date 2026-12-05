@@ -16,7 +16,11 @@ import { mealEntries, weightEntries } from '@/data/schema';
 import { finishCheckIn, recordIfThen, recordOffer, recordRemove } from '@/features/checkin/complete';
 import { DevSeedRows } from '@/features/checkin/DevSeedRows';
 import { DEV_SAMPLE_KEY, hasSampleWeeks, removeSampleWeeks, seedSampleWeeks } from '@/features/checkin/devSeed';
-import { buildCheckInWeek } from '@/features/checkin/model';
+import { buildCheckInWeek, checkInStepsSource } from '@/features/checkin/model';
+import { applyStepsAtCheckIn, canTryAutoSteps, clearStepsAutoMarks, markAutoSteps, STEPS_AUTO_KEY } from '@/features/checkin/stepsTarget';
+import { saveDaySteps } from '@/features/health/data';
+import { DEV_STEPS_KEY, sampleStepsHere } from '@/features/health/devSample';
+import { dailySteps } from '@/features/health/schema';
 import { checkIns } from '@/features/checkin/schema';
 import { queueProfileChange } from '@/features/checkin/profileSync';
 import { useNetwork } from '@/state/network';
@@ -52,6 +56,7 @@ const dev = globalThis as unknown as { __DEV__: boolean };
 beforeEach(() => {
   db = createMemoryDb();
   Storage.removeItemSync(DEV_SAMPLE_KEY);
+  Storage.removeItemSync(DEV_STEPS_KEY);
   clearProfilePatch();
   useSession.setState({ role: 'Member', expired: false });
   useProfile.setState({ profile: OWN });
@@ -74,7 +79,7 @@ describe('Seed sample weeks (dev builds)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(db.select().from(weightEntries).all()).toHaveLength(28);
     const p = useProfile.getState().profile!;
-    expect(p).toMatchObject({ startDate: '2026-11-02', formulaBasis: 'male', startWeightKg: 100, goalWeightKg: 82, heightCm: 178 });
+    expect(p).toMatchObject({ startDate: '2026-11-02', formulaBasis: 'average', startWeightKg: 88, goalWeightKg: 70, heightCm: 191 });
     // The owner's own settings stay
     expect(p).toMatchObject({ units: 'metric', timezone: 'UTC', theme: 'dark' });
 
@@ -87,9 +92,9 @@ describe('Seed sample weeks (dev builds)', () => {
   it('while the sample is here an Accept is queued (pending) but never sent; Remove discards it', async () => {
     seedSampleWeeks(db, '2026-11-30');
     const answer = { weekOf: '2026-11-30', card: 'offer' as const, base: {}, answer: { adjustmentResponse: 'accepted' } };
-    await expect(queueProfileChange(db, { calorieTarget: 1680 }, answer)).resolves.toBe('pending');
+    await expect(queueProfileChange(db, { calorieTarget: 1400 }, answer)).resolves.toBe('pending');
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(useProfile.getState().profile?.calorieTarget).toBe(1680);
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1400);
     expect(db.select().from(checkIns).all()).toEqual([]);
     removeSampleWeeks(db);
     expect(useProfilePatch.getState().record).toBeNull();
@@ -123,6 +128,62 @@ describe('Seed sample weeks (dev builds)', () => {
     expect(db.select().from(weightEntries).all()).toHaveLength(0);
     expect(db.select().from(mealEntries).all().map((m) => m.description)).toEqual(['my own meal']);
     expect(useProfile.getState().profile).toEqual(OWN);
+  });
+
+  it('with steps: 28 local days and a starting target, so the week-4 check-in shows that steps state; nothing leaves the device', () => {
+    for (const [variant, expected] of [
+      ['baseline', { kind: 'baselineSet', stepsTarget: 6000 }],
+      ['raise', { kind: 'raised', from: 6000, to: 7000 }],
+      ['stepBack', { kind: 'stepBackOffer', from: 8000, to: 7000 }],
+    ] as const) {
+      seedSampleWeeks(db, '2026-11-30', { steps: variant });
+      expect(db.select().from(dailySteps).all()).toHaveLength(28);
+      expect(listOps(db)).toEqual([]);
+      // Registered as sample steps: readSteps and the clash merge leave them alone (PR 13)
+      expect(sampleStepsHere()).toBe(true);
+      const p = useProfile.getState().profile!;
+      const week = buildCheckInWeek(db, { today: '2026-11-30', profile: p, steps: checkInStepsSource(db) })!;
+      expect(applyStepsAtCheckIn({ inputs: week.inputs.steps })).toEqual(expected);
+    }
+    removeSampleWeeks(db);
+    expect(db.select().from(dailySteps).all()).toHaveLength(0);
+    expect(sampleStepsHere()).toBe(false);
+    expect(useProfile.getState().profile).toEqual(OWN);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('Remove puts the automatic steps marker back as it was before the seed, so a re-seed in the same week applies again', () => {
+    clearStepsAutoMarks();
+    markAutoSteps('2026-10-26');
+    const before = Storage.getItemSync(STEPS_AUTO_KEY);
+    seedSampleWeeks(db, '2026-11-30', { steps: 'raise' });
+    // The sample's raise was tried this week (as the sheet would)
+    markAutoSteps('2026-11-30');
+    expect(canTryAutoSteps('2026-11-30')).toBe(false);
+    removeSampleWeeks(db);
+    expect(Storage.getItemSync(STEPS_AUTO_KEY)).toBe(before);
+    expect(canTryAutoSteps('2026-11-30')).toBe(true);
+    expect(canTryAutoSteps('2026-10-26')).toBe(false);
+
+    // With no marker before the seed, Remove leaves none
+    clearStepsAutoMarks();
+    seedSampleWeeks(db, '2026-11-30', { steps: 'baseline' });
+    markAutoSteps('2026-11-30');
+    seedSampleWeeks(db, '2026-11-30', { steps: 'raise' });
+    expect(canTryAutoSteps('2026-11-30')).toBe(true);
+    removeSampleWeeks(db);
+    expect(Storage.getItemSync(STEPS_AUTO_KEY)).toBeNull();
+  });
+
+  it('seeding with steps refuses while Health Connect sample steps are here, and never overwrites a real day', () => {
+    Storage.setItemSync(DEV_STEPS_KEY, JSON.stringify({ rows: [] }));
+    expect(() => seedSampleWeeks(db, '2026-11-30', { steps: 'raise' })).toThrow(/sample steps/);
+    Storage.removeItemSync(DEV_STEPS_KEY);
+    saveDaySteps(db, { localDate: '2026-11-10', steps: 1234, source: 'health_connect' });
+    seedSampleWeeks(db, '2026-11-30', { steps: 'raise' });
+    expect(db.select().from(dailySteps).all()).toHaveLength(28);
+    removeSampleWeeks(db);
+    expect(db.select().from(dailySteps).all().map((d) => d.steps)).toEqual([1234]);
   });
 
   it('the row shows in a dev build', async () => {

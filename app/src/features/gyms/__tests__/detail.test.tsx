@@ -22,9 +22,11 @@ import { createDraft, DRAFT_KEY, saveDraft } from '@/features/gym/draft';
 import { lastUsedBySlot } from '@/features/gym/lastUsed';
 import { createGym, listGyms, updateGym } from '@/features/gyms/data';
 import { deviceCurrency, firstWeekday, uses24hClock } from '@/features/gyms/locale';
+import { UNDO_TOAST_MS } from '@/features/gyms/notice';
 import { gyms, type GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 
 jest.mock('@/auth/client', () => ({
   getMe: jest.fn(() => Promise.reject(new Error('offline'))),
@@ -68,7 +70,9 @@ function Root() {
   return (
     <ThemeProvider>
       <DbProvider db={db}>
-        <Stack screenOptions={{ headerShown: false }} />
+        <SheetRoot>
+          <Stack screenOptions={{ headerShown: false }} />
+        </SheetRoot>
       </DbProvider>
     </ThemeProvider>
   );
@@ -380,7 +384,8 @@ describe('Gym detail', () => {
     expect(screen.getByRole('button', { name: 'Change' })).toBeOnTheScreen();
   });
 
-  it('with no screen reader, the toast with Change goes after 6 s', async () => {
+  it('with no screen reader, the toast with Change is still up at 9.9 s and goes after 10 s (UNDO_TOAST_MS)', async () => {
+    expect(UNDO_TOAST_MS).toBe(10_000);
     const a = addGym('Downtown');
     addGym('Hotel', { preset: 'hotel' });
     await openDetail(a);
@@ -388,7 +393,12 @@ describe('Gym detail', () => {
     await fireEvent.press(within(screen.getByTestId('gym-delete-panel')).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Hotel is now your default')).toBeOnTheScreen();
     await act(async () => {
-      jest.advanceTimersByTime(6300);
+      jest.advanceTimersByTime(9_900);
+    });
+    expect(screen.getByText('Hotel is now your default')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Change' })).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(100);
     });
     expect(screen.queryByText('Hotel is now your default')).toBeNull();
   });
@@ -403,9 +413,9 @@ describe('Gym detail', () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
       await fireEvent.press(within(screen.getByTestId('gym-delete-panel')).getByRole('button', { name: 'Delete' }));
       expect(await screen.findByText('Hotel is now your default')).toBeOnTheScreen();
-      // Past the 6 s a toast with an action normally stays for (renderRouter's fake timers).
+      // Well past the 10 s a toast with an action normally stays for (renderRouter's fake timers).
       await act(async () => {
-        jest.advanceTimersByTime(6300);
+        jest.advanceTimersByTime(UNDO_TOAST_MS * 3);
       });
       expect(screen.getByText('Hotel is now your default')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: 'Change' })).toBeOnTheScreen();
@@ -462,5 +472,65 @@ describe('Gym detail', () => {
       expect(s.minHeight as number).toBeGreaterThanOrEqual(48);
     }
     expect(screen.getByText(/Renews Mar 10, 2027/)).toBeOnTheScreen();
+  });
+});
+
+describe('sheets are modal for screen readers by default (no screen wiring)', () => {
+  const hidden = { includeHiddenElements: true };
+  const app = () => screen.getByTestId('sheet-root-content', hidden);
+
+  it.each([
+    ['a bottom sheet on the cover', 360, 840],
+    ['a side sheet over the detail pane at 752', 752, 835],
+  ])('the delete-gym sheet, %s, hides everything behind it until Cancel', async (_name, width, height) => {
+    setDims({ width, height });
+    const g = addGym('Downtown');
+    await openDetail(g);
+    expect(app().props.importantForAccessibility).toBe('auto');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete gym' }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(app().props.accessibilityElementsHidden).toBe(true);
+    // A screen reader stays in the sheet: neither the detail nor (at 752) the list is reachable.
+    expect(screen.queryByRole('button', { name: 'Delete gym' })).toBeNull();
+    expect(screen.queryByTestId(`gym-row-${g.clientId}`)).toBeNull();
+    expect(screen.getByRole('header', { name: 'Downtown' })).toBeOnTheScreen();
+    const sheet = screen.getByTestId('gym-delete-panel');
+    await fireEvent.press(within(sheet).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('gym-delete-panel', hidden)).toBeNull();
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByRole('button', { name: 'Delete gym' })).toBeOnTheScreen();
+    expect(row(g.clientId).deletedAt).toBeNull();
+  });
+
+  it('an editor in the right pane at 752 is not modal (the list beside it stays reachable); on the cover it is', async () => {
+    setDims({ width: 752, height: 835 });
+    const g = addGym('Downtown');
+    await openDetail(g);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a location' }));
+    expect(editor()).toBeOnTheScreen();
+    expect(app().props.importantForAccessibility).toBe('auto');
+    expect(screen.getByTestId(`gym-row-${g.clientId}`)).toBeOnTheScreen();
+    // The detail rows under the pane editor (the pane it covers) are hidden; the list beside isn't.
+    expect(screen.queryByTestId(`gym-detail-${g.clientId}`)).toBeNull();
+    expect(screen.getByTestId(`gym-detail-${g.clientId}`, hidden)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Delete gym' })).toBeNull();
+    expect(within(editor()).getByLabelText('Location')).toBeOnTheScreen();
+    await fireEvent.changeText(within(editor()).getByLabelText('Location'), 'By the river');
+    // Folded, the same editor is a bottom sheet over the detail: modal, with the text kept.
+    await act(async () => setDims({ width: 360, height: 840 }));
+    expect(app().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(within(editor()).getByLabelText('Location').props.value).toBe('By the river');
+  });
+
+  it('the detail rows the pane editor covered are reachable again once it closes', async () => {
+    setDims({ width: 752, height: 835 });
+    const g = addGym('Downtown');
+    await openDetail(g);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a location' }));
+    expect(screen.queryByRole('button', { name: 'Delete gym' })).toBeNull();
+    await fireEvent.press(within(editor()).getByRole('button', { name: 'Back' }));
+    expect(screen.queryByTestId('gym-editor-panel', hidden)).toBeNull();
+    expect(screen.getByTestId(`gym-detail-${g.clientId}`)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Delete gym' })).toBeOnTheScreen();
   });
 });

@@ -1,0 +1,203 @@
+name: release-launch-gate
+
+# The release launch gate on pull requests that change the app's native configuration: build the
+# minified release APK exactly as release-apk.yml's `build` job does (unsigned, no secret), then
+# cold-start a throwaway-signed copy on an emulator (app/scripts/ci-launch-gate.sh). v1.2.0 shipped
+# an R8 start-up crash that only a minified release APK could show, from a dependency change
+# (#121). Not a required check (it is path-filtered); release-apk.yml enforces the same gate before
+# any APK can be signed.
+
+on:
+  pull_request:
+    paths:
+      - app/app.config.ts
+      - app/plugins/**
+      - app/modules/**
+      - app/package.json
+      - app/package-lock.json
+      - app/scripts/ci-launch-gate.sh
+      - app/scripts/release-smoke.sh
+      - app/scripts/release-smoke.selftest.sh
+      - app/scripts/adb-emu.sh
+      - app/scripts/adb-emu.selftest.sh
+      - .github/workflows/release-launch-gate.yml
+      - .github/workflows/release-apk.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-launch-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launch-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    defaults:
+      run:
+        working-directory: app
+    env:
+      # As in release-apk.yml: the release guard (app/plugins/withReleaseGuard.js) requires exactly
+      # this URL for a release build. The app never signs in during the gate.
+      EXPO_PUBLIC_SERVER_URL: https://api.nokaru.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Clean checkout (no .env files, no dev flags)
+        run: |
+          bash ../scripts/release/env-files.sh .
+          for flag in NOKARU_ALLOW_DEV_HTTP EXPO_PUBLIC_ALLOW_DEV_HTTP NOKARU_DEV_CLIENT NOKARU_HC_DEV_WRITE NOKARU_QA; do
+            if [ -n "${!flag+x}" ]; then
+              echo "::error::$flag is set: it is a dev-only flag."
+              exit 1
+            fi
+          done
+          echo "EXPO_PUBLIC_GIT_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # The gate scripts' own tests (stub adb, no device): adb-emu.sh refuses anything but an
+      # emulator, and release-smoke.sh's exit codes are what the verdict below relies on
+      - name: Gate script self-tests
+        run: |
+          bash scripts/adb-emu.selftest.sh
+          bash scripts/release-smoke.selftest.sh
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Prebuild
+        run: npx expo prebuild -p android --clean --no-install
+
+      # The qa build type (app/plugins/withQaBuildType.js) exists only in a local qa (NOKARU_QA)
+      # prebuild: a release prebuild must not have it
+      - name: No qa build type
+        run: |
+          if grep -q 'nokaru: qa build type' android/app/build.gradle; then
+            echo "::error::The release prebuild has the qa build type: NOKARU_QA must not be set."
+            exit 1
+          fi
+
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: assembleRelease (unsigned, minified)
+        working-directory: app/android
+        run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true
+
+      # Proof for release builds of an older ref (v1.2.2 was cut from v1.2.1, before these scripts
+      # existed): the APK is built, so take the gate scripts out of the checked-out app tree. The
+      # gate below must still run, from .gate-tools (the workflow's commit), as release-apk.yml does.
+      - name: Simulate a release ref without the gate scripts
+        working-directory: .
+        run: rm -f app/scripts/ci-launch-gate.sh app/scripts/release-smoke.sh app/scripts/adb-emu.sh
+
+      # The gate's scripts come from the workflow's own commit, as in release-apk.yml (here that is the
+      # PR's commit, so this also exercises the same mechanism release builds use).
+      - name: Gate scripts from the workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .gate-tools
+          sparse-checkout: app/scripts
+          persist-credentials: false
+
+      - name: The gate scripts are there
+        working-directory: .
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          for f in ci-launch-gate.sh release-smoke.sh adb-emu.sh; do
+            if [ ! -f ".gate-tools/app/scripts/$f" ]; then
+              echo "::error::Launch gate: .gate-tools/app/scripts/$f is missing at the workflow's commit ${WORKFLOW_SHA:-unknown}. The launch check can't run, so the build fails."
+              exit 1
+            fi
+          done
+          echo "Gate scripts from ${WORKFLOW_SHA:-unknown}"
+
+      - name: Enable KVM for the emulator
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          echo "SYSIMG_DIR=$ANDROID_HOME/system-images/android-35/google_apis/x86_64" >> "$GITHUB_ENV"
+
+      # The system image is cached: v1.2.2's first gate run failed downloading it ("Error reading
+      # Zip content"). It only boots the emulator; the APK was already uploaded and its sha256
+      # recorded above, so a bad cache can't change what `sign` signs.
+      - name: Cache the emulator system image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.SYSIMG_DIR }}
+          key: launch-gate-sysimg-android-35-google_apis-x86_64-v1
+
+      # Fails closed: a crash or a failed install is the verdict (never retried); "no result" means
+      # the emulator or the gate's setup failed, which is retried once on a fresh image, then fails
+      # the job. The launch check is never skipped.
+      - name: Launch gate, attempt 1 (cold start on an emulator)
+        id: gate1
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          # Shorter on attempt 1, so a stuck emulator reaches the retry sooner
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash .gate-tools/app/scripts/ci-launch-gate.sh app/android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/launch-gate-1.result"
+
+      - name: Did attempt 1 run the launch check?
+        id: after1
+        working-directory: .
+        run: |
+          if [ -s "$RUNNER_TEMP/launch-gate-1.result" ]; then
+            echo "ran=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The emulator or the gate's setup failed on attempt 1; retrying once on a fresh system image."
+            echo "ran=false" >> "$GITHUB_OUTPUT"
+            rm -rf "$SYSIMG_DIR" "$HOME/.android/avd"
+          fi
+
+      - name: Launch gate, attempt 2 (the emulator didn't start on attempt 1)
+        if: steps.after1.outputs.ran == 'false'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash .gate-tools/app/scripts/ci-launch-gate.sh app/android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/launch-gate-2.result"
+
+      - name: Launch gate verdict
+        working-directory: .
+        run: |
+          result=""
+          for n in 1 2; do
+            if [ -s "$RUNNER_TEMP/launch-gate-$n.result" ]; then result=$(cat "$RUNNER_TEMP/launch-gate-$n.result"); fi
+          done
+          case "$result" in
+            ok) echo "Launch gate: the release APK cold-started with no crash." ;;
+            crash)
+              echo "::error::Launch gate: THE APP CRASHED at start-up on the emulator. See the 'Launch gate' step log (release-smoke) for the stack."
+              exit 1 ;;
+            install)
+              echo "::error::Launch gate: THE APK DIDN'T INSTALL on the emulator (signature, parse or SDK error). See the 'Launch gate' step log (release-smoke). This is not an emulator failure, so it wasn't retried."
+              exit 1 ;;
+            *)
+              echo "::error::Launch gate: THE EMULATOR DIDN'T START (two attempts), so the launch check did not run. Failing closed; re-run the job. This is not an app crash."
+              exit 1 ;;
+          esac

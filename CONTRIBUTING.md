@@ -40,7 +40,8 @@ node --test .github/scripts/*.test.mjs   # the PR title and label scripts
 ```
 
 - `npm run test:tz` (app and server) runs the date tests in several time zones. Run it when you
-  touch dates, days or week boundaries.
+  touch dates, days or week boundaries. The app's zones include America/Los_Angeles, behind UTC,
+  and CI also runs the whole app suite there (`app-tests-owner-tz`).
 - New behaviour comes with a test; a bug fix comes with a test that fails without it.
 - **Checks:** every PR runs `app-checks`, `server-checks` and `pr-title`. All three must pass
   before merging.
@@ -50,7 +51,8 @@ node --test .github/scripts/*.test.mjs   # the PR title and label scripts
 - One change per PR, small enough to review in one sitting.
 - Fill in the PR template: what changed, how you tested it, screenshots for UI changes.
 - **PRs are squash-merged.** Your branch's commits can be messy; the PR title is what lands on
-  `main`.
+  `main`. The one exception is a release PR (`release/vX.Y.Z` → main), which is merged with a merge
+  commit after it's published ([docs/release-github.md](docs/release-github.md)).
 - **No secrets and no personal data,** anywhere: code, tests, fixtures, screenshots, logs or the PR
   text. Use made-up names and values in tests, and redact real ones from screenshots and logs.
   That includes health data: weights, meals, steps.
@@ -70,8 +72,8 @@ type(scope)!: subject
   Leave it out when a change spans several areas.
 - **`!`** (optional), right before the colon, marks a breaking change. A `BREAKING CHANGE:` line
   in the PR description does the same.
-- **subject:** what the change does, starting with a lowercase letter, with no full stop at the
-  end. One space after the colon.
+- **subject:** what the change does, starting with a lowercase letter or an acronym of 2 to 5
+  capitals (`APK`, `MCP`), with no full stop at the end. One space after the colon.
 - **72 characters at most**, the whole title.
 
 | Good | Not accepted, and why |
@@ -81,6 +83,7 @@ type(scope)!: subject
 | `feat(server)!: remove the v0 sync cursor` | `feat(ui): new chart` (`ui` isn't a scope) |
 | `docs: explain the release checklist` | `Fix the release checklist` (no type) |
 | `chore(deps): bump astro to 7.5.0` | `chore(deps):bump astro` (no space after the colon) |
+| `fix(app): APK install note` | `fix(app): Apk install note` (capital that isn't an acronym) |
 
 Fix a failing title by editing it on the PR: the check runs again on its own.
 

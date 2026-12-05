@@ -89,13 +89,19 @@ it('a server-side fallback is charged per attempt, the rescue at the serving mod
 });
 
 it('a reservation for a model with fallbacks covers a full rescue at the dearest price', async () => {
-  const slow = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  const slow = fakeAnthropicWithLatency(1500, { kind: 'ok', output: burgerEstimate });
   getStrapi()
     .service('api::estimator.estimator')
     .use(createEstimator({ client: slow.client, model: 'claude-sonnet-5-5' }));
   const pending = request().post(MEALS).set(as(member.token)).send({ data: meal() }).then((r) => r);
-  await new Promise((r) => setTimeout(r, 150));
-  const [reserved] = await usageRows().findMany({});
+  // The reservation is written before the (slow) model call: wait for it rather than a fixed time,
+  // which a slower database (Postgres) can overrun
+  let reserved: { costUsd: unknown } | undefined;
+  for (let waited = 0; !reserved && waited < 1200; waited += 25) {
+    [reserved] = await usageRows().findMany({});
+    if (!reserved) await new Promise((r) => setTimeout(r, 25));
+  }
+  if (!reserved) throw new Error('no reservation while the estimate was running');
   // 4,000 in / 8,000 out at Sonnet 5.5 ($0.088) + the same at the dearest listed ($0.22)
   expect(Number(reserved.costUsd)).toBeCloseTo(0.088 + 0.22, 6);
   await pending;
@@ -169,6 +175,50 @@ it('restaurantPortion update re-estimates', async () => {
 
   // Unchanged (already true): no new estimate
   await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+  expect(fake.calls).toHaveLength(1);
+});
+
+it('concurrent restaurantPortion updates of one entry re-estimate once: 1 call, 1 ledger row, every answer 200', async () => {
+  const created = await request()
+    .post(MEALS)
+    .set(as(member.token))
+    .send({ data: meal({ calories: 620, proteinG: 32, items: burgerEstimate.items, source: 'manual' }) });
+  expect(await usageRows().count()).toBe(0);
+  const bigger = { ...burgerEstimate, items: [{ name: 'Restaurant cheeseburger', portion: '1 large', calories: 900, proteinG: 45 }] };
+  fake = fakeAnthropicWithLatency(300, { kind: 'ok', output: bigger });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+
+  const put = () => request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+  const results = await Promise.all(Array.from({ length: 5 }, put));
+  expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+  expect(fake.calls).toHaveLength(1);
+  expect(await usageRows().count()).toBe(1);
+  for (const r of results) expect(r.body.data).toMatchObject({ restaurantPortion: true, calories: 900, proteinG: 45, estimateStatus: 'done' });
+
+  // A retry after it finished: still no second call
+  expect((await put()).status).toBe(200);
+  expect(fake.calls).toHaveLength(1);
+});
+
+it("another user's concurrent update of the entry never estimates it or waits forever", async () => {
+  const other = await createUser({ role: 'Member' });
+  const created = await request()
+    .post(MEALS)
+    .set(as(member.token))
+    .send({ data: meal({ calories: 620, proteinG: 32, items: burgerEstimate.items, source: 'manual' }) });
+  fake = fakeAnthropicWithLatency(300, { kind: 'ok', output: burgerEstimate });
+  getStrapi()
+    .service('api::estimator.estimator')
+    .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+  const path = `${MEALS}/${created.body.data.documentId}`;
+  const [mine, theirs] = await Promise.all([
+    request().put(path).set(as(member.token)).send({ data: { restaurantPortion: true } }),
+    request().put(path).set(as(other.token)).send({ data: { restaurantPortion: true } }),
+  ]);
+  expect(mine.status).toBe(200);
+  expect(theirs.status).toBe(404);
   expect(fake.calls).toHaveLength(1);
 });
 
@@ -352,6 +402,43 @@ it('a duplicate clientId is a 409 and is not estimated again', async () => {
   expect(fake.calls).toHaveLength(1);
 });
 
+describe('a retried create whose clientId is in flight: never a 409 for a meal that doesn’t exist', () => {
+  afterEach(() => {
+    delete process.env.IN_FLIGHT_WAIT_MS;
+  });
+
+  it('an estimate billed but no meal saved (the first save failed): saved unestimated, billed once, not 409', async () => {
+    process.env.IN_FLIGHT_WAIT_MS = '300';
+    const data = meal();
+    const owner = await userRow(member.documentId);
+    await usageRows().create({ data: { owner: owner.id, clientId: data.clientId, month: thisMonth(), localDate: todayUtc(), inputTokens: 900, outputTokens: 120, costUsd: 0.001, model: 'x' } });
+    const before = await usageRows().count();
+    const res = await request().post(MEALS).set(as(member.token)).send({ data });
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ clientId: data.clientId, estimateStatus: 'failed', estimateError: 'model', calories: null });
+    expect(fake.calls).toHaveLength(0);
+    expect(await usageRows().count()).toBe(before);
+  });
+
+  it('a retry while the first is still estimating waits for its row and answers 409 (the storm above, slower)', async () => {
+    fake = fakeAnthropicWithLatency(1_000, { kind: 'ok', output: burgerEstimate });
+    getStrapi()
+      .service('api::estimator.estimator')
+      .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+    const data = meal();
+    // supertest starts a request only once it's awaited or then'd
+    const first = request().post(MEALS).set(as(member.token)).send({ data }).then((r) => r);
+    await new Promise((r) => setTimeout(r, 200));
+    const retry = await request().post(MEALS).set(as(member.token)).send({ data });
+    expect((await first).status).toBe(201);
+    expect(retry.status).toBe(409);
+    expect(fake.calls).toHaveLength(1);
+    const rows = await getStrapi().db.query('api::meal-entry.meal-entry').findMany({ where: { clientId: data.clientId } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].estimateStatus).toBe('done');
+  });
+});
+
 async function userRow(documentId: string): Promise<{ id: number }> {
   return getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId } });
 }
@@ -399,6 +486,18 @@ describe('a failed estimate never erases what the user entered (data-loss fix)',
     const { answer, stored } = await reEstimateFailing(setup);
     for (const row of [answer, stored]) {
       expect(row).toMatchObject({ ...kept, estimateStatus: 'failed', estimateError: error, restaurantPortion: true });
+    }
+  });
+
+  it("the model's notes from an earlier estimate survive a failed re-estimate", async () => {
+    useFake({ kind: 'ok', output: burgerEstimate });
+    const created = await request().post(MEALS).set(as(member.token)).send({ data: meal() });
+    expect(created.body.data.notes).toMatch(/quarter-pound/);
+    useFake({ kind: 'throw' });
+    const res = await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(member.token)).send({ data: { restaurantPortion: true } });
+    const stored = await request().get(`${MEALS}/${created.body.data.documentId}`).set(as(member.token));
+    for (const row of [res.body.data, stored.body.data]) {
+      expect(row).toMatchObject({ notes: created.body.data.notes, calories: created.body.data.calories, estimateStatus: 'failed', estimateError: 'model' });
     }
   });
 

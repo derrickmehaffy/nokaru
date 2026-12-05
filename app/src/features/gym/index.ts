@@ -2,6 +2,7 @@
 export { GymDayScreen, type GymDayScreenProps } from './GymDayScreen';
 export { InclineWalkScreen, type InclineWalkScreenProps } from './InclineWalkScreen';
 export { MoveSummary } from './MoveSummary';
+export { PlanPreview, type PlanPreviewProps } from './PlanPreview';
 export { ReadinessGate, ReadinessFlow } from './ReadinessGate';
 export {
   saveSession,

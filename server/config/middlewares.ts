@@ -11,8 +11,12 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   // gzip/br for JSON over 1 KB (harmless if Strapi Cloud's proxy also compresses)
   { name: 'strapi::compression', config: { threshold: 1024 } },
   'strapi::security',
-  // Only PUBLIC_URL (and localhost outside production): not every Origin, as the default reflects
-  { name: 'strapi::cors', config: { origin: corsOrigins({ PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) } },
+  // Only the public URL (src/lib/public-url.ts; and localhost outside production): not
+  // every Origin, as the default reflects
+  {
+    name: 'strapi::cors',
+    config: { origin: corsOrigins({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), CLOUD_APP_URL: env('CLOUD_APP_URL', ''), PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) },
+  },
   'strapi::poweredBy',
   'strapi::query',
   // One photo is at most 4 MB (lib/image MAX_IMAGE_BYTES): refused while uploading, not after.
@@ -29,6 +33,8 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   'strapi::public',
   // EU-001: one constant body for every successful sign-up (no account enumeration)
   'global::sign-up-constant-body',
+  // SEC-041b: a user with two-factor on uses the API only from a session that passed it
+  'global::two-factor-required',
   'global::well-known',
 ];
 

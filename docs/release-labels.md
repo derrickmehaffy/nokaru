@@ -31,6 +31,8 @@ commit on `main` from now on has a valid type.
   its own. To override the title, add the label you want; to go back to the title's, remove yours.
 - **A title edit updates the labels:** `fix(app)` → `feat(server)` swaps `semver:patch` and
   `area:app` for `semver:minor` and `area:server`.
+- **A label with no `labeled` event** (rare: events can be missing) counts as the bot's, except a
+  `semver:*` label that differs from the title's: that one counts as set by hand, and wins.
 - **An invalid title changes nothing.** The `pr-title` check says what to fix.
 - **Fork PRs are skipped.** Their token is read-only; the PM adds the labels by hand.
 - The script runs from the PR's **base** commit, so a PR can't change the code that holds the
@@ -60,8 +62,10 @@ Besides the release labels there are `security`, `blocked`, `accessibility` and 
 - **release-publish** closes the milestone once the tag and the GitHub Release exist.
 - People can assign a milestone early to mark a PR as "wanted in this release". The pipeline
   doesn't need that: it assigns from the merged range.
-- A PR merged after release-prepare ran but before release-publish isn't in the release. Leave it
-  without a milestone (or on the next one); it goes in the next range.
+- A PR merged after release-prepare ran isn't in the release: the release is cut on its own
+  branch, `release/vX.Y.Z`. Leave it without a milestone (or on the next one); it goes in the next
+  range. **The exception is a fix cherry-picked into the release branch.** Put its main PR on the
+  release's milestone too; the next release-prepare then skips it as already shipped.
 
 `gh` has no milestone subcommand; use the REST API, with the workflow's token
 (`issues: write` is needed to set a milestone on a PR):

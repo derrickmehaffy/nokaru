@@ -1,7 +1,12 @@
 // Run with: node --test .github/scripts/*.test.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTitle, desiredLabels, planLabels, lastAddedBy, bodyIsBreaking, TYPES, SCOPES } from './pr-title.mjs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseTitle, desiredLabels, planLabels, lastAddedBy, bodyIsBreaking, commandMessage, TYPES, SCOPES } from './pr-title.mjs';
 
 describe('parseTitle: valid titles', () => {
   for (const title of [
@@ -18,6 +23,14 @@ describe('parseTitle: valid titles', () => {
     'perf(shared): cache the exercise library index',
     'fix(app): `nokaru://` links only navigate',
     'fix: 3 fixes to the offline queue',
+    'fix(app): APK install note',
+    'feat(mcp): MCP consent copy',
+    'docs: AGPL notes for self-hosting',
+    'fix(server): HTTP 429 when the estimate budget runs out',
+    'fix: CI',
+    'docs(site): WCAG notes',
+    'fix(app): OTP-code input keeps focus',
+    'fix(app): APK/AAB naming',
   ]) {
     it(title, () => {
       const t = parseTitle(title);
@@ -55,6 +68,11 @@ describe('parseTitle: invalid titles', () => {
     ['feat(ui): x', /`ui` isn't a scope/],
     ['feat(): x', /Empty `\(\)`/],
     ['feat(app): Daily steps', /lowercase letter/],
+    ['fix(app): A note', /lowercase letter/],
+    ['fix(app): APKs install', /lowercase letter/],
+    ['fix(app): ABCDEF is too long', /lowercase letter/],
+    ['fix(app): Oauth sign-in', /lowercase letter/],
+    ['fix(app): OAuth sign-in', /lowercase letter/],
     ['feat(app): daily steps.', /full stop/],
     ['feat(app):daily steps', /Use the form/],
     ['feat(app):  daily steps', /exactly one space/],
@@ -160,8 +178,17 @@ describe('planLabels', () => {
     assert.deepEqual(plan(['security', 'blocked', 'needs-owner'], { security: BOT }, 'fix: x'), { add: ['semver:patch'], remove: [] });
   });
 
-  it('a managed label with no labeled event counts as the bot\'s', () => {
-    assert.deepEqual(plan(['semver:patch'], {}, 'feat: x'), { add: ['semver:minor'], remove: ['semver:patch'] });
+  it('a semver label with no labeled event that matches the title counts as the bot\'s', () => {
+    assert.deepEqual(plan(['semver:minor'], {}, 'feat: x'), { add: [], remove: [] });
+  });
+
+  it('a semver label with no labeled event that differs from the title counts as set by hand', () => {
+    assert.deepEqual(plan(['semver:patch'], {}, 'feat: x'), { add: [], remove: [] });
+    assert.deepEqual(plan(['semver:major'], {}, 'docs: x'), { add: ['changelog:skip'], remove: [] });
+  });
+
+  it('a non-semver managed label with no labeled event counts as the bot\'s', () => {
+    assert.deepEqual(plan(['area:app'], {}, 'fix(server): x'), { add: ['semver:patch', 'area:server'], remove: ['area:app'] });
   });
 });
 
@@ -175,5 +202,41 @@ describe('lastAddedBy', () => {
       { event: 'labeled', label: { name: 'area:app' }, actor: { login: 'github-actions[bot]' } },
     ];
     assert.deepEqual(lastAddedBy(events), { 'semver:minor': 'owner', 'area:app': 'github-actions[bot]' });
+  });
+});
+
+describe('SEC-074: a title cannot inject workflow commands', () => {
+  const evil = 'fix(app\n::add-mask::x\n): y';
+
+  it('a multi-line title gets only the one-line error; nothing else is parsed from it', () => {
+    const t = parseTitle(evil);
+    assert.deepEqual(t.errors, ['The title must be one line.']);
+    assert.deepEqual([t.ok, t.type, t.scope, t.subject], [false, null, null, null]);
+    assert.deepEqual(parseTitle('fix: a\r::warning::b').errors, ['The title must be one line.']);
+  });
+
+  it('commandMessage escapes %, CR and LF', () => {
+    assert.equal(commandMessage('a%b\r\n::add-mask::x'), 'a%25b%0D%0A::add-mask::x');
+    assert.equal(commandMessage('%0A'), '%250A', 'an already-escaped sequence stays literal');
+  });
+
+  it('the check prints every error as one ::error line, never a new command', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pr-title-'));
+    try {
+      for (const title of [evil, 'fix(a%0A::add-mask::x): y']) { // the second: a literal %0A the runner would decode
+        const event = join(dir, 'event.json');
+        writeFileSync(event, JSON.stringify({ pull_request: { number: 1, title, body: '' } }));
+        const r = spawnSync(process.execPath, [fileURLToPath(new URL('./pr-title.mjs', import.meta.url)), 'check'],
+          { encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_EVENT_PATH: event } });
+        assert.equal(r.status, 1, r.stderr);
+        const lines = r.stdout.split('\n').filter(Boolean);
+        assert.ok(lines.length > 0);
+        for (const l of lines) assert.match(l, /^::error title=PR title::/, l);
+        assert.doesNotMatch(r.stdout, /^::add-mask/m);
+        if (title.includes('%0A')) assert.match(r.stdout, /a%250A::add-mask::x/, 'the % is escaped, so the runner prints it literally');
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

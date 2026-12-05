@@ -44,6 +44,15 @@ const read = (uid: string, action: string): PermissionRow => ({
 /** A route-level grant (a custom route: no subject, no fields, no conditions). */
 const route = (action: string): PermissionRow => ({ action, subject: null, properties: {}, conditions: [] });
 
+/** Settings › Security, sessions (phase 4): any signed-in user, Pending included. */
+const SESSION_ROUTES: PermissionRow[] = [
+  route('api::me.sessions.list'),
+  route('api::me.sessions.revoke'),
+  route('api::me.sessions.revokeOthers'),
+  // Notices (docs/contracts/notices.md): a maintenance notice matters before approval too
+  route('api::notice.notice.list'),
+];
+
 /**
  * Pending may ask who it is (GET /api/me), so the app can show the Pending screen, and read the
  * public recipe library. Nothing else: no own content, no profile writes, no estimates. (A signed-in
@@ -52,6 +61,7 @@ const route = (action: string): PermissionRow => ({ action, subject: null, prope
 export const pendingPermissions = (): PermissionRow[] => [
   route('api::me.me.find'),
   route('api::me.me.deleteAccount'),
+  ...SESSION_ROUTES,
   read('api::recipe.recipe', 'find'),
   read('api::recipe.recipe', 'findOne'),
 ];
@@ -63,7 +73,25 @@ export const pendingPermissions = (): PermissionRow[] => [
 export const memberPermissions = (): PermissionRow[] => [
   route('api::me.me.find'),
   route('api::me.me.deleteAccount'),
+  ...SESSION_ROUTES,
   route('api::me.me.updateProfile'),
+  route('api::me.connected-apps.list'),
+  route('api::me.connected-apps.setSharing'),
+  route('api::me.connected-apps.revoke'),
+  route('api::me.connected-apps.setAreas'),
+  route('api::me.connected-apps.revokeAll'),
+  route('api::me.claude-changes.list'),
+  route('api::me.claude-changes.undo'),
+  // Live gym logging (mcp-live-gym.md §2–§3): the snapshot and the commands, the caller's own only
+  route('api::live-session.live.put'),
+  route('api::live-session.live.remove'),
+  route('api::live-session.live.pending'),
+  route('api::live-session.live.result'),
+  route('api::me.me.patchProfile'),
+  // The food profile (food-profile.md §4): the caller's own row only; 404 while it's off
+  route('api::food-profile.food-profile.find'),
+  route('api::food-profile.food-profile.patch'),
+  route('api::food-profile.food-profile.remove'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
   ),
@@ -72,6 +100,12 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::photo.photo.scale'),
   route('api::photo.photo.createMeal'),
   route('api::photo.photo.thumbnail'),
+  // Barcode lookup (docs/contracts/foods-barcode.md); counted per caller, nothing of theirs stored
+  route('api::food-lookup.food-lookup.lookup'),
+  // Recipe import from a link (recipe-import.md §5); counted per caller, nothing stored
+  route('api::recipe-import.recipe-import.import'),
+  // Developer options: the model and tokens of the user's own estimate (spec §8.8)
+  route('api::meal-entry.estimate-info.find'),
   read('api::recipe.recipe', 'find'),
   read('api::recipe.recipe', 'findOne'),
 ];

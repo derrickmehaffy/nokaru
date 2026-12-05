@@ -1,6 +1,8 @@
+import { publicUrlFrom } from './public-url';
+
 /**
  * The browser origins CORS allows. The app uses Bearer tokens and is not a browser, so this only
- * matters for web pages: the admin panel (served from PUBLIC_URL, so same-origin) and, outside
+ * matters for web pages: the admin panel (served from the public URL, so same-origin) and, outside
  * production, local development pages. Any other Origin gets no Access-Control-Allow-Origin.
  */
 export const DEV_ORIGINS = [
@@ -11,14 +13,14 @@ export const DEV_ORIGINS = [
   'http://127.0.0.1:8081',
 ];
 
-export function corsOrigins(env: { PUBLIC_URL?: string; NODE_ENV?: string }): string[] {
+export function corsOrigins(env: { NOKARU_PUBLIC_URL?: string; CLOUD_APP_URL?: string; PUBLIC_URL?: string; NODE_ENV?: string }): string[] {
   const origins: string[] = [];
-  const publicUrl = (env.PUBLIC_URL ?? '').trim();
+  const { url: publicUrl, source } = publicUrlFrom(env);
   if (publicUrl) {
     try {
       origins.push(new URL(publicUrl).origin);
     } catch {
-      throw new Error(`PUBLIC_URL is not a URL: "${publicUrl}"`);
+      throw new Error(`${source} is not a URL: "${publicUrl}"`);
     }
   }
   if (env.NODE_ENV !== 'production') origins.push(...DEV_ORIGINS);

@@ -64,12 +64,38 @@
     "cardio": {
       "type": "json"
     },
+    "enrichment": {
+      "type": "json"
+    },
+    "effort": {
+      "type": "integer",
+      "min": 0,
+      "max": 10
+    },
     "notes": {
       "type": "text",
       "maxLength": 500
     },
+    "slots": {
+      "type": "json"
+    },
+    "somethingHurt": {
+      "type": "json"
+    },
     "deletedAt": {
       "type": "datetime"
+    },
+    "repeatOf": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "routineId": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "routineName": {
+      "type": "string",
+      "maxLength": 60
     }
   },
   "indexes": [

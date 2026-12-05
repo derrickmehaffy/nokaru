@@ -1,0 +1,91 @@
+{
+  "kind": "collectionType",
+  "collectionName": "eu_mcp_audits",
+  "info": {
+    "singularName": "mcp-audit",
+    "pluralName": "mcp-audits",
+    "displayName": "MCP audit",
+    "description": "One MCP call: who, which client, which tool, how it went. Never tokens, arguments or results. Private."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "clientId": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "tool": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "scope": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "status": {
+      "type": "string",
+      "required": true,
+      "maxLength": 32
+    },
+    "latencyMs": {
+      "type": "integer",
+      "min": 0
+    },
+    "resultChars": {
+      "type": "integer",
+      "min": 0
+    },
+    "grantId": {
+      "type": "integer",
+      "min": 0
+    },
+    "entryDocumentId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "write": {
+      "type": "boolean",
+      "default": false
+    },
+    "live": {
+      "type": "boolean",
+      "default": false
+    },
+    "revertedId": {
+      "type": "string",
+      "maxLength": 64
+    }
+  },
+  "indexes": [
+    {
+      "name": "eu_mcp_audits_created_idx",
+      "columns": [
+        "created_at"
+      ]
+    },
+    {
+      "name": "eu_mcp_audits_grant_idx",
+      "columns": [
+        "grant_id",
+        "created_at"
+      ]
+    }
+  ]
+}

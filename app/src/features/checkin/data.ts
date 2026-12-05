@@ -17,7 +17,7 @@ import { newClientId } from '@/data/ids';
 import { validateInput } from '@/data/inputValidators';
 import { emitEnqueued, enqueueInTx, type OutboxOp } from '@/data/outbox';
 import { outbox } from '@/data/schema';
-import { deviceTimeZone } from '@/setup/profile';
+import { profileTimeZone } from '@/features/gym/profileDate';
 import type { CheckInHistory, PastCheckIn } from './inputs';
 import { checkIns, type CheckInRow } from './schema';
 
@@ -99,13 +99,14 @@ export function completeCheckIn(db: Db, write: CheckInWrite, opts: SaveOptions =
 }
 
 /**
- * The CheckInHistory (inputs.ts) over the `check_ins` table. `completedAt` becomes the
- * device-local date in `timeZone` (default: the device's, as the other device-local dates are),
- * so a check-in completed on Thursday morning dates from that Thursday wherever UTC is.
+ * The CheckInHistory (inputs.ts) over the `check_ins` table. `completedAt` becomes the local
+ * date in `timeZone` (default: the profile's, like the check-in's week: profileDate.ts; the
+ * device's without a profile), so a check-in completed on Thursday morning dates from that
+ * Thursday wherever UTC is.
  * Tombstones are never history. A null JSON column (a pulled row) reads as empty.
  */
 export function checkInHistory(db: Db, opts: { timeZone?: string } = {}): CheckInHistory {
-  const zone = () => opts.timeZone ?? deviceTimeZone();
+  const zone = () => opts.timeZone ?? profileTimeZone();
   return {
     before(weekOf: string): readonly PastCheckIn[] {
       const tz = zone();

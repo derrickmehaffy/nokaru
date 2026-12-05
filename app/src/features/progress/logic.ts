@@ -13,9 +13,7 @@ import type { Db } from '@/data/db';
 import { newClientId, stableClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import { hasAnyWeighIn } from '@/data/queries';
-
-/** Phase-3 parts of Progress (chart, staircase, History) stay off until then. */
-export const features = { progressV2: false };
+import { dropImportedTwins } from '@/features/health/readWeights';
 
 /** Below this many weigh-in days, the trend is only a running mean: say so. */
 export const TREND_MIN_WEIGH_INS = 3;
@@ -64,6 +62,8 @@ export async function logWeight(
       externalId: null,
     },
   });
+  // A scale's weigh-in for the same moment came in from Health Connect: the typed one wins (P3)
+  await dropImportedTwins(db, { at: p.at, weightKg: p.weightKg, clientId });
   return clientId;
 }
 

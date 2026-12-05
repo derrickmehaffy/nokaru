@@ -108,7 +108,7 @@ function EditableWord({ word, onChange, testID }: { word: string; onChange: (w: 
       onChangeText={onChange}
       onSubmitEditing={() => setEditing(false)}
       onBlur={() => setEditing(false)}
-      style={[body, styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.surface }]}
+      style={[body, styles.input, { color: t.text, borderColor: t.inputBorder, backgroundColor: t.surface }]}
     />
   );
 }

@@ -1,5 +1,6 @@
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { eq } from 'drizzle-orm';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/auth/ui/kit';
 import type { Db } from '@/data/db';
@@ -19,6 +20,12 @@ const ENTITY_LABEL: Record<EntityName, string> = {
   workout_sessions: 'Gym session',
   check_ins: 'Weekly check-in',
   daily_steps: 'Steps',
+  water_entries: 'Water',
+  my_foods: 'Food',
+  activity_sessions: 'Workout',
+  user_recipes: 'Recipe',
+  sleep_nights: 'Sleep night',
+  body_measurements: 'Body measurements',
 };
 
 /** What the op is about, in words: the meal's description when it is a meal. */
@@ -50,11 +57,13 @@ function reason(issues: unknown[] | null, lastError: string | null): string {
 /** Lists the ops the server refused for good: Retry puts one back in the queue, Discard drops it. */
 export function FailedOpsSheet({ db, visible, onClose }: { db: Db; visible: boolean; onClose: () => void }) {
   const { t } = useTheme();
+  const insets = useSafeAreaInsets();
   const ops = useLive(() => (visible ? listFailedOps(db) : []), [db, visible], ['outbox']);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
-      <View style={[styles.sheet, { backgroundColor: t.surface }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
+      {/* Above the navigation bar, as the rest-alerts sheet: the last row's Retry and Discard stay tappable on the cover. */}
+      <View testID="failed-ops-sheet" style={[styles.sheet, { backgroundColor: t.surface, paddingBottom: insets.bottom + 20 }]}>
         <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
           {"Couldn't sync"}
         </Text>
@@ -71,10 +80,21 @@ export function FailedOpsSheet({ db, visible, onClose }: { db: Db; visible: bool
               <Text style={[caption, { color: t.muted }]}>{reason(o.issues, o.lastError)}</Text>
               <View style={styles.actions}>
                 <View style={{ flex: 1 }}>
-                  <Button title="Retry" variant="secondary" onPress={() => retryFailedOp(db, o.id)} />
+                  {/* Named, so several rows don't all read "Retry" */}
+                  <Button
+                    title="Retry"
+                    accessibilityLabel={`Retry ${describe(db, o.entity, o.clientId)}`}
+                    variant="secondary"
+                    onPress={() => retryFailedOp(db, o.id)}
+                  />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Button title="Discard" variant="plain" onPress={() => discardFailedOp(db, o.id)} />
+                  <Button
+                    title="Discard"
+                    accessibilityLabel={`Discard ${describe(db, o.entity, o.clientId)}`}
+                    variant="plain"
+                    onPress={() => discardFailedOp(db, o.id)}
+                  />
                 </View>
               </View>
             </View>

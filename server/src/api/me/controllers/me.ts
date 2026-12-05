@@ -3,8 +3,10 @@ import { errors } from '@strapi/utils';
 import createError from 'http-errors';
 
 import { createAttemptLimiter } from '../../../lib/attempt-limiter';
-import { PROFILE_FIELDS, PROFILE_READ_FIELDS, toProfile } from '../../../lib/profile';
-import { ProfileInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
+import { createSharedLimiter } from '../../../lib/shared-attempts';
+import { PROFILE_FIELDS, PROFILE_READ_FIELDS, stepsChangeOf, toProfile } from '../../../lib/profile';
+import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
+import { CALORIE_FLOOR } from '../../../shared/targets';
 
 type Ctx = {
   state: { user?: { documentId: string; name?: string | null; email: string; roles?: Array<{ name: string }> } };
@@ -17,7 +19,7 @@ type Ctx = {
 type Engine = { verifyPassword(hash: string, plain: string): Promise<boolean>; revokeSessions(userId: string): Promise<void> };
 
 /** At most 5 wrong passwords per account per 15 minutes on `DELETE /api/me` (then 429). */
-export const deleteAttempts = createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+export const deleteAttempts = createSharedLimiter({ scope: 'delete-account', max: 5, windowMs: 15 * 60 * 1000 }, createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 }));
 
 /** One message for every refusal of the password, whatever the reason. */
 const NOT_VERIFIED = 'Your password could not be verified';
@@ -69,9 +71,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           issues: [{ path: ['password'], message: 'Required', code: 'custom' }],
         });
       }
-      // Counted before the check runs (one synchronous step), forgiven on success: concurrent wrong
-      // passwords can't all pass the limit while the first is still being verified
-      if (!deleteAttempts.consume(user.documentId)) {
+      // Counted before the check runs (an atomic check-and-count, shared by every instance: SEC-064),
+      // forgiven on success: concurrent wrong passwords can't all pass while the first is verified
+      if (!(await deleteAttempts.consume(user.documentId))) {
         throw createError(429, 'Too many attempts: try again later', { details: { code: 'too_many_attempts' } });
       }
 
@@ -82,13 +84,56 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       })) as { password: string | null } | null;
       const ok = !!credential?.password && (await engine.verifyPassword(credential.password, password));
       if (!ok) throw createError(403, NOT_VERIFIED, { details: { code: 'password_not_verified' } });
-      deleteAttempts.reset(user.documentId);
+      await deleteAttempts.reset(user.documentId);
 
       await engine.revokeSessions(user.documentId);
       await strapi.plugin('end-users').service('user').delete(user.documentId);
       strapi.log.info('[account] an end user deleted their account');
       ctx.status = 204;
       ctx.body = null;
+    },
+
+    /**
+     * PATCH /api/me/profile (Member): only the fields sent, as is or in `{ data }`; the others keep
+     * their stored values (docs/contracts/profile.md). The profile must be set up (PUT) first.
+     */
+    async patchProfile(ctx: Ctx) {
+      const user = signedIn(ctx);
+      const raw = ctx.request.body as Record<string, unknown> | undefined;
+      const input = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw;
+
+      const parsed = ProfilePatchInput.safeParse(input ?? {});
+      if (!parsed.success) {
+        throw new errors.ValidationError('Invalid profile', {
+          issues: parsed.error.issues.map(({ path, message, code }) => ({ path, message, code })),
+        });
+      }
+
+      const current = toProfile(await profiles().findForUser(user.documentId, { fields: PROFILE_READ_FIELDS }));
+      if (!current) {
+        throw createError(409, 'Set up the profile first (PUT /api/me/profile)', { details: { code: 'profile_not_set_up' } });
+      }
+
+      const patch = parsed.data as Record<string, unknown>;
+      // The floor, against the merged profile: a basis change can make the stored target too low
+      const basis = (patch.formulaBasis ?? current.formulaBasis) as keyof typeof CALORIE_FLOOR;
+      const target = 'calorieTarget' in patch ? (patch.calorieTarget as number | null) : current.calorieTarget;
+      if (target !== null && target !== undefined && target < CALORIE_FLOOR[basis]) {
+        throw new errors.ValidationError('Invalid profile', {
+          issues: [{ path: ['calorieTarget'], message: `Calorie target must be at least ${CALORIE_FLOOR[basis]}`, code: 'custom' }],
+        });
+      }
+
+      if (Object.keys(patch).length === 0) {
+        ctx.body = current;
+        return;
+      }
+      const data: Record<string, unknown> = Object.fromEntries(PROFILE_FIELDS.filter((f) => f in patch).map((f) => [f, patch[f] ?? null]));
+      if ('favoriteRecipes' in patch) data.favoriteRecipes = patch.favoriteRecipes ?? [];
+      if ('hiddenRecipes' in patch) data.hiddenRecipes = [...new Set((patch.hiddenRecipes as string[] | null | undefined) ?? [])];
+      Object.assign(data, stepsChangeOf(current, patch));
+      const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+      ctx.body = toProfile(row, { complete: true });
     },
 
     /** PUT /api/me/profile (Member): the whole ProfileInput, as is or in `{ data }`. */
@@ -110,9 +155,23 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       data.favoriteRecipes = parsed.data.favoriteRecipes ?? [];
       // Medication mode (S-CI3) is safety-relevant: an app that doesn't send it (an older release)
       // leaves it as it is, rather than turning it off
-      for (const f of ['medicationMode', 'medicationStartDate'] as const) {
+      // The water goal: an app that doesn't send it (1.3.0 and older) leaves it as it is
+      // targetsVersion (targets-v2.md): only a write that carries it changes it, so an older app's
+      // PUT never puts the user back on version 1; null clears it
+      // stepRampCap (profile.md): the same, so an older app's PUT keeps the user's ceiling
+      // eatingDisorderSafe (profile.md): the same; an older app's PUT never turns it off
+      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe'] as const) {
         if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
       }
+      // "Not for me" (REC-04): an app that doesn't send it (an older release) never wipes the list
+      if (Array.isArray(parsed.data.hiddenRecipes)) data.hiddenRecipes = [...new Set(parsed.data.hiddenRecipes)];
+      else delete data.hiddenRecipes;
+      // The week of a change to an existing steps target (two devices, one automatic change)
+      const stored = (await profiles().findForUser(user.documentId, { fields: ['stepsTarget', 'timezone'] })) as {
+        stepsTarget?: number | null;
+        timezone?: string | null;
+      } | null;
+      Object.assign(data, stepsChangeOf(stored, { stepsTarget: parsed.data.stepsTarget ?? null, timezone: parsed.data.timezone }));
 
       const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
       ctx.body = toProfile(row, { complete: true });

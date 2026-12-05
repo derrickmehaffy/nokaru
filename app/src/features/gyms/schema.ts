@@ -5,7 +5,7 @@
  *
  * Type-only imports from @nokaru/shared, so drizzle-kit can still read this file.
  */
-import type { CheckInMethod, EquipmentProfileValue, PresetId, WeeklyHours } from '@nokaru/shared';
+import type { CheckInMethod, EquipmentProfileValue, GymPlates, PresetId, WeeklyHours } from '@nokaru/shared';
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { z } from 'zod';
 
@@ -32,6 +32,11 @@ export const gyms = sqliteTable('gyms', {
   preset: text('preset').$type<PresetId | null>(),
   isDefault: integer('isDefault', { mode: 'boolean' }).notNull().default(false),
   notes: text('notes'),
+  /**
+   * Plates and plate-loaded machines (gym.md "Plates", v1.5; migration 0018). Pulled and pushed only
+   * while the server announces app-config `gymPlates` (data/sync.ts); a pull without it keeps this.
+   */
+  plates: text('plates', { mode: 'json' }).$type<GymPlates | null>(),
 });
 
 export type GymRow = typeof gyms.$inferSelect;

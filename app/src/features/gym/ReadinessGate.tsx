@@ -18,10 +18,11 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { body, caption, headline, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { copy, type CopyKey } from './copy';
+import { profileToday } from './profileDate';
 import {
   assessReadiness,
+  getReadiness,
   isCleared,
-  localToday,
   questions,
   markStopSignsSeen,
   setReadiness,
@@ -46,7 +47,10 @@ function Shell({ children }: { children: ReactNode }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+    // The frame, not the scroll content, clears the navigation bar: the scroll stops above it, so a
+    // button low on the cover never sits under the bar (where a tap goes Home) and the last one is
+    // reachable at the end of the scroll.
+    <View testID="readiness-frame" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
       <ScrollView
         contentContainerStyle={{ padding: 20, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' }}
       >
@@ -142,6 +146,9 @@ export function ReadinessFlow({
     confirm ? { kind: 'stops', record: { ...confirm, cleared: true } } : { kind: 'questions' },
   );
   const [answers, setAnswers] = useState<Partial<Answers>>({});
+  // A record already stored (kv `gym.readiness`) makes this a recheck: the gym day's link, a
+  // held plan's redo, Move's nudge. Read once, so a hold stored on submit doesn't change it (PM).
+  const [recheck] = useState(() => getReadiness() !== null);
 
   if (step.kind === 'questions') {
     const complete = questions.every((q) => answers[q.id] !== undefined);
@@ -150,7 +157,9 @@ export function ReadinessFlow({
         <Text accessibilityRole="header" style={[headline, { color: t.text }]}>
           {copy['ready.title']}
         </Text>
-        <Text style={[body, { color: t.muted }]}>{copy['ready.intro']}</Text>
+        <Text testID="ready-intro" style={[body, { color: t.muted }]}>
+          {copy[recheck ? 'readiness.intro.recheck' : 'ready.intro']}
+        </Text>
         {questions.map((q, i) => (
           <Card key={q.id}>
             <Text style={[body, { color: t.text }]}>{`${i + 1}. ${copy[q.key]}`}</Text>
@@ -166,7 +175,7 @@ export function ReadinessFlow({
             const result = assessReadiness(answers as Answers);
             // Doctor-first tiers are stored at once, so leaving keeps the plan on hold.
             if (result.tier === 'hold' || result.tier === 'refer') {
-              setReadiness({ ...result, date: localToday(), cleared: false });
+              setReadiness({ ...result, date: profileToday(), cleared: false });
             }
             setStep({ kind: 'result', result });
           }}
@@ -190,7 +199,7 @@ export function ReadinessFlow({
 
   if (step.kind === 'result') {
     const { result } = step;
-    const record = (cleared: boolean): Readiness => ({ ...result, date: localToday(), cleared });
+    const record = (cleared: boolean): Readiness => ({ ...result, date: profileToday(), cleared });
     // The plan stays on hold; the stored record already says so.
     const leave = () => onDone?.();
     return (

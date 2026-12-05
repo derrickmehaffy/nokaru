@@ -27,8 +27,15 @@ import { useSession } from '@/state/session';
 import { activeConnectedAt, connectSteps } from '../connect';
 import { setHcForTests } from '../hc';
 import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
+import { sleepNights } from '../sleep/schema';
+import { bodyMeasurements } from '@/features/progress/body/schema';
 import { readSteps, readStepsBeforeSync } from '../readSteps';
 import { dailySteps } from '../schema';
+
+/** A synced sleep night (P7): every wipe path must clear it. */
+const NIGHT = { clientId: 'n1', documentId: 'sn1', updatedAt: '2026-11-28T12:00:00.000Z', deletedAt: null, source: 'health_connect' as const, localDate: '2026-11-28', minutesAsleep: 420, minutesInBed: 450, sleepStart: '2026-11-28T05:00:00.000Z', staged: true, timeZone: 'UTC' };
+/** A synced body measurement (P10): every wipe path must clear it. */
+const BODY = { clientId: 'b1', documentId: 'bm1', updatedAt: '2026-11-28T12:00:00.000Z', deletedAt: null, localDate: '2026-11-28', measuredAt: '2026-11-28T14:00:00.000Z', waistCm: 96.5 };
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
@@ -134,17 +141,27 @@ describe('Health Connect belongs to the account that connected', () => {
   it('(a) A connected, signs out; B signs in: nothing is read or uploaded for B until B connects', async () => {
     const guard = createAccountGuard(db);
     await accountAConnectsAndSyncs(guard);
+    // Sleep from your watch was on (P7): its pinned app, apps seen and last read go with the rest
+    setHealthState({ sleepOn: true, sleepOrigin: 'com.example.watch', sleepOrigins: ['com.example.watch'], lastSleepReadAt: '2026-12-02T15:00:00.000Z' });
+    db.insert(sleepNights).values(NIGHT).run(); // synced already: nothing pending
+    db.insert(bodyMeasurements).values(BODY).run(); // P10, synced already
     await signOut();
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [], sleepOn: false, sleepOrigin: null, sleepOrigins: [], lastSleepReadAt: null });
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
     await accountBSignsIn(guard);
+    expect(db.select().from(sleepNights).all()).toEqual([]); // sleep nights go with every wipe (Security on P7)
+    expect(db.select().from(bodyMeasurements).all()).toEqual([]); // body measurements too (P10)
     await bStaysNotConnectedUntilConnecting();
   });
 
   it('(b) the same when A deletes the account instead', async () => {
     const guard = createAccountGuard(db);
     await accountAConnectsAndSyncs(guard);
+    db.insert(sleepNights).values(NIGHT).run(); // synced already: nothing pending
+    db.insert(bodyMeasurements).values(BODY).run(); // P10, synced already
     expect(await deleteAccount(db, 'a-password')).toBe('deleted');
+    expect(db.select().from(sleepNights).all()).toEqual([]); // sleep nights go with every wipe (Security on P7)
+    expect(db.select().from(bodyMeasurements).all()).toEqual([]); // body measurements too (P10)
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
     expect(readHealthState().connectedAt).toBeNull();
     await accountBSignsIn(guard);
@@ -154,9 +171,13 @@ describe('Health Connect belongs to the account that connected', () => {
   it('(c) a server switch clears the Health Connect state', async () => {
     const guard = createAccountGuard(db);
     await accountAConnectsAndSyncs(guard);
+    db.insert(sleepNights).values(NIGHT).run(); // synced already: nothing pending
+    db.insert(bodyMeasurements).values(BODY).run(); // P10, synced already
     wipeLocal(db);
+    expect(db.select().from(sleepNights).all()).toEqual([]); // sleep nights go with every wipe (Security on P7)
+    expect(db.select().from(bodyMeasurements).all()).toEqual([]); // body measurements too (P10)
     expect(Storage.getItemSync(HC_STATE_KEY)).toBeNull();
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [], sleepOn: false, sleepOrigin: null, sleepOrigins: [], lastSleepReadAt: null });
     expect(db.select().from(dailySteps).all()).toEqual([]);
   });
 

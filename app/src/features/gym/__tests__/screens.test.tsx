@@ -1,4 +1,4 @@
-import { Alert, AppState, Platform, Vibration, type AppStateStatus } from 'react-native';
+import { Alert, AppState, Linking, Platform, Vibration, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,12 +12,19 @@ import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
-import { setImageSourcesForTests } from '../images';
+import { imageSearchUrl, machineSearchUrl } from '@/features/exercises/imageSearch';
 import { clearStaleRestCountdown } from '../restAlerts';
 import { foregroundBehavior, REST_KIND } from '../notify';
 import { localToday, READINESS_KEY, resetReadinessCache, setReadiness } from '../readiness';
 import type { WorkoutSet } from '../schema';
 import V1_DRAFT from './fixtures/draft-v1.json';
+
+/** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
+async function expand(slot: string) {
+  const row = screen.queryByTestId(`row-${slot}`);
+  if (row) await fireEvent.press(row);
+}
+
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -142,6 +149,14 @@ async function answer(map: Record<string, 'yes' | 'no'>) {
   await fireEvent.press(screen.getByTestId('ready-submit'));
 }
 
+
+/** Swap now opens from the card's ⋯ menu (gym density E): ⋯, then Swap. */
+async function openSwapMenu(slot: string) {
+  await expand(slot);
+  await fireEvent.press(screen.getByTestId(`more-${slot}`));
+  await fireEvent.press(screen.getByTestId(`swap-open-${slot}`));
+}
+
 describe('ReadinessGate', () => {
   it('runs once: all no → result → full stop signs once → gym; never again after', async () => {
     const view = await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
@@ -205,6 +220,29 @@ describe('ReadinessGate', () => {
     expect(screen.getByTestId('gym-content')).toBeTruthy();
   });
 
+  it('the first time (no readiness record), the intro is about the first gym session', async () => {
+    await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent(copy['ready.intro']);
+    expect(screen.queryByText(copy['readiness.intro.recheck'])).toBeNull();
+  });
+
+  it('a recheck (a readiness record exists): "A quick check on how you\'re feeling now."', async () => {
+    // A held plan's "Quick readiness check" redo.
+    setReadiness({ tier: 'hold', date: '2026-11-20', cleared: false, notes: { disease: false, joint: false } });
+    const view = await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
+    await fireEvent.press(screen.getByTestId('ready-redo'));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent(copy['readiness.intro.recheck']);
+    await view.unmount();
+
+    // The gym day's readiness link, with a cleared record.
+    setReadiness(CLEARED);
+    Storage.setItemSync('gym.stopSignsSeen', '1');
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('readiness-open'));
+    expect(screen.getByTestId('ready-intro')).toHaveTextContent("A quick check on how you're feeling now.");
+    expect(screen.queryByText(/before your first gym session/)).toBeNull();
+  });
+
   it('shows the disease note for known disease while already active', async () => {
     await render(wrap(<ReadinessGate><GymText /></ReadinessGate>));
     await answer({ disease: 'yes', active: 'yes' });
@@ -230,11 +268,16 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
     // Leg press: warm-up set + 1 working set, with an optional 2nd.
+    await expand('leg-press');
     expect(screen.getByTestId('set-leg-press-0')).toBeTruthy();
+    await expand('leg-press');
     expect(screen.getByTestId('set-leg-press-1')).toBeTruthy();
     expect(screen.queryByTestId('set-leg-press-2')).toBeNull();
+    await expand('leg-press');
     expect(screen.getByTestId('add-set-leg-press')).toBeTruthy();
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
+    await expand('leg-press');
     expect(screen.getByTestId('set-leg-press-2')).toBeTruthy();
     expect(screen.queryByTestId('add-set-leg-press')).toBeNull();
   });
@@ -244,12 +287,17 @@ describe('GymDayScreen', () => {
     seed(db, 3, 92.5);
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.getByTestId('gym-header').props.children).toBe('Session 4 · Week 2');
-    // chest press: no warm-up set, 2 working sets.
-    expect(screen.getByTestId('set-chest-press-1')).toBeTruthy();
-    expect(screen.queryByTestId('set-chest-press-2')).toBeNull();
+    // chest press: opened first (Start now), so it is the first lift and has a warm-up (warm-up
+    // ramp), then its 2 working sets.
+    await expand('chest-press');
+    expect(screen.getByTestId('set-chest-press-2')).toBeTruthy();
+    expect(screen.queryByTestId('set-chest-press-3')).toBeNull();
+    await expand('chest-press');
     expect(screen.getByTestId('add-set-chest-press')).toBeTruthy();
     expect(screen.queryByTestId('add-set-shoulder-press')).toBeNull();
+    await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('92.5');
+    await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('');
   });
 
@@ -262,8 +310,24 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('stop-signs-close'));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    await fireEvent.press(screen.getByTestId('stop-signs-row-open'));
+    // The strip's link is hidden from screen readers (the header icon is their one stop, task COVER).
+    await fireEvent.press(screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true }));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
+  });
+
+  it('its readiness check (the "Quick readiness check" link) clears the status bar: its own SafeAreaProvider in the Modal', async () => {
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await fireEvent.press(screen.getByTestId('readiness-open'));
+    const intro = screen.getByTestId('ready-intro');
+    // Walk up from the check's text: a SafeAreaProvider sits between it and the Modal, so the
+    // check reads the Modal window's insets, not the outer provider's.
+    const chain: string[] = [];
+    for (let n = intro.parent; n; n = n.parent) chain.push(typeof n.type === 'string' ? n.type : (n.type as { displayName?: string; name?: string }).displayName ?? (n.type as { name?: string }).name ?? '');
+    const provider = chain.indexOf('RNCSafeAreaProvider');
+    const modal = chain.findIndex((t) => /Modal/.test(t));
+    expect(provider).toBeGreaterThanOrEqual(0);
+    expect(modal).toBeGreaterThan(provider);
+    expect(screen.getByTestId('readiness-modal-safe-area')).toContainElement(intro);
   });
 
   it('offers the re-check after a year', async () => {
@@ -276,7 +340,9 @@ describe('GymDayScreen', () => {
     const db = createDb('memory');
     seed(db, 3);
     await render(wrap(<GymDayScreen db={db} />));
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await expand('chest-press');
+    // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     await flush();
     expect(screen.getByTestId('rest-remaining').props.children).toBe('1:30');
     expect(notif.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
@@ -304,12 +370,15 @@ describe('GymDayScreen', () => {
     const db = createDb('memory');
     seed(db, 3);
     await render(wrap(<GymDayScreen db={db} />));
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await expand('chest-press');
+    // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     await flush();
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
     expect(notif.cancelScheduledNotificationAsync).toHaveBeenCalledWith('notif-1');
     expect(screen.queryByTestId('rest-panel')).toBeNull();
 
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await flush();
     notif.cancelScheduledNotificationAsync.mockClear();
@@ -339,16 +408,21 @@ describe('GymDayScreen', () => {
   it('the draft survives a remount (app kill, fold/unfold)', async () => {
     const db = createDb('memory');
     const first = await render(wrap(<GymDayScreen db={db} />));
+    await expand('leg-press');
     await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '92.5');
-    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await expand('leg-press');
+    // Set 1: at 92.5 lb leg press has two warm-ups (45 × 8 → 65 × 4, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-2'));
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
     await flush();
     await first.unmount();
 
     jest.setSystemTime(T0 + 60_000);
     await render(wrap(<GymDayScreen db={db} />));
+    await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('92.5');
-    expect(screen.getByTestId('toggle-leg-press-1').props.accessibilityState).toMatchObject({ checked: true });
+    await expand('leg-press');
+    expect(screen.getByTestId('toggle-leg-press-2').props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByTestId('warmup-card-remaining').props.children).toBe('4:00');
     expect(screen.getByTestId('rest-remaining').props.children).toBe('0:30');
   });
@@ -465,15 +539,23 @@ describe('swap sheet', () => {
       cardio: [],
     });
     await render(wrap(<GymDayScreen db={db} />));
+    await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('90');
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     expect(screen.getByTestId('swap-sheet-leg-press')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+    await expand('leg-press');
     expect(screen.getByTestId('name-leg-press').props.children).toBe('Goblet squat to a bench');
+    await expand('leg-press');
     expect(screen.getByTestId('swapped-leg-press')).toBeTruthy();
+    // How to set up starts closed (task COVER): the swap's own cue is in it.
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
+    await expand('leg-press');
     expect(screen.getByText('Hold a dumbbell at your chest, feet a bit wider than hips.')).toBeTruthy();
+    await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('30');
 
+    await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await flush();
     jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
@@ -487,28 +569,67 @@ describe('swap sheet', () => {
     expect(screen.getByText('1 min · 1 set')).toBeTruthy();
   });
 
-  it('each machine card shows a decorative exercise image that follows the swap', async () => {
-    const goblet = { uri: 'file:///fixtures/goblet-squat.png' };
-    setImageSourcesForTests({ 'goblet-squat': goblet });
+  it('each machine card has "What it looks like ↗", an image search that follows the swap', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     try {
       await render(wrap(<GymDayScreen db={createDb('memory')} />));
-      const hidden = { includeHiddenElements: true } as const;
       for (const id of ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press']) {
-        expect(screen.getByTestId(`image-${id}`, hidden).props.accessible).toBe(false);
+        await expand(id);
+        expect(screen.getByTestId(`look-${id}`)).toHaveTextContent('What it looks like ↗');
+        // No picture box any more
+        expect(screen.queryByTestId(`image-${id}`, { includeHiddenElements: true })).toBeNull();
       }
-      expect(screen.getByTestId('image-leg-press-placeholder', hidden)).toBeTruthy();
-      await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+      await expand('leg-press');
+      await fireEvent.press(screen.getByRole('link', { name: 'Search images of Leg press, opens browser' }));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('leg-press'));
+      await openSwapMenu('leg-press');
       await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
-      expect(screen.getByTestId('image-leg-press-source', hidden).props.source).toEqual(goblet);
+      await expand('leg-press');
+      await fireEvent.press(screen.getByTestId('look-leg-press'));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('goblet-squat'));
     } finally {
-      setImageSourcesForTests(null);
+      open.mockRestore();
+    }
+  });
+
+  it('a swap changes the link: it searches for what is done now (PM on #225)', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      await expand('leg-press');
+      expect(screen.getByRole('link', { name: 'Search images of Leg press, opens browser' })).toBeTruthy();
+      await openSwapMenu('leg-press');
+      await fireEvent.press(screen.getByTestId('swap-leg-press-goblet-squat'));
+      await expand('leg-press');
+      expect(screen.queryByRole('link', { name: 'Search images of Leg press, opens browser' })).toBeNull();
+      await fireEvent.press(screen.getByRole('link', { name: /^Search images of Goblet squat/ }));
+      expect(open).toHaveBeenLastCalledWith(imageSearchUrl('goblet-squat'));
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("the warm-up and finisher cards link to their machine's image search when opened", async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await render(wrap(<GymDayScreen db={createDb('memory')} />));
+      // Collapsed: no link (the cover stays short); opened: the machine's search
+      expect(screen.queryByTestId('warmup-card-look')).toBeNull();
+      await fireEvent.press(screen.getByTestId('warmup-card-toggle'));
+      expect(screen.getByTestId('warmup-card-look')).toHaveTextContent('What it looks like ↗');
+      await fireEvent.press(screen.getByTestId('warmup-card-look'));
+      expect(open).toHaveBeenLastCalledWith(machineSearchUrl('bike'));
+      await fireEvent.press(screen.getByTestId('finisher-card-toggle'));
+      expect(screen.getByTestId('finisher-card-look')).toBeTruthy();
+    } finally {
+      open.mockRestore();
     }
   });
 
   it('lists the swaps this gym can do', async () => {
     // No gym: the big-box plan, which has no resistance bands.
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await fireEvent.press(screen.getByTestId('swap-open-shoulder-press'));
+    await openSwapMenu('shoulder-press');
     for (const id of ['db-shoulder-press', 'high-incline-db-press', 'standing-db-press']) {
       expect(screen.getByTestId(`swap-shoulder-press-${id}`)).toBeTruthy();
     }
@@ -516,7 +637,7 @@ describe('swap sheet', () => {
     expect(screen.queryByTestId('swap-shoulder-press-machine')).toBeNull();
     expect(screen.queryByTestId('swap-shoulder-press-band-overhead-press')).toBeNull();
     await fireEvent.press(screen.getByTestId('swap-close'));
-    await fireEvent.press(screen.getByTestId('swap-open-lat-pulldown'));
+    await openSwapMenu('lat-pulldown');
     expect(screen.getByTestId('swap-lat-pulldown-db-pullover')).toBeTruthy();
     expect(screen.queryByTestId('swap-lat-pulldown-band-pulldown')).toBeNull();
   });
@@ -525,11 +646,13 @@ describe('swap sheet', () => {
     const db = createDb('memory');
     seed(db, 1, 95);
     await render(wrap(<GymDayScreen db={db} />));
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     await fireEvent.press(screen.getByTestId('swap-leg-press-box-squat-bw'));
+    await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('');
-    await fireEvent.press(screen.getByTestId('swap-open-leg-press'));
+    await openSwapMenu('leg-press');
     await fireEvent.press(screen.getByTestId('swap-leg-press-machine'));
+    await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('95');
   });
 });
@@ -542,14 +665,21 @@ describe('weight input and notifications', () => {
 
   it('caps at 2000 and 2 decimals with an inline note; the stepper is comma-safe', async () => {
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await expand('chest-press');
     await fireEvent.changeText(screen.getByTestId('weight-chest-press'), '2500');
+    await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('2000');
+    await expand('chest-press');
     expect(screen.getByTestId('weight-cap-chest-press')).toBeTruthy();
+    await expand('chest-press');
     await fireEvent.changeText(screen.getByTestId('weight-chest-press'), '92,5');
+    await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('92.5');
     expect(screen.queryByTestId('weight-cap-chest-press')).toBeNull();
-    await fireEvent.press(screen.getByLabelText('Chest press weight up'));
-    expect(screen.getByTestId('weight-chest-press').props.value).toBe('97.5');
+    // +5 from an off-grid 92.5 snaps up to the next plate (95), not 97.5 (owner's 1.2.1 feedback)
+    await fireEvent.press(screen.getByLabelText('Chest press weight up 5 pounds'));
+    await expand('chest-press');
+    expect(screen.getByTestId('weight-chest-press').props.value).toBe('95');
   });
 
   it('two quick rests leave one notification: the first is cancelled', async () => {
@@ -558,8 +688,11 @@ describe('weight input and notifications', () => {
     const db = createDb('memory');
     seed(db, 3);
     await render(wrap(<GymDayScreen db={db} />));
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await expand('chest-press');
+    // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
     await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
+    await expand('chest-press');
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-2'));
     await flush();
     await flush();
     expect(notif.scheduleNotificationAsync).toHaveBeenCalledTimes(2);
@@ -657,7 +790,9 @@ describe('rest countdown notification (background only)', () => {
     const db = createDb('memory');
     seed(db, 3);
     const view = await render(wrap(<GymDayScreen db={db} />));
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await expand('chest-press');
+    // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     await flush();
     return view;
   }
@@ -725,11 +860,12 @@ describe('rest countdown notification (background only)', () => {
 
   it('discard clears it', async () => {
     await startRestOnGymDay();
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.();
-    });
     countdown.clearRestCountdown.mockClear();
     await fireEvent.press(screen.getByTestId('discard'));
+    // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+    await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+    await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
     expect(countdown.clearRestCountdown).toHaveBeenCalled();
   });
 
@@ -748,7 +884,9 @@ describe('rest countdown notification (background only)', () => {
     await act(async () => appStateHandler?.('background'));
     expect(countdown.showRestCountdown).not.toHaveBeenCalled();
     // ...and after a rest that already ended.
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await expand('chest-press');
+    // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     await advance(90_250);
     await act(async () => appStateHandler?.('active'));
     await act(async () => appStateHandler?.('background'));
@@ -756,53 +894,28 @@ describe('rest countdown notification (background only)', () => {
   });
 });
 
-describe('on-time rest alerts: the one-time ask (Android)', () => {
+describe('on-time rest alerts: never asked on a rest (Android)', () => {
+  // The one-time Alarms & reminders ask is at Start now (gymDayStart.test.tsx); a rest never opens it.
   beforeEach(() => {
     jest.replaceProperty(Platform, 'OS', 'android');
     setReadiness(CLEARED);
     Storage.setItemSync('gym.stopSignsSeen', '1');
   });
 
-  async function tick(label: string) {
-    await fireEvent.press(screen.getByTestId(label));
+  it('notifications granted, Alarms & reminders never asked: the first rests open no sheet and ask nothing', async () => {
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await expand('chest-press');
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     await flush();
-  }
-
-  it('asks once, when rest first starts, if not granted; "Not now" is remembered', async () => {
-    const view = await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    await tick('toggle-chest-press-0');
-    expect(screen.getByText(copy['rest.exact.ask'])).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('exact-alarm-not-now'));
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBe('declined');
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
+    await flush();
+    expect(screen.getByTestId('rest-panel')).toBeTruthy();
+    expect(screen.queryByText(copy['rest.exact.ask'])).toBeNull();
     expect(notif.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
-    // A second rest in the same session: no ask.
-    await tick('toggle-leg-press-1');
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    await view.unmount();
-    // A new session: still never again.
-    await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await tick('toggle-chest-press-0');
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-  });
-
-  it('"Allow" opens the system request and is not asked again', async () => {
-    await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await tick('toggle-chest-press-0');
-    await fireEvent.press(screen.getByTestId('exact-alarm-allow'));
-    await flush();
-    expect(notif.requestExactAlarmPermissionsAsync).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBe('asked');
-  });
-
-  it('never asks when already granted', async () => {
-    notif.getExactAlarmPermissionsAsync.mockResolvedValue({ granted: true });
-    await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await tick('toggle-chest-press-0');
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
-    notif.getExactAlarmPermissionsAsync.mockResolvedValue({ granted: false });
+    expect(Storage.getItemSync(EXACT_ASK_KEY)).toBeNull();
+    // "Rest done" is still scheduled as before.
+    expect(notif.scheduleNotificationAsync).toHaveBeenCalled();
   });
 });
 
@@ -837,6 +950,8 @@ describe('stale countdown (app swiped away mid-rest)', () => {
 });
 
 describe('first-rest prompts never overlap (Android)', () => {
+  // The notification permission is asked at Start (gymDayStart.test.tsx), never on a set tick (QA 2's
+  // audit): the first rest only checks it, and the Alarms & reminders sheet opens only when granted.
   beforeEach(() => {
     jest.replaceProperty(Platform, 'OS', 'android');
     setReadiness(CLEARED);
@@ -848,37 +963,30 @@ describe('first-rest prompts never overlap (Android)', () => {
     notif.requestPermissionsAsync.mockResolvedValue({ granted: true });
   });
 
-  function deferred<T>() {
-    let resolve!: (v: T) => void;
-    const promise = new Promise<T>((r) => (resolve = r));
-    return { promise, resolve };
-  }
-
-  it('asks notifications first, once; the Alarms & reminders sheet opens only after a yes', async () => {
-    const answer = deferred<{ granted: boolean }>();
-    notif.requestPermissionsAsync.mockReset().mockReturnValue(answer.promise);
-    await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
-    await flush();
-    await flush();
-    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+  it('granted (at Start): the first rest asks nothing, neither notifications nor Alarms & reminders', async () => {
     notif.getPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true });
-    await act(async () => answer.resolve({ granted: true }));
+    notif.requestPermissionsAsync.mockClear();
+    await render(wrap(<GymDayScreen db={createDb('memory')} />));
+    await expand('chest-press');
+    // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     await flush();
     await flush();
-    expect(screen.getByTestId('exact-alarm-sheet')).toBeTruthy();
-    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(copy['rest.exact.ask'])).toBeNull();
+    expect(notif.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(notif.requestExactAlarmPermissionsAsync).not.toHaveBeenCalled();
   });
 
-  it('notifications denied: no exact-alarm sheet, and the ask stays unanswered for later', async () => {
-    notif.requestPermissionsAsync.mockReset().mockResolvedValue({ granted: false });
+  it('notifications not granted: a set tick asks nothing, no exact-alarm sheet, and that ask stays unanswered for later', async () => {
+    notif.requestPermissionsAsync.mockClear();
     await render(wrap(<GymDayScreen db={createDb('memory')} />));
-    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await expand('chest-press');
+    // Set 1 (the first lift's warm-up is row 0, warm-up ramp).
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-1'));
     await flush();
     await flush();
-    expect(notif.requestPermissionsAsync).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('exact-alarm-sheet')).toBeNull();
+    expect(notif.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(screen.queryByText(copy['rest.exact.ask'])).toBeNull();
     expect(notif.getExactAlarmPermissionsAsync).not.toHaveBeenCalled();
     expect(Storage.getItemSync(EXACT_ASK_KEY)).toBeNull();
   });

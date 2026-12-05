@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { REPO } from '../site';
 
-const updated = '2026-11-29';
+const updated = '2026-12-04';
 ---
 
 <Base
@@ -13,17 +13,19 @@ const updated = '2026-11-29';
   <article class="prose policy">
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
-    <p class="muted">Last updated <time datetime={updated}>29 November 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* PM: this policy describes what is on main as of 2026-11-29. Photo logging, Health Connect, the Claude connector (MCP), two-factor sign-in, log sharing and the in-app updater are in "Planned features"; move each into the main sections when it ships, and change the date. */}
+    <p class="muted">Last updated <time datetime={updated}>4 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    {/* This policy describes the app and server as of v1.7.0 (2026-12-03): the recovery hint (#493), total calories when no active calories are recorded (#551), logging sets by voice through the gym connector (#545, #562). Barcode lookup at Open Food Facts (#406, #412, #416) since 2026-12-03, live when a server turns it on. The Recipes connector area, read only (#627), since 2026-12-04. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
       <ul>
         <li>Your entries live on the server the app is connected to, and a copy stays on your phone so the app works offline.</li>
-        <li>To estimate a meal, the server sends the meal's text to Anthropic (Claude). The app never contacts Anthropic itself.</li>
+        <li>The person who runs that server can see what is stored on it, to operate and support the service, and uses it for nothing else.</li>
+        <li>To estimate a meal, the server sends the meal's text, or a photo you take, to Anthropic (Claude); for one of your own recipes, its title and ingredients. The app never contacts Anthropic itself.</li>
+        <li>If you connect Claude to your account, it can read your own entries, and, only if you allow it, log or change some of them. You can see each change in the app and undo it. It's off until you connect it, and you can disconnect at any time.</li>
         <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
-        <li>Your server keeps a record of each signed-in session, including its IP address and device type, for security.</li>
-        <li>You can delete entries in the app, and delete your whole account and everything you logged at any time (in the app from the next update; by email until then).</li>
+        <li>Your server keeps a record of each signed-in session: the device, and when you signed in and were last active. It doesn't store your IP address with it.</li>
+        <li>You can delete entries in the app, and delete your whole account and everything you logged at any time (Settings › Delete account).</li>
       </ul>
     </section>
 
@@ -40,19 +42,38 @@ const updated = '2026-11-29';
     </p>
 
     <h2 id="stored">What the app stores, and where</h2>
-    <p>Everything below is stored on the server you use, and is visible only to your account.</p>
+    <p>
+      Everything below is stored on the server you use. In the app, only your account can see it.
+    </p>
+    <p id="operator">
+      The person who runs this Nokaru server can see the data stored on it, in the server's admin or
+      its database, to operate and support the service. They don't use it for anything else. For the
+      default server, that's the owner. Your password can't be read by anyone, because only its hash is stored.
+    </p>
     <ul>
-      <li><strong>Account:</strong> your name and email address, and your password (stored hashed, never in plain text). A sign-in code sent by email is kept only until it is used or expires, after 10 minutes.</li>
-      <li><strong>Sessions:</strong> for each device you sign in on, the server records the session, its <strong>IP address</strong> and its <strong>device and browser type</strong> (the user agent). This lets you see where you are signed in, and protects your account. A session is removed when you sign out of it.</li>
-      <li><strong>Sign-in protection:</strong> the server counts recent sign-in and account requests by IP address, to slow down password guessing and abuse (rate limiting), and counts failed sign-ins per account to lock it briefly after too many. These counters are short-lived.</li>
+      <li><strong>Account:</strong> your name and email address, and your password (stored hashed, never in plain text). A sign-in code sent by email is kept only until it is used or expires, after 10 minutes. If you turn on <strong>two-step sign-in</strong>, the server also keeps your authenticator secret and your backup codes, encrypted; a backup code is removed once used, and turning two-step off deletes them.</li>
+      <li><strong>Sessions:</strong> for each device you sign in on, the server records the session, its <strong>device label</strong> (from the app's user agent), and <strong>when you signed in and were last active</strong>. It doesn't store the session's IP address. This lets you see where you are signed in, and protects your account. A session lasts 7 days, renewed while you use the app. It's removed when you sign out of it, and an expired session is deleted within a day.</li>
+      <li><strong>Sign-in protection:</strong> the server counts recent sign-in and account requests by IP address, to slow down password guessing and abuse (rate limiting), and counts failed sign-ins per account to lock it briefly after too many. The sign-in limits keep a counter for each IP address and kind of request, with the address as sent; a counter starts again after a short window (seconds to 15 minutes), but it isn't deleted afterwards yet. The newer limits on account changes, re-entering your password and deleting your account store each IP address or account only as a keyed hash, never as sent, and delete the counts within about an hour of their expiring.</li>
       <li><strong>Profile:</strong> height, birth date, formula basis, your usual day (how active you are), start and goal weight, your calorie, protein and step targets, units, time zone and app preferences. Your height, birth date, formula basis and weights work out your targets; your usual day is kept for context only and does not change them. The <em>formula basis</em> (male, female or average) only picks the constant in the calorie formula and the minimum calorie target; it is not a record of your sex or gender, and, like the rest of your profile, it is never sent to Anthropic.</li>
-      <li><strong>Food:</strong> each meal's description, its items with calories and protein, saved meals, and recipe favourites.</li>
-      <li><strong>Body and activity:</strong> weigh-ins, workouts and the sets you log, steps per day, other activity sessions, days off, and weekly check-ins.</li>
-      <li><strong>Estimate usage:</strong> for each estimate, the date, the model used and the number of tokens and cost. This enforces the daily limit and the monthly budget. It holds no meal content.</li>
+      <li><strong>Food:</strong> each meal's description, its items with their amounts, calories and protein, any correction you type ("whole milk, not skim"), the names of items you removed (so a re-estimate doesn't bring them back), and, for a meal from a label, the label's numbers. A meal from a receipt is marked as one. Also your saved meals (<em>My usuals</em>, with how often and when you last logged each), leftovers (offered for 3 days, then deleted), recipe favourites and recipes you marked not for you.</li>
+      <li><strong>My foods:</strong> each food's name, serving size, calories and protein per serving, and the label's other nutrients (fat, carbs, sugar, fibre, sodium) when it came from a label, and, for a food you scanned and saved with its label values, its barcode and that its data came from Open Food Facts.</li>
+      <li><strong>My recipes:</strong> recipes you write yourself: the title, a short summary, ingredients with amounts, steps, servings, prep time, tags, and calories and protein per serving (estimated, or your own numbers), and where it came from, a note you can edit (such as "Imported from a photo"). They're private to you: never public and never cached. Claude can see them only if you allow the connector's Recipes area (see <a href="#connector">The Claude connector</a>).</li>
+      <li><strong>Meal photos:</strong> for a meal logged from a photo, a 512 px thumbnail, so you can see what the meal was; a receipt photo keeps none (details in <a href="#photos">Meal, label and receipt photos</a>).</li>
+      <li><strong>Water:</strong> each drink's amount and when you logged it, and your daily water goal.</li>
+      <li><strong>Body and activity:</strong> weigh-ins (typed, or read from Health Connect if you turn that on, with the Health Connect record id), gym workouts and the sets you log (with when each set was ticked done, and when each cardio block started), how hard each session was if you rate it (Easy to Very hard), which earlier session a repeat comes from (when you use <em>Do this again</em>), steps per day (read from Health Connect, if you connect it), one sleep total per night (if you turn on Sleep from your watch), days off, and weekly check-ins.</li>
+      <li><strong>Body measurements</strong>, if you add them: waist, hips, chest, arm and thigh in centimetres (and which arm), with the day and time you measured.</li>
+      <li><strong>Other workouts</strong> (a walk, run, ride and so on, timed in Nokaru or imported from Health Connect): the type, start and end time, moving time and pauses, distance and where it came from (GPS, Health Connect or typed), how it felt and how hard it was (if you rate it), your note, and, for one imported or matched from Health Connect, the Health Connect record it came from and the name of the app that wrote it.</li>
+      <li><strong>Workout heart rate, calories and distance</strong> from Health Connect, if you allow them: for each other workout (a walk, run, ride and so on), and for each gym session and each of its cardio blocks, the average and maximum heart rate, active calories, distance, which apps the numbers came from, and when they were read. For each gym set you tick done, its average and maximum heart rate and how far your heart rate fell in the minute after it (recovery). These are stored as summaries, so they're kept after Health Connect's own history runs out; the individual heart-rate readings never leave your phone. Active calories are shown with the workout and never added to what you've eaten. If your watch or band records no active calories for a workout, Nokaru may read its total calories instead (including resting), shown as "total, includes resting" and never added to what you've eaten either.</li>
+      <li><strong>Estimate usage:</strong> for each estimate, the date, the model used and the number of tokens and cost. This enforces the daily limit, a monthly limit per person and the overall monthly budget. It holds no meal content and no photo.</li>
     </ul>
     <p>
       <strong>On your phone</strong>, the app keeps a local copy of your own entries, and a queue of
-      changes waiting to sync, so it works without a connection. Uninstalling the app removes it.
+      changes waiting to sync, so it works without a connection. A meal photo taken offline waits in
+      the app's private storage and is deleted once it has synced. A receipt photo never waits: it needs a
+      connection, and without one the app offers typed entry instead. Some settings stay on the phone
+      only: your drink containers, the water and rest reminders, and the Health Connect connection.
+      Uninstalling the app removes all of it.
+      <strong>Progress photos</strong> live only here (see <a href="#progress-photos">Progress photos</a>).
     </p>
     <p>
       The shared recipe library and gym plan are public and contain no personal data.
@@ -66,8 +87,12 @@ const updated = '2026-11-29';
     </p>
     <ul>
       <li><strong>Typed meals:</strong> the server sends the meal text you wrote, and whether it was a restaurant portion.</li>
-      <li>Recipes and saved meals use exact numbers and need no estimate.</li>
-      <li>Photo estimates are planned, not in the app yet: see <a href="#photos">Photo logging</a>.</li>
+      <li><strong>Corrections:</strong> when you correct a meal, the server sends the meal text, its current items and your correction.</li>
+      <li><strong>Photos:</strong> the photo you take or pick (a plate, a nutrition label, an order receipt or a printed recipe), and any note you add (see below).</li>
+      <li><strong>Recipe pages:</strong> when you import a recipe from a link and the page has no recipe data, the page's visible text, never the link (see <a href="#recipe-link">Importing a recipe from a link</a>).</li>
+      <li><strong>Your own recipes:</strong> when you save one without calories, or tap <em>Estimate again</em>, the server sends its title, ingredients and number of servings, never its steps.</li>
+      <li>It never sends your name, email, profile or other entries.</li>
+      <li>Library recipes, saved meals, My foods and label numbers are exact and need no estimate.</li>
     </ul>
     <p>
       Anthropic processes these requests under its
@@ -76,19 +101,153 @@ const updated = '2026-11-29';
       {/* PM: please confirm the wording on Anthropic's side: under the commercial API terms, inputs are not used for training by default, and retention follows Anthropic's API retention policy. I've linked the terms rather than stating a retention period. */}
     </p>
 
+    <h3 id="photos">Meal, label and receipt photos</h3>
+    <p>
+      You can photograph a plate to estimate a meal, a nutrition label to read its numbers, an
+      order receipt to estimate what you ordered, or a printed recipe to import it. You review the result before it's saved.
+    </p>
+    <ul>
+      <li><strong>The camera</strong> is used only when you tap to take a photo. You can also pick one photo with Android's photo picker, which gives the app only the photo you choose; the app never browses your gallery.</li>
+      <li><strong>Your phone shrinks the photo</strong> before uploading it. <strong>Before it goes anywhere else</strong>, the server re-encodes it with all metadata removed: EXIF, GPS location, XMP, IPTC and colour profiles.</li>
+      <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. In the app, only you can see it. It's kept out of the server's admin, isn't shared with the Claude connector, and is sent with "never cache". A label photo keeps no image at all, and neither does a photo that shows no food.</li>
+      <li><strong>A recipe photo</strong> is sent to Anthropic to read the recipe, then discarded: Nokaru keeps no copy of it, on your phone or on the server (a photo you picked stays in your gallery). Nothing about the recipe is saved until you tap Save; then it's saved as one of your own recipes, like one you typed.</li>
+      <li><strong>A receipt photo is sent to Anthropic to be read, and isn't kept on Nokaru's server,</strong> not even as a thumbnail. It's used only to read the ordered items and estimate them. Card numbers, loyalty or member numbers, phone numbers, addresses, order numbers and names are ignored: Anthropic is told to leave them out, and the server also removes any long run of digits or masked card number from the answer before you see it. Neither the receipt nor its text is logged. Only the items, the numbers and the restaurant's name are saved: the items and numbers you reviewed, the restaurant's name in the meal's description, and a mark that it came from a receipt.</li>
+      <li>Deleting a meal removes its thumbnail; deleting your account removes all of them.</li>
+    </ul>
+
+    <h3 id="voice">Speaking a meal</h3>
+    <ul>
+      <li><strong>The microphone</strong> (Android's microphone permission, <code>RECORD_AUDIO</code>) is used only while you tap the mic in Today's meal box. Nokaru asks for it the first time you tap, and never uses it in the background.</li>
+      <li><strong>Your speech is turned into text on your phone,</strong> by Android's on-device speech recognizer. The mic appears only on Android 13 and later, when your phone already has the speech model for your language, so speech is never sent to an online service.</li>
+      <li><strong>The audio is never stored or sent anywhere,</strong> not to Nokaru's server, not to Anthropic and not to anyone else. Only the recognized text goes into the box, where you can edit it, and it's sent like a meal you type when you press send.</li>
+    </ul>
+
+    <h3 id="recipe-link">Importing a recipe from a link</h3>
+    <ul>
+      <li><strong>You paste a link</strong> to a recipe page, and the app sends it once to Nokaru's server. Your phone never opens the page itself.</li>
+      <li><strong>Nokaru's server fetches that one public page</strong> (following at most three redirects) to read the recipe, with no cookies and nothing about you. When the page has no recipe data, its visible text is sent to Anthropic to be read; that counts as one estimate.</li>
+      <li><strong>The link isn't kept.</strong> Neither the link nor the page is stored or logged, on your phone or the server, and nothing about the page is saved unless you save the recipe. Its source then says only the site's name, such as "Imported from example.com", and you can edit it.</li>
+    </ul>
+
+    <h3 id="barcode">Scanning a barcode</h3>
+    <ul>
+      <li><strong>The barcode is read on your phone</strong> from a photo you take or pick, with no Google component. The photo is deleted straight away and never leaves your phone. Only the barcode's digits go to Nokaru's server.</li>
+      <li><strong>The server looks the digits up at <a href="https://world.openfoodfacts.org/">Open Food Facts</a></strong>, an open food database, and sends it nothing about you. Results are cached on the server by barcode only, with no link to you or your account, and the lookup itself keeps no record that pairs a barcode with you.</li>
+      <li><strong>Limits:</strong> the server counts your lookups to limit them, stored only as a keyed hash of your account, and deletes the counts within about an hour of their expiring.</li>
+      <li>Food data from Open Food Facts is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL)</a>. You review the food first, then log it as a meal or save it to My foods, stored like any other meal or food.</li>
+      <li>The scan button appears only when your server has barcode lookup turned on.</li>
+    </ul>
+
+    <h2 id="progress-photos">Progress photos</h2>
+    <p>
+      Progress photos never leave your phone: they aren't uploaded, backed up or shown to Claude,
+      and Nokaru removes location data from them.
+    </p>
+    <ul>
+      <li><strong>They're off until you turn them on.</strong> You take them in Nokaru's own camera view, never the phone's camera app, or pick one with Android's photo picker. Nokaru keeps its own copy only in the app (a photo you picked stays in your gallery): re-encoded without metadata, in the app's private storage on this phone, outside Android's backups, with only the day and the pose noted beside it. Screenshots are blocked on the screens that show them.</li>
+      <li><strong>Signing out deletes your progress photos</strong> from the phone, after a warning, and so does signing in to a different account (after a warning), deleting your account or switching to another server.</li>
+      <li><strong>They're also deleted, without a warning, whenever Nokaru signs you out without you choosing to:</strong> for example when your session expires, when it's ended from another device or by the server, when you reset your password, or when the app can't confirm which account this phone's data belongs to. The sign-in screen then tells you they were removed. The one exception: if Nokaru signs you out because your account now needs two-step sign-in, they stay until you sign in again.</li>
+      <li><strong>They're lost if the phone is lost or reset,</strong> since they're kept nowhere else.</li>
+    </ul>
+
+    <h2 id="connector">The Claude connector</h2>
+    <p>
+      You can connect Claude to your Nokaru account, so you can ask it about your progress (for
+      example "How did my protein look this week?"), and, if you allow it, have it log a meal or a
+      weigh-in for you. It uses the Model Context Protocol (MCP).
+      <strong>It's off until you connect it.</strong>
+    </p>
+    <ul>
+      <li><strong>You approve it.</strong> You sign in on your server's own pages and approve the connection on a consent screen. It lists each area of your data (meals, weight, days off, gym, steps, targets and so on) and whether Claude can read it, change it, or neither. You can pick <em>Read only</em>, <em>Read &amp; write all</em>, or choose area by area. <em>Allow</em> and <em>Don't allow</em> are the same size. Sharing is off for every account until you allow it there.</li>
+      <li><strong>Health areas are off unless you turn them on.</strong> Health Connect data is never included by a preset. It's shared only if you turn it on yourself, area by area, and Claude can never change it.</li>
+      <li><strong>Your own data, and only the areas you allow.</strong> Each connection belongs to one account and reads only that account's entries, in the areas you allowed: your food log, calories and protein, weight and trend, gym sessions and other workouts, steps and targets, and, if you allow the Recipes area, your own recipes and the shared recipe library (with how often and when you last made each only if you also allow your food log). Other workouts are shared only with a connection you approved on the consent screen that names them; an older connection doesn't see them until you connect again. Workout heart rate, calories and distance from Health Connect, and workouts imported from Health Connect, are shared only if you allowed Health Connect data. The connector never shares which app wrote a workout, or its Health Connect record. Meal photo thumbnails are never shared through it, and neither are body measurements: no connection can include them.</li>
+      <li><strong>Recipes have their own area.</strong> It's off for every connection you approved before it existed: to turn it on, connect again in Claude and allow it on the consent screen. Until the app has a Recipes switch, you turn it off by disconnecting Claude in Settings › Claude access. Claude can never share a recipe or make one public.</li>
+      <li><strong>What Claude can change, if you allow it:</strong> it can log, edit or delete meals, and log weigh-ins and days off. It can't edit or delete a weigh-in or a day off, and it can never change your recipes, gym sessions, steps, targets or health data (logging sets by voice is a separate connector, below). It can only reach the last 30 days: it can't log anything further back or in the future, and it can't edit or delete an older meal. A meal Claude logs is estimated the same way as one you type. There's a daily limit on how many changes it can make.</li>
+      <li><strong>You can see and undo every change.</strong> In the app, Settings › Claude access › <em>Changes by Claude</em> lists what Claude logged, edited or deleted in the last 30 days, each with <em>Undo</em>. Undo doesn't overwrite an edit you made afterwards. If Claude deleted a meal, undoing it brings the meal back without its photo.</li>
+      <li><strong>Changing what it can do:</strong> in the app, you can lower any area, or turn write access off, at any time; it takes effect at once. Raising an area again asks for your password or two-step code, unless you signed in or confirmed it in the last 10 minutes. Going beyond what you approved in Claude needs a new consent there.</li>
+      <li><strong>Where it goes:</strong> what Claude reads goes to your own Claude account at Anthropic, under your Claude account's terms and settings. Nokaru can't delete what Claude has already seen.</li>
+      <li><strong>Change records:</strong> so you can undo Claude's changes, the server keeps a record of each one: which entry, what it was before, and when. These records are kept for 30 days, then deleted, and they're deleted with your account.</li>
+      <li><strong>Access tokens</strong> are stored only as hashes, and they expire: an hour for access, and a month for a refresh token that isn't used.</li>
+      <li><strong>Disconnecting:</strong> in the app, go to Settings › Claude to open Claude access, and disconnect one app or all of them; access ends at once. Changing or resetting your password, or turning on two-step sign-in, also disconnects every app. Removing the connector in Claude stops Claude using it, but disconnect in Nokaru too to end the access at once.</li>
+      <li><strong>Request log:</strong> for each request Claude makes, the server records which app and tool it was, when, whether it worked, how long it took and how long the answer was. It never records what was asked, the answer, or any of your health values. These records are deleted after 90 days.</li>
+    </ul>
+
+    <h3 id="gym-connector">Logging sets by voice: the Nokaru gym connector</h3>
+    <p>
+      A second, separate connector, <em>Nokaru gym</em>, lets Claude log sets in the workout you have
+      open in the app, so you can say "done, 8 at 60" without looking at your phone.
+      <strong>It's off until you add it in Claude and approve it.</strong>
+    </p>
+    <ul>
+      <li><strong>Its own consent.</strong> You add it in Claude separately, and its consent screen says what it can do: see the workout you have open now and log sets in it. You can allow it to see only, to log sets, or not at all; it starts at none. It appears in Settings › Claude access on its own, and you disconnect it there on its own. A connection to the main connector can't use it, and the reverse.</li>
+      <li><strong>Where it goes:</strong> what it sees goes to your own Claude account at Anthropic, as with the main connector.</li>
+      <li><strong>Only your open workout.</strong> It can see whether you're working out right now, the exercise and the set you're on, the planned reps and weight, and which sets are done. It can mark the current set done (with its reps and weight), move a lift to later, or undo the last set it logged in the last 10 minutes. It can't see or change anything else: meals, weights, health data, past workouts or your account.</li>
+      <li><strong>The app applies every change.</strong> While a workout is open, the app keeps a small summary of it on your server: ids and numbers only, never a gym name, location or notes. Claude's requests wait on the server, and the app applies them through the same steps as a tap, only if they still fit (a set you already ticked isn't counted twice). Nothing is applied unless a workout is open, and you can untick any set in the app.</li>
+      <li><strong>How long it's kept:</strong> the app deletes the summary when you finish or discard the workout, or sign out. If it can't reach the server then, the summary counts as closed if it isn't updated for 3 hours, and Claude's requests are deleted after 7 days. Both are deleted with your account.</li>
+      <li><strong>Limits:</strong> a daily and per-minute limit on how many sets it can log. Each request is in the request log above, without the reps, weight or exercise.</li>
+    </ul>
+
+    <h2 id="location">Location, for workout distance</h2>
+    <p>
+      During a walk, run, ride or hike you choose to track, Nokaru uses your phone's location to
+      measure the distance. Locations stay on your phone and are deleted when the workout is saved,
+      discarded or stopped; only the total distance (and where it came from: GPS, Health Connect or
+      typed) is stored.
+    </p>
+    <ul>
+      <li><strong>Off until you turn it on,</strong> with a GPS switch for each type of workout. Nokaru explains what it uses before Android asks for the permission, and you can say no and still time workouts and type a distance.</li>
+      <li><strong>The permission:</strong> location, precise or approximate (your choice in Android's prompt), while the app is in use only. Nokaru doesn't ask for location in the background, and never uses it when no workout is being tracked.</li>
+      <li><strong>With the screen off:</strong> once you start a tracked workout from the open app, it keeps measuring with a notification showing, until you pause, finish or discard it.</li>
+      <li><strong>On your phone only:</strong> the positions are kept in the app's memory to add up the distance, never written to storage, never sent to the server and never logged. Pace is worked out on the phone from the distance and time, and isn't stored. Nokaru uses Android's own location service, with no maps or Google Play services library. Android may use your phone's own location settings (such as Google Location Accuracy) to work out the position, as it does for any app.</li>
+    </ul>
+
+    <h2 id="health-connect">Health Connect</h2>
+    <p>
+      Health Connect is Android's on-device health store. Nokaru only reads from it, and writes
+      nothing. It asks for each permission when you first use the feature that needs it, and works
+      without any of them if you say no.
+    </p>
+    <ul>
+      <li>
+        <strong>The permissions it can ask for:</strong>
+        <ul>
+          <li><strong>Steps</strong> (Settings › Health Connect): your daily step count.</li>
+          <li><strong>Read weight:</strong> weigh-ins from your scale, only if you turn on <em>Weight from your scale</em> (see below).</li>
+          <li><strong>Sleep:</strong> your sleep sessions, only if you turn on <em>Sleep from your watch</em> (see below).</li>
+          <li><strong>Exercise:</strong> workouts other apps recorded, such as a watch or band's app, so they can appear in Nokaru, or fill in a workout you timed here. Without it, nothing is imported; your own workouts still save.</li>
+          <li><strong>Heart rate:</strong> a workout's or gym session's average and maximum heart rate, and each gym set's heart rate and recovery. Without it, they're left blank.</li>
+          <li><strong>Active calories burned:</strong> a workout's or gym session's active calories. Without it, they're left blank.</li>
+          <li><strong>Total calories burned:</strong> read only for the time of a workout or gym session, and only when your watch or band records no active calories for it. Never a whole day. Shown as "total, includes resting". Without it, it's left blank.</li>
+          <li><strong>Distance:</strong> a workout's distance. Without it, you can still type one.</li>
+          <li><strong>Resting heart rate</strong> and <strong>heart rate variability</strong> (Settings › Health Connect › Recovery hint): only if you turn on the recovery hint. Either one alone works.</li>
+          <li><strong>Health data history</strong> (Android 14 and later): only if you choose to import workouts from more than 30 days ago.</li>
+        </ul>
+      </li>
+      <li><strong>Weight (Health Connect).</strong> If you turn on Weight from your scale, Nokaru reads your weight records from Health Connect, only from the app shown on the setting (picked automatically at first; you can change it) and only when Nokaru is open. Each weigh-in's weight and time are saved to your account like one you typed, with Health Connect's record id so the same reading is never saved twice. Nokaru doesn't write your weight to Health Connect. Claude sees these weigh-ins only if you give it access to Health Connect data. A reading far from your recent trend is first held on your phone and shown as <em>Is this you?</em>; it's saved only if you say yes. Held readings stay on your phone, are never synced or logged, and are cleared when you sign out or delete your account. If you say no, the phone remembers that reading's Health Connect record id so it isn't imported or asked about again.</li>
+      <li><strong>Sleep (Health Connect).</strong> If you turn on Sleep from your watch, Nokaru reads your sleep sessions from Health Connect when the app is open and saves one total per night to Nokaru's server (time asleep, time in bed, when you went to bed). Stages aren't saved, Nokaru doesn't write sleep, and Claude doesn't see your sleep.</li>
+      <li><strong>Only for your workouts' times.</strong> Heart rate, calories and distance are read only for the time of a workout or gym session (and, for a gym set's recovery, the minute after it), not all day.</li>
+      <li><strong>The recovery hint stays on your phone.</strong> If you turn on the recovery hint, Nokaru reads your resting heart rate and heart rate variability from Health Connect to compare each night with your own recent usual. These stay on your phone: they're never sent to Nokaru's server or shown to Claude. Nokaru keeps one value of each per night, for about the last two months, with the name of the app that recorded them. Turning the hint off stops the reads, and what's kept is cleared when you sign out.</li>
+      <li>Everything else Nokaru reads is stored on your phone and synced to Nokaru's server, like any other entry. Nokaru sends none of it to Google, Samsung or anyone else, and never uses it for advertising. The Claude connector leaves it out unless you allow Health Connect data.</li>
+      <li>You can revoke any permission in Android's Health Connect settings at any time. What's already synced stays on your server until you delete it.</li>
+    </ul>
+
     <h2 id="not-collected">What Nokaru doesn't do</h2>
     <ul>
       <li>No ads, no advertising IDs, no tracking SDKs, no third-party analytics or crash reporting.</li>
       <li>No selling or sharing of your data with anyone.</li>
-      <li>No access to your contacts, location or other apps' data. The app doesn't use the camera yet (see <a href="#photos">Photo logging</a>).</li>
-      <li>No push notifications from a server. The only notification is the gym rest timer, scheduled on your phone, and only if you allow notifications.</li>
+      <li>No access to your contacts or other apps' data, except what you allow it to read through Health Connect (see <a href="#health-connect">Health Connect</a>). Location only during a workout you choose to track, never in the background (see <a href="#location">Location</a>). The camera and the photo picker are used only when you take or pick a photo to log (see <a href="#photos">Meal, label and receipt photos</a>) or a progress photo (see <a href="#progress-photos">Progress photos</a>), and the microphone only while you tap the mic to speak a meal; audio never leaves your phone (see <a href="#voice">Speaking a meal</a>).</li>
+      <li>No push notifications from a server. Notifications come only from the app on your phone: the gym rest timer, and two you can turn on: a water reminder every 2 hours within hours you choose (Settings › Water), and important notices the app checks for in the background about once an hour (Settings › About › Notices). All of them need your permission to show notifications.</li>
     </ul>
 
     <h2 id="services">Other services involved</h2>
     <ul>
       <li><strong>Strapi Cloud</strong> hosts the default server and its database. Account emails (verification, password reset, sign-in codes) are sent through Strapi Cloud's built-in email sender.</li>
       <li><strong>GitHub</strong> hosts the app's releases and this website. When you download an APK, or Obtainium checks for a new release, GitHub sees your IP address, under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</li>
-      <li><strong>Anthropic</strong>, for meal estimates, as described above.</li>
+      <li><strong>Your server's update check:</strong> the app asks your server, now and then, which app version is the oldest still supported. The answer is the same for everyone and the request carries no personal data. If an update is available, tapping it opens the release page on GitHub.</li>
+      <li><strong>DuckDuckGo</strong>, only if you tap <em>What it looks like</em> on an exercise. It opens a DuckDuckGo image search in your browser, with a fixed search for that exercise, such as "lat pulldown machine". Nokaru sends no personal data with it: nothing about your account, workouts, gym or weights. DuckDuckGo sees the search like any website visit, under the <a href="https://duckduckgo.com/privacy">DuckDuckGo Privacy Policy</a>.</li>
+      <li><strong>Recipe websites</strong>, only when you import a recipe from a link: Nokaru's server fetches the page, so the site sees a request from the server, not from your phone (see <a href="#recipe-link">Importing a recipe from a link</a>).</li>
+      <li><strong>Open Food Facts</strong>, only when you scan a barcode: Nokaru's server sends it only the barcode's digits, never anything about you (see <a href="#barcode">Scanning a barcode</a>).</li>
+      <li><strong>Anthropic</strong>, for meal estimates, and, if you connect it, through your own Claude account, as described above.</li>
     </ul>
 
     <h2 id="website">This website</h2>
@@ -102,18 +261,20 @@ const updated = '2026-11-29';
     <ul>
       <li><strong>An entry:</strong> delete it in the app (with undo). It disappears from the app on all your devices straight away. The server keeps a marker that the entry was deleted, so your other devices learn about it, and removes it for good after 90 days.</li>
       <li><strong>Saved meals</strong> can be deleted in Settings, and are removed the same way.</li>
-      <li><strong>Sessions:</strong> signing out removes that session and its IP address and device type.</li>
+      <li><strong>Sessions:</strong> signing out removes that session, with its device label and times.</li>
       <li>
         <strong>Your whole account:</strong> you can delete your account at any time. You are asked
         for your password to confirm. Deleting it signs you out on every device and permanently
         deletes, at once, your profile, your sign-in details and sessions, and everything you
-        logged: meals and their photo thumbnails, weigh-ins, saved meals, days off and workouts,
-        including entries you had already deleted. It can't be undone.
-        {/* PM: the Delete account screen lands with app PR #51. When it merges, say where it is (Settings › Delete account) and drop the email route below. */}
-        A <em>Delete account</em> button in Settings is coming in the next app update. Until then, email
+        logged: meals and their photo thumbnails, My foods, My recipes, saved meals and leftovers, water, steps,
+        weigh-ins, body measurements, sleep nights, days off, check-ins, gym workouts and other workouts with their heart rate and calories, including entries you had already deleted. It
+        can't be undone. The app also clears its copy on that phone, including any photo still
+        waiting to sync.
+        Do it in <strong>Settings › Delete account</strong>. If you can't use the app, email
         <a href="mailto:privacy@nokaru.app">privacy@nokaru.app</a> from the address you signed up
         with, and the owner runs the same deletion and confirms by email.
       </li>
+      <li><strong>Connected apps:</strong> deleting your account removes every connection and its tokens, and the records of Claude's changes. The connector's request records are kept, anonymised, until they're deleted after 90 days.</li>
       <li><strong>Estimate usage records</strong> are kept after your account is deleted, for the monthly budget, but anonymised: they no longer say who made them, and never held meal content.</li>
       <li><strong>Backups:</strong> deleted data is not removed from the hosting provider's database backups at once. A copy can remain in a backup until that backup expires, under Strapi Cloud's own backup policy.</li>
       <li>On a server you host yourself, you can also delete anything directly in the Strapi admin.</li>
@@ -121,52 +282,9 @@ const updated = '2026-11-29';
 
     <h2 id="planned">Planned features</h2>
     <p>
-      These are designed but <strong>not in the app yet</strong>. They are described here so you
-      know what to expect. When each one ships, it moves into the sections above and the date at
+      This is designed but <strong>not in the app yet</strong>. It is described here so you
+      know what to expect. When it ships, it moves into the sections above and the date at
       the top changes.
-    </p>
-
-    <h3 id="photos">Photo logging</h3>
-    <p>
-      The server already handles photos, but the app can't take them yet. When it can, you will be
-      able to photograph a plate, a nutrition label or a scale display to log a meal.
-    </p>
-    <ul>
-      <li>The server will send the image, and any note you add, to Anthropic for the estimate. It will not send your name, email, profile or other entries.</li>
-      <li><strong>Before any photo leaves the server</strong>, it is re-encoded with all metadata removed: EXIF, GPS location, XMP, IPTC and colour profiles. Your phone will also shrink the photo before uploading it.</li>
-      <li><strong>The full photo is never stored.</strong> For a meal photo, the server keeps only a 512 px thumbnail, so your history can show what the meal was. Only you can see it. Label and scale photos keep no image at all.</li>
-      <li>Deleting a meal removes its thumbnail; deleting your account removes all of them.</li>
-      <li>The camera will be used only when you take a photo to log.</li>
-    </ul>
-
-    <h3 id="health-connect">Health Connect</h3>
-    <p>
-      Health Connect is Android's on-device health store. Nokaru will ask for one permission,
-      reading your steps, and will work without it if you say no.
-    </p>
-    <ul>
-      <li><strong>It will read steps only</strong>, as a daily count. It will not write anything to Health Connect.</li>
-      <li>Other data, such as exercise sessions or weight, may be added later, with a new permission prompt. Nothing beyond steps is read unless you grant that new permission.</li>
-      <li>What Nokaru reads will be stored on your phone and synced to your server, like any other entry. Nokaru will send none of it to Google, Samsung or anyone else, and will never use it for advertising.</li>
-      <li>You can revoke any permission in Android's Health Connect settings at any time. Data already synced stays on your server until you delete it.</li>
-    </ul>
-
-    <h3 id="connector">The Claude connector (MCP)</h3>
-    <p>
-      If you choose to, you will be able to connect Claude to your Nokaru account so it can read your entries
-      and answer questions about them. It will be off until you connect it.
-    </p>
-    <ul>
-      <li>You will sign in and approve the connection on your server's own consent page. Each grant belongs to one account and is <strong>read-only</strong>: Claude can't add, change or delete anything.</li>
-      <li>Access tokens are stored only as hashes and expire. Meal photo thumbnails are never shared through the connector.</li>
-      <li>You will be able to disconnect it at any time in Settings › Connections, which revokes the grant straight away.</li>
-      <li>What Claude reads through the connector is handled under the terms of your own Claude account with Anthropic.</li>
-    </ul>
-
-    <h3 id="two-factor">Two-factor sign-in</h3>
-    <p>
-      You will be able to turn on two-factor sign-in with an authenticator app. If you do, the server
-      stores your two-factor secret and backup codes with your account.
     </p>
 
     <h3 id="share-logs">Sharing diagnostic logs</h3>
@@ -174,12 +292,6 @@ const updated = '2026-11-29';
       A <em>Share logs</em> button will let you send a diagnostic log through Android's share sheet,
       to whoever you choose. Logs will leave your phone only when you tap it, and will contain event
       names, timings and errors, never tokens or health values.
-    </p>
-
-    <h3 id="updates">In-app update check</h3>
-    <p>
-      The app will check GitHub's public releases API for a newer version, at most every few hours.
-      GitHub sees your IP address for that request. The check sends nothing else about you.
     </p>
 
     <h2 id="age">Age</h2>

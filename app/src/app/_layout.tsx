@@ -17,17 +17,42 @@ import {
 import { createAccountGuard } from '@/auth/accountGuard';
 import { AuthGate } from '@/auth/gate';
 import { MemberSync } from '@/auth/memberSync';
+import { useAuth } from '@/auth/state';
+import { now } from '@/data/clock';
 import { DbProvider, getAppDb, useDbMigrations } from '@/data/DbProvider';
+import { installWorkoutNotification } from '@/features/activity/notificationWatcher';
+import { installWorkoutImports } from '@/features/activity/import';
+import { installWorkoutRereads } from '@/features/activity/rereads';
+import { installGymHeartRate } from '@/features/gym/hrRereads';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
+import { installWidgetSync } from '@/features/widget/store';
 // Registers the gyms feature's first-pull step with core sync (side effect).
 import '@/features/gyms/syncHooks';
 import { DevServerFrame } from '@/features/settings/ui';
+import { deviceTimeZone } from '@/setup/profile';
+import { useProfile } from '@/state/profile';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { SystemBars } from '@/ui/SystemBars';
 
 void SplashScreen.preventAutoHideAsync();
+
+/**
+ * Developer fixtures for the cover-screen screenshots: __DEV__ only. Required at module level behind
+ * `__DEV__ ? … : null`, the form the release build strips (an early-return `if (!__DEV__)` left the
+ * module in the bundle); scripts/check-release-bundle.sh checks the built release bundle.
+ */
+const installDevFixtures: (() => () => void) | null = __DEV__
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('@/features/devFixtures/listen') as typeof import('@/features/devFixtures/listen')).installDevFixtures
+  : null;
+
+function useDevFixtures() {
+  useEffect(() => installDevFixtures?.(), []);
+}
 
 function ThemedStack() {
   const { t } = useTheme();
@@ -55,6 +80,7 @@ export default function RootLayout() {
     () => useSettings.persist.hasHydrated(),
   );
   const { ready: dbReady, error: dbError } = useDbMigrations();
+  useDevFixtures();
   // A gym re-key whose follow-up a kill interrupted (data/rekeyMap) is caught up once the
   // database is ready and BEFORE the tree renders: the draft, the trip and the pick are
   // translated outside any render, so no screen reads (or renders over) a stale clientId.
@@ -75,6 +101,40 @@ export default function RootLayout() {
   const ready = fontsDone && hydrated && ((dbReady && caughtUp) || dbError != null);
   // Only used once migrations have run (the gate renders after `ready`).
   const accountGuard = useMemo(() => createAccountGuard(getAppDb()), []);
+
+  // The quick-log widget follows the auth status: actions when signed in with a profile, else
+  // "Open Nokaru to get started" (features/widget/store.ts).
+  useEffect(
+    () =>
+      installWidgetSync(
+        (listener) => useAuth.subscribe((s, prev) => s.status !== prev.status && listener(s.status)),
+        useAuth.getState().status,
+      ),
+    [],
+  );
+
+  // The ad-hoc workout's ongoing notification follows the app to the background from any screen.
+  useEffect(() => installWorkoutNotification(), []);
+  // Workouts saved before the band synced get their Health Connect numbers on a later foreground.
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installWorkoutRereads(getAppDb(), now, () => useAppConfig.getState().activities);
+  }, [dbReady]);
+  // A gym session's heart rate (design goal 6), once the band's app has written it.
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installGymHeartRate(getAppDb(), now, () => useAppConfig.getState().activities);
+  }, [dbReady]);
+  // Other apps' workouts from Health Connect, once the user turns it on (Settings › Health Connect).
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installWorkoutImports(
+      getAppDb(),
+      now,
+      () => useProfile.getState().profile?.timezone ?? deviceTimeZone(),
+      () => useAppConfig.getState().activities,
+    );
+  }, [dbReady]);
 
   // A countdown left by an app swiped away mid-rest never lingers (gym/restAlerts.tsx).
   useEffect(() => {
@@ -106,9 +166,12 @@ export default function RootLayout() {
     <ThemeProvider>
       <DbProvider>
         <DevServerFrame>
-          <AuthGate accountGuard={accountGuard}>
-            <ThemedStack />
-          </AuthGate>
+          {/* Every AdaptiveSheet is drawn here, above the app, and is modal for screen readers. */}
+          <SheetRoot>
+            <AuthGate accountGuard={accountGuard}>
+              <ThemedStack />
+            </AuthGate>
+          </SheetRoot>
         </DevServerFrame>
         <MemberSync />
       </DbProvider>

@@ -1,0 +1,31 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.nokaru'
+version = '1.0.0'
+
+android {
+  namespace "app.nokaru.bodycamera"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+// Security's C1 for progress photos (P10 PR B): CameraX core, camera2 and lifecycle only, at one
+// exact version. Not camera-view: every release of it depends on camera-video. Never
+// camera-extensions (vendor libraries), camera-video or camera-mlkit-vision, here or pulled in by
+// anything else; the guard test (progress/body/photos/__tests__/moduleGuard.test.ts) pins all this.
+configurations.configureEach {
+  exclude group: 'androidx.camera', module: 'camera-video'
+  exclude group: 'androidx.camera', module: 'camera-extensions'
+  exclude group: 'androidx.camera', module: 'camera-mlkit-vision'
+}
+
+dependencies {
+  implementation 'androidx.camera:camera-core:1.7.0'
+  implementation 'androidx.camera:camera-camera2:1.7.0'
+  implementation 'androidx.camera:camera-lifecycle:1.7.0'
+}

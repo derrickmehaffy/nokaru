@@ -26,10 +26,40 @@ const { withAppBuildGradle } = require('expo/config-plugins');
 const MARKER = '// nokaru: release guard';
 const END_MARKER = '// nokaru: release guard end';
 const RELEASE_SERVER_URL = 'https://api.nokaru.app';
-const DEV_FLAGS = ['NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_DEV_CLIENT', 'NOKARU_HC_DEV_WRITE'];
+// NOKARU_QA: a qa prebuild (withQaBuildType.js) allows dev-host cleartext in the shared manifest,
+// so a release from it is refused like one from a dev-client prebuild.
+const DEV_FLAGS = ['NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_DEV_CLIENT', 'NOKARU_HC_DEV_WRITE', 'NOKARU_QA'];
 
 /** A Groovy single-quoted string literal (no `$` interpolation in single quotes). */
 const groovyString = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+
+/**
+ * Groovy: a closure, named `name`, that says whether the configuration cache is on: the start
+ * parameter (Gradle 8 and 9), else its Option value, else the Gradle property. Shared with the qa
+ * guard (withQaBuildType.js), which refuses the cache for the same reason.
+ */
+const configCacheClosure = (name) => `// Whether the configuration cache is on: the start parameter (Gradle 8 and 9), else its
+// Option value, else the Gradle property.
+def ${name} = { ->
+    def sp = gradle.startParameter
+    def requested = null
+    try {
+        requested = sp.configurationCacheRequested
+    } catch (Throwable ignored) {
+    }
+    if (!(requested instanceof Boolean)) {
+        try {
+            def v = sp.configurationCache
+            requested = (v instanceof Boolean) ? v : v?.get()
+        } catch (Throwable ignored) {
+        }
+    }
+    if (requested instanceof Boolean) return requested
+    def prop = providers.gradleProperty('org.gradle.configuration-cache')
+        .orElse(providers.gradleProperty('org.gradle.unsafe.configuration-cache'))
+        .getOrElse('false')
+    return prop.toString().trim().equalsIgnoreCase('true')
+}`;
 
 /** What was wrong with the environment prebuild ran in, as messages. */
 function prebuildProblems(env) {
@@ -58,36 +88,23 @@ def nokaruPrebuildProblems = [${recorded.map(groovyString).join(', ')}]
 // Note: whenReady does not run on a configuration-cache hit. So a release build refuses the
 // cache (below): the check throws while the task graph is built, during configuration, so
 // no cache entry is ever stored for a release graph and a later hit can't skip this guard.
-// Whether the configuration cache is on: the start parameter (Gradle 8 and 9), else its
-// Option value, else the Gradle property.
-def nokaruConfigCacheOn = { ->
-    def sp = gradle.startParameter
-    def requested = null
-    try {
-        requested = sp.configurationCacheRequested
-    } catch (Throwable ignored) {
-    }
-    if (!(requested instanceof Boolean)) {
-        try {
-            def v = sp.configurationCache
-            requested = (v instanceof Boolean) ? v : v?.get()
-        } catch (Throwable ignored) {
-        }
-    }
-    if (requested instanceof Boolean) return requested
-    def prop = providers.gradleProperty('org.gradle.configuration-cache')
-        .orElse(providers.gradleProperty('org.gradle.unsafe.configuration-cache'))
-        .getOrElse('false')
-    return prop.toString().trim().equalsIgnoreCase('true')
-}
+${configCacheClosure('nokaruConfigCacheOn')}
 gradle.taskGraph.whenReady { graph ->
-    def releaseTask = graph.allTasks.find { t ->
+    // The app's own tasks: a qa build (withQaBuildType.js) builds the libraries' release
+    // variants (matchingFallbacks), whose task names contain Release too.
+    def appTasks = graph.allTasks.findAll { t -> t.project == project }
+    def releaseTask = appTasks.find { t ->
         def n = t.name
         (n.startsWith('assemble') || n.startsWith('bundle') || n.startsWith('package') || n.startsWith('createBundle')) && n.contains('Release')
     }
     if (releaseTask != null) {
         def problems = []
         problems.addAll(nokaruPrebuildProblems)
+        // Never a qa task in a release graph (withQaBuildType.js): the qa type is debug-signed
+        def qaTask = appTasks.find { t -> t.name ==~ /.*[a-z]Qa([A-Z].*)?/ }
+        if (qaTask != null) {
+            problems << ("A release build can't include a qa task (" + qaTask.path + "). Build qa on its own.")
+        }
         if (nokaruConfigCacheOn()) {
             problems << "The configuration cache must stay off for release builds: the guard only runs when the task graph is built."
         }
@@ -108,6 +125,16 @@ gradle.taskGraph.whenReady { graph ->
         if (!envFiles.isEmpty()) {
             problems << (envFiles.sort().join(', ') + " exists: Expo's bundler reads it, so it can put dev config in the release bundle. " +
                 "Build from a clean checkout without it.")
+        }
+        // "CI signs afterwards" (withReleaseSigning.js, SEC-039): only under CI, and with no key at hand
+        if (project.findProperty('NOKARU_UNSIGNED_RELEASE') == 'true') {
+            if (System.getenv('CI') != 'true') {
+                problems << "NOKARU_UNSIGNED_RELEASE is for CI, which signs the APK in a separate job (release-apk.yml). Build signed locally."
+            }
+            def keyProps = ['NOKARU_UPLOAD_STORE_FILE', 'NOKARU_UPLOAD_STORE_PASSWORD', 'NOKARU_UPLOAD_KEY_ALIAS', 'NOKARU_UPLOAD_KEY_PASSWORD'].findAll { project.hasProperty(it) }
+            if (!keyProps.isEmpty()) {
+                problems << ("An unsigned build must not have the signing key at hand, but " + keyProps.join(', ') + " is set.")
+            }
         }
         if (!problems.isEmpty()) {
             throw new GradleException("Release build refused:\\n - " + problems.join("\\n - "))
@@ -142,3 +169,5 @@ module.exports.applyReleaseGuard = applyReleaseGuard;
 module.exports.prebuildProblems = prebuildProblems;
 module.exports.RELEASE_SERVER_URL = RELEASE_SERVER_URL;
 module.exports.DEV_FLAGS = DEV_FLAGS;
+module.exports.configCacheClosure = configCacheClosure;
+module.exports.groovyString = groovyString;

@@ -46,13 +46,13 @@ const NOW_ISO = '2026-11-30T12:00:00.000Z';
 const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-02T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   startDate: START,
   calorieTarget: null,
   proteinTargetG: null,
@@ -72,7 +72,7 @@ function seedWeeks() {
   for (let n = 1; n <= 28; n++) {
     const date = dateOfTrackingDay(START, n);
     db.insert(weightEntries)
-      .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${date}T07:00:00.000Z`, localDate: date, weightKg: 100 - (0.5 * (n - 1)) / 7, source: 'manual' })
+      .values({ clientId: uuid(), updatedAt: NOW_ISO, measuredAt: `${date}T07:00:00.000Z`, localDate: date, weightKg: 88 - (0.5 * (n - 1)) / 7, source: 'manual' })
       .run();
     if (n % 7 !== 0) {
       db.insert(mealEntries)
@@ -162,5 +162,17 @@ describe('opening the check-in', () => {
     expect(firstScreenWarnings(warn)).toEqual([]);
     await fireEvent.press(screen.getByRole('button', { name: 'Later' }));
     expect(await screen.findByTestId('today')).toBeOnTheScreen();
+  });
+
+  it('TalkBack: Today under the sheet is out of reach while it is open, and back after (accessibility sweep)', async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByTestId('today')).toHaveProp('importantForAccessibility', 'auto');
+    await fireEvent.press(await screen.findByTestId('checkin-banner'));
+    expect(await screen.findByTestId('checkin-sheet')).toBeOnTheScreen();
+    const today = screen.getByTestId('today', { includeHiddenElements: true });
+    expect(today).toHaveProp('importantForAccessibility', 'no-hide-descendants');
+    expect(screen.queryByTestId('checkin-banner')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Later' }));
+    expect(await screen.findByTestId('today')).toHaveProp('importantForAccessibility', 'auto');
   });
 });

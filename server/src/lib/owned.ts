@@ -1,0 +1,309 @@
+import type { Core } from '@strapi/strapi';
+
+import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
+import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
+import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
+import { isPerUser, type PerUserUid } from './per-user';
+
+/**
+ * Owner-scoped reads for the Claude connector's tools (spec §14, plan D6). Tool code reads data
+ * only through these: `owner = user` is always applied, tombstones are always left out, only the
+ * listed fields are selected, and pages are in keyset order (`orderBy`, then id). EU-019 asks the
+ * end-users plugin for a supported `queryAs(auth)` that applies its "is the owner" condition
+ * outside a Content API request; until then, this.
+ */
+
+export type Where = Record<string, unknown>;
+
+/** Who is reading: the verified MCP grant's user, and its levels per area in effect (lib/mcp-areas.ts). */
+export interface Reader {
+  userId: number;
+  areas: Areas;
+  /** The grant's stored consent wording version (activity.md §5); null when none was stored. */
+  consentVersion?: string | null;
+}
+
+/**
+ * A read of an area the grant doesn't have at `read` or above (M7, mcp-write.md §3). Tools that read
+ * several areas catch it and leave that part out (an absent key, never an empty one); a tool whose
+ * only area is denied is hidden from the grant in the first place.
+ */
+export class AreaDenied extends Error {
+  constructor(readonly area: Area | null) {
+    super('area not granted');
+    this.name = 'AreaDenied';
+  }
+}
+
+/** The type's area must be granted at `read`; an unmapped type is never readable (mcp-write.md req. 6). */
+const assertArea = (uid: string, reader: Reader) => {
+  const area = areaOfUid(uid);
+  if (!area || !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
+  // A type the grant's consent wording didn't name (activity sessions before draft-B): fail closed
+  const versions = CONSENT_GATED_UIDS[uid as GatedUid];
+  if (versions && !(typeof reader.consentVersion === 'string' && versions.includes(reader.consentVersion))) throw new AreaDenied(area);
+};
+
+/**
+ * Health Connect numbers on a row (activity.md §1a, §2, §6): `enrichment` and a Health Connect
+ * `distanceM` (with its `distanceSource`) on an activity session, `enrichment` on a
+ * gym session and each of its cardio blocks, and each gym set's `hr`. Without the `health_connect`
+ * area they are null: the field is filtered, not the row. Applied here on every read, so no tool can forget it.
+ */
+const ENRICHED: Record<string, (row: Record<string, unknown>) => Record<string, unknown>> = {
+  // An activity: its enrichment, and a distance read from Health Connect (activity.md §1a, security on
+  // #383). A read that selects distanceM without distanceSource can't tell, so its distance is null
+  'api::activity-session.activity-session': (row) => {
+    const out: Record<string, unknown> = { ...row };
+    if ('enrichment' in out) out.enrichment = null;
+    if ('distanceM' in out && (!('distanceSource' in out) || out.distanceSource === 'health_connect')) out.distanceM = null;
+    if (out.distanceSource === 'health_connect') out.distanceSource = null;
+    return out;
+  },
+  // A gym session: its own enrichment, each cardio block's, and each set's heart rate
+  'api::workout-session.workout-session': (row) => {
+    const out: Record<string, unknown> = { ...row };
+    if ('enrichment' in out) out.enrichment = null;
+    if (Array.isArray(row.cardio)) out.cardio = row.cardio.map((b: unknown) => (b && typeof b === 'object' ? { ...(b as object), enrichment: null } : b));
+    if (Array.isArray(row.sets)) out.sets = row.sets.map((x: unknown) => (x && typeof x === 'object' ? { ...(x as object), hr: null } : x));
+    return out;
+  },
+};
+const redact = <T extends Record<string, unknown>>(uid: string, reader: Reader, row: T): T =>
+  allows(reader.areas, 'health_connect', 'read') || !ENRICHED[uid] ? row : (ENRICHED[uid](row) as T);
+
+/**
+ * Health Connect rows are left out unless the grant has the `health_connect` area (SEC-031), for
+ * every type whose `source` can be `health_connect`, and for weights any row with an `externalId`
+ * (SEC-069): applied here, so no tool can forget it, and it composes with the type's own area (req. 7).
+ */
+const healthConnect = (strapi: Core.Strapi, uid: string, reader: Reader): Where => {
+  if (allows(reader.areas, 'health_connect', 'read')) return {};
+  // SEC-069: an imported weigh-in the user edited becomes `source: manual` but keeps its Health
+  // Connect record id, so for weights any `externalId` marks Health Connect data too. Weights only:
+  // a Nokaru-timed workout matched to Health Connect carries an id and stays the user's own.
+  if (uid === 'api::weight-entry.weight-entry') return { $and: [{ source: { $ne: 'health_connect' } }, { externalId: { $null: true } }] };
+  const source = (strapi.contentType(uid as never) as unknown as { attributes?: Record<string, unknown> } | undefined)?.attributes?.source as { enum?: string[] } | undefined;
+  return source?.enum?.includes('health_connect') ? { source: { $ne: 'health_connect' } } : {};
+};
+
+export interface ListOptions {
+  fields: string[];
+  /** Extra conditions (never `owner` or `deletedAt`: those are fixed here). */
+  where?: Where;
+  /** A sortable field; ties broken by id. Default: id. */
+  orderBy?: string;
+  /** Default ascending. */
+  direction?: 'asc' | 'desc';
+  /** At most this many rows (1–500). */
+  limit: number;
+  /** The keyset position after which to continue (from a previous page's `next`). */
+  after?: { value: unknown; id: number } | null;
+}
+
+export interface Page<T> {
+  rows: T[];
+  /** The position to pass as `after` for the next page, or null when this was the last. */
+  next: { value: unknown; id: number } | null;
+}
+
+const assertUid = (uid: string): PerUserUid => {
+  if (!isPerUser(uid)) throw new Error(`owned: ${uid} is not a per-user type`);
+  return uid;
+};
+
+const assertWhere = (where: Where | undefined) => {
+  for (const key of Object.keys(where ?? {})) {
+    if (key === 'owner' || key === 'deletedAt' || key === 'source' || key === '$or' || key === '$not') throw new Error(`owned: ${key} cannot be set by a caller`);
+  }
+};
+
+const fieldsOf = (fields: string[], orderBy: string) => [...new Set(['id', orderBy, ...fields])].filter((f) => f !== 'owner');
+
+export async function listOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, opts: ListOptions): Promise<Page<T>> {
+  assertUid(uid);
+  assertArea(uid, reader);
+  assertWhere(opts.where);
+  const orderBy = opts.orderBy ?? 'id';
+  const dir = opts.direction ?? 'asc';
+  const past = dir === 'asc' ? '$gt' : '$lt';
+  const limit = Math.min(500, Math.max(1, Math.floor(opts.limit)));
+  const after = opts.after
+    ? orderBy === 'id'
+      ? { id: { [past]: opts.after.id } }
+      : { $or: [{ [orderBy]: { [past]: opts.after.value } }, { [orderBy]: opts.after.value, id: { [past]: opts.after.id } }] }
+    : {};
+  const rows = (await strapi.db.query(uid).findMany({
+    select: fieldsOf(opts.fields, orderBy),
+    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), opts.where ?? {}, after] },
+    orderBy: orderBy === 'id' ? [{ id: dir }] : [{ [orderBy]: dir }, { id: dir }],
+    limit: limit + 1,
+  })) as T[];
+  const more = rows.length > limit;
+  const page = (more ? rows.slice(0, limit) : rows).map((row) => redact(uid, reader, row));
+  const last = page[page.length - 1] as T | undefined;
+  return { rows: page, next: more && last ? { value: last[orderBy], id: last.id as number } : null };
+}
+
+export async function getOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, documentId: string, fields: string[]): Promise<T | null> {
+  assertUid(uid);
+  assertArea(uid, reader);
+  const row = (await strapi.db.query(uid).findOne({
+    select: fieldsOf(fields, 'id'),
+    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), { documentId }] },
+  })) as T | null;
+  return row ? redact(uid, reader, row) : null;
+}
+
+/** Every matching row, page by page, up to `max` (a guard, not a page size). */
+export async function listAllOwned<T extends Record<string, unknown>>(strapi: Core.Strapi, uid: string, reader: Reader, opts: Omit<ListOptions, 'limit' | 'after'> & { max: number }): Promise<T[]> {
+  const out: T[] = [];
+  let after: ListOptions['after'] = null;
+  do {
+    const page: Page<T> = await listOwned<T>(strapi, uid, reader, { ...opts, limit: Math.min(500, opts.max - out.length), after });
+    out.push(...page.rows);
+    after = page.next;
+  } while (after && out.length < opts.max);
+  return out;
+}
+
+/** Profile fields any grant may read: preferences the tools need for dates and units, not targets. */
+export const PROFILE_PREFERENCES = ['timezone', 'units'];
+
+/**
+ * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`).
+ */
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion'];
+
+/**
+ * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
+ * build notes): the eating-disorder setting. A tool asking for one gets an error, never the value.
+ * The allow-list already leaves it out; this list says so by name, and a test keeps them apart.
+ */
+export const PROFILE_NEVER_ON_CONNECTOR = ['eatingDisorderSafe'];
+
+/** Every profile field the connector may ever read (Security on #579): anything else is refused. */
+export const PROFILE_CONNECTOR_FIELDS: readonly string[] = [...PROFILE_PREFERENCES, ...PROFILE_TARGET_FIELDS];
+
+/** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
+export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
+/** At most this many library recipes per read: a guard, well above the library's size. */
+export const MAX_LIBRARY_READ = 2000;
+
+/**
+ * The shared recipe library (`api::recipe.recipe`, not per-user): for a grant with `recipes` at
+ * read only (mcp-recipes.md §1), and only the listed fields.
+ */
+async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
+  if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
+  if (!Array.isArray(fields) || fields.length === 0 || fields.some((f) => !LIBRARY_RECIPE_FIELDS.includes(f))) throw new Error('owned: not a library recipe field');
+  return (await strapi.db.query('api::recipe.recipe').findMany({
+    select: [...new Set(['id', 'documentId', ...fields])],
+    where: documentId === undefined ? {} : { documentId },
+    orderBy: [{ id: 'asc' }],
+    limit: documentId === undefined ? MAX_LIBRARY_READ : 1,
+  })) as Record<string, unknown>[];
+}
+
+/** The user's own profile fields (the end-users profile), or null before setup. */
+export async function getOwnProfile(strapi: Core.Strapi, userDocumentId: string, fields: string[]): Promise<Record<string, unknown> | null> {
+  return (await strapi.plugin('end-users').service('profile').findForUser(userDocumentId, { fields })) as Record<string, unknown> | null;
+}
+
+/**
+ * The readers an MCP tool handler gets (SEC-034): every one bound to the verified grant, so the
+ * owner, tombstone and Health Connect filters can't be skipped or widened. The registry builds a
+ * fresh set per call; a tool never sees `strapi` or a database handle.
+ */
+export interface OwnedReaders {
+  list<T extends Record<string, unknown>>(uid: string, opts: ListOptions): Promise<Page<T>>;
+  listAll<T extends Record<string, unknown>>(uid: string, opts: Omit<ListOptions, 'limit' | 'after'> & { max: number }): Promise<T[]>;
+  get<T extends Record<string, unknown>>(uid: string, documentId: string, fields: string[]): Promise<T | null>;
+  /** The user's own profile fields. */
+  profile(fields: string[]): Promise<Record<string, unknown> | null>;
+  /** The shared recipe library (mcp-recipes.md §2): needs `recipes` at read; only LIBRARY_RECIPE_FIELDS. */
+  library(fields: string[]): Promise<Record<string, unknown>[]>;
+  /** One library recipe by documentId, or null. Same rules as `library`. */
+  libraryRecipe(documentId: string, fields: string[]): Promise<Record<string, unknown> | null>;
+  /**
+   * Whether the user hid a recipe (mcp-recipes.md §2–§3): a test, never the list, so a tool can leave
+   * hidden recipes out without being able to answer them. Needs `recipes` at read.
+   */
+  hiddenRecipes(): Promise<(documentId: string) => boolean>;
+  /**
+   * The workout open on the phone, from the projection (mcp-live-gym.md §5–§6): only for a gym
+   * connector grant with `gym` at read on the gym wording, else refused.
+   */
+  liveStatus(): Promise<LiveAnswer>;
+}
+
+/** What an MCP write answers (M7b): the entry, and whether it was made now or already existed (a retry). */
+export interface WriteAnswer {
+  documentId: string;
+  clientId: string;
+  localDate: string;
+  status: 'created' | 'existing';
+}
+
+/**
+ * The writes an MCP write tool gets (M7b, lib/mcp-write.ts): each bound to the verified grant, and
+ * a tool gets **only its own** (the others are absent). Weights and days off are insert-only: there
+ * is no update or delete for them (mcp-write.md requirement 11).
+ */
+export interface OwnedWriters {
+  logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
+  markDayOff?(input: { clientId: string; localDate: string }): Promise<WriteAnswer>;
+  logMeal?(input: { clientId: string; text: string; localDate?: string; slot?: 'breakfast' | 'lunch' | 'dinner' | 'snack' }): Promise<MealAnswer>;
+  /** A hand edit of the allowlisted fields only (mcp-write.md req. 12); never re-estimated. */
+  updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
+  /** A tombstone, as the app's delete (req. 10). */
+  deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+  /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
+  logSet?(input: LogSetInput): Promise<LiveAnswer>;
+  doLater?(input: { clientId: string }): Promise<LiveAnswer>;
+  undoLast?(input: { clientId: string }): Promise<LiveAnswer>;
+}
+
+/** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
+export interface MealAnswer {
+  documentId: string;
+  clientId: string;
+  localDate: string;
+  status: 'created' | 'existing' | 'updated' | 'deleted';
+  calories?: number | null;
+  proteinG?: number | null;
+  estimateStatus?: string | null;
+}
+
+export const ownedReaders =
+  (strapi: Core.Strapi) =>
+  (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown; consentVersion?: string | null; connector?: string; grantId?: number }): OwnedReaders => {
+    // The levels as stored on the grant this call verified (a change in the app applies at once),
+    // on its own connector (mcp-live-gym.md §7)
+    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector)), consentVersion: grant.consentVersion ?? null };
+    return Object.freeze({
+      list: (uid, opts) => listOwned(strapi, uid, reader, opts),
+      listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),
+      get: (uid, documentId, fields) => getOwned(strapi, uid, reader, documentId, fields),
+      // An allow-list (Security on #579): at least one field, each one the connector may read; anything
+      // else (an empty list, an unknown field, a never-field) is refused for every grant, so no
+      // future tool can read the whole profile. Beyond the preferences is the targets area. Async,
+      // so a refusal is always a rejected promise
+      profile: async (fields) => {
+        if (!Array.isArray(fields) || fields.length === 0) throw new Error('Ask for at least one profile field.');
+        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || !PROFILE_CONNECTOR_FIELDS.includes(f))) throw new Error('That profile field is not available to connected apps.');
+        if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
+        return getOwnProfile(strapi, grant.userDocumentId, fields);
+      },
+      library: (fields) => readLibrary(strapi, reader, fields),
+      libraryRecipe: async (documentId, fields) => (await readLibrary(strapi, reader, fields, documentId))[0] ?? null,
+      hiddenRecipes: async () => {
+        if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
+        const row = await getOwnProfile(strapi, grant.userDocumentId, ['hiddenRecipes']);
+        const hidden = new Set(Array.isArray(row?.hiddenRecipes) ? (row.hiddenRecipes as unknown[]).filter((id): id is string => typeof id === 'string') : []);
+        return (documentId: string) => hidden.has(documentId);
+      },
+      liveStatus: liveReader(strapi, grant as AccessGrant),
+    } as OwnedReaders);
+  };

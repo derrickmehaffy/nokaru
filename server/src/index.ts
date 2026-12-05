@@ -1,17 +1,40 @@
 import type { Core } from '@strapi/strapi';
+import { setRateStore } from './plugins/end-users-mcp/server/lib/rate-limit';
+import { consumeRate } from './lib/shared-attempts';
 
+import { limitAuthSends } from './auth/email-send-limits';
 import { ensureAuthSettings } from './bootstrap/auth-settings';
+import { registerNokaruEmails, routeAuthEmails } from './emails/senders';
+import { approvedEmailMiddleware } from './emails/senders/approved';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
-import { seedRecipes } from './bootstrap/seed-recipes';
+import { publicUrlSourceMessage } from './lib/public-url';
+import { applyIngredientRenames, seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
+import { ownedReaders } from './lib/owned';
+import { ownedWriters } from './lib/mcp-write';
+import { LIVE_TOOL_WRITERS, liveWriters } from './lib/mcp-live';
+import { nokaruTools } from './mcp-tools';
+import { toolVisible } from './lib/mcp-tool-areas';
+import { CONSENT_AREAS, GYM_CONSENT_AREAS } from './lib/mcp-areas';
 import { assertEmailConfig } from './lib/email-config';
+import { aiFakeOn, assertAiFakeAllowed, installAiFake } from './lib/ai-fake';
+import { assertOffFakeAllowed, offFakeOn } from './lib/off-fake';
+import { offContact } from './services/off';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
 import { gymDefaultMiddleware } from './middlewares/document/gym-default';
+import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
+import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
+import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
+import { myFoodsMiddleware } from './middlewares/document/my-foods';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
+import { mcpChangeCleanupMiddleware } from './middlewares/document/mcp-change-cleanup';
+import { savedMealUseMiddleware } from './middlewares/document/saved-meal-use';
 import { ownerMiddleware } from './middlewares/document/owner';
+import { activityCapMiddleware, userRecipeCapMiddleware, waterCapMiddleware } from './middlewares/document/water-cap';
 import { effortFrom } from './services/estimator';
+import { enforceProxyHops, type ProxyApp } from './lib/proxy';
 import {
   DEFAULT_PHOTO_EFFORT,
   DEFAULT_PHOTO_MODEL,
@@ -19,25 +42,84 @@ import {
   DEFAULT_TEXT_MODEL,
   createAnthropicEstimator,
   createAnthropicPhotoEstimator,
+  createAnthropicRecipePhotoEstimator,
 } from './services/estimator/anthropic';
 
 export default {
   register({ strapi }: { strapi: Core.Strapi }) {
+    // Account-security emails (phase 4): editable templates of the email plugin
     // Production refuses to start without a real email provider (the config itself tolerates it,
     // so that `strapi build` needs no runtime variables)
     assertEmailConfig();
+    // AI_FAKE (camera contract S3): refused at startup in production and on Strapi Cloud
+    assertAiFakeAllowed();
+    // Barcode lookup (foods-barcode.md §5): NOKARU_OFF_CONTACT, when set, must be one email address
+    offContact();
+    // OFF_FAKE (foods-barcode.md §5): refused at startup in production and on Strapi Cloud, like AI_FAKE
+    assertOffFakeAllowed();
+    if (offFakeOn()) strapi.log.warn('[barcode] OFF_FAKE is on: barcode lookups answer a fixed test set (local runs and device tests only).');
     // Outermost first: the conflict mapping wraps everything the create does
     strapi.documents.use(clientIdConflictMiddleware() as never);
     strapi.documents.use(ownerMiddleware(strapi) as never);
     strapi.documents.use(mealPhotoCleanupMiddleware(strapi) as never);
+    // M7b: an entry deleted for good takes its Claude changes with it
+    strapi.documents.use(mcpChangeCleanupMiddleware(strapi) as never);
+    // "My usuals": a meal logged from a saved meal counts a use of it (the owner's own, live)
+    strapi.documents.use(savedMealUseMiddleware(strapi) as never);
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
+    strapi.documents.use(noticeRulesMiddleware(strapi) as never);
+    strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
+    strapi.documents.use(waterCapMiddleware(strapi) as never);
+    strapi.documents.use(activityCapMiddleware(strapi) as never);
+    strapi.documents.use(userRecipeCapMiddleware(strapi) as never);
+    strapi.documents.use(savedMealCapMiddleware(strapi) as never);
+    // My foods: the 300 cap, and a meal item's food reference (own and live only) and its use count
+    strapi.documents.use(myFoodsMiddleware(strapi) as never);
+    // "You're in": once, when an account goes from Pending to Member, whoever approves it
+    strapi.documents.use(approvedEmailMiddleware(strapi) as never);
+    registerNokaruEmails(strapi);
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // SEC-001: the X-Forwarded-For hop count holds whatever a deploy's config override did
+    enforceProxyHops(strapi.server.app as unknown as ProxyApp, process.env.PROXY_MAX_IPS, strapi.log);
+    // Which variable the public URL came from: the name only, never the value
+    strapi.log.info(publicUrlSourceMessage(process.env));
+    // The plugin's auth emails go out with Nokaru's templates (src/emails/senders). First, so the
+    // ceiling below wraps it and still sees the plugin's own end-users.* keys
+    routeAuthEmails(strapi);
+    // SEC-053: the daily ceiling on auth emails, counted at the real send
+    limitAuthSends(strapi);
+    // The Claude connector's tools (the plugin's services exist by now)
+    // SEC-064: the connector's rate limits count in the shared table, so every instance sees them
+    setRateStore((scope, key, max, windowMs) => consumeRate(strapi, scope, key, max, windowMs));
+    const registry = strapi.plugin('end-users-mcp').service('registry');
+    registry.setReaders(ownedReaders(strapi));
+    // M7b: a write tool gets only its own writer, bound to the grant; a live gym tool its own
+    // command (mcp-live-gym.md §6)
+    const owned = ownedWriters(strapi);
+    const live = liveWriters(strapi);
+    registry.setWriters((grant: never, tool: string) => (Object.prototype.hasOwnProperty.call(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : owned(grant, tool)));
+    // M7: a tool is listed and callable only when the grant has the areas it reads
+    registry.setVisibility(toolVisible);
+    // M7a: the consent screen offers a level per area
+    registry.setConsentAreas(CONSENT_AREAS);
+    // The gym connector's own screen: its one area (mcp-live-gym.md §7)
+    registry.setConsentAreas(GYM_CONSENT_AREAS, 'gym');
+    // The separate sharing consent lives on the profile (plan D7)
+    const profiles = () => strapi.plugin('end-users').service('profile');
+    strapi.plugin('end-users-mcp').service('sharing').setProvider({
+      isOn: async (documentId: string) => ((await profiles().findForUser(documentId, { fields: ['mcpSharing'] })) as { mcpSharing?: boolean } | null)?.mcpSharing === true,
+      turnOn: async (documentId: string) => {
+        await profiles().updateForUser(documentId, { data: { mcpSharing: true } });
+      },
+    });
+    for (const tool of nokaruTools()) registry.registerTool(tool as never);
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
     await seedRecipes(strapi);
+    await applyIngredientRenames(strapi);
     // Local development only (NODE_ENV, SEED_DEV_ADMIN and a local database all required)
     await seedDevAdmin(strapi);
 
@@ -45,7 +127,10 @@ export default {
     if (appLinks) strapi.log.warn(appLinks);
 
     const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (apiKey) {
+    if (aiFakeOn()) {
+      // Local runs and e2e: canned answers, no model client at all
+      installAiFake(strapi);
+    } else if (apiKey) {
       strapi
         .service('api::estimator.estimator')
         .use(
@@ -64,6 +149,16 @@ export default {
             model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
             effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
             onError: ({ name, status }) => strapi.log.warn(`[estimator] photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
+          })
+        );
+      strapi
+        .service('api::estimator.estimator')
+        .useRecipe(
+          createAnthropicRecipePhotoEstimator({
+            apiKey,
+            model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
+            effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
+            onError: ({ name, status }) => strapi.log.warn(`[estimator] recipe photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
           })
         );
     } else if (process.env.NODE_ENV !== 'test') {

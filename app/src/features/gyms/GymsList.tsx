@@ -21,14 +21,14 @@ import { Row } from '@/features/settings/ui';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
-import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
+import { AdaptiveSheet, useAnnounceUnderSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { gfmt, gymsCopy } from './copy';
 import { effectiveDefault, MAX_GYMS, setDefaultGym, useGyms } from './data';
 import { DeleteGymSheet } from './DeleteGymSheet';
 import { HolidayInfoButton, HolidayNotesSheet, useHoursChipText } from './HoursChip';
-import { noticeDefaultSet, useGymsNotice, type GymsToast as ToastState } from './notice';
+import { noticeDefaultSet, PLAIN_TOAST_MS, UNDO_TOAST_MS, useGymsNotice, type GymsToast as ToastState } from './notice';
 import type { GymRow } from './schema';
 import { presetSummary } from './summary';
 
@@ -291,7 +291,7 @@ function AddFab({ disabled, onPress }: { disabled: boolean; onPress: () => void 
 
 /**
  * The My gyms toast (useGymsNotice): quiet, at the bottom, with "Change" when the default
- * moved; it hides itself after a few seconds. Rendered by the list and, on the cover
+ * moved, or the gym day's Undo; it hides itself after a few seconds (UNDO_TOAST_MS with an action). Rendered by the list and, on the cover
  * screen, by the detail too (the list is under it there).
  */
 export function GymsToastView({ onChange, aboveFab = false }: { onChange?: () => void; aboveFab?: boolean }) {
@@ -301,8 +301,9 @@ export function GymsToastView({ onChange, aboveFab = false }: { onChange?: () =>
   const seq = useGymsNotice((s) => s.seq);
   const hide = useGymsNotice((s) => s.hide);
   useToastTimer(state, seq, hide);
+  const action = state?.change && onChange ? state.change : null;
+  useAnnounceUnderSheet(state?.message, seq, action?.label);
   if (!state) return null;
-  const action = state.change && onChange ? state.change : null;
   return (
     <View pointerEvents="box-none" style={[styles.toastWrap, { bottom: insets.bottom + 24 + (aboveFab ? FAB_DP + 16 : 0) }]}>
       <View
@@ -341,8 +342,8 @@ function useToastTimer(state: ToastState | null, seq: number, onHide: () => void
     // A toast with an action stays while a screen reader is on (there's no telling how
     // long it takes to reach "Change"); it goes with the next toast or when My gyms is left.
     if (state.change && reader) return;
-    // Longer with an action, so there is time to reach it.
-    const timer = setTimeout(() => hide.current(), state.change ? 6000 : 2500);
+    // Longer with an action (Undo, Change), so there is time to reach it: UNDO_TOAST_MS.
+    const timer = setTimeout(() => hide.current(), state.change ? UNDO_TOAST_MS : PLAIN_TOAST_MS);
     return () => clearTimeout(timer);
   }, [state, seq, reader]);
 }

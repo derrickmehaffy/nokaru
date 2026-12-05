@@ -1,0 +1,63 @@
+{
+  "kind": "collectionType",
+  "collectionName": "live_sessions",
+  "info": {
+    "singularName": "live-session",
+    "pluralName": "live-sessions",
+    "displayName": "Live session",
+    "description": "The snapshot of the workout open on the phone, for voice logging (mcp-live-gym.md §2): ids and numbers only, one per owner. Transient, owner-only, no Content API routes, not exported. Private."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "ownerId": {
+      "type": "integer",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "min": 1
+    },
+    "sessionClientId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 36
+    },
+    "openedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "version": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "snapshot": {
+      "type": "json",
+      "required": true,
+      "private": true
+    },
+    "receivedAt": {
+      "type": "datetime",
+      "required": true
+    }
+  }
+}

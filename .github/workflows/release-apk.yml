@@ -1,0 +1,474 @@
+name: release-apk
+
+# The signed release APK (docs/release-github.md, docs/release-checklist.md), reusable:
+# - workflow_call from release-publish.yml, with the exact release commit (the head of
+#   release/vX.Y.Z), which it then tags and publishes;
+# - workflow_dispatch for a rebuild of main or of a v* tag: an artifact only, nothing published.
+# Two jobs (SEC-039): `build` runs npm ci, prebuild and Gradle (third-party code, and the release
+# branch's own code) and makes an UNSIGNED APK, with no secret and no environment; `sign` holds the
+# key, runs only zipalign and apksigner from the runner's Android SDK (no repository code, no
+# checkout), and uses the `release` environment: it waits for the owner's approval and runs only for
+# main and v* tags. Never on pull requests: no secret ever reaches a PR build.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version the caller expects app.config to have (X.Y.Z)
+        type: string
+        required: true
+      ref:
+        description: The exact commit to build (40-hex sha), which must be the head of release/v<version>
+        type: string
+        required: true
+    outputs:
+      version:
+        value: ${{ jobs.sign.outputs.version }}
+      version_code:
+        value: ${{ jobs.sign.outputs.version_code }}
+      apk:
+        value: ${{ jobs.sign.outputs.apk }}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-apk-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.config.outputs.version }}
+      version_code: ${{ steps.config.outputs.version_code }}
+      # The unsigned APK's sha256, checked by `sign` before it signs
+      apk_sha256: ${{ steps.unsigned.outputs.sha256 }}
+    defaults:
+      run:
+        working-directory: app
+    env:
+      # The same values reach prebuild and Gradle (the JS bundle is built inside assembleRelease);
+      # the release guard (app/plugins/withReleaseGuard.js) requires exactly this URL. A literal:
+      # this job has no environment, so no environment variable.
+      EXPO_PUBLIC_SERVER_URL: https://api.nokaru.app
+      # EXPO_PUBLIC_GIT_SHA (Settings › About) is set from the commit actually checked out, in the
+      # next step: in a release that is the release branch's head, not github.sha (main's head)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The release commit when called (empty on a manual rebuild: the dispatched ref). All
+          # history, to check where the commit sits; no token left in .git
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # No dependency cache: a release build installs from the lockfile only
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # JDK 17, as the local release builds (docs/dev-environment.md)
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: The commit is the release's, or on main
+        env:
+          REF: ${{ inputs.ref }}
+          VERSION: ${{ inputs.version }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          head=$(git rev-parse HEAD)
+          if [ -n "$REF" ]; then
+            # A release: exactly the head of release/v<version>, nothing newer and nothing else
+            if ! [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::ref must be a full commit sha, not '$REF'."
+              exit 1
+            fi
+            branch_head=$(git ls-remote origin "refs/heads/release/v$VERSION" | cut -f1)
+            if [ "$head" != "$REF" ] || [ "$branch_head" != "$REF" ]; then
+              echo "::error::$REF is not the head of release/v$VERSION (${branch_head:-no such branch})."
+              exit 1
+            fi
+          elif ! git merge-base --is-ancestor "$head" origin/main; then
+            # A manual rebuild ($EVENT): main, or a v* tag already merged back into main
+            echo "::error::$head is not on main: rebuild main or a released tag."
+            exit 1
+          fi
+          # The commit the app shows in About: the one being built, checked above
+          echo "EXPO_PUBLIC_GIT_SHA=$head" >> "$GITHUB_ENV"
+      - name: Clean checkout (no .env files, no dev flags)
+        run: |
+          # Only existing files count (scripts/release/env-files.sh, tested in release-tools)
+          bash ../scripts/release/env-files.sh .
+          for flag in NOKARU_ALLOW_DEV_HTTP EXPO_PUBLIC_ALLOW_DEV_HTTP NOKARU_DEV_CLIENT NOKARU_HC_DEV_WRITE NOKARU_QA; do
+            if [ -n "${!flag+x}" ]; then
+              echo "::error::$flag is set: it is a dev-only flag."
+              exit 1
+            fi
+          done
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Version from app.config
+        id: config
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          npx expo config --type public --json > "$RUNNER_TEMP/expo-config.json"
+          version=$(node -p "require(process.argv[1]).version" "$RUNNER_TEMP/expo-config.json")
+          code=$(node -p "require(process.argv[1]).android?.versionCode ?? 1" "$RUNNER_TEMP/expo-config.json")
+          # SemVer 2.0.0 core only: no leading zeros, no prerelease, no build metadata
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::app.config version '$version' is not MAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          if ! [[ "$code" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::android.versionCode '$code' is not a positive integer."
+            exit 1
+          fi
+          echo "version $version, versionCode $code"
+          # Called by release-publish: app.config must be the version it is about to tag
+          if [ -n "$EXPECTED" ] && [ "$EXPECTED" != "$version" ]; then
+            echo "::error::app.config version $version is not the expected $EXPECTED."
+            exit 1
+          fi
+          # A release's versionCode is derived: MAJOR*10000 + MINOR*100 + PATCH (scripts/release)
+          if [ -n "$EXPECTED" ]; then
+            IFS=. read -r major minor patch <<< "$version"
+            if (( minor >= 100 || patch >= 100 || code != major * 10000 + minor * 100 + patch )); then
+              echo "::error::versionCode $code is not the one derived from $version."
+              exit 1
+            fi
+          fi
+          # A manual rebuild of a tag: the tag must match app.config
+          if [ "$EVENT" = workflow_dispatch ] && [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $REF_NAME does not match app.config version $version (expected v$version)."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "version_code=$code"
+          } >> "$GITHUB_OUTPUT"
+
+
+      - name: Prebuild
+        run: npx expo prebuild -p android --clean --no-install
+
+      # The qa build type (app/plugins/withQaBuildType.js) exists only in a local qa (NOKARU_QA)
+      # prebuild: a release prebuild must not have it
+      - name: No qa build type
+        run: |
+          if grep -q 'nokaru: qa build type' android/app/build.gradle; then
+            echo "::error::The release prebuild has the qa build type: NOKARU_QA must not be set."
+            exit 1
+          fi
+
+      # Prebuild writes app/android/gradle/wrapper/gradle-wrapper.jar: check it is a genuine Gradle
+      # release before anything runs it
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # "CI signs afterwards" (app/plugins/withReleaseSigning.js): unsigned, no key in this job.
+      # The release guard allows it only under CI and with no NOKARU_UPLOAD_* property.
+      - name: assembleRelease (unsigned)
+        working-directory: app/android
+        run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true
+
+      - name: The unsigned APK
+        id: unsigned
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          # The JS bundle carries the built commit (EXPO_PUBLIC_* are inlined as strings), so About
+          # shows this commit and not another
+          if ! unzip -p "$apk" assets/index.android.bundle | grep -aq "$EXPO_PUBLIC_GIT_SHA"; then
+            echo "::error::The bundle doesn't contain the built commit $EXPO_PUBLIC_GIT_SHA."
+            exit 1
+          fi
+          if [ ! -s "$apk" ]; then
+            echo "::error::No unsigned APK at app/$apk."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/unsigned"
+          cp "$apk" "$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
+          sha=$(sha256sum "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" | cut -d' ' -f1)
+          echo "sha256 $sha"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nokaru-apk-unsigned
+          path: ${{ runner.temp }}/unsigned/
+          if-no-files-found: error
+          retention-days: 1
+
+      # Launch gate (docs/release-checklist.md §6): cold-start the minified release APK on an
+      # emulator; a failure fails this job, so `sign` (which needs it) never signs an APK that
+      # crashes at start-up. It runs after the upload (security review of #194): the third-party
+      # emulator action never runs while the APK to be signed is still only on this disk, and
+      # `sign` checks the artifact's sha256 against this job's output. v1.2.0 shipped an R8
+      # start-up crash no debug build could show. A THROWAWAY copy is signed with a keystore made
+      # in the step (app/scripts/ci-launch-gate.sh); the unsigned APK above is untouched. No
+      # secret, no environment.
+      # The gate's scripts come from the WORKFLOW's own commit (main, when release-publish calls this),
+      # not from the release ref being built: a hotfix branch cut from an older tag doesn't have
+      # them (v1.2.2: exit 127). The app under test is still the release ref's APK built above.
+      - name: Gate scripts from the workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .gate-tools
+          sparse-checkout: |
+            app/scripts
+            scripts/release
+          persist-credentials: false
+
+      - name: The gate scripts are there
+        working-directory: .
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          for f in ci-launch-gate.sh release-smoke.sh adb-emu.sh; do
+            if [ ! -f ".gate-tools/app/scripts/$f" ]; then
+              echo "::error::Launch gate: .gate-tools/app/scripts/$f is missing at the workflow's commit ${WORKFLOW_SHA:-unknown}. The launch check can't run, so the build fails."
+              exit 1
+            fi
+          done
+          echo "Gate scripts from ${WORKFLOW_SHA:-unknown}"
+
+      # Security's release condition (#424): the merged manifest's permissions, declared permissions,
+      # exported components and foreground-service types must match the allow-list, both ways.
+      # Trust: the checker AND the trusted list come from the workflow's commit (main, like the gate
+      # scripts). The APK is matched against the RELEASE ref's own list (a hotfix from an older tag
+      # keeps its narrower one), and that list must sit --within main's: a release ref can never
+      # allow anything main's reviewed list doesn't. Signing doesn't change the manifest, so the
+      # unsigned APK is the one to read. aapt2: the runner SDK's newest build-tools. Any failure,
+      # including a missing list (exit 2), fails this job, so sign never runs.
+      # The APK read here is the one sign signs: same sha256 as build's output, which sign verifies
+      # on the downloaded artifact before signing.
+      - name: Manifest matches the allow-list
+        working-directory: .
+        env:
+          EXPECTED: ${{ steps.unsigned.outputs.sha256 }}
+        run: |
+          apk="$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
+          actual=$(sha256sum "$apk" | cut -d' ' -f1)
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error::The APK to check ($actual) is not the one build reported (${EXPECTED:-none})."
+            exit 1
+          fi
+          node .gate-tools/scripts/release/manifest-check.mjs "$apk" \
+            --allowlist scripts/release/manifest-allowlist.json \
+            --within .gate-tools/scripts/release/manifest-allowlist.json
+
+      - name: Enable KVM for the emulator
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          echo "SYSIMG_DIR=$ANDROID_HOME/system-images/android-35/google_apis/x86_64" >> "$GITHUB_ENV"
+
+      # The system image is cached: v1.2.2's first gate run failed downloading it ("Error reading
+      # Zip content"). It only boots the emulator; the APK was already uploaded and its sha256
+      # recorded above, so a bad cache can't change what `sign` signs.
+      - name: Cache the emulator system image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.SYSIMG_DIR }}
+          key: launch-gate-sysimg-android-35-google_apis-x86_64-v1
+
+      # Fails closed: a crash or a failed install is the verdict (never retried); "no result" means
+      # the emulator or the gate's setup failed, which is retried once on a fresh image, then fails
+      # the job. The launch check is never skipped.
+      - name: Launch gate, attempt 1 (cold start on an emulator)
+        id: gate1
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          # Shorter on attempt 1, so a stuck emulator reaches the retry sooner
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash .gate-tools/app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/launch-gate-1.result"
+
+      - name: Did attempt 1 run the launch check?
+        id: after1
+        working-directory: .
+        run: |
+          if [ -s "$RUNNER_TEMP/launch-gate-1.result" ]; then
+            echo "ran=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The emulator or the gate's setup failed on attempt 1; retrying once on a fresh system image."
+            echo "ran=false" >> "$GITHUB_OUTPUT"
+            rm -rf "$SYSIMG_DIR" "$HOME/.android/avd"
+          fi
+
+      - name: Launch gate, attempt 2 (the emulator didn't start on attempt 1)
+        if: steps.after1.outputs.ran == 'false'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash .gate-tools/app/scripts/ci-launch-gate.sh "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/launch-gate-2.result"
+
+      - name: Launch gate verdict
+        working-directory: .
+        run: |
+          result=""
+          for n in 1 2; do
+            if [ -s "$RUNNER_TEMP/launch-gate-$n.result" ]; then result=$(cat "$RUNNER_TEMP/launch-gate-$n.result"); fi
+          done
+          case "$result" in
+            ok) echo "Launch gate: the release APK cold-started with no crash." ;;
+            crash)
+              echo "::error::Launch gate: THE APP CRASHED at start-up on the emulator. See the 'Launch gate' step log (release-smoke) for the stack."
+              exit 1 ;;
+            install)
+              echo "::error::Launch gate: THE APK DIDN'T INSTALL on the emulator (signature, parse or SDK error). See the 'Launch gate' step log (release-smoke). This is not an emulator failure, so it wasn't retried."
+              exit 1 ;;
+            *)
+              echo "::error::Launch gate: THE EMULATOR DIDN'T START (two attempts), so the launch check did not run. Failing closed; re-run the job. This is not an app crash."
+              exit 1 ;;
+          esac
+
+  # The only job with the signing key. No checkout and no repository code: GitHub's own artifact
+  # and attestation actions, and zipalign, apksigner and aapt2 from the runner's Android SDK.
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      id-token: write # build provenance: the OIDC token Sigstore signs with
+      attestations: write # build provenance: store the attestation
+    outputs:
+      version: ${{ needs.build.outputs.version }}
+      version_code: ${{ needs.build.outputs.version_code }}
+      apk: ${{ steps.package.outputs.apk }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nokaru-apk-unsigned
+          path: ${{ runner.temp }}/unsigned
+
+      # The artifact is exactly the APK `build` made (its sha256 output, set before the launch gate)
+      - name: Verify the unsigned APK's sha256
+        env:
+          EXPECTED: ${{ needs.build.outputs.apk_sha256 }}
+        run: |
+          actual=$(sha256sum "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" | cut -d' ' -f1)
+          if ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || [ "$actual" != "$EXPECTED" ]; then
+            echo "::error::The unsigned APK's sha256 $actual is not the one build reported (${EXPECTED:-none})."
+            exit 1
+          fi
+          echo "sha256 verified: $actual"
+
+      - name: Android build tools
+        run: |
+          tools="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -1)"
+          echo "Build tools: $tools"
+          echo "TOOLS=$tools" >> "$GITHUB_ENV"
+
+      # 4-byte alignment, and 16 KB pages for uncompressed native libraries (Android 15+)
+      - name: zipalign
+        run: |
+          "$TOOLS/zipalign" -P 16 -f 4 "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          "$TOOLS/zipalign" -c -P 16 4 "$RUNNER_TEMP/aligned.apk"
+
+      - name: Write the upload keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NOKARU_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nokaru-upload.jks"
+          if [ ! -s "$RUNNER_TEMP/nokaru-upload.jks" ]; then
+            echo "::error::The keystore secret is empty or not base64."
+            exit 1
+          fi
+
+      # The passwords go to apksigner through the environment (env:NAME), never on the command line
+      - name: apksigner sign
+        env:
+          KEY_ALIAS: ${{ vars.NOKARU_UPLOAD_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.NOKARU_UPLOAD_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.NOKARU_UPLOAD_KEY_PASSWORD }}
+        run: |
+          "$TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/nokaru-upload.jks" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/aligned.apk"
+
+      - name: Delete the upload keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/nokaru-upload.jks"
+
+      - name: Verify signer, version and manifest
+        env:
+          EXPECTED_SHA256: ${{ vars.NOKARU_SIGNER_SHA256 }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          apk="$RUNNER_TEMP/signed.apk"
+          "$TOOLS/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt"
+          cat "$RUNNER_TEMP/certs.txt"
+          expected=$(printf '%s' "$EXPECTED_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')
+          # apksigner's prefix varies by build-tools ("Signer #1 certificate …", from 37 "V3.0 Signer:
+          # certificate …", and "Signer (minSdkVersion=33) certificate …" for rotation). Count every
+          # SHA-256 line whatever its prefix, so no signer is skipped; there must be exactly one
+          # distinct digest, and it must be ours.
+          mapfile -t signers < <(sed -n -E 's/.*certificate SHA-256 digest: ([0-9a-f]+)$/\1/p' "$RUNNER_TEMP/certs.txt" | sort -u)
+          if [ -z "$expected" ] || [ "${#signers[@]}" -ne 1 ] || [ "${signers[0]}" != "$expected" ]; then
+            echo "::error::Signer mismatch: expected one signer with SHA-256 $expected, got: ${signers[*]:-none}."
+            exit 1
+          fi
+          "$TOOLS/zipalign" -c -P 16 4 "$apk"
+          "$TOOLS/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          head -1 "$RUNNER_TEMP/badging.txt"
+          if ! head -1 "$RUNNER_TEMP/badging.txt" | grep -q "^package: name='app.nokaru' versionCode='$CODE' versionName='$VERSION'"; then
+            echo "::error::The APK's package, versionCode or versionName is not app.nokaru $CODE $VERSION."
+            exit 1
+          fi
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then
+            echo "::error::The APK is debuggable."
+            exit 1
+          fi
+
+      - name: Package
+        id: package
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          apk="nokaru-$VERSION.apk"
+          cp "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/out/$apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum "$apk" > "$apk.sha256" && cat "$apk.sha256")
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      # SLSA build provenance for the signed APK (verify: gh attestation verify nokaru-X.Y.Z.apk --repo …)
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/out/${{ steps.package.outputs.apk }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nokaru-apk
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 30

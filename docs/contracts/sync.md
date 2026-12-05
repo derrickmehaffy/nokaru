@@ -6,7 +6,9 @@ Owner: Server session. Changes go through the PM.
 
 Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions`, `gyms`
 ([`gym.md`](gym.md)), `check-ins` and `daily-steps` (phase 2; shapes in `CheckInInput` and
-`DailyStepsInput` in `server/src/shared/schemas.ts`) (all under `/api`, Bearer, role **Member**).
+`DailyStepsInput` in `server/src/shared/schemas.ts`), `water-entries` (v1.3.0, [`water.md`](water.md)),
+`my-foods` ([`my-foods.md`](my-foods.md)) and `activity-sessions` (v1.4.0, [`activity.md`](activity.md))
+(all under `/api`, Bearer, role **Member**).
 
 **Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
 token, and with any token (Pending included). The app should call them **without**
@@ -41,18 +43,34 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   to a duplicate of the caller's own row, and the clientId lookup then finds nothing. In that case
   the app regenerates the clientId and retries once. The client
   treats 409 as success and fetches the row with `filters[clientId][$eq]=<clientId>`.
+- **A 409 means the row exists.** A retried meal create (typed, or a photo on
+  `/api/meal-entries/photo`) whose first request is still estimating
+  waits (up to 10 s) for that row, then answers 409. When none appears (the first request's save
+  failed after its estimate, or it's slower than the wait) the retry is saved without an estimate
+  (`estimateStatus: failed`, `estimateError: model`, the user's own values kept): never billed
+  twice, and never a 409 that would make the app regenerate the clientId and estimate again.
+  User recipes do the same without the wait (user-recipes.md §3).
 - **The clientId lookup includes tombstones.** `filters[clientId][$eq]=<id>` returns the caller's
   row even when `deletedAt` is set, so a 409 can always be resolved.
 - **Meal entries edited by hand.** A `PUT` may send `calories`, `proteinG` and `items` (same caps as
   create). They are stored as the user's edit, and `estimateStatus` is unchanged. If a `PUT` sends
   `items` without `calories` and `proteinG`, the totals are recomputed from those items. The
   "totals are the sum of the items" rule otherwise applies to model estimates only. Setting
-  `restaurantPortion: true` re-estimates (server group D). A hand edit of the totals sets
-  `estimateExact: false`.
+  `restaurantPortion: true` re-estimates (server group D), once: a retried or concurrent update
+  that sends it again finds it already on and doesn't call the model again. A hand edit of the
+  totals sets `estimateExact: false`.
+- **Saved meals edited by hand.** The same rule: a `PUT` that sends `items` without `calories` and
+  `proteinG` gets the items' sums (protein to 0.1 g); totals sent with the items are kept as the
+  user's edit. A create still sends its totals (`SavedMealInput` requires them).
+- **At most 200 live saved meals per owner** (`MAX_SAVED_MEALS`). The next create, or a `PUT` that
+  brings a tombstoned one back (`deletedAt: null`), is **400** with `error.details.code`
+  `too_many_saved_meals`. Tombstoned saved meals don't count; edits and tombstones always work.
 - **Label entries** (phase 1b, [`photo.md`](photo.md#label-entries)). A meal entry with a `label`
   is exact: the server sets its one item and its totals from the label, `source: "label"` and
   `estimateExact: true`, and never estimates it. A `PUT` with a new `label` (a change of
   `servingsEaten`) rescales it. `source: "label"` without a `label` is 400.
+- **Meal fine-tune** (v1.3.0, [`meal-finetune.md`](meal-finetune.md)). Item `quantity`, `unit` and
+  `fixed`, the stored `correction` that re-estimates, and saved-meal use counts. Agreed, not built yet.
 - **Meal estimate fields** (roadmap §3.4). `estimateStatus` is `pending`, `done`, `low` or `failed`.
   When it's `failed`, `estimateError` says why:
 
@@ -65,10 +83,20 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   | `not_food` | **phase 1b:** the photo shows no food (or a scale, on a meal create) |
 
   The meal is saved in every case; the app offers manual entry.
-- **No uniqueness on `day-offs.localDate`, `weight-entries.externalId`, `check-ins.weekOf` or
-  `daily-steps.localDate`.** Duplicates are accepted, and the app merges clashes on its side and
-  keeps the server's row (for daily steps, carrying a higher Health Connect total over as an
-  update). A `check-ins.weekOf` must be a Monday.
+- **One live row per owner and key** for `day-offs.localDate`, `weight-entries.externalId` (when
+  not null or empty) and `check-ins.weekOf`. "Live" means `deletedAt` is null.
+  - A create, or an update that changes the key or brings a tombstoned row back, is refused with
+    **409** while the owner has another live row with that key.
+  - The 409's `error.details` is `{ code: "already_exists", field, documentId, clientId }`: the
+    owner's existing row, for the app to adopt. A clientId clash is also 409, but without these
+    details.
+  - After a tombstone the key is free again. Other users can use the same key.
+  - Rows duplicated before this rule stay as they are, and can still be edited and deleted.
+    `docs/ops/duplicate-live-keys.sql` counts them, read-only.
+  - **`daily-steps.localDate` has no uniqueness.** Duplicates are accepted, and the app merges
+    clashes on its side and keeps the server's row, carrying a higher Health Connect total over
+    as an update.
+  - A `check-ins.weekOf` must be a Monday.
 - **`daily-steps.timeZone`** (optional, additive): the phone's IANA zone name when the day was
   counted (`America/Chicago`, `UTC`, `Etc/GMT+5`), at most 64 characters, and one this server's
   runtime knows. A bare offset (`+05:00`) or an unknown name is **400**. It is stored and returned
@@ -76,6 +104,16 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
   clear it (`null`). Nothing on the server reads it yet.
 - `recipe` and `savedMeal` on a meal entry are plain documentId strings. A dangling id is stored as
   sent and never causes an error; the app shows such entries as plain entries.
+  Nothing from the named recipe or saved meal is copied into the entry or answered back
+  (`tests/api/saved-meal-ref.test.ts`). The one read-through is the saved meal's use count, below,
+  and it changes only the caller's own live saved meal.
+- **Saved-meal use** (server-owned, additive): `useCount` (integer, from 0) and `lastUsedAt` (ISO or
+  `null`) on a saved meal, for ranking "My usuals". Creating a meal entry with `source: "saved"` and
+  `savedMeal` naming the **caller's own, live** saved meal adds 1 and sets `lastUsedAt` to the
+  server's time, and moves the saved meal's `updatedAt`, so the next pull carries it. Another user's
+  id, a tombstoned or dangling id, any other `source`, a meal-entry update or tombstone, and a
+  create that fails (a 409 duplicate) change nothing. Both fields are ignored on input. A row from
+  before them may answer `useCount: null`; the shared `SavedMeal` schema reads it as 0.
 
 ## Pull (keyset, compound cursor)
 

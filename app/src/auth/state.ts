@@ -19,6 +19,12 @@ import { withSyncStopped } from '../data/sync';
 import { clearProfile, setProfile } from '../state/profile';
 import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
+import { clearReminders } from '../features/reminders/notify';
+import { cancelRestNotificationForSignOut } from '../features/gym/notify';
+import { resetTargetsOffer } from '../features/targetsUpdate/offer';
+import { resetWidgetForSignOut } from '../features/widget/store';
+import { clearBodyPhotosForced, clearPhotosRemovedNotice } from '../features/progress/body/photos/files';
+import { clearRecovery } from '../features/health/recovery/store';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -32,10 +38,44 @@ export type AuthStatus =
   | 'unreachable'
   /** Signed in as a different account while the previous one has unsynced ops (see accountGuard.ts). */
   | 'accountSwitch';
-export type AuthNotice = 'passwordChanged' | 'emailVerified' | 'guardError' | 'accountDeleted' | null;
+export type AuthNotice =
+  | 'passwordChanged'
+  | 'emailVerified'
+  | 'guardError'
+  | 'accountDeleted'
+  /** Signed out: this session never passed the second step (403 TWO_FACTOR_REQUIRED). */
+  | 'twoFactorRequired'
+  /** An email-code sign-in for an account with two-step sign-in on (403 PASSWORD_SIGN_IN_REQUIRED). */
+  | 'passwordSignInRequired'
+  /** The two-step sign-in challenge expired (10 minutes) or ran out of tries: password again. */
+  | 'twoStepRestart'
+  | null;
 
 /** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
 export const ME_CACHE_KEY = 'auth.me';
+/**
+ * Set once an account has signed in on this install (kept across sign-outs). Without it the
+ * sign-in screen is a first run: "Sign in", never "Welcome back" or "Session expired" (UX audit:
+ * a fresh install said both).
+ */
+export const SIGNED_IN_BEFORE_KEY = 'auth.signedInBefore';
+
+/** Whether an account has signed in on this install before (an older install's /api/me cache counts). */
+export function hasSignedInBefore(): boolean {
+  try {
+    return Storage.getItemSync(SIGNED_IN_BEFORE_KEY) === '1' || Storage.getItemSync(ME_CACHE_KEY) != null;
+  } catch {
+    return false;
+  }
+}
+
+function markSignedIn(): void {
+  try {
+    Storage.setItemSync(SIGNED_IN_BEFORE_KEY, '1');
+  } catch (e) {
+    console.warn('auth: could not record the first sign-in', e);
+  }
+}
 export const LOCKOUT_MS = 15 * 60_000;
 /** A 403 re-fetches /api/me at most once per this window (and never while one is in flight). */
 export const FORBIDDEN_REFETCH_COOLDOWN_MS = 5_000;
@@ -163,8 +203,9 @@ async function doRefresh(gen: number): Promise<AuthStatus> {
     }
     const cached = { role: me.role, hasProfile: me.profile != null };
     writeCachedMe(cached);
+    markSignedIn();
     // Today reads targets, timezone and units from the cached profile (offline too).
-    if (me.profile) setProfile(me.profile);
+    if (me.profile) setProfile(me.profile, { fromServer: true });
     useSession.getState().setRole(me.role);
     return setStatus(statusFor(cached.role, cached.hasProfile));
   } catch (e) {
@@ -204,6 +245,7 @@ function newGeneration(): void {
 /** After a token was stored by a sign-in: re-arm the 401 handler, then route by /api/me (fresh flight). */
 export async function afterSignIn(): Promise<AuthStatus> {
   newGeneration();
+  clearPhotosRemovedNotice();
   resetUnauthorized();
   useSession.getState().setExpired(false);
   useAuth.setState({ notice: null, lockout: null });
@@ -239,12 +281,34 @@ export async function discardOtherAccountData(): Promise<AuthStatus> {
 }
 
 /**
- * Forget the local session (token, role, cached /api/me). Outbox ops and `auth.userId` are kept.
+ * Forget the local session (token, role, cached /api/me) and cancel this account's reminders.
+ * Outbox ops and `auth.userId` are kept.
  * Any in-flight sync is cancelled and awaited first: a flush started under this account
  * must not keep sending its ops (or writing acks) once the session is gone.
  */
 export async function clearLocalSession(notice: AuthNotice = null): Promise<void> {
   newGeneration();
+  // Progress photos (PM's final rule with Security, #475): every sign-out but one deletes them. A
+  // chosen one already has (auth/client.ts signOut, after the warning). A forced one (a 401, which
+  // can't tell expiry from a revoke; a reset password; a failed local check) deletes them here, and
+  // the sign-in screen says so. Only "two-step now required" keeps them: the same person returns.
+  // The recovery hint's overnight heart-rate nights follow the same rule (PM, #493): a chosen
+  // sign-out already cleared them with the Health Connect connection.
+  if (notice !== 'twoFactorRequired') {
+    clearBodyPhotosForced();
+    clearRecovery();
+  }
+  // The reminders are this account's: nothing fires for a signed-out phone. Here, so every way of
+  // signing out clears them: the Sign out button, and a forced one (401: expired or revoked session)
+  clearReminders();
+  // The gym's pending "Rest done" and its "Log as planned" nonce: no button on a signed-out phone.
+  void cancelRestNotificationForSignOut();
+  // "Update my targets?" was asked of this account: the next one is asked afresh (targets-v2.md §3)
+  resetTargetsOffer();
+  // The quick-log widget: a new token (no tap drawn for this session is trusted again) and the
+  // signed-out face at once. Here, so every sign-out does it: the button, a 401, account delete
+  // and a server switch (both end in this call).
+  resetWidgetForSignOut();
   useSession.getState().setRole(null);
   await withSyncStopped(async () => {
     await deleteToken();
@@ -257,7 +321,10 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   });
 }
 
-/** A 401: the token is invalid or expired. Sign in again; the outbox is kept. */
+/**
+ * A 401: the token is invalid or expired. Sign in again; the outbox is kept. Progress photos go
+ * (clearLocalSession): a 401 can't tell an expired session from a revoked one (a lost phone).
+ */
 export async function expireSession(): Promise<void> {
   useSession.getState().setExpired(true);
   await clearLocalSession();

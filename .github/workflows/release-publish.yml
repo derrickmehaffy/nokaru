@@ -1,0 +1,209 @@
+name: release-publish
+
+# Publishes a release cut by release-prepare (docs/release-github.md). Run by the PM once QA has
+# approved the release PR:
+#   gh workflow run release-publish.yml -f version=X.Y.Z
+# It resolves release/vX.Y.Z to its exact head commit and checks it there (app.config version and
+# derived versionCode, no tag yet, a CHANGELOG section, both required checks green on that commit,
+# a QA: APPROVED on the release PR newer than that commit; once `production` exists, the release's
+# server promoted, production-verify green and live). Then release-apk builds, signs and
+# attests THAT commit (after the owner approves the `release` environment), and the last job
+# creates the tag vX.Y.Z on it, the GitHub Release, and closes the milestone. Nothing that lands on
+# main meanwhile can get in. Afterwards the PM merges release/vX.Y.Z into main with a merge commit.
+# The tag is made last, so a failed or unapproved build leaves nothing behind: run it again.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The release to publish, MAJOR.MINOR.PATCH (its branch release/vX.Y.Z must exist)'
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release-publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read # the required checks on the release commit
+      pull-requests: read # the release PR's QA verdict
+      actions: read # production-verify's runs (the production gate)
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      version_code: ${{ steps.check.outputs.version_code }}
+      tag: ${{ steps.check.outputs.tag }}
+      sha: ${{ steps.check.outputs.sha }}
+      production_head: ${{ steps.production.outputs.production_head }}
+      production_source: ${{ steps.production.outputs.production_source }}
+    steps:
+      - name: Only main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run release-publish from main (the workflow file of record); it publishes release/vX.Y.Z either way."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # Refuses a missing branch, a wrong version or versionCode on it, an existing tag, a version
+      # not above the latest tag, a missing CHANGELOG section, red or missing required checks on the
+      # exact commit, or no fresh QA: APPROVED (scripts/release)
+      - name: Is release/vX.Y.Z ready to publish?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: node scripts/release/cli.mjs check-publish --version "$VERSION"
+
+      # Once `production` exists, the server this release needs must be live first: its cut commit
+      # promoted to production, production-verify green at production's head, and /api/health's
+      # source equal to that head's fingerprint now. Until then it says it's inactive and passes
+      # (docs/ops/production-branch.md, "Release order"; scripts/release/production.mjs)
+      # This read-only job is the only one that runs production's fingerprint script; the tag job
+      # gets its result as outputs (empty while the gate is inactive)
+      - name: Is the release's server live in production?
+        id: production
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          node scripts/release/production.mjs gate --version "$VERSION" > "$RUNNER_TEMP/production.txt"
+          cat "$RUNNER_TEMP/production.txt"
+          # No lines while the gate is inactive; the tag job then refuses if production has appeared
+          { grep -E '^production_(head|source)=' "$RUNNER_TEMP/production.txt" || true; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    # A reusable workflow gets no more than its caller grants: provenance needs the last two
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release-apk.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      ref: ${{ needs.check.outputs.sha }}
+    # Without this, the called workflow's `sign` job sees the `release` environment's secrets as
+    # empty (v1.2.0's first publish failed with "The keystore secret is empty"). The repository has
+    # no repository-level secrets; only `sign`, gated by the `release` environment, reads them.
+    secrets: inherit
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job that can write: it creates the tag and the Release, and closes the milestone. It
+    # holds no signing secret.
+    permissions:
+      contents: write
+      issues: write
+      checks: read # the gates, checked again just before tagging
+      pull-requests: read
+      actions: read # production-verify's runs, again
+    steps:
+      # The scripts come from main (the workflow of record), not from the release branch: this job
+      # holds the write token. It reads the release commit's CHANGELOG with `notes --ref`.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nokaru-apk
+          path: ${{ runner.temp }}/out
+
+      # Every gate again, just before tagging: the build waited for the owner's approval, and a QA
+      # rejection, a new push to the branch or a red check in the meantime must stop the release
+      - name: Still ready to publish?
+        id: recheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          node scripts/release/cli.mjs check-publish --version "$VERSION" > "$RUNNER_TEMP/recheck.txt"
+          now=$(sed -n 's/^sha=//p' "$RUNNER_TEMP/recheck.txt")
+          if [ "$now" != "$SHA" ]; then
+            echo "::error::release/v$VERSION is now at $now, not the built $SHA: get QA on the new head and publish again."
+            exit 1
+          fi
+
+      # The production gate again: a promotion or a redeploy while the build waited must stop it.
+      # This job can write, so it runs no production code: production must still be at the head the
+      # check job fingerprinted, and the live server must still report that fingerprint
+      - name: Is the release's server still live in production?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PROD_HEAD: ${{ needs.check.outputs.production_head }}
+          PROD_SOURCE: ${{ needs.check.outputs.production_source }}
+        run: node scripts/release/production.mjs gate --version "$VERSION" --checked-head "$PROD_HEAD" --checked-source "$PROD_SOURCE"
+
+      - name: Create the tag and the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          SHA: ${{ needs.check.outputs.sha }}
+          VERSION: ${{ needs.check.outputs.version }}
+          CODE: ${{ needs.check.outputs.version_code }}
+          APK: ${{ needs.build.outputs.apk }}
+          BUILT_VERSION: ${{ needs.build.outputs.version }}
+          BUILT_CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          if [ "$BUILT_VERSION" != "$VERSION" ] || [ "$BUILT_CODE" != "$CODE" ]; then
+            echo "::error::The build made $BUILT_VERSION ($BUILT_CODE), not $VERSION ($CODE)."
+            exit 1
+          fi
+          # The tag, once more, at the last moment (another run may have made it)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists."
+            exit 1
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          node scripts/release/cli.mjs notes --version "$VERSION" --ref "$SHA" > "$notes"
+          # The Release body is the CHANGELOG section verbatim, then a footer on checking the APK
+          {
+            echo
+            echo '---'
+            echo
+            echo "Check the download: \`sha256sum -c $APK.sha256\`, and its build provenance: \`gh attestation verify $APK --repo $GITHUB_REPOSITORY\`."
+          } >> "$notes"
+          # --target creates the tag on the release commit
+          gh release create "$TAG" "$RUNNER_TEMP/out/$APK" "$RUNNER_TEMP/out/$APK.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Nokaru $VERSION" --notes-file "$notes"
+
+      - name: Close the milestone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" --paginate --jq ".[] | select(.title == \"$TAG\") | .number" | head -1)
+          if [ -z "$number" ]; then
+            echo "::warning::No milestone $TAG to close."
+            exit 0
+          fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/milestones/$number" -f state=closed --silent
+          echo "Closed milestone $TAG (#$number)."
+
+      - name: Next step
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: echo "::notice::v$VERSION is published. Merge release/v$VERSION into main with a MERGE COMMIT (not squash), so the tag is reachable from main; then delete the branch."

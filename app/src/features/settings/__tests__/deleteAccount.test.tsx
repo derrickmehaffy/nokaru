@@ -47,11 +47,11 @@ jest.mock('expo-sqlite', () => ({
 // Fictional sample user only (the repo is public).
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
 const PROFILE = {
-  sex: 'male',
-  birthDate: '1990-03-10',
-  heightCm: 178,
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  sex: 'average',
+  birthDate: '1968-11-23',
+  heightCm: 191,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   activityLevel: 'sedentary',
   timezone: 'UTC',
   calorieTarget: null,
@@ -112,7 +112,7 @@ function seedEverything(db: Db) {
     .values({ ...base, clientId: 'm1', eatenAt: NOW, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', source: 'text' } as never)
     .run();
   db.insert(weightEntries)
-    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 100, source: 'manual' } as never)
+    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' } as never)
     .run();
   db.insert(savedMeals)
     .values({ ...base, clientId: 's1', name: 'Bowl', description: 'Bowl', items: [], calories: 400, proteinG: 30 } as never)
@@ -286,6 +286,19 @@ describe('Delete account', () => {
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(unauthorizedSpy).not.toHaveBeenCalled();
     expect(forbiddenSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText('Your account has been deleted.')).toBeNull();
+  });
+
+  it('403 TWO_FACTOR_REQUIRED: signed out with the "sign in again with your code" note, nothing wiped', async () => {
+    seedEverything(mockDb);
+    handlers['DELETE /api/me'] = () => strapiError(403, 'Two-factor verification required', 'TWO_FACTOR_REQUIRED');
+    await openFlowAndType();
+    const before = tablesWithRows();
+    await confirm();
+    await waitFor(() => expect(screen).toHavePathname('/login'));
+    expect(useAuth.getState().notice).toBe('twoFactorRequired');
+    expect(tablesWithRows()).toEqual(before);
+    expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(screen.queryByText('Your account has been deleted.')).toBeNull();
   });
 

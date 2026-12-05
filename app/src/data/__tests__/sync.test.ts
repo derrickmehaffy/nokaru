@@ -1,4 +1,8 @@
 import { eq, getTableColumns } from 'drizzle-orm';
+import { activitySessions } from '@/features/activity/schema';
+import { userRecipes } from '@/features/recipes/mine/schema';
+import { sleepNights } from '@/features/health/sleep/schema';
+import { bodyMeasurements } from '@/features/progress/body/schema';
 import * as fc from 'fast-check';
 
 import { ApiError } from '../../api/client';
@@ -17,6 +21,7 @@ import {
   getPullErrors,
   LOCAL_ONLY_FIELDS,
   pull,
+  pulledFieldsKey,
   resetSyncRuntime,
   syncAll,
 } from '../sync';
@@ -24,6 +29,10 @@ import { workoutSessions } from '../../features/gym/schema';
 import { gyms } from '../../features/gyms/schema';
 import { checkIns } from '../../features/checkin/schema';
 import { dailySteps } from '../../features/health/schema';
+import { myFoods } from '@/features/foods/schema';
+import { waterEntries } from '@/features/water/schema';
+import Storage from 'expo-sqlite/kv-store';
+
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
 const T0 = Date.parse('2026-11-28T12:00:00.000Z');
@@ -358,6 +367,31 @@ describe('flush', () => {
     expect(server.liveRows('weight-entries')).toHaveLength(0);
   });
 
+  it('a server null for a NOT NULL column with a default (a row older than the attribute) takes the default, and the pull goes on', async () => {
+    server.seed('meal-entries', {
+      clientId: cid(7),
+      eatenAt: '2026-11-20T12:30:00.000Z',
+      localDate: '2026-11-20',
+      slot: 'lunch',
+      description: 'Lentil soup',
+      source: 'ai',
+      calories: 420,
+      proteinG: 24,
+      estimateStatus: 'done',
+      // Stored before these attributes existed: Strapi answers null.
+      estimateExact: null,
+      restaurantPortion: null,
+      servings: null,
+    });
+    await pull(db, server.api, 'meal_entries');
+    expect(db.select().from(mealEntries).where(eq(mealEntries.clientId, cid(7))).get()).toMatchObject({
+      calories: 420,
+      estimateExact: false,
+      restaurantPortion: false,
+      servings: 1,
+    });
+  });
+
   it('stores server estimate fields on the local meal after create', async () => {
     await enqueue(db, {
       entity: 'meal_entries',
@@ -385,7 +419,7 @@ describe('flush', () => {
     expect(local?.items).toHaveLength(1);
   });
 
-  it('never requests or sends local-only fields (meal label: not on the phase-1 server)', async () => {
+  it('sends and requests the meal label; requests estimateExact but never sends it (meal-finetune §A)', async () => {
     await enqueue(db, {
       entity: 'meal_entries',
       clientId: cid(1),
@@ -405,11 +439,12 @@ describe('flush', () => {
     await pull(db, server.api, 'meal_entries');
     const meal = server.requests.filter((r) => r.path.startsWith('/api/meal-entries'));
     expect(meal.length).toBeGreaterThanOrEqual(3);
-    for (const r of meal) {
-      expect(Object.values(r.query)).not.toContain('label');
-      if (r.body) expect((r.body as { data: object }).data).not.toHaveProperty('label');
-    }
-    expect(ENTITY_FIELDS.meal_entries).not.toContain('label');
+    const bodies = meal.flatMap((r) => (r.body ? [(r.body as { data: Record<string, unknown> }).data] : []));
+    expect(bodies[0]).toHaveProperty('label', { servingSize: '1 bowl', kcalPerServing: 480, proteinPerServing: 32, servingsEaten: 1 });
+    expect(bodies[1]).toHaveProperty('label', null);
+    for (const b of bodies) expect(b).not.toHaveProperty('estimateExact');
+    expect(ENTITY_FIELDS.meal_entries).toContain('label');
+    expect(ENTITY_FIELDS.meal_entries).toContain('estimateExact');
   });
 
   it('concurrent flush calls share one run', async () => {
@@ -446,6 +481,39 @@ describe('pull', () => {
     'filters[$or][1][$and][0][updatedAt][$eq]': t,
     'filters[$or][1][$and][1][documentId][$gt]': id,
     ...pageQuery,
+  });
+
+  it('rows pulled before a column existed are read again once the fields change (QA 2: a leftover shown as a usual)', async () => {
+    const leftover = server.seed('saved-meals', {
+      clientId: cid(1),
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [],
+      calories: 400,
+      proteinG: 22,
+      kind: 'leftover',
+      expiresAt: '2026-11-30T12:00:00.000Z',
+    });
+    await pull(db, server.api, 'saved_meals');
+    // As an older app (without `kind`) left it: the column empty, the cursor past the row
+    db.update(savedMeals).set({ kind: null, expiresAt: null }).where(eq(savedMeals.clientId, cid(1))).run();
+    Storage.setItemSync(pulledFieldsKey('saved_meals'), 'clientId,documentId,updatedAt,deletedAt,name');
+
+    server.clearRequests();
+    await pull(db, server.api, 'saved_meals');
+    // The cursor was reset: no filters, every row read again
+    expect(server.requests[0].query).not.toHaveProperty(['filters[$or][0][updatedAt][$gt]']);
+    expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, cid(1))).get()).toMatchObject({
+      documentId: leftover.documentId,
+      kind: 'leftover',
+      expiresAt: '2026-11-30T12:00:00.000Z',
+    });
+    expect(Storage.getItemSync(pulledFieldsKey('saved_meals'))).toBe(ENTITY_FIELDS.saved_meals.join(','));
+
+    // Same fields next time: the cursor is kept (no second full pull)
+    server.clearRequests();
+    await pull(db, server.api, 'saved_meals');
+    expect(server.requests[0].query).toHaveProperty(['filters[$or][0][updatedAt][$gt]']);
   });
 
   it('pull applies tombstones and advances cursor', async () => {
@@ -553,6 +621,12 @@ describe('pull', () => {
       workout_sessions: workoutSessions,
       check_ins: checkIns,
       daily_steps: dailySteps,
+      water_entries: waterEntries,
+      my_foods: myFoods,
+      activity_sessions: activitySessions,
+      user_recipes: userRecipes,
+      sleep_nights: sleepNights,
+      body_measurements: bodyMeasurements,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {

@@ -19,7 +19,8 @@ describe('withReleaseGuard', () => {
 
   it('runs only when a release task is in the graph, before any task runs (debug builds unaffected)', () => {
     expect(guard).toContain('gradle.taskGraph.whenReady');
-    expect(guard).toMatch(/def releaseTask = graph\.allTasks\.find/);
+    expect(guard).toContain('def appTasks = graph.allTasks.findAll { t -> t.project == project }');
+    expect(guard).toMatch(/def releaseTask = appTasks\.find/);
     expect(guard).toContain("n.contains('Release')");
     for (const prefix of ['assemble', 'bundle', 'package', 'createBundle']) expect(guard).toContain(`n.startsWith('${prefix}')`);
     expect(guard).toMatch(/if \(releaseTask != null\) \{/);
@@ -37,8 +38,8 @@ describe('withReleaseGuard', () => {
   });
 
   it('refuses each dev flag when it is set, naming it', () => {
-    expect(DEV_FLAGS).toEqual(['NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_DEV_CLIENT', 'NOKARU_HC_DEV_WRITE']);
-    expect(guard).toContain("['NOKARU_ALLOW_DEV_HTTP','EXPO_PUBLIC_ALLOW_DEV_HTTP','NOKARU_DEV_CLIENT','NOKARU_HC_DEV_WRITE'].each { flag ->");
+    expect(DEV_FLAGS).toEqual(['NOKARU_ALLOW_DEV_HTTP', 'EXPO_PUBLIC_ALLOW_DEV_HTTP', 'NOKARU_DEV_CLIENT', 'NOKARU_HC_DEV_WRITE', 'NOKARU_QA']);
+    expect(guard).toContain("['NOKARU_ALLOW_DEV_HTTP','EXPO_PUBLIC_ALLOW_DEV_HTTP','NOKARU_DEV_CLIENT','NOKARU_HC_DEV_WRITE','NOKARU_QA'].each { flag ->");
     expect(guard).toContain('if (System.getenv(flag) != null)');
     expect(guard).toContain('flag + " is set: it is a dev-only flag. Unset it for a release build."');
   });
@@ -124,6 +125,17 @@ describe('withReleaseGuard', () => {
   it('explains why a cache hit can never skip the guard', () => {
     expect(guard).toContain('throws while the task graph is built');
     expect(guard).toContain('no cache entry is ever stored for a release graph');
+  });
+
+  it('allows an unsigned "CI signs afterwards" build only under CI and with no signing property set', () => {
+    expect(guard).toContain("if (project.findProperty('NOKARU_UNSIGNED_RELEASE') == 'true') {");
+    expect(guard).toContain("if (System.getenv('CI') != 'true') {");
+    expect(guard).toContain('NOKARU_UNSIGNED_RELEASE is for CI, which signs the APK in a separate job');
+    for (const p of ['NOKARU_UPLOAD_STORE_FILE', 'NOKARU_UPLOAD_STORE_PASSWORD', 'NOKARU_UPLOAD_KEY_ALIAS', 'NOKARU_UPLOAD_KEY_PASSWORD']) expect(guard).toContain(`'${p}'`);
+    expect(guard).toContain('An unsigned build must not have the signing key at hand');
+    // Inside the release-task branch, before the single throw
+    const branch = guard.slice(guard.indexOf('if (releaseTask != null)'));
+    expect(branch.indexOf('NOKARU_UNSIGNED_RELEASE')).toBeLessThan(branch.indexOf('throw new GradleException'));
   });
 
   it('collects every problem into one GradleException', () => {
