@@ -204,9 +204,10 @@ The app's copy (names, where the hands go) stays in the app.
       keeps his place;
     - if the server already has a rung, it wins and overwrites kv.
   - **Without the flag:** today's kv-only behaviour, unchanged.
-- **Announced:** `GET /api/app-config` answers **`pushupRung: true`**, a literal `true`. Without it,
-  the app never sends the field, because an older server's `PATCH` refuses an unknown key and its
-  `PUT` drops it silently.
+- **Announced:** `GET /api/app-config` answers **`pushupRung: true`**, a literal `true` (the app
+  reads it as exactly `true`). Without it, the app never sends the field, because an older server's
+  `PATCH` refuses an unknown key and its `PUT` drops it silently. **The flag is served only after the
+  privacy page's lines below are live** (Security on #694).
 - **No migration:** it's a new nullable enum column, and existing rows read `null`.
 - **Account deletion** removes it with the profile.
 
@@ -217,10 +218,11 @@ The app's copy (names, where the hands go) stays in the app.
   - `null` when not chosen, with `step` 1 (the app's start);
   - no other profile field;
   - its own tool rather than a key on `get_gym`, which describes the default gym and is unrelated.
-  - The connector's profile reader stays an **allow-list** (`PROFILE_CONNECTOR_FIELDS`, Security on
-    #579): `pushupRung` joins it **for `gym` grants only**. Every other grant is refused, as for an
-    unknown field.
-- **Write, if Security agrees (`gym: write`):** **`set_pushup_rung { rung }`**.
+  - The connector's profile reader stays an **allow-list** (Security on #579). `pushupRung` is added
+    through a **per-area mapping** (`gym` only), **not** to the global `PROFILE_CONNECTOR_FIELDS`,
+    so no other grant can read it. A `meals` or `targets` grant asking for it is refused (Security
+    on #694).
+- **Write (`gym: write`), approved by Security on #694:** **`set_pushup_rung { rung }`**.
   - **Input:** one of the six ids. **No `null`:** clearing is app-only.
   - **Rule:** the rung is set as given; it never checks the ladder rule. The rule needs the
     user's own answer after the sets, and moving a rung by hand in the app ("Change surface")
@@ -228,18 +230,25 @@ The app's copy (names, where the hands go) stays in the app.
   - **The first gym write tool:**
     - **The area's highest level becomes `write`**, so the presets and Advanced offer it.
     - **Existing grants keep `gym: read`**, since a grant stores its levels and a raise above the
-      ceiling needs fresh consent (`mcp-write.md` §2). Nothing is widened silently.
-    - **Consent wording** gains one line under Gym: "Change your push-up surface".
+      ceiling needs fresh consent (`mcp-write.md` §2). Nothing is widened silently, and a test
+      checks it.
+    - **Consent wording** gains one line under Gym, naming exactly what write allows: "Change your
+      push-up surface".
+    - **Every later gym write tool is its own Security review** with an updated consent line before
+      it ships, because it would reach grants that already hold `gym: write`. Anything touching
+      live sessions, sets or the gym itself stays on the voice and live-gym path unless reviewed.
   - **Caps:** it counts toward the 50-a-day per grant and 100-a-day per user write caps
     (`mcp-write.md` §5). No model spend.
   - **Undo:** an `mcp-change` row (`mcp-write.md` §6) holds the rung before the call and the
-    profile's `updatedAt` after it, so Undo in Settings › Claude access restores it. A later change
-    in the app makes the undo stale, as for meals.
-  - **Marker:** the profile has no per-entry marker. Instead, the push-up screen shows a quiet
-    "Changed by Claude" under the surface line until the user next picks or answers. It needs one
-    server-owned field, `pushupRungBy` (`mcp` or null): set only by `set_pushup_rung`, cleared by any
-    app write of `pushupRung`, and stripped from app input as `owner` is. **Security's call:**
-    keep this marker, or rely on the undo row alone for a preference.
+    profile's `updatedAt` after it, so Undo in Settings › Claude access restores it **exactly,
+    `null` included**. A later change in the app makes the undo stale, as for meals.
+  - **Marker (kept, Security on #694):** the push-up screen shows a quiet "Changed by Claude" under
+    the surface line until the user next picks or answers. The field is `pushupRungBy` (`mcp` or
+    null):
+    - server-owned: stripped from all app input (`PUT` and `PATCH`), as `owner` is;
+    - set only by `set_pushup_rung`;
+    - cleared by any app write of `pushupRung`;
+    - never a connector field.
   - **Annotations:** `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`.
   - **Voice:** the gym voice connector (`mcp-live-gym.md`) is unchanged. The rung is a setting, not
     a live-session command.
@@ -274,7 +283,7 @@ The app's copy (names, where the hands go) stays in the app.
    - **Privacy page:** under "Body and activity", one clause: "the push-up surface you're on (wall to
      floor), if you use the desk break".
    - **Connector section:** the Gym area's read list gains it, and the "What Claude can change"
-     paragraph gains it **only if** the write is approved.
+     paragraph gains "your push-up surface".
    - **Sign-out:** it's cleared from the phone. On the server it stays with the profile.
 
 **Tests (when built):**
@@ -282,13 +291,15 @@ The app's copy (names, where the hands go) stays in the app.
   - stored and returned; values outside the six are 400;
   - omit keeps on `PUT`, `null` clears, and `PATCH` works;
   - the flag;
-  - `get_pushup_rung` is hidden without `gym: read`, and the reader is refused the field for any
-    other grant;
-  - and, if approved:
-    - `set_pushup_rung`: refused below `gym: write`, a bad id writes nothing, it counts toward the
-      caps, and undo restores the earlier value;
-    - `pushupRungBy`: stripped from app input, set by the tool, and cleared by an app write.
+  - `get_pushup_rung` is hidden without `gym: read`, and a `meals` or `targets` grant is refused the
+    field;
+  - an existing `gym: read` grant isn't widened to write without fresh consent;
+  - `set_pushup_rung`: refused below `gym: write`, a bad id writes nothing, it counts toward the
+    caps, and undo restores the earlier value exactly (`null` included) and is stale-safe;
+  - `pushupRungBy`: stripped from app `PUT` and `PATCH`, set by the tool, cleared by an app write,
+    and absent from every connector answer.
 - **App:**
+  - "Changed by Claude" shows when `pushupRungBy` is `mcp`, and goes after a pick or an answer;
   - the first-flag seed in both directions (server `null` with kv set; server set);
   - a pick or an answer sends one `PATCH` with only `pushupRung`;
   - no send without the flag;
