@@ -171,6 +171,39 @@ describe('the food questions (food-profile.md §3)', () => {
     expect(screen.getByText('Question 3 of 10')).toBeTruthy();
   });
 
+  it('every kind of choice on a new question waits out the settle time: picks, avoid scope, Add, remove, a single pick', async () => {
+    mockServer.row = { avoid: [{ item: 'Okra', scope: 'any' }] };
+    /** A press with no time passing: the second half of a double tap. */
+    const quick = async (id: string) => fireEvent.press(screen.getByTestId(id));
+    await renderRouter(routes, { initialUrl: '/settings/food-profile' });
+    await waitFor(() => expect(within(screen.getByTestId('food-profile-q-avoid')).getByText(/Okra/)).toBeTruthy());
+    await tap('food-profile-start');
+    // 1. Cuisines: a pick
+    await quick('food-profile-pick-korean');
+    expect(within(screen.getByTestId('food-profile-pick-korean')).queryByText('Picked')).toBeNull();
+    await tap('food-profile-skip');
+    await tap('food-profile-skip');
+    await tap('food-profile-skip');
+    // 4. Avoid: the scope, Add and remove
+    expect(screen.getByTestId('food-profile-question-avoid')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('food-profile-avoid-input'), 'Celery');
+    await quick('food-profile-scope-visible');
+    await quick('food-profile-avoid-add');
+    await quick('food-profile-avoid-remove-okra');
+    expect(screen.getByTestId('food-profile-scope-visible')).not.toBeChecked();
+    expect(screen.queryByText(/Celery/)).toBeNull();
+    expect(screen.getByTestId('food-profile-avoid-remove-okra')).toBeTruthy();
+    await tap('food-profile-skip');
+    await tap('food-profile-skip');
+    // 6. Spice: a single pick
+    await quick('food-profile-pick-mild');
+    expect(within(screen.getByTestId('food-profile-pick-mild')).queryByText('Picked')).toBeNull();
+    // Settled, the same taps count
+    clockMs += STEP_SETTLE_MS;
+    await quick('food-profile-pick-mild');
+    expect(within(screen.getByTestId('food-profile-pick-mild')).getByText('Picked')).toBeTruthy();
+  });
+
   it('editing one question keeps a value this app does not know (§2)', async () => {
     mockServer.row = { cuisines: ['peruvian', 'thai'] };
     await renderRouter(routes, { initialUrl: '/settings/food-profile' });

@@ -55,6 +55,11 @@ describe('left out and lower (§5)', () => {
     expect(suitOf(p, ['1 tbsp fish sauce'])).toMatchObject({ out: false, lower: true });
   });
 
+  it('a full match on any line wins over a minor match on an earlier one', () => {
+    const p = { avoid: [{ item: 'Fish', scope: 'any' }] };
+    expect(suitOf(p, ['1 tbsp fish sauce', '2 trout fillets'])).toMatchObject({ out: true });
+  });
+
   it('plurals either way, whole words only', () => {
     expect(suitOf({ avoid: [{ item: 'Tomatoes', scope: 'any' }] }, ['1 tomato'])).toMatchObject({ out: true });
     expect(suitOf({ avoid: [{ item: 'pea', scope: 'any' }] }, ['Peanuts'])).toMatchObject({ out: false });
@@ -116,6 +121,12 @@ describe('the "Suits you" sort', () => {
   it('leaves out, puts higher first and lower last; within each, protein per 100 kcal', () => {
     const ids = browse(all, NO_FILTERS, '', 'suits', ctx(rankerOf(p))).map((r) => r.documentId);
     expect(ids).toEqual(['both', 'liked', 'quick', 'dense', 'light', 'lower']);
+  });
+
+  it('a liked protein outranks a weeknight time, even against more protein per 100 kcal', () => {
+    const liked = recipe('liked', ['Chicken thighs'], { prepMinutes: 40, proteinPerServing: 10 });
+    const quick = recipe('quick', ['Rice'], { prepMinutes: 15, proteinPerServing: 30 });
+    expect(browse([quick, liked], NO_FILTERS, '', 'suits', ctx(rankerOf(p))).map((r) => r.documentId)).toEqual(['liked', 'quick']);
   });
 
   it('other sorts and no profile leave nothing out', () => {

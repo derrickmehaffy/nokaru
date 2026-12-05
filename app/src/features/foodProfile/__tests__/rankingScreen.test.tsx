@@ -22,7 +22,7 @@ import { clearProfile, useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
-import { clearFoodProfileLocal } from '../store';
+import { clearFoodProfileLocal, queueFoodProfilePatch } from '../store';
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -148,6 +148,36 @@ describe('"Suits you" (food-profile.md §5)', () => {
     expect(screen.queryByTestId('recipes-left-out')).toBeNull();
     expect(screen.queryByTestId('recipe-likes-r-chicken')).toBeNull();
     expect(mockServer.gets).toBe(0);
+  });
+
+  it('with the eating-disorder setting on, a profile already on the phone ranks nothing either', async () => {
+    queueFoodProfilePatch({ proteins: [{ item: 'chicken', rating: 'love' }, { item: 'turkey', rating: 'avoid' }] });
+    useProfile.setState({ profile: { eatingDisorderSafe: true } as never });
+    await open();
+    expect(screen.getByRole('button', { name: 'Sort, Most protein per 100 kcal' })).toBeOnTheScreen();
+    expect(titles()).toEqual(['Turkey noodles', 'Tofu bowl', 'Okra stew', 'Chicken rice']);
+    expect(screen.queryByTestId('recipes-left-out')).toBeNull();
+    expect(screen.queryByTestId('recipe-likes-r-chicken')).toBeNull();
+  });
+
+  it('a liked protein in a recipe that is lowered gets no "Matches what you like"', async () => {
+    const LOWERED = recipe('r-chicken-okra', 'Chicken okra', ['Chicken thighs', 'Okra'], 35);
+    list.mockResolvedValue([TOFU, CHICKEN, LOWERED]);
+    await open();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sort, Suits you' })).toBeOnTheScreen());
+    expect(screen.getByTestId('recipe-likes-r-chicken')).toBeOnTheScreen();
+    expect(titles()).toContain('Chicken okra');
+    expect(screen.queryByTestId('recipe-likes-r-chicken-okra')).toBeNull();
+  });
+
+  it('the left-out line counts only what the search would show', async () => {
+    await open();
+    await waitFor(() => expect(screen.getByTestId('recipes-left-out')).toHaveTextContent('1 left out by your food answers'));
+    await fireEvent.changeText(screen.getByTestId('recipes-search'), 'rice');
+    await waitFor(() => expect(titles()).toEqual(['Chicken rice', 'Tofu bowl']));
+    expect(screen.queryByTestId('recipes-left-out')).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('recipes-search'), 'noodles');
+    await waitFor(() => expect(screen.getByTestId('recipes-left-out')).toHaveTextContent('1 left out by your food answers'));
   });
 
   it('a remembered "Suits you" falls back once the profile is cleared', async () => {
