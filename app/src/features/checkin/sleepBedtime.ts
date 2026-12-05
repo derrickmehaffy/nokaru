@@ -33,7 +33,11 @@ export function saveBedtime(time: string | null): void {
     return;
   }
   if (!valid(time)) return;
-  Storage.setItemSync(SLEEP_BEDTIME_KEY, time);
+  try {
+    Storage.setItemSync(SLEEP_BEDTIME_KEY, time);
+  } catch {
+    // keep the card's value for this run, like the reminder prefs
+  }
 }
 
 export function clearBedtime(): void {

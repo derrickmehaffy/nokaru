@@ -38,7 +38,7 @@ const SAMPLE: Profile = {
   birthDate: '1968-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
+  startWeightKg: 72,
   goalWeightKg: 70,
   startDate: '2026-12-07',
   calorieTarget: null,
@@ -61,24 +61,24 @@ afterEach(() => {
 describe('weighInWindow', () => {
   it('reads the 90 days ending on the date, one weigh-in per date (the later wins), oldest first', () => {
     expect(WEIGH_IN_WINDOW_DAYS).toBe(90);
-    addWeight('2026-10-05', 104); // the 91st day back: outside
-    addWeight('2026-10-06', 103.9); // day 1 of the window (Jan 3 is day 90)
-    addWeight('2026-12-10', 100.2, '07:00');
-    addWeight('2026-12-10', 100.0, '21:00'); // same date, later: wins
-    addWeight('2026-12-11', 99.0, '07:00', '2027-01-01T00:00:00.000Z'); // tombstone
-    addWeight('2027-01-03', 98.5);
-    addWeight('2027-01-04', 98.4); // after the end date: outside
+    addWeight('2026-10-05', 68); // the 91st day back: outside
+    addWeight('2026-10-06', 67.9); // day 1 of the window (Jan 3 is day 90)
+    addWeight('2026-12-10', 64.2, '07:00');
+    addWeight('2026-12-10', 64.0, '21:00'); // same date, later: wins
+    addWeight('2026-12-11', 63.0, '07:00', '2027-01-01T00:00:00.000Z'); // tombstone
+    addWeight('2027-01-03', 62.5);
+    addWeight('2027-01-04', 62.4); // after the end date: outside
     expect(weighInWindow(db, '2027-01-03')).toEqual([
-      { localDate: '2026-10-06', weightKg: 103.9 },
-      { localDate: '2026-12-10', weightKg: 100.0 },
-      { localDate: '2027-01-03', weightKg: 98.5 },
+      { localDate: '2026-10-06', weightKg: 67.9 },
+      { localDate: '2026-12-10', weightKg: 64.0 },
+      { localDate: '2027-01-03', weightKg: 62.5 },
     ]);
   });
 
   it('the check-in trend and Today read the same rows for the same end date', async () => {
-    for (let d = 7; d <= 31; d++) addWeight(`2026-12-${String(d).padStart(2, '0')}`, 100 - d * 0.05);
-    addWeight('2027-01-03', 98.6, '06:00');
-    addWeight('2027-01-03', 98.5, '08:00');
+    for (let d = 7; d <= 31; d++) addWeight(`2026-12-${String(d).padStart(2, '0')}`, 64 - d * 0.05);
+    addWeight('2027-01-03', 62.6, '06:00');
+    addWeight('2027-01-03', 62.5, '08:00');
     const spy = jest.spyOn(queries, 'weighInWindow');
 
     // Monday Jan 4 2027 is day 29: the week in review ends Sunday Jan 3

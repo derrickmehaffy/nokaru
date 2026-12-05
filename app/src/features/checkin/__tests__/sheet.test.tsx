@@ -4,8 +4,8 @@
  * suite runs under UTC, Pacific/Auckland and America/New_York), so every clock below is a local
  * wall time built with the local Date constructor. profileDay.test.tsx splits the two zones.
  *
- * The fictional sample user (constraints.md): average basis, start 88 kg, goal 70 kg, 1,550 kcal,
- * TDEE 2,047, 125 g protein (protein day 105 g). Started Monday 2026-11-02, so Monday 2026-11-30
+ * The fictional sample user (constraints.md): average basis, start 72 kg, goal 54 kg, 1,560 kcal,
+ * TDEE 2,065, a set protein target of 125 g (protein day 105 g). Started Monday 2026-11-02, so Monday 2026-11-30
  * is day 29: the week-4 check-in, reviewing Nov 23–29, with the rate over days 8–28.
  */
 import { Stack } from 'expo-router';
@@ -113,15 +113,15 @@ const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-02T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: START,
   calorieTarget: null,
-  proteinTargetG: null,
+  proteinTargetG: 125,
   stepsTarget: null,
   units: 'imperial',
   // The profile's zone is the phone's here (profileDay.test.tsx splits them)
@@ -181,7 +181,7 @@ function session(date: string, strength: boolean, cardioMinutes: number) {
 }
 
 /**
- * Weeks of data: a daily weigh-in losing `kgPerWeek` (from 88 kg on day 1) and `logged` days of
+ * Weeks of data: a daily weigh-in losing `kgPerWeek` (from 72 kg on day 1) and `logged` days of
  * meals at `kcal` a day, for tracking weeks 1…`weeks`.
  */
 function seedWeeks(o: { kgPerWeek: number; weeks?: number; kcal?: number; logged?: number; weighInsPerWeek?: number; start?: string }) {
@@ -190,7 +190,7 @@ function seedWeeks(o: { kgPerWeek: number; weeks?: number; kcal?: number; logged
   for (let w = 1; w <= weeks; w++) {
     for (let i = 0; i < 7; i++) {
       const n = 7 * (w - 1) + 1 + i;
-      if (i < (o.weighInsPerWeek ?? 7)) weigh(day(n, start), Math.round((88 - (o.kgPerWeek * (n - 1)) / 7) * 1000) / 1000);
+      if (i < (o.weighInsPerWeek ?? 7)) weigh(day(n, start), Math.round((72 - (o.kgPerWeek * (n - 1)) / 7) * 1000) / 1000);
       if (i < (o.logged ?? 6)) meal(day(n, start), o.kcal ?? 1800);
     }
   }
@@ -366,15 +366,15 @@ describe('the check-in sheet: order and safety', () => {
     expect(card.getByRole('button', { name: 'Not now' })).toBeOnTheScreen();
     expect(profilePuts()).toHaveLength(0);
     await fireEvent.press(card.getByRole('button', { name: 'Accept' }));
-    expect(await screen.findByText('Target is now 1,750 kcal.')).toBeOnTheScreen();
+    expect(await screen.findByText('Target is now 1,760 kcal.')).toBeOnTheScreen();
     expect(profilePuts()).toHaveLength(1);
     const body = profilePuts()[0].body as { data: Record<string, unknown> };
-    expect(body.data.calorieTarget).toBe(1750);
+    expect(body.data.calorieTarget).toBe(1760);
     // The whole profile goes back (the server's PUT nulls what's left out), the rest unchanged
-    expect(body.data).toMatchObject({ heightCm: 191, startDate: START, goalWeightKg: 70, units: 'imperial', formulaBasis: 'average' });
+    expect(body.data).toMatchObject({ heightCm: 191, startDate: START, goalWeightKg: 54, units: 'imperial', formulaBasis: 'average' });
     expect(body.data).not.toHaveProperty('medicationMode');
-    expect(useProfile.getState().profile?.calorieTarget).toBe(1750);
-    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted', adjustmentOffered: { key: 'safety.fast', from: null, newTarget: 1750 } });
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1760);
+    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted', adjustmentOffered: { key: 'safety.fast', from: null, newTarget: 1760 } });
 
     // Undo puts the target back (the computed one: null) and the answer back to null
     await press('Undo');
@@ -384,12 +384,12 @@ describe('the check-in sheet: order and safety', () => {
     expect(screen.getByRole('button', { name: 'Accept' })).toBeOnTheScreen();
   });
 
-  it('the fast +200 is capped at TDEE (2,047 → 2,050)', async () => {
+  it('the fast +200 is capped at TDEE (2,065 → 2,060)', async () => {
     useProfile.setState({ profile: { ...SAM, calorieTarget: 1950 } });
     seedWeeks({ kgPerWeek: 1.2 });
     await openSheet();
     await press('Accept');
-    expect(await screen.findByText('Target is now 2,050 kcal.')).toBeOnTheScreen();
+    expect(await screen.findByText('Target is now 2,060 kcal.')).toBeOnTheScreen();
   });
 
   it('Not now records nothing and closes the card', async () => {
@@ -459,7 +459,7 @@ describe('the check-in sheet: order and safety', () => {
     seedWeeks({ kgPerWeek: 1.2, weeks: 3 });
     for (const n of [22, 23, 24, 25, 26, 27]) {
       meal(day(n), 900);
-      weigh(day(n), 84.2 - (n - 22) * 0.17);
+      weigh(day(n), 68.2 - (n - 22) * 0.17);
     }
     await openSheet();
     expect(at('card-safety-fast')).toBeGreaterThan(-1);
@@ -587,8 +587,8 @@ describe('the adaptive offer', () => {
     ['slow', 0.1],
     ['gaining', -0.2],
   ])('at or below the goal weight: a %s week offers no cut and no steps, and says why (Research #525)', async (_kind, kgPerWeek) => {
-    // The trend is near 88 kg: a goal of 89 puts it at or below the goal
-    useProfile.setState({ profile: { ...SAM, goalWeightKg: 89 } });
+    // The trend is near 72 kg: a goal of 73 puts it at or below the goal
+    useProfile.setState({ profile: { ...SAM, goalWeightKg: 73 } });
     seedWeeks({ kgPerWeek });
     await openSheet();
     expect(screen.queryByTestId('card-offer')).toBeNull();
@@ -603,18 +603,18 @@ describe('the adaptive offer', () => {
     expect(screen.queryByTestId('checkin-at-goal')).toBeNull();
   });
 
-  it('the slow offer shows "Eat 150 less a day (1,400 kcal)"; Accept changes the profile, never silently', async () => {
+  it('the slow offer shows "Eat 150 less a day (1,410 kcal)"; Accept changes the profile, never silently', async () => {
     seedWeeks({ kgPerWeek: 0.1 });
     await openSheet();
     const card = within(screen.getByTestId('card-offer'));
     expect(card.getByText(checkinCopy['offer.slow'])).toBeOnTheScreen();
-    expect(card.getByText('Eat 150 less a day (1,400 kcal)')).toBeOnTheScreen();
+    expect(card.getByText('Eat 150 less a day (1,410 kcal)')).toBeOnTheScreen();
     expect(profilePuts()).toHaveLength(0);
     expect(useProfile.getState().profile?.calorieTarget).toBeNull();
     await fireEvent.press(card.getByRole('button', { name: 'Accept' }));
-    expect(await screen.findByText('Target is now 1,400 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
-    expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.calorieTarget).toBe(1400);
-    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted', adjustmentOffered: { key: 'offer.slow', option: { kind: 'decreaseKcal', newTarget: 1400 } } });
+    expect(await screen.findByText('Target is now 1,410 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.calorieTarget).toBe(1410);
+    expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted', adjustmentOffered: { key: 'offer.slow', option: { kind: 'decreaseKcal', newTarget: 1410 } } });
   });
 
   it('the steps option reads "Add 3,000 steps a day (target …)" with its note', async () => {
@@ -622,7 +622,7 @@ describe('the adaptive offer', () => {
     await render(
       <ThemeProvider>
         <OfferCard
-          offer={{ key: 'offer.slow', options: [{ kind: 'decreaseKcal', newTarget: 1400, delta: -150 }, { kind: 'increaseSteps', newStepsTarget: 9000, delta: 3000 }] }}
+          offer={{ key: 'offer.slow', options: [{ kind: 'decreaseKcal', newTarget: 1410, delta: -150 }, { kind: 'increaseSteps', newStepsTarget: 9000, delta: 3000 }] }}
           floor={1350}
           medicationMode={false}
           answered={null}
@@ -634,7 +634,7 @@ describe('the adaptive offer', () => {
         />
       </ThemeProvider>,
     );
-    expect(screen.getByText('Eat 150 less a day (1,400 kcal)')).toBeOnTheScreen();
+    expect(screen.getByText('Eat 150 less a day (1,410 kcal)')).toBeOnTheScreen();
     expect(screen.getByText('Add 3,000 steps a day (target 9,000)')).toBeOnTheScreen();
     expect(screen.getByText(checkinCopy['offer.slow.steps.note'])).toBeOnTheScreen();
     // TalkBack reads the note with the option (accessibility sweep)
@@ -726,11 +726,11 @@ describe('the adaptive offer', () => {
     await press('Accept');
     const card = within(await screen.findByTestId('card-offer'));
     expect(await card.findByText(checkinCopy['checkin.savePending'])).toBeOnTheScreen();
-    expect(card.getByText('Eat 150 less a day (1,400 kcal)')).toBeOnTheScreen();
+    expect(card.getByText('Eat 150 less a day (1,410 kcal)')).toBeOnTheScreen();
     expect(card.queryByRole('button')).toBeNull();
     expect(screen.queryByText(checkinCopy['checkin.saveFailed'])).toBeNull();
     // The new value shows at once; nothing is recorded and nothing was sent
-    expect(useProfile.getState().profile?.calorieTarget).toBe(1400);
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1410);
     expect(thisWeek()).toBeUndefined();
     expect(weekOps()).toEqual([]);
     expect(calls).toEqual([]);
@@ -743,10 +743,10 @@ describe('the adaptive offer', () => {
       await flushProfileNow(db);
     });
     expect(profilePuts()).toHaveLength(1);
-    expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.calorieTarget).toBe(1400);
+    expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.calorieTarget).toBe(1410);
     expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted' });
     expect(weekOps()).toHaveLength(1);
-    expect(await screen.findByText('Target is now 1,400 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(await screen.findByText('Target is now 1,410 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
     expect(useProfilePatch.getState().record).toBeNull();
   });
 
@@ -770,7 +770,7 @@ describe('the adaptive offer', () => {
     await openSheet();
     await press('Accept');
     expect(await screen.findByText(checkinCopy['checkin.saveFailed'])).toBeOnTheScreen();
-    expect(screen.getByText('Eat 150 less a day (1,400 kcal)')).toBeOnTheScreen();
+    expect(screen.getByText('Eat 150 less a day (1,410 kcal)')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Accept' })).toBeOnTheScreen();
     expect(thisWeek()).toBeUndefined();
     expect(weekOps()).toEqual([]);
@@ -780,7 +780,7 @@ describe('the adaptive offer', () => {
     // Accept again once the server takes it: recorded
     profileHandler = saved;
     await press('Accept');
-    expect(await screen.findByText('Target is now 1,400 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(await screen.findByText('Target is now 1,410 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
     expect(screen.queryByText(checkinCopy['checkin.saveFailed'])).toBeNull();
     expect(thisWeek()).toMatchObject({ adjustmentResponse: 'accepted' });
   });
@@ -794,7 +794,7 @@ describe('the adaptive offer', () => {
     expect(await card.findByText(checkinCopy['checkin.savePending'])).toBeOnTheScreen();
     expect(card.getByText(checkinCopy['safety.fast'])).toBeOnTheScreen();
     expect(card.queryByRole('button')).toBeNull();
-    expect(useProfile.getState().profile?.calorieTarget).toBe(1750);
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1760);
     expect(thisWeek()).toBeUndefined();
     expect(weekOps()).toEqual([]);
   });
@@ -810,7 +810,7 @@ describe('the adaptive offer', () => {
     await openSheet();
     const card = within(screen.getByTestId('card-offer'));
     expect(card.getByText(checkinCopy['checkin.savePending'])).toBeOnTheScreen();
-    expect(card.getByText('Eat 150 less a day (1,400 kcal)')).toBeOnTheScreen();
+    expect(card.getByText('Eat 150 less a day (1,410 kcal)')).toBeOnTheScreen();
   });
 
   it('no target changes without Accept, except the steps raise, which shows Keep {old}', async () => {
@@ -1256,15 +1256,15 @@ describe('review fixes', () => {
   });
 
   it('the change goes onto a fresh profile: a newer server value survives the Accept PUT', async () => {
-    serverProfile = { ...SAM, goalWeightKg: 80, updatedAt: '2026-11-29T09:00:00.000Z' };
+    serverProfile = { ...SAM, goalWeightKg: 64, updatedAt: '2026-11-29T09:00:00.000Z' };
     seedWeeks({ kgPerWeek: 0.1 });
     await openSheet();
     await press('Accept');
-    expect(await screen.findByText('Target is now 1,400 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(await screen.findByText('Target is now 1,410 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
     expect(meGets()).toHaveLength(1);
     const data = (profilePuts()[0].body as { data: Record<string, unknown> }).data;
-    expect(data).toMatchObject({ goalWeightKg: 80, calorieTarget: 1400 });
-    expect(useProfile.getState().profile?.goalWeightKg).toBe(80);
+    expect(data).toMatchObject({ goalWeightKg: 64, calorieTarget: 1410 });
+    expect(useProfile.getState().profile?.goalWeightKg).toBe(64);
   });
 
   it('a non-empty favoriteRecipes round-trips through the PUT', async () => {
@@ -1272,7 +1272,7 @@ describe('review fixes', () => {
     seedWeeks({ kgPerWeek: 0.1 });
     await openSheet();
     await press('Accept');
-    await screen.findByText('Target is now 1,400 kcal. Nokaru checks again in 4 weeks.');
+    await screen.findByText('Target is now 1,410 kcal. Nokaru checks again in 4 weeks.');
     expect((profilePuts()[0].body as { data: Record<string, unknown> }).data.favoriteRecipes).toEqual(['rec1', 'rec2']);
     expect(useProfile.getState().profile?.favoriteRecipes).toEqual(['rec1', 'rec2']);
   });
@@ -1300,7 +1300,7 @@ describe('review fixes', () => {
     expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Later' })).toBeDisabled();
     await act(async () => release(me()));
-    expect(await screen.findByText('Target is now 1,400 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
+    expect(await screen.findByText('Target is now 1,410 kcal. Nokaru checks again in 4 weeks.')).toBeOnTheScreen();
     expect(profilePuts()).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
   });
@@ -1443,6 +1443,18 @@ describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () =
       expect(screen.getByTestId('checkin-sleep-aimed')).toHaveTextContent('You aimed for 9:00 PM · within 30 min on 1 night');
     });
 
+    it('Set, Change and Remove bedtime are each 48 dp or taller', async () => {
+      seedWeeks({ kgPerWeek: 0.5 });
+      nights(4);
+      await openSheet();
+      const tall = (name: string) => expect(StyleSheet.flatten(screen.getByRole('button', { name }).props.style)?.minHeight ?? 0).toBeGreaterThanOrEqual(48);
+      tall('Set a bedtime');
+      await fireEvent.press(screen.getByRole('button', { name: 'Set a bedtime' }));
+      await fireEvent.press(screen.getByRole('radio', { name: '11:15 PM' }));
+      tall('Change bedtime');
+      tall('Remove bedtime');
+    });
+
     it('the aim is never sent with the check-in', async () => {
       seedWeeks({ kgPerWeek: 0.5 });
       nights(7);
@@ -1465,6 +1477,12 @@ describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () =
       expect(keys.length).toBeGreaterThan(0);
       for (const k of keys) expect(k).not.toMatch(/sleep|bedtime/i);
       expect(values).not.toContain('23:00');
+      // Nor the aim in another form: in a string that isn't a timestamp ("23:00:00", "bed 23:00"),
+      // or as minutes (1380 after midnight, 300 after 18:00, as sleepWeek counts them)
+      const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+      for (const v of values) if (typeof v === 'string' && !ISO.test(v)) expect(v).not.toContain('23:00');
+      expect(values).not.toContain(1380);
+      expect(values).not.toContain(300);
     });
   });
 
