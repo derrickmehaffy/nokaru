@@ -19,7 +19,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import * as data from '../data';
 import { sessionById } from '../reviewData';
 import { copy } from '../copy';
-import { DRAFT_KEY, loadDraft } from '../draft';
+import { DRAFT_KEY, loadDraft, possibleSlots, saveDraft, setsLeft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -156,4 +156,23 @@ it('a failed save never calls onSaved: the draft and the gym day stay, with the 
   expect(sessionById(db, clientId)).toBeNull();
   expect(screen.queryByTestId('gym-summary')).toBeNull();
   expect(screen.getByTestId('finish-save')).toBeOnTheScreen();
+});
+
+it('with every set done, Finish saves at once: no "sets left" sheet (QA 1 on #668, M4)', async () => {
+  // Open the day once to make the draft, mark every working set done, then reopen on that draft
+  await renderDay();
+  const d = loadDraft()!;
+  const exercises = { ...d.exercises };
+  for (const slot of possibleSlots(d)) {
+    exercises[slot] = { ...exercises[slot], sets: exercises[slot].sets.map((s) => (s.warmup ? s : { ...s, done: true })) };
+  }
+  saveDraft({ ...d, exercises });
+  expect(setsLeft(loadDraft()!)).toBe(0);
+  screen.unmount();
+  const seen: string[] = [];
+  await renderDay({ onSaved: (id) => seen.push(id) });
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  expect(screen.queryByTestId('finish-confirm-panel')).toBeNull();
+  expect(seen).toEqual([d.clientId]);
+  expect(sessionById(db, d.clientId)).not.toBeNull();
 });

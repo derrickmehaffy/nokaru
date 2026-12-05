@@ -285,6 +285,21 @@ describe('Move: the walk in progress', () => {
     expect(screen.getByTestId('move-bonus')).toBeTruthy();
   });
 
+  it('Keep it on the stale walk\'s discard sheet keeps the walk and its Finish or discard question (QA 1 on #668, M13)', async () => {
+    strength(12);
+    const yesterday = T0 - 20 * 3_600_000;
+    saveWalkDraft(walkAt(yesterday));
+    await openWalk();
+    await fireEvent.press(screen.getByTestId('walk-stale-discard'));
+    await fireEvent.press(within(screen.getByTestId('walk-stale-discard-confirm-panel')).getByRole('button', { name: 'Keep it' }));
+    expect(screen.queryByTestId('walk-stale-discard-confirm-panel')).toBeNull();
+    expect(loadWalk()).not.toBeNull();
+    expect(screen.getByTestId('walk-stale')).toHaveTextContent(/Dec 14/);
+    expect(screen.getByTestId('walk-stale-finish')).toBeOnTheScreen();
+    expect(screen.getByTestId('walk-stale-discard')).toBeOnTheScreen();
+    expect(screen.queryByTestId('walk-start')).toBeNull();
+  });
+
   it('Finish on a stale walk ends it where the clock stopped and asks the rating; a paused one at its pause', async () => {
     strength(12);
     const yesterday = T0 - 20 * 3_600_000;
