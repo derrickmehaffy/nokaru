@@ -254,13 +254,24 @@ named. Putting either tool on the voice connector would need its own wording ver
       live sessions, sets or the gym itself stays on the voice and live-gym path unless reviewed.
   - **Caps:** it counts toward the 50-a-day per grant and 100-a-day per user write caps
     (`mcp-write.md` §5). No model spend.
-  - **Undo:** an `mcp-change` row (`mcp-write.md` §6) holds the rung before the call and the
-    profile's `updatedAt` after it, so Undo in Settings › Claude access restores it **exactly,
-    `null` included**. A later change in the app makes the undo stale, as for meals.
+  - **Undo:** an `mcp-change` row (`mcp-write.md` §6) holds the rung before the call, so Undo in
+    Settings › Claude access restores it **exactly, `null` included**.
+    - **Stale by the field, not the profile's `updatedAt`** (Server on #694): the profile's
+      `updatedAt` moves with any field (a weight goal, a targets change), which would make an
+      untouched rung's undo stale. The undo is stale when `pushupRung` no longer equals the value
+      `set_pushup_rung` wrote, **or** `pushupRungBy` is no longer `mcp` (any app write of the rung
+      clears it). A later change of the rung in the app therefore still makes it stale, as for
+      meals.
+    - **Its own change type:** `CHANGE_TYPE` gains **`pushup_rung`** (today meal, weight and
+      day_off), and Settings › Claude access shows it as its own row in the history list ("Push-up
+      surface: Counter → Desk"). App 1 builds that row.
   - **Marker (kept, Security on #694):** the push-up screen shows a quiet "Changed by Claude" under
     the surface line until the user next picks or answers. The field is `pushupRungBy` (`mcp` or
     null):
-    - server-owned: stripped from all app input (`PUT` and `PATCH`), as `owner` is;
+    - server-owned: stripped from all app input, as `owner` is. A `PUT` **or** a `PATCH` that sends
+      it has it **ignored**, not refused (Server on #694): the rest of the write applies, and the
+      marker is unchanged. The profile `PATCH` otherwise refuses unknown keys, so this one key is
+      named as an exception;
     - set only by `set_pushup_rung`;
     - cleared by any app write of `pushupRung`;
     - never a connector field.
@@ -312,10 +323,13 @@ named. Putting either tool on the voice connector would need its own wording ver
   - the gym voice connector's tool list includes neither tool;
   - a grant on the new wording version still reads activity sessions;
   - `set_pushup_rung`: refused below `gym: write`, a bad id writes nothing, it counts toward the
-    caps, and undo restores the earlier value exactly (`null` included) and is stale-safe;
+    caps, undo restores the earlier value exactly (`null` included), a change to another profile
+    field leaves the undo live, and an app write of the rung makes it stale;
+  - a `PUT` and a `PATCH` sending `pushupRungBy` both apply the rest and leave the marker unchanged;
   - `pushupRungBy`: stripped from app `PUT` and `PATCH`, set by the tool, cleared by an app write,
     and absent from every connector answer.
 - **App:**
+  - the `pushup_rung` row in Settings › Claude access, with Undo;
   - "Changed by Claude" shows when `pushupRungBy` is `mcp`, and goes after a pick or an answer;
   - the first-flag seed in both directions (server `null` with kv set; server set);
   - a pick or an answer sends one `PATCH` with only `pushupRung`;
