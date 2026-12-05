@@ -25,17 +25,23 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     return row.id;
   };
 
+  /** What `include` may name (comma-separated, each once). */
+  const INCLUDES = ['gym', 'pushup_rung'];
+
   return {
     /**
      * GET /api/me/claude-changes?before=&limit=&include=gym → `{ changes, nextBefore }`. Live gym
-     * items only with `include=gym` (mcp-live-gym.md §8a); `include` takes only that literal, so any
-     * other value (a repeat included) is 400.
+     * items only with `include=gym` (mcp-live-gym.md §8a), push-up surface changes only with
+     * `include=pushup_rung` (profile.md `pushupRung`); both as `gym,pushup_rung`. Any other value (a
+     * repeat, an unknown or doubled name) is 400.
      */
     async list(ctx: Ctx) {
       const userId = await signedIn(ctx);
       const include = ctx.query.include;
-      if (include !== undefined && include !== 'gym') throw new errors.ValidationError('include takes only gym', { issues: [{ path: ['include'], code: 'invalid_value' }] });
-      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: include === 'gym' });
+      const names = typeof include === 'string' ? include.split(',') : [];
+      const valid = include === undefined || (typeof include === 'string' && names.every((n) => INCLUDES.includes(n)) && new Set(names).size === names.length);
+      if (!valid) throw new errors.ValidationError('include takes gym and pushup_rung', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: names.includes('gym'), pushupRung: names.includes('pushup_rung') });
     },
 
     /**

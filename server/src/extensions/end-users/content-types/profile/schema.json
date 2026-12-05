@@ -98,6 +98,23 @@
       "min": 6000,
       "max": 12000
     },
+    "pushupRung": {
+      "type": "enumeration",
+      "enum": [
+        "wall",
+        "counter",
+        "desk",
+        "bench",
+        "knees",
+        "floor"
+      ]
+    },
+    "pushupRungBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
     "targetsVersion": {
       "type": "integer",
       "min": 1,

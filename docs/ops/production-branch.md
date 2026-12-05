@@ -98,7 +98,9 @@ CI and polls until health reports that value.
   it proves the fingerprint matches before anything real depends on it.
 - **A dependency-only change isn't covered:** with the package files left out, a promotion that
   changes only `package.json`/`package-lock.json` keeps the same value, so verify passes as soon as
-  health answers. For those, the owner checks in Strapi Cloud → Deployments that the deploy of production's head finished, and tells the PM, before release-publish (a person's step: no workflow reads Cloud's deploy status, and only the owner can see it).
+  health answers. For those, the owner checks in Strapi Cloud → Deployments that the deploy of
+  production's head finished, and tells the PM, before release-publish (a person's step: no
+  workflow reads Cloud's deploy status, and only the owner can see it).
 - **A promotion that doesn't touch `server/`** leaves the fingerprint the same, so verify passes as
   soon as health answers. That is correct, because the running server is the expected one.
 
