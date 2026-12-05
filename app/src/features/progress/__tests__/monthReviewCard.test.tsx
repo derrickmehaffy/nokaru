@@ -51,10 +51,10 @@ function seedNovember(db: Db) {
   walk(db, '2026-11-10');
   gym(db, '2026-11-18', [set('leg-press', 110)]); // a best
   gym(db, '2026-11-25', [set('leg-press', 200)], T); // deleted: neither a day nor a best
-  weigh(db, '2026-10-25', 80);
-  weigh(db, '2026-11-05', 79.6);
-  weigh(db, '2026-11-15', 79.4);
-  weigh(db, '2026-11-28', 79.0);
+  weigh(db, '2026-10-25', 66);
+  weigh(db, '2026-11-05', 65.6);
+  weigh(db, '2026-11-15', 65.4);
+  weigh(db, '2026-11-28', 65.0);
   weigh(db, '2026-11-29', 60, T); // deleted
 }
 

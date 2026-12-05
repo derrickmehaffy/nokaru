@@ -108,17 +108,17 @@ describe('historyRange and weighInOn', () => {
   it('reads days off, the later weigh-in of a date, sessions and steps for the range only', async () => {
     await markDayOff(db, '2026-11-26');
     await markDayOff(db, '2026-11-10');
-    await weigh('2026-11-25', 100.2, '06:00');
-    await weigh('2026-11-25', 100.0, '09:00');
+    await weigh('2026-11-25', 71.2, '06:00');
+    await weigh('2026-11-25', 71.0, '09:00');
     steps('2026-11-25', 5100);
     steps('2026-10-01', 1);
     session('2026-11-24');
     const r = historyRange(db, '2026-11-20', '2026-11-28');
     expect([...r.dayOffs]).toEqual(['2026-11-26']);
-    expect([...r.weighIns]).toEqual([['2026-11-25', 100.0]]);
+    expect([...r.weighIns]).toEqual([['2026-11-25', 71.0]]);
     expect([...r.steps]).toEqual([['2026-11-25', 5100]]);
     expect([...r.sessions]).toEqual(['2026-11-24']);
-    expect(weighInOn(db, '2026-11-25')).toBe(100.0);
+    expect(weighInOn(db, '2026-11-25')).toBe(71.0);
     expect(weighInOn(db, '2026-11-24')).toBeNull();
   });
 });

@@ -44,11 +44,11 @@ describe('monthReview', () => {
 
   it('trend: from where it stood going in to its last point in the month; none under 3 weigh-ins in the month', () => {
     const trend = [
-      { localDate: '2026-10-28', trendKg: 80 },
-      { localDate: '2026-11-03', trendKg: 79.8 },
-      { localDate: '2026-11-15', trendKg: 79.5 },
-      { localDate: '2026-11-29', trendKg: 79.1 },
-      { localDate: '2026-12-02', trendKg: 78 },
+      { localDate: '2026-10-28', trendKg: 66 },
+      { localDate: '2026-11-03', trendKg: 65.8 },
+      { localDate: '2026-11-15', trendKg: 65.5 },
+      { localDate: '2026-11-29', trendKg: 65.1 },
+      { localDate: '2026-12-02', trendKg: 64 },
     ];
     expect(monthReview({ month: '2026-11', moveDays: [], bests: [], trend, inRange: all }).trendChangeKg).toBeCloseTo(-0.9);
     // No point before the month: from its first point in it

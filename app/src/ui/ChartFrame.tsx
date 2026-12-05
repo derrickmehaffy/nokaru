@@ -41,7 +41,7 @@ export interface ChartRow {
   key: string;
   /** "Nov 12", "Week of Nov 30", "Back". */
   label: string;
-  /** "96.5 kg", "8,200 steps". */
+  /** "66.5 kg", "8,200 steps". */
   value: string;
 }
 

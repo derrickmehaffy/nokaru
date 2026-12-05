@@ -23,7 +23,7 @@ const rec = (id: string | undefined, over: Record<string, unknown> = {}) => ({
   recordType: 'Weight',
   time: '2026-12-02T13:00:00.000Z',
   zoneOffset: { id: '-08:00', totalSeconds: -28800 },
-  weight: { inKilograms: 90.5, inPounds: 199.5 },
+  weight: { inKilograms: 65.5, inPounds: 144.4 },
   metadata: { id, dataOrigin: 'com.withings.wiscale2', recordingMethod: 2, device: { model: 'Body+' } },
   ...over,
 });
@@ -49,8 +49,8 @@ it('records: id, origin, time, offset, kg and whether a scale recorded it; nothi
     .mockResolvedValueOnce({ records: [rec('b', { zoneOffset: undefined, metadata: { id: 'b', dataOrigin: 'com.x', recordingMethod: 3 } })], pageToken: '' } as never);
   const out = await weightRecords('2026-11-02T00:00:00Z', '2026-12-02T00:00:00Z');
   expect(out).toEqual([
-    { id: 'a', origin: 'com.withings.wiscale2', time: '2026-12-02T13:00:00.000Z', offsetSeconds: -28800, kg: 90.5, automatic: true },
-    { id: 'b', origin: 'com.x', time: '2026-12-02T13:00:00.000Z', offsetSeconds: null, kg: 90.5, automatic: false },
+    { id: 'a', origin: 'com.withings.wiscale2', time: '2026-12-02T13:00:00.000Z', offsetSeconds: -28800, kg: 65.5, automatic: true },
+    { id: 'b', origin: 'com.x', time: '2026-12-02T13:00:00.000Z', offsetSeconds: null, kg: 65.5, automatic: false },
   ]);
   expect(m.readRecords).toHaveBeenCalledTimes(2);
   expect(m.readRecords.mock.calls[1][1]).toMatchObject({ pageToken: 'p2' });
