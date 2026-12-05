@@ -313,6 +313,32 @@ describe('Today', () => {
     expect(useLogDraft.getState().text).toBe('');
   });
 
+  it('a second Send in the same frame is ignored even with new text, and sends after the frame', async () => {
+    // The sending guard on its own: the draft is refilled between the presses, so clearing it
+    // can't be what stops the second one. Without the guard it would be a second meal (and a
+    // second AI estimate).
+    jest.useFakeTimers();
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
+    const button = screen.getByRole('button', { name: 'Log meal' });
+    const click = () => button.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
+    await act(async () => {
+      click();
+      useLogDraft.getState().setText('gyoza');
+      click();
+    });
+    expect(liveMeals().map((m) => m.description)).toEqual(['ramen']);
+    expect(db.select().from(outbox).all()).toHaveLength(1);
+    expect(useLogDraft.getState().text).toBe('gyoza');
+    // The next frame frees Send again
+    await act(async () => {
+      jest.advanceTimersToNextFrame();
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    await waitFor(() => expect(liveMeals().map((m) => m.description).sort()).toEqual(['gyoza', 'ramen']));
+    expect(useLogDraft.getState().text).toBe('');
+  });
+
   it('the default slot follows the clock while the app sits open (10:00 → 19:00 shows Dinner)', async () => {
     jest.useFakeTimers();
     clockMs = at('10:00');
