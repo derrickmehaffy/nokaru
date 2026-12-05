@@ -420,6 +420,18 @@ describe('the push-up surface (profile.md, pushupRung)', () => {
     expect(screen.getByTestId('claude-undo-confirm')).not.toHaveTextContent(/Undo this change\?/);
   });
 
+  it("names the surface Claude set, not the phone's since (QA 1 on #712); an unknown value falls back to the phone's", async () => {
+    Storage.setItemSync('gym.pushupRung', 'bench');
+    list = [
+      { ...change('p4', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc', undoable: false }), pushupRung: { from: 'counter', to: 'desk' } } as Change,
+      { ...change('p5', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc' }), pushupRung: { from: null, to: 'trampoline' } } as Change,
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p4')).toHaveTextContent(new RegExp(`^Changed your push-up surface · ${rungAt('desk').name}`));
+    expect(screen.getByTestId('claude-change-p4')).not.toHaveTextContent(new RegExp(rungAt('bench').name));
+    expect(screen.getByTestId('claude-change-p5')).toHaveTextContent(new RegExp(`^Changed your push-up surface · ${rungAt('bench').name}`));
+  });
+
   it('after an undo, reads the profile again (not a table pull) and names the surface as it is now', async () => {
     Storage.setItemSync('gym.pushupRung', 'floor');
     mockRefreshAuth.mockImplementationOnce(async () => {
