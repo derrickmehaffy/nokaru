@@ -29,12 +29,21 @@ Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `wr
 | `gym` | gyms, workout sessions (sets, cardio, slot outcomes), the next session; activity sessions only for grants on the v1.4.0 wording ([`activity.md`](activity.md) §6) | `get_gym`, `list_workouts`, `get_next_session` | none in v1 | read |
 | `checkins` | check-ins and if-then plans | (later) | none in v1 | read |
 | `steps` | daily steps entered in the app | the steps in `get_today` and `get_days` | none | read |
-| `water` | water entries | (later) | none in v1 | read |
+| `water` | water entries | `list_water` (with the goal only when `targets` is granted) | `log_water` (**insert-only**, 2026-12-03) | write |
 | `targets` | the profile's targets, units and time zone | `get_targets`, and the targets in `get_today` and `get_days` | **never** | read |
 | `health_connect` | **health-sensitive:** rows with `source: health_connect`, in any area, and weigh-ins with an `externalId` (an edited import, SEC-069) | the same tools, with those rows included | none | read |
 | `hurt_reports` | **health-sensitive:** a workout session's `somethingHurt` | (later, inside `list_workouts`) | none | read |
 | `body` | **health-sensitive:** body measurements ([`body-measurements.md`](body-measurements.md) §3); not offered at consent until a tool reads it | (later) | none | read |
-| `recipes` | the user's own recipes and the shared recipe library ([`mcp-recipes.md`](mcp-recipes.md)); not in a legacy grant; consent wording `draft-C` | `find_recipes`, `get_recipe` | (later: create, update, delete own recipes) | read |
+| `recipes` | the user's own recipes and the shared recipe library ([`mcp-recipes.md`](mcp-recipes.md)); not in a legacy grant; consent wording `draft-C`, then `draft-E` with water (1.8) | `find_recipes`, `get_recipe` | `create_recipe`; `update_recipe` and `delete_recipe`, confirmed (§6a); own recipes only, never the library | write |
+
+**Water at `write` (2026-12-03, MCP parity, [`food-ideas.md`](../reference/food-ideas.md)):**
+- Raising the area's highest level widens no grant. Every existing grant stores `water` at `read` or
+  not at all, and its ceiling too, so writing water needs a **fresh consent** in Claude (the app's
+  settings can't go above the ceiling: `reconsent_required`).
+- A legacy grant never holds water (`NOT_IN_LEGACY`), so it sees neither water tool.
+- The gym connector never offers water.
+- Tested: a `water: read` grant can't list or call `log_water`, and a call by name writes and counts
+  nothing.
 
 **Presets** (the consent screen and the app's settings):
 - **"Read only":** every area at `read`, except the health-sensitive ones.
@@ -148,8 +157,9 @@ least one area is `write`, and the consent screen shows it.
 | `delete_meal` | `meals: write` | `{ documentId }` | Tombstones one of the user's meals |
 | `log_weight` | `weights: write` | `{ clientId, kg, localDate? }` | Adds a weigh-in (**insert-only**) |
 | `mark_day_off` | `days_off: write` | `{ clientId, localDate }` | Marks a day off (**insert-only**) |
+| `log_water` | `water: write` | `{ clientId, amountMl, localDate? }` | Adds one drink, in ml (**insert-only**; the app's schema and its 100 a day, [`water.md`](water.md)) |
 
-**Dates (QA 1):** `localDate` on `log_meal`, `log_weight` and `mark_day_off` is computed and
+**Dates (QA 1):** `localDate` on `log_meal`, `log_weight`, `log_water` and `mark_day_off` is computed and
 checked in the **user's time zone**. It defaults to today, may be at most **30 days back**, and is
 **never in the future**; anything else is a tool error that writes nothing. The general record-date
 bound (`sync.md`, "Dates are bounded") applies too.
@@ -170,7 +180,7 @@ bound (`sync.md`, "Dates are bounded") applies too.
      the undo and snapshot window (security and the PM, on #265).
 10. **`delete_meal` only tombstones** (`deletedAt`), through the same path as the app's delete,
     so the meal's thumbnail is removed as today. Nothing is ever hard-deleted.
-11. **Weights and days off are insert-only, enforced on the server:** the context exposes no
+11. **Weights, days off and water are insert-only, enforced on the server:** the context exposes no
     update or delete for those types. A lint rule plus a test check it (SEC-034/035, extended).
     When an app rule would replace something (a second weigh-in on a day, or a day off that would
     move a planned session), MCP refuses and says what's already there.
@@ -223,7 +233,7 @@ bound (`sync.md`, "Dates are bounded") applies too.
 
 ## 6. Marker and undo (security condition 6)
 
-On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
+On `meal-entry`, `weight-entry`, `day-off` and `water-entry` (2026-12-03), three **server-owned** fields:
 - `addedBy`: `mcp` or null;
 - `lastEditedBy`: `mcp` or null;
 - `byClient`: the grant's `clientHost`, at most 255 characters. The app shows it as **plain text
@@ -274,7 +284,7 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
     - there's no MCP tool for undo.
 
 21. **The marker comes down on the normal pulls.** `addedBy`, `lastEditedBy` and `byClient` are
-    returned on every per-user read and keyset pull of meal entries, weight entries and days off
+    returned on every per-user read and keyset pull of meal entries, weight entries, days off and water entries
     (`docs/contracts/sync.md`), so the app can show the tags. They are **server-owned**: stripped from
     every create, update and sync push, as `owner` is (requirement 18).
 22. **`GET /api/me/claude-changes`** lists Claude's changes for the app's history and Undo (App B's
@@ -291,9 +301,15 @@ On `meal-entry`, `weight-entry` and `day-off`, three **server-owned** fields:
     - each item is exactly `{ id, at, tool, type, documentId, clientId, byClient, undoable,
       undoneAt }`:
       - `type` is `meal`, `weight` or `day_off`; also `gym` for the voice connector's live commands,
-        only when the app asks with `?include=gym` ([`mcp-live-gym.md`](mcp-live-gym.md) §8a); also
-        `pushup_rung` for `set_pushup_rung`, only with `?include=pushup_rung` (both:
-        `gym,pushup_rung`), with `pushupRung: { from, to }` ([`profile.md`](profile.md) `pushupRung`);
+        only when the app asks with `?include=gym` ([`mcp-live-gym.md`](mcp-live-gym.md) §8a),
+        `water` for `log_water`, only with `?include=water` (older apps parse only the first three),
+        and `pushup_rung` for `set_pushup_rung`, only with `?include=pushup_rung`, with
+        `pushupRung: { from, to }` ([`profile.md`](profile.md) `pushupRung`); the names combine,
+        comma-separated, each once, in any order (`include=gym,water,recipes,pushup_rung`).
+        `GET /api/app-config` answers `mcpWater: true` (a literal) on a server that has it, so the
+        app asks for water only there;
+      - `include` is one value, comma-separated names (`gym`, `water`, `recipes`, `pushup_rung`), each
+        at most once, in any order; anything else, a repeated parameter included, is 400;
       - `documentId` and `clientId` are the entry's, so the app can match its local row;
       - `byClient` is the host, plain text;
       - `undoable` is false once undone, when the entry changed since (`changed_since`), or when
@@ -392,8 +408,12 @@ Add `confirmToken: z.string().max(100).optional()` to the input schema. Then:
 - **Consent wording:**
   - the read part lists the areas at `read` or `write`;
   - a write section, shown only when some area is `write`, says in plain words: "{client} can log
-    meals, weigh-ins and days off, and **change or delete meals**. It can't change your weights,
-    days off or targets. You can see and undo every change in the app";
+    meals, weigh-ins, water and days off, add recipes, and **change or delete meals and your own
+    recipes**. It can't change your weights, water, days off or targets, or the recipe library. You
+    can see and undo every change in the app". Water and recipes ship together at the 1.8 cut on
+    one screen, **`draft-E-areas-2026-12-05`** and **`draft-E-areas-write-2026-12-05`**. The
+    single-feature drafts (`draft-C-areas-write-2026-12-03` for water, `draft-D-areas-write-2026-12-05`
+    for recipes) were never served but stay in `ACTIVITY_CONSENT_VERSIONS` with every earlier one;
   - Health Connect keeps its disclosure;
   - `CONSENT_WORDING_VERSION` becomes `draft-A-areas-<date>`, logged on each grant.
 - **The site:** the privacy policy's "read-only" line changes when M7b merges (Site session).
@@ -446,7 +466,7 @@ Add `confirmToken: z.string().max(100).optional()` to the input schema. Then:
   - another user's meal, a missing one and a tombstoned one each give the **same** 404 text;
   - there's no bulk path;
   - `delete_meal` leaves a tombstone, with the thumbnail gone;
-  - lint plus test: no update or delete reachable for weights or days off.
+  - lint plus test: no update or delete reachable for weights, days off or water.
 - **C3 (12):** each non-allowlisted field is refused and nothing changes; allowlisted edits pass
   validate-input (an out-of-range calorie value is the app's 400).
 - **C4 (13):**

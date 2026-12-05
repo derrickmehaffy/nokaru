@@ -4,6 +4,7 @@ import type { AccessGrant } from '../plugins/end-users-mcp/server/services/token
 import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
 import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
+import type { RecipeWriters } from './mcp-recipe-write';
 import { pushupRungOn } from './pushup-rung';
 
 /**
@@ -173,9 +174,10 @@ export const PROFILE_PREFERENCES = ['timezone', 'units'];
 
 /**
  * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
- * compute the targets as the app does (mcp-tools/common.ts `userSetup`).
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`), and the water goal (`list_water`'s
+ * `goalMl`).
  */
-export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion'];
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl'];
 
 /**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
@@ -262,8 +264,8 @@ export interface WriteAnswer {
 
 /**
  * The writes an MCP write tool gets (M7b, lib/mcp-write.ts): each bound to the verified grant, and
- * a tool gets **only its own** (the others are absent). Weights and days off are insert-only: there
- * is no update or delete for them (mcp-write.md requirement 11).
+ * a tool gets **only its own** (the others are absent). Weights, days off and water are insert-only:
+ * there is no update or delete for them (mcp-write.md requirement 11).
  */
 export interface OwnedWriters {
   logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
@@ -273,6 +275,12 @@ export interface OwnedWriters {
   updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
   /** A tombstone, as the app's delete (req. 10). */
   deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+  /** One drink, in ml (food-ideas.md, MCP parity): insert-only, as a weigh-in. */
+  logWater?(input: { clientId: string; amountMl: number; localDate?: string }): Promise<WaterAnswer>;
+  /** The user's own recipes (mcp-recipes.md §4): update and delete answer a preview without `confirmToken`. */
+  createRecipe?: RecipeWriters['createRecipe'];
+  updateRecipe?: RecipeWriters['updateRecipe'];
+  deleteRecipe?: RecipeWriters['deleteRecipe'];
   /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
   logSet?(input: LogSetInput): Promise<LiveAnswer>;
   doLater?(input: { clientId: string }): Promise<LiveAnswer>;
@@ -288,6 +296,11 @@ export interface PushupRungAnswer {
   of: number;
   /** set_pushup_rung only: `unchanged` when it was already that rung (nothing written, no change row). */
   status?: 'updated' | 'unchanged';
+}
+
+/** What `log_water` answers: the entry, and the amount stored (null on a retry, which never re-reads it). */
+export interface WaterAnswer extends WriteAnswer {
+  amountMl: number | null;
 }
 
 /** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */

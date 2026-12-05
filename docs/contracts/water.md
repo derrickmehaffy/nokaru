@@ -26,6 +26,7 @@ One row per drink, modelled on `weight-entries` and `daily-steps`. Shared schema
 | `source` | `manual` | the only value for now (`health_connect` is reserved for later) |
 | `timeZone` | IANA zone name, or null/absent | optional, as on `daily-steps` |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
+| `addedBy`, `lastEditedBy`, `byClient` | server | the Claude marker ([`mcp-write.md`](mcp-write.md) §6, 2026-12-03): set only when Claude's `log_water` adds the entry; stripped from every create, update and push, as `owner` is. Returned on the pull; older apps ignore them |
 
 - **No uniqueness** beyond `clientId`: a person drinks many times a day.
 - **At most 100 live entries per owner and `localDate`** (`MAX_WATER_ENTRIES_PER_DAY`). The next
@@ -51,3 +52,13 @@ so a later app can sync it across devices with `PATCH /api/me/profile { waterGoa
 The app enqueues `water_entries` ops as usual. While `/api/water-entries` answers **404** (the type
 doesn't exist yet), the push leaves those ops **pending**, never dropped, and the rest of the sync
 carries on. Once the server lands they go up on the next pass.
+
+## Over the Claude connector (2026-12-03)
+
+The `water` area ([`mcp-write.md`](mcp-write.md) §1) has two tools:
+- **`list_water`** (`water: read`): the drinks of up to 31 days, each in ml with its local time,
+  each day's total, and `goalMl` (the profile's `waterGoalMl`, or null) only when `targets` is
+  also granted.
+- **`log_water`** (`water: write`): one drink, `{ clientId, amountMl, localDate? }`, checked with
+  `WaterEntryInput` and the 100 a day above. It's an ordinary entry with the marker, a change-log
+  row and Undo in the app, like a weigh-in. There's no tool to change or delete a drink.

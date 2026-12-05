@@ -7,12 +7,13 @@ import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
 import { isRefusal, reserve, settle } from '../services/ledger';
 import { applyEstimate } from '../middlewares/meal-estimate';
 import { defaultSlot, localDateOf } from '../shared/dates';
-import { DayOffInput, IsoDateTime, LocalDate, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, WeightEntryInput, type PushupRung } from '../shared/schemas';
+import { DayOffInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, WaterEntryInput, WeightEntryInput, type PushupRung } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
-import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type WriteAnswer } from './owned';
+import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type WaterAnswer, type WriteAnswer } from './owned';
 import { pushupRungOn } from './pushup-rung';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
+import { recipeWriters } from './mcp-recipe-write';
 
 /**
  * The Claude connector's writes (M7b, docs/contracts/mcp-write.md §4–§6). A write tool gets only
@@ -27,13 +28,14 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  *    log row (`mcp-change`) in one transaction, under the owner's lock.
  * The registry has already reserved the write against the daily caps and audits it.
  *
- * **Weights and days off are insert-only** (requirement 11): there is no update or delete for those
- * types here, and a lint rule and a test keep it so.
+ * **Weights, days off and water are insert-only** (requirement 11): there is no update or delete for
+ * those types here, and a lint rule and a test keep it so.
  */
 
 const WEIGHT = 'api::weight-entry.weight-entry';
 const DAY_OFF = 'api::day-off.day-off';
 const MEAL = 'api::meal-entry.meal-entry';
+const WATER = 'api::water-entry.water-entry';
 const CHANGE = 'api::mcp-change.mcp-change';
 
 /**
@@ -60,10 +62,15 @@ const NO_SUCH_MEAL = 'No such meal.';
 export const MAX_DAYS_BACK = 30;
 
 /** The type of each marked uid, as the change log and the app's history name it. */
-export const CHANGE_TYPE: Record<MarkedUid, 'meal' | 'weight' | 'day_off'> = {
+export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe';
+export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::meal-entry.meal-entry': 'meal',
   'api::weight-entry.weight-entry': 'weight',
   'api::day-off.day-off': 'day_off',
+  // listed only with `include=water` (mcp-write.md req. 22)
+  'api::water-entry.water-entry': 'water',
+  // mcp-recipes.md §4: listed only with `include=recipes`
+  'api::user-recipe.user-recipe': 'recipe',
 };
 
 /**
@@ -88,6 +95,11 @@ export const TOOL_WRITERS = {
   log_meal: { method: 'logMeal', area: 'meals' },
   update_meal: { method: 'updateMeal', area: 'meals' },
   delete_meal: { method: 'deleteMeal', area: 'meals' },
+  log_water: { method: 'logWater', area: 'water' },
+  // mcp-recipes.md §4: the user's own recipes; update and delete are confirmed (mcp-write.md §6a)
+  create_recipe: { method: 'createRecipe', area: 'recipes' },
+  update_recipe: { method: 'updateRecipe', area: 'recipes' },
+  delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
   // profile.md `pushupRung`: the first gym write on the main connector, only while NOKARU_PUSHUP_RUNG is on
   set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
 } as const satisfies Record<string, { method: keyof OwnedWriters; area: Area }>;
@@ -121,14 +133,14 @@ export function zonedNoon(localDate: string, timezone: string): Date {
 }
 
 type Row = { id: number; documentId: string; clientId: string; deletedAt: string | null; updatedAt: string | Date; owner?: { id: number } | null };
-const TAKEN = 'That clientId was already used for something else. Send a new one; nothing was saved.';
+export const TAKEN = 'That clientId was already used for something else. Send a new one; nothing was saved.';
 
 /**
  * Requirement 14: an existing `clientId` of this owner and type, live, answers that entry (never
  * updated, whatever the payload). One of another type or another owner, or a tombstoned one, is
  * refused, with one text for all three, so it says nothing about anyone else's data.
  */
-async function existing(strapi: Core.Strapi, uid: MarkedUid, clientId: string, userId: number): Promise<Row | null> {
+export async function existing(strapi: Core.Strapi, uid: MarkedUid, clientId: string, userId: number): Promise<Row | null> {
   for (const type of MARKED_UIDS) {
     const row = (await strapi.db.query(type).findOne({ where: { clientId }, select: ['id', 'documentId', 'clientId', 'deletedAt', 'updatedAt'], populate: { owner: { select: ['id'] } } })) as Row | null;
     if (!row) continue;
@@ -139,13 +151,13 @@ async function existing(strapi: Core.Strapi, uid: MarkedUid, clientId: string, u
 }
 
 /** The user's time zone, which every write's date is checked in. */
-async function timezoneOf(strapi: Core.Strapi, grant: AccessGrant): Promise<string> {
+export async function timezoneOf(strapi: Core.Strapi, grant: AccessGrant): Promise<string> {
   const profile = await getOwnProfile(strapi, grant.userDocumentId, ['timezone']);
   if (!profile?.timezone) throw new ToolError('This account has not finished setting up Nokaru yet. Finish setup in the app first.');
   return profile.timezone as string;
 }
 
-type Entry = { documentId: string; clientId: string; updatedAt: string | Date };
+export type Entry = { documentId: string; clientId: string; updatedAt: string | Date };
 
 /**
  * Runs one MCP change and writes its change-log row (requirement 19), in one transaction under the
@@ -154,7 +166,7 @@ type Entry = { documentId: string; clientId: string; updatedAt: string | Date };
  * user-editable fields as they were (null for a create). The row keeps the entry's `updatedAt`
  * right after the change, which undo compares against (security D).
  */
-async function inChange(
+export async function inChange(
   strapi: Core.Strapi,
   grant: AccessGrant,
   tool: WriteTool,
@@ -192,7 +204,7 @@ async function inChange(
 }
 
 /** Creates one entry with the marker (`addedBy: 'mcp'`) and its change row; `check` runs first, inside the lock. */
-const createMarked = (strapi: Core.Strapi, grant: AccessGrant, tool: WriteTool, uid: MarkedUid, data: Record<string, unknown>, check: () => Promise<void>) =>
+export const createMarked = (strapi: Core.Strapi, grant: AccessGrant, tool: WriteTool, uid: MarkedUid, data: Record<string, unknown>, check: () => Promise<void>) =>
   inChange(strapi, grant, tool, uid, async () => {
     await check();
     const entry = (await strapi.documents(uid as never).create({
@@ -215,6 +227,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
     if (!allows(areas, area, 'write')) throw notAllowed();
   };
   return {
+    ...recipeWriters(strapi, grant, areas, now),
     async logWeight(input): Promise<WriteAnswer> {
       must('weights');
       const timezone = await timezoneOf(strapi, grant);
@@ -255,6 +268,35 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         if (sameDay.rows.length > 0) throw new ToolError(`${localDate} is already a day off. Nothing was saved.`, 'conflict');
       });
       return { ...created, localDate, status: 'created' };
+    },
+
+    async logWater(input): Promise<WaterAnswer> {
+      must('water');
+      const timezone = await timezoneOf(strapi, grant);
+      const at = now();
+      const localDate = writeDate(input.localDate, timezone, at);
+      // Today's drink is now; an earlier day's is that day's noon (as a weigh-in)
+      const parsed = WaterEntryInput.safeParse({
+        clientId: input.clientId,
+        loggedAt: (localDate === localDateOf(at, timezone) ? at : zonedNoon(localDate, timezone)).toISOString(),
+        localDate,
+        amountMl: input.amountMl,
+        source: 'manual',
+        timeZone: timezone,
+      });
+      if (!parsed.success) throw new ToolError('The amount must be above 0 and at most 5000 ml, with at most one decimal. Nothing was saved.');
+      const found = await existing(strapi, WATER, parsed.data.clientId, grant.userId);
+      if (found) return { documentId: found.documentId, clientId: found.clientId, localDate, status: 'existing', amountMl: null };
+      // The app's 100 a day (water.md) is the document cap (water-cap.ts), inside the same lock
+      try {
+        const created = await createMarked(strapi, grant, 'log_water', WATER, parsed.data, async () => undefined);
+        return { ...created, localDate, status: 'created', amountMl: parsed.data.amountMl };
+      } catch (error) {
+        if ((error as { details?: { code?: string } }).details?.code === 'too_many_water_entries') {
+          throw new ToolError(`${localDate} already has ${MAX_WATER_ENTRIES_PER_DAY} drinks, the most Nokaru keeps a day. Nothing was saved.`, 'conflict');
+        }
+        throw error;
+      }
     },
 
     async logMeal(input): Promise<MealAnswer> {
@@ -426,7 +468,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   }
 }
 
-const pick = (row: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]));
+export const pick = (row: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]));
 
 /** What a meal tool answers: the entry, its day and, for the model, the totals now stored. */
 function mealAnswer(meal: Record<string, unknown> | null, localDate: string, status: MealAnswer['status']): MealAnswer {
