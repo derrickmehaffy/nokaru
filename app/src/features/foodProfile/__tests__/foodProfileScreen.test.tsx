@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -171,6 +171,14 @@ describe('the food questions (food-profile.md §3)', () => {
     useProfile.setState({ profile: { eatingDisorderSafe: true } as never });
     await renderRouter(routes, { initialUrl: '/settings/food-profile' });
     expect(screen.queryByTestId('food-profile')).toBeNull();
+  });
+
+  it('without the server flag the route shows nothing and never calls the server (§6)', async () => {
+    useAppConfig.setState({ foodProfile: false });
+    await renderRouter(routes, { initialUrl: '/settings/food-profile' });
+    expect(screen.queryByTestId('food-profile')).toBeNull();
+    await act(async () => undefined);
+    expect(mockServer.reqs).toEqual([]);
   });
 
   it('the summary shows every stored answer, including values this app does not know', () => {

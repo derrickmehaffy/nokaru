@@ -53,12 +53,46 @@ One script computes it on both sides: `server/scripts/source-fingerprint.mjs`.
   extracted GitHub tarball (`commit-archive.txt`, the one file `git archive` rewrites, is outside
   the include list).
 
+**`GET /api/health?parts=1`** (exactly `parts=1`), **only while `NOKARU_HEALTH_PARTS` is set**
+(`1`, `true`, `yes` or `on`; off by default, read per request, so no restart), adds one key,
+`sourceParts`: the fingerprint split by folder, from `build-info.json`, or `null` when the build
+wrote none. Unset, or without the parameter, the answer keeps exactly the keys above; the app never
+sends it. Turn it on only while finding why a host's `source` differs, then unset it (Security on
+#686).
+
+```json
+"sourceParts": { "config": { "files": 8, "sha256": "a1…(64 hex)" }, "config/server.ts": { "files": 1, "sha256": "…" }, "src": { … }, "src/api": { … }, "src/api/meal-entry": { … } }
+```
+
+There's one part per include root and one per entry down to three levels (`src`, `src/api`,
+`src/api/meal-entry`, `config/server.ts`). Each part has `files`, how many fingerprinted files it
+holds, and `sha256`, the SHA-256 of its own entries' `<path>\0<sha256>\n` lines (the same lines the
+value hashes). Paths of the server's own source folders and hashes only. `node
+server/scripts/source-fingerprint.mjs --parts server` prints `{ source, sourceParts }` for a
+checkout, so comparing the two names the folder a host changed, with no build log: a part whose
+hash differs and whose `files` match was rewritten, and a different `files` means a file was added
+or removed.
+
+**When the host's value differs**, the build log also says which file. `write-build-info.mjs` prints
+every file it hashed, once per build: a `[build-info] files <count>` line, then one
+`[build-info] file <sha256> <path>` line per file, in hashing order. Paths and hashes only: never a
+file's content or an environment variable. `node server/scripts/source-fingerprint.mjs --list server`
+prints the same lines for a checkout, then the value. The value is the SHA-256 of exactly those
+entries, so the two lists diff to the file that differs (see `docs/deploy-strapi-cloud.md`).
+
 **The input is an include list**, relative to `server/`: `src/`, `config/`, `database/`,
-`providers/`, `data/`, `package.json`, `package-lock.json`, `tsconfig.json`. Nothing outside it
-counts, so files a host or the build adds (`.npmrc`, `.env*`, `build-info.json`) never change it.
-Inside those folders, `node_modules`, `dist`, `build`, `.cache`, `.strapi` and `coverage` are
-skipped, and symlinks are skipped, never followed. A test checks that the files it hashes are
-exactly the files git tracks under the list.
+`providers/`, `data/`, `tsconfig.json`. Nothing outside it counts, so files a host or the build
+adds (`.npmrc`, `.env*`, `build-info.json`) never change it. Inside those folders, `node_modules`,
+`dist`, `build`, `.cache`, `.strapi` and `coverage` are skipped, symlinks are skipped (never
+followed), and so is `config/env/production/`, which Strapi Cloud writes during its build (seen
+with `?parts=1` on #686; the repository never commits there).
+
+**`package.json` and `package-lock.json` are not in it** (the PM's decision, #686): Strapi Cloud
+rewrites both when it installs its own packages, so they could never match. So production-verify
+doesn't cover a dependency-only change. That promotion keeps the same value, and verify passes as
+soon as health answers. For those, the owner checks in Strapi Cloud → Deployments that the deploy of production's head finished, and tells the PM, before release-publish (a person's step: no workflow reads Cloud's deploy status, and only the owner can see it). A test fails if either file, or anything under `config/env/production/`, comes back into
+the set, and another checks that the files it hashes are exactly the files git tracks under the
+list.
 
 **The value:** `sha256:` and the SHA-256 (hex) of the lines `<path>\0<SHA-256 hex of the file's bytes>\n`, one per
 file, paths with `/`, sorted by code unit. File modes and times don't
