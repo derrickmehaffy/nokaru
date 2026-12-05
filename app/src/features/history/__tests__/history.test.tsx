@@ -349,6 +349,21 @@ describe('backfill is bounded to the last 365 days (the server refuses older new
     expect(screen.queryByLabelText('Day menu')).toBeNull();
     expect(screen.queryByPlaceholderText(historyCopy['day.forgot.placeholder'].replace('{day}', 'Sun'))).toBeNull();
     expect(screen.queryAllByPlaceholderText(/./)).toHaveLength(0);
+    // The empty weigh-in chip reads "—", not "Add", and isn't a button (QA 2 on #258)
+    expect(screen.getByLabelText('Weigh-in: —')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Weigh-in/ })).toBeNull();
+  });
+
+  // (A recent day's button on a wide screen: 'on the inner screen the list sits beside yesterday')
+  it('on a wide screen, an old day has no "Mark as a day off" button', async () => {
+    mockDims.value = { ...mockDims.value, width: 900 };
+    // The split view shows a day only from the profile's start date on
+    useProfile.setState({ profile: { ...PROFILE, startDate: '2025-01-01' } });
+    await meal('2025-06-01', 500, 30, '12:30', 'Old lunch');
+    await renderRouter(routes, { initialUrl: '/history/2025-06-01' });
+    expect(await screen.findByText('Old lunch')).toBeOnTheScreen();
+    expect(screen.getByTestId('split-detail')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /as a day off$/ })).toBeNull();
   });
 
   it('within the year, adding works as before', async () => {
