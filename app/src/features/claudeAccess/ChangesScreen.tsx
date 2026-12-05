@@ -4,12 +4,13 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
-import { handleForbidden } from '@/auth/state';
+import { handleForbidden, refreshAuth } from '@/auth/state';
 import { now } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useDb } from '@/data/DbProvider';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
 import { syncAll } from '@/data/sync';
+import { loadRung, rungAt } from '@/features/gym/pushupLadder';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { Section, SettingsScreen } from '@/features/settings/ui';
 import { waterEntries } from '@/features/water/schema';
@@ -39,6 +40,8 @@ export const changesCopy = {
   create_recipe: 'Added a recipe',
   update_recipe: 'Edited a recipe',
   delete_recipe: 'Deleted a recipe',
+  // The push-up ladder's surface (profile.md, pushupRung)
+  set_pushup_rung: 'Changed your push-up surface',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
   gym_log_set: 'Logged a set by voice',
   gym_do_later: 'Moved a lift to later',
@@ -73,6 +76,7 @@ export const changesCopy = {
   confirm_create_recipe: 'Remove the recipe Claude added?',
   confirm_update_recipe: 'Put the recipe back as it was?',
   confirm_delete_recipe: 'Bring back the recipe Claude deleted?',
+  confirm_set_pushup_rung: 'Put your push-up surface back as it was?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -87,6 +91,7 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   create_recipe: 'create_recipe',
   update_recipe: 'update_recipe',
   delete_recipe: 'delete_recipe',
+  set_pushup_rung: 'set_pushup_rung',
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
@@ -127,6 +132,8 @@ export function localEntry(
     const row = w ? db.select({ title: userRecipes.title, deletedAt: userRecipes.deletedAt }).from(userRecipes).where(w).get() : undefined;
     return { detail: row?.title ?? null, state: state(row) };
   }
+  // One rung per account, kept on the phone: the row names the surface as it is now
+  if (c.type === 'pushup_rung') return { detail: rungAt(loadRung()).name, state: 'live' };
   const w = ids(dayOffs);
   const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
   return { detail: row?.d ? shortDay(`${row.d}T12:00:00.000Z`) : null, state: state(row) };
@@ -203,7 +210,13 @@ export function ChangesScreen() {
       // The undo changed the entry on the server: pull it, then read the rows again, so a row names
       // the entry as it is now (an edited recipe's old title back), not as the phone last had it
       // (QA 2 on #662)
-      if (r === 'undone') {
+      // The rung lives on the profile, not in a synced table: read /api/me again, which puts the
+      // server's rung back on the phone (rungSync.applyServerRung), then name it in the row
+      if (r === 'undone' && c.type === 'pushup_rung') {
+        refreshAuth()
+          .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
+          .catch((e: unknown) => console.warn('changes: refresh after undo failed', errorKind(e)));
+      } else if (r === 'undone') {
         syncAll(db, apiFetch, { onForbidden: () => handleForbidden() })
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
           .catch((e: unknown) => console.warn('changes: sync after undo failed', errorKind(e)));

@@ -22,6 +22,7 @@ import { useSetupDraft } from '../state/setupDraft';
 import { clearBedtime } from '../features/checkin/sleepBedtime';
 import { clearReminders } from '../features/reminders/notify';
 import { cancelRestNotificationForSignOut } from '../features/gym/notify';
+import { applyServerRung } from '../features/gym/rungSync';
 import { resetTargetsOffer } from '../features/targetsUpdate/offer';
 import { resetWidgetForSignOut } from '../features/widget/store';
 import { clearBodyPhotosForced, clearPhotosRemovedNotice } from '../features/progress/body/photos/files';
@@ -208,6 +209,8 @@ async function doRefresh(gen: number): Promise<AuthStatus> {
     markSignedIn();
     // Today reads targets, timezone and units from the cached profile (offline too).
     if (me.profile) setProfile(me.profile, { fromServer: true });
+    // The push-up rung (profile.md `pushupRung`): kv follows the server's, behind its app-config flag
+    applyServerRung(me.profile);
     useSession.getState().setRole(me.role);
     return setStatus(statusFor(cached.role, cached.hasProfile));
   } catch (e) {

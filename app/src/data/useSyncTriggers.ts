@@ -25,6 +25,7 @@ import { addNetworkStateListener, type NetworkState } from 'expo-network';
 import { apiFetch } from '../api/client';
 import { flushProfileChanges } from '../features/checkin/profileSync';
 import { flushFoodProfileIfOn } from '../features/foodProfile/store';
+import { flushRung } from '../features/gym/rungSync';
 import { useSession } from '../state/session';
 import { UNREACHABLE_STOPS, useSyncStatus } from '../state/syncStatus';
 import type { Db } from './db';
@@ -32,10 +33,12 @@ import { onEnqueued } from './outbox';
 import { setBeforeFlush, syncAll, type Api, type SyncOptions } from './sync';
 import { readStepsBeforeSync } from '../features/health/readSteps';
 
-// The profile first, then the food profile's pending answers (features/foodProfile/store.ts)
+// The profile first, then the food profile's pending answers (features/foodProfile/store.ts), then a
+// waiting push-up rung (profile.md `pushupRung`; does nothing without the app-config flag)
 setBeforeFlush(async (db, api, opts) => {
   await flushProfileChanges(db, api, opts.onForbidden);
   await flushFoodProfileIfOn(api, opts.onForbidden);
+  await flushRung(api);
 });
 
 export const ENQUEUE_DEBOUNCE_MS = 500;

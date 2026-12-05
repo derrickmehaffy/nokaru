@@ -7,8 +7,12 @@
  *   so it comes before the knees.
  * - The rule is the plan's own (progression.double-12): every set to 12 with 2–3 left moves up a
  *   rung next time; under 8 on a set moves back one, as backOff does; anything else stays.
- * - The rung is kept on the phone only (kv), like the other gym settings here, and goes with the
- *   account at sign-out (accountState). Nothing is logged, sent or synced.
+ * - The rung is kept on the phone (kv), like the other gym settings here. It goes with the account
+ *   when a **different** account signs in on this phone (the account guard runs accountState's
+ *   clearGymAccountState, as for readiness); signing out and back in to the same account keeps it
+ *   (QA 1 on #689).
+ * - With app-config `pushupRung: true` the server's profile holds it too, and kv is its offline
+ *   cache: rungSync.ts. Nothing is logged.
  */
 import Storage from 'expo-sqlite/kv-store';
 
