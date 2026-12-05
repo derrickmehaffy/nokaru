@@ -30,7 +30,7 @@ describe('left out and lower (§5)', () => {
     const p = { proteins: [{ item: 'beef', rating: 'avoid' }] };
     expect(suitOf(p, ['500 g sirloin steak'])).toMatchObject({ out: true });
     expect(suitOf(p, ['2 cups low-sodium beef broth', 'Rice'])).toMatchObject({ out: false, lower: true });
-    expect(suitOf(p, ['Salmon steak'])).toMatchObject({ out: false, lower: false });
+    expect(suitOf(p, ['Cauliflower steak'])).toMatchObject({ out: false, lower: false });
   });
 
   it('dairy rated avoid uses its table: peanut butter is not butter', () => {
@@ -49,9 +49,9 @@ describe('left out and lower (§5)', () => {
     expect(suitOf({ avoid: [{ item: 'okra', scope: 'plain' }] }, ['Okra'])).toMatchObject({ out: false, lower: true });
   });
 
-  it('a typed item naming a table row uses the row: "fish" catches tuna, a minor match only lowers', () => {
+  it('a typed item naming a table row uses the row: "fish" catches trout, a minor match only lowers', () => {
     const p = { avoid: [{ item: 'Fish', scope: 'any' }] };
-    expect(suitOf(p, ['1 can light tuna in water'])).toMatchObject({ out: true });
+    expect(suitOf(p, ['2 trout fillets'])).toMatchObject({ out: true });
     expect(suitOf(p, ['1 tbsp fish sauce'])).toMatchObject({ out: false, lower: true });
   });
 
@@ -75,7 +75,7 @@ describe('left out and lower (§5)', () => {
 
   it('a profile with nothing that ranks has no ranker', () => {
     expect(rankerOf(null)).toBeNull();
-    expect(rankerOf(profile({ cuisines: ['thai'], spice: 'hot', textures: ['mushy'], notes: 'Packed lunches' }))).toBeNull();
+    expect(rankerOf(profile({ cuisines: ['thai'], spice: 'hot', textures: ['crunchy'], notes: 'Packed lunches' }))).toBeNull();
   });
 });
 
@@ -102,14 +102,14 @@ describe('higher (§5)', () => {
 });
 
 describe('the "Suits you" sort', () => {
-  const p = profile({ proteins: [{ item: 'chicken', rating: 'love' }, { item: 'pork', rating: 'avoid' }], avoid: [{ item: 'okra', scope: 'visible' }], weeknightMinutes: 30 });
+  const p = profile({ proteins: [{ item: 'chicken', rating: 'love' }, { item: 'turkey', rating: 'avoid' }], avoid: [{ item: 'okra', scope: 'visible' }], weeknightMinutes: 30 });
   const LIKED = recipe('liked', ['Chicken thighs'], { prepMinutes: 40, proteinPerServing: 10 });
   const QUICK = recipe('quick', ['Rice'], { prepMinutes: 15, proteinPerServing: 10 });
   const BOTH = recipe('both', ['Chicken breast'], { prepMinutes: 20, proteinPerServing: 10 });
   const PLAIN_DENSE = recipe('dense', ['Tofu'], { prepMinutes: 45, proteinPerServing: 40 });
   const PLAIN_LIGHT = recipe('light', ['Tofu'], { prepMinutes: 45, proteinPerServing: 15 });
   const LOWER = recipe('lower', ['Chicken thighs', 'Okra'], { prepMinutes: 15, proteinPerServing: 50 });
-  const OUT = recipe('out', ['Bacon'], { proteinPerServing: 60 });
+  const OUT = recipe('out', ['Turkey breast'], { proteinPerServing: 60 });
   const all = [OUT, LOWER, PLAIN_LIGHT, PLAIN_DENSE, QUICK, LIKED, BOTH];
   const ctx = (suit: BrowseContext['suit']): BrowseContext => ({ left: null, favourites: new Set(), made: new Map(), isMine: () => false, suit });
 

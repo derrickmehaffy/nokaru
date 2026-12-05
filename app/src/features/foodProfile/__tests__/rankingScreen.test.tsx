@@ -59,7 +59,7 @@ const recipe = (documentId: string, title: string, names: string[], proteinPerSe
 });
 const TOFU = recipe('r-tofu', 'Tofu bowl', ['Firm tofu', 'Rice'], 40);
 const CHICKEN = recipe('r-chicken', 'Chicken rice', ['Chicken thighs', 'Rice'], 20);
-const PORK = recipe('r-pork', 'Pork noodles', ['Pork mince', 'Noodles'], 44);
+const TURKEY = recipe('r-turkey', 'Turkey noodles', ['Turkey mince', 'Noodles'], 44);
 const OKRA = recipe('r-okra', 'Okra stew', ['Okra', 'Tomatoes'], 30);
 
 let db: Db;
@@ -93,11 +93,11 @@ beforeEach(() => {
   resetBrowse();
   resetRecipes();
   list.mockReset();
-  list.mockResolvedValue([TOFU, CHICKEN, PORK, OKRA]);
+  list.mockResolvedValue([TOFU, CHICKEN, TURKEY, OKRA]);
   mockServer.row = {
     proteins: [
       { item: 'chicken', rating: 'love' },
-      { item: 'pork', rating: 'avoid' },
+      { item: 'turkey', rating: 'avoid' },
     ],
     avoid: [{ item: 'Okra', scope: 'visible' }],
   };
@@ -125,7 +125,7 @@ describe('"Suits you" (food-profile.md §5)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sort, Suits you' })).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sort, Suits you' }));
     await fireEvent.press(screen.getByRole('radio', { name: 'A–Z' }));
-    await waitFor(() => expect(titles()).toEqual(['Chicken rice', 'Okra stew', 'Pork noodles', 'Tofu bowl']));
+    await waitFor(() => expect(titles()).toEqual(['Chicken rice', 'Okra stew', 'Tofu bowl', 'Turkey noodles']));
     expect(screen.queryByTestId('recipes-left-out')).toBeNull();
     // The line stays on the row whatever the sort
     expect(screen.getByTestId('recipe-likes-r-chicken')).toBeOnTheScreen();
@@ -135,7 +135,7 @@ describe('"Suits you" (food-profile.md §5)', () => {
     useAppConfig.setState({ foodProfile: false });
     await open();
     expect(screen.getByRole('button', { name: 'Sort, Most protein per 100 kcal' })).toBeOnTheScreen();
-    expect(titles()).toEqual(['Pork noodles', 'Tofu bowl', 'Okra stew', 'Chicken rice']);
+    expect(titles()).toEqual(['Turkey noodles', 'Tofu bowl', 'Okra stew', 'Chicken rice']);
     expect(screen.queryByTestId('recipe-likes-r-chicken')).toBeNull();
     expect(mockServer.gets).toBe(0);
   });
