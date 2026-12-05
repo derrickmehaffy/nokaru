@@ -322,6 +322,29 @@ describe('the change list and undo', () => {
     expect((await me(u)).pushupRung).toBe('bench');
   });
 
+  it('an app write that lands between the undo’s check and its restore is kept: changed_since (compare-and-set)', async () => {
+    on();
+    const u = await seedUser('rung-race');
+    const g = await issueGrant(u, GYM_WRITE);
+    okOf(await set(g.raw, 'desk'));
+    const [row] = await rungRows(u);
+    // The app's PATCH doesn't take the rung lock, so it can commit after the undo has read the
+    // profile (rungStateOf) and before the restore. Stand that in: the app's write commits first,
+    // and the undo's read still sees what was there before it
+    expect((await patch(u, { pushupRung: 'floor' })).status).toBe(200);
+    const profiles = getStrapi().plugin('end-users').service('profile') as { findForUser(id: string, query?: unknown): Promise<Record<string, unknown> | null> };
+    const original = profiles.findForUser.bind(profiles);
+    const spy = jest.spyOn(profiles, 'findForUser').mockImplementation(async (id, query) => {
+      const found = await original(id, query);
+      return found && 'pushupRungBy' in found ? { ...found, pushupRung: 'desk', pushupRungBy: 'mcp' } : found;
+    });
+    const refused = await Promise.resolve(undo(u, row.id)).finally(() => spy.mockRestore());
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.details.code).toBe('changed_since');
+    expect(await me(u)).toMatchObject({ pushupRung: 'floor', pushupRungBy: null });
+    expect((await rungRows(u))[0].undoneAt).toBeNull();
+  });
+
   it('a newer rung change makes an older one stale (A → B → A never revives the first)', async () => {
     on();
     const u = await seedUser('rung-aba');

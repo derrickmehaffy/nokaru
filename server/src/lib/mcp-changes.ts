@@ -12,6 +12,7 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
  */
 
 const CHANGE = 'api::mcp-change.mcp-change';
+const PROFILE = 'plugin::end-users.profile';
 /** Changes are kept, listed and undoable this long. */
 export const CHANGE_RETENTION_DAYS = 30;
 /** At most this many changes per page. */
@@ -128,9 +129,17 @@ const rungUndoable = (row: ChangeRow, now: { pushupRung: unknown; pushupRungBy: 
 async function rungStateOf(strapi: Core.Strapi, userId: number, userDocumentId: string | null) {
   const newest = (await strapi.db.query(CHANGE).findOne({ where: { owner: { id: userId }, type: PUSHUP_RUNG_CHANGE }, select: ['id'], orderBy: [{ id: 'desc' }] })) as { id: number } | null;
   const profile = userDocumentId
-    ? ((await strapi.plugin('end-users').service('profile').findForUser(userDocumentId, { fields: ['pushupRung', 'pushupRungBy'] })) as { pushupRung?: unknown; pushupRungBy?: unknown } | null)
+    ? ((await strapi.plugin('end-users').service('profile').findForUser(userDocumentId, { fields: ['documentId', 'pushupRung', 'pushupRungBy'] })) as {
+        documentId?: string;
+        pushupRung?: unknown;
+        pushupRungBy?: unknown;
+      } | null)
     : null;
-  return { profile: profile ? { pushupRung: profile.pushupRung ?? null, pushupRungBy: profile.pushupRungBy ?? null } : null, newest: newest?.id ?? null };
+  return {
+    profile: profile ? { pushupRung: profile.pushupRung ?? null, pushupRungBy: profile.pushupRungBy ?? null } : null,
+    documentId: profile?.documentId ?? null,
+    newest: newest?.id ?? null,
+  };
 }
 
 /** The signed-in user's documentId, for the profile reads of `pushup_rung` rows. */
@@ -304,10 +313,14 @@ async function undoRung(strapi: Core.Strapi, userId: number, where: Record<strin
       const state = await rungStateOf(strapi, userId, documentId);
       if (!documentId || !state.profile) throw new UndoRefused('not_found');
       if (!rungUndoable(row, state.profile, state.newest)) throw new UndoRefused('changed_since');
-      await strapi
-        .plugin('end-users')
-        .service('profile')
-        .updateForUser(documentId, { data: { pushupRung: rungId(row.snapshot?.pushupRung), pushupRungBy: null } });
+      // A compare-and-set: the app's own writes of the rung don't take the rung lock, so one can
+      // commit between the check above and this restore. The restore lands only while the profile
+      // still holds Claude's rung and marker; 0 rows means the app changed it since.
+      const { count } = (await strapi.db.query(PROFILE).updateMany({
+        where: { documentId: state.documentId, pushupRung: row.snapshot?.written, pushupRungBy: 'mcp' },
+        data: { pushupRung: rungId(row.snapshot?.pushupRung), pushupRungBy: null, updatedAt: now },
+      })) as { count: number };
+      if (count !== 1) throw new UndoRefused('changed_since');
       await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
       await strapi
         .plugin('end-users-mcp')

@@ -302,6 +302,10 @@ named. Putting either tool on the voice connector would need its own wording ver
   `gym,pushup_rung`), so an older app never gets a type it doesn't parse. It is the usual item with
   `clientId: null`, `documentId` the profile's, and `pushupRung: { from, to }` (rung ids; `from`
   null when not chosen). Undo answers 409 `changed_since` when stale, as for meals.
+- **Undo's restore is a compare-and-set:** it writes only while the profile still holds the rung
+  Claude wrote and Claude's marker. The app's own writes of the rung don't take the rung lock, so
+  an app write that commits between the undo's check and its restore is kept, and the undo answers
+  409 `changed_since`.
 
 ### Design review
 
