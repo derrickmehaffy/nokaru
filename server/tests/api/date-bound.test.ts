@@ -14,6 +14,11 @@ const UIDS: Record<string, string> = {
   'workout-session': 'api::workout-session.workout-session',
   'check-in': 'api::check-in.check-in',
   'daily-step': 'api::daily-step.daily-step',
+  // Types added after the bound was first written: the same middleware covers them
+  'water-entry': 'api::water-entry.water-entry',
+  'sleep-night': 'api::sleep-night.sleep-night',
+  'body-measurement': 'api::body-measurement.body-measurement',
+  'activity-session': 'api::activity-session.activity-session',
 };
 /** Each dated type, its date field, a date just outside, and one just inside (Mondays for weekOf). */
 const CASES = Object.keys(UIDS).map((name) => {
@@ -21,6 +26,16 @@ const CASES = Object.keys(UIDS).map((name) => {
   const field = name === 'check-in' ? 'weekOf' : 'localDate';
   return { name, t, field, uid: UIDS[name], tooOld: name === 'check-in' ? '2025-11-24' : '2025-11-28', tooNew: name === 'check-in' ? '2027-12-06' : '2027-12-04', inside: name === 'check-in' ? '2025-12-01' : '2025-11-29' };
 });
+
+/**
+ * The fixture's input moved to `date`: every date in it shifts by the same number of days, so the
+ * types that check `localDate` against a time field (activity, body, sleep) stay consistent.
+ */
+const at = (input: Record<string, unknown>, field: string, date: string): Record<string, unknown> => {
+  const delta = Date.parse(`${date}T00:00:00Z`) - Date.parse(`${input[field] as string}T00:00:00Z`);
+  const shift = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + delta).toISOString().slice(0, 10);
+  return { ...(JSON.parse(JSON.stringify(input).replace(/\d{4}-\d{2}-\d{2}/g, shift)) as Record<string, unknown>), [field]: date };
+};
 
 beforeAll(async () => {
   await setupStrapi();
@@ -33,11 +48,11 @@ describe.each(CASES)('$name.$field', ({ t, field, uid, tooOld, tooNew, inside })
   it('a create outside the window is 400 date_out_of_range; at the edge it is accepted', async () => {
     const user = await createUser({ role: 'Member' });
     for (const value of [tooOld, tooNew, '1999-01-04', '2099-12-28']) {
-      const res = await request().post(t.path).set(as(user.token)).send({ data: { ...t.input(), [field]: value } });
+      const res = await request().post(t.path).set(as(user.token)).send({ data: at(t.input(), field, value) });
       expect(res.status).toBe(400);
       expect(res.body.error.details).toMatchObject({ code: 'date_out_of_range', issues: [{ path: [field] }] });
     }
-    expect((await request().post(t.path).set(as(user.token)).send({ data: { ...t.input(), [field]: inside } })).status).toBe(201);
+    expect((await request().post(t.path).set(as(user.token)).send({ data: at(t.input(), field, inside) })).status).toBe(201);
   });
 
   it('an existing old row can still be edited and tombstoned; moving a row out of the window is refused', async () => {
@@ -45,14 +60,14 @@ describe.each(CASES)('$name.$field', ({ t, field, uid, tooOld, tooNew, inside })
     // An old row, as stored before the bound (written straight through the Document Service)
     const old = (await getStrapi()
       .documents(uid as never)
-      .create({ data: { ...t.input(), [field]: tooOld, owner: user.documentId } } as never)) as { documentId: string };
+      .create({ data: { ...at(t.input(), field, tooOld), owner: user.documentId } } as never)) as { documentId: string };
     const put = (data: Record<string, unknown>) => request().put(`${t.path}/${old.documentId}`).set(as(user.token)).send({ data });
     expect((await put(t.update)).status).toBe(200);
     // Sending its own stored date again is not "setting" it
     expect((await put({ [field]: tooOld })).status).toBe(200);
     expect((await put({ deletedAt: new Date().toISOString() })).status).toBe(200);
 
-    const fresh = (await request().post(t.path).set(as(user.token)).send({ data: { ...t.input(), [field]: inside } })).body.data;
+    const fresh = (await request().post(t.path).set(as(user.token)).send({ data: at(t.input(), field, inside) })).body.data;
     const moved = await request().put(`${t.path}/${fresh.documentId}`).set(as(user.token)).send({ data: { [field]: tooNew } });
     expect(moved.status).toBe(400);
     expect(moved.body.error.details.code).toBe('date_out_of_range');
