@@ -370,4 +370,49 @@ describe('the Recipes area (mcpRecipesArea)', () => {
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect((patches()[0].body!.areas as Levels).recipes).toBe('read');
   });
+
+  // #650: the recipe write tools. Write is offered only when app-config also says `mcpRecipes: true`
+  describe('Recipes write (mcpRecipes)', () => {
+    const RECIPES_WRITE: Levels = { ...WRITE_CEILING, recipes: 'write' };
+
+    it('rules: Read is the highest until mcpRecipes; then Write within the ceiling, with its words', () => {
+      useAppConfig.setState({ mcpRecipesArea: true });
+      expect(choicesFor('recipes', RECIPES_WRITE)).toEqual([
+        { level: 'none', allowed: true },
+        { level: 'read', allowed: true },
+      ]);
+      expect(applyPreset('read_write_all', { ...READ_ALL }, RECIPES_WRITE).recipes).toBe('read');
+      useAppConfig.setState({ mcpRecipes: true });
+      expect(choicesFor('recipes', RECIPES_WRITE)).toEqual([
+        { level: 'none', allowed: true },
+        { level: 'read', allowed: true },
+        { level: 'write', allowed: true },
+      ]);
+      // A ceiling of read: Write is shown, needing a reconnect
+      expect(choicesFor('recipes', WITH_RECIPES)[2]).toEqual({ level: 'write', allowed: false });
+      expect(applyPreset('read_write_all', { ...READ_ALL }, RECIPES_WRITE).recipes).toBe('write');
+      expect(applyPreset('read_write_all', { ...READ_ALL }, WITH_RECIPES).recipes).toBe('read');
+      const raises = raisesBetween({ ...READ_ALL, recipes: 'read' }, { ...READ_ALL, recipes: 'write' });
+      expect(raises).toEqual([{ id: 'recipes', level: 'write' }]);
+      expect(raiseWords(raises, 'claude.ai')).toBe('claude.ai will be able to add, change and delete your own recipes.');
+    });
+
+    it('mcpRecipes without the area flag still shows no Recipes row', () => {
+      useAppConfig.setState({ mcpRecipes: true });
+      expect(applyPreset('read_write_all', { ...READ_ALL }, RECIPES_WRITE)).not.toHaveProperty('recipes');
+    });
+
+    it('with both flags: a Write choice on the Recipes row; raising to it confirms in words and sends write', async () => {
+      useAppConfig.setState({ mcpRecipesArea: true, mcpRecipes: true });
+      server.recent = true;
+      server.apps = [app('g1', { ...READ_ALL, recipes: 'read' }, RECIPES_WRITE)];
+      await renderIt();
+      await fireEvent.press(await screen.findByTestId('claude-advanced-g1'));
+      await fireEvent.press(screen.getByTestId('claude-area-recipes-write'));
+      expect(screen.getByTestId('claude-dialog-words')).toHaveTextContent('claude.ai will be able to add, change and delete your own recipes.');
+      await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect((patches()[0].body!.areas as Levels).recipes).toBe('write');
+    });
+  });
 });

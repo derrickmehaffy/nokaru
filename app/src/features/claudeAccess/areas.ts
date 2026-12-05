@@ -4,7 +4,7 @@
  * area anywhere from `none` up to it (above it: "Reconnect in Claude to allow"). Presets never
  * touch the health-sensitive areas, which change only one at a time in Advanced.
  */
-import { serverHasMcpRecipesArea } from '@/features/appConfig/appConfig';
+import { serverHasMcpRecipes, serverHasMcpRecipesArea } from '@/features/appConfig/appConfig';
 
 export type Level = 'none' | 'read' | 'write';
 export type Levels = Record<string, Level>;
@@ -28,7 +28,8 @@ export const AREAS: readonly AreaInfo[] = [
   { id: 'checkins', label: 'Check-ins', highest: 'read', health: false, readWords: 'see your weekly check-ins' },
   { id: 'steps', label: 'Steps', highest: 'read', health: false, readWords: 'see your steps' },
   { id: 'water', label: 'Water', highest: 'read', health: false, readWords: 'see your water' },
-  { id: 'recipes', label: 'Recipes', highest: 'read', health: false, readWords: 'see your recipes and the recipe library' },
+  // Write (add, edit, delete your own) only on a server with the recipe write tools: see live()
+  { id: 'recipes', label: 'Recipes', highest: 'read', health: false, readWords: 'see your recipes and the recipe library', writeWords: 'add, change and delete your own recipes' },
   { id: 'targets', label: 'Targets', highest: 'read', health: false, readWords: 'see your targets' },
   { id: 'health_connect', label: 'Health Connect data', highest: 'read', health: true, readWords: 'see data from Health Connect' },
   { id: 'hurt_reports', label: 'Hurt reports', highest: 'read', health: true, readWords: 'see when something hurt in a session' },
@@ -40,7 +41,16 @@ export const AREAS: readonly AreaInfo[] = [
  * confirm and the rows all go through this list, never through AREAS.
  */
 export function shownAreas(): readonly AreaInfo[] {
-  return serverHasMcpRecipesArea() ? AREAS : AREAS.filter((a) => a.id !== 'recipes');
+  return (serverHasMcpRecipesArea() ? AREAS : AREAS.filter((a) => a.id !== 'recipes')).map(live);
+}
+
+/**
+ * An area as this server has it. Recipes goes up to `write` only when app-config says
+ * `mcpRecipes: true` (#650, the recipe write tools); before that the server's highest is `read`, and
+ * offering Write would only ever show "Reconnect in Claude to allow".
+ */
+function live(a: AreaInfo): AreaInfo {
+  return a.id === 'recipes' && serverHasMcpRecipes() ? { ...a, highest: 'write' } : a;
 }
 
 const RANK: Record<Level, number> = { none: 0, read: 1, write: 2 };
@@ -48,7 +58,10 @@ export const isLevel = (v: unknown): v is Level => v === 'none' || v === 'read' 
 const min = (a: Level, b: Level): Level => (RANK[a] <= RANK[b] ? a : b);
 export const above = (a: Level, b: Level): boolean => RANK[a] > RANK[b];
 
-const info = (id: string) => AREAS.find((a) => a.id === id);
+const info = (id: string) => {
+  const a = AREAS.find((x) => x.id === id);
+  return a && live(a);
+};
 export const levelOf = (levels: Levels, id: string): Level => levels[id] ?? 'none';
 
 /** The levels an area can be set to in the app: up to its highest; those above the ceiling are shown disabled. */
