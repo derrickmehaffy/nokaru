@@ -45,12 +45,15 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `localDate` | `YYYY-MM-DD` | a real calendar date |
 | `startedAt` | ISO datetime with offset | required |
 | `endedAt` | ISO datetime, or null | null while the session is in progress. Not checked against `startedAt` |
-| `sequenceNo` | integer 1–100,000 | the Nth gym session. The plan follows the sequence, not the calendar |
+| `sequenceNo` | integer 1–100,000 | the Nth gym session. The plan follows the sequence, not the calendar. **Not unique:** a repeat of a session ("Do this again", P14) saves the same number. Wherever "the latest session" is picked (the connector's `get_next_session` and `get_today`), the order is `sequenceNo` descending, then `startedAt` descending, never the row id (sync order). The next plan number is the highest **plan** `sequenceNo` plus one: repeats and routine sessions never count ([`gym-repeats.md`](gym-repeats.md) §2) |
 | `planWeek` | integer 1–12 | the week of the 12-week plan. The app derives it from `sequenceNo` (3 sessions = 1 week); the server only checks the range |
 | `gymId` | documentId string ≤ 64, or null/absent | **phase 2:** the gym the session was at: the documentId of **one of the user's own gyms**. Another user's gym, an unknown id or a clientId is **400 `gym_not_found`** (`error.details.code`). So that offline sync never loses a workout, two cases are accepted: the user's own gym after it was deleted, and on update the `gymId` the session already has (even once that gym is purged). The app syncs gyms before sessions, so a new gym's documentId is known first. Optional, so older apps are unaffected |
 | `sets` | array of `WorkoutSet`, **at most 60** | defaults to `[]` |
 | `cardio` | array of `CardioBlock`, **at most 4** | defaults to `[]` |
 | `notes` | string, at most 500, trimmed, or null | the user's own text |
+| `effort` | integer 0–10, or null/absent | v1.6: the user's "how hard overall?" rating ([`session-effort.md`](session-effort.md)). A `PUT` that omits it keeps it |
+| `repeatOf` | uuid, or null/absent | P14 phase 2: the `clientId` of the session this repeats ([`gym-repeats.md`](gym-repeats.md)). Stored without a lookup; a `PUT` that omits it keeps it |
+| `routineId`, `routineName` | uuid and string 1–60, or null/absent | P14 phase 2: the saved routine this session came from, and a snapshot of its name ([`gym-repeats.md`](gym-repeats.md)). Set together; a `PUT` that omits them keeps them |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 
 ### `WorkoutSet`
@@ -65,6 +68,8 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `unit` | `lb` or `kg` | the unit the weight was entered in. The server doesn't convert it |
 | `reps` | integer 0–50, or null | null when not logged yet |
 | `done` | boolean | |
+| `doneAt` | ISO datetime with offset, or null/absent | v1.4.0: when it was ticked done ([`activity.md`](activity.md) §2) |
+| `eased` | boolean, or absent | 1.7: a lighter set the user chose on a sore day ([`eased-sets.md`](eased-sets.md)). Progression, "last time", records and e1RM ignore it. Cleared on a warm-up. A `PUT` that omits it keeps it |
 
 ### `CardioBlock`
 
@@ -74,13 +79,18 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `minutes` | number 0–90 | |
 | `inclinePct` | number 0–8, or null/absent | as the treadmill shows it |
 | `speed` | number 0–25, or null/absent | as the treadmill shows it (mph or km/h) |
+| `startedAt` | ISO datetime with offset, or null/absent | v1.4.0: when the block started ([`activity.md`](activity.md) §2) |
+| `enrichment` | `ActivityEnrichment`, or null/absent | v1.4.0: Health Connect numbers for the block's window ([`activity.md`](activity.md) §2) |
 
 ### Writes
 
 - **Create:** `POST /api/workout-sessions` with `{ "data": WorkoutSessionInput }` answers **201**.
 - **Update:** `PUT /api/workout-sessions/:documentId` answers **200**. It takes any subset of the
   fields, and **a `sets` or `cardio` it sends replaces the stored array as a whole**. The app
-  sends the full array on every change, and fields it leaves out are unchanged.
+  sends the full array on every change, and fields it leaves out are unchanged. **Except for the
+  v1.4.0 fields:** a set's `doneAt` and a block's `startedAt` and `enrichment`, when a sent set or
+  block **omits** them (a 1.3.0 app), keep the stored values (matching rules in
+  [`activity.md`](activity.md) §2). `null` clears them.
 - **Over a cap** (61 sets, 5 cardio blocks, reps 51, a negative weight, and so on): **400**
   `ValidationError` with `error.details.issues[]`, on create and on update. Nothing is stored.
 - **Indexes** (roadmap §3.6): `(updated_at, document_id)` for the pull, `local_date`, the unique
@@ -119,7 +129,7 @@ slot.
 | `reason` | see below, or null/absent | **required** for `skipped` and `swapped`; **refused** for `done` and `done_later` |
 
 `reason` is one of:
-- for `skipped`: `equipment_busy`, `equipment_missing`, `pain`, `time`, `energy` or `other`;
+- for `skipped`: `equipment_busy`, `equipment_missing`, `pain`, `time`, `energy`, `sore` (1.7, [`eased-sets.md`](eased-sets.md) §1; only with `easedSets`) or `other`;
 - for `swapped`: `equipment_busy`, `equipment_missing`, `pain`, `preference` or `other`.
 
 There is no free text on a slot: `other` is enough for v1.3.
@@ -202,6 +212,60 @@ Shared schemas: `GymInput`, `Gym`, `WeeklyHours`, `EquipmentProfile`.
   sturdy surface are always assumed.
 - **Indexes (§3.6):** `gyms_sync_cursor_idx (updated_at, document_id)`, the unique `client_id`, and
   the owner link.
+
+### Plates: plate-loaded machines (proposed for 1.5, additive)
+
+Status: **proposed**. Build: Server owns it and builds it after the receipt-photo work. The app side
+waits for `gymPlates: true` (below).
+
+**What it's for:** plate math on the gym day, e.g. "Sled 90 + 2×25 per side". The plate data lives
+in a **new top-level gym field**, not in `equipment`. Every family in `EquipmentProfile` is
+`.strict()`, so a new key there would be 400 on today's servers and dropped by today's apps.
+`GymInput` itself isn't strict, so older apps and servers strip a new top-level key without error.
+
+| Field | Type | Rules |
+|---|---|---|
+| `plates` | `GymPlates` or null, optional | `null` or absent: no plate data, and the app shows no plate math |
+
+`GymPlates` (shared schema, strict):
+
+| Key | Type | Rules |
+|---|---|---|
+| `unit` | `lb` \| `kg` | the unit of every number below |
+| `available` | number[] | plate sizes on hand, one entry per size (pairs are assumed); each > 0, ≤ 100, a multiple of 0.25; at most 12; unique. The server stores them sorted high → low |
+| `machines` | `{ [family]: { base } }`, default `{}` | the plate-loaded machines. `family` is one of `leg-press`, `chest-press`, `seated-row`, `shoulder-press`, `lat-pulldown`, `leg-curl`. `base` is the empty sled or carriage weight in `unit`, 0–500, a multiple of 0.5. `0` means unknown or none, and the app says "Plates only". A strict object of the six optional keys: any other key (`__proto__` and `constructor` included) is 400, never stored |
+
+- **Families must exist:** each key in `plates.machines` must also be in `equipment`. Otherwise
+  400 `plates_without_equipment`. When an update removes a family from `equipment`, the server drops
+  its `plates.machines` entry in the same write.
+- **Omit keeps:** an update **without** the `plates` key leaves it unchanged, as for any gym field (a
+  gym `PUT` changes only the keys it sends). Only an explicit `null` clears it. That's what protects
+  an app ≤ 1.4: it strips `plates` on pull and PUTs the gym without it (e.g. after editing hours).
+  The removal rule above runs under the gym's lock in the same write, a `preset` change that
+  replaces `equipment` included, so a concurrent update can't bring an entry back.
+- **Connector:** `get_gym` doesn't show `plates` in v1. When it does, it re-parses the stored value
+  with the strict `GymPlates` and drops it if invalid (SEC-035).
+- **Storage:** an optional json attribute `plates` on `gym`, re-parsed with `GymPlates` on read. It's
+  additive, so no migration is needed.
+- **The logged weight is the total**, including the sled (PM, 2026-12-01). Per side =
+  `(total − base) / 2`. Progression stays on its 5 lb / 2.5 kg grid. When a target isn't loadable,
+  the app shows "Closest you can load" at or below it, and never snaps silently. **Exception:**
+  when the target is below the sled itself, the app shows "Lightest you can load: {sled} ({n}
+  over)", and Use sets the sled weight (PM ruling; app display only, with no server effect).
+- **Not in v1:** barbells (the library has no barbell lifts), and plate counts per size.
+
+**Design review.**
+1. **What the server can't tell apart:** "never set" and "set to nothing" both mean no plate math.
+2. **Older apps:** they don't send or read `plates`, and their updates keep it (omit keeps).
+   Older **servers** strip it, so the app sends it only when `gymPlates: true`.
+3. **Offline:** it's part of the gym row: the gym outbox, last write wins on the row.
+4. **Abuse:** numbers only, small bounded arrays, no free text.
+5. **Privacy:** gym equipment detail only, nothing personal. The privacy page already covers gym
+   equipment.
+
+**Announced:** `GET /api/app-config` answers **`gymPlates: true`** on a server that stores `plates`
+with the rules above. Without it, the app hides every plate control and never sends the key
+(notices.md, app-config).
 
 ## Shared gym rules (`@nokaru/shared`)
 

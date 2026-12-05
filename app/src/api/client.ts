@@ -51,6 +51,8 @@ export function errorCodeOf(body: unknown): string | undefined {
 
 /** A session of a two-step user that skipped the second step (contract, Phase 4). */
 export const TWO_FACTOR_REQUIRED = 'TWO_FACTOR_REQUIRED';
+/** A 401 with one of these codes asks for a step-up: the session stays (never a sign-out). */
+export const STEP_UP_CODES: ReadonlySet<string> = new Set(['step_up_required', 'step_up_failed']);
 
 /** The longest wait the app shows or uses: a day. A server's larger value is cut to this (SEC-060). */
 export const MAX_RETRY_AFTER_S = 86_400;
@@ -177,6 +179,25 @@ function baseUrl(): string {
   return resolveServerUrl();
 }
 
+/**
+ * An owner-only image on the server (a meal's thumbnail, docs/contracts/photo.md) as an `<Image>`
+ * source: the URL and the Bearer header, under the same server-URL check as apiFetch. Null with no
+ * allowed server or no token. The token goes only to the configured server, as on every request.
+ */
+export async function authorizedImage(path: string): Promise<{ uri: string; headers: Record<string, string> } | null> {
+  const base = baseUrl();
+  if (!base || !isAllowedServerUrl(base)) return null;
+  await settledTokenSwap();
+  let token: string | null = null;
+  try {
+    token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
+  } catch (e) {
+    console.warn('authorizedImage: could not read auth token', e);
+  }
+  if (!token) return null;
+  return { uri: `${base}${path.startsWith('/') ? path : `/${path}`}`, headers: { Authorization: `Bearer ${token}` } };
+}
+
 async function parseBody(res: Response): Promise<unknown> {
   const text = await res.text();
   if (!text) return undefined;
@@ -209,7 +230,7 @@ function extractIssues(body: unknown): unknown[] | undefined {
 }
 
 /**
- * JSON fetch against the configured server. Throws ApiError:
+ * JSON fetch against the configured server (a FormData body goes as multipart). Throws ApiError:
  * a base URL failing isAllowedServerUrl (or missing) → kind 'invalid' without any network call.
  * A 401 deletes the stored token (SecureStore `auth.token`) before onUnauthorized fires;
  * the listener routes to sign-in. Outbox ops are never touched here.
@@ -229,6 +250,8 @@ export async function apiFetch<T = unknown>(
      * /api/me, whose 403 means a wrong password, not a role change).
      */
     handleAuthErrors?: boolean;
+    /** Default REQUEST_TIMEOUT_MS. Longer for a call that waits on a model (a photo read). */
+    timeoutMs?: number;
   } = {},
   /** Internal: this is the one resend after a token swap race (see the 401 handling). */
   retried = false,
@@ -239,6 +262,7 @@ export async function apiFetch<T = unknown>(
     handleAuthErrors = true,
     headers: initHeaders,
     signal: callerSignal,
+    timeoutMs = REQUEST_TIMEOUT_MS,
     ...rest
   } = init;
   const base = baseUrl();
@@ -249,7 +273,8 @@ export async function apiFetch<T = unknown>(
   const headers = new Headers(initHeaders);
   headers.set('Accept', 'application/json');
   headers.set('User-Agent', userAgent());
-  if (rest.body != null && !headers.has('Content-Type')) {
+  // A FormData body (a photo upload) sets its own multipart Content-Type with the boundary.
+  if (rest.body != null && !(rest.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   let sentToken: string | null = null;
@@ -273,7 +298,7 @@ export async function apiFetch<T = unknown>(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onCallerAbort = () => controller.abort();
   if (callerSignal?.aborted) controller.abort();
   else callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
@@ -290,9 +315,10 @@ export async function apiFetch<T = unknown>(
       credentials: 'omit',
       signal: controller.signal,
     });
-  } catch {
-    // TypeError (network failure) or AbortError (timeout / caller abort)
-    throw new ApiError('offline');
+  } catch (e) {
+    // TypeError (network failure) or AbortError (timeout / caller abort). The message is the
+    // error's own ("Network request failed"), never the request.
+    throw new ApiError('offline', { message: e instanceof Error ? `offline: ${e.name}: ${e.message}` : undefined });
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener('abort', onCallerAbort);
@@ -332,6 +358,11 @@ export async function apiFetch<T = unknown>(
   // A caller that handles them itself gets them as they are.
   if ((!auth || !handleAuthErrors) && (status === 401 || status === 403)) {
     throw new ApiError(status === 401 ? 'unauthorized' : 'forbidden', { status, body });
+  }
+  // "Confirm it's you" (a step-up, e.g. raising a connected app's access, mcp-write.md §2): the
+  // session is fine, the request needs a fresh credential. Never a sign-out; the caller asks for it.
+  if (status === 401 && STEP_UP_CODES.has(errorCodeOf(body) ?? '')) {
+    throw new ApiError('unauthorized', { status, body });
   }
   if (status === 401) {
     const stored = await SecureStore.getItemAsync(AUTH_TOKEN_KEY).catch(() => null);

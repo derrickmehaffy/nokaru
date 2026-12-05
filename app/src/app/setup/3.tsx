@@ -47,7 +47,7 @@ export default function SetupReminders() {
     >
       <StepProgress step={3} optional />
       <StepTitle big={wide} title={reminderCopy['setup.title']} sub={reminderCopy['setup.sub']} />
-      <RemindersRows />
+      <RemindersRows setup />
     </SetupScreen>
   );
 }

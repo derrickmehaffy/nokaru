@@ -1,8 +1,11 @@
+import { dailyWeighIns } from '../trend';
 import { lbToKg } from '../units';
 import { CHECKIN_CONSTANTS as C, roundDp } from './constants';
 
 /** A weigh-in as stored (`weightKg`) or as entered (`value` in `unit`). */
-export type RateWeighIn = { localDate: string; weightKg: number } | { localDate: string; value: number; unit: 'kg' | 'lb' };
+/** `measuredAt` and `manual` pick the day's weigh-in as the trend does (`dailyWeighIns`). */
+type DayPick = { measuredAt?: string; manual?: boolean };
+export type RateWeighIn = ({ localDate: string; weightKg: number } | { localDate: string; value: number; unit: 'kg' | 'lb' }) & DayPick;
 
 export type LossRateInput = {
   /** Tracking day 1, YYYY-MM-DD. */
@@ -69,8 +72,8 @@ const kgOf = (w: RateWeighIn): number =>
  * The loss rate over the last 3 complete tracking weeks, **unrounded** (thresholds compare these;
  * {@link lossRate} is the rounded view the check-in shows and the vectors record).
  *
- * 1. A6: every weigh-in is converted to kg first; A1: when a date appears twice, the later entry
- *    wins (as in `emaTrend`).
+ * 1. A6: every weigh-in is converted to kg first; A1: one per date, the same pick as the trend
+ *    (`dailyWeighIns`: a manual entry beats imports, then the earliest of the day).
  * 2. A3: weeks count from `startDate`. Fewer than 4 complete weeks → `tooEarly`.
  * 3. A2: the window is the last 3 complete weeks, so the check-in day's own weigh-in isn't in it
  *    (days 8–28 at day 29, then rolling by a week). Three whole weeks hold one of each weekday.
@@ -93,11 +96,12 @@ export function lossRateExact(input: LossRateInput): LossRateResult {
     to: dateOfTrackingDay(input.startDate, toDay),
   };
 
-  // A1: one weigh-in per tracking day, the later entry wins
+  // A1: one weigh-in per tracking day, picked as the trend picks it
   const byDay = new Map<number, number>();
-  for (const w of input.weighIns) {
+  const daily = dailyWeighIns(input.weighIns.map((w) => ({ localDate: w.localDate, weightKg: kgOf(w), measuredAt: w.measuredAt, manual: w.manual })));
+  for (const w of daily) {
     const day = trackingDay(input.startDate, w.localDate);
-    if (day >= fromDay && day <= toDay) byDay.set(day, kgOf(w));
+    if (day >= fromDay && day <= toDay) byDay.set(day, w.weightKg);
   }
 
   const weighInsPerWeek = Array.from({ length: C.rateWindowWeeks }, () => 0);

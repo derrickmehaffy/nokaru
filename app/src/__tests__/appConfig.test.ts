@@ -34,6 +34,27 @@ const devClientOptions = (config: ExpoConfig) => {
 };
 
 describe('SEC-018: blocked permissions', () => {
+  it('label photos: the camera, never the media library', () => {
+    const config = loadConfig();
+    const blocked = config.android?.blockedPermissions ?? [];
+    expect(blocked).not.toContain('android.permission.CAMERA');
+    expect(blocked).toEqual(expect.arrayContaining(['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE']));
+  });
+
+  it('voice logging (#384 P12): RECORD_AUDIO and nothing more, never a microphone service', () => {
+    const config = loadConfig();
+    // The app's own permissions are pinned exactly below ("declares exactly these additions")
+    expect(config.android?.permissions).toContain('android.permission.RECORD_AUDIO');
+    const blocked = config.android?.blockedPermissions ?? [];
+    expect(blocked).not.toContain('android.permission.RECORD_AUDIO');
+    // Never a microphone service. FOREGROUND_SERVICE itself is declared for GPS distance (1.6), and the
+    // exact FGS set is pinned below (Security)
+    expect(blocked).toContain('android.permission.FOREGROUND_SERVICE_MICROPHONE');
+    // The picker must not block the microphone (its `microphonePermission: false` removes RECORD_AUDIO)
+    const picker = config.plugins?.find((p) => p === 'expo-image-picker' || (Array.isArray(p) && p[0] === 'expo-image-picker'));
+    expect(Array.isArray(picker) ? (picker[1] as { microphonePermission?: unknown }).microphonePermission : undefined).not.toBe(false);
+  });
+
   it('blocks the unused Expo default permissions', () => {
     expect(loadConfig().android?.blockedPermissions).toEqual(
       expect.arrayContaining([
@@ -87,6 +108,16 @@ describe('SEC-018: blocked permissions', () => {
     expect(pkg.dependencies?.['expo-screen-capture']).toBeUndefined();
   });
 
+  it('music buttons (media controls level 1): no permission, and never a notification listener', () => {
+    const config = loadConfig();
+    expect(config.android?.blockedPermissions).toContain('android.permission.BIND_NOTIFICATION_LISTENER_SERVICE');
+    expect(config.android?.permissions ?? []).not.toContain('android.permission.BIND_NOTIFICATION_LISTENER_SERVICE');
+    // The local module declares nothing: no permission, no service, no receiver.
+    const manifest = fs.readFileSync(path.resolve(__dirname, '../../modules/nokaru-media-keys/android/src/main/AndroidManifest.xml'), 'utf8');
+    expect(manifest).not.toMatch(/uses-permission|<service|<receiver|<application/);
+    expect(manifest).toMatch(/<manifest\s*\/>/);
+  });
+
   it('never asks for them either', () => {
     const asked = loadConfig().android?.permissions ?? [];
     for (const p of ['SYSTEM_ALERT_WINDOW', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) {
@@ -96,16 +127,50 @@ describe('SEC-018: blocked permissions', () => {
 });
 
 describe('on-time rest alerts: exact alarms', () => {
-  it('declares SCHEDULE_EXACT_ALARM as the one permitted addition', () => {
+  it('declares exactly these additions: exact alarms, voice logging, and GPS distance (location while in use, a location FGS)', () => {
     const config = loadConfig();
-    expect(config.android?.permissions).toEqual(['android.permission.SCHEDULE_EXACT_ALARM']);
+    expect(config.android?.permissions).toEqual([
+      'android.permission.SCHEDULE_EXACT_ALARM',
+      'android.permission.RECORD_AUDIO',
+      'android.permission.ACCESS_FINE_LOCATION',
+      'android.permission.ACCESS_COARSE_LOCATION',
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.FOREGROUND_SERVICE_LOCATION',
+    ]);
     expect((config.android?.blockedPermissions ?? []).some((b) => b.endsWith('.SCHEDULE_EXACT_ALARM'))).toBe(false);
   });
 
-  it('blocks FOREGROUND_SERVICE that WorkManager merges (the background task never runs in the foreground)', () => {
+  // Was "blocks FOREGROUND_SERVICE" until GPS distance (1.6) needed it: now the exact FGS set (Security)
+  it('foreground services: location is the only type; every other FGS type and background location stay blocked', () => {
     const config = loadConfig();
-    expect(config.android?.blockedPermissions).toContain('android.permission.FOREGROUND_SERVICE');
-    expect((config.android?.permissions ?? []).some((a) => a.includes('FOREGROUND_SERVICE'))).toBe(false);
+    const asked = config.android?.permissions ?? [];
+    const blocked = config.android?.blockedPermissions ?? [];
+    expect(asked.filter((a) => a.includes('FOREGROUND_SERVICE'))).toEqual(['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_LOCATION']);
+    expect(blocked).not.toContain('android.permission.FOREGROUND_SERVICE');
+    expect(blocked).not.toContain('android.permission.FOREGROUND_SERVICE_LOCATION');
+    for (const type of ['CAMERA', 'CONNECTED_DEVICE', 'DATA_SYNC', 'HEALTH', 'MEDIA_PLAYBACK', 'MEDIA_PROCESSING', 'MEDIA_PROJECTION', 'MICROPHONE', 'PHONE_CALL', 'REMOTE_MESSAGING', 'SPECIAL_USE', 'SYSTEM_EXEMPTED']) {
+      expect(blocked).toContain(`android.permission.FOREGROUND_SERVICE_${type}`);
+    }
+    expect(blocked).toContain('android.permission.ACCESS_BACKGROUND_LOCATION');
+    expect(asked.some((a) => a.endsWith('ACCESS_BACKGROUND_LOCATION'))).toBe(false);
+  });
+
+  it('the GPS module’s manifest: exactly the location set, and one service: location, not exported, no intent filter (Security §11.1)', () => {
+    const xml = fs.readFileSync(path.join(path.resolve(__dirname, '../..'), 'modules/nokaru-rest-countdown/android/src/main/AndroidManifest.xml'), 'utf8');
+    const perms = [...xml.matchAll(/<uses-permission[^>]*android:name="([^"]+)"/g)].map((m) => m[1]);
+    expect(perms).toEqual([
+      'android.permission.ACCESS_FINE_LOCATION',
+      'android.permission.ACCESS_COARSE_LOCATION',
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.FOREGROUND_SERVICE_LOCATION',
+    ]);
+    const services = [...xml.matchAll(/<service[\s\S]*?\/>|<service[\s\S]*?<\/service>/g)].map((m) => m[0]);
+    expect(services).toHaveLength(1);
+    expect(services[0]).toContain('android:name="app.nokaru.restcountdown.WorkoutLocationService"');
+    expect(services[0]).toContain('android:exported="false"');
+    expect(services[0]).toContain('android:foregroundServiceType="location"');
+    expect(services[0]).not.toContain('intent-filter');
+    expect(xml).not.toMatch(/BACKGROUND_LOCATION/);
   });
 
   it('never USE_EXACT_ALARM: not asked, and blocked even if a library merges it', () => {

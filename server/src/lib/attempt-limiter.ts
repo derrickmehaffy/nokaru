@@ -1,6 +1,8 @@
 /**
- * Failed attempts per key in a sliding window, in memory (one instance: Strapi Cloud runs one).
- * Used where Better Auth's own limiter doesn't reach, such as `DELETE /api/me`'s password check.
+ * Failed attempts per key in a sliding window, in memory: one instance's own count. Security limits
+ * use lib/shared-attempts.ts instead, which every instance shares (SEC-064); this is its fallback
+ * where no database is running (unit tests), and the soft per-instance limits (email sends, session
+ * calls).
  */
 export function createAttemptLimiter({ max, windowMs, maxKeys = 100_000 }: { max: number; windowMs: number; maxKeys?: number }) {
   const failures = new Map<string, number[]>();

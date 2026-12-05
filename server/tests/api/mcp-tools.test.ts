@@ -126,6 +126,16 @@ describe('the Nokaru tools', () => {
     expect((await call(token, name, { from: daysAgo(30), to: today() })).isError).toBeFalsy();
   });
 
+  it('list_meals and get_today never return amountGuess (portion-questions.md §4)', async () => {
+    await q('api::meal-entry.meal-entry').create({
+      data: { owner: alice.id, clientId: cid(), localDate: today(), eatenAt: new Date(), slot: 'dinner', description: 'Guessed bowl', calories: 450, proteinG: 18, source: 'ai', estimateStatus: 'done', items: [{ name: 'Ramen', portion: '1 bowl, assumed medium', calories: 450, proteinG: 18, amountGuess: true }] },
+    });
+    const token = await issue(alice);
+    const listed = await call(token, 'list_meals', range());
+    expect(JSON.stringify(listed.structuredContent)).toContain('Guessed bowl');
+    for (const result of [listed, await call(token, 'get_today')]) expect(JSON.stringify(result)).not.toMatch(/amountGuess/);
+  });
+
   it('Health Connect weigh-ins are absent without the flag and present with it', async () => {
     const without = (await call(await issue(alice, false), 'get_weights', range())).structuredContent as { entries: Array<{ source: string }> };
     expect(without.entries.map((e) => e.source)).toEqual(['manual']);
@@ -195,6 +205,23 @@ describe('the Nokaru tools', () => {
     expect(next).toMatchObject({ sequenceNo: 3, planWeek: 1 });
     const legPress = next.exercises.find((e) => e.slot === 'leg-press');
     expect(legPress?.hint).toMatchObject({ type: 'addWeight', nextWeight: 80.2 });
+  });
+
+  it('a repeat shares its sequenceNo: the latest startedAt is the last session even when it synced first, and the number advances once', async () => {
+    const fay = await seedUser('Fay Sample', 'FAYMARK', 60);
+    const legPress = (w: number, reps: number) => [0, 1].map((i) => ({ exerciseId: 'leg-press', swapId: null, setIndex: i, warmup: false, weight: w, unit: 'kg', reps, done: true }));
+    const now = Date.now();
+    // The repeat (later startedAt) is stored first, so it has the lower row id; the original syncs late
+    await q('api::workout-session.workout-session').create({ data: { owner: fay.id, clientId: cid(), localDate: today(now), startedAt: new Date(now - 3600_000), sequenceNo: 3, planWeek: 1, sets: legPress(100, 12), cardio: [] } });
+    await q('api::workout-session.workout-session').create({ data: { owner: fay.id, clientId: cid(), localDate: today(now), startedAt: new Date(now - 5 * 3600_000), sequenceNo: 3, planWeek: 1, sets: legPress(40, 8), cardio: [] } });
+    const token = await issue(fay);
+    const next = (await call(token, 'get_next_session')).structuredContent as { sequenceNo: number; exercises: Array<{ slot: string; hint: { type: string; nextWeight?: number } }> };
+    expect(next.sequenceNo).toBe(4);
+    expect(next.exercises.find((e) => e.slot === 'leg-press')?.hint).toMatchObject({ type: 'addWeight', nextWeight: 102.5 });
+    const day = (await call(token, 'get_today')).structuredContent as { gymSession: { sequenceNo: number; exercises: Array<{ sets: Array<{ weight: number }> }> } };
+    expect(day.gymSession.sequenceNo).toBe(3);
+    expect(JSON.stringify(day.gymSession)).toContain('100');
+    expect(JSON.stringify(day.gymSession)).not.toMatch(/"weight":40\b/);
   });
 
   // A year of rows: slow under a full parallel run

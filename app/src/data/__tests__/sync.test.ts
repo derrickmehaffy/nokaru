@@ -1,4 +1,8 @@
 import { eq, getTableColumns } from 'drizzle-orm';
+import { activitySessions } from '@/features/activity/schema';
+import { userRecipes } from '@/features/recipes/mine/schema';
+import { sleepNights } from '@/features/health/sleep/schema';
+import { bodyMeasurements } from '@/features/progress/body/schema';
 import * as fc from 'fast-check';
 
 import { ApiError } from '../../api/client';
@@ -17,6 +21,7 @@ import {
   getPullErrors,
   LOCAL_ONLY_FIELDS,
   pull,
+  pulledFieldsKey,
   resetSyncRuntime,
   syncAll,
 } from '../sync';
@@ -24,6 +29,10 @@ import { workoutSessions } from '../../features/gym/schema';
 import { gyms } from '../../features/gyms/schema';
 import { checkIns } from '../../features/checkin/schema';
 import { dailySteps } from '../../features/health/schema';
+import { myFoods } from '@/features/foods/schema';
+import { waterEntries } from '@/features/water/schema';
+import Storage from 'expo-sqlite/kv-store';
+
 import { createFakeServer, CrashError, type FakeServer } from './fakeServer';
 
 const T0 = Date.parse('2026-11-28T12:00:00.000Z');
@@ -474,6 +483,39 @@ describe('pull', () => {
     ...pageQuery,
   });
 
+  it('rows pulled before a column existed are read again once the fields change (QA 2: a leftover shown as a usual)', async () => {
+    const leftover = server.seed('saved-meals', {
+      clientId: cid(1),
+      name: 'Burrito bowl (½)',
+      description: 'Burrito bowl',
+      items: [],
+      calories: 400,
+      proteinG: 22,
+      kind: 'leftover',
+      expiresAt: '2026-11-30T12:00:00.000Z',
+    });
+    await pull(db, server.api, 'saved_meals');
+    // As an older app (without `kind`) left it: the column empty, the cursor past the row
+    db.update(savedMeals).set({ kind: null, expiresAt: null }).where(eq(savedMeals.clientId, cid(1))).run();
+    Storage.setItemSync(pulledFieldsKey('saved_meals'), 'clientId,documentId,updatedAt,deletedAt,name');
+
+    server.clearRequests();
+    await pull(db, server.api, 'saved_meals');
+    // The cursor was reset: no filters, every row read again
+    expect(server.requests[0].query).not.toHaveProperty(['filters[$or][0][updatedAt][$gt]']);
+    expect(db.select().from(savedMeals).where(eq(savedMeals.clientId, cid(1))).get()).toMatchObject({
+      documentId: leftover.documentId,
+      kind: 'leftover',
+      expiresAt: '2026-11-30T12:00:00.000Z',
+    });
+    expect(Storage.getItemSync(pulledFieldsKey('saved_meals'))).toBe(ENTITY_FIELDS.saved_meals.join(','));
+
+    // Same fields next time: the cursor is kept (no second full pull)
+    server.clearRequests();
+    await pull(db, server.api, 'saved_meals');
+    expect(server.requests[0].query).toHaveProperty(['filters[$or][0][updatedAt][$gt]']);
+  });
+
   it('pull applies tombstones and advances cursor', async () => {
     const a = server.seed('weight-entries', { clientId: cid(1), ...weight(100) });
     const b = server.seed('weight-entries', { clientId: cid(2), ...weight(101) });
@@ -579,6 +621,12 @@ describe('pull', () => {
       workout_sessions: workoutSessions,
       check_ins: checkIns,
       daily_steps: dailySteps,
+      water_entries: waterEntries,
+      my_foods: myFoods,
+      activity_sessions: activitySessions,
+      user_recipes: userRecipes,
+      sleep_nights: sleepNights,
+      body_measurements: bodyMeasurements,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {

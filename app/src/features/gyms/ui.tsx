@@ -27,6 +27,7 @@ import { body, caption, fonts, headline, sectionLabel } from '@/theme/type';
 import { SheetPane, SheetPaneContent } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
 
 /**
  * A gym screen. On the cover screen it is a settings-style screen with its header and
@@ -72,12 +73,13 @@ export function GymFrame({
     // screen readers while it's open, while the list beside the pane stays reachable.
     <SheetPane>
       <View style={{ flex: 1, backgroundColor: t.bg }}>
-        <SheetPaneContent testID="gym-frame-content" style={{ flex: 1 }}>
+        {/* The frame, not the scroll content, clears the navigation bar (as #534's frames): padding
+            only the content left the scroll (and each column's) running under the bar, so on the
+            cover a button low on the screen could sit there, where a tap goes Home. The overlay
+            (sheets, toasts) keeps its own placement. */}
+        <SheetPaneContent testID="gym-frame-content" style={{ flex: 1, paddingBottom: insets.bottom }}>
           {embedded ? null : <ScreenHeader title={title} back />}
-          <Scroller
-            twoColumn={twoColumn}
-            contentStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: twoColumn ? 0 : insets.bottom + 32 }]}
-          >
+          <Scroller twoColumn={twoColumn} contentStyle={[embedded ? styles.pane : styles.cover, { paddingBottom: twoColumn ? 0 : 32 }]}>
             <View testID={testID} style={[styles.column, twoColumn ? styles.columnWide : wide ? styles.columnFull : null]}>
               {/* An empty title (the inner screen's empty detail pane) shows no pane heading: the layout's header already names the screen. */}
               {embedded && (back || title) ? (
@@ -191,8 +193,26 @@ export function SwitchRow({
 /** The frame's body: one ScrollView, or (two columns) a plain view whose columns scroll. */
 function Scroller({ twoColumn, contentStyle, children }: { twoColumn: boolean; contentStyle: StyleProp<ViewStyle>; children: ReactNode }) {
   if (twoColumn) return <View style={[contentStyle, styles.fixed]}>{children}</View>;
+  return <KeyboardScroller contentStyle={contentStyle}>{children}</KeyboardScroller>;
+}
+
+/**
+ * The one-column frame's ScrollView keeps the focused field above the keyboard (#260's helper): on
+ * the cover at 2× text the keypad covered the plate editor's sled weight field. Every field in the
+ * frame is covered (the equipment screen's sled weights, the add and hours screens' fields).
+ */
+function KeyboardScroller({ contentStyle, children }: { contentStyle: StyleProp<ViewStyle>; children: ReactNode }) {
+  const { scrollRef, onScroll, padding } = useKeyboardAwareScroll();
+  const base = StyleSheet.flatten(contentStyle)?.paddingBottom;
   return (
-    <ScrollView contentContainerStyle={contentStyle} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scrollRef}
+      testID="gym-frame-scroll"
+      onScroll={onScroll}
+      scrollEventThrottle={32}
+      contentContainerStyle={[contentStyle, padding(typeof base === 'number' ? base : 0)]}
+      keyboardShouldPersistTaps="handled"
+    >
       {children}
     </ScrollView>
   );
@@ -204,7 +224,6 @@ function Scroller({ twoColumn, contentStyle, children }: { twoColumn: boolean; c
  * their screens keep the edit in a store. A null `right` renders nothing there.
  */
 export function Columns({ wide, left, right }: { wide: boolean; left: ReactNode; right: ReactNode }) {
-  const insets = useSafeAreaInsets();
   if (!wide) {
     return (
       <View style={styles.columnsNarrow}>
@@ -213,8 +232,8 @@ export function Columns({ wide, left, right }: { wide: boolean; left: ReactNode;
       </View>
     );
   }
-  // In a twoColumn GymFrame: each column scrolls on its own.
-  const pad = { paddingBottom: insets.bottom + 32 };
+  // In a twoColumn GymFrame: each column scrolls on its own, above the navigation bar (the frame pads it).
+  const pad = { paddingBottom: 32 };
   return (
     <View style={styles.columnsWide}>
       <ScrollView style={styles.colWide} contentContainerStyle={[styles.col, pad]} keyboardShouldPersistTaps="handled">

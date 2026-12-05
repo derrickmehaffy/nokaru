@@ -4,6 +4,7 @@ import { emailOTP } from '@strapi/plugin-end-users/auth/plugins';
 
 import { accountSecurity } from '../src/auth/account-security';
 import { emailSendLimits } from '../src/auth/email-send-limits';
+import { authRateLimitStorage } from '../src/auth/rate-limit-storage';
 import { sessionPrivacy } from '../src/auth/session-privacy';
 import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
@@ -59,6 +60,9 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       // Sign-up, "Require email verification" and the default role are admin settings in the
       // plugin; src/bootstrap/auth-settings.ts sets them as code on every start.
       auth: defineAuth({
+        // SEC-065: Better Auth's rate limits keyed only as an HMAC, in the shared attempts table,
+        // never as the raw `<ip>|<path>` its own database storage kept (src/auth/rate-limit-storage.ts)
+        rateLimit: { customStorage: authRateLimitStorage },
         // sessionPrivacy: sessions keep no IP address (SEC-046); accountSecurity: phase 4 (P4-1)
         // emailSendLimits: per target address, not per IP (sends to one mailbox stay bounded)
         plugins: [
@@ -82,6 +86,9 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
       // NOKARU_PUBLIC_URL, else CLOUD_APP_URL, else PUBLIC_URL (src/lib/public-url.ts)
       publicUrl: publicUrlFrom({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), CLOUD_APP_URL: env('CLOUD_APP_URL', ''), PUBLIC_URL: env('PUBLIC_URL', '') }).url,
       allowedClientIdHosts: (env.array('MCP_ALLOWED_CLIENT_ID_HOSTS', ['claude.ai']) ?? ['claude.ai']).map((h) => String(h).trim()).filter(Boolean),
+      // M7b: the write scope; the consent screen offers write levels when Claude asks for it, and it
+      // is granted only when the user picks one
+      writeScope: 'nokaru.write',
       // Linked from the consent screen (https only)
       privacyPolicyUrl: env('MCP_PRIVACY_POLICY_URL', 'https://nokaru.app/privacy#connector'),
     },
@@ -98,6 +105,10 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
   },
   upload: {
     config: {
+      // The body parser refuses any file over 4 MB first (config/middlewares.ts, lib/image.ts), so
+      // this says the same instead of the upload plugin's default. The app sends photos resized to
+      // 1568 px at JPEG quality 0.8, well under it. A test keeps it equal to MAX_IMAGE_BYTES
+      sizeLimit: 4 * 1024 * 1024,
       security: {
         allowedTypes: allowedMediaTypes,
         deniedTypes,

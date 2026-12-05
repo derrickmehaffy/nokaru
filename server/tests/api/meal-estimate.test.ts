@@ -402,6 +402,43 @@ it('a duplicate clientId is a 409 and is not estimated again', async () => {
   expect(fake.calls).toHaveLength(1);
 });
 
+describe('a retried create whose clientId is in flight: never a 409 for a meal that doesn’t exist', () => {
+  afterEach(() => {
+    delete process.env.IN_FLIGHT_WAIT_MS;
+  });
+
+  it('an estimate billed but no meal saved (the first save failed): saved unestimated, billed once, not 409', async () => {
+    process.env.IN_FLIGHT_WAIT_MS = '300';
+    const data = meal();
+    const owner = await userRow(member.documentId);
+    await usageRows().create({ data: { owner: owner.id, clientId: data.clientId, month: thisMonth(), localDate: todayUtc(), inputTokens: 900, outputTokens: 120, costUsd: 0.001, model: 'x' } });
+    const before = await usageRows().count();
+    const res = await request().post(MEALS).set(as(member.token)).send({ data });
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ clientId: data.clientId, estimateStatus: 'failed', estimateError: 'model', calories: null });
+    expect(fake.calls).toHaveLength(0);
+    expect(await usageRows().count()).toBe(before);
+  });
+
+  it('a retry while the first is still estimating waits for its row and answers 409 (the storm above, slower)', async () => {
+    fake = fakeAnthropicWithLatency(1_000, { kind: 'ok', output: burgerEstimate });
+    getStrapi()
+      .service('api::estimator.estimator')
+      .use(createEstimator({ client: fake.client, model: 'claude-haiku-5-5' }));
+    const data = meal();
+    // supertest starts a request only once it's awaited or then'd
+    const first = request().post(MEALS).set(as(member.token)).send({ data }).then((r) => r);
+    await new Promise((r) => setTimeout(r, 200));
+    const retry = await request().post(MEALS).set(as(member.token)).send({ data });
+    expect((await first).status).toBe(201);
+    expect(retry.status).toBe(409);
+    expect(fake.calls).toHaveLength(1);
+    const rows = await getStrapi().db.query('api::meal-entry.meal-entry').findMany({ where: { clientId: data.clientId } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].estimateStatus).toBe('done');
+  });
+});
+
 async function userRow(documentId: string): Promise<{ id: number }> {
   return getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId } });
 }

@@ -2,12 +2,13 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 import type { Core } from '@strapi/strapi';
 
-import { PLUGIN_PATH, allScopes, endpoints } from '../config';
+import { MCP_CONNECTORS, PLUGIN_PATH, allScopes, connectorOfResource, endpoints, resourceNameOf, resourceOf, type McpConnector } from '../config';
 import { ClientError } from '../lib/cimd';
 import { isLoopback, isPkceValue, matchRedirect, parseScope } from '../lib/oauth-params';
 import { translator, type CopyKey } from '../lib/copy';
+import { READ_OFFER, WRITE_OFFER, isAllow, levelsFromForm, type ConsentArea } from '../lib/consent-areas';
 import { consentPage, errorPage, pendingPage, signInPage, twoFactorPage, type Hidden, type Page } from '../lib/page';
-import { createRateLimiter } from '../lib/rate-limit';
+import { consumeShared } from '../lib/rate-limit';
 import { pluginConfig } from '../routes';
 import type { ResolvedClient } from '../services/clients';
 import { GrantError } from '../services/oauth';
@@ -35,17 +36,10 @@ const tr = () => translator(pluginConfig().copy);
 const formOf = (ctx: Ctx): Record<string, unknown> => (ctx.request.body && typeof ctx.request.body === 'object' ? (ctx.request.body as Record<string, unknown>) : {});
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
-/** Per-IP limits on the OAuth endpoints (in memory, per route). */
-const limiters = new Map<string, ReturnType<typeof createRateLimiter>>();
-function limited(ctx: Ctx, route: string): boolean {
+/** Per-IP limits on the OAuth endpoints, per route, shared by every instance (SEC-064). */
+async function limited(ctx: Ctx, route: string): Promise<boolean> {
   const max = pluginConfig().oauthRateLimitPerMinute;
-  const key = `${route}:${max}`;
-  let limiter = limiters.get(key);
-  if (!limiter) {
-    limiter = createRateLimiter({ max, windowMs: 60_000 });
-    limiters.set(key, limiter);
-  }
-  const verdict = limiter.consume(ctx.ip);
+  const verdict = await consumeShared(`oauth-${route}:${max}`, ctx.ip, max, 60_000);
   if (verdict.ok) return false;
   ctx.set('Retry-After', String(verdict.retryAfter));
   ctx.status = 429;
@@ -58,19 +52,15 @@ function limited(ctx: Ctx, route: string): boolean {
  * addresses, high enough that it can't lock its owner out); per address alone at 4× (many
  * accounts tried from one address).
  */
-function signInLimited(ctx: Ctx, email: string): boolean {
+async function signInLimited(ctx: Ctx, email: string): Promise<boolean> {
   const max = pluginConfig().signInRateLimitPerMinute;
-  const limiter = (name: string, n: number) => {
-    let found = limiters.get(`${name}:${n}`);
-    if (!found) {
-      found = createRateLimiter({ max: n, windowMs: 60_000 });
-      limiters.set(`${name}:${n}`, found);
-    }
-    return found;
-  };
   // The email-only key is 4× the pair's: at the pair's own level anyone who knows an address could
   // keep its owner from connecting apps (the account's own lockout still applies on top)
-  const verdicts = [limiter('sign-in', max).consume(`${ctx.ip}|${email}`), limiter('sign-in-email', max * 4).consume(email), limiter('sign-in-ip', max * 4).consume(ctx.ip)];
+  const verdicts = [
+    await consumeShared(`sign-in:${max}`, `${ctx.ip}|${email}`, max, 60_000),
+    await consumeShared(`sign-in-email:${max * 4}`, email, max * 4, 60_000),
+    await consumeShared(`sign-in-ip:${max * 4}`, ctx.ip, max * 4, 60_000),
+  ];
   const refused = verdicts.find((v) => !v.ok) as { ok: false; retryAfter: number } | undefined;
   if (!refused) return false;
   const verdict = refused;
@@ -115,6 +105,8 @@ interface AuthorizeRequest {
   state?: string;
   codeChallenge: string;
   resource: string;
+  /** The connector the resource names (mcp-live-gym.md §7): the main one, or the gym one. */
+  connector: McpConnector;
   scope: string;
   offline: boolean;
   /** The request's own parameters, to carry through the sign-in and consent forms. */
@@ -133,7 +125,7 @@ function redirectWith(redirectUri: string, params: Record<string, string | undef
 
 async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise<Parsed> {
   const config = pluginConfig();
-  const { issuer, resource } = endpoints(config, ctx.origin);
+  const { issuer } = endpoints(config, ctx.origin);
   let client: ResolvedClient;
   try {
     client = await svc('clients').resolve(input.client_id);
@@ -151,7 +143,10 @@ async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise
 
   if (input.response_type !== 'code') return fail('unsupported_response_type', 'response_type must be code');
   if (input.code_challenge_method !== 'S256' || !isPkceValue(input.code_challenge)) return fail('invalid_request', 'PKCE with S256 is required');
-  if (input.resource !== resource) return fail('invalid_target', 'resource must be this server’s MCP endpoint');
+  // One of this server's connectors, exactly: the grant and its tokens are bound to it
+  const connector = connectorOfResource(config, input.resource, ctx.origin);
+  if (!connector) return fail('invalid_target', 'resource must be this server’s MCP endpoint');
+  const resource = resourceOf(config, connector, ctx.origin);
   const scope = parseScope(input.scope, allScopes(config));
   if (!scope) return fail('invalid_scope', `only ${[...allScopes(config), 'offline_access'].join(', ')} can be granted`);
 
@@ -165,7 +160,7 @@ async function parseAuthorize(ctx: Ctx, input: Record<string, unknown>): Promise
     scope: str(input.scope),
     state,
   };
-  return { ok: true, req: { client, redirectUri, state, codeChallenge: input.code_challenge as string, resource, scope: scope.scope, offline: scope.offline, params } };
+  return { ok: true, req: { client, redirectUri, state, codeChallenge: input.code_challenge as string, resource, connector, scope: scope.scope, offline: scope.offline, params } };
 }
 
 const authorizePath = `${PLUGIN_PATH}/authorize`;
@@ -202,7 +197,7 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
     consentPage(tr(), {
       action: `${authorizePath}/consent`,
       fields,
-      resourceName: config.resourceName,
+      resourceName: resourceNameOf(config, req.connector),
       // A metadata document is named by its client_id host; a registered client only by where this
       // request sends the code (SEC-024), so a claude.ai callback in its list can't lend it a name
       clientHost: req.client.kind === 'cimd' ? req.client.clientHost : toLoopback ? 'an app on this computer' : redirect.hostname,
@@ -212,14 +207,32 @@ async function showStep(ctx: Ctx, req: AuthorizeRequest, error?: CopyKey) {
       loopbackOnly: toLoopback,
       redirectOrigin: redirect.origin,
       privacyPolicyUrl: config.privacyPolicyUrl,
+      areas: svc('registry').consentAreas(req.connector),
+      writeOffered: asksWrite(req.scope),
+      connector: req.connector,
     })
   );
 }
 
+/** Whether the request asked for the write scope (M7b), so the consent screen offers `write`. */
+const asksWrite = (scope: string): boolean => {
+  const write = pluginConfig().writeScope;
+  return Boolean(write) && scope.split(' ').includes(write);
+};
+
+/** The scope a consent grants: the write scope only with a `write` level picked. */
+const grantedScope = (scope: string, wrote: boolean): string => {
+  const write = pluginConfig().writeScope;
+  return scope
+    .split(' ')
+    .filter((s) => s && (wrote || s !== write))
+    .join(' ');
+};
+
 export default () => ({
   /** GET /authorize: validates the request, then the sign-in, pending or consent page. */
   async authorize(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     const parsed = await parseAuthorize(ctx, ctx.query);
     if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
     await showStep(ctx, parsed.req);
@@ -227,7 +240,7 @@ export default () => ({
 
   /** POST /authorize/sign-in: email and password through end-users, then back to the consent step. */
   async signIn(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
     const form = formOf(ctx);
     const parsed = await parseAuthorize(ctx, form);
@@ -236,7 +249,7 @@ export default () => ({
     const password = str(form.password);
     if (!email || !password || email.length > 254 || password.length > 128) return showStep(ctx, parsed.req, 'signIn.missing');
     // callNative skips Better Auth's router limit, so sign-in has its own: per address and email
-    if (signInLimited(ctx, email)) return;
+    if (await signInLimited(ctx, email)) return;
     const result = await svc('grants').signIn(email, password, { ip: ctx.ip, userAgent: str(ctx.request.headers['user-agent']) });
     if (!result.ok) {
       if (result.reason === 'two_factor') {
@@ -252,7 +265,7 @@ export default () => ({
 
   /** GET /authorize/two-factor: the code page again, as a backup code (`method=backup`). */
   async twoFactorForm(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     const parsed = await parseAuthorize(ctx, ctx.query);
     if (!parsed.ok) return 'page' in parsed ? send(ctx, parsed.page) : ctx.redirect(parsed.redirect);
     showTwoFactor(ctx, parsed.req, (ctx.query as Record<string, unknown>).method === 'backup' ? 'backup' : 'totp');
@@ -263,7 +276,7 @@ export default () => ({
    * challenge cookie (its limits and lockout apply), then back to the consent step.
    */
   async twoFactor(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
     const form = formOf(ctx);
     const parsed = await parseAuthorize(ctx, form);
@@ -284,7 +297,7 @@ export default () => ({
 
   /** POST /authorize/consent: allow (a grant and a code) or deny, back to the client with `iss`. */
   async consent(ctx: Ctx) {
-    if (limited(ctx, 'authorize')) return;
+    if (await limited(ctx, 'authorize')) return;
     if (!csrfOk(ctx)) return send(ctx, errorPage(tr(), 403, 'error.formExpired'));
     const form = formOf(ctx);
     const parsed = await parseAuthorize(ctx, form);
@@ -295,9 +308,17 @@ export default () => ({
     if (!user || user.needsSecondFactor) return showStep(ctx, req);
     if (!user.mayGrant) return send(ctx, pendingPage(tr(), pluginConfig().resourceName));
     ctx.set('Cache-Control', 'no-store');
-    if (form.decision !== 'allow') {
+    if (!isAllow(form.decision)) {
       return ctx.redirect(redirectWith(req.redirectUri, { error: 'access_denied', error_description: 'The user did not allow access', state: req.state }, issuer));
     }
+    // Per-area levels (M7a): exactly what this screen offered and the user picked; none registered
+    // means the old screen and the legacy grant
+    // A connector offers only its own areas: a gym grant can hold nothing but `gym` (mcp-live-gym.md §7)
+    const consentAreas = svc('registry').consentAreas(req.connector) as ConsentArea[];
+    const areas = consentAreas.length > 0 || req.connector !== 'main' ? levelsFromForm(form, consentAreas, form.decision, asksWrite(req.scope) ? WRITE_OFFER : READ_OFFER) : undefined;
+    // M7b: the write scope is granted only when the user picked at least one `write` level (never
+    // on the old screen), whatever the client asked for
+    const scope = grantedScope(req.scope, Boolean(areas && Object.values(areas).includes('write')));
     // D7 / memo 23: this dedicated screen is the separate sharing consent; Allow is its clear
     // affirmative act, so it turns sharing on (logged on the grant with the wording version)
     if (!(await svc('sharing').isOn(user.documentId))) await svc('sharing').turnOn(user.documentId);
@@ -305,8 +326,10 @@ export default () => ({
       userId: user.id,
       clientId: req.client.clientId,
       clientHost: req.client.kind === 'cimd' ? req.client.clientHost : new URL(req.redirectUri).hostname,
-      scope: req.scope,
-      includeHealthConnect: form.include_health_connect === '1',
+      scope,
+      includeHealthConnect: req.connector === 'main' && (areas ? areas.health_connect === 'read' : form.include_health_connect === '1'),
+      areas,
+      connector: req.connector,
     });
     await svc('clients').touch(req.client.clientId);
     const code = await svc('oauth').createCode({
@@ -315,16 +338,17 @@ export default () => ({
       redirectUri: req.redirectUri,
       codeChallenge: req.codeChallenge,
       resource: req.resource,
-      scope: req.offline ? `${req.scope} offline_access` : req.scope,
+      scope: req.offline ? `${scope} offline_access` : scope,
     });
     ctx.redirect(redirectWith(req.redirectUri, { code, state: req.state }, issuer));
   },
 
   /** POST /token (form): authorization_code or refresh_token. */
   async token(ctx: Ctx) {
-    if (limited(ctx, 'token')) return;
+    if (await limited(ctx, 'token')) return;
     const form = formOf(ctx);
-    const { resource } = endpoints(pluginConfig(), ctx.origin);
+    // One authorization server for both connectors: a code or refresh token keeps its own resource
+    const resource = MCP_CONNECTORS.map((c) => resourceOf(pluginConfig(), c, ctx.origin));
     try {
       let answer;
       if (form.grant_type === 'authorization_code') answer = await svc('oauth').exchangeCode(form, resource);
@@ -345,7 +369,7 @@ export default () => ({
 
   /** POST /register (JSON): dynamic registration, restricted. */
   async register(ctx: Ctx) {
-    if (limited(ctx, 'register')) return;
+    if (await limited(ctx, 'register')) return;
     try {
       ctx.body = await svc('clients').register(ctx.request.body);
       ctx.set('Cache-Control', 'no-store');
@@ -358,7 +382,7 @@ export default () => ({
 
   /** POST /revoke (form): RFC 7009, always 200. */
   async revoke(ctx: Ctx) {
-    if (limited(ctx, 'token')) return;
+    if (await limited(ctx, 'token')) return;
     await svc('oauth').revoke(formOf(ctx));
     ctx.status = 200;
     ctx.body = {};

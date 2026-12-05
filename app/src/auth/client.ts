@@ -33,6 +33,9 @@ import { userAgent } from '../api/userAgent';
 import { resolveServerUrl } from '../state/serverUrl';
 import { getMe } from './me';
 import { clearHealthConnection } from '../features/health/healthState';
+import { clearBodyPhotos } from '../features/progress/body/photos/files';
+import { signOutLiveApi } from '../features/gym/live/api';
+import { endLiveForSignOut } from '../features/gym/live/session';
 import { afterSignIn, clearLocalSession, type AuthNotice, type AuthStatus } from './state';
 import { challengeCookieOf, clearChallenge, setChallenge } from './twoStepChallenge';
 
@@ -381,7 +384,21 @@ export async function signOut(notice: AuthNotice = null): Promise<void> {
   // The Health Connect connection is this account's: the next account to sign in on this phone
   // starts "not connected" (QA privacy blocker on #89). Outbox and pending profile patch stay.
   clearHealthConnection();
+  // Progress photos (P10 S5, PM's final rule on #475): a sign-out the user chooses deletes them,
+  // after the warning with the count (Settings, Sessions, "Can't reach the server", the switch
+  // sheet). The one forced sign-out with a notice here, two-step now required (a 403), keeps them:
+  // the same person signs back in. A 401 (auth/state.ts expireSession) and a reset password delete
+  // them (auth/state.ts clearLocalSession).
+  if (notice == null) clearBodyPhotos();
   // (The reminders are cleared by clearLocalSession below, as on every sign-out, forced ones too)
+  // Live gym logging (mcp-live-gym.md §4): the open session's voice commands are refused and its
+  // snapshot goes, while the token still works. After the photos (App 2): a 401 here must never
+  // run the forced path while photos exist. Capped inside, and never throws or blocks sign-out.
+  try {
+    await endLiveForSignOut(signOutLiveApi);
+  } catch {
+    // Signing out is what matters.
+  }
   try {
     await post('/sign-out', {}, { withToken: true });
   } catch {
@@ -408,5 +425,6 @@ export async function requestReset(email: string): Promise<void> {
 /** Set a new password. The server signs out every session, so this device signs in again. */
 export async function resetPassword(token: string, newPassword: string): Promise<void> {
   await post('/reset-password', { token, newPassword });
+  // Every session ends with it, as a revoke does: progress photos go too (clearLocalSession)
   await clearLocalSession('passwordChanged');
 }

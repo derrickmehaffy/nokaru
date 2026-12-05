@@ -124,7 +124,6 @@ it('the gym day route opens the review after Finish, replacing the gym day, with
 });
 
 it('Discard never calls onSaved: nothing is saved and the gym day leaves through onDone (QA on #216)', async () => {
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.());
   const onSaved = jest.fn();
   const onDone = jest.fn();
   await renderDay({ onSaved, onDone });
@@ -132,6 +131,10 @@ it('Discard never calls onSaved: nothing is saved and the gym day leaves through
   await expand('chest-press');
   await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
   await fireEvent.press(screen.getByTestId('discard'));
+  // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+  await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
   expect(onSaved).not.toHaveBeenCalled();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(sessionById(db, clientId)).toBeNull();

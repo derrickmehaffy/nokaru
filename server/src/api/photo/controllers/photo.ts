@@ -4,13 +4,18 @@ import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 import { z } from 'zod';
 
+import { aiFakeOn } from '../../../lib/ai-fake';
 import { ImageError, normalize, readUpload, thumbnail, type EncodedImage, type UploadedFile } from '../../../lib/image';
+import { limitAmountGuesses } from '../../../lib/item-merge';
 import { applyLabel } from '../../../middlewares/meal-label';
 import { totalsOf } from '../../../middlewares/validate-input';
 import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
-import { reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
-import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate } from '../../../shared/schemas';
+import { awaitInFlight, isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
+import { DEFAULT_PHOTO_MEAL_FACTOR, MAX_PHOTO_MEAL_FACTOR, MIN_PHOTO_MEAL_FACTOR, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../../shared/photo-calibration';
+import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate, type RecipePhotoEstimate } from '../../../shared/schemas';
+import { RECIPE_MAX_TOKENS, type RecipePhotoEstimator, type RecipePhotoResult } from '../../../services/estimator/recipe-photo';
+import { consumeRate } from '../../../lib/shared-attempts';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const PHOTO = 'api::meal-photo.meal-photo';
@@ -38,7 +43,25 @@ const field = (ctx: Ctx, name: string): string | undefined => {
 };
 
 const Note = z.string().max(MAX_NOTE);
+
+const FakeKind = z.enum(['meal', 'label', 'scale', 'receipt', 'unknown']);
+/** `X-Fake-Kind`, for the fake estimator only. */
+const fakeKindOf = (ctx: Ctx) => {
+  const parsed = FakeKind.safeParse(ctx.request.headers['x-fake-kind']);
+  return parsed.success ? parsed.data : undefined;
+};
 const UnitHint = z.enum(['lb', 'kg']);
+/** AI_FAKE's recipe kinds (recipe-import.md §2); anything else reads as a recipe. */
+const RecipeFakeKind = z.enum(['recipe', 'recipe-noperserving', 'unknown']);
+const recipeFakeKindOf = (ctx: Ctx) => {
+  const parsed = RecipeFakeKind.safeParse(ctx.request.headers['x-fake-kind']);
+  return parsed.success ? parsed.data : undefined;
+};
+/** Recipe imports a day per user (recipe-import.md §2), photo and link alike. */
+export const RECIPE_IMPORTS_PER_DAY = 20;
+
+/** A retried create whose first request saved nothing: stored like a failed estimate. */
+const UNESTIMATED: PhotoEstimateResult = { status: 'failed', error: 'model' };
 
 export default ({ strapi }: { strapi: Core.Strapi }) => {
   const photoEstimator = (): PhotoEstimator =>
@@ -78,14 +101,25 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const estimator = photoEstimator();
     const model = modelName(estimator);
     const reservation = await reserve(strapi, { ownerId, clientId, model });
-    if (typeof reservation === 'string') return reservation;
+    if (isRefusal(reservation)) return reservation;
     const result = await estimator.estimate(input);
     await settle(strapi, reservation as Reservation, model, result.usage);
     return result;
   };
 
+  /**
+   * Whether a create's ledger answer means its meal exists (409). `in_flight` waits for the first
+   * request's row (sync.md "A 409 means the row exists"); without one, the retry is saved
+   * unestimated instead of a 409 that would make the app regenerate the clientId and pay again.
+   */
+  const alreadySaved = async (result: PhotoEstimateResult | Refusal, clientId: string): Promise<boolean> =>
+    result === 'saved' || (result === 'in_flight' && (await awaitInFlight(strapi, MEAL, clientId)) === 'saved');
+
   /** A preview call: limits are 429, a failed estimate 502. */
   const preview = async (ctx: Ctx, mode: PhotoEstimateInput['mode']): Promise<PhotoEstimate> => {
+    // photo.md "Receipt photos": an auto photo may answer a receipt only for an app that says it
+    // understands one (older parsers don't know the kind)
+    const allowReceipt = mode === 'auto' && ['1', 'true'].includes(String(field(ctx, 'allowReceipt') ?? ''));
     const ownerId = await ownerOf(ctx);
     const noteField = field(ctx, 'note');
     const note = noteField === undefined ? undefined : Note.safeParse(noteField);
@@ -100,13 +134,74 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       mode,
       note: note?.success ? note.data || undefined : undefined,
       unitHint: hint?.success ? hint.data : undefined,
+      allowReceipt,
+      // Read only while the fake estimator is on (camera contract S3); ignored otherwise
+      ...(aiFakeOn() ? { fakeKind: fakeKindOf(ctx) } : {}),
     });
     if (result === 'daily_limit') fail(429, 'daily_limit', '60 estimates today: try again tomorrow');
+    if (result === 'user_budget') fail(429, 'user_budget', "You've used this month's AI allowance");
     if (result === 'budget') fail(429, 'budget', "This month's AI budget is spent");
     if (typeof result === 'string') fail(409, 'in_flight', 'An estimate is already running');
     const done = result as PhotoEstimateResult;
     if (done.status === 'failed') fail(502, done.error, 'The photo could not be estimated');
-    return (done as Extract<PhotoEstimateResult, { status: 'ok' }>).estimate;
+    const estimate = (done as Extract<PhotoEstimateResult, { status: 'ok' }>).estimate;
+    // S2: a meal (asked for, or what an auto photo turned out to be) is calibrated; never a label or scale
+    if (estimate.kind === 'meal') return calibrated(estimate, note?.success ? note.data || undefined : undefined);
+    // A receipt names the dish: no calibration factor, only the display range (photo.md "Receipt photos")
+    if (estimate.kind === 'receipt') return { ...estimate, range: calibrateMealPhoto(estimate.items, { factor: 1, confidence: estimate.confidence }).range };
+    return estimate;
+  };
+
+  /**
+   * A recipe photo read (recipe-import.md §2). The import is counted first (20 a day per user, on
+   * hashed keys), then the estimate is reserved on the ledger at the recipe reader's worst case, so a
+   * failed read still counts against both (security on #451). Nothing is stored.
+   */
+  const previewRecipe = async (ctx: Ctx): Promise<RecipePhotoEstimate> => {
+    const ownerId = await ownerOf(ctx);
+    const noteField = field(ctx, 'note');
+    const note = noteField === undefined ? undefined : Note.safeParse(noteField);
+    if (note && !note.success) fail(400, 'note_too_long', `The note is over ${MAX_NOTE} characters`);
+    const image = await readImage(ctx);
+
+    const user = ctx.state.user?.documentId as string;
+    const imports = await consumeRate(strapi, 'recipe-import', user, RECIPE_IMPORTS_PER_DAY, 86_400_000);
+    if (!imports.ok) {
+      ctx.set('Retry-After', String(imports.retryAfter));
+      fail(429, 'too_many_imports', `${RECIPE_IMPORTS_PER_DAY} recipe imports today: try again tomorrow`);
+    }
+    const reader = (strapi.service('api::estimator.estimator') as unknown as { getRecipe(): RecipePhotoEstimator }).getRecipe();
+    const model = reader.model ?? process.env.AI_MODEL_PHOTO ?? DEFAULT_PHOTO_MODEL;
+    const reservation = await reserve(strapi, { ownerId, clientId: null, model, maxOutputTokens: RECIPE_MAX_TOKENS });
+    if (reservation === 'daily_limit') fail(429, 'daily_limit', '60 estimates today: try again tomorrow');
+    if (reservation === 'user_budget') fail(429, 'user_budget', "You've used this month's AI allowance");
+    if (reservation === 'budget') fail(429, 'budget', "This month's AI budget is spent");
+    if (isRefusal(reservation)) fail(409, 'in_flight', 'An estimate is already running');
+    const result = await reader.estimate({
+      image,
+      note: note?.success ? note.data || undefined : undefined,
+      // Read only while the fake estimator is on (camera contract S3); ignored otherwise
+      ...(aiFakeOn() ? { fakeKind: recipeFakeKindOf(ctx) } : {}),
+    });
+    await settle(strapi, reservation as Reservation, model, result.usage);
+    if (result.status === 'failed') fail(502, result.error, 'The photo could not be read');
+    return (result as Extract<RecipePhotoResult, { status: 'ok' }>).estimate;
+  };
+
+  /** AI_PHOTO_MEAL_FACTOR (camera contract S2): 1–2, default 1.20; a bad value warns and uses the default. */
+  let warned = false;
+  const mealFactor = (): number => {
+    const factor = photoMealFactor(process.env.AI_PHOTO_MEAL_FACTOR);
+    if (factor !== null) return factor;
+    if (!warned) strapi.log.warn(`[photo] AI_PHOTO_MEAL_FACTOR is not a number from 1 to 2: using ${DEFAULT_PHOTO_MEAL_FACTOR}`);
+    warned = true;
+    return DEFAULT_PHOTO_MEAL_FACTOR;
+  };
+
+  /** A meal photo's estimate, calibrated (calories only), with the factor, the raw total and the range. */
+  const calibrated = (estimate: Extract<PhotoEstimate, { kind: 'meal' }>, note: string | undefined) => {
+    const c = calibrateMealPhoto(estimate.items, { factor: mealFactor(), note, confidence: estimate.confidence });
+    return { ...estimate, items: c.items, calories: c.calories, adjustment: c.adjustment, rawCalories: c.rawCalories, range: c.range };
   };
 
   const sanitized = async (ctx: Ctx, doc: unknown) =>
@@ -116,8 +211,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** POST /api/estimate/photo: one counted call, nothing stored. */
     async estimate(ctx: Ctx) {
       const mode = PhotoMode.safeParse(field(ctx, 'mode') ?? 'auto');
-      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label or scale');
-      ctx.body = { data: await preview(ctx, mode.data!) };
+      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale, receipt or recipe');
+      // recipe-import.md §2: a printed recipe, read by its own estimator
+      ctx.body = { data: mode.data === 'recipe' ? await previewRecipe(ctx) : await preview(ctx, mode.data!) };
     },
 
     /** POST /api/estimate/scale: the weight on a scale display, nothing stored. */
@@ -160,6 +256,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         });
       }
       const data: Record<string, unknown> = { ...parsed.data };
+      // portion-questions.md §1: only the estimator sets amountGuess, so the client's items (a
+      // preview the app sends back) carry none; this route's own estimate below may set them
+      if (Array.isArray(data.items)) data.items = limitAmountGuesses(data.items as Array<{ calories: number; fixed?: string | null }>, { none: true });
+      // A receipt is never uploaded (photo.md "Receipt photos"): its meal is a plain JSON create
+      if (data.photoKind != null) fail(400, 'invalid_data', 'A receipt meal is saved without its photo');
 
       // Already saved: 409 before any image work, model call or thumbnail
       const exists = await strapi.db.query(MEAL).findOne({ where: { clientId: data.clientId }, select: ['id'] });
@@ -173,8 +274,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           applyLabel(data, data.label as LabelValues, String(data.description));
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'label', note: String(data.description) });
-          if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          const r = result as PhotoEstimateResult | 'daily_limit' | 'budget';
+          if (await alreadySaved(result, String(data.clientId))) fail(409, 'conflict', 'An entry with this clientId already exists');
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1);
+          // an unsaved in-flight retry is saved unestimated (`model`), never billed twice
+          const r = (result === 'user_budget' ? 'budget' : result === 'in_flight' ? UNESTIMATED : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           if (r === 'daily_limit' || r === 'budget') {
             Object.assign(data, { source: 'label', estimateStatus: 'failed', estimateError: r, items: [], calories: null, proteinG: null });
           } else if (r.status === 'failed') {
@@ -196,10 +299,22 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         keepThumbnail = true;
         if (data.calories !== null && data.calories !== undefined) {
           data.estimateStatus = 'done';
+          // The preview's numbers (camera contract S2): the app passes the preview's `adjustment` as
+          // a form field beside `data`, so the saved meal can say it was adjusted. Kept only when
+          // it's within the factor's bounds, the description doesn't state an amount (then no factor
+          // applies), and the items add up to the sent calories. A bad hint can only mislabel a note
+          // on the owner's own meal.
+          const hint = Number(field(ctx, 'adjustment'));
+          const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number }>) : [];
+          const consistent = items.length > 0 && items.reduce((t, i) => t + i.calories, 0) === data.calories;
+          data.estimateAdjustment =
+            Number.isFinite(hint) && hint > MIN_PHOTO_MEAL_FACTOR && hint <= MAX_PHOTO_MEAL_FACTOR && consistent && !noteStatesAmount(String(data.description)) ? hint : null;
         } else {
           const result = await estimateWithLedger(ownerId, String(data.clientId), { image, mode: 'meal', note: String(data.description) });
-          if (result === 'saved' || result === 'in_flight') fail(409, 'conflict', 'An entry with this clientId already exists');
-          const r = result as PhotoEstimateResult | 'daily_limit' | 'budget';
+          if (await alreadySaved(result, String(data.clientId))) fail(409, 'conflict', 'An entry with this clientId already exists');
+          // A user's own monthly cap is stored as `budget` (1.2.x parses estimateError strictly, S1);
+          // an unsaved in-flight retry is saved unestimated (`model`), never billed twice
+          const r = (result === 'user_budget' ? 'budget' : result === 'in_flight' ? UNESTIMATED : result) as PhotoEstimateResult | 'daily_limit' | 'budget';
           const items = Array.isArray(data.items) ? (data.items as Array<{ calories: number; proteinG: number }>) : [];
           const own = items.length > 0 ? totalsOf(items) : { calories: null, proteinG: null };
           if (r === 'daily_limit' || r === 'budget') {
@@ -207,12 +322,15 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           } else if (r.status === 'failed') {
             Object.assign(data, { estimateStatus: 'failed', estimateError: r.error, items, ...own, notes: null });
           } else if (r.estimate.kind === 'meal') {
+            // S2: calibrated (calories only); the factor is kept on the entry for the review's note
+            const meal = calibrated(r.estimate, String(data.description));
             Object.assign(data, {
-              items: r.estimate.items,
-              ...totalsOf(r.estimate.items),
+              items: meal.items,
+              ...totalsOf(meal.items),
               estimateStatus: r.estimate.confidence === 'low' ? 'low' : 'done',
               estimateError: null,
               notes: r.estimate.notes,
+              estimateAdjustment: meal.adjustment > 1 ? meal.adjustment : null,
             });
           } else {
             // Not food (or a label or a scale on a meal create): no thumbnail of it is kept
@@ -222,6 +340,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         }
       }
 
+      // portion-questions.md §1: the estimator's flag under the code limits, also on the preview's
+      // items the app sends back; none on a label-exact meal
+      if (Array.isArray(data.items)) data.items = limitAmountGuesses(data.items as Array<{ calories: number; fixed?: string | null }>, { none: data.estimateExact === true });
       data.hasPhoto = keepThumbnail;
       // The owner is the caller (document/owner.ts); a clientId raced in meanwhile answers 409
       const created = (await strapi.documents(MEAL as never).create({ data } as never)) as unknown as { documentId: string };
@@ -267,7 +388,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
       const bytes = Buffer.from(row!.data, 'base64');
       const etag = `"${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}"`;
-      ctx.set('Cache-Control', 'private, max-age=86400');
+      // A health photo: never kept in any cache past its use, so not after a sign-out on a shared
+      // device either (the photo session's suggestion). The ETag and 304 stay for clients that ask
+      ctx.set('Cache-Control', 'private, no-store');
       ctx.set('ETag', etag);
       ctx.set('Vary', 'Authorization');
       if (ctx.request.headers['if-none-match'] === etag) {

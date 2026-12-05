@@ -34,16 +34,23 @@ describe('local database', () => {
     const names = rows.map((r) => r.name).sort();
     expect(names).toEqual(
       [
+        'activity_sessions',
+        'body_measurements',
+        'body_photos',
         'check_ins',
         'daily_steps',
         'day_offs',
         'gyms',
         'incline_feedback',
         'meal_entries',
+        'my_foods',
         'outbox',
         'rekey_map',
         'saved_meals',
+        'sleep_nights',
         'sync_state',
+        'user_recipes',
+        'water_entries',
         'weight_entries',
         'workout_sessions',
       ].sort(),

@@ -232,7 +232,8 @@ describe('no prompt carries sex, gender or the formula basis', () => {
 });
 
 describe('re-estimates with a correction and items (meal-finetune.md §C)', () => {
-  const burger = burgerEstimate.items[0];
+  // A model item as a stored row (MealItem has no `false` amountGuess)
+  const { amountGuess: _guess, ...burger } = burgerEstimate.items[0];
   const bar = { name: 'Protein bar', portion: '1 bar', calories: 200, proteinG: 20, quantity: 1, unit: 'piece' as const, fixed: 'label' as const };
 
   it('the first estimate’s prompt is unchanged: no correction, no items → the original user turn', () => {

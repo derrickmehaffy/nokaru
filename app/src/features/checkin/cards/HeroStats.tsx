@@ -40,12 +40,15 @@ export function HeroCard({
   rate,
   units,
   onTrack,
+  atGoal,
 }: {
   stats: CheckInStats;
   rate: LossRateResult;
   units: Units;
   /** The decision found the pace steady (`offer.onTrack`, the optional line). */
   onTrack: boolean;
+  /** The trend is at or below the goal (`offer.atGoal`, Research #525): no change is suggested. */
+  atGoal?: boolean;
 }) {
   const { t } = useTheme();
   const change = stats.trendChangeKg;
@@ -75,6 +78,11 @@ export function HeroCard({
       ) : null}
       <Text style={[label, { color: t.muted }]}>{rateLine(rate, units)}</Text>
       {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
+      {atGoal ? (
+        <Text testID="checkin-at-goal" style={[label, { color: t.muted }]}>
+          {checkinCopy['offer.atGoal']}
+        </Text>
+      ) : null}
     </Card>
   );
 }
@@ -101,8 +109,11 @@ export function StatsCard({
   stats,
   showSteps,
   targets,
+  water,
 }: {
   stats: CheckInStats;
+  /** The week's water (device-local, read-only); the row shows only in a week with some logged. */
+  water?: { avgMl: number | null; daily: readonly (number | null)[]; goalMl: number; amount: (ml: number) => string } | null;
   /** Only with a steps source (PR ruling: hidden while there is none). */
   showSteps: boolean;
   targets: { calories: number; proteinDayG: number };
@@ -132,6 +143,15 @@ export function StatsCard({
           name={checkinCopy['checkin.stat.name.steps']}
           color={t.steps}
           line={stats.avgSteps === null ? none : cfmt('checkin.stat.steps', { n: groupThousands(stats.avgSteps) })}
+        />
+      ) : null}
+      {water && water.avgMl != null ? (
+        <StatRow
+          icon="water_drop"
+          name={checkinCopy['checkin.stat.name.water']}
+          color={t.steps}
+          line={cfmt('checkin.stat.water', { amount: water.amount(water.avgMl) })}
+          bars={<MiniBars values={water.daily} target={water.goalMl} color={t.steps} />}
         />
       ) : null}
       <StatRow

@@ -20,6 +20,21 @@ export interface LiftPoint {
   unit: WeightUnit;
   /** In the series' unit (converted only when the series mixes units). */
   value: number;
+  /** The session's estimated one-rep max in the series' unit ({@link estimatedOneRepMax}); null without a usable set. */
+  e1rm: number | null;
+}
+
+/** Sets above this many reps aren't used: the Epley estimate drifts too far past ~12. */
+export const E1RM_MAX_REPS = 12;
+
+/**
+ * The Epley estimate of a one-rep max from one set: weight × (1 + reps / 30); a single rep is the
+ * weight itself. Null for sets it can't use (no weight, no reps, or more than {@link E1RM_MAX_REPS}).
+ * Display only: an estimate from logged sets, never a target.
+ */
+export function estimatedOneRepMax(weight: number, reps: number | null): number | null {
+  if (!(weight > 0) || reps == null || !Number.isInteger(reps) || reps < 1 || reps > E1RM_MAX_REPS) return null;
+  return reps === 1 ? weight : weight * (1 + reps / 30);
 }
 
 export interface LiftSeries {
@@ -43,7 +58,9 @@ function convert(weight: number, from: WeightUnit, to: WeightUnit): number {
 /** Every loaded exercise's series, most recently done first (ties: name). */
 export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSeries[] {
   const sorted = [...rows].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.sequenceNo - b.sequenceNo);
-  const raw = new Map<string, Omit<LiftPoint, 'value'>[]>();
+  // The best estimate from the session's done working sets, in each set's own unit
+  type Raw = Omit<LiftPoint, 'value' | 'e1rm'> & { best: { value: number; unit: WeightUnit } | null };
+  const raw = new Map<string, Raw[]>();
   for (const row of sorted) {
     const byExercise = new Map<string, Row['sets']>();
     for (const s of row.sets ?? []) {
@@ -54,7 +71,15 @@ export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSer
       if (exerciseLoad(id) !== 'external') continue;
       const top = topWorkingWeight(sets.map((s) => ({ ...s, reps: s.reps ?? null })), 'external');
       if (!top) continue;
-      raw.set(id, [...(raw.get(id) ?? []), { localDate: row.localDate, sequenceNo: row.sequenceNo, ...top }]);
+      let best: Raw['best'] = null;
+      for (const set of sets) {
+        if (set.warmup || !set.done) continue;
+        const est = estimatedOneRepMax(set.weight, set.reps ?? null);
+        if (est == null) continue;
+        const inTop = convert(est, set.unit, top.unit);
+        if (!best || inTop > best.value) best = { value: inTop, unit: top.unit };
+      }
+      raw.set(id, [...(raw.get(id) ?? []), { localDate: row.localDate, sequenceNo: row.sequenceNo, ...top, best }]);
     }
   }
   const out: LiftSeries[] = [];
@@ -66,7 +91,7 @@ export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSer
       name: exerciseInfo(id)?.name ?? id,
       unit,
       converted: units.size > 1,
-      points: pts.map((p) => ({ ...p, value: convert(p.weight, p.unit, unit) })),
+      points: pts.map(({ best, ...p }) => ({ ...p, value: convert(p.weight, p.unit, unit), e1rm: best ? round1(convert(best.value, best.unit, unit)) : null })),
     });
   }
   const last = (s: LiftSeries) => s.points[s.points.length - 1];
@@ -75,8 +100,17 @@ export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSer
 
 export interface LiftGeometry {
   plot: { x0: number; x1: number; y0: number; y1: number };
+  /** Axis text size: 12 at 100%, following the font scale (capped at 2×) so 200% stays readable. */
+  fontSize: number;
+  /** The weight unit, written above the y-axis. */
+  unitLabel: { x: number; y: number; text: string };
+  /** The date labels under the plot: the first and last session, or one under a single dot. */
+  dateLabels: { x: number; y: number; anchor: 'start' | 'middle' | 'end'; text: string }[];
   dots: { x: number; y: number }[];
   line: string | null;
+  /** The estimated 1RM, dashed: a path through the sessions that have one (null with fewer than 2). */
+  e1rmLine: string | null;
+  e1rmDots: { x: number; y: number }[];
   yTicks: { y: number; label: string }[];
   startLabel: string;
   endLabel: string;
@@ -88,10 +122,16 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const monthDay = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`;
 const fmtW = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
+/** The chart's height for a font scale: room for the unit above and the dates below. */
+export const liftChartHeight = (fontScale = 1): number => Math.round(140 + 3 * 12 * Math.min(2, Math.max(1, fontScale)));
+
 /** Where to draw a series in a width × height box: one dot per session, evenly spaced in session order. */
-export function liftGeometry(s: LiftSeries, width: number, height: number): LiftGeometry {
-  const plot = { x0: 40, x1: Math.max(48, width - 12), y0: 12, y1: Math.max(24, height - 24) };
-  const values = s.points.map((p) => p.value);
+export function liftGeometry(s: LiftSeries, width: number, height: number, fontScale = 1): LiftGeometry {
+  const fontSize = Math.round(12 * Math.min(2, Math.max(1, fontScale)));
+  // The y labels' column grows with the text (up to "1000"), the unit sits above, the dates below.
+  // The top tick's text rises about half a line above its gridline: two lines of room keep it off the unit.
+  const plot = { x0: Math.ceil(fontSize * 2.6) + 6, x1: Math.max(48, width - 12), y0: 2 * fontSize + 4, y1: Math.max(24, height - fontSize - 12) };
+  const values = [...s.points.map((p) => p.value), ...s.points.flatMap((p) => (p.e1rm == null ? [] : [p.e1rm]))];
   let lo = Math.min(...values);
   let hi = Math.max(...values);
   if (hi - lo < 10) {
@@ -107,15 +147,40 @@ export function liftGeometry(s: LiftSeries, width: number, height: number): Lift
   const x = (i: number) => (n === 1 ? (plot.x0 + plot.x1) / 2 : plot.x0 + (i / (n - 1)) * (plot.x1 - plot.x0));
   const dots = s.points.map((p, i) => ({ x: x(i), y: y(p.value) }));
   const line = n > 1 ? dots.map((d, i) => `${i ? 'L' : 'M'}${d.x.toFixed(1)} ${d.y.toFixed(1)}`).join(' ') : null;
+  const e1rmDots = s.points.flatMap((p, i) => (p.e1rm == null ? [] : [{ x: x(i), y: y(p.e1rm) }]));
+  const e1rmLine = e1rmDots.length > 1 ? e1rmDots.map((d, i) => `${i ? 'L' : 'M'}${d.x.toFixed(1)} ${d.y.toFixed(1)}`).join(' ') : null;
   const yTicks = [lo, (lo + hi) / 2, hi].map((v) => ({ y: y(v), label: fmtW(Math.round(v)) }));
   const first = s.points[0];
   const last = s.points[n - 1];
   const w = (p: LiftPoint) => `${fmtW(p.value)} ${s.unit}`;
+  const lastEst = [...s.points].reverse().find((p) => p.e1rm != null);
   const spoken =
-    n === 1
+    (n === 1
       ? `${s.name}, top set ${w(first)} on ${monthDay(first.localDate)}, 1 session`
-      : `${s.name}, top set from ${w(first)} on ${monthDay(first.localDate)} to ${w(last)} on ${monthDay(last.localDate)}, ${n} sessions`;
-  return { plot, dots, line, yTicks, startLabel: monthDay(first.localDate), endLabel: monthDay(last.localDate), spoken };
+      : `${s.name}, top set from ${w(first)} on ${monthDay(first.localDate)} to ${w(last)} on ${monthDay(last.localDate)}, ${n} sessions`) +
+    (lastEst ? `. Estimated one-rep max about ${fmtW(Math.round(lastEst.e1rm!))} ${s.unit}` : '');
+  const dateY = height - 4;
+  const dateLabels: LiftGeometry['dateLabels'] =
+    n === 1
+      ? [{ x: dots[0].x, y: dateY, anchor: 'middle', text: monthDay(first.localDate) }]
+      : [
+          { x: plot.x0, y: dateY, anchor: 'start', text: monthDay(first.localDate) },
+          { x: plot.x1, y: dateY, anchor: 'end', text: monthDay(last.localDate) },
+        ];
+  return {
+    plot,
+    fontSize,
+    unitLabel: { x: 0, y: fontSize, text: s.unit },
+    dateLabels,
+    dots,
+    line,
+    e1rmLine,
+    e1rmDots,
+    yTicks,
+    startLabel: monthDay(first.localDate),
+    endLabel: monthDay(last.localDate),
+    spoken,
+  };
 }
 
 export const liftCopy = {
@@ -123,4 +188,7 @@ export const liftCopy = {
   sub: 'Top set each session',
   converted: 'Shown in {unit}: some sessions were logged in {other}, converted for this chart only.',
   last: 'Last: {weight} {unit} on {date}',
+  legendTop: 'Top set',
+  legendE1rm: 'Estimated 1RM',
+  e1rm: 'Estimated 1RM: about {weight} {unit}, from your sets (reps of 12 or fewer)',
 } as const;

@@ -118,8 +118,8 @@ describe('PhotoEstimate', () => {
     notes: null,
   };
 
-  it('modes are auto, meal, label and scale', () => {
-    expect(PhotoMode.options).toEqual(['auto', 'meal', 'label', 'scale']);
+  it('modes are auto, meal, label, scale, (v1.5) receipt and (v1.6) recipe', () => {
+    expect(PhotoMode.options).toEqual(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
   });
 
   it('is a union discriminated on kind', () => {

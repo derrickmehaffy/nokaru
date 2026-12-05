@@ -20,12 +20,15 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { BetterAuthPlugin } from 'better-auth';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
 import { symmetricDecrypt, symmetricEncrypt, verifyJWT } from 'better-auth/crypto';
 import type { Core } from '@strapi/strapi';
 
 import { changedAtFor, deviceForEmail, recipientOf, sendAccountEmail, type AccountEmail } from '../emails/account-emails';
 import { createAttemptLimiter } from '../lib/attempt-limiter';
+import { withSharedLock } from '../lib/owner-lock';
+import { createSharedLimiter, type SharedLimiter } from '../lib/shared-attempts';
+import { INTERNAL_HEADER, clearStepUpsOf, isInternalStepUp, recordStepUp } from '../lib/step-up';
 import { OPEN_IN_APP_URL } from '../lib/site';
 
 const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
@@ -58,8 +61,11 @@ const PER_USER_LIMITED = new Set<string>([PATHS.changeEmail, PATHS.enable, PATHS
 /** Better Auth's own lockout for the second factor (verify-two-factor.mjs defaults). */
 export const LOCKOUT = { maxFailedAttempts: 10, durationMs: 15 * 60 * 1000 };
 
+/** A limit every instance shares (SEC-064), with an in-memory fallback where no database runs. */
+const shared = (scope: string, max: number, windowMs: number): SharedLimiter => createSharedLimiter({ scope, max, windowMs }, createAttemptLimiter({ max, windowMs }));
+
 /** Change-email and the 2FA changes: 5 per hour per user (SEC-043). */
-export const accountChangeAttempts = createAttemptLimiter({ max: 5, windowMs: 60 * 60 * 1000 });
+export const accountChangeAttempts = shared('account-change', 5, 60 * 60 * 1000);
 
 type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 type Plain = Record<string, unknown>;
@@ -280,6 +286,14 @@ const spendApproval = async (ctx: HookContext): Promise<void> => {
   // same bytes, and every spelling would verify
   const claims = JSON.stringify([payload.email, payload.updateTo ?? null, payload.iat ?? null, payload.exp ?? null]);
   const identifier = prefix + createHash('sha256').update(claims).digest('hex');
+  // One tap of a link at a time, from the check to the spent row written, on every instance
+  // (lib/owner-lock.ts, SEC-064). The id-order check below alone let two taps through on Postgres:
+  // the tap that drew the lower id could commit after the other had already looked (#337's CI)
+  await withSharedLock(strapi(), `spend-approval:${identifier}`, () => spendOnce(ctx, payload as { email: string; exp?: unknown }, identifier));
+};
+
+/** Inside the link's lock: refuse a spent link, check the signed-in user, then write the spent row. */
+const spendOnce = async (ctx: HookContext, payload: { email: string; exp?: unknown }, identifier: string): Promise<void> => {
   // The same answer as an expired link (email-verification.mjs, redirectOnError)
   if (await ctx.context.internalAdapter.findVerificationValue(identifier)) refuseApproval(ctx, 'TOKEN_EXPIRED', 'Token expired');
 
@@ -289,8 +303,8 @@ const spendApproval = async (ctx: HookContext): Promise<void> => {
   if (!user || user.email.toLowerCase() !== payload.email.toLowerCase()) refuseApproval(ctx, 'INVALID_USER', 'Invalid user');
 
   const expiresAt = new Date(typeof payload.exp === 'number' ? payload.exp * 1000 : Date.now() + 60 * 60 * 1000);
-  // The adapter's id is the row's documentId; the database id orders the rows. Two at once both
-  // write one; only the first row's request goes on
+  // A second guard, should a row ever be written outside this lock: the adapter's id is the row's
+  // documentId, and only the request whose row has the lowest database id goes on
   const mine = (await ctx.context.internalAdapter.createVerificationValue({ identifier, value: 'spent', expiresAt })) as { id: string };
   const rows = (await strapi().db.query(VERIFICATION_UID).findMany({ where: { identifier }, select: ['id', 'documentId'], orderBy: { id: 'asc' } })) as Array<{ documentId: string }>;
   if (rows[0]?.documentId !== mine.id) refuseApproval(ctx, 'TOKEN_EXPIRED', 'Token expired');
@@ -356,11 +370,93 @@ const challengedUserId = async (ctx: HookContext): Promise<string | null> => {
   return verification?.value ?? null;
 };
 
+/** Step-up's password limits (M7, mcp-write.md §2.2): per user and per client IP, as DELETE /api/me. */
+// On global keys, like the step-up map, so every loaded copy of this file counts the same attempts
+const LIMITERS = Symbol.for('nokaru.stepUpLimiters');
+const limiterHolder = globalThis as unknown as Record<symbol, { byUser: SharedLimiter; byIp: SharedLimiter } | undefined>;
+const limiters = (limiterHolder[LIMITERS] ??= {
+  byUser: shared('step-up-user', 5, 15 * 60 * 1000),
+  byIp: shared('step-up-ip', 20, 15 * 60 * 1000),
+});
+export const stepUpPasswordByUser = limiters.byUser;
+export const stepUpPasswordByIp = limiters.byIp;
+
+/** The one answer to any wrong step-up: it never says which part was wrong, or whether 2FA is on. */
+const stepUpFailed = () => refuse('UNAUTHORIZED', 'STEP_UP_FAILED', 'That could not be verified.');
+const stepUpLimited = () => refuse('TOO_MANY_REQUESTS', 'TOO_MANY_ATTEMPTS', 'Too many attempts: try again later.');
+
+/** The client address Koa resolved, passed on as x-forwarded-for (security B); never a raw header chain. */
+const clientIp = (headers: Headers | undefined): string => (headers?.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
+
+/**
+ * POST /api/auth/nokaru/step-up (M7, mcp-write.md §2.2): proves the signed-in user is present before
+ * a connector area is raised in the app. Internal: only the settings PATCH calls it, in-process,
+ * with the per-process secret header (a direct call is a fixed 404), so the x-forwarded-for it reads
+ * is always the address Koa resolved. A session is required.
+ * - **Two-factor on:** `{ code }` only, checked by `spendCode`: the same guard as turning 2FA off
+ *   (the TOTP time step claimed once, backup codes by compare-and-swap, wrong codes counting towards
+ *   the one shared lockout, so guesses can't be split across step-up, disable and sign-in). A
+ *   password is refused, with the same answer as a wrong code (security).
+ * - **Two-factor off:** `{ secret }` (the password), checked as DELETE /api/me checks it, limited per
+ *   user and per client IP. Not named `password`, so end-users' password-policy hook (which refuses
+ *   a short `password` with a distinguishable 400 before this runs) never sees it: every attempt
+ *   reaches the limiters and gets the same fixed 401 (security).
+ * Answers 204, or the fixed 401, or 429. Nothing else comes back, and the values are never logged.
+ * Success records this session's step-up time (lib/step-up.ts).
+ */
+const stepUpEndpoint = createAuthEndpoint('/nokaru/step-up', { method: 'POST' }, async (ctx) => {
+  const headers = (ctx as { headers?: Headers }).headers;
+  // Only the settings PATCH's in-process call (lib/step-up.ts): anything else is a fixed 404, as an
+  // unknown route, before any session or body is read
+  if (!isInternalStepUp(headers?.get(INTERNAL_HEADER))) return new Response(null, { status: 404 });
+  const engine = strapi().plugin('end-users').service('engine').get() as {
+    lookupSession(headers: Headers): Promise<{ session: { id: string; userId: string } | null }>;
+  };
+  const { session } = headers ? await engine.lookupSession(headers) : { session: null };
+  if (!session) throw refuse('UNAUTHORIZED', 'SESSION_REQUIRED', 'Sign in first.');
+  const body = bodyOf(ctx as unknown as HookContext);
+  const row = await twoFactorRow(session.userId);
+  const twoFactorOn = !!row?.secret && (row as TwoFactorRow & { verified?: boolean | null }).verified !== false;
+
+  if (twoFactorOn) {
+    if (typeof body.code !== 'string' || body.code.trim() === '' || body.code.length > 64) throw stepUpFailed();
+    try {
+      await spendCode(ctx as unknown as HookContext, session.userId, body.code);
+    } catch (error) {
+      if (error instanceof APIError && error.status === 'TOO_MANY_REQUESTS') throw stepUpLimited();
+      throw stepUpFailed();
+    }
+  } else {
+    if (typeof body.secret !== 'string' || body.secret === '' || body.secret.length > 256) throw stepUpFailed();
+    const ip = clientIp(headers);
+    // Counted before the check (an atomic check-and-count each, shared by every instance: SEC-064),
+    // forgiven on success, as DELETE /api/me
+    if (!(await stepUpPasswordByIp.consume(ip))) throw stepUpLimited();
+    if (!(await stepUpPasswordByUser.consume(session.userId))) throw stepUpLimited();
+    if (!(await passwordMatches(session.userId, body.secret))) throw stepUpFailed();
+    await stepUpPasswordByUser.reset(session.userId);
+    await stepUpPasswordByIp.reset(ip);
+  }
+  await recordStepUp(session.id, session.userId);
+  // An empty 204: nothing about the user comes back
+  return new Response(null, { status: 204 });
+});
+
 export const accountSecurity = (): BetterAuthPlugin => ({
   id: 'nokaru-account-security',
 
+  endpoints: { nokaruStepUp: stepUpEndpoint },
+
   hooks: {
     before: [
+      {
+        // M7: a sign-out or any session revoke drops the user's step-up freshness (security A)
+        matcher: (c) => ['/sign-out', '/revoke-session', '/revoke-sessions', '/revoke-other-sessions'].includes(c.path as string),
+        handler: createAuthMiddleware(async (ctx) => {
+          const userId = await signedInUserId(ctx);
+          if (userId) await clearStepUpsOf(userId);
+        }),
+      },
       {
         // SEC-045: a trusted device is a cookie, of no use to the app, and skips the second factor
         matcher: (c) => VERIFY_PATHS.has(c.path as string),
@@ -393,7 +489,7 @@ export const accountSecurity = (): BetterAuthPlugin => ({
         handler: createAuthMiddleware(async (ctx) => {
           const userId = await signedInUserId(ctx);
           if (!userId) return;
-          if (!accountChangeAttempts.consume(`${ctx.path}:${userId}`)) {
+          if (!(await accountChangeAttempts.consume(`${ctx.path}:${userId}`))) {
             throw refuse('TOO_MANY_REQUESTS', 'TOO_MANY_ATTEMPTS', 'Too many attempts: try again in an hour.');
           }
         }),

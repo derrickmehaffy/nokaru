@@ -87,6 +87,8 @@ export interface LoggedSet {
   reps: number | null;
   done: boolean;
   warmup: boolean;
+  /** eased-sets.md: a lighter set on a sore day; left out of progression like a warm-up. */
+  eased?: boolean;
 }
 
 export type ProgressionHint =
@@ -105,7 +107,18 @@ export type ProgressionHint =
   /** Bodyweight or band: 12 on every set, so make the move a little harder. */
   | { type: 'harder'; copyKey: 'hint.harder' };
 
-const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup);
+/** The completed working sets: not warm-ups, and not eased (eased-sets.md §3). */
+const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup && s.eased !== true);
+
+/**
+ * eased-sets.md §3: an exercise's past sessions (newest first, each that session's sets for it)
+ * with at least one completed working set that isn't eased. The first is "last time" and gives
+ * `lastSessionSets`; the second gives `previousTopWeight`. A session whose working sets were all
+ * eased is skipped, so the next suggestion comes from the last normal session.
+ */
+export function normalSessions<T extends LoggedSet>(history: ReadonlyArray<ReadonlyArray<T>>): T[][] {
+  return history.filter((sets) => working([...sets]).length > 0).map((sets) => [...sets]);
+}
 
 /**
  * The hardest completed working set's weight (A7): the heaviest for a loaded move, the least help
@@ -302,3 +315,22 @@ export function inclineStep({
     ? { action: 'progress', durationMin: Math.min(MAX_WALK_MIN, durationMin + STEP_MIN), peakInclinePct, lastChange: 'duration' }
     : { action: 'progress', durationMin, peakInclinePct: Math.min(maxIncline, peakInclinePct + STEP_PCT), lastChange: 'incline' };
 }
+
+/** A session's repeat fields (gym-repeats.md): set on a repeat or a routine session, absent on a plan session. */
+export interface OffPlanFields {
+  repeatOf?: string | null;
+  routineId?: string | null;
+}
+
+/** gym-repeats.md §1: a plan session has neither `repeatOf` nor `routineId`. */
+export const isPlanSession = (s: OffPlanFields): boolean => (s.repeatOf ?? null) === null && (s.routineId ?? null) === null;
+
+/** gym-repeats.md §5: what a session is, for labels. */
+export const sessionKind = (s: OffPlanFields): 'plan' | 'repeat' | 'routine' => ((s.routineId ?? null) !== null ? 'routine' : (s.repeatOf ?? null) !== null ? 'repeat' : 'plan');
+
+/**
+ * gym-repeats.md §2: the highest plan sequenceNo (0 with no plan session). An off-plan session takes
+ * it (and its planWeek) when it starts; the next plan session is this plus one.
+ */
+export const highestPlanSequenceNo = (sessions: ReadonlyArray<OffPlanFields & { sequenceNo: number }>): number =>
+  sessions.reduce((max, s) => (isPlanSession(s) && s.sequenceNo > max ? s.sequenceNo : max), 0);

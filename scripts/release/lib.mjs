@@ -2,6 +2,7 @@
  * Release rules as pure functions, with no I/O (cli.mjs does the git, gh and file work). Tested by
  * release.test.mjs. docs/release-github.md describes the same rules: keep the two in step.
  */
+import { namesSha } from '../../.github/scripts/qa-gate.mjs';
 
 /** The official SemVer 2.0.0 regex (semver.org), numbered capture groups. */
 export const SEMVER_RE =
@@ -269,8 +270,8 @@ export const QA_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
  * - every required check's latest run **from GitHub Actions** (`app: github-actions`) on that sha
  *   completed with success; a check run of the same name from another app doesn't count;
  * - the release PR's latest QA verdict (a comment whose first line starts with `QA:`, from an
- *   owner, member or collaborator) is `QA: APPROVED`, **names the sha** (its first 7 or more hex
- *   characters) in its first two lines, so an approval of another head never counts, and was not
+ *   owner, member or collaborator) is `QA: APPROVED` followed by **the full 40-character sha** on its
+ *   first line (qa-gate's namesSha rule, SEC-073), so an approval of another head never counts, and was not
  *   edited after it was posted. An edited latest verdict blocks, whatever it says (fail closed: an
  *   earlier verdict never takes its place). Post a new comment instead of editing.
  * `checkRuns`: [{ name, status, conclusion, startedAt, app }];
@@ -293,14 +294,12 @@ export const releaseGates = ({ checkRuns = [], comments = [], sha, required = RE
   const verdict = verdicts.pop();
   if (!verdict) problems.push('The release PR has no QA verdict.');
   else {
-    const lines = String(verdict.body).trimStart().split('\n');
-    const first = lines[0].trim();
-    const head = lines.slice(0, 2).join('\n');
-    const named = (head.match(/\b[0-9a-f]{7,40}\b/g) ?? []).some((h) => String(sha ?? '').startsWith(h));
+    const first = String(verdict.body).trimStart().split(/\r?\n/, 1)[0].trim();
+    const named = namesSha(first, sha, 'QA: APPROVED');
     if (verdict.updatedAt && verdict.updatedAt !== verdict.createdAt) {
       problems.push('The latest QA verdict was edited after it was posted: post a new verdict comment instead.');
     } else if (!/^QA: APPROVED\b/.test(first)) problems.push(`The latest QA verdict is "${first.slice(0, 60)}", not QA: APPROVED.`);
-    else if (!named) problems.push(`The QA approval doesn't name this commit: it needs "QA: APPROVED ${String(sha ?? '').slice(0, 7)}" for the current head.`);
+    else if (!named) problems.push(`The QA approval doesn't name this commit: it needs "QA: APPROVED ${String(sha ?? '')}" (the full sha) for the current head.`);
   }
   return problems;
 };

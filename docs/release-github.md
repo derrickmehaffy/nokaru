@@ -71,8 +71,9 @@ publishes.
      that fix has already shipped, and leaves it out of its notes.
    - Nothing else is committed to a release branch: the `release branches` ruleset
      ([repo-rulesets.md](repo-rulesets.md)) allows only Actions and admins to update it.
-5. **QA** reviews the release PR and posts **`QA: APPROVED <sha>`**, naming the branch's current
-   head (7 or more hex characters) in its first two lines. Any later push, whether notes or a
+5. **QA** reviews the release PR and posts **`QA: APPROVED <sha>`**, with the branch's current
+   head as the full 40-character sha right after `QA: APPROVED` on the first line (as qa-gate
+   reads verdicts). A short sha doesn't count. Any later push, whether notes or a
    cherry-pick, is a new head and needs a new approval naming it.
    - Only verdicts from the repository owner, members or collaborators count. The repository is
      public, so anyone can comment.
@@ -107,6 +108,9 @@ publishes.
      it in the release PR before publishing, by merging main into the release branch. That's a new
      head, so it needs QA again.
    - The branch is deleted on merge; the tag keeps it.
+   - **Once `main` has a merge queue** (squash only), the release PR is merged **outside the queue**
+     with the repository-admin bypass: `gh pr merge <N> --merge --admin`. That bypass is for release
+     PRs only ([merge-queue.md](ops/merge-queue.md#release-prs)).
    - The next release-prepare refuses until this is done: main's version would be behind the tag.
 
 **If the build fails or isn't approved,** no tag is created, because the tag is made last. Fix the

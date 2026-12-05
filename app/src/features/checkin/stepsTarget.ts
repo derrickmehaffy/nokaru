@@ -18,7 +18,7 @@
  * stored as the same change with `undone: true`, which also restarts the 2-week wait
  * (inputs.ts `targetHistory`: any `stepsChange` resets `weeksAtCurrentTarget`).
  */
-import { stepRamp, stepsBaseline, type StepHoldReason } from '@nokaru/shared';
+import { stepRamp, stepRampCapOf, stepsBaseline, type StepHoldReason } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 
 import type { CheckInInputs } from './inputs';
@@ -28,7 +28,7 @@ export type StepsAtCheckIn =
   | { kind: 'baselineShort' }
   | { kind: 'raised'; from: number; to: number }
   | { kind: 'stepBackOffer'; from: number; to: number }
-  | { kind: 'hold'; reason: StepHoldReason | 'noSteps' };
+  | { kind: 'hold'; reason: StepHoldReason | 'noSteps'; cap?: number };
 
 /** The week's steps decision. Pure: nothing is applied here. */
 export function applyStepsAtCheckIn(a: { inputs: CheckInInputs['steps'] }): StepsAtCheckIn {
@@ -41,7 +41,7 @@ export function applyStepsAtCheckIn(a: { inputs: CheckInInputs['steps'] }): Step
   const r = stepRamp(ramp);
   if (r.action === 'raise') return { kind: 'raised', from: r.undo.stepsTarget, to: r.stepsTarget };
   if (r.action === 'offerStepBack') return { kind: 'stepBackOffer', from: r.stepsTarget, to: r.offerStepsTarget };
-  return { kind: 'hold', reason: r.reason };
+  return r.reason === 'atCap' ? { kind: 'hold', reason: r.reason, cap: stepRampCapOf(ramp.cap) } : { kind: 'hold', reason: r.reason };
 }
 
 /** The `stepsChange` a check-in row stores (shared CheckInInput). */
@@ -68,7 +68,7 @@ export type StepsView =
   | { kind: 'kept'; old: number }
   | { kind: 'stepBackOffer'; from: number; to: number }
   | { kind: 'stepBackDone'; to: number }
-  | { kind: 'atCap' };
+  | { kind: 'atCap'; cap: number };
 
 /**
  * What the steps card shows. `change`: the week's steps change waiting in the profile patch, else
@@ -98,7 +98,7 @@ export function stepsView(live: StepsAtCheckIn, change: StepsChange | null | und
     case 'stepBackOffer':
       return { kind: 'stepBackOffer', from: live.from, to: live.to };
     default:
-      return live.reason === 'atCap' ? { kind: 'atCap' } : null;
+      return live.reason === 'atCap' ? { kind: 'atCap', cap: live.cap ?? stepRampCapOf(null) } : null;
   }
 }
 

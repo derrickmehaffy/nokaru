@@ -1,0 +1,1374 @@
+{
+  "generated": "2026-11-30",
+  "sources": [
+    {
+      "name": "Samsung Health",
+      "vendor": "Samsung",
+      "devices": [
+        "Galaxy Watch",
+        "Galaxy Ring",
+        "Galaxy phone (pedometer)",
+        "Samsung Health manual entries"
+      ],
+      "writes": [
+        "StepsRecord",
+        "BloodGlucoseRecord",
+        "OxygenSaturationRecord",
+        "BloodPressureRecord",
+        "ExerciseSessionRecord",
+        "TotalCaloriesBurnedRecord",
+        "DistanceRecord",
+        "HeartRateRecord",
+        "PowerRecord",
+        "SpeedRecord",
+        "Vo2MaxRecord",
+        "NutritionRecord",
+        "SleepSessionRecord (with stages)",
+        "WeightRecord",
+        "BodyFatRecord",
+        "BasalMetabolicRateRecord",
+        "HeightRecord"
+      ],
+      "reads": [
+        "Samsung says other apps can insert data into Samsung Health through Health Connect (activity, heart rate, sleep given as examples); the full read list is not published"
+      ],
+      "granularity": "Mixed. Heart rate is written as a series (continuous watch HR plus exercise HR). Calories, distance, power, speed and VO2max come only from exercise sessions, not all-day activity. Community reports say daily steps arrive as one record spanning the whole day.",
+      "latency": "Samsung says it writes to Health Connect as soon as data is created or changed in the phone app. Galaxy Watch data reaches the phone on Samsung's battery-driven schedule: on reconnect, or when the user opens or pulls down the Samsung Health home screen. Continuous watch HR is delayed on purpose; manual HR readings sync at once.",
+      "quirks": [
+        "vendor-doc: the 'activity tracker' data (all-day active time and calories) is not synced to Health Connect; only exercise-linked calories and distance are",
+        "vendor-doc: Samsung Cloud sync must be on, and the synced scope 'can be changed depending on the Samsung Health version'",
+        "vendor-doc: watch data reaches Health Connect only through the phone app; Health Connect does not run on the watch",
+        "community: steps written as a single 00:00-23:59 interval per day, which defeats Health Connect's per-interval priority de-duplication and removes hourly detail",
+        "community: frequent reports that steps stop being written, or Samsung Health stops reading from Health Connect, until the sync toggle is turned off and on",
+        "community (Health Sync developer): since 2020 Samsung does not let partner apps write steps into Samsung Health, so steps from other sources never reach it",
+        "Samsung Health is the de-facto hub on Galaxy phones: it re-publishes data from Galaxy Watch, Galaxy Ring and anything it imported, so it is often a second writer of the same steps, sleep and heart rate",
+        "vendor-doc: Galaxy Watch auto workout detection needs 10 minutes and does not auto-detect cycling on Watch4/Watch5; indoor bike sessions usually come from a workout started by hand (community: Outdoor cycling mode pauses indoors)",
+        "Health Connect on-device phone tracking writes steps, distance and active calories, never an ExerciseSessionRecord"
+      ],
+      "refs": [
+        {
+          "url": "https://developer.samsung.com/health/blog/en/accessing-samsung-health-data-through-health-connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://developer.samsung.com/health/health-connect-faq.html",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://community.samsung.com/us/conversations/Galaxy-Ring/Samsung-Health-Steps-Timestamp-in-Health-Connect/us_3154581",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://forum.developer.samsung.com/t/samsung-health-not-writing-steps-to-health-connect/23284",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.samsung.com/us/support/answer/ANS10003306/",
+          "checked": "2026-12-01",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "The mapping table is from Samsung's developer blog, dated Feb 2025. Sync has existed since Samsung Health 6.22.5 (Oct 2022). The record names are Samsung's own, not inferred. No vendor statement on regional limits."
+    },
+    {
+      "name": "Google Fit",
+      "vendor": "Google",
+      "devices": [
+        "Android phone sensors",
+        "Wear OS watches (legacy)",
+        "apps that wrote to the Fit APIs"
+      ],
+      "writes": [
+        "Not specified by Google: the help page says only that Fit can read and edit Health Connect data once allowed"
+      ],
+      "reads": [
+        "Not specified: Fit shows Health Connect data on its dashboards"
+      ],
+      "granularity": "Not documented.",
+      "latency": "Not documented. The user turns sync on with 'Sync Fit with Health Connect' in Fit settings.",
+      "quirks": [
+        "google-doc: the Google Fit APIs, including the REST API, are deprecated in 2026, and new developer sign-ups closed on 1 May 2024; the REST API has no direct replacement",
+        "community/news: in May 2026 Google said Fit users will be invited later in 2026 to move their history into the Google Health app; no app shutdown date had been announced as of these reports",
+        "google-doc: deleting Fit data removes the past data Fit wrote to Health Connect, but apps that already copied it keep their copies",
+        "many vendors (iFit, Eufy, Wahoo, Omron) still describe 'Google Fit' as their Android route; check each one for a real Health Connect path"
+      ],
+      "refs": [
+        {
+          "url": "https://developer.android.com/health-and-fitness/guides/health-connect/migrate/migration-faq",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://support.google.com/fit/answer/12830119?hl=en",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://9to5google.com/2026/05/07/google-fit-shut-down-health-replacement-migration-tool-coming/",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "google-doc",
+      "notes": "Treat Fit as a legacy source that is being retired. It may still write old-style phone step and activity data on devices where it is installed and syncing."
+    },
+    {
+      "name": "Google Health app (formerly Fitbit app)",
+      "vendor": "Google",
+      "devices": [
+        "Fitbit trackers and watches",
+        "Pixel Watch",
+        "Fitbit Ace LTE"
+      ],
+      "writes": [
+        "StepsRecord",
+        "SpeedRecord",
+        "StepsCadenceRecord",
+        "Vo2MaxRecord",
+        "FloorsClimbedRecord",
+        "DistanceRecord",
+        "ElevationGainedRecord",
+        "ExerciseSessionRecord (with ExerciseRoute)",
+        "TotalCaloriesBurnedRecord",
+        "BodyTemperatureRecord",
+        "SleepSessionRecord (with stages)",
+        "SkinTemperatureRecord",
+        "BloodGlucoseRecord",
+        "HeartRateRecord",
+        "HeartRateVariabilityRmssdRecord",
+        "RespiratoryRateRecord",
+        "RestingHeartRateRecord",
+        "WeightRecord",
+        "BodyFatRecord",
+        "HydrationRecord",
+        "NutritionRecord",
+        "MenstruationPeriodRecord",
+        "MenstruationFlowRecord",
+        "IntermenstrualBleedingRecord",
+        "Medical records (FHIR, 12 categories)"
+      ],
+      "reads": [
+        "StepsRecord",
+        "Vo2MaxRecord",
+        "FloorsClimbedRecord",
+        "ActiveCaloriesBurnedRecord",
+        "DistanceRecord",
+        "ExerciseSessionRecord",
+        "TotalCaloriesBurnedRecord",
+        "BodyTemperatureRecord",
+        "SleepSessionRecord",
+        "SkinTemperatureRecord",
+        "BloodGlucoseRecord",
+        "HeartRateRecord",
+        "HeartRateVariabilityRmssdRecord",
+        "OxygenSaturationRecord",
+        "RespiratoryRateRecord",
+        "RestingHeartRateRecord",
+        "WeightRecord",
+        "BodyFatRecord",
+        "HydrationRecord",
+        "NutritionRecord",
+        "MindfulnessSessionRecord",
+        "MenstruationPeriodRecord",
+        "MenstruationFlowRecord",
+        "IntermenstrualBleedingRecord",
+        "CervicalMucusRecord",
+        "OvulationTestRecord",
+        "SexualActivityRecord",
+        "Medical records (FHIR)"
+      ],
+      "granularity": "Not stated by Google. Community reports say heart rate reaches Health Connect as sparse samples, one or two an hour or fewer, not the watch's full series.",
+      "latency": "Starts with the most recent data and shows a 'Synced N min ago' status, with a manual Sync button. Background and historical access are separate permissions.",
+      "quirks": [
+        "google-doc: Fitbit app renamed Google Health from 19 May 2026; Fitbit stays as the hardware brand",
+        "google-doc: requires Android 9+ and an adult Google Account (Fitbit accounts had to migrate)",
+        "google-doc: oxygen saturation is readable but not on the write list",
+        "community: heart rate written to Health Connect at much lower resolution than recorded (Pixel Watch 3 user: about 26 samples in a day)",
+        "community: Pixel 10 Pro report of exercise and resting HR not syncing to Health Connect while steps, distance and calories did",
+        "the Today tab can show Health Connect data for steps, calories, distance, floors and exercise, so it is both a reader and a writer of steps"
+      ],
+      "refs": [
+        {
+          "url": "https://support.google.com/googlehealth/answer/14506680",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://support.google.com/googlehealth/answer/17068213",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://blog.google/products-and-platforms/products/google-health/google-health-app/",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://community.fitbit.com/t5/Third-Party-Integrations/Fitbit-Heart-Rate-not-transferred-to-Health-Connect-at-full-resolution/td-p/5661084",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://community.fitbit.com/t5/Android-App/Sync-Failure-to-Health-Connect-Pixel-10-Pro/td-p/5780092",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "google-doc",
+      "notes": "Google's help page gives category names such as 'Heart rate variability' and 'Periods'. Their mapping to Health Connect record class names here is mine. The old Fitbit help URL now redirects to the Google Health page."
+    },
+    {
+      "name": "Health Connect on-device step counting",
+      "vendor": "Google (Android platform)",
+      "devices": [
+        "Any Android 14+ phone with SDK extension 20+"
+      ],
+      "writes": [
+        "StepsRecord"
+      ],
+      "reads": [],
+      "granularity": "Raw series from TYPE_STEP_COUNTER, batched and written no more often than once a minute.",
+      "latency": "Near-real-time, in batches of at least one minute. Turns on automatically once any app holds READ_STEPS.",
+      "quirks": [
+        "google-doc: from the June 2026 Health Connect update, phone steps are attributed to a per-app, device-specific synthetic package name (for example com.android.healthconnect.phone.<hash>); older data keeps DataOrigin 'android'. Never hard-code either; use getCurrentDeviceDataSource() (SDK ext 22+)",
+        "google-doc: phone steps are included in aggregates at the lowest priority by default; users can reorder them or turn off Devices > phone > Steps",
+        "phone-steps double counting: an app that sums raw StepsRecords instead of calling aggregate() will add phone steps to watch or ring steps for the same minutes",
+        "activates silently when your own app requests READ_STEPS, so the act of reading can create a new writer"
+      ],
+      "refs": [
+        {
+          "url": "https://developer.android.com/health-and-fitness/health-connect/features/steps",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://support.google.com/android/answer/16786157",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        }
+      ],
+      "confidence": "google-doc",
+      "notes": "Google recommends the Recording API on mobile as a fallback for Android 13 and lower."
+    },
+    {
+      "name": "Health Connect platform (merge and priority)",
+      "vendor": "Google (Android platform)",
+      "devices": [],
+      "writes": [],
+      "reads": [],
+      "granularity": "n/a",
+      "latency": "n/a",
+      "quirks": [
+        "google-doc: 'When multiple apps write the same type of data, that data is merged'. For overlapping step intervals, the app with the higher user-set priority supplies the count",
+        "google-doc: some apps use the merged aggregate and others read every record and merge it themselves; only the aggregate path honours priority",
+        "google-doc: a connected app gets the last 30 days plus new data on first grant, and needs a separate permission for older history (medical records excepted)",
+        "google-doc: deleting data in Health Connect does not delete the copy the writing app keeps"
+      ],
+      "refs": [
+        {
+          "url": "https://support.google.com/android/answer/13770384",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://support.google.com/android/answer/13770320",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        }
+      ],
+      "confidence": "google-doc",
+      "notes": "This is not a writer. It is included because its priority rules decide which writer 'wins'. Google's help page gives only a steps example and doesn't say which other types are priority-merged."
+    },
+    {
+      "name": "Oura",
+      "vendor": "Oura",
+      "devices": [
+        "Oura Ring Gen3",
+        "Oura Ring 4",
+        "Oura Ring Gen2 (per localised article)"
+      ],
+      "writes": [
+        "ActiveCaloriesBurnedRecord",
+        "DistanceRecord",
+        "ExerciseSessionRecord",
+        "StepsRecord",
+        "HeightRecord",
+        "WeightRecord",
+        "SleepSessionRecord",
+        "HeartRateRecord",
+        "HeartRateVariabilityRmssdRecord"
+      ],
+      "reads": [
+        "ActiveCaloriesBurnedRecord",
+        "DistanceRecord",
+        "ExerciseSessionRecord",
+        "PowerRecord",
+        "StepsRecord",
+        "TotalCaloriesBurnedRecord",
+        "Vo2MaxRecord",
+        "WeightRecord",
+        "BloodPressureRecord",
+        "HeartRateRecord"
+      ],
+      "granularity": "Not stated in the help article. Oura's blog describes 1-minute heart rate and sleep with stages.",
+      "latency": "No interval stated. Oura says imports can fail unless both Oura and the source app are opened at least once a day before midnight, so the sync is effectively driven by app opens.",
+      "quirks": [
+        "vendor-doc: needs Gen3 or later with an active membership (Gen2 also listed); Android only; the old Google Fit link is gone",
+        "vendor-doc: Oura records only active calories, not BMR, so totals differ from other writers",
+        "vendor-doc: imports may fail with background refresh disabled or battery saver on; check 'Date Added' matches the activity day",
+        "Oura both reads and writes steps and heart rate, which can create loops with hub apps"
+      ],
+      "refs": [
+        {
+          "url": "https://support.ouraring.com/hc/en-us/articles/10786105824531",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://ouraring.com/blog/data-sharing-partner-integrations/",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "Oura's list uses category names such as 'heart rate variability'; the Health Connect class names here are my mapping."
+    },
+    {
+      "name": "Garmin Connect",
+      "vendor": "Garmin",
+      "devices": [
+        "Garmin watches (Forerunner, fenix, Venu, vivoactive and others)",
+        "Index scales via Garmin Connect"
+      ],
+      "writes": [
+        "ActiveCaloriesBurnedRecord",
+        "TotalCaloriesBurnedRecord",
+        "CyclingPedalingCadenceRecord",
+        "DistanceRecord",
+        "ElevationGainedRecord",
+        "HeartRateRecord",
+        "SpeedRecord",
+        "StepsRecord",
+        "ExerciseSessionRecord (swim strokes noted)",
+        "BodyFatRecord",
+        "FloorsClimbedRecord",
+        "SleepSessionRecord",
+        "WeightRecord"
+      ],
+      "reads": [],
+      "granularity": "Activity data is written after a workout. All-day wellness data (steps, heart rate, sleep, floors) is also sent. Series versus summary isn't documented.",
+      "latency": "Push-based after Garmin Connect syncs with the watch. Activity data is sent after the workout is saved.",
+      "quirks": [
+        "one-way only: Garmin will not take any data from Health Connect",
+        "not shared: running power, running cadence, sweat loss, Body Battery, training load and effect, intensity minutes, endurance score, HRV status; press reports VO2 max is not shared either",
+        "community: users report intermittent missing step intervals with no later reconciliation",
+        "opt-in; Garmin was a late adopter (mid-2025)"
+      ],
+      "refs": [
+        {
+          "url": "https://support.garmin.com/en-US/?faq=JToBEy0jfe6pIygark2Ui5",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://www.androidcentral.com/wearables/garmin/heres-everything-garmin-will-and-wont-share-with-google-health-connect",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://forums.garmin.com/apps-software/mobile-apps-web/f/garmin-connect-mobile-andriod/442637/android-health-connect---missing-steps-intermittently-during-sync-no-reconciliation/2066799",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "community",
+      "notes": "The Garmin FAQ URL returned HTTP 403 to automated fetch. The list comes from press coverage that quotes that FAQ (Android Central, 30 Jun 2025). Upgrade to vendor-doc after someone reads the FAQ directly."
+    },
+    {
+      "name": "WHOOP",
+      "vendor": "WHOOP",
+      "devices": [
+        "WHOOP 4.0",
+        "WHOOP 5.0 / MG"
+      ],
+      "writes": [
+        "Not confirmed. Third-party integrators describe workouts, active energy, heart rate and sleep."
+      ],
+      "reads": [
+        "ExerciseSessionRecord",
+        "DistanceRecord",
+        "TotalCaloriesBurnedRecord / ActiveCaloriesBurnedRecord",
+        "WeightRecord",
+        "HeightRecord",
+        "BodyFatRecord",
+        "LeanBodyMassRecord"
+      ],
+      "granularity": "Unknown.",
+      "latency": "Unknown. On activation, WHOOP reportedly imports the previous 30 days of activities.",
+      "quirks": [
+        "community: a WHOOP support agent reportedly said WHOOP does not write steps to Health Connect",
+        "community: Recovery and Strain scores are not exported",
+        "community: deleting an activity in Health Connect does not delete it in WHOOP",
+        "community: imported fields are not all mapped for every activity type (rowing distance, for example)",
+        "community: reinstalling the WHOOP app requires re-enabling the integration"
+      ],
+      "refs": [
+        {
+          "url": "https://support.whoop.com/s/article/Google-Health-Integration-For-Android?language=en_US",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://www.community.whoop.com/t/health-connect-fields-on-android-google/14287",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.community.whoop.com/t/steps-sync-issue-with-android-health-connect/3702",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "community",
+      "notes": "WHOOP's support article is a client-rendered page that would not load for fetching. The import list comes from a community post quoting it (Oct 2025). The export list is unverified."
+    },
+    {
+      "name": "Polar Flow",
+      "vendor": "Polar",
+      "devices": [
+        "Polar watches and sensors synced through Polar Flow"
+      ],
+      "writes": [
+        "ActiveCaloriesBurnedRecord",
+        "TotalCaloriesBurnedRecord",
+        "DistanceRecord",
+        "SpeedRecord",
+        "ExerciseSessionRecord (with laps)",
+        "ExerciseRoute",
+        "HeartRateRecord (during workouts)",
+        "OxygenSaturationRecord",
+        "SleepSessionRecord (with stages)",
+        "StepsRecord (daily)",
+        "HeightRecord",
+        "WeightRecord",
+        "RestingHeartRateRecord",
+        "Vo2MaxRecord"
+      ],
+      "reads": [
+        "Not stated"
+      ],
+      "granularity": "Heart rate only during workouts; Polar does not document an all-day HR series. Steps are described as 'daily steps', which is likely a daily total. Height, weight, RHR and VO2max come from the user's physical settings, not measurements.",
+      "latency": "Not stated, other than 'provided that you keep the connection active'.",
+      "quirks": [
+        "vendor-doc (JA page): a September 2025 sync stall was fixed in Flow 6.31.1",
+        "vendor-doc: weight, height, RHR and VO2max are profile settings, so they may be stale values re-written",
+        "community (Health Sync developer): Polar does not allow historical data to be pulled"
+      ],
+      "refs": [
+        {
+          "url": "https://support.polar.com/en/flow-app-health-connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://support.polar.com/ja/flow-app-health-connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "The list is Polar's, and the Health Connect class names are my mapping of it."
+    },
+    {
+      "name": "Withings",
+      "vendor": "Withings",
+      "devices": [
+        "Body / Body+ / Body Comp / Body Scan scales",
+        "BPM Connect / BPM Core cuffs",
+        "ScanWatch",
+        "Sleep Analyzer",
+        "Thermo"
+      ],
+      "writes": [],
+      "reads": [
+        "Withings says other apps' data can sync into the Withings app via Health Connect; types not listed"
+      ],
+      "granularity": "Unknown.",
+      "latency": "Unknown.",
+      "quirks": [
+        "vendor-doc (forum notice) and press: accounts created on or after 13 Oct 2026 need a Withings+ subscription (about $99/yr) for automatic sync to Health Connect and Apple Health; older accounts keep free sync; sources disagree by a day on the cutoff",
+        "vendor (Android Developers blog, 2023): Withings uses Health Connect both ways and listed activity, weight, ECG and sleep as app data, but gave no record list",
+        "community: blood pressure to Health Connect is unconfirmed; one guide notes Withings does not publish a category list"
+      ],
+      "refs": [
+        {
+          "url": "https://support.withings.com/hc/en-us/articles/27322856325905-Partner-Apps-Health-Connect-Exporting-Withings-data-into-Health-Connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://support.withings.com/hc/en-us/articles/23104637348241-Partner-Apps-What-is-Health-Connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://android-developers.googleblog.com/2023/03/withings-reduces-data-sync-code-with--health-and-fitness-api-health-connect.html",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://www.androidheadlines.com/2026/10/withings-decides-data-syncing-should-be-a-paid-feature.html",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": "Withings' Health Connect export article exists, but it returned HTTP 403 to fetching, so the record list is unverified. The likely set (weight, body composition, BP, steps, sleep, HR) is not listed here because no source confirms it."
+    },
+    {
+      "name": "Strava",
+      "vendor": "Strava",
+      "devices": [
+        "Strava phone recording",
+        "activities uploaded to Strava from other devices"
+      ],
+      "writes": [
+        "ExerciseSessionRecord",
+        "DistanceRecord",
+        "TotalCaloriesBurnedRecord / ActiveCaloriesBurnedRecord (calories; which one is not stated)"
+      ],
+      "reads": [
+        "WeightRecord"
+      ],
+      "granularity": "Per-activity summary: time, distance and calories only. No heart-rate series or route is documented.",
+      "latency": "Not stated. Strava suggests reopening the app or refreshing the feed if an activity is missing, which implies it syncs on app activity.",
+      "quirks": [
+        "vendor-doc: only GPS-based activities are sent, so indoor and manual activities appear to be excluded",
+        "Android app only",
+        "duplication: a Garmin or Polar workout that also uploads to Strava gets written twice (once by the device app, once by Strava)"
+      ],
+      "refs": [
+        {
+          "url": "https://support.strava.com/hc/en-us/articles/43440435267597-Health-Connect-and-Strava",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": ""
+    },
+    {
+      "name": "Peloton",
+      "vendor": "Peloton",
+      "devices": [
+        "Peloton Bike / Tread / Row (via Peloton app)",
+        "Peloton app classes",
+        "Peloton Wear OS watch app (HR)"
+      ],
+      "writes": [
+        "ExerciseSessionRecord (workouts); other fields not documented"
+      ],
+      "reads": [
+        "Not documented; at launch it reportedly did not import"
+      ],
+      "granularity": "Per-workout. Whether HR series or calories are included is not documented.",
+      "latency": "Unknown; presumably after a class ends.",
+      "quirks": [
+        "google-doc: Google's 2023 case study confirms Peloton shares workouts through Health Connect but gives no record list",
+        "duplication: a Peloton class recorded on a watch too (Galaxy Watch, Pixel Watch, Garmin) produces two overlapping exercise sessions"
+      ],
+      "refs": [
+        {
+          "url": "https://android-developers.googleblog.com/2023/08/health-connect-brings-together-peloton-oura-lifesum-for-deeper-health-and-fitness-insights.html",
+          "checked": "2026-11-30",
+          "kind": "google-doc"
+        },
+        {
+          "url": "https://www.pelobuddy.com/?p=15180",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "google-doc",
+      "notes": "No Peloton help-centre article on Health Connect was found."
+    },
+    {
+      "name": "Zwift",
+      "vendor": "Zwift",
+      "devices": [
+        "Zwift (Android)",
+        "Zwift Companion"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "Unknown.",
+      "latency": "Unknown.",
+      "quirks": [
+        "Only a third-party SDK vendor (Sahha) claims Zwift supports Health Connect; Zwift's own forums cover only Apple Health"
+      ],
+      "refs": [
+        {
+          "url": "https://sahha.ai/integrations/in/zwift",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": "No Zwift statement found."
+    },
+    {
+      "name": "Apple Health to Android bridges",
+      "vendor": "various",
+      "devices": [
+        "iPhone / Apple Watch data"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "n/a",
+      "latency": "n/a",
+      "quirks": [
+        "No first-party bridge exists: Apple Health is iOS-only and Health Connect is Android-only",
+        "Health Sync (appyhapps) has an iOS app that syncs Apple Health with cloud services (Garmin, Strava, Oura, Google Health/Fitbit). Its listing does not say it reaches Health Connect, so any path would be indirect: Apple Health -> a cloud service -> that service's Android app -> Health Connect",
+        "Any such chain re-writes data under the last app's package name, which hides the original source and invites duplicates"
+      ],
+      "refs": [
+        {
+          "url": "https://apps.apple.com/app/id6480174471",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": "The chain is an inference from the listing. No vendor documents an Apple Health -> Health Connect bridge."
+    },
+    {
+      "name": "Health Sync (Android)",
+      "vendor": "appyhapps.nl B.V.",
+      "devices": [
+        "bridges Samsung Health, Huawei Health, Garmin Connect, Polar, Suunto, Fitbit/Google Health, Oura, Strava, Withings and others"
+      ],
+      "writes": [
+        "User-selected: steps, sleep (with stages), heart rate, HRV, SpO2, weight, body fat, VO2max, activities with routes, blood glucose, temperature, nutrition (per the iOS listing; Android list not confirmed)"
+      ],
+      "reads": [
+        "Same categories, from Health Connect as a source"
+      ],
+      "granularity": "Depends on the source; it copies whatever the source exposes.",
+      "latency": "Periodic background sync. History before install is a paid feature.",
+      "quirks": [
+        "community (listing text): Samsung blocks partner apps from writing steps into Samsung Health",
+        "community (listing text): Garmin Connect cannot receive data",
+        "community (listing text): Huawei restricted GPS data for connections made after 31 Jul 2023 (said not enforced yet)",
+        "the main known route to get Huawei Health data into Health Connect",
+        "a bridge app re-writes another vendor's data under its own package, so enabling it alongside that vendor's native Health Connect link double-writes steps, sleep and HR"
+      ],
+      "refs": [
+        {
+          "url": "https://www.apkmirror.com/apk/appyhapps-nl/health-sync/",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://apps.apple.com/app/id6480174471",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "community",
+      "notes": "healthsync.app's own help pages were not reached. The facts come from the developer's store text as mirrored by APKMirror and the iOS listing."
+    },
+    {
+      "name": "MyFitnessPal",
+      "vendor": "MyFitnessPal",
+      "devices": [],
+      "writes": [
+        "NutritionRecord (calories eaten; macros per third-party integrator)",
+        "HydrationRecord",
+        "ExerciseSessionRecord (cardio logged in MFP)"
+      ],
+      "reads": [
+        "ExerciseSessionRecord",
+        "StepsRecord (if Health Connect chosen as steps source)",
+        "SleepSessionRecord (mobile only)",
+        "BloodGlucoseRecord (e.g. from Dexcom)"
+      ],
+      "granularity": "Not stated for nutrition (per-meal versus daily total unknown).",
+      "latency": "Not stated.",
+      "quirks": [
+        "vendor-doc: exercise logged in MFP via third-party apps (Garmin, Polar) is not re-sent to Health Connect",
+        "vendor-doc: calorie burn for workouts read back from Health Connect won't match exactly",
+        "community: users report weight and steps not syncing while workouts do"
+      ],
+      "refs": [
+        {
+          "url": "https://support.myfitnesspal.com/hc/en-us/articles/10553948248973",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://sahha.ai/integrations/in/myfitnesspal",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://community.myfitnesspal.com/en/discussion/10915914/pull-all-relevant-record-types-from-google-health-connect",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "Partial. The support article returned HTTP 403 to fetching, so only the search-engine excerpt of its 'What Syncs' section was seen. Weight direction is unconfirmed."
+    },
+    {
+      "name": "Cronometer",
+      "vendor": "Cronometer",
+      "devices": [],
+      "writes": [
+        "HydrationRecord",
+        "WeightRecord",
+        "HeightRecord",
+        "HeartRateRecord",
+        "HeartRateVariabilityRmssdRecord",
+        "RestingHeartRateRecord",
+        "BodyFatRecord",
+        "BodyTemperatureRecord",
+        "BloodPressureRecord",
+        "BloodGlucoseRecord",
+        "NutritionRecord",
+        "OxygenSaturationRecord",
+        "BodyWaterMassRecord"
+      ],
+      "reads": [
+        "ExerciseSessionRecord",
+        "SleepSessionRecord (stages, duration)",
+        "HeightRecord",
+        "HeartRateVariabilityRmssdRecord",
+        "RestingHeartRateRecord",
+        "HeartRateRecord",
+        "OxygenSaturationRecord",
+        "WeightRecord",
+        "BodyWaterMassRecord",
+        "BodyTemperatureRecord",
+        "BodyFatRecord",
+        "BloodPressureRecord",
+        "BloodGlucoseRecord",
+        "RespiratoryRateRecord"
+      ],
+      "granularity": "Not stated.",
+      "latency": "Not stated.",
+      "quirks": [
+        "vendor-doc: only one Android health app connection at a time",
+        "Cronometer writes back biometrics it also reads (weight, HR, BP, glucose), so with read and write both on it can echo another app's readings as new Cronometer records",
+        "community: another nutrition app's migration guide advises enabling only Cronometer's write permission to avoid sync loops",
+        "community: reports of weight unit mix-ups (lb shown as kg) and sync breaking after updates"
+      ],
+      "refs": [
+        {
+          "url": "https://cronometer.com/blog/health-connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://support.cronometer.com/hc/en-us/articles/22731903751316-Health-Connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://forums.cronometer.com/discussion/7113/cronometer-crashes-when-connected-to-health-connect",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "The lists come from Cronometer's Feb 2024 blog. The support article returned HTTP 403 to fetching, and its partial excerpt differs slightly from the blog."
+    },
+    {
+      "name": "MacroFactor",
+      "vendor": "Stronger By Science Technologies",
+      "devices": [],
+      "writes": [
+        "NutritionRecord",
+        "WeightRecord"
+      ],
+      "reads": [
+        "NutritionRecord (daily calories, macros, micros)",
+        "WeightRecord",
+        "StepsRecord"
+      ],
+      "granularity": "Reads nutrition as daily totals. Write granularity is not stated.",
+      "latency": "Pulls up to 30 days back on first connect, then syncs from the current day. A sync can be forced by over-scrolling the food log or dashboard.",
+      "quirks": [
+        "vendor-doc: source priority favours manual entry over Health Connect for weight and nutrition",
+        "reading and writing nutrition at once can re-import its own entries if another nutrition app echoes them"
+      ],
+      "refs": [
+        {
+          "url": "https://macrofactor.com/version-2-9-3/",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://help.macrofactorapp.com/en/articles/65-connect-health-connect-apple-health-or-fitbit",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://help.macrofactorapp.com/en/articles/56-weight-or-nutrition-source-priority",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "Steps as a source is shown on the source-priority page. Whether nutrition export to Health Connect is per-food or daily isn't documented."
+    },
+    {
+      "name": "Mi Fitness",
+      "vendor": "Xiaomi",
+      "devices": [
+        "Xiaomi Smart Band 8/9/10",
+        "Xiaomi / Redmi watches"
+      ],
+      "writes": [
+        "Steps and activity reported by integrators; full list unverified"
+      ],
+      "reads": [],
+      "granularity": "Unknown.",
+      "latency": "community: writes only when the band syncs to the phone over Bluetooth, not in real time.",
+      "quirks": [
+        "vendor-doc: Xiaomi FAQs confirm third-party sync and require Mi Fitness cloud sync, but do not name Health Connect or list types",
+        "community: stress data is not exposed",
+        "community: missing data is often a broken band-to-app sync rather than a Health Connect issue"
+      ],
+      "refs": [
+        {
+          "url": "https://www.mi.com/global/support/faq/details/KA-517372/",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://beyondifttt.blogspot.com/2025/10/trying-to-link-mi-fitness-app-with.html",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "community",
+      "notes": "Zepp Life (old Mi Fit) is separate and being folded into Mi Fitness."
+    },
+    {
+      "name": "Huawei Health",
+      "vendor": "Huawei",
+      "devices": [
+        "Huawei Watch GT / Watch / Band"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "n/a",
+      "latency": "n/a",
+      "quirks": [
+        "community: no native Health Connect integration reported as of 2026 (Huawei uses its own HMS Health Kit)",
+        "data reaches Health Connect only through bridges such as Health Sync, and only for the subset Huawei exposes (FitnessSyncer notes no BP, glucose, SpO2 or temperature outside China)"
+      ],
+      "refs": [
+        {
+          "url": "https://www.fitmesh.fit/en/blog/huawei-health-health-connect-sync",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://fitnesssyncer.com/support/huawei-health",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": "No Huawei statement either way. The 'no native support' claim comes from a competing sync vendor."
+    },
+    {
+      "name": "Zepp (Amazfit)",
+      "vendor": "Zepp Health",
+      "devices": [
+        "Amazfit watches and bands (including Helio Strap, Helio Ring) via the Zepp app"
+      ],
+      "writes": [
+        "StepsRecord (community)",
+        "HeartRateRecord (community)",
+        "SleepSessionRecord (community)",
+        "ActiveCaloriesBurnedRecord / TotalCaloriesBurnedRecord (community; which one unverified)",
+        "WeightRecord (press)",
+        "ExerciseSessionRecord (community: third-party readers list workouts; unverified)",
+        "DistanceRecord (inference: GPS/step workouts only)",
+        "BloodPressureRecord (press, unverified)"
+      ],
+      "reads": [],
+      "granularity": "Unverified. Heart-rate sample rate depends on the device and its continuous-HR setting (community); no source gives it.",
+      "latency": "Writes when the band syncs to the Zepp app over Bluetooth, periodically or when Zepp is opened (community): minutes to hours.",
+      "quirks": [
+        "press (Jan 2025): up to 26 data types, all or per-type, under Profile > 3rd-party account linking > Health Connect",
+        "press/community: write-only; Zepp reads nothing from Health Connect",
+        "unverified: exercise-type mapping (strength, indoor cycling) and HR sample rate; confirm with the checklist in sources.md",
+        "reviews: Helio Strap automatic workout detection is unreliable; start workouts manually",
+        "inference: Helio Strap has no GPS, so no route and little or no distance indoors",
+        "PAI and readiness scores stay in Zepp (not Health Connect types)",
+        "community: Samsung Health does not pick up Zepp data from Health Connect"
+      ],
+      "refs": [
+        {
+          "url": "https://gadgetsandwearables.com/2025/01/24/zepp-health-connect/",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.notebookcheck.net/Amazfit-smartwatches-get-new-Health-Connect-data-sync-feature.951489.0.html",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.fitmesh.fit/en/blog/xiaomi-amazfit-health-connect-data-dashboard",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://haid.app/en/docs/integrations/amazfit",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://wellnessproject.ai/guides/zepp-sync",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.wareable.com/fitness-trackers/amazfit-helio-strap-review",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.androidauthority.com/amazfit-helio-strap-review-3570632",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.tomsguide.com/wellness/fitness-trackers/amazfit-helio-strap-review",
+          "checked": "2026-12-01",
+          "kind": "community"
+        },
+        {
+          "url": "https://support.amazfit.com/en/amazfit_bip_5/docs/MRugdoNZdoPr9ux1NV6cNxhPnLf",
+          "checked": "2026-12-01",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "community",
+      "notes": "No vendor list of Health Connect record types; every type is community-reported or inferred. Use the device checklist in sources.md."
+    },
+    {
+      "name": "COROS",
+      "vendor": "COROS",
+      "devices": [
+        "COROS PACE / APEX / VERTIX / DURA"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "Unknown.",
+      "latency": "Unknown.",
+      "quirks": [
+        "vendor-doc: COROS lists Health Connect among its third-party sync partners (Profile > Settings > 3rd Party Apps), but publishes no data list"
+      ],
+      "refs": [
+        {
+          "url": "https://support.coros.com/hc/en-us/articles/360040256531",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": "The integration exists per the vendor; the record types are unverified."
+    },
+    {
+      "name": "Suunto",
+      "vendor": "Suunto",
+      "devices": [
+        "Suunto Race / Vertical / 9 Peak / Run"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "Unknown.",
+      "latency": "Unknown.",
+      "quirks": [
+        "community: forum users relied on Health Sync for Google Fit and Samsung Health; one integrator describes a 'save to Health Connect' setting"
+      ],
+      "refs": [
+        {
+          "url": "https://sahha.ai/integrations/in/suunto",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://forum.suunto.com/topic/9207/connection-to-health-sync",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": "No Suunto statement found."
+    },
+    {
+      "name": "Wahoo",
+      "vendor": "Wahoo",
+      "devices": [
+        "ELEMNT bike computers",
+        "KICKR trainers",
+        "TICKR"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "Unknown.",
+      "latency": "Unknown.",
+      "quirks": [
+        "community: a 'Sync to Health Connect' option is reported in the Wahoo/ELEMNT app, inconsistently visible; the old Google Fit sync is obsolete"
+      ],
+      "refs": [
+        {
+          "url": "https://wahoox.forum.wahoofitness.com/t/google-connection/31182",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://sahha.ai/integrations/in/wahoo",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": ""
+    },
+    {
+      "name": "Kinomap",
+      "vendor": "Kinomap",
+      "devices": [
+        "connected trainers, treadmills, rowers"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "Unknown.",
+      "latency": "Unknown.",
+      "quirks": [],
+      "refs": [],
+      "confidence": "unverified",
+      "notes": "No source found mentioning Kinomap and Health Connect."
+    },
+    {
+      "name": "iFit (NordicTrack, ProForm)",
+      "vendor": "iFIT",
+      "devices": [
+        "NordicTrack / ProForm / Freemotion equipment"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "n/a",
+      "latency": "n/a",
+      "quirks": [
+        "vendor-doc: iFit's integrations page lists Apple Health, Garmin Connect, Google Fit and Strava, not Health Connect; Android users can route via Strava (time, distance and calories only, GPS activities only)"
+      ],
+      "refs": [
+        {
+          "url": "https://www.ifit.com/blog/connect-ifit-to-your-favorite-fitness-apps/",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "No native Health Connect support as of the vendor page. Note that indoor treadmill workouts relayed through Strava may be excluded by Strava's GPS-only rule."
+    },
+    {
+      "name": "Concept2 ErgData",
+      "vendor": "Concept2",
+      "devices": [
+        "RowErg / SkiErg / BikeErg with PM5"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "n/a",
+      "latency": "n/a",
+      "quirks": [
+        "Apple Health integration is documented on iOS; no Android Health Connect integration found. Workouts reach other platforms via the Concept2 Online Logbook (Strava, Garmin Connect)"
+      ],
+      "refs": [
+        {
+          "url": "https://apps.apple.com/app/id561716382",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": ""
+    },
+    {
+      "name": "Hevy",
+      "vendor": "Hevy",
+      "devices": [],
+      "writes": [
+        "ExerciseSessionRecord (strength workouts)",
+        "ActiveCaloriesBurnedRecord (per one integrator; disputed)"
+      ],
+      "reads": [
+        "WeightRecord"
+      ],
+      "granularity": "Per-workout summary: type, duration, possibly energy. Sets, reps and loads stay in Hevy.",
+      "latency": "Unknown; presumably on workout save.",
+      "quirks": [
+        "community: FitnessSyncer says Hevy records no calories or heart rate, which contradicts the active-energy claim"
+      ],
+      "refs": [
+        {
+          "url": "https://sahha.ai/integrations/hevy/",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://www.fitnesssyncer.com/support/hevy",
+          "checked": "2026-11-30",
+          "kind": "community"
+        },
+        {
+          "url": "https://help.hevyapp.com/hc/en-us/articles/34895971528727-How-to-Connect-to-MyFitnessPal-Apple-Health-Health-Connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "community",
+      "notes": "Hevy's help article confirms the Health Connect link (used to relay to MyFitnessPal) but its data list was not read."
+    },
+    {
+      "name": "Strong",
+      "vendor": "Strong Fitness",
+      "devices": [],
+      "writes": [],
+      "reads": [],
+      "granularity": "Unknown.",
+      "latency": "Unknown.",
+      "quirks": [],
+      "refs": [],
+      "confidence": "unverified",
+      "notes": "No source found. Do not confuse it with StrongLifts, listed separately."
+    },
+    {
+      "name": "StrongLifts",
+      "vendor": "StrongLifts",
+      "devices": [],
+      "writes": [
+        "ExerciseSessionRecord",
+        "TotalCaloriesBurnedRecord / ActiveCaloriesBurnedRecord",
+        "WeightRecord"
+      ],
+      "reads": [],
+      "granularity": "Per-workout summary.",
+      "latency": "Unknown.",
+      "quirks": [],
+      "refs": [
+        {
+          "url": "https://support.stronglifts.com/article/158-health-connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "Seen via a search excerpt of the vendor page (workouts, duration, calories, body weight). Which calorie record it uses is not stated."
+    },
+    {
+      "name": "OMRON connect",
+      "vendor": "OMRON Healthcare",
+      "devices": [
+        "OMRON Bluetooth blood-pressure monitors"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "n/a",
+      "latency": "n/a",
+      "quirks": [
+        "vendor-doc: OMRON documents Google Fit (reading BP and steps from Fit, US/CAN/EMEA app) and says it does not read from Samsung Health; nothing found on Health Connect"
+      ],
+      "refs": [
+        {
+          "url": "https://omronhealthcare.com/support/?spid=23701",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": "Health Connect support is unverified. BP cuff users may get BloodPressureRecord only via Samsung Health manual entry, Cronometer, or bridges."
+    },
+    {
+      "name": "Renpho Health",
+      "vendor": "Renpho",
+      "devices": [
+        "Renpho smart scales"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "n/a",
+      "latency": "n/a",
+      "quirks": [
+        "Apple Health sync is documented (weight, body fat, BMI, lean mass); a 'Google Health integration (replacing Fitbit)' appears in release notes, but nothing names Health Connect"
+      ],
+      "refs": [
+        {
+          "url": "https://apps.apple.com/app/id1543340610",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": ""
+    },
+    {
+      "name": "eufyLife",
+      "vendor": "Anker / eufy",
+      "devices": [
+        "eufy Smart Scale P2 / P3 series"
+      ],
+      "writes": [
+        "Weight and body composition via Health Connect (types not listed)"
+      ],
+      "reads": [],
+      "granularity": "Per weigh-in (presumed); not stated.",
+      "latency": "Not stated.",
+      "quirks": [
+        "vendor-doc: eufy frames Health Connect as the required route to Google Fit, so the integration predates Fit's retirement",
+        "vendor-doc: only the main user's data syncs; other household members need their own accounts"
+      ],
+      "refs": [
+        {
+          "url": "https://service.eufy.com/article-description/Is-it-possible-to-sync-data-with-other-apps-like-Apple-Health-Google-Fit-Fitbit-etc-1618458383135",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "The vendor confirms the Health Connect link exists; the exact record types are unverified."
+    },
+    {
+      "name": "Dexcom",
+      "vendor": "Dexcom",
+      "devices": [
+        "Dexcom G6 (Android app 1.11.0+)",
+        "G7 / ONE+ / Stelo (unconfirmed)"
+      ],
+      "writes": [
+        "BloodGlucoseRecord"
+      ],
+      "reads": [],
+      "granularity": "Raw CGM series (every reading), delayed.",
+      "latency": "vendor-doc: shared with a 3-hour delay, never real-time.",
+      "quirks": [
+        "vendor-doc: the US FAQ covers only the G6 Android app; G7 support depends on system and phone per regional FAQs",
+        "community: a G7 user reports timestamps offset by 6 hours in Health Connect (seen in Samsung Health)",
+        "Samsung Health and MyFitnessPal read Dexcom glucose from Health Connect and may re-write it (Samsung writes BloodGlucoseRecord too)"
+      ],
+      "refs": [
+        {
+          "url": "https://www.dexcom.com/en-us/faqs/can-i-share-glucose-data-with-google-health-connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://www.dexcom.com/en-gb/faqs/how-do-i-share-my-glucose-data-s-health-app",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        },
+        {
+          "url": "https://us.community.samsung.com/t5/Samsung-Apps-and-Services/Samsung-Health-Offset-on-Glucose-readings-from-Dexcom-G7-via/m-p/3014578",
+          "checked": "2026-11-30",
+          "kind": "community"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": ""
+    },
+    {
+      "name": "FreeStyle Libre (LibreLink / Libre app)",
+      "vendor": "Abbott",
+      "devices": [
+        "FreeStyle Libre 2 / 3"
+      ],
+      "writes": [],
+      "reads": [],
+      "granularity": "n/a",
+      "latency": "n/a",
+      "quirks": [
+        "No Abbott statement of Health Connect support found. Abbott says LibreLink data is stored and visible through LibreView (its cloud)"
+      ],
+      "refs": [
+        {
+          "url": "https://www.freestyle.abbott/ie-en/FSL-2_Products/connected-care.html",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "unverified",
+      "notes": "Treat Libre as not writing glucose to Health Connect until Abbott says otherwise. Third-party apps (for example xDrip+, Juggluco) are outside this list and unverified."
+    },
+    {
+      "name": "Gadgetbridge",
+      "vendor": "Gadgetbridge (open source)",
+      "devices": [
+        "many cheap bands and watches (Mi Band, Amazfit, Huawei, Pebble and others) without vendor apps"
+      ],
+      "writes": [
+        "StepsRecord",
+        "DistanceRecord",
+        "ActiveCaloriesBurnedRecord",
+        "HeartRateRecord",
+        "OxygenSaturationRecord",
+        "BloodGlucoseRecord"
+      ],
+      "reads": [],
+      "granularity": "Per-sample series as recorded by the device.",
+      "latency": "After each device sync.",
+      "quirks": [
+        "only types the paired device actually records"
+      ],
+      "refs": [
+        {
+          "url": "https://gadgetbridge.org/basics/integrations/health-connect/",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "Read via a search excerpt of the project's own docs."
+    },
+    {
+      "name": "FitnessSyncer",
+      "vendor": "FitnessSyncer",
+      "devices": [
+        "cloud bridge between many services, including Huawei, Withings, WHOOP, Hevy, Zepp"
+      ],
+      "writes": [
+        "User-selected types"
+      ],
+      "reads": [
+        "User-selected types"
+      ],
+      "granularity": "Depends on source.",
+      "latency": "Manual 'Sync' or scheduled sync on Wi-Fi.",
+      "quirks": [
+        "another bridge that re-writes vendor data under its own package; same duplication risk as Health Sync"
+      ],
+      "refs": [
+        {
+          "url": "https://www.fitnesssyncer.com/support/google-health-connect",
+          "checked": "2026-11-30",
+          "kind": "vendor-doc"
+        }
+      ],
+      "confidence": "vendor-doc",
+      "notes": "Its type list was not fully read."
+    }
+  ]
+}

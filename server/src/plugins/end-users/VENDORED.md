@@ -3,16 +3,16 @@
 | | |
 |---|---|
 | Upstream | https://github.com/strapi/strapi, `packages/plugins/end-users` (draft PR strapi/strapi#28503) |
-| Commit | `898ca17fdc380f670f306be159b15cd4ef13f123` |
-| Vendored on | 2026-11-28 |
+| Commit | `1677faee8a888398519c2e721228bb596101efc9` |
+| Vendored on | 2026-12-01 (re-vendored from `898ca17`; the only change upstream was `publishConfig` in `package.json`) |
 | License | MIT Expat (see `LICENSE`; the folder has no `ee/` directory) |
 | Local patches | **none**. Every file here is byte-for-byte the upstream folder at that commit. |
 
 ## How it was fetched
 
 ```bash
-gh api repos/strapi/strapi/tarball/898ca17fdc380f670f306be159b15cd4ef13f123 > strapi.tgz
-tar -xzf strapi.tgz strapi-strapi-898ca17/packages/plugins/end-users
+gh api repos/strapi/strapi/tarball/1677faee8a888398519c2e721228bb596101efc9 > strapi.tgz
+tar -xzf strapi.tgz strapi-strapi-1677fae/packages/plugins/end-users
 ```
 
 The whole folder was copied, tests and dev scripts included, so a diff against upstream is empty.
