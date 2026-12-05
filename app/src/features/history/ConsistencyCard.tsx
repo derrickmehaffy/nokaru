@@ -11,11 +11,14 @@ import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import type { Units } from '@nokaru/shared';
+
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { caption, fonts, label, sectionLabel } from '@/theme/type';
+import { MonthReviewRow } from '@/features/progress/MonthReview';
 import { Icon } from '@/ui/Icon';
 import { consistencyCopy as copy, dayLabel, factLine, marksOn, MARKS, monthGrid, monthOf, monthSpan, monthTitle, shiftMonth, shownDay, type Mark } from './consistency';
 import { monthMarks } from './queries';
@@ -30,7 +33,7 @@ const MARK_ICON: Record<Mark, string> = {
 
 const TABLES = ['workout_sessions', 'activity_sessions', 'meal_entries', 'check_ins', 'day_offs'] as const;
 
-export function ConsistencyCard({ db, today, startDate }: { db: Db; today: string; startDate: string | null }) {
+export function ConsistencyCard({ db, today, startDate, units }: { db: Db; today: string; startDate: string | null; units: Units }) {
   const { t } = useTheme();
   const router = useRouter();
   const first = monthOf(startDate && startDate <= today ? startDate : today);
@@ -129,6 +132,8 @@ export function ConsistencyCard({ db, today, startDate }: { db: Db; today: strin
           {fact}
         </Text>
       ) : null}
+      {/* Month in review (owner decision 2026-12-03): the shown month's workouts, bests and trend */}
+      <MonthReviewRow key={month} db={db} month={month} today={today} startDate={startDate} units={units} />
     </View>
   );
 }
