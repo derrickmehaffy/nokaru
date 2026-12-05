@@ -984,7 +984,7 @@ export type SomethingHurt = z.infer<typeof SomethingHurt>;
  * no control characters, bidi overrides or line separators (the same set the connector strips).
  */
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
-const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+export const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
 export const ROUTINE_NAME_MAX = 60;
 export const RoutineName = z
   .string()

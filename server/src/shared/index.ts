@@ -1,5 +1,6 @@
 export * from './checkin';
 export * from './dates';
+export * from './food-profile';
 export * from './gym';
 export * from './label';
 export * from './portion';
