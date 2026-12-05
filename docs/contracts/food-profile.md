@@ -185,6 +185,10 @@ its tests:
   noodles, mayo; `fish` → fish sauce). A minor match sorts lower and never leaves a recipe out.
 - Phrases match as **whole words**, ignoring case, with an optional plural `s`/`es` on each word.
   A line is lowercased and folded (`toLocaleLowerCase('und')`) first.
+- **The order is fixed: `exclude`, then `minor`, then `include`.** Excluded phrases are removed
+  from the line first, then minor phrases are found and removed, then include phrases are matched
+  on what's left. "Dry egg noodles" is a minor `eggs` match and "low-sodium beef broth" a minor
+  `beef` match only because `minor` runs before `include` (QA 3 on #669).
 - The first table, checked against today's library (150 recipes):
 
 | Item | include | exclude | minor |
@@ -283,9 +287,15 @@ as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
      only), never cached outside the user's own phone, never sent to the model provider in v1.
    - **Deletion:** the type joins `OWNED_UIDS` in `server/src/lib/account-data.ts` and is
      hard-deleted with the account.
-   - **Export:** there's no server export. The app builds it from what it has synced (my-foods.md
-     §4), so the app's export includes the food profile from `GET`. That's in App 3's part of the
-     build.
+   - **Export: a later item, not part of this build.** There's no server export, and the app has
+     no export yet either (my-foods.md §4). Security ruled that `foodProfile: true` may turn on
+     before it exists, on three conditions:
+     1. no privacy text says the food profile is exported until it is (the line below doesn't);
+     2. the form shows the user every stored answer, including avoided items, their scope, notes
+        and values the app doesn't know: that's the user's view of what's kept until there's an
+        export;
+     3. the export item, when built, includes the food profile from `GET`, and the export test
+        from §8a moves there.
    - **Site privacy page:** this line, under what's stored, **live before the app release that
      shows the form** (as #595 is for #601). Site words it; the facts it must keep are:
 
@@ -300,8 +310,9 @@ as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
 
 ## 8a. Build conditions (Security, on #669)
 
-- **Owner-scoped**, on the account-deletion list (`OWNED_UIDS`) and in the app's export (§8.5),
-  with tests for all three.
+- **Owner-scoped** and on the account-deletion list (`OWNED_UIDS`), with tests for both. The app's
+  export, and its test, are the later export item (§8.5).
+- **Every stored answer is shown** on the form's summary (§8.5, condition 2).
 - **Ranking matches on tokens, or escapes any RegExp it builds from an `avoid` item**, so a user's
   text is never a pattern.
 - **No control characters in `avoid[].item` or `notes`.** Per Server, the server refuses them
