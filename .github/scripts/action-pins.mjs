@@ -2,7 +2,7 @@
 // sha. A tag can be moved to other code; a 40-hex sha can't (Security OA-002, Actions hardening).
 // It also fails when an actions/checkout step doesn't set persist-credentials explicitly: `false`,
 // or `true` with a same-line `# persist: <reason>` (release-prepare pushes with it). And it fails when
-// a workflow other than qa-gate.yml and promotion.yml mentions pull_request_target.
+// a workflow other than qa-gate.yml and promotion.yml uses pull_request_target, or could spell it.
 // Run: node .github/scripts/action-pins.mjs   (scans .github/workflows and .github/actions)
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -106,20 +106,92 @@ export function yamlFiles(dir) {
  */
 export const PR_TARGET_ALLOWED = ['.github/workflows/qa-gate.yml', '.github/workflows/promotion.yml'];
 
+const PR_TARGET = /\bpull_request_target\b/;
+
+// YAML double-quoted escapes (YAML 1.2 §5.7), enough to see what a quoted key spells
+const ESCAPES = { 0: '\0', a: '\x07', b: '\b', t: '\t', '\t': '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b', ' ': ' ', '"': '"', '/': '/', '\\': '\\', N: '\x85', _: '\xa0', L: ' ', P: ' ' };
+
+/** The text of a double-quoted YAML scalar's body, escapes decoded (an unknown escape keeps its character). */
+export function unescapeDouble(body) {
+  return body.replace(/\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|[\s\S])/g, (_, e) =>
+    /^[xuU]./.test(e) ? String.fromCodePoint(parseInt(e.slice(1), 16)) : (ESCAPES[e] ?? e));
+}
+
 /**
- * The non-comment lines of one workflow's text that mention `pull_request_target`, as `{ line }`.
- * Any mention counts, in any trigger form (block, flow list, scalar), so the check fails closed; a
- * trailing comment saying "never pull_request_target" is reported too: put it on its own line.
+ * One line's quoting, read outside block scalars: the bodies of the double-quoted scalars on it, and
+ * whether a double-quoted scalar is still open at the end of the line. A quote opens a scalar only
+ * where a scalar can start (the line's start, or after `:`, `-`, `?`, `[`, `{`, `,`), so quotes inside
+ * a plain value (`run: echo "x"`) are read as text. A `#` after a space, outside quotes, ends the line.
+ */
+export function quoting(raw) {
+  const bodies = [];
+  let i = 0;
+  let canStart = true; // at a place where a scalar may begin
+  while (i < raw.length) {
+    const c = raw[i];
+    if (c === ' ' || c === '\t') {
+      i += 1;
+      continue;
+    }
+    if (c === '#' && (i === 0 || /\s/.test(raw[i - 1]))) break;
+    if (canStart && c === '"') {
+      let j = i + 1;
+      while (j < raw.length && raw[j] !== '"') j += raw[j] === '\\' ? 2 : 1;
+      if (j >= raw.length) return { bodies: [...bodies, raw.slice(i + 1)], open: true };
+      bodies.push(raw.slice(i + 1, j));
+      i = j + 1;
+      canStart = false;
+      continue;
+    }
+    if (canStart && c === "'") {
+      let j = i + 1;
+      while (j < raw.length && !(raw[j] === "'" && raw[j + 1] !== "'")) j += raw[j] === "'" ? 2 : 1;
+      if (j >= raw.length) return { bodies, open: false }; // a single-quoted scalar can't spell the name across lines
+      i = j + 1;
+      canStart = false;
+      continue;
+    }
+    canStart = ':-?[{,'.includes(c);
+    i += 1;
+  }
+  return { bodies, open: false };
+}
+
+// `key: |`, `- >-`, `run: |2`: the line ends in a block scalar indicator (after a space)
+const BLOCK_HEADER = /(?:^|\s)[|>][1-9+-]{0,2}\s*(?:#.*)?$/;
+
+/**
+ * The lines of one workflow's text that use `pull_request_target`, or could spell it, as
+ * `{ line, problem }`. It fails closed, so a third workflow can't reach the event by a spelling the
+ * check doesn't read (Security, #682):
+ * - any non-comment line naming it, in any form (block, flow list, scalar, a trailing comment):
+ *   put a comment that only names the event on its own `#` line;
+ * - a double-quoted scalar whose escapes decode to it (`"pull_request_target"`);
+ * - a double-quoted scalar that continues on the next line, outside block scalars (`run: |`), since
+ *   an escaped line break joins its lines with no space.
  */
 export function prTargetLines(text) {
   const found = [];
+  let block = null; // inside a block scalar: { parent, indent }
   text.split(/\r?\n/).forEach((raw, i) => {
-    if (!/^\s*#/.test(raw) && /\bpull_request_target\b/.test(raw)) found.push({ line: i + 1 });
+    const line = i + 1;
+    const ind = indentOf(raw);
+    if (block && raw.trim() !== '') {
+      if (block.indent === null && ind > block.parent) block.indent = ind;
+      if (block.indent === null || ind < block.indent) block = null;
+    }
+    const comment = /^\s*#/.test(raw);
+    if (!comment && PR_TARGET.test(raw)) return found.push({ line, problem: 'mentions pull_request_target' });
+    if (block || comment) return;
+    const { bodies, open } = quoting(raw);
+    if (bodies.some((b) => PR_TARGET.test(unescapeDouble(b)))) return found.push({ line, problem: 'spells pull_request_target with escapes' });
+    if (open) return found.push({ line, problem: 'has a double-quoted string that continues on the next line: keep it on one line' });
+    if (BLOCK_HEADER.test(raw)) block = { parent: ind, indent: null };
   });
   return found;
 }
 
-/** Workflows outside PR_TARGET_ALLOWED that mention `pull_request_target`, as `{ file, line }`. */
+/** Workflows outside PR_TARGET_ALLOWED that use, or could spell, `pull_request_target`, as `{ file, line, problem }`. */
 export function scanPrTarget(root) {
   return yamlFiles(join(root, '.github/workflows'))
     .map((file) => ({ file, rel: relative(root, file).split(sep).join('/') }))
@@ -163,7 +235,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   for (const { file, line, problem } of checkouts) console.error(`${file}:${line} actions/checkout ${problem}`);
   if (checkouts.length > 0) console.error(`${checkouts.length} checkout step(s) must set persist-credentials: false (or true with "# persist: <reason>")`);
   const prTarget = scanPrTarget(root);
-  for (const { file, line } of prTarget) console.error(`${file}:${line} mentions pull_request_target`);
+  for (const { file, line, problem } of prTarget) console.error(`${file}:${line} ${problem}`);
   if (prTarget.length > 0) {
     console.error(`Only ${PR_TARGET_ALLOWED.join(' and ')} may use pull_request_target (docs/ops/actions-policy.md).`);
     console.error('Use pull_request; a comment that only names the event goes on its own # line.');

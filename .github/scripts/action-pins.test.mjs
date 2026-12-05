@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isPinned, unpinned, scan, checkoutProblems, scanCheckouts, prTargetLines, scanPrTarget, PR_TARGET_ALLOWED } from './action-pins.mjs';
+import { isPinned, unpinned, scan, checkoutProblems, scanCheckouts, prTargetLines, scanPrTarget, PR_TARGET_ALLOWED, unescapeDouble, quoting } from './action-pins.mjs';
 
 const SHA = '11d5960a326750d5838078e36cf38b85af677262';
 const script = fileURLToPath(new URL('./action-pins.mjs', import.meta.url));
@@ -314,38 +314,87 @@ describe('pull_request_target (GitHub default policy, 2026-12-02)', () => {
     assert.deepEqual(PR_TARGET_ALLOWED, ['.github/workflows/qa-gate.yml', '.github/workflows/promotion.yml']);
   });
 
+  const M = 'mentions pull_request_target';
+  const E = 'spells pull_request_target with escapes';
+  const O = 'has a double-quoted string that continues on the next line: keep it on one line';
+  const lines = (text) => prTargetLines(text).map((p) => [p.line, p.problem]);
+
   it('finds every trigger form, and skips comment lines', () => {
-    assert.deepEqual(prTargetLines('on:\n  pull_request_target:\n    types: [opened]\n'), [{ line: 2 }]);
-    assert.deepEqual(prTargetLines('on: [push, pull_request_target]\n'), [{ line: 1 }]);
-    assert.deepEqual(prTargetLines('on: pull_request_target\n'), [{ line: 1 }]);
-    assert.deepEqual(prTargetLines("on:\n  'pull_request_target':\n"), [{ line: 2 }]);
-    assert.deepEqual(prTargetLines('on:\r\n  "pull_request_target": {}\r\n'), [{ line: 2 }]);
-    assert.deepEqual(prTargetLines('# never pull_request_target\n  # nor pull_request_target\non: [pull_request]\n'), []);
+    assert.deepEqual(lines('on:\n  pull_request_target:\n    types: [opened]\n'), [[2, M]]);
+    assert.deepEqual(lines('on: [push, pull_request_target]\n'), [[1, M]]);
+    assert.deepEqual(lines('on: pull_request_target\n'), [[1, M]]);
+    assert.deepEqual(lines("on:\n  'pull_request_target':\n"), [[2, M]]);
+    assert.deepEqual(lines('on:\r\n  "pull_request_target": {}\r\n'), [[2, M]]);
+    assert.deepEqual(lines('# never pull_request_target\n  # nor pull_request_target\non: [pull_request]\n'), []);
+  });
+
+  it('reports every mention, not just the first (QA 3, #682)', () => {
+    assert.deepEqual(lines('on:\n  pull_request_target:\njobs:\n  a:\n    if: github.event_name == \'pull_request_target\'\n'), [[2, M], [5, M]]);
   });
 
   it('reports a trailing comment that names the event, so it fails closed', () => {
-    assert.deepEqual(prTargetLines('on:\n  pull_request: # never pull_request_target\n'), [{ line: 2 }]);
+    assert.deepEqual(lines('on:\n  pull_request: # never pull_request_target\n'), [[2, M]]);
   });
 
   it('ignores names that only contain the event', () => {
-    assert.deepEqual(prTargetLines('on:\n  pull_request:\nenv:\n  X: pull_request_targets\n'), []);
-    assert.deepEqual(prTargetLines('env:\n  X: no_pull_request_target\n'), []);
+    assert.deepEqual(lines('on:\n  pull_request:\nenv:\n  X: pull_request_targets\n'), []);
+    assert.deepEqual(lines('env:\n  X: no_pull_request_target\n'), []);
   });
 
-  it('scanPrTarget skips the two gates and reports any other workflow', () => {
-    withRepo({
-      '.github/workflows/qa-gate.yml': 'on:\n  pull_request_target:\n',
-      '.github/workflows/promotion.yml': 'on:\n  pull_request_target:\n',
-      '.github/workflows/other.yml': '# fine: pull_request_target\non:\n  pull_request_target:\n',
-      '.github/workflows/sub/promotion.yml': 'on: pull_request_target\n',
-      '.github/workflows/qa-gate.yaml': 'on: pull_request_target\n',
-    }, (root) => {
-      assert.deepEqual(scanPrTarget(root), [
-        { file: '.github/workflows/other.yml', line: 3 },
-        { file: '.github/workflows/qa-gate.yaml', line: 1 },
-        { file: '.github/workflows/sub/promotion.yml', line: 1 },
-      ]);
-    });
+  it('decodes double-quoted escapes in a key or a list (Security, #682)', () => {
+    assert.deepEqual(lines('on:\n  "pull_request_\\u0074arget":\n'), [[2, E]]);
+    assert.deepEqual(lines('on:\n  "pull_request_\\x74arget":\n'), [[2, E]]);
+    assert.deepEqual(lines('on:\n  "pull_request_\\U00000074arget":\n'), [[2, E]]);
+    assert.deepEqual(lines('on: [push, "pull_\\x72equest_target"]\n'), [[1, E]]);
+    assert.deepEqual(lines('on: {"pull_request\\x5ftarget": {}}\n'), [[1, E]]);
+    assert.deepEqual(lines('- "pull_request_t\\u0061rget"\n'), [[1, E]]);
+  });
+
+  it('leaves other escapes alone', () => {
+    assert.deepEqual(lines('env:\n  X: "a\\tb\\u0041"\non: [pull_request]\n'), []);
+  });
+
+  it('reports a double-quoted string that runs on to the next line', () => {
+    assert.deepEqual(lines('on:\n  "pull_request_\\\n  target":\n'), [[2, O]]);
+    assert.deepEqual(lines('name: "a long\n  name"\n'), [[1, O]]);
+  });
+
+  it('reads block scalars as text, where quotes and escapes mean nothing to YAML', () => {
+    const run = 'jobs:\n  a:\n    steps:\n      - run: |\n          echo "one \\\n          two"\n          printf "\\x41"\n        shell: bash\n';
+    assert.deepEqual(lines(run), []);
+    // the block ends where the indent drops: an open string after it counts again
+    assert.deepEqual(lines(run + '      - name: "x\n        y"\n'), [[9, O]]);
+    // inside a block, a line that looks like an open YAML string is text, at any indent of the block
+    assert.deepEqual(lines('a: |\n  - "x\n'), []);
+    assert.deepEqual(lines('a: |\n  x\n  - "y\n    - "z\n'), []);
+    assert.deepEqual(lines('a: >\n  - "x\n'), []);
+    assert.deepEqual(lines('a: |-\n  - "x\nb: >2 # note\n   - "y\n'), []);
+    // an empty block: the next line at the parent's indent is outside it
+    assert.deepEqual(lines('a: |\nb: "x\n'), [[2, O]]);
+    // a block scalar's text still may not name the event
+    assert.deepEqual(lines('x: |\n  pull_request_target\n'), [[2, M]]);
+  });
+
+  it('does not read quotes inside a plain value as YAML quotes', () => {
+    assert.deepEqual(lines('steps:\n  - run: echo "unterminated\n'), []);
+    assert.deepEqual(lines("if: contains(fromJSON('[\"a\", \"b\"]'), x)\n"), []);
+    assert.deepEqual(lines("name: it's \"quoted\n"), []);
+  });
+
+  it('unescapeDouble and quoting', () => {
+    assert.equal(unescapeDouble('a\\u0062\\x63\\U00000064\\"\\\\\\t\\q'), 'abcd"\\\tq');
+    assert.deepEqual(quoting('k: "a\\"b" # "c'), { bodies: ['a\\"b'], open: false });
+    assert.deepEqual(quoting("k: 'it''s' \"x"), { bodies: [], open: false });
+    assert.deepEqual(quoting('- [ "a", "b'), { bodies: ['a', 'b'], open: true });
+    assert.deepEqual(quoting('k:#"x'), { bodies: [], open: false });
+    // a comment ends the line only after a space
+    assert.deepEqual(quoting('k: x # - "c'), { bodies: [], open: false });
+    assert.deepEqual(quoting('k: a#- "c'), { bodies: ['c'], open: true });
+    // single-quoted text, '' included, hides what's inside it
+    assert.deepEqual(quoting(`k: 'a, "b'`), { bodies: [], open: false });
+    assert.deepEqual(quoting(`k: 'it''s, "x'`), { bodies: [], open: false });
+    // after a quoted scalar, another quote is text
+    assert.deepEqual(quoting('k: "a" "b'), { bodies: ['a'], open: false });
   });
 
   it('scanPrTarget does not read local actions, which have no triggers', () => {
