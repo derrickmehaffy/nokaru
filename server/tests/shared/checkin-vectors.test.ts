@@ -42,8 +42,8 @@ const vectors = JSON.parse(
 const rows = <I>(cases: Case<I>[]) => cases.map((c, i) => [c.name ?? `#${i + 1} ${JSON.stringify(c.input)}`, c] as const);
 
 describe('the check-in vectors (checkin-vectors.json)', () => {
-  it('are the agreed set of 129 (v1.5)', () => {
-    expect(vectors.version).toBe('1.5');
+  it('are the agreed set of 129 (v1.6)', () => {
+    expect(vectors.version).toBe('1.6');
     const counts = [
       vectors.lossRate,
       vectors.checkIn,

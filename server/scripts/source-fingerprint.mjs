@@ -33,8 +33,9 @@ import { fileURLToPath } from 'node:url';
  * Strapi Cloud rewrites both during its build, when it installs its own packages, so they can never
  * match the promoted commit. So production-verify does **not** cover a dependency-only change: such
  * a promotion keeps the same value, and verify passes as soon as health answers. For those, the
- * release gate relies on the health check plus Cloud's deploy status (docs/ops/production-branch.md
- * §3a). A test fails if either file comes back into the set.
+ * release gate relies on a person's step: the owner checks in Strapi Cloud → Deployments that the
+ * deploy of production's head finished and tells the PM, before release-publish; no workflow reads
+ * Cloud's deploy status (docs/ops/production-branch.md §3a). A test fails if either file comes back into the set.
  */
 export const INCLUDE = ['src', 'config', 'database', 'providers', 'data', 'tsconfig.json'];
 

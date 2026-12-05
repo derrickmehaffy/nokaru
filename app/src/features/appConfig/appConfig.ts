@@ -28,7 +28,7 @@ export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
  * read and lose `minVersionCode`.
  */
 const AppConfigSchema = z
-  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional(), sessionEffort: z.unknown().optional(), sleepNights: z.unknown().optional(), recipeImportPhoto: z.unknown().optional(), bodyMeasurements: z.unknown().optional(), gymRepeats: z.unknown().optional(), recipeImportUrl: z.unknown().optional(), liveCommands: z.unknown().optional(), targetsVersion: z.unknown().optional(), amountQuestions: z.unknown().optional(), stepRampCap: z.unknown().optional(), mcpRecipes: z.unknown().optional(), mcpRecipesArea: z.unknown().optional(), mcpWater: z.unknown().optional() })
+  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional(), sessionEffort: z.unknown().optional(), sleepNights: z.unknown().optional(), recipeImportPhoto: z.unknown().optional(), bodyMeasurements: z.unknown().optional(), gymRepeats: z.unknown().optional(), recipeImportUrl: z.unknown().optional(), liveCommands: z.unknown().optional(), targetsVersion: z.unknown().optional(), amountQuestions: z.unknown().optional(), stepRampCap: z.unknown().optional(), mcpRecipes: z.unknown().optional(), mcpRecipesArea: z.unknown().optional(), eatingDisorderSafe: z.unknown().optional(), mcpWater: z.unknown().optional() })
   .passthrough();
 
 /**
@@ -85,6 +85,8 @@ interface AppConfigState {
   mcpRecipes: boolean;
   /** The server has the connector's `recipes` area (#627): only then Claude access shows the Recipes row and ever sends a `recipes` level (an older server refuses the key). */
   mcpRecipesArea: boolean;
+  /** The server stores the profile's `eatingDisorderSafe` (profile.md): only then Settings offers it and the app sends it. */
+  eatingDisorderSafe: boolean;
   /** The Claude connector logs water (mcp-write.md req. 22, server #578): only then Changes by Claude asks for water items (`include=water`). */
   mcpWater: boolean;
   fetchedAt: number | null;
@@ -100,7 +102,7 @@ interface AppConfigState {
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; sessionEffort?: unknown; sleepNights?: unknown; recipeImportPhoto?: unknown; bodyMeasurements?: unknown; gymRepeats?: unknown; recipeImportUrl?: unknown; liveCommands?: unknown; targetsVersion?: unknown; amountQuestions?: unknown; stepRampCap?: unknown; mcpRecipes?: unknown; mcpRecipesArea?: unknown; mcpWater?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; sessionEffort?: unknown; sleepNights?: unknown; recipeImportPhoto?: unknown; bodyMeasurements?: unknown; gymRepeats?: unknown; recipeImportUrl?: unknown; liveCommands?: unknown; targetsVersion?: unknown; amountQuestions?: unknown; stepRampCap?: unknown; mcpRecipes?: unknown; mcpRecipesArea?: unknown; eatingDisorderSafe?: unknown; mcpWater?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
@@ -125,13 +127,14 @@ function load(): AppConfigState {
       stepRampCap: cache.stepRampCap === true,
       mcpRecipes: cache.mcpRecipes === true,
       mcpRecipesArea: cache.mcpRecipesArea === true,
+      eatingDisorderSafe: cache.eatingDisorderSafe === true,
       mcpWater: cache.mcpWater === true,
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
       cachedFor: Number.isInteger(cache.cachedFor) ? (cache.cachedFor as number) : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, mcpWater: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, eatingDisorderSafe: false, mcpWater: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
   }
 }
 
@@ -182,6 +185,9 @@ export const serverHasStepRampCap = (): boolean => useAppConfig.getState().stepR
 export const serverHasMcpRecipes = (): boolean => useAppConfig.getState().mcpRecipes;
 /** Whether the server has the connector's `recipes` area (app-config `mcpRecipesArea: true`), as last read. */
 export const serverHasMcpRecipesArea = (): boolean => useAppConfig.getState().mcpRecipesArea;
+
+/** Whether the server stores the eating-disorder setting (app-config `eatingDisorderSafe: true`), as last read. */
+export const serverHasEatingDisorderSafe = (): boolean => useAppConfig.getState().eatingDisorderSafe;
 /** Whether the Claude connector logs water (app-config `mcpWater: true`), as last read: Changes by Claude then lists water items. */
 export const serverHasMcpWater = (): boolean => useAppConfig.getState().mcpWater;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
@@ -264,12 +270,13 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
       const stepRampCap = body.stepRampCap === true;
       const mcpRecipes = body.mcpRecipes === true;
       const mcpRecipesArea = body.mcpRecipesArea === true;
+      const eatingDisorderSafe = body.eatingDisorderSafe === true;
       const mcpWater = body.mcpWater === true;
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, targetsVersion, amountQuestions, stepRampCap, mcpRecipes, mcpRecipesArea, mcpWater, fetchedAt: t, cachedFor: installed });
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, targetsVersion, amountQuestions, stepRampCap, mcpRecipes, mcpRecipesArea, eatingDisorderSafe, mcpWater, fetchedAt: t, cachedFor: installed });
       try {
         Storage.setItemSync(
           APP_CONFIG_KEY,
-          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, targetsVersion, amountQuestions, stepRampCap, mcpRecipes, mcpRecipesArea, mcpWater, fetchedAt: t, cachedFor: installed }),
+          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, targetsVersion, amountQuestions, stepRampCap, mcpRecipes, mcpRecipesArea, eatingDisorderSafe, mcpWater, fetchedAt: t, cachedFor: installed }),
         );
       } catch {
         // cache only
@@ -300,5 +307,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, mcpWater: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, eatingDisorderSafe: false, mcpWater: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
 }
