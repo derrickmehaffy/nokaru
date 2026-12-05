@@ -21,7 +21,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 const CHIPS = [
   { icon: 'footprint', tint: '#fff', name: 'Steps', value: '10,234', sub: 'of 10,000' },
   { icon: 'monitor_weight', tint: '#fff', name: 'Trend weight', value: '139.7', sub: 'lb trend', spoken: '139.7 lb' },
-  { icon: 'flag', tint: '#fff', name: 'Next milestone', value: '215.0', sub: '4.7 to go' },
+  { icon: 'flag', tint: '#fff', name: 'Next milestone', value: '135.0', sub: '4.7 to go' },
 ];
 const wrap = (ui: React.ReactElement) => <ThemeProvider>{ui}</ThemeProvider>;
 
