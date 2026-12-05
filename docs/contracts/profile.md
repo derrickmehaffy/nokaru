@@ -213,6 +213,13 @@ The app's copy (names, where the hands go) stays in the app.
 
 ### On the connector
 
+**The main connector only** (QA 3 on #694). `get_pushup_rung` and `set_pushup_rung` are registered on
+the main Nokaru connector, never on the gym voice connector (`mcp-live-gym.md`). Every voice grant
+already holds `gym: write` (`GYM_CONNECTOR_AREAS`), consented for logging sets
+(`draft-C-gym-voice-2026-12-02`), so a rung tool there would be a write its consent screen never
+named. Putting either tool on the voice connector would need its own wording version, like
+`LIVE_CONSENT_VERSIONS`, and a review.
+
 - **Read (`gym: read`):** a new tool, **`get_pushup_rung`**, answers `{ rung, step, of }`:
   - for example `{ "rung": "counter", "step": 2, "of": 6 }`;
   - `null` when not chosen, with `step` 1 (the app's start);
@@ -234,6 +241,14 @@ The app's copy (names, where the hands go) stays in the app.
       checks it.
     - **Consent wording** gains one line under Gym, naming exactly what write allows: "Change your
       push-up surface".
+    - **A new wording version** (QA 3 and the PM on #694): the per-area screen changes, so
+      `CONSENT_AREAS_WORDING_VERSION` and `CONSENT_WRITE_WORDING_VERSION` move to a new pair.
+      - **Its place in the order:** #650 (recipe writes) and #578 (water tools) take `draft-E` after
+        1.8 ships. The rung takes the **next version after that** (`draft-F-areas-…` and
+        `draft-F-areas-write-…`), unless Security agrees to fold it into `draft-E` when the three
+        ship in the same release.
+      - **The new pair is added to `ACTIVITY_CONSENT_VERSIONS`**. That allowlist is by explicit
+        version, so a grant made on the new screen would otherwise silently lose activity reads.
     - **Every later gym write tool is its own Security review** with an updated consent line before
       it ships, because it would reach grants that already hold `gym: write`. Anything touching
       live sessions, sets or the gym itself stays on the voice and live-gym path unless reviewed.
@@ -294,6 +309,8 @@ The app's copy (names, where the hands go) stays in the app.
   - `get_pushup_rung` is hidden without `gym: read`, and a `meals` or `targets` grant is refused the
     field;
   - an existing `gym: read` grant isn't widened to write without fresh consent;
+  - the gym voice connector's tool list includes neither tool;
+  - a grant on the new wording version still reads activity sessions;
   - `set_pushup_rung`: refused below `gym: write`, a bad id writes nothing, it counts toward the
     caps, and undo restores the earlier value exactly (`null` included) and is stale-safe;
   - `pushupRungBy`: stripped from app `PUT` and `PATCH`, set by the tool, cleared by an app write,
