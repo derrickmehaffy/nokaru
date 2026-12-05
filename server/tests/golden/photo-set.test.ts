@@ -134,7 +134,7 @@ describe('loadPrivate', () => {
       path.join(dir, 'truth.json'),
       JSON.stringify({
         labels: [{ file: 'label-01.jpg', product: 'canned peas', servingSize: '1/2 cup (125g)', kcalPerServing: 80, proteinPerServing: 4, altColumn: { name: 'drained', kcal: 60, protein: 3 }, hard: null }],
-        scales: [{ file: 'scale-02-glare.jpg', reading: 180.6, unit: 'lb', hard: 'glare' }],
+        scales: [{ file: 'scale-02-glare.jpg', reading: 132.4, unit: 'lb', hard: 'glare' }],
       }),
     );
     await writeFile(path.join(dir, 'label-01.jpg'), 'x');
@@ -183,14 +183,14 @@ describe('scoring', () => {
     expect(scoreLabel(labelTruth, null)).toMatchObject({ correct: 0, kind: 'failed' });
   });
 
-  const scaleTruth = { file: 'scale-01.jpg', reading: 180.6, unit: 'lb' as const };
+  const scaleTruth = { file: 'scale-01.jpg', reading: 132.4, unit: 'lb' as const };
   it('a scale: exact passes; a confident wrong number fails; on a hard photo, unsure passes', () => {
-    const read = (value: number, confidence: 'high' | 'low' = 'high'): PhotoEstimate => ({ kind: 'scale', value, unit: 'lb', weightKg: 81.92, confidence, notes: null });
-    expect(scoreScale(scaleTruth, read(180.6)).pass).toBe(true);
-    expect(scoreScale(scaleTruth, read(186.0)).pass).toBe(false);
-    expect(scoreScale(scaleTruth, read(186.0, 'low')).pass).toBe(false);
-    expect(scoreScale({ ...scaleTruth, hard: 'glare' }, read(186.0, 'low')).pass).toBe(true);
-    expect(scoreScale({ ...scaleTruth, hard: 'glare' }, read(186.0)).pass).toBe(false);
+    const read = (value: number, confidence: 'high' | 'low' = 'high'): PhotoEstimate => ({ kind: 'scale', value, unit: 'lb', weightKg: 60.06, confidence, notes: null });
+    expect(scoreScale(scaleTruth, read(132.4)).pass).toBe(true);
+    expect(scoreScale(scaleTruth, read(137.8)).pass).toBe(false);
+    expect(scoreScale(scaleTruth, read(137.8, 'low')).pass).toBe(false);
+    expect(scoreScale({ ...scaleTruth, hard: 'glare' }, read(137.8, 'low')).pass).toBe(true);
+    expect(scoreScale({ ...scaleTruth, hard: 'glare' }, read(137.8)).pass).toBe(false);
     expect(scoreScale({ ...scaleTruth, hard: 'blink' }, { kind: 'unknown', reason: 'x' }).pass).toBe(true);
   });
 
