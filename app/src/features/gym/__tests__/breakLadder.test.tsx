@@ -269,6 +269,20 @@ describe('synced with the server (app-config pushupRung: true, profile.md, #694)
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('"Changed by Claude" goes after an answer too (QA 1 on #699, M21)', async () => {
+    useAppConfig.setState({ pushupRung: true });
+    useNetwork.getState().setOnline(false);
+    saveRung('counter');
+    Storage.setItemSync(RUNG_BY_CLAUDE_KEY, '1');
+    await open();
+    await toPushups();
+    await doSets();
+    expect(screen.getByTestId('break-ladder-by-claude')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('break-ladder-same'));
+    expect(screen.queryByTestId('break-ladder-by-claude')).toBeNull();
+    expect(Storage.getItemSync(RUNG_BY_CLAUDE_KEY)).toBeNull();
+  });
+
   it('an answer with the flag on waits to be sent too', async () => {
     useAppConfig.setState({ pushupRung: true });
     useNetwork.getState().setOnline(false);

@@ -93,6 +93,42 @@ describe('with the flag', () => {
     warn.mockRestore();
   });
 
+  it('a 409 (no profile yet) drops the change too, so it is not resent on every sync (QA 1 on #699, M22)', async () => {
+    Storage.setItemSync(RUNG_SEEDED_KEY, '1');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    answer = () => {
+      throw new ApiError('server', { status: 409 });
+    };
+    changeRung('knees', api);
+    await flushRung(api);
+    expect(Storage.getItemSync(RUNG_PENDING_KEY)).toBeNull();
+    calls = [];
+    await flushRung(api);
+    expect(calls).toEqual([]);
+    warn.mockRestore();
+  });
+
+  it('a change made while the PATCH is in flight still waits, and goes on the next flush (QA 1 on #699, M12)', async () => {
+    Storage.setItemSync(RUNG_SEEDED_KEY, '1');
+    let release!: () => void;
+    answer = (b) => {
+      // The user picks again before the first answer is back
+      changeRung('floor');
+      return new Promise((r) => (release = () => r({ pushupRung: b.pushupRung, pushupRungBy: null })));
+    };
+    changeRung('bench', api);
+    const first = flushRung(api);
+    await Promise.resolve();
+    release();
+    await first;
+    expect(Storage.getItemSync(RUNG_PENDING_KEY)).toBe('1');
+    answer = (b) => ({ pushupRung: b.pushupRung, pushupRungBy: null });
+    calls = [];
+    await flushRung(api);
+    expect(calls).toEqual([{ path: '/api/me/profile', method: 'PATCH', body: { pushupRung: 'floor' } }]);
+    expect(Storage.getItemSync(RUNG_PENDING_KEY)).toBeNull();
+  });
+
   it('a change waiting to be sent wins over the pulled profile', () => {
     Storage.setItemSync(RUNG_SEEDED_KEY, '1');
     saveRung('desk');
@@ -137,6 +173,19 @@ describe('the first time the flag is seen', () => {
     applyServerRung({ pushupRung: 'counter', pushupRungBy: null }, api);
     await flushRung(api);
     expect(calls).toEqual([]);
+  });
+
+  it('the seed happens once: a later server null (an undo) clears the phone to the wall (QA 1 on #699, M5)', async () => {
+    saveRung('counter');
+    applyServerRung({ pushupRung: null, pushupRungBy: null }, api);
+    await flushRung(api);
+    expect(calls).toHaveLength(1);
+    calls = [];
+    applyServerRung({ pushupRung: null, pushupRungBy: null }, api);
+    await flushRung(api);
+    expect(calls).toEqual([]);
+    expect(loadRung()).toBe('wall');
+    expect(Storage.getItemSync(PUSHUP_RUNG_KEY)).toBeNull();
   });
 
   it('server null and no phone rung: nothing is sent', async () => {
