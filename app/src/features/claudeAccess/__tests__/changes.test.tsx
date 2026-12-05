@@ -344,10 +344,24 @@ describe('the push-up surface (profile.md, pushupRung)', () => {
     mockRefreshAuth.mockClear();
     Storage.removeItemSync('gym.pushupRung');
   });
+  afterEach(() => useAppConfig.setState({ liveCommands: false, mcpRecipes: false, pushupRung: false }));
+
+  it('asks for them only while the server has the push-up rung, alongside gym and recipes', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ pushupRung: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=pushup_rung'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, mcpRecipes: true, pushupRung: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Crecipes%2Cpushup_rung'));
+  });
 
   it('names the surface as it is on the phone, and Undo asks in its own words', async () => {
     Storage.setItemSync('gym.pushupRung', 'bench');
-    list = [change('p1', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: null })];
+    list = [{ ...change('p1', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc' }), pushupRung: { from: 'floor', to: 'bench' } } as Change];
     await renderIt();
     expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Changed your push-up surface · /);
     expect(screen.getByTestId('claude-change-p1')).toHaveTextContent(new RegExp(rungAt('bench').name));
