@@ -180,7 +180,6 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-// Before 'Today': its last test restores a spy on the mocked AppState.addEventListener, which leaves it returning undefined
 describe('the weekly view under the hero (weekly-budget.md K1)', () => {
   const seedDays = async (days: [string, number][]) => {
     for (const [date, calories] of days) await seedMeal({ calories, date });
@@ -805,19 +804,22 @@ describe('Today', () => {
   });
 
   it('switches to the new day when the app returns on a new local date', async () => {
-    const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+    // AppState.addEventListener is already a mock here: read its calls from this test on. A spy's
+    // mockRestore() would wipe the mock's own implementation, and every later screen's listener
+    // would come back undefined (its unmount then throws on sub.remove())
+    const addListener = jest.mocked(AppState.addEventListener);
+    const from = addListener.mock.calls.length;
     await seedMeal({ calories: 300, description: 'Toast' });
     await renderToday();
     expect(screen.getByText('Toast')).toBeOnTheScreen();
     clockMs = at('09:00', '2026-11-29');
-    const handlers = appStateSpy.mock.calls.filter(([type]) => type === 'change').map(([, h]) => h);
+    const handlers = addListener.mock.calls.slice(from).filter(([type]) => type === 'change').map(([, h]) => h);
     expect(handlers.length).toBeGreaterThan(0);
     await act(async () => handlers.forEach((h) => h('active')));
     expect(await screen.findByText('Sunday, Nov 29')).toBeOnTheScreen();
     // Yesterday's toast left today's list; it's only offered again in Recent
     expect(within(screen.getByTestId('recent-meals')).getByText('Toast')).toBeOnTheScreen();
     expect(screen.getAllByText('Toast')).toHaveLength(1);
-    appStateSpy.mockRestore();
   });
 });
 
