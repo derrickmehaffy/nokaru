@@ -17,7 +17,7 @@ export interface Chip {
   /** Shown: short, no unit ("218.3"). */
   value: string;
   sub: string;
-  /** For screen readers, with the unit ("218.3 lb"); defaults to value. */
+  /** For screen readers, with the unit ("138.3 lb"); defaults to value. */
   spoken?: string;
   /** Makes the chip a button (the steps chip opens Connect while not connected). */
   onPress?: () => void;

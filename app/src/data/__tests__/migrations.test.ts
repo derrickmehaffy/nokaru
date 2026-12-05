@@ -476,7 +476,7 @@ describe('migrations (append-only)', () => {
     h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, items, calories, proteinG, source)
       values ('a2000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-11-28', 'lunch', 'Lentil soup', '[]', 420, 24, 'text')`);
     h.db.run(sql`insert into weight_entries (clientId, documentId, updatedAt, measuredAt, localDate, weightKg, source)
-      values ('a3000000-0000-4000-8000-000000000001', 'wdoc', ${T}, ${T}, '2026-11-28', 99.4, 'manual')`);
+      values ('a3000000-0000-4000-8000-000000000001', 'wdoc', ${T}, ${T}, '2026-11-28', 65.4, 'manual')`);
     h.db.run(sql`insert into saved_meals (clientId, updatedAt, name, description, items, calories, proteinG)
       values ('a4000000-0000-4000-8000-000000000001', ${T}, 'Bowl', 'Rice bowl', '[]', 500, 30)`);
     h.db.run(sql`insert into day_offs (clientId, updatedAt, localDate, note) values ('a5000000-0000-4000-8000-000000000001', ${T}, '2026-11-27', 'Rest')`);
@@ -507,7 +507,7 @@ describe('migrations (append-only)', () => {
     h.db.run(sql`insert into meal_entries (clientId, documentId, updatedAt, eatenAt, localDate, slot, description, items, calories, proteinG, source)
       values ('a2000000-0000-4000-8000-000000000001', 'mdoc', ${T}, ${T}, '2026-11-28', 'lunch', 'Lentil soup', '[{"name":"Lentil soup","portion":"1 bowl","calories":420,"proteinG":24}]', 420, 24, 'text')`);
     h.db.run(sql`insert into weight_entries (clientId, documentId, updatedAt, measuredAt, localDate, weightKg, source)
-      values ('a3000000-0000-4000-8000-000000000001', 'wdoc', ${T}, ${T}, '2026-11-28', 99.4, 'manual')`);
+      values ('a3000000-0000-4000-8000-000000000001', 'wdoc', ${T}, ${T}, '2026-11-28', 65.4, 'manual')`);
     h.db.run(sql`insert into saved_meals (clientId, updatedAt, name, description, items, calories, proteinG)
       values ('a4000000-0000-4000-8000-000000000001', ${T}, 'Bowl', 'Rice bowl', '[]', 500, 30)`);
     h.db.run(sql`insert into day_offs (clientId, updatedAt, localDate, note) values ('a5000000-0000-4000-8000-000000000001', ${T}, '2026-11-27', 'Rest')`);
