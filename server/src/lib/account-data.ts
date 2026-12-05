@@ -14,7 +14,7 @@ export { TOMBSTONE_RETENTION_DAYS };
  *   month's budget is the sum of its costs;
  * - the profile and the sign-in rows are the end-users plugin's (deleted with the user);
  * - the Claude connector's grants, codes and tokens: hard-deleted; its audit rows: kept, anonymised;
- * - the food profile (food-profile.md §8.5): hard-deleted; the app's export reads it from `GET`;
+ * - the food profile (food-profile.md §8.5): hard-deleted (export is a later, app-side item);
  * - live gym logging's snapshot and commands (mcp-live-gym.md §9): hard-deleted. They're transient,
  *   so they're in no export.
  */

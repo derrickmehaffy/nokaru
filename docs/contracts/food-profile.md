@@ -183,10 +183,6 @@ its tests:
   and cream cheese; `yogurt` excludes Greek yogurt; `beans` excludes green beans).
 - **`minor`:** phrases where the item is only a small part (`beef` → beef broth; `eggs` → egg
   noodles, mayo; `fish` → fish sauce). A minor match sorts lower and never leaves a recipe out.
-- **The order** (QA 3 on #669): remove the `exclude` phrases, then match and remove the `minor`
-  phrases, then match `include` on what's left. "Dry egg noodles" is only a minor `eggs` match
-  although "egg" is an include word, while "beef chuck and beef broth" is still a full `beef` match.
-  `matchLine` in `@nokaru/shared` does this, on words rather than patterns.
 - Phrases match as **whole words**, ignoring case, with an optional plural `s`/`es` on each word.
   A line is lowercased and folded (`toLocaleLowerCase('und')`) first.
 - **The order is fixed: `exclude`, then `minor`, then `include`.** Excluded phrases are removed
