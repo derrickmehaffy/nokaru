@@ -1,5 +1,5 @@
 /**
- * The 129 check-in vectors (docs/research/library/checkin-vectors.json v1.5, decisions A1–A33, plus #525's atGoal), read
+ * The 129 check-in vectors (docs/research/library/checkin-vectors.json v1.6, decisions A1–A33, plus #525's atGoal), read
  * straight from the server's fixture (no app copy) and run through @nokaru/shared: the app has no
  * check-in rules of its own. Every message and copy key a vector returns must exist in the
  * check-in copy (copy-deck-checkin.md).
@@ -49,7 +49,7 @@ const vectors = rawVectors as unknown as {
 const rows = <I>(cases: Case<I>[]) => cases.map((c, i) => [c.name ?? `#${i + 1} ${JSON.stringify(c.input)}`, c] as const);
 
 it('app vectors are the server fixture (version and 129 cases)', () => {
-  expect(vectors.version).toBe('1.5');
+  expect(vectors.version).toBe('1.6');
   const counts = [
     vectors.lossRate,
     vectors.checkIn,
