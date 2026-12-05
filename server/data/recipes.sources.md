@@ -1650,3 +1650,348 @@ Eggs counted raw (171287); boiling does not change them.
 | **Total (whole recipe)** | | **1629.68** | **124.94** | |
 
 Vinegar (about 3 kcal) counts as zero.
+
+## Batch 11: breakfasts, snacks and dinners (recipes 151–165)
+
+Same method as batch 1: USDA FoodData Central SR Legacy per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Pumpkin spice protein muffins: 260 kcal · 21 g protein per serving · 35 min · 6 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 cups rolled oats, blended to flour | 160 | 606 | 21.0 | 173904 |
+| 3 scoops vanilla whey protein | 93 | 360 | 72.0 | label value (check yours) |
+| 1 can (15 oz) pumpkin puree (not pie filling) | 425 | 144 | 4.7 | 168450 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1/4 cup maple syrup | 80 | 208 | 0.0 | 169661 |
+| 2 tsp pumpkin pie spice | 4 | 14 | 0.2 | 171332 |
+| 2 tsp baking powder | 8 | 4 | 0.0 | 172804 |
+| **Total (whole recipe)** | | **1562.26** | **124.81** | |
+
+### Egg migas with salsa and cheddar: 560 kcal · 42 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 large eggs | 150 | 214 | 18.8 | 171287 |
+| 1/2 cup liquid egg whites | 122 | 63 | 13.3 | 172183 |
+| 2 corn tortillas, cut into strips | 52 | 113 | 3.0 | 175036 |
+| 1 oz cheddar, shredded | 28 | 113 | 6.4 | 173414 |
+| 1/4 cup salsa | 65 | 19 | 1.0 | 174524 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total** | | **562.77** | **42.49** | |
+
+### Turkey, pepper and cheddar egg bites: 350 kcal · 35 g protein per serving · 35 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 8 large eggs | 400 | 572 | 50.2 | 171287 |
+| 1 cup liquid egg whites | 243 | 126 | 26.5 | 172183 |
+| 8 oz 93% lean ground turkey, raw weight | 227 | 340 | 42.5 | 172850 |
+| 1 red bell pepper, diced | 120 | 31 | 1.2 | 170108 |
+| 3 oz cheddar, shredded | 85 | 343 | 19.4 | 173414 |
+| 1/2 tsp smoked paprika + 1/2 tsp onion powder | 2 | 6 | 0.3 | 171329 |
+| **Total (whole recipe)** | | **1418.25** | **140.15** | |
+
+The spice line is counted at smoked-paprika values.
+
+### Maple turkey waffle breakfast sandwich: 480 kcal · 30 g protein per serving · 8 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 frozen whole-wheat waffles | 70 | 180 | 5.0 | 174085 |
+| 2 large eggs | 100 | 143 | 12.6 | 171287 |
+| 2 oz deli turkey breast | 56 | 59 | 8.3 | 172941 |
+| 1 slice cheddar (2/3 oz) | 19 | 77 | 4.3 | 173414 |
+| 1 tsp maple syrup | 7 | 18 | 0.0 | 169661 |
+| **Total** | | **477.03** | **30.20** | |
+
+### Cottage cheese toast with cinnamon apples: 370 kcal · 26 g protein per serving · 6 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 slices whole-wheat bread | 64 | 161 | 8.0 | 172688 |
+| 3/4 cup 2% cottage cheese | 170 | 138 | 17.8 | 172182 |
+| 1/2 apple, diced | 90 | 51 | 0.3 | 168202 |
+| 1 tsp honey | 7 | 21 | 0.0 | 169640 |
+| 1/4 tsp cinnamon | 0.6 | 1 | 0.0 | 171320 |
+| **Total** | | **373.04** | **26.03** | |
+
+### Buffalo chicken dip with celery and carrots: 250 kcal · 31 g protein per serving · 35 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 12 oz boneless, skinless chicken breast, raw weight | 340 | 408 | 76.5 | 171077 |
+| 1 cup plain nonfat Greek yogurt | 280 | 165 | 28.5 | 170894 |
+| 1/3 cup hot pepper sauce | 80 | 9 | 0.4 | 174527 |
+| 2 tbsp light ranch dressing | 30 | 59 | 0.4 | 173593 |
+| 2 oz cheddar, shredded | 57 | 230 | 13.0 | 173414 |
+| 1/2 tsp garlic powder | 1.5 | 5 | 0.2 | 171325 |
+| 4 celery stalks, cut into sticks | 160 | 22 | 1.1 | 169988 |
+| 4 carrots, cut into sticks | 240 | 98 | 2.2 | 170393 |
+| **Total (whole recipe)** | | **996.27** | **122.44** | |
+
+### Turkey caprese skewers: 290 kcal · 26 g protein per serving · 8 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 oz deli turkey breast | 85 | 90 | 12.6 | 172941 |
+| 2 oz fresh mozzarella, cubed | 57 | 170 | 12.6 | 170845 |
+| 8 cherry tomatoes | 136 | 24 | 1.2 | 170457 |
+| 2 tsp balsamic vinegar | 10 | 9 | 0.0 | 172241 |
+| **Total** | | **293.81** | **26.47** | |
+
+A few basil leaves (under 1 g) are left out.
+
+### Cottage cheese pizza bowl: 320 kcal · 33 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup 2% cottage cheese | 226 | 183 | 23.6 | 172182 |
+| 1/4 cup marinara | 62 | 31 | 0.9 | 171192 |
+| 1 oz part-skim mozzarella, shredded | 28 | 71 | 6.8 | 170847 |
+| 1/2 tsp dried oregano | 0.5 | 1 | 0.0 | 171328 |
+| 1 red bell pepper, cut into strips | 120 | 31 | 1.2 | 170108 |
+| **Total** | | **317.70** | **32.50** | |
+
+### Honey mustard turkey and pretzel snack box: 340 kcal · 22 g protein per serving · 4 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 oz deli turkey breast | 85 | 90 | 12.6 | 172941 |
+| 1 oz cheddar, cubed | 28 | 113 | 6.4 | 173414 |
+| 1 oz hard pretzels | 28 | 108 | 2.8 | 167555 |
+| 2 tsp spicy brown or yellow mustard | 10 | 6 | 0.4 | 172234 |
+| 1 tsp honey | 7 | 21 | 0.0 | 169640 |
+| **Total** | | **337.74** | **22.20** | |
+
+### Peanut turkey noodles with crunchy vegetables: 500 kcal · 33 g protein per serving · 20 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
+| 8 oz dry spaghetti | 227 | 842 | 29.6 | 169736 |
+| 3 tbsp peanut butter | 48 | 287 | 10.7 | 172470 |
+| 3 tbsp soy sauce | 48 | 25 | 3.9 | 174277 |
+| 1 tbsp honey | 21 | 64 | 0.1 | 169640 |
+| 2 tbsp lime juice | 30 | 8 | 0.1 | 168156 |
+| 2 cloves garlic, minced | 6 | 9 | 0.4 | 169230 |
+| 2 cups shredded cabbage | 140 | 35 | 1.8 | 169975 |
+| 1 carrot, shredded | 60 | 25 | 0.6 | 170393 |
+| 1 tsp sriracha (optional) | 5 | 5 | 0.1 | 171186 |
+| **Total (whole recipe)** | | **1980.18** | **132.22** | |
+
+### Beef kofta with couscous and cucumber salad: 400 kcal · 34 g protein per serving · 25 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 1 tsp ground cumin + 1 tsp ground coriander | 4 | 15 | 0.7 | 170923 |
+| 1/2 tsp onion powder | 1.5 | 5 | 0.2 | 171327 |
+| 2 tbsp fresh parsley, finely chopped | 8 | 3 | 0.2 | 170416 |
+| 1 cup dry couscous | 173 | 650 | 22.1 | 169699 |
+| 1 cucumber, diced | 200 | 30 | 1.3 | 168409 |
+| 1 cup cherry tomatoes, halved | 150 | 27 | 1.3 | 170457 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1 clove garlic, grated | 3 | 4 | 0.2 | 169230 |
+| 2 tsp olive oil | 9 | 80 | 0.0 | 171413 |
+| 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
+| **Total (whole recipe)** | | **1590.48** | **134.97** | |
+
+The spice line is counted at cumin values.
+
+### Turkey lasagna soup: 430 kcal · 34 g protein per serving · 30 min · 5 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
+| 2 cups marinara | 500 | 250 | 7.0 | 171192 |
+| 4 cups low-sodium beef broth | 960 | 58 | 11.5 | 171179 |
+| 6 oz dry lasagna noodles, broken | 170 | 631 | 22.2 | 169736 |
+| 3 cups baby spinach | 90 | 21 | 2.6 | 168462 |
+| 1 cup part-skim ricotta | 246 | 339 | 28.0 | 171248 |
+| 2 oz part-skim mozzarella, shredded | 57 | 145 | 13.8 | 170847 |
+| 1 tsp dried oregano | 1 | 3 | 0.1 | 171328 |
+| 2 cloves garlic, minced | 6 | 9 | 0.4 | 169230 |
+| **Total (whole recipe)** | | **2135.85** | **170.57** | |
+
+Lasagna noodles are counted as dry pasta (169736).
+
+### Beef picadillo with rice: 410 kcal · 29 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 1 can (8 oz) tomato sauce | 227 | 54 | 2.7 | 170054 |
+| 1 russet potato, diced small | 200 | 158 | 4.3 | 170027 |
+| 1/4 cup sliced green olives | 35 | 51 | 0.4 | 169096 |
+| 1 tsp ground cumin + 1 tsp dried oregano | 3 | 11 | 0.5 | 170923 |
+| 2 cloves garlic, minced | 6 | 9 | 0.4 | 169230 |
+| 1 cup dry long-grain white rice | 185 | 675 | 13.2 | 169756 |
+| **Total (whole recipe)** | | **1648.75** | **116.13** | |
+
+The spice line is counted at cumin values.
+
+### Sheet-pan beef nachos: 600 kcal · 40 g protein per serving · 20 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 6 oz tortilla chips | 170 | 802 | 12.1 | 167558 |
+| 1 can (15 oz) black beans, drained and rinsed | 258 | 341 | 22.9 | 173735 |
+| 4 oz cheddar, shredded | 113 | 455 | 25.8 | 173414 |
+| 1 tbsp chili powder | 8 | 23 | 1.1 | 171319 |
+| 1 tsp ground cumin | 2 | 8 | 0.4 | 170923 |
+| 1 cup salsa | 260 | 75 | 4.0 | 174524 |
+| **Total (whole recipe)** | | **2393.89** | **160.82** | |
+
+### Greek turkey burgers with cucumber salad: 380 kcal · 34 g protein per serving · 20 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
+| 3 oz feta, crumbled | 85 | 225 | 12.1 | 173420 |
+| 1 tsp dried oregano | 1 | 3 | 0.1 | 171328 |
+| 1 tsp garlic powder | 3 | 10 | 0.5 | 171325 |
+| 4 whole-wheat hamburger buns | 172 | 463 | 21.3 | 174090 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1 cucumber | 200 | 30 | 1.3 | 168409 |
+| 1 cup cherry tomatoes, halved | 150 | 27 | 1.3 | 170457 |
+| 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
+| **Total (whole recipe)** | | **1524.41** | **135.93** | |
+
+## Batch 12: dinners, lunches, a breakfast and snacks (recipes 166–175)
+
+Same method as batch 1: USDA FoodData Central SR Legacy per ingredient on raw weights; kcal to the nearest 10, protein to the nearest 1 g.
+
+### Beef keema with peas and rice: 430 kcal · 32 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground beef, raw weight | 454 | 690 | 94.7 | 173110 |
+| 1 can (14 oz) crushed tomatoes | 400 | 128 | 6.6 | 170501 |
+| 1.5 cups frozen peas | 200 | 156 | 10.3 | 170017 |
+| 1 tbsp curry powder | 6 | 20 | 0.9 | 170924 |
+| 1/2 tsp ground turmeric + 1/2 tsp onion powder | 2 | 6 | 0.2 | 172231 |
+| 1 tbsp fresh ginger, grated | 6 | 5 | 0.1 | 169231 |
+| 3 cloves garlic, minced | 9 | 13 | 0.6 | 169230 |
+| 1 cup dry long-grain white rice | 185 | 675 | 13.2 | 169756 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1733.06** | **126.44** | |
+
+The turmeric line is counted at turmeric values.
+
+### Turkey tikka masala with rice: 460 kcal · 36 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1.25 lb 93% lean ground turkey, raw weight | 567 | 850 | 106.2 | 172850 |
+| 1 can (14 oz) crushed tomatoes | 400 | 128 | 6.6 | 170501 |
+| 1/2 cup plain nonfat Greek yogurt | 140 | 83 | 14.3 | 170894 |
+| 1 tbsp curry powder | 6 | 20 | 0.9 | 170924 |
+| 1 tsp ground cumin + 1 tsp smoked paprika | 4 | 15 | 0.7 | 170923 |
+| 1 tbsp fresh ginger, grated | 6 | 5 | 0.1 | 169231 |
+| 3 cloves garlic, minced | 9 | 13 | 0.6 | 169230 |
+| 1 cup dry long-grain white rice | 185 | 675 | 13.2 | 169756 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total (whole recipe)** | | **1828.84** | **142.47** | |
+
+The cumin line is counted at cumin values.
+
+### Masala omelet with toast: 440 kcal · 34 g protein per serving · 10 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3 large eggs | 150 | 214 | 18.8 | 171287 |
+| 1/4 cup liquid egg whites | 61 | 32 | 6.6 | 172183 |
+| 1/2 tomato, diced | 60 | 11 | 0.5 | 170457 |
+| 1/4 green bell pepper, diced | 30 | 6 | 0.3 | 170427 |
+| 1/2 tsp curry powder | 1 | 3 | 0.1 | 170924 |
+| 1/2 oz cheddar, shredded | 14 | 56 | 3.2 | 173414 |
+| 1 slice whole-wheat bread | 32 | 81 | 4.0 | 172688 |
+| 1 tsp oil | 4.5 | 40 | 0.0 | 172336 |
+| **Total** | | **443.11** | **33.60** | |
+
+The tomato is counted as cherry tomato (170457).
+
+### Protein chai latte: 270 kcal · 33 g protein per serving · 8 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 cup strong brewed black tea | 240 | 2 | 0.0 | 173227 |
+| 1 cup 2% milk | 244 | 124 | 8.5 | 170870 |
+| 1 scoop vanilla whey protein | 31 | 120 | 24.0 | label value (check yours) |
+| 1/4 tsp cinnamon + 1/4 tsp ground ginger + 1/4 tsp cardamom | 1.5 | 4 | 0.1 | 171320 |
+| 1 tsp honey | 7 | 21 | 0.0 | 169640 |
+| **Total** | | **271.83** | **32.57** | |
+
+The spice line is counted at cinnamon values.
+
+### Korean-style beef bulgogi bowls: 560 kcal · 35 g protein per serving · 25 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb top sirloin steak, raw weight, sliced thin | 454 | 913 | 92.2 | 168726 |
+| 1/4 cup soy sauce | 64 | 34 | 5.2 | 174277 |
+| 2 tbsp brown sugar | 25 | 95 | 0.0 | 168833 |
+| 1 tbsp sesame oil | 13.6 | 120 | 0.0 | 171016 |
+| 4 cloves garlic, grated | 12 | 18 | 0.8 | 169230 |
+| 1 tbsp fresh ginger, grated | 6 | 5 | 0.1 | 169231 |
+| 1 cup dry long-grain white rice | 185 | 675 | 13.2 | 169756 |
+| 1 cucumber, thinly sliced | 200 | 30 | 1.3 | 168409 |
+| 4 large eggs | 200 | 286 | 25.1 | 171287 |
+| 1 tbsp sesame seeds | 9 | 52 | 1.6 | 170150 |
+| **Total (whole recipe)** | | **2227.18** | **139.48** | |
+
+### Crispy sesame tofu and edamame rice bowls: 600 kcal · 46 g protein per serving · 30 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 blocks (14 oz each) extra-firm tofu, pressed and cubed | 794 | 1143 | 137.1 | 172475 |
+| 2 cups frozen shelled edamame | 236 | 257 | 26.5 | 168410 |
+| 2 tbsp cornstarch | 16 | 61 | 0.0 | 169698 |
+| 1/4 cup soy sauce | 64 | 34 | 5.2 | 174277 |
+| 2 tbsp honey | 42 | 128 | 0.1 | 169640 |
+| 1 tbsp fresh ginger, grated | 6 | 5 | 0.1 | 169231 |
+| 3 cloves garlic, minced | 9 | 13 | 0.6 | 169230 |
+| 1 tbsp oil | 13.6 | 120 | 0.0 | 172336 |
+| 1 tsp sesame oil | 4.5 | 40 | 0.0 | 171016 |
+| 3/4 cup dry long-grain white rice | 139 | 507 | 9.9 | 169756 |
+| 1 cucumber, diced | 200 | 30 | 1.3 | 168409 |
+| 1 tbsp sesame seeds | 9 | 52 | 1.6 | 170150 |
+| **Total (whole recipe)** | | **2390.29** | **182.47** | |
+
+Extra-firm tofu is counted as firm tofu with calcium sulfate (172475).
+
+### Turkey shawarma pitas with hummus: 430 kcal · 31 g protein per serving · 15 min · 4 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 lb 93% lean ground turkey, raw weight | 454 | 681 | 85.0 | 172850 |
+| 1 tsp ground cumin + 1 tsp smoked paprika + 1 tsp turmeric | 4.5 | 17 | 0.8 | 170923 |
+| 1/2 tsp garlic powder | 1.5 | 5 | 0.2 | 171325 |
+| 1/2 cup hummus | 120 | 284 | 9.3 | 174289 |
+| 4 whole-wheat pitas | 256 | 671 | 25.1 | 174916 |
+| 1 cucumber, sliced | 200 | 30 | 1.3 | 168409 |
+| 1 cup cherry tomatoes, halved | 150 | 27 | 1.3 | 170457 |
+| 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
+| **Total (whole recipe)** | | **1718.26** | **123.18** | |
+
+The spice line is counted at cumin values.
+
+### Lentil, tuna and feta salad: 350 kcal · 35 g protein per serving · 10 min · 3 servings
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 2 cups cooked lentils (canned or vacuum-packed, drained) | 396 | 459 | 35.7 | 172421 |
+| 2 cans (5 oz each) light tuna in water, drained | 226 | 262 | 57.7 | 171986 |
+| 1 cucumber, diced | 200 | 30 | 1.3 | 168409 |
+| 1 cup cherry tomatoes, halved | 150 | 27 | 1.3 | 170457 |
+| 2 oz feta, crumbled | 57 | 151 | 8.1 | 173420 |
+| 1 tbsp olive oil | 13.5 | 119 | 0.0 | 171413 |
+| 2 tbsp lemon juice | 30 | 7 | 0.1 | 167747 |
+| 1 tsp dried oregano | 1 | 3 | 0.1 | 171328 |
+| **Total (whole recipe)** | | **1058.16** | **104.29** | |
+
+Lentils are counted cooked (172421), as they are sold ready to eat.
+
+### Lemon salmon and chickpea salad: 520 kcal · 52 g protein per serving · 8 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 1 can (6 oz) pink salmon, drained, skinless and boneless | 170 | 231 | 41.9 | 173724 |
+| 1/2 cup chickpeas, drained and rinsed | 82 | 113 | 5.8 | 173801 |
+| 1/2 cucumber, diced | 100 | 15 | 0.7 | 168409 |
+| 1/2 red bell pepper, diced | 60 | 16 | 0.6 | 170108 |
+| 1 tbsp fresh parsley, chopped | 4 | 1 | 0.1 | 170416 |
+| 1 tsp olive oil | 4.5 | 40 | 0.0 | 171413 |
+| 1 tbsp lemon juice | 15 | 3 | 0.1 | 167747 |
+| 6 whole-wheat crackers | 24 | 100 | 2.7 | 167933 |
+| **Total** | | **519.32** | **51.76** | |
+
+### Whipped cottage cheese hummus with pita and peppers: 360 kcal · 26 g protein per serving · 5 min
+| Ingredient | g | kcal | P g | FDC id |
+|---|---|---|---|---|
+| 3/4 cup 2% cottage cheese | 170 | 138 | 17.8 | 172182 |
+| 3 tbsp hummus | 45 | 107 | 3.5 | 174289 |
+| 1 tsp lemon juice | 5 | 1 | 0.0 | 167747 |
+| 1/4 tsp smoked paprika | 0.5 | 1 | 0.1 | 171329 |
+| 1/2 whole-wheat pita, cut in wedges | 32 | 84 | 3.1 | 174916 |
+| 1 red bell pepper, cut into strips | 120 | 31 | 1.2 | 170108 |
+| **Total** | | **361.90** | **25.68** | |

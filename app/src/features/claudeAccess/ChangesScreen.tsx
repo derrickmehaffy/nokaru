@@ -3,10 +3,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatWeight } from '@nokaru/shared';
 
+import { apiFetch } from '@/api/client';
+import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useDb } from '@/data/DbProvider';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { syncAll } from '@/data/sync';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { Section, SettingsScreen } from '@/features/settings/ui';
 import { useNetwork } from '@/state/network';
@@ -186,6 +189,14 @@ export function ChangesScreen() {
       const r = await undoClaudeChange(c.id);
       setNotes((n) => ({ ...n, [c.id]: r === 'undone' ? changesCopy.undone : r === 'changed_since' ? changesCopy.changedSince : r === 'gone' ? changesCopy.gone : changesCopy.already }));
       setChanges((cur) => cur?.map((x) => (x.id === c.id ? { ...x, undoable: false, undoneAt: r === 'undone' ? new Date(now()).toISOString() : x.undoneAt } : x)) ?? cur);
+      // The undo changed the entry on the server: pull it, then read the rows again, so a row names
+      // the entry as it is now (an edited recipe's old title back), not as the phone last had it
+      // (QA 2 on #662)
+      if (r === 'undone') {
+        syncAll(db, apiFetch, { onForbidden: () => handleForbidden() })
+          .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
+          .catch((e: unknown) => console.warn('changes: sync after undo failed', e));
+      }
     } catch {
       setNotes((n) => ({ ...n, [c.id]: changesCopy.failed }));
     } finally {
