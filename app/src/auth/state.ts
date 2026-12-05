@@ -29,6 +29,7 @@ import { clearRecovery } from '../features/health/recovery/store';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
+import { errorKind } from '@/features/meal/logSafe';
 
 export type AuthStatus =
   | 'loading'
@@ -74,7 +75,7 @@ function markSignedIn(): void {
   try {
     Storage.setItemSync(SIGNED_IN_BEFORE_KEY, '1');
   } catch (e) {
-    console.warn('auth: could not record the first sign-in', e);
+    console.warn('auth: could not record the first sign-in', errorKind(e));
   }
 }
 export const LOCKOUT_MS = 15 * 60_000;
@@ -139,7 +140,7 @@ export async function readToken(): Promise<string | null> {
   try {
     return await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
   } catch (e) {
-    console.warn('auth: could not read token', e);
+    console.warn('auth: could not read token', errorKind(e));
     return null;
   }
 }
@@ -148,7 +149,7 @@ async function deleteToken(): Promise<void> {
   try {
     await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
   } catch (e) {
-    console.warn('auth: could not delete token', e);
+    console.warn('auth: could not delete token', errorKind(e));
   }
 }
 
@@ -168,7 +169,7 @@ function writeCachedMe(me: CachedMe | null): void {
     if (me) Storage.setItemSync(ME_CACHE_KEY, JSON.stringify(me));
     else Storage.removeItemSync(ME_CACHE_KEY);
   } catch (e) {
-    console.warn('auth: could not write the /api/me cache', e);
+    console.warn('auth: could not write the /api/me cache', errorKind(e));
   }
 }
 
@@ -273,7 +274,7 @@ export async function discardOtherAccountData(): Promise<AuthStatus> {
   try {
     await accountGuard.discard(pendingSwitch.userId);
   } catch (e) {
-    console.warn('auth: could not discard the other account\'s data', e);
+    console.warn('auth: could not discard the other account\'s data', errorKind(e));
     await clearLocalSession('guardError');
     return 'signedOut';
   }
