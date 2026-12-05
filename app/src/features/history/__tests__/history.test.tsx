@@ -21,6 +21,7 @@ import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
 import { markDayOff } from '@/features/dayoff/data';
 import { TodayScreen } from '@/features/today/TodayScreen';
+import * as todayLogic from '@/features/today/logic';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { UNDO_MS } from '@/features/today/UndoToast';
 import { historyCopy } from '../copy';
@@ -349,6 +350,21 @@ describe('backfill is bounded to the last 365 days (the server refuses older new
     expect(screen.queryByLabelText('Day menu')).toBeNull();
     expect(screen.queryByPlaceholderText(historyCopy['day.forgot.placeholder'].replace('{day}', 'Sun'))).toBeNull();
     expect(screen.queryAllByPlaceholderText(/./)).toHaveLength(0);
+    // The empty weigh-in chip reads "—", not "Add", and isn't a button (QA 2 on #258)
+    expect(screen.getByLabelText('Weigh-in: —')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Weigh-in/ })).toBeNull();
+  });
+
+  // (A recent day's button on a wide screen: 'on the inner screen the list sits beside yesterday')
+  it('on a wide screen, an old day has no "Mark as a day off" button', async () => {
+    mockDims.value = { ...mockDims.value, width: 900 };
+    // The split view shows a day only from the profile's start date on
+    useProfile.setState({ profile: { ...PROFILE, startDate: '2025-01-01' } });
+    await meal('2025-06-01', 500, 30, '12:30', 'Old lunch');
+    await renderRouter(routes, { initialUrl: '/history/2025-06-01' });
+    expect(await screen.findByText('Old lunch')).toBeOnTheScreen();
+    expect(screen.getByTestId('split-detail')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /as a day off$/ })).toBeNull();
   });
 
   it('within the year, adding works as before', async () => {
@@ -357,5 +373,54 @@ describe('backfill is bounded to the last 365 days (the server refuses older new
     expect(screen.queryByTestId('history-too-old')).toBeNull();
     expect(screen.getByLabelText('Day menu')).toBeOnTheScreen();
     expect(screen.queryAllByPlaceholderText(/./).length).toBeGreaterThan(0);
+  });
+});
+
+// QA 1's mutants on #660: the row stays hidden as the delete commits, and comes back if the delete fails
+describe("a past day's meal delete, when the Undo window ends (#660)", () => {
+  const mealRow = (id: string) => db.select().from(mealEntries).all().find((m) => m.clientId === id);
+  async function deleteBurger() {
+    const id = await meal(WED, 1180, 48, '12:30', 'Burger and fries');
+    jest.useFakeTimers({ now: Date.parse(`${TODAY}T10:00:00-08:00`) });
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByText('Burger and fries'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete meal' }));
+    expect(await screen.findByText('Meal deleted')).toBeOnTheScreen();
+    expect(screen.queryByText('Burger and fries')).toBeNull();
+    return id;
+  }
+  const endWindow = async () => {
+    await act(async () => {
+      jest.advanceTimersByTime(UNDO_MS + 100);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+
+  it('the row stays hidden while the delete commits (no flash back)', async () => {
+    const id = await deleteBurger();
+    // Hold the list as it is: an un-hide before the live read drops the row would show it again
+    setDbChangeSource(() => () => undefined);
+    await endWindow();
+    expect(screen.queryByText('Meal deleted')).toBeNull();
+    expect(mealRow(id)?.deletedAt).toEqual(expect.any(String));
+    expect(screen.queryByText('Burger and fries')).toBeNull();
+  });
+
+  it('a failed delete brings the row back', async () => {
+    const del = jest.spyOn(todayLogic, 'deleteMeal').mockRejectedValueOnce(new Error('disk full'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const id = await deleteBurger();
+      await endWindow();
+      expect(del).toHaveBeenCalledWith(expect.anything(), id);
+      expect(screen.getByText('Burger and fries')).toBeOnTheScreen();
+      expect(mealRow(id)?.deletedAt).toBeNull();
+    } finally {
+      del.mockRestore();
+      warn.mockRestore();
+    }
   });
 });

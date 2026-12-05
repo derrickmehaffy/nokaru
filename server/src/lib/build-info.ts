@@ -75,8 +75,41 @@ export function buildSource(appRoot: string): string {
   return cachedSource;
 }
 
+/** One part of the fingerprint (scripts/source-fingerprint.mjs `partsOf`): its file count and hash. */
+export type SourcePart = { files: number; sha256: string };
+
+const MAX_PARTS = 2000;
+const isPart = (v: unknown): v is SourcePart =>
+  !!v && typeof v === 'object' && Number.isInteger((v as SourcePart).files) && (v as SourcePart).files > 0 && typeof (v as SourcePart).sha256 === 'string' && /^[0-9a-f]{64}$/.test((v as SourcePart).sha256);
+
+/**
+ * The fingerprint's parts from build-info.json (GET /api/health?parts=1), or null when the file has
+ * none or any part is malformed. Paths of the server's own source folders and their hashes only.
+ * Never computed here. Read once.
+ */
+let cachedParts: Record<string, SourcePart> | null | undefined;
+export function buildSourceParts(appRoot: string): Record<string, SourcePart> | null {
+  if (cachedParts !== undefined) return cachedParts;
+  let value: Record<string, SourcePart> | null = null;
+  try {
+    const info = JSON.parse(readFileSync(path.join(appRoot, 'build-info.json'), 'utf8')) as { sourceParts?: unknown };
+    const parts = info.sourceParts;
+    if (parts && typeof parts === 'object' && !Array.isArray(parts)) {
+      const entries = Object.entries(parts as Record<string, unknown>);
+      if (entries.length > 0 && entries.length <= MAX_PARTS && entries.every(([k, v]) => k.length > 0 && k.length <= 300 && isPart(v))) {
+        value = Object.fromEntries(entries.map(([k, v]) => [k, { files: (v as SourcePart).files, sha256: (v as SourcePart).sha256 }]));
+      }
+    }
+  } catch {
+    // no file, or not JSON
+  }
+  cachedParts = value;
+  return cachedParts;
+}
+
 /** For tests: forget the cached values. */
 export const resetBuildCommit = () => {
   cached = undefined;
   cachedSource = undefined;
+  cachedParts = undefined;
 };
