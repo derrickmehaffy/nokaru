@@ -4,7 +4,8 @@
  * row under the calendar. From the local tables: live rows only. Synthetic data.
  */
 import Storage from 'expo-sqlite/kv-store';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { emaTrend } from '@nokaru/shared';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { clearAccountDeviceState } from '@/auth/accountDeviceState';
@@ -17,7 +18,8 @@ import { exerciseInfo } from '@/features/gym/library';
 import { workoutSessions, type WorkoutSet } from '@/features/gym/schema';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { dismissMonthReview, isMonthReviewDismissed, MONTH_REVIEW_DISMISSED_KEY, MonthReviewTop } from '../MonthReview';
+import { tokens } from '@/theme/tokens';
+import { dismissMonthReview, isMonthReviewDismissed, MONTH_REVIEW_DISMISSED_KEY, monthReviewOf, MonthReviewTop } from '../MonthReview';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true }) }));
 
@@ -83,6 +85,15 @@ describe('the top card', () => {
     expect(screen.queryByText(/streak|best month|last month|0 /i)).toBeNull();
   });
 
+  it('gold only on the personal-best icon (spec §15; QA 2 on #684)', async () => {
+    seedNovember(db);
+    await wrap(<MonthReviewTop db={db} today="2026-12-03" startDate="2026-09-01" units="metric" />);
+    const icon = (line: string, glyph: string) => within(screen.getByTestId(`month-review-${line}`)).getByText(glyph, { includeHiddenElements: true });
+    expect(icon('bests', 'emoji_events')).toHaveStyle({ color: tokens.dark.gold });
+    expect(icon('workouts', 'fitness_center')).toHaveStyle({ color: tokens.dark.muted });
+    expect(icon('trend', 'trending_down')).toHaveStyle({ color: tokens.dark.muted });
+  });
+
   it('Dismiss hides it for that month and remembers it on this phone', async () => {
     seedNovember(db);
     await wrap(<MonthReviewTop db={db} today="2026-12-03" startDate="2026-09-01" units="metric" />);
@@ -123,6 +134,21 @@ describe('the top card', () => {
     expect(screen.queryByTestId('month-review-bests')).toBeNull();
     expect(screen.getByTestId('month-review-workouts')).toHaveProp('accessibilityLabel', 'Workouts on 1 day');
   });
+});
+
+it('the trend reads weigh-ins from before the month, so its change starts where it stood going in (QA 2 on #684)', () => {
+  seedNovember(db);
+  const live = [
+    { localDate: '2026-10-25', weightKg: 80 },
+    { localDate: '2026-11-05', weightKg: 79.6 },
+    { localDate: '2026-11-15', weightKg: 79.4 },
+    { localDate: '2026-11-28', weightKg: 79.0 },
+  ];
+  const t = emaTrend(live);
+  const change = monthReviewOf(db, '2026-11', '2026-12-03', '2026-09-01').trendChangeKg;
+  expect(change).toBeCloseTo(t[t.length - 1].trendKg - t[0].trendKg, 6);
+  // From the October point (80), not November's first trend point
+  expect(change).not.toBeCloseTo(t[t.length - 1].trendKg - t[1].trendKg, 3);
 });
 
 describe('the row under the calendar', () => {

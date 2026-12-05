@@ -53,6 +53,8 @@ describe('monthReview', () => {
     expect(monthReview({ month: '2026-11', moveDays: [], bests: [], trend, inRange: all }).trendChangeKg).toBeCloseTo(-0.9);
     // No point before the month: from its first point in it
     expect(monthReview({ month: '2026-11', moveDays: [], bests: [], trend: trend.slice(1), inRange: all }).trendChangeKg).toBeCloseTo(-0.7);
+    // Several points before the month: from the last of them (QA 2 on #684)
+    expect(monthReview({ month: '2026-11', moveDays: [], bests: [], trend: [{ localDate: '2026-10-20', trendKg: 80.5 }, ...trend], inRange: all }).trendChangeKg).toBeCloseTo(-0.9);
     // Two weigh-ins in the month: too few
     expect(monthReview({ month: '2026-11', moveDays: [], bests: [], trend: trend.slice(0, 3), inRange: all }).trendChangeKg).toBeNull();
     // Out-of-range days don't count toward the 3
@@ -70,6 +72,21 @@ describe('reviewLines', () => {
     ]);
     expect(reviewLines(NONE, 'metric', nameOf)).toEqual([]);
     expect(reviewLines({ ...NONE, trendChangeKg: 0.5 }, 'metric', nameOf).map((l) => l.id)).toEqual(['trend']);
+  });
+
+  it('one exercise with two bests in the month is "2 personal bests" naming it once (QA 2 on #684)', () => {
+    const r = monthReview({
+      month: '2026-11',
+      moveDays: [],
+      bests: [
+        { localDate: '2026-11-04', exerciseIds: ['leg-press'] },
+        { localDate: '2026-11-20', exerciseIds: ['leg-press'] },
+      ],
+      trend: [],
+      inRange: all,
+    });
+    expect(r.bests).toEqual({ count: 2, exerciseIds: ['leg-press'] });
+    expect(reviewLines(r, 'metric', nameOf)[0].text).toBe('2 personal bests: Leg press');
   });
 
   it('one of each reads singular; more than 3 names end "and N more"; pounds for imperial; a flat trend says no change', () => {
