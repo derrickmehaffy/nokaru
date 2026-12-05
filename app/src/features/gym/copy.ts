@@ -843,12 +843,49 @@ export const copy = {
   'break.extras.done.a11y': 'Done, finish the break',
   // App copy, new for sign-off: a move screen's way back to the extras.
   'break.move.back': 'Back to extras',
-  // App copy, new for sign-off: the incline push-up's dose (no ladder, no rep target), per set, spoken.
-  'break.pushup.dose': '1–2 sets, stop with a few left',
-  'break.pushup.set': 'stop with a few left',
-  'break.pushup.dose.a11y': '1 to 2 sets, stop with a few left',
+  // App copy, new for sign-off: the incline push-up's dose (the ladder's target: up to 12, 2–3 left), per set, spoken.
+  'break.pushup.dose': '1–2 sets of up to 12, stop with 2–3 left',
+  'break.pushup.set': 'up to 12, stop with 2–3 left',
+  'break.pushup.dose.a11y': '1 to 2 sets of up to 12, stop with 2 to 3 left',
   // App copy, new for sign-off: the extras step while the readiness check is held or unanswered (no push-up row).
   'break.pushup.held': 'Push-ups come back once the readiness check clears you.',
+  // App copy, new for sign-off: the push-up ladder's six surfaces (gym-extras §2): name, where, and "Next time: try …".
+  'break.ladder.wall.name': 'Wall push-up',
+  'break.ladder.wall.where': 'Hands on a wall at shoulder height, feet back, body in one straight line.',
+  'break.ladder.wall.next': 'the wall',
+  'break.ladder.counter.name': 'Counter push-up',
+  'break.ladder.counter.where': 'Hands on a kitchen counter, just wider than your shoulders, body in one straight line.',
+  'break.ladder.counter.next': 'the counter',
+  'break.ladder.desk.name': 'Desk push-up',
+  'break.ladder.desk.where': "Hands on the edge of a desk that won't move, body in one straight line.",
+  'break.ladder.desk.next': 'the desk',
+  'break.ladder.bench.name': 'Bench push-up',
+  'break.ladder.bench.where': 'Hands on a sturdy bench braced against a wall. Never a chair on wheels.',
+  'break.ladder.bench.next': 'the braced bench',
+  'break.ladder.knees.name': 'Knee push-up',
+  'break.ladder.knees.where': 'Knees and hands on the floor, a straight line from knees to head.',
+  'break.ladder.knees.next': 'the floor, on your knees',
+  'break.ladder.floor.name': 'Floor push-up',
+  'break.ladder.floor.where': 'Hands and toes on the floor, body in one straight line.',
+  'break.ladder.floor.next': 'the floor',
+  // App copy, new for sign-off: the cue's second half, the same on every surface.
+  'break.ladder.cue': 'Lower your chest and push back up.',
+  // App copy, new for sign-off: the surface line on the push-up screen, and its link to change it (text, never colour only).
+  'break.ladder.step': 'Step {n} of {total}',
+  'break.ladder.change': 'Change surface',
+  'break.ladder.change.a11y': 'Change surface, now {name}',
+  'break.ladder.pick.title': 'Pick a surface',
+  'break.ladder.pick.now': '{name} · now',
+  // App copy, new for sign-off: after the sets, the plan's rule as a question with three answers.
+  'break.ladder.ask': 'How did the sets go?',
+  'break.ladder.up': '12 on every set, 2–3 left',
+  'break.ladder.same': 'Not yet',
+  'break.ladder.down': 'Under 8 on a set',
+  // App copy, new for sign-off: the answer's line for next time.
+  'break.ladder.next.up': 'Next time: try {next}',
+  'break.ladder.next.top': "Next time: the floor again. That's the last step.",
+  'break.ladder.next.same': 'Next time: {next} again',
+  'break.ladder.next.down': 'Next time: back to {next}',
   // App copy, new for sign-off: the end.
   'break.end.title': 'Break done',
   'break.end.back': 'Back to Move',
