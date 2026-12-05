@@ -42,4 +42,9 @@ export const IMPORT_COPY = {
       .join(' and ') + " didn't fit and weren't imported.",
   sourceLabel: 'Source (optional)',
   sourceA11y: 'Source, optional',
+  /** Back on a new recipe that came from an import, before it's saved (the owner's UX fixes). */
+  discardTitle: 'Discard this recipe?',
+  discardBody: "It isn't saved yet. Importing it again counts as another import.",
+  discardYes: 'Discard',
+  discardNo: 'Keep editing',
 } as const;

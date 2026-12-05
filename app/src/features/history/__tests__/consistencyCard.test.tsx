@@ -46,7 +46,7 @@ const renderIt = (db: Db, today = '2026-12-03', startDate: string | null = '2026
   render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
       <ThemeProvider>
-        <ConsistencyCard db={db} today={today} startDate={startDate} />
+        <ConsistencyCard db={db} today={today} startDate={startDate} units="metric" />
       </ThemeProvider>
     </SafeAreaProvider>,
   );

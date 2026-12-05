@@ -62,8 +62,11 @@ instead of `main`, and PRs keep running its build job as they do today.
   - The `github-pages` environment has deployment-branch rules (by default, the default branch). The
     owner adds `production` there and removes `main` (§4). If `main` stays, a manual dispatch from
     main could still deploy.
-  - `site.yml`'s `push.branches` becomes `[production]`. Its path filter (`site/**`) still applies:
-    a promotion that doesn't touch the site doesn't redeploy it.
+  - `site.yml` builds on pushes to both `main` and `production`, and deploys only from the branch
+    in the repository variable `PAGES_BRANCH` (`main` when unset). So it can merge before the switch
+    without changing anything, and the owner flips the variable in the same sitting as the
+    environment. Its path filter (`site/**`) still applies: a promotion that doesn't touch the site
+    doesn't redeploy it.
 - **The cost:** a What's-new or typo fix waits for a promotion. If it can't wait, promote on demand;
   it's cheap.
 
@@ -77,8 +80,10 @@ without git metadata and without a `git archive`. Verification can't rely on the
 **Proposal:** `/api/health` gains a `source` field: a SHA-256 over the server's own source files.
 It is computed once in `prebuild`, by the same script that writes `build-info.json`, and stored
 there; it is never computed per request. The input is a sorted list of path and content hash for
-the files matched by an **include list** of source paths (`src/**`, `config/**`, `database/**`,
-`package.json`, `package-lock.json` and the like, kept in the script). Symlinks are skipped. With an
+the files matched by an **include list** of source paths (`src/**`, `config/**`, `database/**`
+and the like, kept in the script). `config/env/production/`, `package.json` and
+`package-lock.json` are left out, because Strapi Cloud writes or rewrites them during its build
+(found with `?parts=1`, #686). Symlinks are skipped. With an
 include list rather than a list of exclusions, files the host or the build adds (`.npmrc`, `.env*`,
 build output) never feed it. production-verify runs **the same script from production's head** in
 CI and polls until health reports that value.
@@ -91,6 +96,10 @@ CI and polls until health reports that value.
 - **If Cloud's copy of the tree differed** (an extra or rewritten file), verify would fail loudly
   and never pass by mistake. The first switch (Timing, step 4) is a promotion with no changes, and
   it proves the fingerprint matches before anything real depends on it.
+- **A dependency-only change isn't covered:** with the package files left out, a promotion that
+  changes only `package.json`/`package-lock.json` keeps the same value, so verify passes as soon as
+  health answers. For those, the release gate relies on the health check plus Cloud's deploy status
+  (the deploy finished on production's head) before the app goes public.
 - **A promotion that doesn't touch `server/`** leaves the fingerprint the same, so verify passes as
   soon as health answers. That is correct, because the running server is the expected one.
 
@@ -130,9 +139,13 @@ script.
 3. **Switch Strapi Cloud's deploy branch:** Strapi Cloud → project → Settings → branch:
    `production`. Production equals main at that moment, so the deploy this triggers changes nothing.
    Then run production-verify by hand; it must pass before the first real promotion.
-4. **Pages** (if §2 is approved): Settings → Environments → `github-pages` → deployment branches:
-   add `production`, remove `main`. Do this in the same sitting as the `site.yml` PR merging, so no
-   site push gets refused in between.
+4. **Pages** (if §2 is approved), in one sitting, after the `site.yml` PR has merged and a
+   promotion has carried it to production:
+   - Settings → Environments → `github-pages` → deployment branches: add `production`, remove `main`.
+   - Settings → Secrets and variables → Actions → Variables → New repository variable:
+     `PAGES_BRANCH` = `production`.
+   - Run `gh workflow run site.yml --ref production` and check https://nokaru.app/.
+   Until then main keeps deploying the site as before.
 5. The default branch stays **`main`**. PRs, Dependabot and release branches all target it.
 
 ## 5. COMMON.md changes
@@ -227,7 +240,7 @@ script.
 3. `ci: release-publish needs the server promoted and verified`, plus `production-verify.yml`.
    It depends on Build: Server's `feat(server): source fingerprint in /api/health`, which merges
    first.
-4. `ci(site): deploy Pages from production` (if §2 is approved). Its merge is followed by owner
-   step 4, and it needs a promotion to take effect.
+4. `ci(site): deploy Pages from production` (if §2 is approved). It changes nothing until owner
+   step 4 sets `PAGES_BRANCH`, and that step needs a promotion to have carried it to production.
 5. `docs: production branch in COMMON, release-github and deploy-strapi-cloud`. Merge it last, when
    the flow is live.

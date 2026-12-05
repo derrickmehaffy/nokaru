@@ -4,7 +4,7 @@
  * /history/session/[clientId]?done=1. Without the prop the "Session saved" summary stays.
  */
 import { Alert } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -19,7 +19,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import * as data from '../data';
 import { sessionById } from '../reviewData';
 import { copy } from '../copy';
-import { DRAFT_KEY, loadDraft } from '../draft';
+import { DRAFT_KEY, loadDraft, possibleSlots, saveDraft, setsLeft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -74,7 +74,6 @@ beforeEach(() => {
   Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
   resetReadinessCache();
   setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
 });
 afterEach(() => {
   setClock(null);
@@ -102,6 +101,8 @@ async function finish(onSaved?: (clientId: string) => void) {
   await expand('chest-press');
   await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
   await fireEvent.press(screen.getByTestId('finish-save'));
+  // A set is left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
   return clientId;
 }
 
@@ -124,7 +125,6 @@ it('the gym day route opens the review after Finish, replacing the gym day, with
 });
 
 it('Discard never calls onSaved: nothing is saved and the gym day leaves through onDone (QA on #216)', async () => {
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.());
   const onSaved = jest.fn();
   const onDone = jest.fn();
   await renderDay({ onSaved, onDone });
@@ -132,6 +132,10 @@ it('Discard never calls onSaved: nothing is saved and the gym day leaves through
   await expand('chest-press');
   await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
   await fireEvent.press(screen.getByTestId('discard'));
+  // The sheet's Discard is press and hold (Hold to finish's pattern): a full hold, then release.
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressIn');
+  await fireEvent(screen.getByTestId('discard-yes'), 'longPress');
+  await fireEvent(screen.getByTestId('discard-yes'), 'pressOut');
   expect(onSaved).not.toHaveBeenCalled();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(sessionById(db, clientId)).toBeNull();
@@ -139,7 +143,8 @@ it('Discard never calls onSaved: nothing is saved and the gym day leaves through
 });
 
 it('a failed save never calls onSaved: the draft and the gym day stay, with the error (QA on #216)', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+  // The confirm is the app's own sheet now; Alert is only the save's error
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   jest.spyOn(data, 'saveSession').mockImplementation(() => {
     throw new Error('disk full');
   });
@@ -151,4 +156,23 @@ it('a failed save never calls onSaved: the draft and the gym day stay, with the 
   expect(sessionById(db, clientId)).toBeNull();
   expect(screen.queryByTestId('gym-summary')).toBeNull();
   expect(screen.getByTestId('finish-save')).toBeOnTheScreen();
+});
+
+it('with every set done, Finish saves at once: no "sets left" sheet (QA 1 on #668, M4)', async () => {
+  // Open the day once to make the draft, mark every working set done, then reopen on that draft
+  await renderDay();
+  const d = loadDraft()!;
+  const exercises = { ...d.exercises };
+  for (const slot of possibleSlots(d)) {
+    exercises[slot] = { ...exercises[slot], sets: exercises[slot].sets.map((s) => (s.warmup ? s : { ...s, done: true })) };
+  }
+  saveDraft({ ...d, exercises });
+  expect(setsLeft(loadDraft()!)).toBe(0);
+  screen.unmount();
+  const seen: string[] = [];
+  await renderDay({ onSaved: (id) => seen.push(id) });
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  expect(screen.queryByTestId('finish-confirm-panel')).toBeNull();
+  expect(seen).toEqual([d.clientId]);
+  expect(sessionById(db, d.clientId)).not.toBeNull();
 });

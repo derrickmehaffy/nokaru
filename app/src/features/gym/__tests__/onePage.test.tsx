@@ -9,7 +9,7 @@
  * Positions are checked through what decides them (quickWins.test.tsx's placement style).
  */
 import { Alert, PixelRatio, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -202,6 +202,16 @@ describe('on by default, at 360 dp (the cover)', () => {
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Lat pulldown · 2 more', { exact: true });
   });
 
+  it('the core and stretch extra row hides with the finisher while paging; "Show all" shows it after the finisher (QA 1 on #624)', async () => {
+    await render(wrap(<GymDayScreen db={db} onOpenExtra={jest.fn()} />));
+    expect(screen.queryByTestId('extra-row')).toBeNull();
+    expect(screen.queryByTestId('finisher-card')).toBeNull();
+    await fireEvent.press(screen.getByTestId('up-next'));
+    const ids = listIds();
+    expect(ids).toContain('extra-row');
+    expect(ids.indexOf('extra-row')).toBe(ids.indexOf('finisher-card') + 1);
+  });
+
   it('a skipped lift and a moved (later) lift are hidden while paging; "Show all" shows them where they were', async () => {
     await withDraft((d) => ({
       ...d,
@@ -314,11 +324,15 @@ describe('on by default, at 360 dp (the cover)', () => {
     await openDay();
     expect(screen.getByTestId('up-next')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert.mock.calls[0][0]).toBe(fmt('lift.finish.confirm', { n: 6, setsWord: 'sets' }));
+    // Finish asks in the app's own sheet (ConfirmSheet), not a stock alert; Keep going closes it.
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(fmt('lift.finish.confirm', { n: 6, setsWord: 'sets' }))).toBeOnTheScreen();
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.no'] }));
+    expect(screen.queryByTestId('finish-confirm-panel')).toBeNull();
     await fireEvent.press(screen.getByTestId('discard'));
-    expect(alert).toHaveBeenCalledTimes(2);
-    expect(alert.mock.calls[1][0]).toBe(copy['lift.discard.confirm']);
+    // Discard asks in the app's own sheet, not a stock alert; Keep going closes it.
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('discard-keep'));
     expect(screen.getByTestId('readiness-open')).toBeOnTheScreen();
     expect(screen.getByTestId('stop-signs-button')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('more-leg-press'));

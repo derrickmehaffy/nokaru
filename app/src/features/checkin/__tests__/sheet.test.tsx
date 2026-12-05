@@ -39,7 +39,9 @@ import { StepsCard } from '@/features/checkin/cards/StepsCard';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
 import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
+import { useNotices } from '@/features/notices/store';
 import { sleepNights } from '@/features/health/sleep/schema';
+import { clearBedtime, readBedtime, saveBedtime } from '@/features/checkin/sleepBedtime';
 import { bodyMeasurements } from '@/features/progress/body/schema';
 import { reviewWeekDates } from '@/features/checkin/water';
 import { TodayScreen } from '@/features/today/TodayScreen';
@@ -300,6 +302,10 @@ beforeEach(() => {
   seq = 0;
   clockMs = local(MONDAY);
   setClock(() => clockMs);
+  // App start reads app-config and notices when their caches are stale: mark both fresh, so no test
+  // depends on an earlier one having fetched them (they'd show as extra GETs in `calls`)
+  useAppConfig.setState({ fetchedAt: clockMs });
+  useNotices.setState({ fetchedAt: clockMs });
   resetSyncRuntime();
   resetCheckInWeekCache();
   db = createMemoryDb();
@@ -1363,6 +1369,8 @@ describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () =
     expect(screen.getByTestId('checkin-sleep-line')).toHaveTextContent(/avg 7 h 05 m in bed · 4 of 7/);
     await fireEvent.press(screen.getByTestId('checkin-sleep-about'));
     expect(screen.getByTestId('checkin-sleep-info')).toHaveTextContent(/your watch via Health Connect.*Many adults aim for 7 hours or more/);
+    // PM-approved line for the bedtime (review-share-sleep-media.md §3)
+    expect(screen.getByTestId('checkin-sleep-info')).toHaveTextContent(/Many people find a regular bedtime helps them feel rested\. Needs vary\.$/);
   });
 
   it('hidden with fewer than 4 nights, or without the server flag', async () => {
@@ -1391,6 +1399,73 @@ describe('sleep (P7 PR 2): worked out on the device, never stored or sent', () =
     expect(JSON.stringify(row?.stats ?? {})).not.toMatch(/sleep/i);
     expect(weekOps().length).toBeGreaterThan(0);
     for (const o of weekOps()) expect(JSON.stringify(o.payload)).not.toMatch(/sleep|asleep|bedtime/i);
+  });
+
+  describe('bedtime (review-share-sleep-media.md §3): the usual one, and one the user sets, on this phone', () => {
+    beforeEach(() => clearBedtime());
+    afterEach(() => clearBedtime());
+
+    it('the usual bedtime line; no aim until one is set', async () => {
+      seedWeeks({ kgPerWeek: 0.5 });
+      nights(5);
+      await openSheet();
+      expect(screen.getByTestId('checkin-sleep-usual')).toHaveTextContent('Usual bedtime this week: around 11:00 PM');
+      expect(screen.queryByTestId('checkin-sleep-aimed')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Set a bedtime' })).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Remove bedtime' })).toBeNull();
+    });
+
+    it('Set a bedtime: the nights near it, kept on this phone; Change and Remove', async () => {
+      seedWeeks({ kgPerWeek: 0.5 });
+      nights(5);
+      await openSheet();
+      await fireEvent.press(screen.getByRole('button', { name: 'Set a bedtime' }));
+      expect(within(screen.getByTestId('reminder-time-sheet')).getByRole('header', { name: 'Bedtime you’re aiming for' })).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('radio', { name: '11:15 PM' }));
+      expect(screen.getByTestId('checkin-sleep-aimed')).toHaveTextContent('You aimed for 11:15 PM · within 30 min on 5 nights');
+      expect(readBedtime()).toBe('23:15');
+      await fireEvent.press(screen.getByRole('button', { name: 'Change bedtime' }));
+      await fireEvent.press(screen.getByRole('radio', { name: '1:00 AM' }));
+      // No night near it: the aim alone, never "0 nights"
+      expect(screen.getByTestId('checkin-sleep-aimed')).toHaveTextContent(/^You aimed for 1:00 AM$/);
+      await fireEvent.press(screen.getByRole('button', { name: 'Remove bedtime' }));
+      expect(screen.queryByTestId('checkin-sleep-aimed')).toBeNull();
+      expect(readBedtime()).toBeNull();
+    });
+
+    it('one night near it reads "1 night"; the aim set earlier shows on opening', async () => {
+      seedWeeks({ kgPerWeek: 0.5 });
+      nights(4);
+      // Each night's start is 23:00 UTC: move one to 21:00 so only it is near 21:00
+      db.update(sleepNights).set({ sleepStart: '2026-01-01T21:00:00.000Z' }).where(eq(sleepNights.clientId, 's0')).run();
+      saveBedtime('21:00');
+      await openSheet();
+      expect(screen.getByTestId('checkin-sleep-aimed')).toHaveTextContent('You aimed for 9:00 PM · within 30 min on 1 night');
+    });
+
+    it('the aim is never sent with the check-in', async () => {
+      seedWeeks({ kgPerWeek: 0.5 });
+      nights(7);
+      saveBedtime('23:00');
+      await openSheet();
+      await press('Done');
+      // No sleep or bedtime key, and no value that is the aim itself. A whole-value match, since
+      // timestamps like completedAt can contain "23:00" (e.g. in Pacific/Auckland)
+      const keys: string[] = [];
+      const values: unknown[] = [];
+      const walk = (v: unknown) => {
+        if (v && typeof v === 'object') {
+          for (const [k, x] of Object.entries(v)) {
+            keys.push(k);
+            walk(x);
+          }
+        } else values.push(v);
+      };
+      for (const o of weekOps()) walk(o.payload);
+      expect(keys.length).toBeGreaterThan(0);
+      for (const k of keys) expect(k).not.toMatch(/sleep|bedtime/i);
+      expect(values).not.toContain('23:00');
+    });
   });
 
   it('copy: plain numbers, no score, colour, target or "debt" (Brief 2 §7)', () => {

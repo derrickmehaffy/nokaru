@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { ARCHIVE_FILE, buildCommit, COMMIT_VARIABLES, resetBuildCommit, shortSha } from '../../src/lib/build-info';
+import { ARCHIVE_FILE, buildCommit, buildSourceParts, COMMIT_VARIABLES, resetBuildCommit, shortSha } from '../../src/lib/build-info';
 
 const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'write-build-info.mjs');
+const FINGERPRINT_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'source-fingerprint.mjs');
 /** A test identity, with signing and hooks off so a developer's global git config can't fail a test commit. */
 const GIT_ID = ['-c', 'user.email=t@example.test', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
 
@@ -26,6 +28,72 @@ describe('buildCommit (what /api/health reads)', () => {
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
     resetBuildCommit();
+  });
+
+  it('sourceParts: read from build-info.json as written; null when absent or any part is malformed', () => {
+    const part = { files: 2, sha256: 'a'.repeat(64) };
+    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ commit: '1aba4b0', sourceParts: { src: part, 'src/api': { ...part, extra: 'x' } } }));
+    expect(buildSourceParts(dir)).toEqual({ src: part, 'src/api': part });
+    for (const bad of [undefined, null, [], {}, { src: { files: 0, sha256: 'a'.repeat(64) } }, { src: { files: 1, sha256: 'xyz' } }, { src: 'x' }, { ['x'.repeat(301)]: part }]) {
+      resetBuildCommit();
+      writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ commit: '1aba4b0', sourceParts: bad }));
+      expect(buildSourceParts(dir)).toBeNull();
+    }
+    resetBuildCommit();
+    rmSync(path.join(dir, 'build-info.json'));
+    expect(buildSourceParts(dir)).toBeNull();
+    // At most 2000 parts (QA 3 on #686)
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, part]));
+    resetBuildCommit();
+    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ sourceParts: many(2000) }));
+    expect(Object.keys(buildSourceParts(dir) ?? {})).toHaveLength(2000);
+    resetBuildCommit();
+    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ sourceParts: many(2001) }));
+    expect(buildSourceParts(dir)).toBeNull();
+  });
+
+  it('the build writes sourceParts equal to --parts, and they add up to the fingerprint\'s files', () => {
+    const appDir = mkdtempSync(path.join(tmpdir(), 'nokaru-app-'));
+    try {
+      execFileSync('mkdir', ['-p', path.join(appDir, 'src', 'api', 'a'), path.join(appDir, 'config'), path.join(appDir, 'scripts')]);
+      writeFileSync(path.join(appDir, 'package.json'), '{"name":"x"}');
+      writeFileSync(path.join(appDir, 'src', 'index.ts'), 'export {};\n');
+      writeFileSync(path.join(appDir, 'src', 'api', 'a', 'b.ts'), 'export const b = 1;\n');
+      writeFileSync(path.join(appDir, 'config', 'server.ts'), 'export default {};\n');
+      writeFileSync(path.join(appDir, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      writeFileSync(path.join(appDir, 'scripts', 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
+      execFileSync(process.execPath, [path.join(appDir, 'scripts', 'write-build-info.mjs')], { cwd: appDir, env: { PATH: '', HOME: process.env.HOME ?? '' } });
+      const info = JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { source: string; sourceParts: Record<string, { files: number; sha256: string }> };
+      const cli = JSON.parse(execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--parts', appDir]).toString()) as typeof info;
+      expect(info.sourceParts).toEqual(cli.sourceParts);
+      expect(info.source).toBe(cli.source);
+      expect(Object.keys(info.sourceParts)).toEqual(['config', 'config/server.ts', 'src', 'src/api', 'src/api/a', 'src/index.ts']);
+      expect(info.sourceParts['src/api/a'].files).toBe(1);
+      expect(info.sourceParts.src.files).toBe(2);
+      // A part's hash is health.md's formula: SHA-256 of its own entries' `<path>\0<sha256>\n` lines,
+      // rebuilt here from --list (QA 3 on #686), so a rename changes it
+      const listed = execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--list', appDir])
+        .toString()
+        .split('\n')
+        .map((line) => /^\[build-info\] file ([0-9a-f]{64}) (.+)$/.exec(line))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .map((m) => ({ path: m[2], sha256: m[1] }));
+      const partHash = (prefix: string) =>
+        createHash('sha256')
+          .update(listed.filter((e) => e.path === prefix || e.path.startsWith(`${prefix}/`)).map((e) => `${e.path}\0${e.sha256}\n`).join(''))
+          .digest('hex');
+      for (const key of Object.keys(info.sourceParts)) expect([key, info.sourceParts[key].sha256]).toEqual([key, partHash(key)]);
+      // The top-level parts cover every file once
+      const total = ['config', 'src'].reduce((n, k) => n + info.sourceParts[k].files, 0);
+      expect(total).toBe(3);
+      // A change inside src/api/a changes exactly its chain of parts
+      writeFileSync(path.join(appDir, 'src', 'api', 'a', 'b.ts'), 'export const b = 2;\n');
+      const after = (JSON.parse(execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--parts', appDir]).toString()) as typeof info).sourceParts;
+      const changed = Object.keys(after).filter((k) => after[k].sha256 !== info.sourceParts[k].sha256);
+      expect(changed).toEqual(['src', 'src/api', 'src/api/a']);
+    } finally {
+      rmSync(appDir, { recursive: true, force: true });
+    }
   });
 
   it('reads build-info.json', () => {
@@ -95,6 +163,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
     const scripts = path.join(appDir, 'scripts');
     execFileSync('mkdir', ['-p', scripts]);
     writeFileSync(path.join(scripts, 'write-build-info.mjs'), readFileSync(SCRIPT));
+    writeFileSync(path.join(scripts, 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
     if (withGit) {
       execFileSync('git', ['init', '-q'], { cwd: appDir });
       execFileSync('git', [...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: appDir });
@@ -141,9 +210,36 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
     const scripts = path.join(appDir, 'scripts');
     execFileSync('mkdir', ['-p', scripts]);
     writeFileSync(path.join(scripts, 'write-build-info.mjs'), readFileSync(SCRIPT));
+    writeFileSync(path.join(scripts, 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
     const out = execFileSync(process.execPath, [path.join(scripts, 'write-build-info.mjs')], { cwd: appDir, env: { PATH: '', HOME: process.env.HOME ?? '' } }).toString();
     return { out, info: JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { commit: string } };
   };
+
+  it('the build log lists every fingerprinted file with its hash, exactly as --list does, and no file content or variable', () => {
+    const appDir = mkdtempSync(path.join(tmpdir(), 'nokaru-app-'));
+    try {
+      execFileSync('mkdir', ['-p', path.join(appDir, 'src'), path.join(appDir, 'config'), path.join(appDir, 'scripts')]);
+      writeFileSync(path.join(appDir, 'package.json'), '{"name":"x"}');
+      writeFileSync(path.join(appDir, 'src', 'index.ts'), 'export const marker = "file-content-marker";\n');
+      writeFileSync(path.join(appDir, 'config', 'server.ts'), 'export default {};\n');
+      writeFileSync(path.join(appDir, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      writeFileSync(path.join(appDir, 'scripts', 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
+      const log = execFileSync(process.execPath, [path.join(appDir, 'scripts', 'write-build-info.mjs')], {
+        cwd: appDir,
+        env: { PATH: '', HOME: process.env.HOME ?? '', NOKARU_TEST_SECRET: 'variable-value-marker' },
+      }).toString();
+      const listed = execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--list', appDir]).toString().trim().split('\n');
+      const value = listed.pop();
+      const logged = log.split('\n').filter((line) => /^\[build-info\] files? /.test(line));
+      expect(logged).toEqual(listed);
+      expect(logged).toHaveLength(3);
+      expect((JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { source: string }).source).toBe(value);
+      expect(log).not.toContain('file-content-marker');
+      expect(log).not.toContain('variable-value-marker');
+    } finally {
+      rmSync(appDir, { recursive: true, force: true });
+    }
+  });
 
   it('a HEAD ref that climbs out of the .git directory ("..") is never followed', () => {
     const appDir = mkdtempSync(path.join(tmpdir(), 'nokaru-app-'));
@@ -212,6 +308,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       const outerSha = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: outer }).toString().trim();
       writeFileSync(path.join(appDir, ARCHIVE_FILE), 'abcdef1234567890abcdef1234567890abcdef12\n');
       writeFileSync(path.join(appDir, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      writeFileSync(path.join(appDir, 'scripts', 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
       const log = execFileSync(process.execPath, [path.join(appDir, 'scripts', 'write-build-info.mjs')], {
         cwd: appDir,
         env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GIT_CEILING_DIRECTORIES: base },
@@ -234,6 +331,7 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       execFileSync('git', [...GIT_ID, 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: base });
       const expected = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: base }).toString().trim();
       writeFileSync(path.join(base, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      writeFileSync(path.join(base, 'scripts', 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
       const log = execFileSync(process.execPath, [path.join(base, 'scripts', 'write-build-info.mjs')], {
         cwd: base,
         env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GIT_CEILING_DIRECTORIES: path.dirname(base) },
