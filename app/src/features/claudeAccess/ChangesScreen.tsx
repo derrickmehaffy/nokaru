@@ -21,6 +21,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleType } from '@/theme/type';
 import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange } from './api';
 import { breakableHost, relativeWhen, shortDay } from './copy';
+import { errorKind } from '@/features/meal/logSafe';
 
 export const changesCopy = {
   title: 'Changes by Claude',
@@ -205,7 +206,7 @@ export function ChangesScreen() {
       if (r === 'undone') {
         syncAll(db, apiFetch, { onForbidden: () => handleForbidden() })
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
-          .catch((e: unknown) => console.warn('changes: sync after undo failed', e));
+          .catch((e: unknown) => console.warn('changes: sync after undo failed', errorKind(e)));
       }
     } catch {
       setNotes((n) => ({ ...n, [c.id]: changesCopy.failed }));
