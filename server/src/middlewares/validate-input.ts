@@ -419,7 +419,6 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const parsed = create.safeParse(data);
       if (!parsed.success) fail(parsed.error);
       const created = parsed.data as Record<string, unknown>;
-      await checkDates(ctx, created, true);
       // photo.md "Receipt photos": photoKind marks a photo meal only
       if (config.uid === MEAL && created.photoKind != null && created.source !== 'photo') {
         refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
@@ -447,6 +446,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       }
       if (config.uid === USER_RECIPE) plainSource(created);
       if (config.uid === SESSION) clearEasedWarmups(created);
+      // After the types' own rules, so their codes stand (sleep's and body's pre-2010 floor)
+      await checkDates(ctx, created, true);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);

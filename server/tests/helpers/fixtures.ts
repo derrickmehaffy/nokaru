@@ -186,12 +186,12 @@ export const freshKey = (name: string): Record<string, unknown> => {
   if (name === 'activity-session') return { hcRecordId: `hc-fresh-${keySeq}-${uuid()}` };
   // body-measurements.md §1: one row per date, dates not in the future, measuredAt on that day
   if (name === 'body-measurement') {
-    const localDate = plusDays('2015-01-01', keySeq);
+    const localDate = plusDays('2025-12-01', keySeq);
     return { localDate, measuredAt: `${localDate}T08:00:00.000Z` };
   }
   // sleep.md §1: one night per date, and dates can't be in the future, so past ones (with their start)
   if (name === 'sleep-night') {
-    const localDate = plusDays('2015-01-01', keySeq);
+    const localDate = plusDays('2025-12-01', keySeq);
     return { localDate, sleepStart: `${localDate}T03:00:00.000Z` };
   }
   return {};
