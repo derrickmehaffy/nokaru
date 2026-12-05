@@ -46,8 +46,10 @@ workflow other than these two could use `pull_request_target`
 - a character the check doesn't split lines on but a YAML parser may: a lone CR, NEL, LS, PS, a BOM,
   or a control character other than tab;
 - a double-quoted string that runs on to the next line outside a block scalar such as `run: |`,
-  since an escaped line break can join the name's halves. A third workflow on this event needs
-Security's review, a change to that list, and a change to the owner's policy.
+  since an escaped line break can join the name's halves.
+
+A third workflow on this event needs Security's review, a change to that list, and a change to the
+owner's policy.
 
 ## The gap, 2026-12-02 to the policy
 
