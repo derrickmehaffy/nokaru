@@ -26,5 +26,6 @@ describe('units', () => {
     expect(formatWeight(68.22, 'imperial')).toBe('150.4 lb');
     expect(formatWeight(68.22, 'metric')).toBe('68.2 kg');
     expect(formatWeight(70, 'metric')).toBe('70.0 kg');
+    expect(formatWeight(120.5, 'metric')).toBe('120.5 kg'); // three digits before the point
   });
 });
