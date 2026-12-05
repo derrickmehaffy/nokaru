@@ -85,18 +85,56 @@ export const sourceFingerprint = (root) => fingerprintOf(sourceEntries(root));
  */
 export const listLines = (entries) => [`[build-info] files ${entries.length}`, ...entries.map((e) => `[build-info] file ${e.sha256} ${e.path}`)];
 
+/**
+ * The fingerprint split into parts, so a host whose value differs can say where without anyone
+ * reading its build log: one part per include root (`src`, `config`, `package-lock.json`…) and one
+ * per entry down to PART_DEPTH levels (`src/api`, `src/api/meal-entry`, `config/server.ts`…), so
+ * one promotion names the folder. Each part is
+ * `{ files, sha256 }`: how many files it holds and the SHA-256 of its own entries' lines, the same
+ * `<path>\0<sha256>\n` lines the value hashes. Paths and hashes only. Compare a host's parts with
+ * `--parts` on the promoted commit: the parts that differ, and a count that differs (a file added or
+ * removed), name the folder.
+ */
+/** How deep the parts go: `src`, `src/api`, `src/api/meal-entry`. */
+export const PART_DEPTH = 3;
+
+export function partsOf(entries) {
+  const groups = new Map();
+  const add = (key, e) => {
+    const g = groups.get(key) ?? [];
+    g.push(e);
+    groups.set(key, g);
+  };
+  for (const e of entries) {
+    const segments = e.path.split('/');
+    for (let depth = 1; depth <= Math.min(PART_DEPTH, segments.length); depth += 1) add(segments.slice(0, depth).join('/'), e);
+  }
+  const keys = [...groups.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return Object.fromEntries(keys.map((k) => {
+    const g = groups.get(k);
+    return [k, { files: g.length, sha256: sha256(g.map((e) => `${e.path}\0${e.sha256}\n`).join('')) }];
+  }));
+}
+
 /** The server folder this script lives in. */
 export const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  // `node scripts/source-fingerprint.mjs [--list] [server folder]`: prints the fingerprint and
-  // nothing else; with --list, the file list as the build log prints it, then the fingerprint. Any
+  // `node scripts/source-fingerprint.mjs [--list | --parts] [server folder]`: prints the
+  // fingerprint and nothing else; with --list, the file list as the build log prints it, then the
+  // fingerprint; with --parts, the JSON `{ source, sourceParts }` as health's `?parts=1`. Any
   // error (an unreadable file) throws, so the exit code is non-zero
   const args = process.argv.slice(2);
   const list = args.includes('--list');
-  const folder = args.find((a) => a !== '--list');
+  const parts = args.includes('--parts');
+  const folder = args.find((a) => a !== '--list' && a !== '--parts');
   const entries = sourceEntries(path.resolve(folder ?? SERVER_ROOT));
-  if (list) process.stdout.write(`${listLines(entries).join('\n')}\n`);
-  process.stdout.write(`${fingerprintOf(entries)}\n`);
+  if (parts) {
+    // As GET /api/health?parts=1 answers them: { source, sourceParts }
+    process.stdout.write(`${JSON.stringify({ source: fingerprintOf(entries), sourceParts: partsOf(entries) }, null, 2)}\n`);
+  } else {
+    if (list) process.stdout.write(`${listLines(entries).join('\n')}\n`);
+    process.stdout.write(`${fingerprintOf(entries)}\n`);
+  }
 }

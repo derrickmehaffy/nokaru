@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { ARCHIVE_FILE, buildCommit, COMMIT_VARIABLES, resetBuildCommit, shortSha } from '../../src/lib/build-info';
+import { ARCHIVE_FILE, buildCommit, buildSourceParts, COMMIT_VARIABLES, resetBuildCommit, shortSha } from '../../src/lib/build-info';
 
 const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'write-build-info.mjs');
 const FINGERPRINT_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'source-fingerprint.mjs');
@@ -27,6 +27,51 @@ describe('buildCommit (what /api/health reads)', () => {
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
     resetBuildCommit();
+  });
+
+  it('sourceParts: read from build-info.json as written; null when absent or any part is malformed', () => {
+    const part = { files: 2, sha256: 'a'.repeat(64) };
+    writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ commit: '1aba4b0', sourceParts: { src: part, 'src/api': { ...part, extra: 'x' } } }));
+    expect(buildSourceParts(dir)).toEqual({ src: part, 'src/api': part });
+    for (const bad of [undefined, null, [], {}, { src: { files: 0, sha256: 'a'.repeat(64) } }, { src: { files: 1, sha256: 'xyz' } }, { src: 'x' }, { ['x'.repeat(301)]: part }]) {
+      resetBuildCommit();
+      writeFileSync(path.join(dir, 'build-info.json'), JSON.stringify({ commit: '1aba4b0', sourceParts: bad }));
+      expect(buildSourceParts(dir)).toBeNull();
+    }
+    resetBuildCommit();
+    rmSync(path.join(dir, 'build-info.json'));
+    expect(buildSourceParts(dir)).toBeNull();
+  });
+
+  it('the build writes sourceParts equal to --parts, and they add up to the fingerprint\'s files', () => {
+    const appDir = mkdtempSync(path.join(tmpdir(), 'nokaru-app-'));
+    try {
+      execFileSync('mkdir', ['-p', path.join(appDir, 'src', 'api', 'a'), path.join(appDir, 'config'), path.join(appDir, 'scripts')]);
+      writeFileSync(path.join(appDir, 'package.json'), '{"name":"x"}');
+      writeFileSync(path.join(appDir, 'src', 'index.ts'), 'export {};\n');
+      writeFileSync(path.join(appDir, 'src', 'api', 'a', 'b.ts'), 'export const b = 1;\n');
+      writeFileSync(path.join(appDir, 'config', 'server.ts'), 'export default {};\n');
+      writeFileSync(path.join(appDir, 'scripts', 'write-build-info.mjs'), readFileSync(SCRIPT));
+      writeFileSync(path.join(appDir, 'scripts', 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
+      execFileSync(process.execPath, [path.join(appDir, 'scripts', 'write-build-info.mjs')], { cwd: appDir, env: { PATH: '', HOME: process.env.HOME ?? '' } });
+      const info = JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { source: string; sourceParts: Record<string, { files: number; sha256: string }> };
+      const cli = JSON.parse(execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--parts', appDir]).toString()) as typeof info;
+      expect(info.sourceParts).toEqual(cli.sourceParts);
+      expect(info.source).toBe(cli.source);
+      expect(Object.keys(info.sourceParts)).toEqual(['config', 'config/server.ts', 'package.json', 'src', 'src/api', 'src/api/a', 'src/index.ts']);
+      expect(info.sourceParts['src/api/a'].files).toBe(1);
+      expect(info.sourceParts.src.files).toBe(2);
+      // The top-level parts cover every file once
+      const total = ['config', 'package.json', 'src'].reduce((n, k) => n + info.sourceParts[k].files, 0);
+      expect(total).toBe(4);
+      // A change inside src/api/a changes exactly its chain of parts
+      writeFileSync(path.join(appDir, 'src', 'api', 'a', 'b.ts'), 'export const b = 2;\n');
+      const after = (JSON.parse(execFileSync(process.execPath, [FINGERPRINT_SCRIPT, '--parts', appDir]).toString()) as typeof info).sourceParts;
+      const changed = Object.keys(after).filter((k) => after[k].sha256 !== info.sourceParts[k].sha256);
+      expect(changed).toEqual(['src', 'src/api', 'src/api/a']);
+    } finally {
+      rmSync(appDir, { recursive: true, force: true });
+    }
   });
 
   it('reads build-info.json', () => {

@@ -100,7 +100,15 @@ expected value. `commit` is often `unknown` on Cloud, so don't compare it with a
 [`contracts/health.md`](contracts/health.md).
 
 **When `source` never matches** (production-verify times out with a different value), Cloud's
-build changed a fingerprinted file. To find which one:
+build changed a fingerprinted file. To find which folder, with no owner step, from a clean
+checkout of `production`:
+
+```bash
+diff <(curl -s 'https://YOUR-PROJECT.strapiapp.com/api/health?parts=1' | jq -S .sourceParts) <(node server/scripts/source-fingerprint.mjs --parts server | jq -S .sourceParts)
+```
+
+Each differing part is a folder (down to `src/api/<type>`) or a file Cloud added, removed or
+rewrote. To name the exact file:
 
 1. **The owner** opens the Cloud build log of that deploy (Strapi Cloud → project → Deployments →
    the deploy → build logs) and copies **every line containing `[build-info]`**: one `files`

@@ -53,7 +53,24 @@ One script computes it on both sides: `server/scripts/source-fingerprint.mjs`.
   extracted GitHub tarball (`commit-archive.txt`, the one file `git archive` rewrites, is outside
   the include list).
 
-**When the host's value differs**, the build log says which file. `write-build-info.mjs` prints
+**`GET /api/health?parts=1`** (exactly `parts=1`) adds one key, `sourceParts`: the fingerprint
+split by folder, from `build-info.json`, or `null` when the build wrote none. Without it the answer
+keeps exactly the keys above; the app never sends it.
+
+```json
+"sourceParts": { "config": { "files": 8, "sha256": "a1…(64 hex)" }, "config/server.ts": { "files": 1, "sha256": "…" }, "src": { … }, "src/api": { … }, "src/api/meal-entry": { … } }
+```
+
+There's one part per include root and one per entry down to three levels (`src`, `src/api`,
+`src/api/meal-entry`, `config/server.ts`). Each part has `files`, how many fingerprinted files it
+holds, and `sha256`, the SHA-256 of its own entries' `<path>\0<sha256>\n` lines (the same lines the
+value hashes). Paths of the server's own source folders and hashes only. `node
+server/scripts/source-fingerprint.mjs --parts server` prints `{ source, sourceParts }` for a
+checkout, so comparing the two names the folder a host changed, with no build log: a part whose
+hash differs and whose `files` match was rewritten, and a different `files` means a file was added
+or removed.
+
+**When the host's value differs**, the build log also says which file. `write-build-info.mjs` prints
 every file it hashed, once per build: a `[build-info] files <count>` line, then one
 `[build-info] file <sha256> <path>` line per file, in hashing order. Paths and hashes only: never a
 file's content or an environment variable. `node server/scripts/source-fingerprint.mjs --list server`
