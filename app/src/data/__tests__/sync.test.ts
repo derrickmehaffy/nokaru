@@ -75,9 +75,9 @@ const fieldsQuery = (entity: keyof typeof ENTITY_FIELDS) =>
 describe('outbox coalescing', () => {
   it('create then update offline coalesces to one POST', async () => {
     server.offline = true;
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     expect((await flush(db, server.api)).stoppedBy).toBe('offline');
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 99.5 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 65.5 } });
     expect(ops()).toHaveLength(1);
     expect(ops()[0].op).toBe('create');
 
@@ -88,13 +88,13 @@ describe('outbox coalescing', () => {
 
     expect(res).toEqual({ sent: 1, remaining: 0 });
     expect(server.requests.map((r) => r.method)).toEqual(['POST']);
-    expect(server.requests[0].body?.data).toMatchObject({ clientId: cid(1), weightKg: 99.5 });
+    expect(server.requests[0].body?.data).toMatchObject({ clientId: cid(1), weightKg: 65.5 });
     expect(server.liveRows('weight-entries')).toHaveLength(1);
     expect(localWeight(cid(1))?.documentId).toBe(server.rows('weight-entries')[0].documentId);
   });
 
   it('create then delete offline sends nothing', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'delete' });
     expect(ops()).toHaveLength(0);
     // The local row is tombstoned, never hard-deleted.
@@ -105,12 +105,12 @@ describe('outbox coalescing', () => {
   });
 
   it('update then update merges, update then delete leaves a single delete', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 99 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 65 } });
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { localDate: '2026-11-27' } });
     expect(ops()).toHaveLength(1);
-    expect(ops()[0]).toMatchObject({ op: 'update', payload: { weightKg: 99, localDate: '2026-11-27' } });
+    expect(ops()[0]).toMatchObject({ op: 'update', payload: { weightKg: 65, localDate: '2026-11-27' } });
 
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'delete' });
     expect(ops()).toHaveLength(1);
@@ -118,14 +118,14 @@ describe('outbox coalescing', () => {
   });
 
   it('ops for different clientIds never coalesce', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'delete' });
     expect(ops().map((o) => [o.clientId, o.op])).toEqual([[cid(1), 'create']]);
   });
 
   it('a create that may have reached the server is not cancelled by a delete', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
@@ -170,7 +170,7 @@ describe('outbox coalescing', () => {
   it('emits onEnqueued after the write commits', async () => {
     const seen: number[] = [];
     const off = onEnqueued(() => seen.push(ops().length));
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     off();
     expect(seen).toEqual([1]);
   });
@@ -178,7 +178,7 @@ describe('outbox coalescing', () => {
 
 describe('flush', () => {
   it('kill after POST before ack → reflush yields 409 → treated as success, one row', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     expect(server.rows('weight-entries')).toHaveLength(1);
@@ -203,33 +203,33 @@ describe('flush', () => {
   });
 
   it('409 with edits made after the lost ack sends them as an update', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 98 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 64 } });
     server.clearRequests();
 
     expect(await flush(db, server.api)).toEqual({ sent: 2, remaining: 0 });
     expect(server.requests.map((r) => r.method)).toEqual(['POST', 'GET', 'PUT']);
-    expect(server.requests[2].body).toEqual({ data: { weightKg: 98 } });
-    expect(server.liveRows('weight-entries')[0].weightKg).toBe(98);
+    expect(server.requests[2].body).toEqual({ data: { weightKg: 64 } });
+    expect(server.liveRows('weight-entries')[0].weightKg).toBe(64);
   });
 
   it('an edit enqueued while its PUT is in flight is sent afterwards', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 99 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 65 } });
     const running = flush(db, server.api);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 98 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 64 } });
 
     expect(await running).toEqual({ sent: 2, remaining: 0 });
-    expect(byMethod('PUT').map((p) => p.body)).toEqual([{ data: { weightKg: 99 } }, { data: { weightKg: 98 } }]);
-    expect(server.liveRows('weight-entries')[0].weightKg).toBe(98);
+    expect(byMethod('PUT').map((p) => p.body)).toEqual([{ data: { weightKg: 65 } }, { data: { weightKg: 64 } }]);
+    expect(server.liveRows('weight-entries')[0].weightKg).toBe(64);
   });
 
   it('a delete enqueued while its create is in flight tombstones the new row', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     const running = flush(db, server.api);
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'delete' });
 
@@ -239,8 +239,8 @@ describe('flush', () => {
   });
 
   it('401 pauses flush and keeps ops', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     server.failNext('unauthorized', 401);
 
     const res = await flush(db, server.api);
@@ -252,7 +252,7 @@ describe('flush', () => {
   });
 
   it('403 keeps ops and calls onForbidden', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.failNext('forbidden', 403);
     const onForbidden = jest.fn();
 
@@ -265,7 +265,7 @@ describe('flush', () => {
   });
 
   it('offline keeps ops and retries on the next trigger without backoff', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.offline = true;
 
     expect(await flush(db, server.api)).toEqual({ sent: 0, remaining: 1, stoppedBy: 'offline' });
@@ -279,8 +279,8 @@ describe('flush', () => {
   });
 
   it('5xx stops the flush with backoff', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     server.failNext('server', 503);
 
     expect(await flush(db, server.api)).toEqual({ sent: 0, remaining: 2, stoppedBy: 'server' });
@@ -299,8 +299,8 @@ describe('flush', () => {
   });
 
   it('400 moves the op to failed with its issues, and continues with the next op', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     const issues = [{ path: ['weightKg'], message: 'Too large' }];
     server.failNext('invalid', 400, issues);
 
@@ -326,18 +326,18 @@ describe('flush', () => {
 
   it('update without documentId waits', async () => {
     db.insert(weightEntries)
-      .values({ clientId: cid(1), updatedAt: new Date(T0).toISOString(), ...weight(100), source: 'manual' })
+      .values({ clientId: cid(1), updatedAt: new Date(T0).toISOString(), ...weight(66), source: 'manual' })
       .run();
     db.insert(outbox)
       .values({
         entity: 'weight_entries',
         clientId: cid(1),
         op: 'update',
-        payload: { weightKg: 99 },
+        payload: { weightKg: 65 },
         createdAt: new Date(T0).toISOString(),
       })
       .run();
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
 
     expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 1 });
     expect(byMethod('PUT')).toHaveLength(0);
@@ -345,7 +345,7 @@ describe('flush', () => {
   });
 
   it('PUT never contains clientId/owner', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
     await enqueue(db, {
       entity: 'weight_entries',
@@ -448,7 +448,7 @@ describe('flush', () => {
   });
 
   it('concurrent flush calls share one run', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     const [a, b] = await Promise.all([flush(db, server.api), flush(db, server.api)]);
     expect(a).toBe(b);
     expect(byMethod('POST')).toHaveLength(1);
@@ -456,7 +456,7 @@ describe('flush', () => {
 
   it('Pending role → no network calls', async () => {
     useSession.setState({ role: 'Pending' });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
 
     expect(await flush(db, server.api)).toEqual({ sent: 0, remaining: 1, stoppedBy: 'not_member' });
     await pull(db, server.api, 'weight_entries');
@@ -517,13 +517,13 @@ describe('pull', () => {
   });
 
   it('pull applies tombstones and advances cursor', async () => {
-    const a = server.seed('weight-entries', { clientId: cid(1), ...weight(100) });
-    const b = server.seed('weight-entries', { clientId: cid(2), ...weight(101) });
+    const a = server.seed('weight-entries', { clientId: cid(1), ...weight(66) });
+    const b = server.seed('weight-entries', { clientId: cid(2), ...weight(67) });
 
     await pull(db, server.api, 'weight_entries');
     expect(server.requests[0].query).toEqual(pageQuery); // first pull: no filters
-    expect(localWeight(cid(1))).toMatchObject({ documentId: a.documentId, weightKg: 100, deletedAt: null });
-    expect(localWeight(cid(2))).toMatchObject({ documentId: b.documentId, weightKg: 101 });
+    expect(localWeight(cid(1))).toMatchObject({ documentId: a.documentId, weightKg: 66, deletedAt: null });
+    expect(localWeight(cid(2))).toMatchObject({ documentId: b.documentId, weightKg: 67 });
     expect(cursorOf('weight_entries')).toMatchObject({
       cursorUpdatedAt: b.updatedAt,
       cursorDocumentId: b.documentId,
@@ -544,9 +544,9 @@ describe('pull', () => {
   });
 
   it('the cursor pair does not skip same-millisecond rows across a page boundary', async () => {
-    for (let i = 0; i < 150; i++) server.seed('weight-entries', { clientId: cid(i), ...weight(100) });
+    for (let i = 0; i < 150; i++) server.seed('weight-entries', { clientId: cid(i), ...weight(66) });
     server.freezeTime('2026-11-28T09:00:00.000Z');
-    for (let i = 150; i < 251; i++) server.seed('weight-entries', { clientId: cid(i), ...weight(100) });
+    for (let i = 150; i < 251; i++) server.seed('weight-entries', { clientId: cid(i), ...weight(66) });
 
     await pull(db, server.api, 'weight_entries');
 
@@ -564,7 +564,7 @@ describe('pull', () => {
   });
 
   it('pages of exactly 200 rows fetch one more (empty) page', async () => {
-    for (let i = 0; i < 200; i++) server.seed('weight-entries', { clientId: cid(i), ...weight(100) });
+    for (let i = 0; i < 200; i++) server.seed('weight-entries', { clientId: cid(i), ...weight(66) });
     await pull(db, server.api, 'weight_entries');
     expect(server.requests).toHaveLength(2);
     expect(db.select().from(weightEntries).all()).toHaveLength(200);
@@ -572,10 +572,10 @@ describe('pull', () => {
 
   it('pull does not overwrite rows with pending ops but records a missing documentId', async () => {
     // Row 1: synced, then edited locally (pending update) while another device edits it too.
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
     // Row 2: created, POST applied, ack lost (pending create, no local documentId).
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
@@ -594,7 +594,7 @@ describe('pull', () => {
   });
 
   it('keyset paging pulls 250 rows as 200 + 50 and ends the cursor on the last row', async () => {
-    for (let i = 0; i < 250; i++) server.seed('weight-entries', { clientId: cid(i), ...weight(100) });
+    for (let i = 0; i < 250; i++) server.seed('weight-entries', { clientId: cid(i), ...weight(66) });
 
     await pull(db, server.api, 'weight_entries');
 
@@ -654,18 +654,18 @@ describe('review round 1', () => {
       entity: 'weight_entries',
       clientId: cid(1),
       op: 'create',
-      payload: { ...weight(100), externalId: 'ext-1' },
+      payload: { ...weight(66), externalId: 'ext-1' },
     });
     await flush(db, server.api);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 99 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 65 } });
     const running = flush(db, server.api);
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { externalId: null } });
     await running;
 
     expect(ops()).toHaveLength(0);
-    expect(byMethod('PUT').map((r) => r.body)).toEqual([{ data: { weightKg: 99 } }, { data: { externalId: null } }]);
-    expect(server.liveRows('weight-entries')[0]).toMatchObject({ weightKg: 99, externalId: null });
-    expect(localWeight(cid(1))).toMatchObject({ weightKg: 99, externalId: null });
+    expect(byMethod('PUT').map((r) => r.body)).toEqual([{ data: { weightKg: 65 } }, { data: { externalId: null } }]);
+    expect(server.liveRows('weight-entries')[0]).toMatchObject({ weightKg: 65, externalId: null });
+    expect(localWeight(cid(1))).toMatchObject({ weightKg: 65, externalId: null });
   });
 
   it('I2: an enqueue during the pull phase is flushed before syncAll resolves', async () => {
@@ -674,7 +674,7 @@ describe('review round 1', () => {
       const res = await server.api<T>(path, init);
       if (!injected && path.startsWith('/api/saved-meals?')) {
         injected = true;
-        await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+        await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
         void syncAll(db, api); // what the debounced trigger does: joins the running syncAll
       }
       return res;
@@ -693,7 +693,7 @@ describe('review round 1', () => {
       const res = await server.api<T>(path, init);
       // Every pass (all 3 allowed) gets a new enqueue + trigger during its pull phase.
       if (injected < 3 && path.startsWith('/api/saved-meals?')) {
-        await enqueue(db, { entity: 'weight_entries', clientId: cid(++injected), op: 'create', payload: weight(100) });
+        await enqueue(db, { entity: 'weight_entries', clientId: cid(++injected), op: 'create', payload: weight(66) });
         void syncAll(db, api);
       }
       return res;
@@ -811,7 +811,7 @@ describe('review round 1', () => {
 
   it('I3: one entity failing to pull does not block the others', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    server.seed('weight-entries', { clientId: cid(1), ...weight(100) });
+    server.seed('weight-entries', { clientId: cid(1), ...weight(66) });
     server.failNext('invalid', 400); // first request of syncAll: the meal_entries pull
 
     await syncAll(db, server.api);
@@ -827,7 +827,7 @@ describe('review round 1', () => {
   });
 
   it('I4: an expired session blocks sync until sign-in, then the queue flushes', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.failNext('unauthorized', 401);
     expect((await flush(db, server.api)).stoppedBy).toBe('unauthorized');
     expect(useSession.getState().expired).toBe(true);
@@ -843,7 +843,7 @@ describe('review round 1', () => {
   });
 
   it('M1: ops run in id order even if the wall clock jumps backwards', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
@@ -858,8 +858,8 @@ describe('review round 1', () => {
   it('M2 (replaced in B4): a 409 whose GET by clientId finds nothing re-keys the row and retries', async () => {
     setIdSource(() => cid(50));
     try {
-      await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-      await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+      await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
+      await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
       server.failNext('conflict', 409);
 
       expect(await flush(db, server.api)).toEqual({ sent: 2, remaining: 0 });
@@ -1180,33 +1180,33 @@ describe('settling a create the server already has (review fixes)', () => {
   };
 
   it('a pull whose settle leaves an update emits onEnqueued (a weight entry: generic, not just gyms)', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
     // Edited while the create is still queued: coalesced into its payload.
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 99 } });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 65 } });
     let seen = 0;
     const off = onEnqueued(() => seen++);
     await pull(db, server.api, 'weight_entries');
     off();
     expect(seen).toBe(1);
-    expect(ops().map((o) => [o.op, o.status, o.payload])).toEqual([['update', 'pending', { weightKg: 99 }]]);
+    expect(ops().map((o) => [o.op, o.status, o.payload])).toEqual([['update', 'pending', { weightKg: 65 }]]);
     expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
-    expect(server.rows('weight-entries')[0]).toMatchObject({ weightKg: 99 });
+    expect(server.rows('weight-entries')[0]).toMatchObject({ weightKg: 65 });
   });
 
   it('a failed create whose settle leaves an update is re-armed as a pending update', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.failNextWrite('invalid', 400, [{ path: ['weightKg'], message: 'Rejected' }]);
     await flush(db, server.api);
     expect(failedCount(db)).toBe(1);
     // The server holds the row after all, with a different value.
-    server.seed('weight-entries', { clientId: cid(1), ...weight(98) });
+    server.seed('weight-entries', { clientId: cid(1), ...weight(64) });
     await pull(db, server.api, 'weight_entries');
     expect(failedCount(db)).toBe(0);
-    expect(ops().map((o) => [o.op, o.status, o.failedAt, o.payload])).toEqual([['update', 'pending', null, { weightKg: 100 }]]);
+    expect(ops().map((o) => [o.op, o.status, o.failedAt, o.payload])).toEqual([['update', 'pending', null, { weightKg: 66 }]]);
     expect(await flush(db, server.api)).toEqual({ sent: 1, remaining: 0 });
     expect(ops()).toEqual([]);
     warn.mockRestore();

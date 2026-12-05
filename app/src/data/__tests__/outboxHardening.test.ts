@@ -122,8 +122,8 @@ function holding(match: (method: string, path: string) => boolean, { honourAbort
 
 describe('B4.1 account-switch race', () => {
   it('sign-out mid-flush: no further requests and no ack writes', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     const h = holding((m) => m === 'POST');
 
     const running = flush(db, h.api);
@@ -141,7 +141,7 @@ describe('B4.1 account-switch race', () => {
   });
 
   it('after a sign-out abort, signing in as A again resolves the landed POST with one row', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     const h = holding((m) => m === 'POST');
     const running = flush(db, h.api);
     await h.hit;
@@ -156,7 +156,7 @@ describe('B4.1 account-switch race', () => {
   });
 
   it('discard while a flush is awaiting a response: the response is not written and the tables stay empty', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     const h = holding((m) => m === 'POST');
     setAccountGuard(createAccountGuard(db));
     useAuth.setState({ status: 'accountSwitch', accountSwitch: { pending: 1, userId: 'user-b' } });
@@ -175,7 +175,7 @@ describe('B4.1 account-switch race', () => {
   });
 
   it('a pull page that arrives after stopSync is not applied and the cursor does not move', async () => {
-    server.seed('weight-entries', { clientId: cid(1), ...weight(100) });
+    server.seed('weight-entries', { clientId: cid(1), ...weight(66) });
     const h = holding((m, p) => m === 'GET' && p.startsWith('/api/weight-entries'));
     const pulling = pull(db, h.api, 'weight_entries');
     await h.hit;
@@ -189,8 +189,8 @@ describe('B4.1 account-switch race', () => {
   });
 
   it('a gate that closes mid-flush (role lost) stops before the next op', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     const h = holding((m) => m === 'POST');
     const running = flush(db, h.api);
     await h.hit;
@@ -203,7 +203,7 @@ describe('B4.1 account-switch race', () => {
   });
 
   it('stopSync aborts the in-flight request through its signal and settles without a response', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     const h = holding((m) => m === 'POST', { honourAbort: true });
     const running = syncAll(db, h.api);
     await h.hit;
@@ -214,7 +214,7 @@ describe('B4.1 account-switch race', () => {
   });
 
   it('passes started while withSyncStopped runs abort at once; afterwards sync runs normally', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await withSyncStopped(async () => {
       expect((await flush(db, server.api)).stoppedBy).toBe('aborted');
       await pull(db, server.api, 'weight_entries');
@@ -229,12 +229,12 @@ describe('B4.2 failed state', () => {
   const issues = [{ path: ['weightKg'], message: 'Too large' }];
 
   it('ops queued behind a failed create on the same clientId are held, not sent', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.crashNextWrite(); // the POST lands, the ack is lost: sentAt set
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'delete' });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     server.failNext('invalid', 400, issues);
     server.clearRequests();
 
@@ -258,8 +258,8 @@ describe('B4.2 failed state', () => {
 
   it('listFailedOps, failedCount and the live-query builder agree', async () => {
     expect(failedCount(db)).toBe(0);
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(101) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(2), op: 'create', payload: weight(67) });
     server.failNextWrite('invalid', 400, issues);
     await flush(db, server.api);
 
@@ -271,7 +271,7 @@ describe('B4.2 failed state', () => {
   });
 
   it('discarding a failed create removes the local row and its ops', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.failNextWrite('invalid', 400, issues);
     await flush(db, server.api);
     expect(discardFailedOp(db, listFailedOps(db)[0].id)).toBe(true);
@@ -283,7 +283,7 @@ describe('B4.2 failed state', () => {
   });
 
   it('discarding a failed create whose row the server has tombstones it and deletes it on the server', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.crashNextWrite();
     await expect(flush(db, server.api)).rejects.toBeInstanceOf(CrashError);
     resetSyncRuntime();
@@ -306,7 +306,7 @@ describe('B4.2 failed state', () => {
   });
 
   it("discarding a failed update drops it and the next pull restores the server's row", async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await syncAll(db, server.api);
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 90 } });
     server.failNextWrite('invalid', 400, issues);
@@ -316,11 +316,11 @@ describe('B4.2 failed state', () => {
     expect(discardFailedOp(db, listFailedOps(db)[0].id)).toBe(true);
     expect(ops()).toEqual([]);
     await pull(db, server.api, 'weight_entries');
-    expect(localWeight(cid(1))?.weightKg).toBe(100);
+    expect(localWeight(cid(1))?.weightKg).toBe(66);
   });
 
   it('a new local edit coalescing into a failed op re-arms it', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 90 } });
     server.failNextWrite('invalid', 400, issues);
@@ -334,7 +334,7 @@ describe('B4.2 failed state', () => {
   });
 
   it('a delete onto a failed create cancels both (the server never stored it)', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.failNextWrite('invalid', 400, issues);
     await flush(db, server.api);
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'delete' });
@@ -355,7 +355,7 @@ describe('B4.2 failed state', () => {
   });
 
   it('an unexpected 409 on PUT fails the op instead of retrying it forever', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
     await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 90 } });
     server.failNextWrite('conflict', 409);
@@ -364,7 +364,7 @@ describe('B4.2 failed state', () => {
   });
 
   it('an invalid error without a status (no request made) stops the flush and keeps the op pending', async () => {
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     server.failNext('invalid');
     expect(await flush(db, server.api)).toEqual({ sent: 0, remaining: 1, stoppedBy: 'invalid' });
     expect(ops()[0]).toMatchObject({ status: 'pending', attempts: 0, nextAttemptAt: null });
@@ -375,19 +375,19 @@ describe('B4.3 global clientId collision', () => {
   it('create → 409 → no row of ours: the row and all its ops are re-keyed and the create retried', async () => {
     setIdSource(() => cid(77));
     const foreign = server.seedForeign('weight-entries', { clientId: cid(1), ...weight(70) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     // a later op on the same row (as if appended behind a sent create)
     db.insert(outbox)
-      .values({ entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 99 }, createdAt: new Date(T0).toISOString() })
+      .values({ entity: 'weight_entries', clientId: cid(1), op: 'update', payload: { weightKg: 65 }, createdAt: new Date(T0).toISOString() })
       .run();
 
     expect(await flush(db, server.api)).toEqual({ sent: 2, remaining: 0 });
     expect(server.requests.map((r) => r.method)).toEqual(['POST', 'GET', 'POST', 'PUT']);
     expect(server.requests[2].body?.data.clientId).toBe(cid(77));
     expect(localWeight(cid(1))).toBeUndefined();
-    expect(localWeight(cid(77))).toMatchObject({ weightKg: 99 });
+    expect(localWeight(cid(77))).toMatchObject({ weightKg: 65 });
     expect(localWeight(cid(77))?.documentId).toBe(server.rows('weight-entries')[0].documentId);
-    expect(server.liveRows('weight-entries')).toEqual([expect.objectContaining({ clientId: cid(77), weightKg: 99 })]);
+    expect(server.liveRows('weight-entries')).toEqual([expect.objectContaining({ clientId: cid(77), weightKg: 65 })]);
     expect(server.allRows('weight-entries').find((r) => r.documentId === foreign.documentId)).toMatchObject({
       clientId: cid(1),
       weightKg: 70,
@@ -399,20 +399,20 @@ describe('B4.3 global clientId collision', () => {
     setIdSource(() => cid(77));
     server.seedForeign('weight-entries', { clientId: cid(1), ...weight(70) });
     server.seedForeign('weight-entries', { clientId: cid(77), ...weight(71) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
 
     expect(await flush(db, server.api)).toEqual({ sent: 0, remaining: 1 });
     expect(server.requests.map((r) => r.method)).toEqual(['POST', 'GET', 'POST', 'GET']);
     expect(ops()[0]).toMatchObject({ clientId: cid(77), status: 'failed', rekeys: 1 });
     expect(JSON.parse(ops()[0].lastError ?? '{}')).toMatchObject({ kind: 'conflict', status: 409 });
-    expect(localWeight(cid(77))?.weightKg).toBe(100);
+    expect(localWeight(cid(77))?.weightKg).toBe(66);
     expect(server.rows('weight-entries')).toEqual([]);
   });
 
   it('a re-keyed create whose ack is lost resolves by 409 → GET on the new clientId', async () => {
     setIdSource(() => cid(77));
     server.seedForeign('weight-entries', { clientId: cid(1), ...weight(70) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     const api: Api = async <T,>(path: string, init: RequestInit = {}) => {
       // crash right after the re-keyed POST lands
       if (init.method === 'POST' && String(init.body).includes(cid(77))) server.crashNextWrite();
@@ -430,7 +430,7 @@ describe('B4.3 global clientId collision', () => {
     setIdSource(() => cid(n++));
     server.seedForeign('weight-entries', { clientId: cid(1), ...weight(70) });
     server.seedForeign('weight-entries', { clientId: cid(77), ...weight(70) });
-    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(100) });
+    await enqueue(db, { entity: 'weight_entries', clientId: cid(1), op: 'create', payload: weight(66) });
     await flush(db, server.api);
     const [failed] = listFailedOps(db);
     expect(failed).toMatchObject({ clientId: cid(77), rekeys: 1 });

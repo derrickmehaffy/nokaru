@@ -752,7 +752,7 @@ describe('targetsVersion (targets-v2.md §2)', () => {
     birthDate: '1990-03-10',
     formulaBasis: 'male' as const,
     activityLevel: 'sedentary' as const,
-    startWeightKg: 100,
+    startWeightKg: 72,
     goalWeightKg: 78,
     startDate: '2026-11-30',
     units: 'metric' as const,

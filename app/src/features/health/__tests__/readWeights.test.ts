@@ -289,7 +289,7 @@ describe('reading', () => {
   });
 
   it('choosing another app: a fresh read of it, the held list cleared', () => {
-    setHealthState({ weightOrigin: SCALE, weightToken: 't0', weightPending: [{ id: 'a', time: '2026-12-02T13:00:00.000Z', offsetSeconds: 0, kg: 99 }] });
+    setHealthState({ weightOrigin: SCALE, weightToken: 't0', weightPending: [{ id: 'a', time: '2026-12-02T13:00:00.000Z', offsetSeconds: 0, kg: 61 }] });
     chooseWeightOrigin(SH);
     expect(readHealthState()).toMatchObject({ weightOrigin: SH, weightToken: null, weightPending: [] });
   });

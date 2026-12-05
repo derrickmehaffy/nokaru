@@ -38,7 +38,7 @@ it('nothing held: nothing shows', async () => {
 it('newest first; Yes saves it as a Health Connect weigh-in, No drops it for good', async () => {
   setHealthState({
     weightPending: [
-      { id: 'old1', time: '2026-12-01T07:00:00.000Z', offsetSeconds: 0, kg: 99 },
+      { id: 'old1', time: '2026-12-01T07:00:00.000Z', offsetSeconds: 0, kg: 63 },
       { id: 'new1', time: '2026-12-02T07:00:00.000Z', offsetSeconds: 0, kg: 60 },
     ],
   });

@@ -615,7 +615,7 @@ it('the decision gets the profile and targets as they are now', () => {
   expect(a.decision).toMatchObject({ formulaBasis: 'average', target: 1700, tdee: 2046.9, medicationMode: true, completeWeeks: 4, asOfDay: 29, windowFromDay: 8 });
   // Research #525 A1: the goal and the current trend go to the decision (no weigh-ins: no trend)
   expect(a.decision).toMatchObject({ goalWeightKg: SAMPLE.goalWeightKg, trendKg: null });
-  for (let n = 1; n <= 28; n++) addWeight(day(n), 100 - n * 0.1);
+  for (let n = 1; n <= 28; n++) addWeight(day(n), 66 - n * 0.1);
   const withTrend = assemble(day(29));
   expect(withTrend.decision.goalWeightKg).toBe(SAMPLE.goalWeightKg);
   // The unrounded trend at the week's end (sinceStartKg is the same trend, rounded to 3 dp)

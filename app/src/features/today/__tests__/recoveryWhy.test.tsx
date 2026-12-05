@@ -46,7 +46,7 @@ const PROFILE: Profile = {
   formulaBasis: 'male',
   sex: 'male',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
+  startWeightKg: 68,
   goalWeightKg: 82,
   startDate: '2026-11-01',
   calorieTarget: null,
