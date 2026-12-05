@@ -20,6 +20,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ChangesScreen } from '../ChangesScreen';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { userRecipes } from '@/features/recipes/mine/schema';
+import { eq } from 'drizzle-orm';
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
@@ -31,6 +32,9 @@ jest.mock('expo-secure-store', () => {
   };
 });
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
+// The pull after an undo: by default a pass that changes nothing
+const mockSyncAll = jest.fn(async (..._args: unknown[]) => ({}));
+jest.mock('@/data/sync', () => ({ ...jest.requireActual('@/data/sync'), syncAll: (...args: unknown[]) => mockSyncAll(...args) }));
 const secure = SecureStore as unknown as { __store: Map<string, string> };
 
 const NOW = Date.parse('2026-12-01T12:00:00.000Z');
@@ -54,6 +58,7 @@ const change = (id: string, p: Partial<Change> = {}): Change => ({
 });
 
 beforeEach(() => {
+  mockSyncAll.mockClear();
   setClock(() => NOW);
   secure.__store.clear();
   secure.__store.set('auth.token', 'test-token');
@@ -281,6 +286,15 @@ describe('your own recipes (mcp-recipes.md §4)', () => {
     expect(calls).toContain('POST /api/me/claude-changes/r3/undo');
   });
 
+  it('a deleted recipe\'s Undo asks to bring it back, by name (QA 2 mutation on #662)', async () => {
+    recipe('r8', 'doc-r8', 'Bean chili', NOW.toString());
+    list = [change('r8', { tool: 'delete_recipe', type: 'recipe', documentId: 'doc-r8' })];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-change-undo-r8'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/^Bring back the recipe Claude deleted\?Bean chiliThis can’t be redone\./);
+    expect(screen.getByTestId('claude-undo-confirm')).not.toHaveTextContent(/Undo this change\?/);
+  });
+
   it('no Undo: a deleted recipe says changed since for delete_recipe, entry deleted for an edit', async () => {
     recipe('r4', 'doc-r4', 'Soup', NOW.toString());
     list = [
@@ -290,5 +304,32 @@ describe('your own recipes (mcp-recipes.md §4)', () => {
     await renderIt();
     expect(await screen.findByTestId('claude-change-note-r4')).toHaveTextContent('Changed since, so it can’t be undone here.');
     expect(screen.getByTestId('claude-change-note-r5')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  });
+
+  it('after an edit is undone, the row pulls and names the recipe as it is now (QA 2 on #662)', async () => {
+    useAppConfig.setState({ mcpRecipes: true });
+    recipe('r6', 'doc-r6', 'Spicy oat bars');
+    mockSyncAll.mockImplementationOnce(async () => {
+      // The pull lands after the undo's own render, bringing the recipe back as it was before Claude's edit
+      await new Promise((r) => setTimeout(r, 20));
+      db.update(userRecipes).set({ title: 'Oat bars' } as never).where(eq(userRecipes.clientId, 'r6')).run();
+      return {};
+    });
+    list = [change('r6', { tool: 'update_recipe', type: 'recipe', documentId: 'doc-r6' })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-r6')).toHaveTextContent(/^Edited a recipe · Spicy oat bars/);
+    await undoIt('r6');
+    expect(await screen.findByTestId('claude-change-note-r6')).toHaveTextContent('Undone');
+    await waitFor(() => expect(screen.getByTestId('claude-change-r6')).toHaveTextContent(/^Edited a recipe · Oat bars/));
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('no pull when the undo did not happen', async () => {
+    undoAnswer = { status: 409, code: 'changed_since' };
+    list = [change('r7', { tool: 'update_recipe', type: 'recipe' })];
+    await renderIt();
+    await undoIt('r7');
+    expect(await screen.findByTestId('claude-change-note-r7')).toBeOnTheScreen();
+    expect(mockSyncAll).not.toHaveBeenCalled();
   });
 });

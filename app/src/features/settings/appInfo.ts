@@ -1,6 +1,6 @@
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
-import { computeTargets, localDateOf, type ActivityLevel } from '@nokaru/shared';
+import { computeTargets, localDateOf, proteinDayFor, type ActivityLevel } from '@nokaru/shared';
 
 import { basisOfProfile } from '../../setup/formulaBasis';
 import { groupThousands } from '../../setup/targets';
@@ -60,6 +60,7 @@ export function targetSummary(profile: Record<string, unknown> | null | undefine
     caloriesSource: calOverride != null ? 'override' : 'auto',
     protein: `${proteinOverride ?? computed.proteinG} g`,
     proteinSource: proteinOverride != null ? 'override' : 'auto',
-    proteinDay: `${computed.proteinDayG} g`,
+    // From the protein target shown, as the check-in counts protein days (proteinDayFor(target))
+    proteinDay: `${proteinDayFor(proteinOverride ?? computed.proteinG)} g`,
   };
 }
