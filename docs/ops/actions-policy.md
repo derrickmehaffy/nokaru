@@ -10,11 +10,29 @@ Two workflows here need the event. Both judge a PR with the base branch's YAML a
 | Workflow | Events it uses | What breaks while the event is blocked |
 | --- | --- | --- |
 | `.github/workflows/qa-gate.yml` | `pull_request_target`, `issue_comment` | The gate doesn't re-judge when a PR is opened, gets a push, or has auto-merge turned on or off. It still judges on every verdict comment. The `.github/` auto-merge tripwire ([qa-gate.md](qa-gate.md#prs-that-change-github)) doesn't fire. |
-| `.github/workflows/promotion.yml` | `pull_request_target`, `push`, `workflow_dispatch` | A new or updated promotion PR gets no `promotion` status until production is pushed or someone runs `gh workflow run promotion.yml --ref production -f pr=<n>`. |
+| `.github/workflows/promotion.yml` | `pull_request_target`, `push`, `workflow_dispatch` | A new or updated promotion PR gets no `promotion` status until production is pushed or someone dispatches the workflow by hand (the fallback below). |
+
+## Status: live since 2026-12-05
+
+The owner set up the tighter option, two per-file policies with no actor rule:
+- **23935:** `qa-gate.yml` may use `pull_request_target` and `issue_comment`.
+- **23936:** `promotion.yml` may use `pull_request_target`, `push` and `workflow_dispatch`.
+
+A qa-gate `pull_request_target` run on #168 succeeded at 08:43 UTC that day. A new or updated
+promotion PR now gets its `promotion` status on its own.
+
+**Fallback:** if a promotion PR shows no `promotion` status, look for a startup_failure run under
+Actions and check Policy insights. To re-judge it meanwhile, run
+`gh workflow run promotion.yml --ref production -f pr=<n>`. This is not the normal path, so tell CI
+when you need it.
+
+A workflow that starts using a new event needs that event added to its file's policy, or the event
+is blocked.
 
 ## The owner's step
 
-Repository settings belong to the owner. Steps, in the browser:
+Done (see above). Kept as the record of how it was set up. Repository settings belong to the owner.
+Steps, in the browser:
 
 1. **Settings › Actions › Policies › New policy.**
 2. Name it `Gates may use pull_request_target`. Set enforcement to **Active**.
@@ -51,9 +69,11 @@ workflow other than these two could use `pull_request_target`
 A third workflow on this event needs Security's review, a change to that list, and a change to the
 owner's policy.
 
-## The gap, 2026-12-02 to the policy
+## The gap, 2026-12-02 to 2026-12-05
 
 - Every `pull_request_target` run ended in startup_failure. The last one that ran was at
   2026-12-02 21:51 UTC.
+- The two promotions in the window, #679 and #693, got their `promotion` status from a manual
+  dispatch.
 - No PR that changed `.github/` and merged in that window had auto-merge turned on. All of them were
   merged by hand, so the missing tripwire changed nothing.
