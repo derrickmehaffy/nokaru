@@ -261,7 +261,10 @@ named. Putting either tool on the voice connector would need its own wording ver
       untouched rung's undo stale. The undo is stale when `pushupRung` no longer equals the value
       `set_pushup_rung` wrote, **or** `pushupRungBy` is no longer `mcp` (any app write of the rung
       clears it). A later change of the rung in the app therefore still makes it stale, as for
-      meals.
+      meals. An undo row is also stale when a **newer `pushup_rung` row** exists for the user, so a
+      tool write of A → B → A never revives the first row (Security on #694).
+    - **The check and the restore run in one transaction under the owner's lock**, and the
+      restore **clears `pushupRungBy`** (Security on #694).
     - **Its own change type:** `CHANGE_TYPE` gains **`pushup_rung`** (today meal, weight and
       day_off), and Settings › Claude access shows it as its own row in the history list ("Push-up
       surface: Counter → Desk"). App 1 builds that row.
@@ -323,8 +326,9 @@ named. Putting either tool on the voice connector would need its own wording ver
   - the gym voice connector's tool list includes neither tool;
   - a grant on the new wording version still reads activity sessions;
   - `set_pushup_rung`: refused below `gym: write`, a bad id writes nothing, it counts toward the
-    caps, undo restores the earlier value exactly (`null` included), a change to another profile
-    field leaves the undo live, and an app write of the rung makes it stale;
+    caps, undo restores the earlier value exactly (`null` included) and clears the marker, a change
+    to another profile field leaves the undo live, an app write of the rung makes it stale, and so
+    does a newer `pushup_rung` row (A → B → A);
   - a `PUT` and a `PATCH` sending `pushupRungBy` both apply the rest and leave the marker unchanged;
   - `pushupRungBy`: stripped from app `PUT` and `PATCH`, set by the tool, cleared by an app write,
     and absent from every connector answer.
