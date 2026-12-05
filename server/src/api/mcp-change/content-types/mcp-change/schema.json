@@ -1,0 +1,100 @@
+{
+  "kind": "collectionType",
+  "collectionName": "mcp_changes",
+  "info": {
+    "singularName": "mcp-change",
+    "pluralName": "mcp-changes",
+    "displayName": "MCP change",
+    "description": "One change Claude made through the connector, with the entry's fields as they were before it (mcp-write.md §6), or one live gym command (type gym, no snapshot; liveStatus copies the command's status, mcp-live-gym.md §8a). Owner-only, no Content API routes, private. Kept 30 days."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "grantId": {
+      "type": "integer",
+      "min": 0
+    },
+    "tool": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "type": {
+      "type": "enumeration",
+      "enum": [
+        "meal",
+        "weight",
+        "day_off",
+        "gym"
+      ],
+      "required": true
+    },
+    "entryDocumentId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "entryClientId": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "byClient": {
+      "type": "string",
+      "maxLength": 255
+    },
+    "snapshot": {
+      "type": "json",
+      "private": true
+    },
+    "entryUpdatedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "undoneAt": {
+      "type": "datetime"
+    },
+    "liveStatus": {
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "applied",
+        "refused"
+      ]
+    },
+    "liveSessionClientId": {
+      "type": "string",
+      "maxLength": 36
+    }
+  },
+  "indexes": [
+    {
+      "name": "mcp_changes_created_idx",
+      "columns": [
+        "created_at"
+      ]
+    },
+    {
+      "name": "mcp_changes_entry_idx",
+      "columns": [
+        "entry_document_id"
+      ]
+    }
+  ]
+}

@@ -214,12 +214,19 @@ describe('publish gates', () => {
   const run = (name, extra = {}) => ({ name, status: 'completed', conclusion: 'success', startedAt: '2026-11-30T10:00:00Z', app: 'github-actions', ...extra });
   const green = [run('app-checks'), run('server-checks')];
   const qa = (body, extra = {}) => ({ body, createdAt: '2026-11-30T12:00:00Z', association: 'OWNER', ...extra });
-  const approved = [qa(`QA: APPROVED ${SHA.slice(0, 7)}\n\nAll good.`)];
+  const approved = [qa(`QA: APPROVED ${SHA}\n\nAll good.`)];
   const gate = (checkRuns, comments) => releaseGates({ checkRuns, comments, sha: SHA }).join(' | ');
 
   it('green Actions checks and an owner\'s QA: APPROVED naming the sha pass', () => {
     assert.equal(gate(green, approved), '');
-    assert.equal(gate(green, [qa(`QA: APPROVED (${SHA})`)]), ''); // the full sha, in brackets, works too
+  });
+
+  it('SEC-073: only the full sha right after QA: APPROVED names the commit', () => {
+    for (const n of [7, 12, 39]) assert.match(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, n)}`)]), /doesn't name this commit/, `a ${n}-character prefix`);
+    assert.match(gate(green, [qa(`QA: APPROVED (${SHA})`)]), /doesn't name this commit/, 'in brackets');
+    assert.match(gate(green, [qa(`QA: APPROVED for ${SHA}`)]), /doesn't name this commit/, 'not right after the verdict');
+    assert.match(gate(green, [qa(`QA: APPROVED ${SHA}0`)]), /doesn't name this commit/, 'a longer hex run');
+    assert.equal(gate(green, [qa(`QA: APPROVED ${SHA.toUpperCase()} on the Fold cover`)]), '', 'case-insensitive, text after a space');
   });
 
   it('red, missing or running required checks refuse; the latest run counts', () => {
@@ -237,31 +244,31 @@ describe('publish gates', () => {
 
   it('publish before QA: no verdict, a non-approval, or an approval of another sha refuses', () => {
     assert.match(gate(green, []), /no QA verdict/);
-    assert.match(gate(green, [...approved, qa(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T13:00:00Z' })]), /not QA: APPROVED/);
+    assert.match(gate(green, [...approved, qa(`QA: CHANGES REQUESTED ${SHA}`, { createdAt: '2026-11-30T13:00:00Z' })]), /not QA: APPROVED/);
     assert.match(gate(green, [qa('QA: APPROVED 9999999')]), /doesn't name this commit/);
     assert.match(gate(green, [qa('QA: APPROVED')]), /doesn't name this commit/);
-    assert.match(gate(green, [qa(`QA: APPROVED\n\nfor ${SHA.slice(0, 7)}`)]), /doesn't name this commit/); // the sha must be on the verdict line
+    assert.match(gate(green, [qa(`QA: APPROVED\n\nfor ${SHA}`)]), /doesn't name this commit/); // the sha must be on the verdict line
     assert.equal(gate(green, [...approved, qa('Looks fine to me', { createdAt: '2026-11-30T15:00:00Z' })]), ''); // not a verdict
   });
 
-  it('the sha may be on the first or second line of the verdict, not further down', () => {
-    assert.equal(gate(green, [qa(`QA: APPROVED\nHead ${SHA.slice(0, 9)}, all checks good.`)]), '');
-    assert.match(gate(green, [qa(`QA: APPROVED\n\nHead ${SHA.slice(0, 9)}`)]), /doesn't name this commit/);
+  it('the sha must be on the verdict line itself, not the next one', () => {
+    assert.match(gate(green, [qa(`QA: APPROVED\n${SHA}`)]), /doesn't name this commit/);
+    assert.match(gate(green, [qa(`QA: APPROVED 9999999`)]), /needs "QA: APPROVED 1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" \(the full sha\)/);
   });
 
   it('an edited latest verdict blocks, whatever it says; an earlier verdict never takes its place', () => {
     const edited = (body, extra = {}) => qa(body, { updatedAt: '2026-11-30T18:00:00Z', ...extra });
-    assert.match(gate(green, [edited(`QA: APPROVED ${SHA.slice(0, 7)}`)]), /was edited/);
+    assert.match(gate(green, [edited(`QA: APPROVED ${SHA}`)]), /was edited/);
     // An approval, then a rejection whose typo was fixed by an edit: still blocked (fail closed)
-    const approvedThenEditedRejection = [qa(`QA: APPROVED ${SHA.slice(0, 7)}`), edited(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T13:00:00Z' })];
+    const approvedThenEditedRejection = [qa(`QA: APPROVED ${SHA}`), edited(`QA: CHANGES REQUESTED ${SHA}`, { createdAt: '2026-11-30T13:00:00Z' })];
     assert.match(gate(green, approvedThenEditedRejection), /was edited/);
     // A rejection, then an approval edited in: blocked
-    const rejectedThenEdited = [qa(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`), edited(`QA: APPROVED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T13:00:00Z' })];
+    const rejectedThenEdited = [qa(`QA: CHANGES REQUESTED ${SHA}`), edited(`QA: APPROVED ${SHA}`, { createdAt: '2026-11-30T13:00:00Z' })];
     assert.match(gate(green, rejectedThenEdited), /was edited/);
     // A new, unedited approval after the edited one passes
-    assert.equal(gate(green, [...rejectedThenEdited, qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { createdAt: '2026-11-30T19:00:00Z' })]), '');
+    assert.equal(gate(green, [...rejectedThenEdited, qa(`QA: APPROVED ${SHA}`, { createdAt: '2026-11-30T19:00:00Z' })]), '');
     // Unedited: updatedAt equal to createdAt is fine
-    assert.equal(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { updatedAt: '2026-11-30T12:00:00Z' })]), '');
+    assert.equal(gate(green, [qa(`QA: APPROVED ${SHA}`, { updatedAt: '2026-11-30T12:00:00Z' })]), '');
   });
 
   it('a backdated commit cannot borrow an old approval: the approval names a sha, not a time', () => {
@@ -270,14 +277,14 @@ describe('publish gates', () => {
   });
 
   it('only owners, members and collaborators give verdicts (the repository is public)', () => {
-    assert.match(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'NONE' })]), /no QA verdict/);
-    assert.match(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'CONTRIBUTOR' })]), /no QA verdict/);
+    assert.match(gate(green, [qa(`QA: APPROVED ${SHA}`, { association: 'NONE' })]), /no QA verdict/);
+    assert.match(gate(green, [qa(`QA: APPROVED ${SHA}`, { association: 'CONTRIBUTOR' })]), /no QA verdict/);
     // A stranger's later "approval" can't override a member's request for changes
-    const mixed = [qa(`QA: CHANGES REQUESTED ${SHA.slice(0, 7)}`), qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'NONE', createdAt: '2026-11-30T16:00:00Z' })];
+    const mixed = [qa(`QA: CHANGES REQUESTED ${SHA}`), qa(`QA: APPROVED ${SHA}`, { association: 'NONE', createdAt: '2026-11-30T16:00:00Z' })];
     assert.match(gate(green, mixed), /not QA: APPROVED/);
-    assert.equal(gate(green, [qa(`QA: APPROVED ${SHA.slice(0, 7)}`, { association: 'COLLABORATOR' })]), '');
+    assert.equal(gate(green, [qa(`QA: APPROVED ${SHA}`, { association: 'COLLABORATOR' })]), '');
     // A stranger's rejection doesn't block a member's approval either
-    const strangerRejects = [qa(`QA: APPROVED ${SHA.slice(0, 7)}`), qa(`QA: REJECTED ${SHA.slice(0, 7)}`, { association: 'NONE', createdAt: '2026-11-30T17:00:00Z' })];
+    const strangerRejects = [qa(`QA: APPROVED ${SHA}`), qa(`QA: REJECTED ${SHA}`, { association: 'NONE', createdAt: '2026-11-30T17:00:00Z' })];
     assert.equal(gate(green, strangerRejects), '');
   });
 });
@@ -425,7 +432,7 @@ describe('cli (on a scratch git repo)', () => {
   /** Green checks and an owner's QA: APPROVED naming the release branch's current head. */
   const green = (r, version) => ({
     checkRuns: CHECKS,
-    comments: [{ body: `QA: APPROVED ${headOf(r, `release/v${version}`).slice(0, 7)}`, createdAt: '2099-01-01T00:00:00Z', association: 'OWNER' }],
+    comments: [{ body: `QA: APPROVED ${headOf(r, `release/v${version}`)}`, createdAt: '2099-01-01T00:00:00Z', association: 'OWNER' }],
   });
   /** What release-prepare does: bump on main's head, then commit that on release/vX.Y.Z. */
   const cutRelease = (r, ...args) => {
@@ -525,5 +532,37 @@ describe('cli (on a scratch git repo)', () => {
     const section = r.read('release-notes.md');
     assert.match(section, /- A later fix \(#5\)/);
     assert.doesNotMatch(section, /cherry-picked|Merge pull request/);
+  });
+});
+
+describe('env-files.sh (the release build\'s clean-checkout check)', () => {
+  const script = path.join(here, 'env-files.sh');
+  const runIn = (files) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nokaru-env-'));
+    for (const f of files) fs.writeFileSync(path.join(dir, f), 'X=1\n');
+    try {
+      return { code: 0, out: execFileSync('bash', [script, dir], { encoding: 'utf8' }) };
+    } catch (e) {
+      return { code: e.status, out: String(e.stdout) };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('passes with no env files (the bug: a literal .env was always listed)', () => {
+    assert.equal(runIn([]).code, 0);
+    assert.equal(runIn(['.env.example', 'app.config.ts']).code, 0);
+  });
+
+  it('fails, naming them, for each file the bundler would read', () => {
+    for (const f of ['.env', '.env.local', '.env.production', '.env.development.local', '.env.production.local']) {
+      const r = runIn([f]);
+      assert.equal(r.code, 1, f);
+      assert.ok(r.out.includes(f), f);
+    }
+    const both = runIn(['.env', '.env.production.local']);
+    assert.equal(both.code, 1);
+    // A name two patterns match is listed once
+    assert.equal(both.out.match(/\.env\.production\.local/g).length, 1);
   });
 });

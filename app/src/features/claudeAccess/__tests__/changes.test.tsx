@@ -1,0 +1,335 @@
+/**
+ * Changes by Claude (spec §6, requirements 20 and 22): the list (newest first, 50 a page, `before`
+ * paging, no entry text from the server: the app looks it up on the phone), each with Undo while
+ * undoable; undo's answers in words; the app's host as plain text.
+ */
+import * as SecureStore from 'expo-secure-store';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import type { Profile } from '@nokaru/shared';
+
+import { setClock } from '@/data/clock';
+import { createMemoryDb } from '@/data/db.memory';
+import type { Db } from '@/data/db';
+import { DbProvider } from '@/data/DbProvider';
+import { dayOffs, mealEntries } from '@/data/schema';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { setServerUrl } from '@/state/serverUrl';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { ChangesScreen } from '../ChangesScreen';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { userRecipes } from '@/features/recipes/mine/schema';
+import { eq } from 'drizzle-orm';
+
+jest.mock('expo-secure-store', () => {
+  const store = new Map<string, string>();
+  return {
+    __store: store,
+    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+  };
+});
+jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
+// The pull after an undo: by default a pass that changes nothing
+const mockSyncAll = jest.fn(async (..._args: unknown[]) => ({}));
+jest.mock('@/data/sync', () => ({ ...jest.requireActual('@/data/sync'), syncAll: (...args: unknown[]) => mockSyncAll(...args) }));
+const secure = SecureStore as unknown as { __store: Map<string, string> };
+
+const NOW = Date.parse('2026-12-01T12:00:00.000Z');
+type Change = { id: string; at: string; tool: string; type: string; documentId: string | null; clientId: string | null; byClient: string | null; undoable: boolean; undoneAt: string | null };
+let db: Db;
+let list: Change[];
+let undoAnswer: { status: number; code?: string };
+const calls: string[] = [];
+const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const change = (id: string, p: Partial<Change> = {}): Change => ({
+  id,
+  at: '2026-12-01T11:40:00.000Z',
+  tool: 'log_meal',
+  type: 'meal',
+  documentId: `doc-${id}`,
+  clientId: null,
+  byClient: 'claude.ai',
+  undoable: true,
+  undoneAt: null,
+  ...p,
+});
+
+beforeEach(() => {
+  mockSyncAll.mockClear();
+  setClock(() => NOW);
+  secure.__store.clear();
+  secure.__store.set('auth.token', 'test-token');
+  setServerUrl('https://api.example.test');
+  useNetwork.setState({ online: true });
+  useProfile.setState({ profile: { timezone: 'UTC', units: 'imperial', theme: 'dark' } as unknown as Profile });
+  db = createMemoryDb();
+  list = [];
+  undoAnswer = { status: 200 };
+  calls.length = 0;
+  (globalThis as { fetch: unknown }).fetch = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString());
+    const method = (init.method ?? 'GET').toUpperCase();
+    calls.push(`${method} ${url.pathname}${url.search}`);
+    if (method === 'GET' && url.pathname === '/api/me/claude-changes') {
+      const before = url.searchParams.get('before');
+      const from = before ? list.findIndex((c) => c.id === before) + 1 : 0;
+      const page = list.slice(from, from + Number(url.searchParams.get('limit')));
+      const last = from + page.length < list.length ? page.at(-1)!.id : null;
+      return json(200, { changes: page, nextBefore: last });
+    }
+    if (method === 'POST' && /\/undo$/.test(url.pathname)) {
+      return undoAnswer.status === 200 ? json(200, { change: {} }) : json(undoAnswer.status, { error: { status: undoAnswer.status, details: undoAnswer.code ? { code: undoAnswer.code } : {} } });
+    }
+    return json(404, {});
+  });
+});
+afterEach(() => setClock(null));
+
+const renderIt = () =>
+  render(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+      <ThemeProvider>
+        <DbProvider db={db}>
+          <ChangesScreen />
+        </DbProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>,
+  );
+
+/** Undo, then the confirm's Undo. */
+async function undoIt(id: string) {
+  await fireEvent.press(await screen.findByTestId(`claude-change-undo-${id}`));
+  await fireEvent.press(await screen.findByTestId('claude-undo-confirm-ok'));
+}
+
+it("lists what Claude did with the phone's own words for the entry, when, and the app's host as plain text", async () => {
+  db.insert(mealEntries)
+    .values({ clientId: 'm1', documentId: 'doc-c3', updatedAt: '2026-12-01T11:40:00.000Z', eatenAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', slot: 'lunch', description: 'Chicken salad', source: 'ai' } as never)
+    .run();
+  db.insert(dayOffs).values({ clientId: 'o1', documentId: 'doc-c1', updatedAt: NOW.toString(), localDate: '2026-11-28', note: null } as never).run();
+  list = [
+    change('c3'),
+    change('c2', { tool: 'update_meal', documentId: 'gone', undoable: false }),
+    change('c1', { tool: 'mark_day_off', type: 'day_off', undoable: false, undoneAt: '2026-11-30T09:00:00.000Z', byClient: 'evil<script>.example' }),
+    { bad: true } as unknown as Change,
+  ];
+  await renderIt();
+  expect(await screen.findByTestId('claude-change-c3')).toHaveTextContent(/^Logged a meal · Chicken salad20 min ago · claude\.\u200Bai/);
+  // Not on this phone: just what was done
+  expect(screen.getByTestId('claude-change-c2')).toHaveTextContent(/^Edited a meal/);
+  expect(screen.getByTestId('claude-change-c1')).toHaveTextContent(/Marked a day off · Nov 28.*evil<script>\.\u200Bexample.*Undone/);
+  // Undo only while undoable; a malformed item is dropped
+  expect(screen.getByTestId('claude-change-undo-c3')).toBeOnTheScreen();
+  expect(screen.queryByTestId('claude-change-undo-c2')).toBeNull();
+  expect(screen.queryByTestId('claude-change-undo-c1')).toBeNull();
+  expect(screen.queryAllByTestId(/^claude-change-c/)).toHaveLength(3);
+  expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50');
+});
+
+it('Undo: "Undone"; edited since: in words; a second undo: "Already undone."', async () => {
+  list = [change('c3'), change('c2')];
+  await renderIt();
+  await undoIt('c3');
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Undone');
+  expect(screen.queryByTestId('claude-change-undo-c3')).toBeNull();
+  expect(calls).toContain('POST /api/me/claude-changes/c3/undo');
+  undoAnswer = { status: 409, code: 'changed_since' };
+  await undoIt('c2');
+  expect(await screen.findByTestId('claude-change-note-c2')).toHaveTextContent('You’ve changed this since, so it can’t be undone here.');
+});
+
+it('409 already_undone and 404 (the entry is gone) each say so; offline, Undo is disabled', async () => {
+  list = [change('c4'), change('c3'), change('c2')];
+  undoAnswer = { status: 409, code: 'already_undone' };
+  await renderIt();
+  await undoIt('c4');
+  expect(await screen.findByTestId('claude-change-note-c4')).toHaveTextContent('Already undone.');
+  undoAnswer = { status: 404 };
+  await undoIt('c3');
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('This can’t be undone any more: the entry is gone.');
+  useNetwork.setState({ online: false });
+  expect(await screen.findByText('Needs a connection')).toBeOnTheScreen();
+  expect(screen.getByTestId('claude-change-undo-c2').props.accessibilityState).toMatchObject({ disabled: true });
+});
+
+// QA 1 on #256: an undo deletes what Claude logged and can't itself be undone, so it asks first,
+// naming the entry from the phone's own row
+it('Undo asks first, naming the meal; Cancel sends nothing', async () => {
+  db.insert(mealEntries)
+    .values({ clientId: 'm1', documentId: 'doc-c3', updatedAt: '2026-12-01T11:40:00.000Z', eatenAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', slot: 'lunch', description: 'Chicken salad', source: 'ai' } as never)
+    .run();
+  list = [change('c3')];
+  await renderIt();
+  await fireEvent.press(await screen.findByTestId('claude-change-undo-c3'));
+  expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the meal Claude logged\?Chicken saladThis can’t be redone\./);
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByTestId('claude-undo-confirm')).toBeNull();
+  expect(calls.filter((c) => c.startsWith('POST'))).toEqual([]);
+  await undoIt('c3');
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Undone');
+  expect(calls).toContain('POST /api/me/claude-changes/c3/undo');
+});
+
+it('no Undo says why: changed since (still here), entry deleted, or neither known', async () => {
+  db.insert(mealEntries)
+    .values({ clientId: 'm1', documentId: 'doc-e1', updatedAt: '2026-12-01T11:40:00.000Z', eatenAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', slot: 'lunch', description: 'Soup', source: 'ai' } as never)
+    .run();
+  db.insert(dayOffs).values({ clientId: 'o1', documentId: 'doc-d1', updatedAt: NOW.toString(), deletedAt: NOW.toString(), localDate: '2026-11-28', note: null } as never).run();
+  list = [
+    change('e1', { tool: 'update_meal', documentId: 'doc-e1', clientId: null, undoable: false }),
+    change('d1', { tool: 'mark_day_off', type: 'day_off', documentId: 'doc-d1', clientId: null, undoable: false }),
+    change('x1', { tool: 'log_weight', type: 'weight', documentId: 'nowhere', clientId: null, undoable: false }),
+  ];
+  await renderIt();
+  expect(await screen.findByTestId('claude-change-note-e1')).toHaveTextContent('Changed since, so it can’t be undone here.');
+  expect(screen.getByTestId('claude-change-note-d1')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  expect(screen.getByTestId('claude-change-note-x1')).toHaveTextContent('Can’t be undone any more.');
+});
+
+it('pages of 50, following nextBefore until it is null', async () => {
+  list = Array.from({ length: 60 }, (_, i) => change(`c${100 - i}`));
+  await renderIt();
+  expect(await screen.findAllByTestId(/^claude-change-c\d+$/)).toHaveLength(50);
+  await fireEvent.press(screen.getByTestId('claude-changes-more'));
+  expect(await screen.findByTestId('claude-change-c41')).toBeOnTheScreen();
+  expect(calls).toContain('GET /api/me/claude-changes?limit=50&before=c51');
+  expect(screen.queryByTestId('claude-changes-more')).toBeNull();
+});
+
+it('empty', async () => {
+  await renderIt();
+  expect(await screen.findByTestId('claude-changes-empty')).toHaveTextContent('No changes by Claude in the last 30 days.');
+});
+
+describe('voice-logged gym commands (mcp-live-gym.md §8a)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false }));
+  const gymItem = (id: string, tool: string, status: 'pending' | 'applied' | 'refused' | null) =>
+    change(id, { tool, type: 'gym', documentId: null, clientId: `cmd-${id}`, undoable: false, undoneAt: null, live: { sessionClientId: 'sess-1', status } } as Partial<Change>);
+
+  it('asks for them only while the server takes live commands', async () => {
+    await renderIt();
+    await screen.findByTestId('claude-changes-empty');
+    expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50');
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym'));
+  });
+
+  it('each says what was done and where it stands, with no Undo, no numbers and no exercise', async () => {
+    useAppConfig.setState({ liveCommands: true });
+    list = [
+      gymItem('g4', 'log_set', 'pending'),
+      gymItem('g3', 'log_set', 'applied'),
+      gymItem('g2', 'do_later', 'refused'),
+      gymItem('g1', 'undo_last', null),
+      change('c1'),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-g4')).toHaveTextContent(/^Logged a set by voice · waiting for your phone20 min ago · claude\.​ai$/);
+    expect(screen.getByTestId('claude-change-g3')).toHaveTextContent(/^Logged a set by voice · added on your phone/);
+    expect(screen.getByTestId('claude-change-g2')).toHaveTextContent(/^Moved a lift to later · not added/);
+    // Purged while still pending: unknown, so no suffix
+    expect(screen.getByTestId('claude-change-g1')).toHaveTextContent(/^Undid a voice-logged set20 min ago/);
+    for (const id of ['g4', 'g3', 'g2', 'g1']) {
+      expect(screen.queryByTestId(`claude-change-undo-${id}`)).toBeNull();
+      expect(screen.queryByTestId(`claude-change-note-${id}`)).toBeNull();
+    }
+    // The meal still has its Undo
+    expect(screen.getByTestId('claude-change-undo-c1')).toBeOnTheScreen();
+  });
+});
+
+describe('your own recipes (mcp-recipes.md §4)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false, mcpRecipes: false }));
+  const recipe = (clientId: string, documentId: string, title: string, deletedAt: string | null = null) =>
+    db.insert(userRecipes)
+      .values({ clientId, documentId, updatedAt: '2026-12-01T11:40:00.000Z', deletedAt, title, summary: null, ingredients: [], steps: [], servings: 2, prepMinutes: 10, tags: [] } as never)
+      .run();
+
+  it('asks for them only while the server has recipe writes, alongside gym', async () => {
+    useAppConfig.setState({ mcpRecipes: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=recipes'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, mcpRecipes: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Crecipes'));
+  });
+
+  it('each names the recipe from the phone, and Undo asks in its own words', async () => {
+    useAppConfig.setState({ mcpRecipes: true });
+    recipe('r1', 'doc-r1', 'Lentil soup');
+    recipe('r2', 'doc-r2', 'Oat bars');
+    recipe('r3', 'doc-r3', 'Bean chili', NOW.toString());
+    list = [
+      change('r1', { tool: 'create_recipe', type: 'recipe' }),
+      change('r2', { tool: 'update_recipe', type: 'recipe' }),
+      change('r3', { tool: 'delete_recipe', type: 'recipe' }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-r1')).toHaveTextContent(/^Added a recipe/);
+    expect(screen.getByTestId('claude-change-r1')).toHaveTextContent(/Lentil soup/);
+    expect(screen.getByTestId('claude-change-r2')).toHaveTextContent(/^Edited a recipe/);
+    expect(screen.getByTestId('claude-change-r3')).toHaveTextContent(/^Deleted a recipe/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-r1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the recipe Claude added\?Lentil soup/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-r2'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Put the recipe back as it was\?Oat bars/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await undoIt('r3');
+    expect(await screen.findByTestId('claude-change-note-r3')).toHaveTextContent('Undone');
+    expect(calls).toContain('POST /api/me/claude-changes/r3/undo');
+  });
+
+  it('a deleted recipe\'s Undo asks to bring it back, by name (QA 2 mutation on #662)', async () => {
+    recipe('r8', 'doc-r8', 'Bean chili', NOW.toString());
+    list = [change('r8', { tool: 'delete_recipe', type: 'recipe', documentId: 'doc-r8' })];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-change-undo-r8'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/^Bring back the recipe Claude deleted\?Bean chiliThis can’t be redone\./);
+    expect(screen.getByTestId('claude-undo-confirm')).not.toHaveTextContent(/Undo this change\?/);
+  });
+
+  it('no Undo: a deleted recipe says changed since for delete_recipe, entry deleted for an edit', async () => {
+    recipe('r4', 'doc-r4', 'Soup', NOW.toString());
+    list = [
+      change('r4', { tool: 'delete_recipe', type: 'recipe', documentId: 'doc-r4', undoable: false }),
+      change('r5', { tool: 'update_recipe', type: 'recipe', documentId: 'doc-r4', undoable: false }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-note-r4')).toHaveTextContent('Changed since, so it can’t be undone here.');
+    expect(screen.getByTestId('claude-change-note-r5')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  });
+
+  it('after an edit is undone, the row pulls and names the recipe as it is now (QA 2 on #662)', async () => {
+    useAppConfig.setState({ mcpRecipes: true });
+    recipe('r6', 'doc-r6', 'Spicy oat bars');
+    mockSyncAll.mockImplementationOnce(async () => {
+      // The pull lands after the undo's own render, bringing the recipe back as it was before Claude's edit
+      await new Promise((r) => setTimeout(r, 20));
+      db.update(userRecipes).set({ title: 'Oat bars' } as never).where(eq(userRecipes.clientId, 'r6')).run();
+      return {};
+    });
+    list = [change('r6', { tool: 'update_recipe', type: 'recipe', documentId: 'doc-r6' })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-r6')).toHaveTextContent(/^Edited a recipe · Spicy oat bars/);
+    await undoIt('r6');
+    expect(await screen.findByTestId('claude-change-note-r6')).toHaveTextContent('Undone');
+    await waitFor(() => expect(screen.getByTestId('claude-change-r6')).toHaveTextContent(/^Edited a recipe · Oat bars/));
+    expect(mockSyncAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('no pull when the undo did not happen', async () => {
+    undoAnswer = { status: 409, code: 'changed_since' };
+    list = [change('r7', { tool: 'update_recipe', type: 'recipe' })];
+    await renderIt();
+    await undoIt('r7');
+    expect(await screen.findByTestId('claude-change-note-r7')).toBeOnTheScreen();
+    expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+});

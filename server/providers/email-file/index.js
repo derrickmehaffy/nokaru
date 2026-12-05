@@ -4,6 +4,9 @@
  * A Strapi email provider for development and tests. Each email becomes one JSON file in `dir`
  * (default `<cwd>/.tmp/emails`), named so that a directory listing sorts oldest first. Nothing is
  * sent anywhere. Never configure it in production: links in these files sign people in.
+ *
+ * Each file is written atomically: to a temporary name that doesn't end in `.json`, then renamed,
+ * so a reader listing `*.json` never sees a half-written email.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -36,7 +39,9 @@ module.exports = {
           html: options.html || '',
           sentAt: new Date().toISOString(),
         };
-        fs.writeFileSync(file, JSON.stringify(email, null, 2));
+        const partial = `${file}.${randomBytes(3).toString('hex')}.partial`;
+        fs.writeFileSync(partial, JSON.stringify(email, null, 2));
+        fs.renameSync(partial, file);
       },
     };
   },

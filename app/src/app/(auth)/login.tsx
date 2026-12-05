@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 import { AuthError, resendVerification, signIn, type AuthErrorKind } from '@/auth/client';
 import { looksLikeEmail } from '@/auth/password';
-import { LOCKOUT_MS, useAuth } from '@/auth/state';
+import { hasSignedInBefore, LOCKOUT_MS, useAuth } from '@/auth/state';
 import { LoginAside } from '@/auth/ui/aside';
 import { ErrorBanner } from '@/auth/ui/ErrorBanner';
 import {
@@ -21,7 +21,10 @@ import {
 } from '@/auth/ui/kit';
 import { AUTH_MESSAGES } from '@/auth/ui/messages';
 import { formatSeconds, useCountdown } from '@/auth/ui/useCountdown';
+import { photoCopy } from '@/features/progress/body/photos/copy';
+import { photosRemovedNotice } from '@/features/progress/body/photos/files';
 import { useSession } from '@/state/session';
+import { KeepAboveKeyboard, KeyboardGroup } from '@/ui/keyboard';
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -29,7 +32,10 @@ export default function Login() {
   const router = useRouter();
   const wide = useWide();
   const params = useLocalSearchParams<{ email?: string }>();
-  const expired = useSession((s) => s.expired);
+  // First run (nobody has signed in on this install): plain "Sign in", never "Welcome back" or
+  // "Session expired" (a 401 before any account, such as a wrong password, isn't an expired session).
+  const [returning] = useState(hasSignedInBefore);
+  const expired = useSession((s) => s.expired) && returning;
   const notice = useAuth((s) => s.notice);
   const lockout = useAuth((s) => s.lockout);
   const setLockout = useAuth((s) => s.setLockout);
@@ -54,8 +60,12 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      await signIn(email, password);
-      // The gate routes by role once the status changes.
+      const result = await signIn(email, password);
+      // Two-step sign-in is on: the code comes next. Otherwise the gate routes by role.
+      if (result === 'twoStep') {
+        setPassword('');
+        router.push('/two-step' as Href);
+      }
     } catch (e) {
       const kind = e instanceof AuthError ? e.kind : 'server';
       if (kind === 'locked') {
@@ -101,11 +111,20 @@ export default function Login() {
     banner = <Banner tone="info" icon="check_circle">Your account has been deleted.</Banner>;
   } else if (notice === 'passwordChanged') {
     banner = <Banner tone="info" icon="check_circle">Password changed, sign in again</Banner>;
+  } else if (notice === 'passwordSignInRequired') {
+    banner = <Banner tone="info" icon="password">{AUTH_MESSAGES.passwordSignInRequired}</Banner>;
+  } else if (notice === 'twoStepRestart') {
+    banner = <Banner tone="info" icon="password">{AUTH_MESSAGES.challengeExpired}</Banner>;
+  } else if (notice === 'twoFactorRequired') {
+    banner = <Banner tone="info" icon="password">{AUTH_MESSAGES.twoFactorRequired}</Banner>;
   } else if (notice === 'emailVerified') {
     banner = <Banner tone="info" icon="check_circle">Email verified, sign in</Banner>;
   } else if (expired) {
     banner = <Banner tone="info" icon="schedule">Session expired, sign in again</Banner>;
   }
+
+  // A 401 or a reset password removed this phone's progress photos (PM ruling on #475): said once
+  const [photosRemoved] = useState(photosRemovedNotice);
 
   return (
     <AuthScreen
@@ -116,11 +135,18 @@ export default function Login() {
     >
       <View style={{ gap: 18 }}>
         {wide ? null : <BrandMark size={72} />}
-        <Title sub="Sign in to pick up where you left off.">Welcome back</Title>
+        {returning ? <Title sub="Sign in to pick up where you left off.">Welcome back</Title> : <Title>Sign in</Title>}
       </View>
       {banner}
-      <View style={{ gap: 18 }}>
+      {photosRemoved ? (
+        <Banner tone="info" icon="photo_library">
+          {photoCopy.removedNotice}
+        </Banner>
+      ) : null}
+      <KeyboardGroup testID="login-form" style={{ gap: 18 }}>
         <Field
+          // Stable handles for the release smoke flows (e2e/smoke)
+          testID="login-email"
           label="Email"
           value={email}
           onChangeText={setEmail}
@@ -133,6 +159,7 @@ export default function Login() {
         />
         <View>
           <Field
+            testID="login-password"
             label="Password"
             password
             value={password}
@@ -147,15 +174,17 @@ export default function Login() {
           />
           <TextLink title="Forgot password?" onPress={toForgot} align="flex-end" />
         </View>
-        <Button
-          title="Sign in"
-          icon={locked ? 'lock' : undefined}
-          detail={locked ? `· ${formatSeconds(remaining)}` : undefined}
-          accessibilityLabel={locked ? `Sign in, locked for ${formatSeconds(remaining)}` : 'Sign in'}
-          disabled={locked || !email.trim() || !password}
-          busy={busy}
-          onPress={() => void submit()}
-        />
+        <KeepAboveKeyboard testID="login-submit-wrap">
+          <Button
+            title="Sign in"
+            icon={locked ? 'lock' : undefined}
+            detail={locked ? `· ${formatSeconds(remaining)}` : undefined}
+            accessibilityLabel={locked ? `Sign in, locked for ${formatSeconds(remaining)}` : 'Sign in'}
+            disabled={locked || !email.trim() || !password}
+            busy={busy}
+            onPress={() => void submit()}
+          />
+        </KeepAboveKeyboard>
         <OrDivider />
         <Button
           variant="secondary"
@@ -166,7 +195,7 @@ export default function Login() {
           }
         />
         <TextLink title="About this app" onPress={() => router.push('/settings/about')} align="center" />
-      </View>
+      </KeyboardGroup>
     </AuthScreen>
   );
 }

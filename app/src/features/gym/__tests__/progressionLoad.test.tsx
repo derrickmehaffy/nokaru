@@ -3,7 +3,7 @@
  * the hardest completed set (least help when assisted), and the lift card's warm-up note drops
  * "about half weight" for bodyweight, band and assisted picks.
  */
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { exerciseLoad } from '@nokaru/shared';
@@ -19,7 +19,15 @@ import { lastWeights, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
 import { GymDayScreen, hintCopyKey, hintFor, lastLine } from '../GymDayScreen';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
+import { SetName } from '../SetRowParts';
 import type { WorkoutSet } from '../schema';
+
+/** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
+async function expand(slot: string) {
+  const row = screen.queryByTestId(`row-${slot}`);
+  if (row) await fireEvent.press(row);
+}
+
 
 jest.mock('expo-keep-awake', () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -201,8 +209,14 @@ describe('the lift card at a bodyweight-and-bands gym', () => {
     const g = createGym(db, { name: 'Home', preset: 'bodyweight-bands', isDefault: true });
     train(g, [set('seated-row', 'band-row', 0, 12, 1), set('seated-row', 'band-row', 0, 12, 2)]);
     await openDay();
+    await expand('seated-row');
+    // How to set up starts closed (task COVER): the note is in it.
+    await fireEvent.press(screen.getByTestId('howto-seated-row'));
     expect(screen.getByTestId('warmup-note-seated-row')).toHaveTextContent(copy['lift.warmup.easy']);
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
     expect(screen.getByTestId('warmup-note-leg-press')).toHaveTextContent(copy['lift.warmup.easy']);
+    await expand('seated-row');
     expect(screen.getByTestId('hint-seated-row')).toHaveTextContent('Next time: a stronger band, or sit further back');
     // The cards never say it; the warm-up card's own line gets the same rule in PR 9 (#73),
     // which already names the session's picks there.
@@ -212,6 +226,37 @@ describe('the lift card at a bodyweight-and-bands gym', () => {
   it('a big-box gym keeps "about half weight" on the machines', async () => {
     createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
     await openDay();
+    await expand('leg-press');
+    await fireEvent.press(screen.getByTestId('howto-leg-press'));
     expect(screen.getByTestId('warmup-note-leg-press')).toHaveTextContent(copy['lift.warmup']);
+  });
+});
+
+describe("an assisted lift's per-set weight (QA 1 on #509)", () => {
+  it('reads as help on the row and when spoken, as the lift\'s own lines say it', async () => {
+    const g = createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
+    train(g, [set('lat-pulldown', 'assisted-pullup', 40, 10, 1), set('lat-pulldown', 'assisted-pullup', 40, 10, 2)]);
+    await openDay();
+    await expand('lat-pulldown');
+    const value = screen.getAllByTestId(/^row-weight-value-lat-pulldown-/)[0];
+    expect(value).toHaveTextContent('40 lb of help');
+    const target = screen.getAllByTestId(/^row-weight-lat-pulldown-\d+$/)[0];
+    expect(target.props.accessibilityLabel).toBe('Set 1, 40 pounds of help, change weight');
+  });
+
+  it('no help at all reads "No help"; a loaded lift keeps its plain weight', async () => {
+    const row = (assisted: boolean, weight: number) =>
+      render(
+        <ThemeProvider>
+          <SetName exId="x" rowIndex={1} n={1} setName="Set 1" shownName="Set 1" optionalLabel={null} weight={weight} unit="lb" stacked={false} assisted={assisted} onPress={() => undefined} />
+        </ThemeProvider>,
+      );
+    await row(true, 0);
+    expect(screen.getByTestId('row-weight-value-x-1')).toHaveTextContent('No help');
+    expect(screen.getByTestId('row-weight-x-1').props.accessibilityLabel).toBe('Set 1, no help, change weight');
+    await screen.unmount();
+    await row(false, 40);
+    expect(screen.getByTestId('row-weight-value-x-1')).toHaveTextContent(/^40 lb$/);
+    expect(screen.getByTestId('row-weight-x-1').props.accessibilityLabel).toBe('Set 1, 40 pounds, change weight');
   });
 });

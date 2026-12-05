@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Recipe } from '@nokaru/shared';
 
 import { apiFetch, onForbidden, onUnauthorized, resetUnauthorized } from '../client';
-import { getRecipe, listRecipes, RECIPE_FIELDS } from '../recipes';
+import { getRecipe, listRecipes, RECIPE_FIELDS, recipePageQuery } from '../recipes';
 import { setServerUrl } from '../../state/serverUrl';
 
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), deleteItemAsync: jest.fn() }));
@@ -78,6 +78,37 @@ describe('recipes (public read)', () => {
     // The list is one keyset-style page, no count.
     expect(sent(0).url.searchParams.get('pagination[withCount]')).toBe('false');
     expect(sent(0).url.searchParams.get('pagination[page]')).toBeNull();
+  });
+
+  it('a page: start and limit as given, no count, sorted by documentId last so offsets are stable', async () => {
+    fetchMock.mockResolvedValueOnce(res(200, { data: [RECIPE] }));
+    await listRecipes({ start: 200, limit: 100 });
+    const p = sent(0).url.searchParams;
+    expect(p.get('pagination[start]')).toBe('200');
+    expect(p.get('pagination[limit]')).toBe('100');
+    expect(p.get('pagination[withCount]')).toBe('false');
+    expect(p.get('sort[0]')).toBe('documentId:asc');
+    expect([...p.keys()].some((k) => k.startsWith('filters'))).toBe(false);
+  });
+
+  it('with no arguments: the first page of 100', async () => {
+    fetchMock.mockResolvedValueOnce(res(200, { data: [] }));
+    await listRecipes();
+    expect(sent(0).url.searchParams.get('pagination[start]')).toBe('0');
+    expect(sent(0).url.searchParams.get('pagination[limit]')).toBe('100');
+  });
+
+  it('a RecipeQuery becomes Strapi filters and sort (ready for server-side filters later)', () => {
+    const p = new URLSearchParams(
+      recipePageQuery({ start: 0, limit: 50 }, { filters: { prepMinutes: { $lte: 20 }, tags: { $containsi: 'snack' }, $or: [{ a: 1 }, { b: 2 }] }, sort: ['caloriesPerServing:asc'] }),
+    );
+    expect(p.get('filters[prepMinutes][$lte]')).toBe('20');
+    expect(p.get('filters[tags][$containsi]')).toBe('snack');
+    expect(p.get('filters[$or][0][a]')).toBe('1');
+    expect(p.get('filters[$or][1][b]')).toBe('2');
+    expect(p.getAll('sort[0]')).toEqual(['caloriesPerServing:asc']);
+    expect(p.get('sort[1]')).toBe('documentId:asc');
+    expect(p.get('pagination[limit]')).toBe('50');
   });
 
   it('a response that fails the shared Recipe schema is rejected', async () => {

@@ -20,10 +20,11 @@ async function wrap(ui: React.ReactNode) {
 }
 
 describe('auth kit layout', () => {
-  it('button labels are centred vertically even though the row may wrap', async () => {
+  it('button labels are centred vertically; the row never wraps, so an icon stays beside its title', async () => {
     await wrap(<Button title="Create account" />);
     const style = StyleSheet.flatten(screen.getByRole('button', { name: 'Create account' }).props.style);
-    expect(style).toMatchObject({ flexWrap: 'wrap', alignItems: 'center', alignContent: 'center' });
+    expect(style).toMatchObject({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' });
+    expect(style.flexWrap).toBeUndefined();
   });
 
   it('the inner two-pane layout keeps the side panel above the bottom inset (taskbar)', async () => {

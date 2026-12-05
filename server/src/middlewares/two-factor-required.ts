@@ -1,4 +1,5 @@
 import type { Core } from '@strapi/strapi';
+import { PLUGIN_PATH } from '../plugins/end-users-mcp/server/config';
 
 /**
  * SEC-041b: a user with two-factor on may use the API only from a session that passed it. Better Auth
@@ -21,6 +22,14 @@ const ALLOWED = new Set([
   '/api/auth/two-factor/verify-otp',
   '/api/auth/two-factor/send-otp',
 ]);
+
+/**
+ * The connector (`end-users-mcp`, served under PLUGIN_PATH, `/api/fitness`) checks for itself: `/mcp` takes only its own access tokens, never
+ * a session, and the authorize page treats a session that skipped the second factor of a user who
+ * has one as signed out (it asks for the code). Its answers are HTML pages and OAuth errors, which
+ * this middleware's JSON 403 would break. `/.well-known/*` is outside `/api` already.
+ */
+const OWN_CHECK_PREFIXES = [`${PLUGIN_PATH}/`];
 
 /**
  * The path the router will match, for deciding: decoded, lower-case (Strapi's router isn't
@@ -59,7 +68,10 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) =>
     const path = routePath(ctx.path);
     // Outside the API (after normalising), an allowed endpoint, or no credentials: nothing to check.
     // A path that can't be normalised is checked.
-    if ((path !== null && (!path.startsWith('/api/') || ALLOWED.has(path))) || !hasCredentials(ctx)) {
+    if (
+      (path !== null && (!path.startsWith('/api/') || ALLOWED.has(path) || OWN_CHECK_PREFIXES.some((p) => path.startsWith(p)))) ||
+      !hasCredentials(ctx)
+    ) {
       return next();
     }
     const headers = new Headers();

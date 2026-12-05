@@ -317,10 +317,11 @@ describe('changeGym and the weight pre-fill (QA: pre-fill follows "Last time")',
   const atC = { 'leg-press': lw(60) };
 
   it("an untouched pre-fill is re-filled from the new gym's last sets", () => {
+    // 12 on every set: the pre-fill is the suggestion, last time + 5 lb.
     const d = draftAt(addGym('A', 'big-box'), { last: atA });
-    expect(d.exercises['leg-press'].weightText).toBe('100');
+    expect(d.exercises['leg-press'].weightText).toBe('105');
     const next = changeGym(d, { gym: addGym('C', 'big-box'), lastUsed: NO_LAST_USED, last: atC, prevLast: atA });
-    expect(next.exercises['leg-press']).toMatchObject({ exercise: 'leg-press', weightText: '60', unit: 'lb' });
+    expect(next.exercises['leg-press']).toMatchObject({ exercise: 'leg-press', weightText: '65', unit: 'lb' });
   });
 
   it('a typed weight is kept', () => {
@@ -333,12 +334,12 @@ describe('changeGym and the weight pre-fill (QA: pre-fill follows "Last time")',
   it('a blank pre-fill (no history at the old gym) takes the new one; none anywhere stays blank', () => {
     const d = draftAt(addGym('A', 'big-box'));
     const c = addGym('C', 'big-box');
-    expect(changeGym(d, { gym: c, lastUsed: NO_LAST_USED, last: atC, prevLast: {} }).exercises['leg-press'].weightText).toBe('60');
+    expect(changeGym(d, { gym: c, lastUsed: NO_LAST_USED, last: atC, prevLast: {} }).exercises['leg-press'].weightText).toBe('65');
     expect(changeGym(d, { gym: c, lastUsed: NO_LAST_USED, last: {}, prevLast: {} }).exercises['leg-press'].weightText).toBe('');
   });
 
   it('without prevLast every weight is kept (the old behaviour)', () => {
     const d = draftAt(addGym('A', 'big-box'), { last: atA });
-    expect(changeGym(d, { gym: addGym('C', 'big-box'), lastUsed: NO_LAST_USED, last: atC }).exercises['leg-press'].weightText).toBe('100');
+    expect(changeGym(d, { gym: addGym('C', 'big-box'), lastUsed: NO_LAST_USED, last: atC }).exercises['leg-press'].weightText).toBe('105');
   });
 });

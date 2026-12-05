@@ -49,9 +49,10 @@ export function targetSummary(profile: Record<string, unknown> | null | undefine
   } catch {
     asOf = at.toISOString().slice(0, 10);
   }
-  // The shared starting target is ×1.2 whatever the usual-day answer (spec §10).
+  // The starting target's factor is fixed by the targets version, whatever the usual-day answer
   const activityLevel = (str(profile.activityLevel) ?? 'sedentary') as ActivityLevel;
-  const computed = computeTargets({ formulaBasis, birthDate, heightCm, weightKg, activityLevel, goalWeightKg }, asOf);
+  const targetsVersion = profile.targetsVersion === 2 ? 2 : null;
+  const computed = computeTargets({ formulaBasis, birthDate, heightCm, weightKg, activityLevel, goalWeightKg, targetsVersion }, asOf);
   const calOverride = num(profile.calorieTarget);
   const proteinOverride = num(profile.proteinTargetG);
   return {

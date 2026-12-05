@@ -114,6 +114,19 @@ export function isCleared(r: Readiness | null): boolean {
   return r.tier === 'start' || r.tier === 'caution' || r.cleared;
 }
 
+/**
+ * The readiness result says start light, so a new gym session never pre-fills an increase
+ * (PM: "a pain or stop-sign day never prefills an increase"). This is the only pain signal the
+ * app stores: the caution tier (a sore joint or an injury), the joint note on a refer result, and
+ * a hold result someone went on with after checking with a doctor (its symptoms question asks
+ * about chest discomfort and the like). The stop signs are information only (just
+ * `gym.stopSignsSeen` is kept), and no set, session or check-in records pain or soreness.
+ */
+export function holdsIncrease(r: Readiness | null): boolean {
+  if (!r) return false;
+  return r.tier === 'caution' || r.tier === 'hold' || r.notes?.joint === true;
+}
+
 /** A year (12 months) since the check: offer `ready.recheck`. */
 export function needsRecheck(r: Readiness | null, today: string): boolean {
   if (!r) return false;
@@ -123,6 +136,36 @@ export function needsRecheck(r: Readiness | null, today: string): boolean {
   return today >= due;
 }
 
+/** Days after the answers that hold increases before Move offers a recheck. */
+export const HOLD_RECHECK_DAYS = 14;
+
+/** Whole calendar days from `from` to `to` (both YYYY-MM-DD; pure date arithmetic, no zone). */
+function daysBetween(from: string, to: string): number {
+  const ms = (s: string) => {
+    const [y, m, d] = s.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((ms(to) - ms(from)) / 86_400_000);
+}
+
+/**
+ * The answers that hold increases (holdsIncrease) are 14 or more days old by the profile's date
+ * (`today` from profileToday): Move offers "Recheck how you feel". Only while the plan is open
+ * (isCleared): a held result that blocks the plan has its own screen and never gets this. A
+ * recheck stores new answers dated today, so a clear one lifts the hold and a held one restarts
+ * the clock.
+ */
+export function holdRecheckDue(r: Readiness | null, today: string): boolean {
+  if (!r || !isCleared(r) || !holdsIncrease(r)) return false;
+  const days = daysBetween(r.date, today);
+  // An unreadable date: offer the recheck, as needsRecheck does.
+  return Number.isNaN(days) || days >= HOLD_RECHECK_DAYS;
+}
+
+/**
+ * The device's calendar date. Daily steps and the dev seeds only (steps use the phone's days, PM
+ * ruling); the gym's dates use the profile's zone (profileToday in profileDate.ts).
+ */
 export function localToday(now = Date.now()): string {
   const d = new Date(now);
   const pad = (n: number) => String(n).padStart(2, '0');

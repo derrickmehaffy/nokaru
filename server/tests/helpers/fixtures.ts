@@ -55,6 +55,18 @@ export const TYPES: TypeCase[] = [
     update: { note: 'Travel day, airport food' },
   },
   {
+    name: 'sleep-night',
+    path: '/api/sleep-nights',
+    input: () => ({ clientId: uuid(), localDate: '2026-11-28', minutesAsleep: 410, minutesInBed: 455, sleepStart: '2026-11-27T23:05:00.000-05:00', staged: true, source: 'health_connect', timeZone: 'America/New_York' }),
+    update: { minutesAsleep: 395 },
+  },
+  {
+    name: 'body-measurement',
+    path: '/api/body-measurements',
+    input: () => ({ clientId: uuid(), localDate: '2026-11-28', measuredAt: '2026-11-28T07:15:00.000-05:00', waistCm: 96.5, hipsCm: null, chestCm: null, armCm: 34.2, thighCm: null, armSide: 'left' }),
+    update: { waistCm: 95.8 },
+  },
+  {
     name: 'workout-session',
     path: '/api/workout-sessions',
     input: () => ({
@@ -108,4 +120,77 @@ export const TYPES: TypeCase[] = [
     input: () => ({ clientId: uuid(), localDate: '2026-11-28', steps: 6500, source: 'health_connect' }),
     update: { steps: 7200 },
   },
+  {
+    name: 'water-entry',
+    path: '/api/water-entries',
+    input: () => ({ clientId: uuid(), loggedAt: '2026-11-28T15:00:00.000Z', localDate: '2026-11-28', amountMl: 250, source: 'manual' }),
+    update: { amountMl: 330.5 },
+  },
+  {
+    name: 'my-food',
+    path: '/api/my-foods',
+    input: () => ({ clientId: uuid(), name: 'Protein bar', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, source: 'label', nutrients: { fatG: 7, carbsG: 22, sugarG: 3 } }),
+    update: { name: 'Protein bar, chocolate' },
+  },
+  {
+    name: 'activity-session',
+    path: '/api/activity-sessions',
+    input: () => ({
+      clientId: uuid(),
+      localDate: '2026-11-28',
+      type: 'walk',
+      startedAt: '2026-11-28T14:00:00.000Z',
+      endedAt: '2026-11-28T14:40:00.000Z',
+      movingSeconds: 2280,
+      pauses: [{ from: '2026-11-28T14:20:00.000Z', to: '2026-11-28T14:22:00.000Z' }],
+      source: 'nokaru',
+    }),
+    update: { feel: 'easy' },
+  },
+  {
+    name: 'user-recipe',
+    path: '/api/user-recipes',
+    input: () => ({
+      clientId: uuid(),
+      title: 'Chicken burrito bowl',
+      ingredients: [
+        { qty: '150 g', name: 'chicken breast' },
+        { qty: '1 cup', name: 'rice' },
+      ],
+      steps: ['Cook.', 'Serve.'],
+      servings: 2,
+      prepMinutes: 25,
+      tags: ['lunch'],
+      caloriesPerServing: 520,
+      proteinPerServing: 42,
+    }),
+    update: { title: 'Chicken burrito bowl, extra beans' },
+  },
 ];
+
+let keySeq = 0;
+const plusDays = (base: string, days: number) => new Date(Date.parse(`${base}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Overrides that give a type's input a key no other row uses, for types with one live row per owner
+ * and key (middlewares/document/live-key-unique.ts): a fresh `localDate` (day-off), `weekOf` (a
+ * Monday, check-in) or `externalId` (weight entry). Empty for the other types.
+ */
+export const freshKey = (name: string): Record<string, unknown> => {
+  keySeq += 1;
+  if (name === 'day-off') return { localDate: plusDays('2033-01-01', keySeq) };
+  if (name === 'check-in') return { weekOf: plusDays('2033-01-03', 7 * keySeq) };
+  if (name === 'weight-entry') return { externalId: `hc-fresh-${keySeq}-${uuid()}` };
+  if (name === 'activity-session') return { hcRecordId: `hc-fresh-${keySeq}-${uuid()}` };
+  // body-measurements.md §1: one row per date, dates not in the future, measuredAt on that day
+  if (name === 'body-measurement') {
+    const localDate = plusDays('2015-01-01', keySeq);
+    return { localDate, measuredAt: `${localDate}T08:00:00.000Z` };
+  }
+  // sleep.md §1: one night per date, and dates can't be in the future, so past ones (with their start)
+  if (name === 'sleep-night') {
+    const localDate = plusDays('2015-01-01', keySeq);
+    return { localDate, sleepStart: `${localDate}T03:00:00.000Z` };
+  }
+  return {};
+};

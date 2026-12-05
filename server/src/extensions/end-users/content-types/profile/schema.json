@@ -88,6 +88,26 @@
     "stepsTarget": {
       "type": "integer"
     },
+    "waterGoalMl": {
+      "type": "integer",
+      "min": 500,
+      "max": 6000
+    },
+    "stepRampCap": {
+      "type": "integer",
+      "min": 6000,
+      "max": 12000
+    },
+    "targetsVersion": {
+      "type": "integer",
+      "min": 1,
+      "max": 2
+    },
+    "stepsChangedWeekOf": {
+      "type": "string",
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
     "units": {
       "type": "enumeration",
       "enum": [
@@ -111,12 +131,27 @@
     "favoriteRecipes": {
       "type": "json"
     },
+    "hiddenRecipes": {
+      "type": "json"
+    },
+    "mcpSharing": {
+      "type": "boolean",
+      "default": false
+    },
+    "approvedEmailSentAt": {
+      "type": "datetime",
+      "private": true
+    },
     "medicationMode": {
       "type": "boolean",
       "default": false
     },
     "medicationStartDate": {
       "type": "date"
+    },
+    "eatingDisorderSafe": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

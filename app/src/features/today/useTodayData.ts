@@ -7,6 +7,7 @@ import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import * as queries from '@/data/queries';
 import { previousDate } from './logic';
+import { weekAverage, weekAverageWindow } from './weekAverage';
 
 /** How often the date is re-checked while Today is open (a midnight rollover with the app open). */
 export const DATE_CHECK_MS = 60_000;
@@ -46,5 +47,16 @@ export function useTodayData(db: Db, localDate: string) {
   // The same date-bounded window as the check-in's trend (one source, QA PR 16)
   const weights = useLive(() => queries.weighInWindow(db, localDate), [db, localDate], ['weight_entries']);
   const counts = useLive(() => queries.outboxCounts(db), [db], ['outbox']);
-  return { meals, yesterdayDinner, saved, weights, counts };
+  // Leftovers not yet expired (read when saved meals change or the day turns; meal-finetune.md §G)
+  const leftovers = useLive(() => queries.leftoversList(db, new Date(now()).toISOString()), [db, localDate], ['saved_meals']);
+  // The past 7 days' average for the line under the hero (weekly-budget.md K1)
+  const week = useLive(
+    () => {
+      const w = weekAverageWindow(localDate);
+      return weekAverage(localDate, queries.mealKcalBetween(db, w.from, w.to), queries.dayOffsBetween(db, w.from, w.to));
+    },
+    [db, localDate],
+    ['meal_entries', 'day_offs'],
+  );
+  return { meals, yesterdayDinner, saved, weights, counts, leftovers, week };
 }

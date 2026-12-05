@@ -1,0 +1,20 @@
+# Settings › Claude access with no apps connected: the empty state with this server's connector
+# address and the guide link. Needs a server with the connector (#60) and the demo off.
+appId: ${APP_ID}
+name: Claude access, empty state
+# smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
+tags:
+  - signed-in
+---
+- runFlow: common/launch.yaml
+- runFlow:
+    when:
+      visible: "Sign in"
+    file: common/sign-in.yaml
+- openLink: "nokaru:///settings/claude"
+- extendedWaitUntil:
+    visible: "No apps connected"
+    timeout: 20000
+- assertVisible: "Let apps I connect read my data.*"
+- assertVisible: ".*/api/fitness/mcp"
+- assertVisible: "How to connect Claude.*"

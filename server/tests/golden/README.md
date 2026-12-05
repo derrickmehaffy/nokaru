@@ -12,6 +12,8 @@
 
 Run it with `npm run golden` (real API calls, costs money, never in CI). See `scripts/golden/run.ts` for the protocol (3 runs per case, median scoring) and the accuracy bar.
 
+`amount-guess-v1.json` holds the estimator fixtures for `amountGuess` (docs/contracts/portion-questions.md §1): canned model answers for each trigger and each case that must not set it, with the flags expected after the server's code limits. `tests/services/amount-guess-golden.test.ts` runs them with fake clients: no model call, part of the normal test run.
+
 # Golden photo set (phase 1b)
 
 Two manifests, and **no images in git**: every image downloads to `photos/images/` (git-ignored).

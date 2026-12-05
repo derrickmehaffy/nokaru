@@ -4,6 +4,9 @@ name: android-ci
 # every PR (a filtered-out required check would block server-only PRs).
 on:
   pull_request:
+  # Merge queue entries (docs/ops/merge-queue.md): the required checks must run on the queue's
+  # temporary merge commit too, or the queue waits forever. Job names stay the same.
+  merge_group:
   push:
     branches: [main]
   # release-prepare starts the required checks on its release branch this way: a PR opened with
@@ -27,8 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
@@ -42,17 +47,119 @@ jobs:
       # weigh-in date under Pacific/Auckland (UTC+13, a day ahead of UTC at the pinned noon).
       - run: npm run test:tz -- --ci
 
+  # The whole app suite in the owner's zone, America/Los_Angeles (UTC-8/-7): a date test that
+  # passes in UTC, Auckland and New York can still fail there, where an early-UTC instant is the
+  # day before (a fixture in #126 did). Its own job, in parallel, so app-checks' time is unchanged.
+  app-tests-owner-tz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: America/Los_Angeles
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test -- --ci
+
+  # Developer-only code (the cover-screen fixtures) never ships: builds the release JS bundle as
+  # the APK embeds it and fails if a fixture marker is in it (app/scripts/check-release-bundle.sh).
+  # Its own job, in parallel, so app-checks' time is unchanged.
+  release-bundle-dev-free:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: bash scripts/check-release-bundle.sh
+
   # Non-blocking: unit tests on Node 26.
   app-tests-node26:
+    if: github.event_name != 'merge_group' # non-blocking: not needed in the queue
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm test -- --ci
+
+  # The native Expo modules' JVM unit tests (app/modules/*/android/src/test), e.g. the rest
+  # countdown's notification spec. They need an Android Gradle build, so: npm ci, a prebuild and
+  # Gradle's testDebugUnitTest for each local module that has tests. Not a required check. On a PR
+  # it only does the work when the modules, config plugins, lockfile, app config or this workflow
+  # changed (it reports success otherwise); on main and by hand it always runs. Skipped in the
+  # merge queue. No secrets; `contents: read` like the rest of this workflow.
+  app-native-tests:
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Changed native code?
+        id: changed
+        working-directory: .
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD -- app/modules app/plugins app/package-lock.json app/app.config.ts .github/workflows/android-ci.yml | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No native module, plugin, lockfile or app-config change: nothing to test."
+          fi
+      - if: steps.changed.outputs.run == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - if: steps.changed.outputs.run == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: steps.changed.outputs.run == 'true'
+        run: npm ci --no-audit --no-fund
+      - if: steps.changed.outputs.run == 'true'
+        name: Prebuild
+        run: npx expo prebuild -p android --clean --no-install
+      - if: steps.changed.outputs.run == 'true'
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - if: steps.changed.outputs.run == 'true'
+        name: Native module unit tests
+        working-directory: app/android
+        run: |
+          tasks=()
+          for dir in ../modules/*/android/src/test; do
+            [ -d "$dir" ] || continue
+            name=$(basename "$(dirname "$(dirname "$(dirname "$dir")")")")
+            tasks+=(":$name:testDebugUnitTest")
+          done
+          if [ "${#tasks[@]}" -eq 0 ]; then echo "No native module has unit tests."; exit 0; fi
+          echo "Running: ${tasks[*]}"
+          ./gradlew --no-daemon --no-configuration-cache "${tasks[@]}"

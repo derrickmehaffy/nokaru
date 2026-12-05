@@ -44,7 +44,13 @@
     // type-checked by `strapi build` (jest.config.ts imports the dev-only `jest` types).
     "jest.config.ts",
     "eslint.config.mjs",
-    // Do not include plugins in the server compilation
-    "src/plugins/**"
+    // The vendored end-users plugin builds itself (scripts/build-end-users.mjs) and nokaru-ops
+    // is plain JS loaded from source. end-users-mcp compiles with the app (its strapi-server.js
+    // loads dist/src/plugins/end-users-mcp/server).
+    "src/plugins/end-users/**",
+    "src/plugins/nokaru-ops/**",
+    // nokaru-admin's admin UI is bundled by the admin build (Vite) and type-checked with
+    // src/admin/tsconfig.json; only its server compiles with the app
+    "src/plugins/nokaru-admin/admin/**"
   ]
 }

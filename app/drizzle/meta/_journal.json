@@ -57,6 +57,153 @@
       "when": 1795995136007,
       "tag": "0007_daily_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796004694247,
+      "tag": "0008_daily_steps_time_zone",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796078513904,
+      "tag": "0009_meal_estimate_exact",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796080022498,
+      "tag": "0010_meal_correction",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796089281405,
+      "tag": "0011_water_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796091912410,
+      "tag": "0012_saved_meal_use",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796092165113,
+      "tag": "0013_saved_meal_leftovers",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796098304073,
+      "tag": "0014_my_foods",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796114985911,
+      "tag": "0015_meal_photo_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796143322268,
+      "tag": "0016_activity_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796154400940,
+      "tag": "0017_session_enrichment",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796168037431,
+      "tag": "0018_gym_plates",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796170548688,
+      "tag": "0019_user_recipes",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796172178305,
+      "tag": "0020_receipt_photo_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796177998890,
+      "tag": "0021_activity_distance_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1796199123439,
+      "tag": "0022_session_effort",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796202723330,
+      "tag": "0023_sleep_nights",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796204596801,
+      "tag": "0024_recipe_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796207113077,
+      "tag": "0025_body_measurements",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1796232140651,
+      "tag": "0026_body_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1796243469437,
+      "tag": "0027_gym_repeats",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1796417256398,
+      "tag": "0028_recipe_added_by",
+      "breakpoints": true
     }
   ]
 }

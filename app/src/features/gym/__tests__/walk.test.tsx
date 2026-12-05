@@ -207,6 +207,8 @@ describe('the walk screen', () => {
     strength(12);
     await openWalk();
     expect(screen.getByTestId('walk-title')).toHaveTextContent('Rolling incline walk');
+    // What it looks like: the incline walk's image search (PM on #225)
+    expect(screen.getByRole('link', { name: 'Search images of Rolling incline walk, opens browser' })).toHaveTextContent('What it looks like ↗');
     expect(screen.getByTestId('walk-plan')).toHaveTextContent('25 min · up to 4 %');
     expect(screen.queryByTestId('walk-pain')).toBeNull();
     expect(screen.queryByTestId('walk-capped')).toBeNull();
@@ -531,6 +533,38 @@ describe('the walk screen', () => {
     expect(screen.getByTestId('walk-next-soon')).toHaveTextContent('Next: 3% at 3.1 mph in 5 s');
     await advance(10_000);
     expect(screen.queryByTestId('walk-next-soon')).toBeNull();
+  });
+
+  it('cover, 3-button navigation: Start, End early and the rating sit above the navigation bar', async () => {
+    // The frame pads the bottom inset, so the scroll stops above the bar (a tap under it goes Home).
+    const NAV_BAR = 48;
+    const navBar = { ...COVER, insets: { ...COVER.insets, bottom: NAV_BAR } };
+    const padBottom = () => StyleSheet.flatten(screen.getByTestId('walk-screen').props.style).paddingBottom;
+    strength(12);
+    await openWalk(navBar);
+    expect(padBottom()).toBe(NAV_BAR);
+    expect(screen.getByTestId('walk-screen')).toContainElement(screen.getByTestId('walk-start'));
+    await fireEvent.press(screen.getByTestId('walk-start'));
+    await advance(13 * MIN); // over half the plan, so End early asks the rating
+    expect(padBottom()).toBe(NAV_BAR);
+    expect(screen.getByTestId('walk-screen')).toContainElement(screen.getByTestId('walk-end'));
+    await fireEvent.press(screen.getByTestId('walk-end'));
+    expect(padBottom()).toBe(NAV_BAR);
+    expect(screen.getByTestId('walk-screen')).toContainElement(screen.getByTestId('walk-rate'));
+  });
+
+  it('cover, 3-button navigation: the saved screen\'s Done sits above the navigation bar (QA)', async () => {
+    // The saved frame pads the bottom inset too (#534), so its scroll stops above the bar.
+    const NAV_BAR = 48;
+    const navBar = { ...COVER, insets: { ...COVER.insets, bottom: NAV_BAR } };
+    strength(12);
+    await openWalk(navBar);
+    await fireEvent.press(screen.getByTestId('walk-start'));
+    await advance(25 * MIN + 1000);
+    await fireEvent.press(screen.getByTestId('walk-rate-moderate'));
+    expect(screen.getByTestId('walk-saved')).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByTestId('walk-screen').props.style).paddingBottom).toBe(NAV_BAR);
+    expect(screen.getByTestId('walk-screen')).toContainElement(screen.getByTestId('walk-done'));
   });
 
   it('copy: the bonus card and the pain answers are the plan\'s words', () => {

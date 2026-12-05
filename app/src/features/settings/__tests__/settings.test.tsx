@@ -1,8 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
-import { Stack } from 'expo-router';
-import { Text } from 'react-native';
+import { router, Stack } from 'expo-router';
+import { BackHandler, StyleSheet, Text } from 'react-native';
 import { render } from '@testing-library/react-native';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Storage from 'expo-sqlite/kv-store';
 import { sql } from 'drizzle-orm';
@@ -37,6 +37,13 @@ import { settingsCopy } from '@/features/settings/copy';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 
+// Progress photos (P10 PR B): the sign-out sheet says how many go with it
+const mockPhotoNames: string[] = [];
+jest.mock('../../../../modules/nokaru-body-camera', () => ({
+  __esModule: true,
+  default: { photosUri: () => 'file:///nb/body', keep: jest.fn(), remove: jest.fn(), names: () => [...mockPhotoNames], clear: jest.fn(() => (mockPhotoNames.length = 0)) },
+  BodyCameraView: null,
+}));
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
   return {
@@ -74,11 +81,11 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
 // Fictional sample user only (the repo is public).
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
 const PROFILE = {
-  sex: 'male',
-  birthDate: '1990-03-10',
-  heightCm: 178,
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  sex: 'average',
+  birthDate: '1968-11-23',
+  heightCm: 191,
+  startWeightKg: 88,
+  goalWeightKg: 70,
   activityLevel: 'sedentary',
   timezone: 'UTC',
   calorieTarget: null,
@@ -139,7 +146,7 @@ function seedEverything(db: Db) {
     .values({ ...base, clientId: 'm1', eatenAt: NOW, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', source: 'text' } as never)
     .run();
   db.insert(weightEntries)
-    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 100, source: 'manual' } as never)
+    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' } as never)
     .run();
   db.insert(savedMeals)
     .values({ ...base, clientId: 's1', name: 'Bowl', description: 'Bowl', items: [], calories: 400, proteinG: 30 } as never)
@@ -163,6 +170,15 @@ function seedEverything(db: Db) {
     values ('k1', ${NOW}, '2026-11-23', 2, '{}', '[]', '[{"week":2,"type":"checkIn"}]', 'declined', ${NOW})`);
   // Daily steps (synced, PR 13) are this account's too.
   db.run(sql`insert into daily_steps (clientId, updatedAt, localDate, steps, source) values ('s1', ${NOW}, '2026-11-28', 4200, 'health_connect')`);
+  db.run(sql`insert into water_entries (clientId, updatedAt, loggedAt, localDate, amountMl, source) values ('w1', ${NOW}, ${NOW}, '2026-11-28', 236.6, 'manual')`);
+  // My foods (synced, my-foods.md) are this account's too.
+  db.run(sql`insert into my_foods (clientId, updatedAt, name, servingSize, kcalPerServing, proteinPerServing, source) values ('f1', ${NOW}, 'Granola bar', '1 bar (40 g)', 190, 10, 'label')`);
+  db.run(sql`insert into activity_sessions (clientId, updatedAt, localDate, type, startedAt, endedAt, movingSeconds, pauses, source) values ('a1', ${NOW}, '2026-11-28', 'walk', ${NOW}, ${NOW}, 600, '[]', 'nokaru')`);
+  db.run(sql`insert into user_recipes (clientId, updatedAt, title, ingredients, steps, servings, prepMinutes, tags) values ('r1', ${NOW}, 'Chili', '[{"qty":"1 lb","name":"Beef"}]', '[]', 4, 30, '[]')`);
+  db.run(sql`insert into sleep_nights (clientId, updatedAt, localDate, minutesAsleep, minutesInBed, staged, source, timeZone) values ('n1', ${NOW}, '2026-11-28', 420, 450, 1, 'health_connect', 'UTC')`);
+  db.run(sql`insert into body_measurements (clientId, updatedAt, localDate, measuredAt, waistCm) values ('b1', ${NOW}, '2026-11-28', ${NOW}, 96.5)`);
+  // P10 PR B: a progress photo's row (local only); its file goes with the wipe too
+  db.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${'a'.repeat(32) + '.jpg'})`);
   enqueueOne(db);
 }
 function enqueueOne(db: Db, status: 'pending' | 'failed' = 'pending') {
@@ -175,7 +191,11 @@ beforeEach(() => {
   mockDb = createDb('memory');
   secure.__store.clear();
   secure.__store.set(AUTH_TOKEN_KEY, TOKEN);
-  for (const k of [SERVER_URL_KEY, ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY, DEV_OPTIONS_KEY]) Storage.removeItemSync(k);
+  for (const k of [SERVER_URL_KEY, ME_CACHE_KEY, PROFILE_CACHE_KEY, USER_ID_KEY, START_SEEDED_KEY, DEV_OPTIONS_KEY]) Storage.removeItemSync(k);
+  // Module state shared by every test in this file: reset here, before anything renders (an
+  // afterEach would run while the last test's tree is still mounted and its work still running).
+  clearProfilePatch();
+  useProfile.setState({ profile: null });
   setServerUrl(null);
   useDevOptions.setState({ unlocked: false });
   useSession.setState({ role: 'Member', expired: false });
@@ -185,6 +205,10 @@ beforeEach(() => {
   fetchMock.mockClear();
   global.fetch = fetchMock as unknown as typeof fetch;
   process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP = '1';
+});
+afterEach(() => {
+  // The syncAll / withSyncStopped spies: an unused mockImplementationOnce never reaches the next test.
+  jest.restoreAllMocks();
 });
 afterAll(() => {
   delete process.env.EXPO_PUBLIC_ALLOW_DEV_HTTP;
@@ -250,6 +274,14 @@ describe('About', () => {
   it('the licences screen renders', async () => {
     await renderRouter(routes, { initialUrl: '/settings/licences' });
     expect(screen.getByRole('header', { name: 'Open-source licences' })).toBeOnTheScreen();
+    // Links are 48 dp targets and underlined, not shown by colour alone (accessibility sweep)
+    const links = screen.getAllByRole('link');
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      expect(StyleSheet.flatten(link.props.style).minHeight).toBeGreaterThanOrEqual(48);
+      const text = within(link).getByText(/./);
+      expect(StyleSheet.flatten(text.props.style)).toMatchObject({ textDecorationLine: 'underline' });
+    }
     expect(screen.getByText(/Inter, by Rasmus Andersson/)).toBeOnTheScreen();
     expect(screen.getByText(/Space Grotesk/)).toBeOnTheScreen();
     expect(screen.getByText(/Material Symbols/)).toBeOnTheScreen();
@@ -309,7 +341,8 @@ describe('server switch', () => {
     await openDeveloper();
     await fireEvent.press(screen.getByRole('radio', { name: /Emulator host/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Switch to this server' }));
-    expect(screen.getByText('2 entries waiting to sync')).toBeOnTheScreen();
+    // The switch's answer comes back after an await: wait for the sheet, never read it at once.
+    expect(await screen.findByText('2 entries waiting to sync')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Sync first' })).toBeDisabled();
     expect(screen.getByText('Sign in to sync first.')).toBeOnTheScreen();
     // Nothing changed yet.
@@ -318,7 +351,9 @@ describe('server switch', () => {
     expect(rowCount(mockDb, 'outbox')).toBe(2);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Discard and switch' }));
-    await waitFor(() => expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337'));
+    // The flow's last step is its done line: nothing of it is still running when the test ends.
+    expect(await screen.findByText(/^Switched to 10\.0\.2\.2:1337\./)).toBeOnTheScreen();
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337');
     expect(rowCount(mockDb, 'outbox')).toBe(0);
   });
 
@@ -332,8 +367,9 @@ describe('server switch', () => {
     await openDeveloper();
     await fireEvent.press(screen.getByRole('radio', { name: /Emulator host/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Switch to this server' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Sync first' }));
-    await waitFor(() => expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sync first' }));
+    expect(await screen.findByText(/^Switched to 10\.0\.2\.2:1337\./)).toBeOnTheScreen();
+    expect(Storage.getItemSync(SERVER_URL_KEY)).toBe('http://10.0.2.2:1337');
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
   });
 
@@ -344,7 +380,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(
@@ -402,11 +438,12 @@ describe('server switch', () => {
 
   it('the outbox line on Developer options is live', async () => {
     await openDeveloper();
-    expect(screen.getByText(/Outbox: 0 pending\./)).toBeOnTheScreen();
+    // useLiveQuery answers through a promise: wait for each answer.
+    expect(await screen.findByText(/Outbox: 0 pending\./)).toBeOnTheScreen();
     enqueueOne(mockDb);
     enqueueOne(mockDb, 'failed');
     await act(async () => tableChanged('outbox'));
-    expect(screen.getByText(/Outbox: 1 pending, 1 failed\./)).toBeOnTheScreen();
+    expect(await screen.findByText(/Outbox: 1 pending, 1 failed\./)).toBeOnTheScreen();
   });
 
   it('signed out, the switch makes no network call', async () => {
@@ -442,10 +479,38 @@ describe('Test connection', () => {
     expect(await testConnection('https://api.nokaru.app')).toMatchObject({ ok: false, status: null, error: "Couldn't reach the server." });
   });
 
+  it('with no server set (no chosen server, none built in): nothing is selected and no URL warning shows', async () => {
+    const built = process.env.EXPO_PUBLIC_SERVER_URL;
+    delete process.env.EXPO_PUBLIC_SERVER_URL;
+    try {
+      await openDeveloper();
+      expect(await screen.findByTestId('no-server-note')).toHaveTextContent('No server set. Choose one below.');
+      for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByDisplayValue(/no-server\.invalid/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+      // Picking a server works as before, and the note goes
+      await fireEvent.press(screen.getByRole('radio', { name: /Custom/ }));
+      expect(screen.getByRole('radio', { name: /Custom/ })).toBeChecked();
+      expect(screen.queryByTestId('no-server-note')).toBeNull();
+    } finally {
+      process.env.EXPO_PUBLIC_SERVER_URL = built;
+    }
+  });
+
   it('the developer screen shows the result line', async () => {
     await openDeveloper();
     await fireEvent.press(screen.getByRole('button', { name: 'Test connection' }));
     await waitFor(() => expect(screen.getByTestId('health-result')).toHaveTextContent(/OK · Strapi 5\.9\.0 · \d+ ms/));
+  });
+});
+
+describe('Settings › Gym rows (QA 1 on #604)', () => {
+  it('shows the body figure choice, the music buttons switch and the set-tick vibrate switch (on)', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByTestId('body-figure-row')).toBeOnTheScreen());
+    expect(screen.getByTestId('music-buttons-row')).toBeOnTheScreen();
+    expect(screen.getByTestId('tick-vibrate-row').props.accessibilityState).toMatchObject({ checked: true });
   });
 });
 
@@ -456,20 +521,90 @@ describe('sign out', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
-    expect(screen.getByText('1,830')).toBeOnTheScreen();
-    expect(screen.getByText('145 g')).toBeOnTheScreen();
-    for (const name of ['Security', 'Saved meals', 'Reminders']) {
-      expect(screen.getByRole('button', { name: `${name}, Coming soon` })).toBeDisabled();
-    }
+    expect(screen.getByText('1,550')).toBeOnTheScreen();
+    expect(screen.getByText('125 g')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Saved meals, Coming soon' })).toBeDisabled();
+    // Security is real now (phase 4): a row into Settings › Security
+    expect(screen.getByRole('button', { name: 'Security' })).toBeEnabled();
+    // Reminders are real now (phase 3): both off by default
+    expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
+    expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-    expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
+    expect(await screen.findByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
     const buttons = screen.getAllByRole('button', { name: 'Sign out' });
     await fireEvent.press(buttons[buttons.length - 1]);
     await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    // The sign-out's last step closes the sheet: wait for it, so none of it lands in the next test.
+    await waitFor(() => expect(screen.queryByText('Sign out?')).toBeNull());
     expect(secure.__store.has(AUTH_TOKEN_KEY)).toBe(false);
     expect(rowCount(mockDb, 'outbox')).toBe(1);
     expect(Storage.getItemSync(USER_ID_KEY)).toBe('sam1');
+  });
+});
+
+describe('sign-out with progress photos on this phone (P10 S5)', () => {
+  afterEach(() => void (mockPhotoNames.length = 0));
+
+  it('the sheet says how many photos are deleted, and signing out deletes them', async () => {
+    mockPhotoNames.push(`${'a'.repeat(32)}.jpg`, `${'b'.repeat(32)}.jpg`);
+    for (const f of mockPhotoNames) mockDb.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${f})`);
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Signing out deletes your 2 progress photos from this phone.')).toBeOnTheScreen();
+    const buttons = screen.getAllByRole('button', { name: 'Sign out' });
+    await fireEvent.press(buttons[buttons.length - 1]);
+    await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    await waitFor(() => expect(screen.queryByText('Sign out?')).toBeNull());
+    expect(mockPhotoNames).toEqual([]);
+    // The rows (day and pose) go too, not only the files (Security on #475)
+    expect(rowCount(mockDb, 'body_photos')).toBe(0);
+  });
+
+  it('no photos: no photo line', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('signout-photos-warning')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  });
+});
+
+describe('Android Back with the sign-out sheet open (QA 1 on #183)', () => {
+  it('Back closes only the sheet; the next Back leaves Settings as before', async () => {
+    // Android's BackHandler: the newest handler first, the first to return true wins (navigation's
+    // own handler is registered too, when the app mounts).
+    type Handler = () => boolean | null | undefined;
+    let handlers: Handler[] = [];
+    const add = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
+      handlers.push(h as Handler);
+      return { remove: () => void (handlers = handlers.filter((x) => x !== h)) };
+    });
+    const pressBack = () =>
+      act(async () => {
+        [...handlers].reverse().some((h) => h() === true);
+      });
+    try {
+      await renderRouter(routes, { initialUrl: '/settings/about' });
+      await act(async () => router.push('/settings'));
+      await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+      await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+      expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
+
+      await pressBack();
+      expect(screen.queryByRole('header', { name: 'Sign out?' })).toBeNull();
+      expect(screen).toHavePathname('/settings');
+      expect(screen.getByText('sam@example.com')).toBeOnTheScreen();
+      expect(useAuth.getState().status).not.toBe('signedOut');
+
+      // No sheet open: Back navigates as before.
+      await pressBack();
+      expect(screen).toHavePathname('/settings/about');
+    } finally {
+      add.mockRestore();
+    }
   });
 });
 
@@ -484,29 +619,24 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     ...PROFILE,
     documentId: 'prof1',
     updatedAt: NOW,
-    formulaBasis: 'male',
+    formulaBasis: 'average',
     startDate: '2026-11-02',
     stepsTarget: null,
     units: 'metric',
     theme: 'dark',
     favoriteRecipes: [],
   };
-  afterEach(() => {
-    clearProfilePatch();
-    useProfile.setState({ profile: null });
-  });
-
   it('Daily targets show the new value at once, with the pending note only on the row that changed (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ calorieTarget: 1700 });
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
-    // The server's copy (computed 1,830) is not shown over the change
+    // The server's copy (computed 1,550) is not shown over the change
     expect(screen.getByText('1,700')).toBeOnTheScreen();
-    expect(screen.queryByText('1,830')).toBeNull();
+    expect(screen.queryByText('1,550')).toBeNull();
     expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     // Protein didn't change: its usual sub-line
-    expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
+    expect(screen.getByText('105 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('a pending protein target notes the Protein row only (review 4)', async () => {
@@ -526,10 +656,12 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
-    expect(screen.getByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
+    expect(await screen.findByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
     const buttons = screen.getAllByRole('button', { name: 'Sign out' });
     await fireEvent.press(buttons[buttons.length - 1]);
     await waitFor(() => expect(useAuth.getState().status).toBe('signedOut'));
+    // The sign-out's last step closes the sheet: wait for it, so none of it lands in the next test.
+    await waitFor(() => expect(screen.queryByText('Sign out?')).toBeNull());
     expect(Storage.getItemSync(PROFILE_PATCH_KEY)).not.toBeNull();
   });
 
@@ -540,7 +672,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
-    expect(screen.getByText('120 g counts as a protein day')).toBeOnTheScreen();
+    expect(screen.getByText('105 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('offline with nothing pending: the cached targets, no note', async () => {
@@ -552,7 +684,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     try {
       await renderRouter(routes, { initialUrl: '/settings' });
       await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
-      expect(screen.getByText('1,830')).toBeOnTheScreen();
+      expect(screen.getByText('1,550')).toBeOnTheScreen();
       expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     } finally {
       fetchMock.mockImplementation(original);

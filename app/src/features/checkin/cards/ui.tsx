@@ -46,7 +46,9 @@ export function CardLabel({ icon, children }: { icon: string; children: string }
   return (
     <View style={styles.labelRow}>
       <Icon name={icon} size={18} color={t.accent} />
-      <Text style={[sectionLabel, styles.flex, { color: t.muted }]}>{children}</Text>
+      <Text accessibilityRole="header" style={[sectionLabel, styles.flex, { color: t.muted }]}>
+        {children}
+      </Text>
     </View>
   );
 }
