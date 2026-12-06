@@ -5,7 +5,6 @@ import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, typ
 import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 import type { RecipeWriters } from './mcp-recipe-write';
-import { pushupRungOn } from './pushup-rung';
 
 /**
  * Owner-scoped reads for the Claude connector's tools (spec §14, plan D6). Tool code reads data
@@ -191,16 +190,13 @@ export const PROFILE_CONNECTOR_FIELDS: readonly string[] = [...PROFILE_PREFERENC
 
 /**
  * Profile fields one area reads, beyond the global allow-list (profile.md `pushupRung`, Security on
- * #694): only a grant with that area at read gets them, whatever else it holds, and only while their
- * feature is on. Never in PROFILE_CONNECTOR_FIELDS, so no other grant can read them.
+ * #694): only a grant with that area at read gets them, whatever else it holds. Never in PROFILE_CONNECTOR_FIELDS, so no other grant can read them.
  */
 export const PROFILE_AREA_FIELDS: Readonly<Partial<Record<Area, readonly string[]>>> = { gym: ['pushupRung'] };
 const areaOfProfileField = (field: string): Area | null => {
   for (const [area, fields] of Object.entries(PROFILE_AREA_FIELDS) as Array<[Area, readonly string[]]>) if (fields.includes(field)) return area;
   return null;
 };
-/** Whether an area field's feature is on (each is behind its own flag until it ships). */
-const areaFieldOn = (field: string): boolean => (field === 'pushupRung' ? pushupRungOn() : false);
 
 /** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
 export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
@@ -331,7 +327,7 @@ export const ownedReaders =
       profile: async (fields) => {
         if (!Array.isArray(fields) || fields.length === 0) throw new Error('Ask for at least one profile field.');
         const ofArea = (f: string) => (PROFILE_CONNECTOR_FIELDS.includes(f) ? null : areaOfProfileField(f));
-        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || (!PROFILE_CONNECTOR_FIELDS.includes(f) && !(ofArea(f) && areaFieldOn(f)))))
+        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || (!PROFILE_CONNECTOR_FIELDS.includes(f) && !ofArea(f))))
           throw new Error('That profile field is not available to connected apps.');
         if (fields.some((f) => PROFILE_CONNECTOR_FIELDS.includes(f) && !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
         // An area's own fields (PROFILE_AREA_FIELDS): that area at read, never targets or any other

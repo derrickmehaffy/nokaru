@@ -174,9 +174,9 @@ switch later; the server stores it now.
 
 ## `pushupRung`: the push-up ladder's surface (proposed, 2026-12-05)
 
-Status: **agreed** (#694). Server: built behind **`NOKARU_PUSHUP_RUNG`**, off by default and read
-per request (below, "Server build"). App 1 builds the app side.
-Build: Server owns the field, the flag and the tools; App 1 builds the app side.
+Status: **agreed** (#694). Server: built (#704), and always on since the owner's decision of
+2026-12-06: no env var (below, "Server build"). App 1 builds the app side.
+Build: Server owns the field and the tools; App 1 builds the app side.
 
 **What it's for:** the desk break's incline push-up sits on a six-rung ladder (#689,
 [`gym-extras.md`](../reference/gym-extras.md) §2). Today the rung is device-only (kv
@@ -285,17 +285,19 @@ named. Putting either tool on the voice connector would need its own wording ver
 
 ### Server build
 
-- **The field is always stored and answered** (`null` until set), flag or not: an app sends it only
-  after app-config announces it. `pushupRungBy` is answered too (`mcp` or `null`).
-- **Only while `NOKARU_PUSHUP_RUNG` is on:**
+- **The field is always stored and answered** (`null` until set): an app sends it only after
+  app-config announces it. `pushupRungBy` is answered too (`mcp` or `null`).
+- **Always on, with no env var** (owner decision, 2026-12-06; until then it was behind
+  `NOKARU_PUSHUP_RUNG`, turned on only once draft-E had shipped and the privacy lines were live):
   - app-config answers `pushupRung: true`;
   - both tools are listed and callable (main connector), and the profile reader serves `pushupRung`
     to `gym: read`;
   - `gym`'s highest level on the main connector is `write`: the consent screen offers it, with the
     line "Change your push-up surface" under Gym and after the write wording;
-  - a per-area consent is logged on `draft-F-areas-2026-12-05` or `draft-F-areas-write-2026-12-05`.
-  Off, consent stays on the plugin's current wording. **Turn it on only after draft-E has shipped**
-  and the privacy lines are live: draft-F is draft-E's screen with the gym line.
+  - a per-area consent is logged on `draft-F-areas-2026-12-05` or `draft-F-areas-write-2026-12-05`
+    (draft-E's screen with the gym line). Every earlier version stays in `ACTIVITY_CONSENT_VERSIONS`.
+- **Older apps:** an app that doesn't know the surface ignores the app-config key, never sends the
+  field and never asks for `include=pushup_rung`, so it gets no rung rows.
 - **`set_pushup_rung` answers** `{ rung, step, of, status }`, `status` `updated` or `unchanged`. The
   same rung again writes nothing: no marker, no change row, but it still counts toward the caps.
 - **The change list:** a `pushup_rung` item appears only with `?include=pushup_rung` (or
@@ -344,7 +346,7 @@ named. Putting either tool on the voice connector would need its own wording ver
 - **Server:**
   - stored and returned; values outside the six are 400;
   - omit keeps on `PUT`, `null` clears, and `PATCH` works;
-  - the flag;
+  - always on: app-config announces it and the old env var changes nothing;
   - `get_pushup_rung` is hidden without `gym: read`, and a `meals` or `targets` grant is refused the
     field;
   - an existing `gym: read` grant isn't widened to write without fresh consent;

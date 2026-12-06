@@ -18,7 +18,7 @@ describe('planAreaChange', () => {
   });
 
   it('invalid areas or levels, and above an area’s highest', () => {
-    for (const requested of [{ nope: 'read' }, { meals: 'admin' }, { gym: 'write' }, { meals: 1 }]) {
+    for (const requested of [{ nope: 'read' }, { meals: 'admin' }, { steps: 'write' }, { meals: 1 }]) {
       expect(planAreaChange({ current: {}, ceiling: CEILING, requested })).toEqual({ ok: false, code: 'invalid_areas' });
     }
   });

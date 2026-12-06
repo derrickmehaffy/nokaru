@@ -251,8 +251,6 @@ describe('Changes by Claude and Undo', () => {
   });
 
   it('include=gym,water,recipes,pushup_rung (all four names), in any order: 200 with water, recipe and push-up surface changes', async () => {
-    process.env.NOKARU_PUSHUP_RUNG = '1';
-    try {
       const u = await seedUser('Four Include Names');
       const t = (await issueGrant(u, { ...WRITE, water: 'write', gym: 'write' })).raw;
       const r = okOf(await callTool(t, 'create_recipe', recipeArgs({ caloriesPerServing: 300 })));
@@ -270,9 +268,6 @@ describe('Changes by Claude and Undo', () => {
         expect(res.body.changes[0]).toMatchObject({ tool: 'set_pushup_rung', pushupRung: { from: null, to: 'desk' }, undoable: true });
       }
       for (const bad of ['gym,water,recipes,pushup_rung,gym', 'pushup_rung,pushup_rung', 'gym,water,recipes,rung']) expect([bad, (await changes(u, bad)).status]).toEqual([bad, 400]);
-    } finally {
-      delete process.env.NOKARU_PUSHUP_RUNG;
-    }
   });
 
   it('undo restores an edit and a delete, and tombstones a create', async () => {
