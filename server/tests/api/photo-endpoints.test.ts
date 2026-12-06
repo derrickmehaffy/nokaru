@@ -339,6 +339,25 @@ describe('POST /api/meal-entries/photo', () => {
     expect(fake.calls).toHaveLength(0);
   });
 
+  it.each(['meal', 'label'])('mode=%s: a localDate outside the window → 400 date_out_of_range, before any image work, model call or row (sync.md)', async (mode) => {
+    // Test today is pinned to 2026-12-01: the window is 2025-11-29 to 2027-12-03
+    for (const localDate of ['2025-11-28', '2027-12-04', '1999-01-04']) {
+      const data = entry({ localDate, eatenAt: `${localDate}T18:30:00.000Z` });
+      const res = await createWithPhoto(A.token, data, mode);
+      expect(res.status).toBe(400);
+      expect(res.body.error.details).toMatchObject({ code: 'date_out_of_range', issues: [{ path: ['localDate'] }] });
+      expect(await getStrapi().db.query(MEAL_UID).count({ where: { clientId: data.clientId } })).toBe(0);
+    }
+    expect(fake.calls).toHaveLength(0);
+    expect(await usageRows().count()).toBe(0);
+    // Even a clientId already saved gets the 400, not the 409: the date is checked first
+    const saved = entry();
+    expect((await createWithPhoto(A.token, saved)).status).toBe(201);
+    fake.calls.length = 0;
+    expect((await createWithPhoto(A.token, { ...saved, localDate: '2025-11-28' }, mode)).status).toBe(400);
+    expect(fake.calls).toHaveLength(0);
+  });
+
   it('a duplicate clientId → 409, with no second call and no second thumbnail', async () => {
     const data = entry();
     expect((await createWithPhoto(A.token, data)).status).toBe(201);
