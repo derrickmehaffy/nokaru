@@ -28,9 +28,9 @@ const lunch = {
   eatenAt: '2026-11-28T18:30:00.000Z',
   localDate: '2026-11-28',
   slot: 'lunch',
-  description: 'Rice and chicken, vanilla protein, berries',
+  description: 'Pasta with tomato sauce and peas, vanilla protein, berries',
   items: [
-    { name: 'Rice and chicken', portion: '1 cup', calories: 150, proteinG: 23 },
+    { name: 'Pasta with tomato sauce and peas', portion: '1 cup', calories: 150, proteinG: 23 },
     { name: 'Vanilla protein powder', portion: '1 scoop', calories: 120, proteinG: 24 },
     { name: 'Blueberries', portion: '1/2 cup', calories: 42, proteinG: 0.5 },
   ],
@@ -93,7 +93,7 @@ describe('schemas accept the sample day', () => {
   });
 
   it('MealEntry adds server fields', () => {
-    const entry = { ...lunch, ...meta, estimateStatus: 'done', notes: 'Assumed plain white rice.', deletedAt: null };
+    const entry = { ...lunch, ...meta, estimateStatus: 'done', notes: 'Assumed plain dried pasta.', deletedAt: null };
     expect(MealEntry.parse(entry).estimateStatus).toBe('done');
     expect(MealEntry.safeParse({ ...entry, estimateStatus: 'failed', estimateError: 'daily_limit' }).success).toBe(true);
     expect(MealEntry.safeParse({ ...entry, estimateStatus: 'nope' }).success).toBe(false);
@@ -113,7 +113,7 @@ describe('schemas accept the sample day', () => {
   it('SavedMealInput and SavedMeal', () => {
     const saved = {
       clientId: 'b6d5e2c3-7f80-4293-aedf-4a5b6c7d8e9f',
-      name: 'Rice bowl',
+      name: 'Bean chili',
       description: lunch.description,
       items: lunch.items,
       calories: 312,
