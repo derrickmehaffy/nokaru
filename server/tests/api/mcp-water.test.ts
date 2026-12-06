@@ -150,7 +150,7 @@ describe('log_water', () => {
     expect(rows).toHaveLength(1);
     expect(Number(rows[0].amountMl)).toBe(250);
     const weighIn = randomUUID();
-    okOf(await callTool(raw, 'log_weight', { clientId: weighIn, kg: 80 }));
+    okOf(await callTool(raw, 'log_weight', { clientId: weighIn, kg: 64 }));
     expect(errorOf(await callTool(raw, 'log_water', { clientId: weighIn, amountMl: 250 }))).toMatch(/already used/);
   });
 
@@ -208,7 +208,7 @@ describe('in the app: the marker, the history and Undo', () => {
   it('the history lists water only with include=water, so older apps get the types they know', async () => {
     const u = await seedUser('Water History');
     const { raw } = await issueGrant(u, WATER_WRITE);
-    const weight = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    const weight = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 64 }));
     const water = okOf(await callTool(raw, 'log_water', { clientId: randomUUID(), amountMl: 250 }));
     expect((await changes(u)).body.changes.map((c: { documentId: string }) => c.documentId)).toEqual([weight.documentId]);
     for (const query of ['?include=water', '?include=gym,water', '?include=water,gym', '?include=gym,water,recipes', '?include=recipes,water']) {
