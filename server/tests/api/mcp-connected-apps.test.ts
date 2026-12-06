@@ -197,7 +197,7 @@ describe('per-area consent (M7a slice 1b): the grant stores exactly what was pic
 });
 
 describe('write consent (M7b): offered only when asked for, granted only when picked', () => {
-  const WRITABLE = ['days_off', 'meals', 'weights'];
+  const WRITABLE = ['days_off', 'meals', 'recipes', 'water', 'weights'];
   const grantNow = () => getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null }, orderBy: { id: 'desc' } });
   const consentWith = async (scope: string, fields: Record<string, string>) => {
     const p = params(pkce().challenge, { scope });
@@ -219,20 +219,25 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
   it('with it asked for: write only on the writable areas, the second preset, and the write wording', async () => {
     const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read nokaru.write offline_access' }));
     for (const area of WRITABLE) expect(consent.text).toMatch(new RegExp(`name="area_${area}" value="write"`));
-    for (const area of ['gym', 'steps', 'targets', 'checkins', 'water']) expect(consent.text).not.toMatch(new RegExp(`name="area_${area}" value="write"`));
+    for (const area of ['gym', 'steps', 'targets', 'checkins']) expect(consent.text).not.toMatch(new RegExp(`name="area_${area}" value="write"`));
     expect(consent.text).toMatch(/value="allow_all">Allow \(read &amp; write\)<\/button>/);
-    expect(consent.text).toContain('can’t change your weights, days off or targets');
+    expect(consent.text).toContain('can’t change your weights, water, days off or targets');
+    // draft-E (the 1.8 cut): one write wording names water and recipes together
+    expect(consent.text).toContain('log meals, weigh-ins, water and days off, add recipes, and change or delete meals and your own recipes');
+    expect(consent.text).toContain('or the recipe library');
   });
 
   it('"Read & write all": the writable areas at write, the rest at read, health none; the write scope is granted and logged', async () => {
     await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow_all', include_health_connect: '' });
     const g = await grantNow();
     for (const area of WRITABLE) expect(g.areas[area]).toBe('write');
-    for (const area of ['gym', 'steps', 'targets', 'checkins', 'water']) expect(g.areas[area]).toBe('read');
+    for (const area of ['gym', 'steps', 'targets', 'checkins']) expect(g.areas[area]).toBe('read');
     expect(g.areas).toMatchObject({ health_connect: 'none', hurt_reports: 'none' });
     expect(g.ceiling).toEqual(g.areas);
     expect(g.scope).toBe('nokaru.read nokaru.write');
     expect(g.consentVersion).toBe(CONSENT_WRITE_WORDING_VERSION);
+    expect(CONSENT_WRITE_WORDING_VERSION).toBe('draft-E-areas-write-2026-12-05');
+    expect(CONSENT_AREAS_WORDING_VERSION).toBe('draft-E-areas-2026-12-05');
     expect(await codeScope()).toBe('nokaru.read nokaru.write offline_access');
   });
 
@@ -270,8 +275,8 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     expect(wider.body.error).toBe('invalid_scope');
   });
   describe('end to end: consent, token, tools/list, refresh (Claude listed only the read tools, 2026-12-01)', () => {
-    const READ_TOOLS = ['find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_recipe', 'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_workouts'];
-    const WRITE_TOOLS = ['delete_meal', 'log_meal', 'log_weight', 'mark_day_off', 'update_meal'];
+    const READ_TOOLS = ['find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_recipe', 'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_water', 'list_workouts'];
+    const WRITE_TOOLS = ['create_recipe', 'delete_meal', 'delete_recipe', 'log_meal', 'log_water', 'log_weight', 'mark_day_off', 'update_meal', 'update_recipe'];
     const names = async (at: string) => (await listTools(at)).map((t) => t.name).sort();
     /** Authorize (no `scope` param when undefined), consent with `fields`, exchange: the token answer. */
     const connectWith = async (scope: string | undefined, fields: Record<string, string>) => {

@@ -178,18 +178,20 @@ const plusDays = (base: string, days: number) => new Date(Date.parse(`${base}T00
  */
 export const freshKey = (name: string): Record<string, unknown> => {
   keySeq += 1;
-  if (name === 'day-off') return { localDate: plusDays('2033-01-01', keySeq) };
-  if (name === 'check-in') return { weekOf: plusDays('2033-01-03', 7 * keySeq) };
+  // Inside the record-date window around the pinned test today (NOKARU_TEST_TODAY, 2026-12-01),
+  // and clear of the fixed test dates. 2026-01-05 is a Monday.
+  if (name === 'day-off') return { localDate: plusDays('2026-01-05', keySeq) };
+  if (name === 'check-in') return { weekOf: plusDays('2026-01-05', 7 * keySeq) };
   if (name === 'weight-entry') return { externalId: `hc-fresh-${keySeq}-${uuid()}` };
   if (name === 'activity-session') return { hcRecordId: `hc-fresh-${keySeq}-${uuid()}` };
   // body-measurements.md §1: one row per date, dates not in the future, measuredAt on that day
   if (name === 'body-measurement') {
-    const localDate = plusDays('2015-01-01', keySeq);
+    const localDate = plusDays('2025-12-01', keySeq);
     return { localDate, measuredAt: `${localDate}T08:00:00.000Z` };
   }
   // sleep.md §1: one night per date, and dates can't be in the future, so past ones (with their start)
   if (name === 'sleep-night') {
-    const localDate = plusDays('2015-01-01', keySeq);
+    const localDate = plusDays('2025-12-01', keySeq);
     return { localDate, sleepStart: `${localDate}T03:00:00.000Z` };
   }
   return {};

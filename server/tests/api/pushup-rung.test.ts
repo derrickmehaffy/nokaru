@@ -9,7 +9,7 @@ import { ACTIVITY_CONSENT_VERSIONS, CONSENT_GATED_UIDS, effectiveAreas, mainCons
 import { ownedReaders } from '../../src/lib/owned';
 import { PUSHUP_CONSENT_WORDING, pushupRungOn } from '../../src/lib/pushup-rung';
 import { defaultConfig } from '../../src/plugins/end-users-mcp/server/config';
-import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
+import { CONSENT_AREAS_WORDING_VERSION, CONSENT_GYM_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { ownedWriters } from '../../src/lib/mcp-write';
 import { PUSHUP_RUNGS, Profile } from '../../src/shared/schemas';
@@ -74,6 +74,19 @@ describe('the profile field', () => {
     expect((await me(u)).pushupRung).toBe('bench');
     expect((await putProfile(u, { pushupRung: 'knees' })).body.pushupRung).toBe('knees');
     expect((await putProfile(u, { pushupRung: null })).body.pushupRung).toBeNull();
+  });
+
+  it('a PUT that sends the rung clears Claude’s marker, even when it is the rung Claude set', async () => {
+    on();
+    const u = await seedUser('rung-put-clears');
+    expect((await putProfile(u)).status).toBe(200);
+    const g = await issueGrant(u, GYM_WRITE);
+    okOf(await set(g.raw, 'bench'));
+    expect((await me(u)).pushupRungBy).toBe('mcp');
+    expect((await putProfile(u, { pushupRung: 'bench' })).status).toBe(200);
+    expect(await me(u)).toMatchObject({ pushupRung: 'bench', pushupRungBy: null });
+    const [row] = await rungRows(u);
+    expect((await undo(u, row.id)).body.error.details.code).toBe('changed_since');
   });
 
   it('pushupRungBy is server-owned: a PUT or PATCH that sends it applies the rest and leaves the marker as it was', async () => {
@@ -198,6 +211,14 @@ describe('the gym voice connector', () => {
 });
 
 describe('consent and existing grants', () => {
+  it('draft-F is pinned to its draft-E base: a change to the base screen needs a new F', () => {
+    // mainConsentWording logs draft-F over the plugin's pair while the flag is on, so a later base
+    // (a draft-G) would still be logged as F. Bump PUSHUP_CONSENT_WORDING with any change here.
+    expect(CONSENT_AREAS_WORDING_VERSION).toBe('draft-E-areas-2026-12-05');
+    expect(CONSENT_WRITE_WORDING_VERSION).toBe('draft-E-areas-write-2026-12-05');
+    expect(PUSHUP_CONSENT_WORDING).toEqual({ areas: 'draft-F-areas-2026-12-05', write: 'draft-F-areas-write-2026-12-05' });
+  });
+
   it('the draft-F pair is in ACTIVITY_CONSENT_VERSIONS, so its grants still read activity sessions', () => {
     for (const v of [PUSHUP_CONSENT_WORDING.areas, PUSHUP_CONSENT_WORDING.write]) {
       expect(ACTIVITY_CONSENT_VERSIONS).toContain(v);

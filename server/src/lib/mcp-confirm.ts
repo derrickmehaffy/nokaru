@@ -30,10 +30,6 @@ export const CONFIRM_TTL_MS = 120_000;
 export const MAX_PENDING_PER_GRANT = 10;
 export const MAX_PENDING_PER_USER = 20;
 
-/** What a tool that uses the step says (Security, review item 10): never claims to check a spoken yes. */
-export const CONFIRM_NOTE =
-  'This change needs the user’s confirmation. The first call changes nothing and returns a preview: read it to the user, and call again with the same arguments plus `confirmToken` only after they clearly say yes. Never confirm on your own. A token works once, for 2 minutes.';
-
 export const CONFIRM_ERRORS = {
   confirm_invalid: 'That confirmation isn’t valid or has expired. Nothing was changed. Preview the change again and ask the user.',
   confirm_mismatch: 'That confirmation was for a different change. Nothing was changed. Preview this change and ask the user.',

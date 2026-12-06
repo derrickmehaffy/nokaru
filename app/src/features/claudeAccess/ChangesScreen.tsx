@@ -95,14 +95,14 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
-export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>, units: 'imperial' | 'metric'): string | null {
+export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung'>, units: 'imperial' | 'metric'): string | null {
   return localEntry(db, c, units).detail;
 }
 
 /** The local row for a change: its words, and whether it's there, deleted, or not on this phone. */
 export function localEntry(
   db: Db,
-  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>,
+  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung'>,
   units: 'imperial' | 'metric',
 ): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
   const state = (row: { deletedAt: string | null } | undefined) => (!row ? 'unknown' : row.deletedAt ? 'deleted' : 'live');
@@ -133,7 +133,9 @@ export function localEntry(
     return { detail: row?.title ?? null, state: state(row) };
   }
   // One rung per account, kept on the phone: the row names the surface as it is now
-  if (c.type === 'pushup_rung') return { detail: rungAt(loadRung()).name, state: 'live' };
+  // The surface Claude set (the server's `to`), even after the phone changed it since (QA 1 on #712);
+  // an older server without it: the surface as it is now
+  if (c.type === 'pushup_rung') return { detail: rungAt(c.pushupRung?.to ?? loadRung()).name, state: 'live' };
   const w = ids(dayOffs);
   const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
   return { detail: row?.d ? shortDay(`${row.d}T12:00:00.000Z`) : null, state: state(row) };
