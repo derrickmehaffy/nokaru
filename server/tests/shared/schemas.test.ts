@@ -44,7 +44,7 @@ const dinner = {
   eatenAt: '2026-11-29T01:15:00.000Z',
   localDate: '2026-11-28',
   slot: 'dinner',
-  description: 'Steak, rice and broccoli',
+  description: 'Bean and cheese enchiladas',
   calories: null,
   source: 'recipe',
   recipe: 'k3n8h2a9d0f7s6g5j4l1q2w3',
@@ -126,10 +126,10 @@ describe('schemas accept the sample day', () => {
   it('Recipe', () => {
     const recipe = {
       documentId: 'k3n8h2a9d0f7s6g5j4l1q2w3',
-      title: 'Lemon chicken and rice',
+      title: 'Tomato and lentil curry',
       summary: 'Bright, quick, high protein.',
-      ingredients: [{ qty: '200 g', name: 'chicken thigh' }],
-      steps: ['Season the chicken.', 'Pan-fry 6 minutes a side.'],
+      ingredients: [{ qty: '200 g', name: 'red lentils' }],
+      steps: ['Simmer the lentils.', 'Stir in the tomato.'],
       prepMinutes: 25,
       servings: 2,
       caloriesPerServing: 520,
