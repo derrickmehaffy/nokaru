@@ -5,6 +5,7 @@ import createError from 'http-errors';
 import { z } from 'zod';
 
 import { aiFakeOn } from '../../../lib/ai-fake';
+import { dateWindow, inDateWindow } from '../../../lib/date-window';
 import { ImageError, normalize, readUpload, thumbnail, type EncodedImage, type UploadedFile } from '../../../lib/image';
 import { limitAmountGuesses } from '../../../lib/item-merge';
 import { applyLabel } from '../../../middlewares/meal-label';
@@ -256,6 +257,14 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         });
       }
       const data: Record<string, unknown> = { ...parsed.data };
+      // sync.md "Dates are bounded": as on a JSON create, before the 409 lookup, the image or a model call
+      if (typeof data.localDate === 'string' && !inDateWindow(data.localDate)) {
+        const { from, to } = dateWindow();
+        throw createError(400, 'Invalid input', {
+          name: 'ValidationError',
+          details: { code: 'date_out_of_range', issues: [{ path: ['localDate'], message: `Must be between ${from} and ${to}`, code: 'custom' }] },
+        });
+      }
       // portion-questions.md §1: only the estimator sets amountGuess, so the client's items (a
       // preview the app sends back) carry none; this route's own estimate below may set them
       if (Array.isArray(data.items)) data.items = limitAmountGuesses(data.items as Array<{ calories: number; fixed?: string | null }>, { none: true });
