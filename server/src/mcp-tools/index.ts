@@ -4,6 +4,8 @@ import { liveGymTools } from './live-gym';
 import { mealWriteTools } from './meals-write';
 import { nutritionTools } from './nutrition';
 import { recipeTools } from './recipes';
+import { waterTools } from './water';
+import { recipeWriteTools } from './recipes-write';
 import { weightTools } from './weights';
 import { workoutTools } from './workouts';
 
@@ -15,5 +17,5 @@ import { workoutTools } from './workouts';
  */
 export function nokaruTools() {
   // The gym connector's tools (mcp-live-gym.md §6) carry `connector: 'gym'`: only it serves them
-  return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools(), ...mealWriteTools(), ...recipeTools(), ...liveGymTools()];
+  return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools(), ...mealWriteTools(), ...waterTools(), ...recipeTools(), ...recipeWriteTools(), ...liveGymTools()];
 }

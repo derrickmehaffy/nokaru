@@ -28,7 +28,9 @@ export const AREAS = {
   gym: 'read',
   checkins: 'read',
   steps: 'read',
-  water: 'read',
+  // food-ideas.md, MCP parity: `log_water` (an insert, marked and undoable as a weigh-in). A grant
+  // stored at read stays at read: write needs a fresh consent; legacy grants never hold water
+  water: 'write',
   targets: 'read',
   health_connect: 'read',
   hurt_reports: 'read',
@@ -39,8 +41,8 @@ export const AREAS = {
   // doesn't offer it until one does, so no grant has it yet
   body: 'read',
   // Recipes (owner decision on #575, mcp-recipes.md): the user's own recipes and the shared library.
-  // Read only until the write tools exist
-  recipes: 'read',
+  // Write (mcp-recipes.md §4): create, update and delete the user's own recipes, never the library
+  recipes: 'write',
 } as const satisfies Record<string, Level>;
 export type Area = keyof typeof AREAS;
 
@@ -111,6 +113,13 @@ export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = [
   // draft-C (mcp-recipes.md §1): the same screen with a Recipes row added
   'draft-C-areas-2026-12-04',
   'draft-C-areas-write-2026-12-04',
+  // draft-C (#578, never served): the write line named water
+  'draft-C-areas-write-2026-12-03',
+  // draft-D (mcp-recipes.md §4): the write section names recipes
+  'draft-D-areas-write-2026-12-05',
+  // draft-E (the 1.8 cut): one screen for #578 and #650; the write wording names water and recipes
+  'draft-E-areas-2026-12-05',
+  'draft-E-areas-write-2026-12-05',
   // draft-F (profile.md `pushupRung`): the screen with the gym write line, only while NOKARU_PUSHUP_RUNG is on
   PUSHUP_CONSENT_WORDING.areas,
   PUSHUP_CONSENT_WORDING.write,

@@ -57,6 +57,10 @@ import { offContact } from '../../../services/off';
  *   otherwise, and the endpoints answer 404;
  * - `mcpRecipesArea`: this server has the connector's `recipes` area (mcp-recipes.md §1), so the app
  *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key);
+ * - `mcpWater`: Claude's changes include water items with `?include=water` (mcp-write.md req. 22), so
+ *   the app may ask for them and offer their Undo;
+ * - `mcpRecipes`: Claude can create, edit and delete the user's own recipes (mcp-recipes.md §4), and
+ *   `GET /api/me/claude-changes?include=recipes` lists those changes, with Undo;
  * - `pushupRung`: the profile stores the push-up ladder's surface with omit-keeps on PUT (profile.md
  *   `pushupRung`), so the app may send it. Only while NOKARU_PUSHUP_RUNG is set (on once the privacy
  *   lines are live); absent otherwise.
@@ -87,6 +91,8 @@ export default {
       stepRampCap: true,
       eatingDisorderSafe: true,
       mcpRecipesArea: true,
+      mcpWater: true,
+      mcpRecipes: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       ...(pushupRungOn() ? { pushupRung: true as const } : {}),
