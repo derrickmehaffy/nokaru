@@ -152,10 +152,11 @@ export const TYPES: TypeCase[] = [
     path: '/api/user-recipes',
     input: () => ({
       clientId: uuid(),
-      title: 'Chicken burrito bowl',
+      title: 'Bean and cheese quesadilla',
       ingredients: [
-        { qty: '150 g', name: 'chicken breast' },
-        { qty: '1 cup', name: 'rice' },
+        { qty: '2', name: 'tortillas' },
+        { qty: '150 g', name: 'black beans' },
+        { qty: '1 cup', name: 'cheddar' },
       ],
       steps: ['Cook.', 'Serve.'],
       servings: 2,
@@ -164,7 +165,7 @@ export const TYPES: TypeCase[] = [
       caloriesPerServing: 520,
       proteinPerServing: 42,
     }),
-    update: { title: 'Chicken burrito bowl, extra beans' },
+    update: { title: 'Bean and cheese quesadilla, extra cheese' },
   },
 ];
 

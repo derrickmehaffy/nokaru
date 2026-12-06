@@ -223,7 +223,7 @@ describe('Changes by Claude and Undo', () => {
     const u = await seedUser('Recipe Changes');
     const t = (await issueGrant(u, WRITE)).raw;
     const r = okOf(await callTool(t, 'create_recipe', recipeArgs({ caloriesPerServing: 300 })));
-    okOf(await callTool(t, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    okOf(await callTool(t, 'log_weight', { clientId: randomUUID(), kg: 64 }));
     const plain = await changes(u);
     expect(plain.body.changes.map((c: { type: string }) => c.type)).toEqual(['weight']);
     const withRecipes = await changes(u, 'recipes');
@@ -238,7 +238,7 @@ describe('Changes by Claude and Undo', () => {
     const t = (await issueGrant(u, { ...WRITE, water: 'write' })).raw;
     const r = okOf(await callTool(t, 'create_recipe', recipeArgs({ caloriesPerServing: 300 })));
     const w = okOf(await callTool(t, 'log_water', { clientId: randomUUID(), amountMl: 250 }));
-    okOf(await callTool(t, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    okOf(await callTool(t, 'log_weight', { clientId: randomUUID(), kg: 64 }));
     expect((await changes(u)).body.changes.map((c: { type: string }) => c.type)).toEqual(['weight']);
     for (const include of ['gym,recipes,water', 'gym,water,recipes', 'recipes,gym,water', 'recipes,water,gym', 'water,gym,recipes', 'water,recipes,gym']) {
       const res = await changes(u, include);
