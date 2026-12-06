@@ -28,14 +28,14 @@ const lunch = {
   eatenAt: '2026-11-28T18:30:00.000Z',
   localDate: '2026-11-28',
   slot: 'lunch',
-  description: 'Pasta with tomato sauce and peas, vanilla protein, berries',
+  description: 'Pasta with tomato sauce and peas, garlic bread, parmesan',
   items: [
     { name: 'Pasta with tomato sauce and peas', portion: '1 cup', calories: 150, proteinG: 23 },
-    { name: 'Vanilla protein powder', portion: '1 scoop', calories: 120, proteinG: 24 },
-    { name: 'Blueberries', portion: '1/2 cup', calories: 42, proteinG: 0.5 },
+    { name: 'Garlic bread', portion: '1 slice', calories: 120, proteinG: 4 },
+    { name: 'Parmesan', portion: '2 tbsp', calories: 42, proteinG: 3.8 },
   ],
   calories: 312,
-  proteinG: 47.5,
+  proteinG: 30.8,
   source: 'manual',
   servings: 1,
 } as const;
@@ -117,7 +117,7 @@ describe('schemas accept the sample day', () => {
       description: lunch.description,
       items: lunch.items,
       calories: 312,
-      proteinG: 47.5,
+      proteinG: 30.8,
     };
     expect(SavedMealInput.safeParse(saved).success).toBe(true);
     expect(SavedMeal.safeParse({ ...saved, ...meta, deletedAt: null }).success).toBe(true);
