@@ -17,7 +17,7 @@ const MCP = '/api/fitness/mcp';
 const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 const CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 const GRANT = 'plugin::end-users-mcp.mcp-grant';
-const PROFILE = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70, startWeightKg: 80, startDate: '2026-01-01', units: 'metric', timezone: 'UTC', theme: 'dark', proteinTargetG: 140, stepsTarget: 9000 };
+const PROFILE = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70, startWeightKg: 74, startDate: '2026-01-01', units: 'metric', timezone: 'UTC', theme: 'dark', proteinTargetG: 140, stepsTarget: 9000 };
 
 const q = (uid: string) => getStrapi().db.query(uid);
 const cid = () => randomBytes(16).toString('hex');
@@ -33,8 +33,8 @@ async function seed(name: string): Promise<User> {
   expect((await request().put('/api/me/profile').set(as(made.token)).send({ data: PROFILE })).status).toBe(200);
   const owner = row.id as number;
   await q('api::meal-entry.meal-entry').create({ data: { owner, clientId: cid(), localDate: today(), eatenAt: new Date(), slot: 'lunch', description: 'Salad', calories: 500, proteinG: 40, source: 'manual', estimateStatus: 'done', items: [] } });
-  await q('api::weight-entry.weight-entry').create({ data: { owner, clientId: cid(), localDate: today(), measuredAt: new Date(), weightKg: 80, source: 'manual' } });
-  await q('api::weight-entry.weight-entry').create({ data: { owner, clientId: cid(), localDate: today(), measuredAt: new Date(Date.now() - 60_000), weightKg: 80.4, source: 'health_connect' } });
+  await q('api::weight-entry.weight-entry').create({ data: { owner, clientId: cid(), localDate: today(), measuredAt: new Date(), weightKg: 64, source: 'manual' } });
+  await q('api::weight-entry.weight-entry').create({ data: { owner, clientId: cid(), localDate: today(), measuredAt: new Date(Date.now() - 60_000), weightKg: 64.4, source: 'health_connect' } });
   return { id: owner, documentId: made.documentId, token: made.token };
 }
 
@@ -167,7 +167,7 @@ describe('tools follow the levels (req. 1 and 4)', () => {
     const res = await callTool(raw, 'get_weights', { from: today(), to: today() });
     const text = JSON.stringify(res);
     expect(res.result?.structuredContent).toBeUndefined();
-    expect(text).not.toMatch(/80\.4|weightKg/);
+    expect(text).not.toMatch(/64\.4|weightKg/);
   });
 
   it('targets none: get_targets hidden; tools still work out dates from the time zone', async () => {
@@ -194,11 +194,11 @@ describe('an edited Health Connect weigh-in is still Health Connect data (SEC-06
     const u = await seed('HC edit reader');
     const W = 'api::weight-entry.weight-entry';
     // App 2's P3: an imported weigh-in the user edited is manual and keeps its HC record id
-    await q(W).create({ data: { owner: u.id, clientId: cid(), localDate: today(), measuredAt: new Date(Date.now() - 120_000), weightKg: 79.6, source: 'manual', externalId: 'hc-weight-edited-1' } });
+    await q(W).create({ data: { owner: u.id, clientId: cid(), localDate: today(), measuredAt: new Date(Date.now() - 120_000), weightKg: 63.6, source: 'manual', externalId: 'hc-weight-edited-1' } });
     const kg = async (areas: Record<string, string>) =>
       ((await callTool((await issue(u, areas)).raw, 'get_weights', { from: today(), to: today() })).result.structuredContent.entries as Array<{ weightKg: number }>).map((e) => e.weightKg).sort();
-    expect(await kg({ weights: 'read' })).toEqual([80]);
-    expect(await kg({ weights: 'read', health_connect: 'read' })).toEqual([79.6, 80, 80.4]);
+    expect(await kg({ weights: 'read' })).toEqual([64]);
+    expect(await kg({ weights: 'read', health_connect: 'read' })).toEqual([63.6, 64, 64.4]);
   });
 });
 

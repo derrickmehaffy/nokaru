@@ -30,10 +30,10 @@ export const TYPES: TypeCase[] = [
       clientId: uuid(),
       measuredAt: '2026-11-28T13:00:00.000Z',
       localDate: '2026-11-28',
-      weightKg: 90.9,
+      weightKg: 64.3,
       source: 'manual',
     }),
-    update: { weightKg: 90.718 },
+    update: { weightKg: 63.957 },
   },
   {
     name: 'saved-meal',
