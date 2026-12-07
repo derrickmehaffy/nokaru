@@ -11,24 +11,39 @@
 | Workflow | Required check(s) | In the queue |
 |---|---|---|
 | `android-ci.yml` | `app-checks`, `app-tests-owner-tz` | Runs on `merge_group`. The non-blocking `app-tests-node26` is skipped there. |
-| `server-ci.yml` | `server-checks` | Runs on `merge_group`. The non-blocking `server-node26` and `server-postgres` are skipped there. |
+| `server-ci.yml` | `server-checks`, `server-postgres` | Runs on `merge_group`. The non-blocking `server-node26` is skipped there. |
 | `repo-hygiene.yml` | `repo-hygiene` | Runs on `merge_group`. |
 | `pr-title.yml` | not required today | Triggers on `merge_group` but the job is **skipped**, because a title can't change in the queue. A skipped job counts as passing, so `pr-title` can be made required later without stalling the queue. Its concurrency group falls back to `github.ref`, which is unique per queue entry; otherwise every entry would share `pr-title-` and cancel the one before it. |
 | `pr-labels.yml` | not a check | **No `merge_group` trigger.** It edits labels from the PR's title, there's no PR payload in a queue run, and it isn't a check. |
-| `qa-gate.yml` (#304) | `qa-gate`, once required | **Needs a follow-up before `qa-gate` is required with the queue** (below). |
+| `qa-gate.yml` | `qa-gate` | Runs on `merge_group` (below): judges the entry's PR at its own head and posts `qa-gate` on the queue commit. |
 
 **Job names are unchanged.** The queue matches required checks by name on its temporary merge commit (`gh-readonly-queue/main/pr-N-<sha>`).
 
-### Follow-up for `qa-gate` with the queue
+### `qa-gate` in the queue
 
-- **The problem:** required checks must pass **on the queue's merge commit**. `qa-gate` is a commit status on the **PR head**, so the queue would wait for it on the merge commit and time out.
-- **The fix**, a small PR after #304 and the move:
-  1. Add `merge_group: types: [checks_requested]` to `qa-gate.yml`.
-  2. Read the PR number from `merge_group.head_ref` (`refs/heads/gh-readonly-queue/main/pr-<N>-<sha>`).
-  3. Evaluate **every PR in the group** at its own head, exactly as now (security's condition), not just the merge commit.
-  4. Post the result on `merge_group.head_sha`.
-  5. Make its concurrency group unique per queue entry: `qa-gate-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}`. Without `github.ref`, all queue entries share one group and cancel each other, and a cancelled run fails a required check.
-- **Until that lands:** keep `qa-gate` out of the queue's required checks, and keep auto-merge for queue entry only.
+- **The problem:** required checks must pass **on the queue's merge commit**. `qa-gate` is a commit status on the **PR head**, so without help the queue would wait for it on the merge commit and time out.
+- **What the workflow does** on `merge_group: checks_requested`:
+  1. It reads the PR number and base branch from `merge_group.head_ref` (`refs/heads/gh-readonly-queue/<base>/pr-<N>-<sha>`). Anything else is **failure**.
+  2. It judges that PR **at its own current head**, with exactly the PR rules: both verdicts naming the head, the `.github/` tripwire, the file cap, forks.
+  3. It checks that the queue commit **contains** the PR head it judged (`compare/<head>...<queue commit>` is not behind), so a verdict on one commit can't pass a queue commit built from another. If it doesn't, failure.
+  4. It posts the result on `merge_group.head_sha`. In the queue, anything short of success is **failure**, so the entry leaves the queue at once instead of waiting out the timeout. A PR whose base isn't the queue's base, or that is closed, is failure too.
+  5. Its concurrency group falls back to `github.ref`, which is unique per queue entry; otherwise entries would share a group and cancel each other.
+- **Why judging one PR is enough:** with `grouping_strategy: ALLGREEN`, every entry gets its own merge commit and its own run, and must pass on it. Under `HEADGREEN`, only the last entry's PR would be judged. **Keep ALLGREEN** while `qa-gate` is required.
+- **Unchanged:** the job still checks out only `main`'s `.github/scripts` and runs no PR code. Only `head_ref` and `head_sha`, set by GitHub, pass in through env, and the script validates both.
+- **`.github/` PRs never pass in the queue.** A PR that touches `.github/` (or has more files than the API lists) is **failure** on its queue commit, even with both verdicts. GitHub doesn't document which `qa-gate.yml` a `merge_group` run uses, and if it's the queue commit's, a PR could change the gate that judges it. So `.github/` PRs land **by hand outside the queue**, with the admin bypass, after QA, security and the checks in [qa-gate.md](qa-gate.md): `gh pr merge <N> --squash --admin`. This is the same bypass and process rule as release PRs (below).
+- **Tested:** `.github/scripts/qa-gate.test.mjs` runs the script against a fake `gh`: it covers success on the queue commit, stale verdicts, every PR rule, bad refs, base mismatch, closed and fork PRs, and a stray `--pr`.
+
+### Check on the first queue entry (GitHub's docs don't say)
+
+GitHub's docs, checked 2026-12-01, don't settle these. Check each on the first test PR, and turn the queue off (Rollback, below) if one fails:
+
+- [ ] **The branch name.** The queue branch looks like `gh-readonly-queue/main/pr-<N>-<40-hex sha>`. If it doesn't, every entry fails with "Unrecognised merge queue branch" (it can't pass by mistake); fix `parseQueueRef` and retry.
+- [ ] **A commit status counts.** The `qa-gate` **status** on the queue commit satisfies the required check (GitHub names "check runs or commit statuses" for `merge_group`). Look at the queue entry's checks.
+- [ ] **Which YAML runs.** Note whether the `merge_group` run used `main`'s `qa-gate.yml` or the queue commit's (the run's workflow file and sha). Either way, `.github/` PRs fail in the queue and land by hand (above). The remaining risk is the same one [qa-gate.md](qa-gate.md) names for PRs: a workflow added by an approved PR could post statuses. The PR-level gate, review, and the `.github/` rule stay the controls.
+- [ ] **`gh pr merge` with a queue.** [`scripts/pm-automerge.sh`](../../scripts/pm-automerge.sh) passes `--auto --squash --match-head-commit <sha>`. gh's manual says no merge method is needed with a queue, but not whether `--squash` is ignored or refused, or when `--match-head-commit` is checked. Run it on the test PR. If gh refuses `--squash`, drop it for the queue (the ruleset's `merge_method` decides).
+- [ ] **The queue commit contains the PR head.** With `merge_method: SQUASH`, check that the queue commit has the PR head as an ancestor. If GitHub squashes inside the queue commit, every entry fails with "does not contain the approved PR head" (closed, not open). Then switch the check to comparing trees, and get security's view first.
+- [ ] **The `qa-gate` pin.** The status satisfies the required check pinned to 15368 (above), on the PR head and on the queue commit.
+- [ ] **Concurrency.** Two PRs queued together each get their own `qa-gate-evaluate` run; neither is cancelled.
 
 ## Two paths
 
@@ -116,7 +131,9 @@ gh api -X POST repos/nokaru-app/nokaru/rulesets --input - <<'EOF'
           { "context": "app-checks", "integration_id": 15368 },
           { "context": "app-tests-owner-tz", "integration_id": 15368 },
           { "context": "server-checks", "integration_id": 15368 },
-          { "context": "repo-hygiene", "integration_id": 15368 }
+          { "context": "server-postgres", "integration_id": 15368 },
+          { "context": "repo-hygiene", "integration_id": 15368 },
+          { "context": "qa-gate", "integration_id": 15368 }
         ]
       }
     },
@@ -149,7 +166,7 @@ EOF
 | `bypass_actors` | admin role, `pull_request` mode | Release PRs only (above). |
 
 **Later additions to `required_status_checks`:**
-- **`qa-gate`:** add `{ "context": "qa-gate", "integration_id": 15368 }` **after** its `merge_group` follow-up lands (above).
+- **`qa-gate`** is pinned to GitHub Actions (15368), because the workflow posts it with `GITHUB_TOKEN`. That stops a status posted by any other app or a personal token from counting. If the first queue entry shows `qa-gate` as "expected" despite a green status from the gate, the pin didn't match: drop `integration_id` for `qa-gate` only.
 - **`pr-title`:** add `{ "context": "pr-title", "integration_id": 15368 }` whenever wanted. It's already safe in the queue.
 
 ### 3. Remove the classic protection, after step 2 is active
@@ -161,7 +178,7 @@ gh api -X DELETE repos/nokaru-app/nokaru/branches/main/protection
 
 ### 4. Check
 
-- **A test PR through the queue:** open a trivial docs PR, then `gh pr merge <N> --auto --squash`. It should enter the queue, and `app-checks`, `app-tests-owner-tz`, `server-checks` and `repo-hygiene` should run on `gh-readonly-queue/main/...`, then merge.
+- **A test PR through the queue:** open a trivial docs PR, then `gh pr merge <N> --auto --squash`. It should enter the queue, and `app-checks`, `app-tests-owner-tz`, `server-checks`, `server-postgres`, `repo-hygiene` and the `qa-gate` status should report on `gh-readonly-queue/main/...`, then it merges. Then work through "Check on the first queue entry" above.
 - **`gh api repos/nokaru-app/nokaru/rules/branches/main`** lists `merge_queue`, `required_status_checks`, `pull_request`, `deletion` and `non_fast_forward`.
 
-**Rollback:** set the ruleset to `"enforcement": "disabled"` (`gh api -X PUT repos/nokaru-app/nokaru/rulesets/<id> -f enforcement=disabled`), then re-add classic protection with the four checks if needed.
+**Rollback:** set the ruleset to `"enforcement": "disabled"` (`gh api -X PUT repos/nokaru-app/nokaru/rulesets/<id> -f enforcement=disabled`), then re-add classic protection with the six checks if needed.
