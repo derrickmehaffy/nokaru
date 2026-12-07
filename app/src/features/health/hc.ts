@@ -993,3 +993,78 @@ export async function deleteSampleRecovery(): Promise<void> {
   if (!(await usable())) return;
   await deleteRecordsByUuids('RestingHeartRate', [], SAMPLE_RECOVERY_BPM.map((_, i) => `${SAMPLE_RECOVERY_PREFIX}${i}`));
 }
+
+// ── Gym sessions written to Health Connect (docs/contracts/gym.md, "Health Connect: Nokaru writes its gym sessions") ──
+
+const EXERCISE_WRITE = { accessType: 'write', recordType: 'ExerciseSession' } as const;
+/** ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING (library constants: STRENGTH_TRAINING = 70). */
+export const STRENGTH_TRAINING = 70;
+/** Metadata.RECORDING_METHOD_ACTIVELY_RECORDED. */
+const ACTIVELY_RECORDED = 1;
+/** Device.TYPE_PHONE. */
+const DEVICE_PHONE = 2;
+/** The record's fixed title: never a routine name or anything the user typed (contract). */
+export const GYM_RECORD_TITLE = 'Strength training';
+
+/** True when Nokaru holds WRITE_EXERCISE. False when Health Connect is missing or the check fails. */
+export async function hasExerciseWritePermission(): Promise<boolean> {
+  if (fake?.hasExerciseWritePermission) return fake.hasExerciseWritePermission();
+  try {
+    if (!(await usable())) return false;
+    return holds(await getGrantedPermissions(), EXERCISE_WRITE);
+  } catch {
+    return false;
+  }
+}
+
+/** Health Connect's sheet for WRITE_EXERCISE only (asked when the user turns on the setting, never at startup). */
+export async function requestExerciseWritePermission(): Promise<boolean> {
+  if (fake?.requestExerciseWritePermission) return fake.requestExerciseWritePermission();
+  try {
+    if (!(await usable())) return false;
+    return holds(await requestPermission([EXERCISE_WRITE]), EXERCISE_WRITE);
+  } catch {
+    return false;
+  }
+}
+
+export interface GymRecordWrite {
+  /** The session's clientId: the record's clientRecordId. */
+  clientId: string;
+  /** Exact instants (ISO). Zone offsets stay unset: 4.1.3 always writes them as null. */
+  startTime: string;
+  endTime: string;
+  /** clientRecordVersion: Health Connect ignores a write whose version isn't higher. */
+  version: number;
+}
+
+/**
+ * Inserts or upserts one gym session's ExerciseSessionRecord (by clientRecordId). Throws on any
+ * failure (a revoked permission is a SecurityException): the caller logs only the kind.
+ */
+export async function writeGymRecord(w: GymRecordWrite): Promise<void> {
+  if (fake?.writeGymRecord) return fake.writeGymRecord(w);
+  if (!(await usable())) throw new Error('HealthConnectUnavailable');
+  const record = {
+    recordType: 'ExerciseSession',
+    exerciseType: STRENGTH_TRAINING,
+    title: GYM_RECORD_TITLE,
+    startTime: w.startTime,
+    endTime: w.endTime,
+    metadata: {
+      clientRecordId: w.clientId,
+      clientRecordVersion: w.version,
+      recordingMethod: ACTIVELY_RECORDED,
+      device: { type: DEVICE_PHONE },
+    },
+  };
+  await insertRecords([record] as never);
+}
+
+/** Deletes gym session records by clientRecordId. Throws on failure, like writeGymRecord. */
+export async function deleteGymRecords(clientIds: readonly string[]): Promise<void> {
+  if (fake?.deleteGymRecords) return fake.deleteGymRecords(clientIds);
+  if (clientIds.length === 0) return;
+  if (!(await usable())) throw new Error('HealthConnectUnavailable');
+  await deleteRecordsByUuids('ExerciseSession', [], [...clientIds]);
+}

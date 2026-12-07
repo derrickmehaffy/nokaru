@@ -41,6 +41,15 @@ export const healthCopy = {
   'health.recovery.denied': "Nokaru can't read your resting heart rate or HRV yet. Allow either one in Health Connect.",
   'health.recovery.revoked': 'Resting heart rate and HRV access were turned off in Health Connect, so the recovery hint is off.',
   'health.sleep.revoked': 'Sleep access was turned off in Health Connect, so Sleep from your watch is off. Nights already here stay.',
+  // Gym sessions to Health Connect (docs/contracts/gym.md, #168; App 1 draft, not from the deck:
+  // the PM confirms on the PR). Says what leaves Nokaru and that other apps can read it (contract)
+  'health.gymWrite.title': 'Save gym sessions to Health Connect',
+  'health.gymWrite.why': "Each gym session you finish on this phone is added as strength training: when it started and ended, nothing else. Apps you allow in Health Connect can see it. Earlier sessions aren't added.",
+  'health.gymWrite.off': 'Turning this off stops adding sessions. Ones already added stay in Health Connect.',
+  'health.gymWrite.denied': "Nokaru can't add workouts to Health Connect yet. Allow it in Health Connect.",
+  'health.gymWrite.revoked': 'Adding workouts was turned off in Health Connect, so this is off. Sessions already added stay there.',
+  // Connect: Nokaru writes only with the setting above on
+  'health.connect.write': 'Nokaru adds nothing to Health Connect unless you turn on Save gym sessions in Settings › Health Connect.',
   // Connect (Setup3-cover, Settings)
   // deck (kept: this phase reads steps only)
   'health.connect.title': 'Bring in your steps',

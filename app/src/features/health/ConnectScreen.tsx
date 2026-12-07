@@ -62,7 +62,12 @@ export function ConnectScreen({
 
       <View style={[styles.note, { backgroundColor: t.surface2 }]}>
         <Icon name="lock" size={20} color={t.muted} />
-        <Text style={[caption, { color: t.text, flex: 1 }]}>{healthCopy['health.connect.privacy']}</Text>
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={[caption, { color: t.text }]}>{healthCopy['health.connect.privacy']}</Text>
+          <Text testID="health-connect-write" style={[caption, { color: t.text }]}>
+            {healthCopy['health.connect.write']}
+          </Text>
+        </View>
       </View>
 
       {missing ? (

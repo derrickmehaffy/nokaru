@@ -13,6 +13,7 @@ import { validateInput } from '@/data/inputValidators';
 import { serverHasGymRepeats } from '@/features/appConfig/appConfig';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { gyms } from '@/features/gyms/schema';
+import { markMineToWrite } from '@/features/health/gymWrite/store';
 import { atGymWhere, type GymKey } from './lastUsed';
 import {
   WorkoutSessionInput,
@@ -92,6 +93,9 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   db.transaction((tx) => {
     enqueueInTx(tx as unknown as Db, { entity: 'workout_sessions', clientId: input.clientId, op: 'create', payload });
   });
+  // Created here, so this device is the one that writes it to Health Connect (gym.md), if the
+  // setting is on now
+  markMineToWrite(input.clientId);
   emitEnqueued();
   emitSessionsChanged();
   return db.select().from(workoutSessions).where(eq(workoutSessions.clientId, input.clientId)).get()!;

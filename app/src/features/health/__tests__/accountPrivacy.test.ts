@@ -26,6 +26,7 @@ import { wipeLocal } from '@/features/settings/serverSwitch';
 import { useSession } from '@/state/session';
 import { activeConnectedAt, connectSteps } from '../connect';
 import { setHcForTests } from '../hc';
+import { GYM_WRITE_KEY, readGymWriteState, resetGymWriteForTests, setGymWriteOn, setMineEntry, markMineToWrite } from '../gymWrite/store';
 import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
 import { sleepNights } from '../sleep/schema';
 import { bodyMeasurements } from '@/features/progress/body/schema';
@@ -125,8 +126,9 @@ beforeEach(() => {
   server = createFakeServer();
   hcCalls = [];
   secure.__store.clear();
-  for (const k of [HC_STATE_KEY, USER_ID_KEY]) Storage.removeItemSync(k);
+  for (const k of [HC_STATE_KEY, USER_ID_KEY, GYM_WRITE_KEY]) Storage.removeItemSync(k);
   resetHealthStateForTests();
+  resetGymWriteForTests();
   useSession.setState({ role: null, expired: false });
   fetchMock.mockClear();
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -166,6 +168,38 @@ describe('Health Connect belongs to the account that connected', () => {
     expect(readHealthState().connectedAt).toBeNull();
     await accountBSignsIn(guard);
     await bStaysNotConnectedUntilConnecting();
+  });
+
+  it('(b2) account delete removes the gym sessions this phone wrote to Health Connect first, then clears the list (gym.md)', async () => {
+    const guard = createAccountGuard(db);
+    await accountAConnectsAndSyncs(guard);
+    const GS = 'c0000000-0000-4000-8000-000000000001';
+    setGymWriteOn(true);
+    markMineToWrite(GS);
+    setMineEntry(GS, { v: 5, src: '2026-11-28T12:00:00.000Z' });
+    const seen: { ids: string[]; mineAtCall: string[] }[] = [];
+    setHcForTests({
+      hcStatus: async () => 'available',
+      hasStepsPermission: async () => true,
+      deleteGymRecords: async (ids) => {
+        seen.push({ ids: [...ids], mineAtCall: Object.keys(readGymWriteState().mine) });
+      },
+    });
+    expect(await deleteAccount(db, 'a-password')).toBe('deleted');
+    // Deleted while the list was still there, then the wipe emptied it
+    expect(seen).toEqual([{ ids: [GS], mineAtCall: [GS] }]);
+    expect(readGymWriteState()).toEqual({ on: false, mine: {} });
+    expect(Storage.getItemSync(GYM_WRITE_KEY)).toBeNull();
+  });
+
+  it('(a2) sign-out clears "Save gym sessions" and its list; B never writes or deletes A\'s records', async () => {
+    const guard = createAccountGuard(db);
+    await accountAConnectsAndSyncs(guard);
+    setGymWriteOn(true);
+    markMineToWrite('c0000000-0000-4000-8000-000000000002');
+    await signOut();
+    expect(readGymWriteState()).toEqual({ on: false, mine: {} });
+    expect(Storage.getItemSync(GYM_WRITE_KEY)).toBeNull();
   });
 
   it('(c) a server switch clears the Health Connect state', async () => {
