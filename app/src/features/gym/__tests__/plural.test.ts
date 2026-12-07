@@ -29,9 +29,9 @@ describe('set plurals', () => {
   });
 
   it.each([
-    [1, 'Session 2 · Nov 3 · 1 set'],
-    [2, 'Session 2 · Nov 3 · 2 sets'],
-  ])('move.recent.row with %i', (n, out) => {
-    expect(fmt('move.recent.row', { n: 2, date: 'Nov 3', sets: n, setsWord: plural(n, 'set', 'sets') })).toBe(out);
+    [1, '1 set'],
+    [2, '2 sets'],
+  ])('move.recent.sets with %i', (n, out) => {
+    expect(fmt('move.recent.sets', { sets: n, setsWord: plural(n, 'set', 'sets') })).toBe(out);
   });
 });

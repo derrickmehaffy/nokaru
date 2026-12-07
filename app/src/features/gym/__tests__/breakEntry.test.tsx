@@ -96,13 +96,14 @@ describe('Move: the desk break entry', () => {
     expect(onBreak).toHaveBeenCalledTimes(1);
   });
 
-  it("under the extra's entry, above Recent sessions", async () => {
+  it("under the extra's entry; with no workouts yet, no Recent workouts after it", async () => {
     await move(jest.fn(), jest.fn());
     const tree = JSON.stringify(screen.toJSON());
     const at = (needle: string) => tree.indexOf(needle);
     expect(at('"testID":"move-extra"')).toBeGreaterThan(0);
     expect(at('"testID":"move-break"')).toBeGreaterThan(at('"testID":"move-extra"'));
-    expect(at('Recent sessions')).toBeGreaterThan(at('"testID":"move-break"'));
+    // Recent workouts is left out entirely while there are none (owner request 2026-12-07)
+    expect(at('Recent workouts')).toBe(-1);
   });
 
   it('no entry when the host offers no break', async () => {

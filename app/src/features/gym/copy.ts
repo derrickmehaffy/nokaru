@@ -421,7 +421,6 @@ export const copy = {
   'move.empty.noPlan.cta': 'Start with a quick readiness check',
   'move.empty.held':
     "The gym plan is on hold until you've checked with a doctor. Everyday movement still counts.",
-  'move.sessions.empty': 'Your sessions and other activity show up here.',
   // added
   'move.next.card': 'Next: Session {n} · Week {w} · Full body',
   'move.start': 'Start',
@@ -464,14 +463,19 @@ export const copy = {
   'today.next.line.a11y': '{n} {liftWord}, about {min} minutes',
   'today.next.more.a11y': 'and {n} more',
   'today.next.gym.hint': 'Choose the gym',
-  'move.recent': 'Recent sessions',
-  'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
-  // New (P14 phase 2), for sign-off: a repeat in Recent sessions ({n}: the repeated session's
-  // number; {date}: the day of the repeat)
-  'move.recent.repeat': 'Repeat · Session {n} · {date} · {sets} {setsWord}',
-  // New (P14 phase 2), for sign-off: the same when the repeated session isn't on this phone
-  // (gym-repeats.md §3: just "Repeat", never a number)
-  'move.recent.repeat.unknown': 'Repeat · {date} · {sets} {setsWord}',
+  // Recent workouts on Move (owner request 2026-12-07, new for sign-off): the last workouts of every
+  // kind, one line each, "Session 7 · Dec 2 · 42 min · 12 sets" (gym) or "Run · Dec 3 · 32 min ·
+  // 3.10 mi" (activity/copy.ts). Nothing at all when there are none.
+  'move.recent': 'Recent workouts',
+  'move.recent.session': 'Session {n}',
+  // A repeat (P14 phase 2): {n} is the repeated session's number; just "Repeat" when that session
+  // isn't on this phone (gym-repeats.md §3: never a number)
+  'move.recent.repeatOf': 'Repeat · Session {n}',
+  'move.recent.repeatUnknown': 'Repeat',
+  'move.recent.min': '{min} min',
+  'move.recent.sets': '{sets} {setsWord}',
+  'move.recent.seeAll': 'See all in History',
+  'move.recent.open.hint': 'Opens its summary',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
   'gym.today.bonus': 'Optional: incline walk · ~{min} min',
   // No treadmill at this gym (QA #78): the bonus is the finisher. New wording, for sign-off.

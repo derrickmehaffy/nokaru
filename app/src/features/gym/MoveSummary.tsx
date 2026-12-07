@@ -1,5 +1,6 @@
 /**
- * Move tab card: the next (or in-progress) gym session plus the last 3 sessions.
+ * Move tab card: the next (or in-progress) gym session plus Recent workouts, the last 7 of every
+ * kind (gym sessions and ad-hoc workouts; owner request 2026-12-07). A gym row opens its review.
  * Route-agnostic: the host decides what "Start" opens (the GymDayScreen) and where
  * "+ Add a gym" goes.
  *
@@ -14,7 +15,7 @@
  *
  * From plan week 5 a second card offers the bonus incline walk (`gym.today.bonus`, plan I2),
  * with the minutes the walk would be at that gym's treadmill. A saved walk (no sets) reads as
- * `move.recent.walk` in Recent sessions.
+ * `move.recent.walk` in Recent workouts.
  *
  * While a walk is in progress (kv `gym.walk`), that card is its Resume card instead (QA #78
  * follow-up): "Resume walk · {min} min left" (ticking), "Rate your walk" once it ended unrated,
@@ -24,7 +25,7 @@
  *
  * On the inner screen the host passes `panes` (movePaneLayout, the gym day's rule): the plan (the
  * card, the walk, the extra, the desk break and the host's `planFooter`) in the left pane, Recent
- * sessions in the right, each scrolling on its own. On the cover it's one column, as before.
+ * workouts in the right, each scrolling on its own. On the cover it's one column, as before.
  */
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { sessionKind, weekOf } from '@nokaru/shared';
@@ -33,12 +34,15 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
+import { TYPE_ICON } from '@/features/activity/copy';
+import { activityRecentRow, recentWorkouts } from '@/features/activity/recent';
 import { checkInReminderLine, useCheckInReminder } from '@/features/gyms/checkInReminder';
 import { gymsCopy } from '@/features/gyms/copy';
 import { findGym, gymRefLabel, listGyms, type GymRefLabel } from '@/features/gyms/data';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import type { GymRow } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
+import { useProfile } from '@/state/profile';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -49,7 +53,7 @@ import { body, label, title } from '@/theme/type';
 import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
 import { EXTRA_MINUTES } from './extra';
-import { listSessions, nextSequenceNo, useSessionsVersion } from './data';
+import { nextSequenceNo, useSessionsVersion } from './data';
 import { isOpenDraft, loadDraft } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
@@ -59,6 +63,7 @@ import { bonusWalkOffered, loadWalk, planWalk, walkGymNow, walkResumeState, type
 import type { WorkoutSessionRow } from './schema';
 import { shortDate, weekLabel } from './plan';
 import { profileToday, useProfileToday } from './profileDate';
+import { sessionMinutes } from './review';
 import { getReadiness, holdRecheckDue, holdsIncrease, isCleared, localToday, setReadiness, useReadiness } from './readiness';
 import { ReadinessFlow, WalkingCard } from './ReadinessGate';
 import { repeatSourceOf, type RepeatSourceRef } from './repeat';
@@ -73,9 +78,10 @@ const walkMinutes = (s: WorkoutSessionRow): number | null =>
   s.sets.length === 0 && s.cardio.length > 0 ? s.cardio.reduce((a, c) => a + c.minutes, 0) : null;
 
 /**
- * The Recent sessions row for a session or a bonus walk. A repeat (gym-repeats.md) reads "Repeat ·
- * Session 7 · Dec 2 · 12 sets": its source's number and its own day; "Repeat · Dec 2 · 12 sets"
- * when the source isn't on this phone (§3: no number).
+ * The Recent workouts row for a gym session or a bonus walk: "Session 7 · Dec 2 · 42 min · 12 sets",
+ * its minutes from start to end (none while it isn't finished). A repeat (gym-repeats.md) reads
+ * "Repeat · Session 7 · Dec 2 · …": its source's number and its own day; "Repeat · Dec 2 · …" when
+ * the source isn't on this phone (§3: no number).
  */
 export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null = null): string {
   const min = walkMinutes(s);
@@ -83,9 +89,17 @@ export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null =
     const walk = s.cardio.some((c) => c.kind === 'incline_walk');
     return fmt(walk ? 'move.recent.walk' : 'move.recent.finisher', { date: shortDate(s.localDate), min });
   }
-  const vars = { n: s.sequenceNo, date: shortDate(s.localDate), sets: done(s), setsWord: plural(done(s), 'set', 'sets') };
-  if (sessionKind(s) === 'repeat') return source ? fmt('move.recent.repeat', { ...vars, n: source.sequenceNo }) : fmt('move.recent.repeat.unknown', vars);
-  return fmt('move.recent.row', vars);
+  const title =
+    sessionKind(s) !== 'repeat'
+      ? fmt('move.recent.session', { n: s.sequenceNo })
+      : source
+        ? fmt('move.recent.repeatOf', { n: source.sequenceNo })
+        : copy['move.recent.repeatUnknown'];
+  const parts = [title, shortDate(s.localDate)];
+  const minutes = sessionMinutes(s.startedAt, s.endedAt);
+  if (minutes !== null) parts.push(fmt('move.recent.min', { min: minutes }));
+  parts.push(fmt('move.recent.sets', { sets: done(s), setsWord: plural(done(s), 'set', 'sets') }));
+  return parts.join(' · ');
 }
 
 /** How often the card re-checks the date while it is open (a midnight rollover). */
@@ -221,6 +235,9 @@ export function MoveSummary({
   onWalk,
   onExtra,
   onBreak,
+  onOpenSession,
+  onOpenActivity,
+  onSeeAll,
   refreshKey,
   focused = true,
   panes,
@@ -244,6 +261,12 @@ export function MoveSummary({
    * check (it's a walk, never logged). No entry without it.
    */
   onBreak?: () => void;
+  /** A gym row in Recent workouts: open its review. Rows don't open anything without it. */
+  onOpenSession?: (clientId: string) => void;
+  /** An ad-hoc workout's row in Recent workouts: open its summary. Rows don't open anything without it. */
+  onOpenActivity?: (clientId: string) => void;
+  /** "See all in History" under Recent workouts. No link without it. */
+  onSeeAll?: () => void;
   /** Changes when the host regains focus, so an unfinished draft (Resume) is re-read. */
   refreshKey?: unknown;
   /** Whether the host is the focused screen (the picker reopens after Add a gym only then). */
@@ -261,10 +284,17 @@ export function MoveSummary({
   const readiness = useReadiness();
   const today = useProfileToday();
   const { next, draft, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
+  const units = useProfile((p) => p.profile?.units) ?? 'imperial';
+  // Recent workouts: gym sessions with their gym and a repeat's source, and ad-hoc workouts
   const recent = useMemo(
-    () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)), source: repeatSourceOf(db, s) })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
-    [db, version, refreshKey],
+    () =>
+      recentWorkouts(db).map((w) =>
+        w.kind === 'gym'
+          ? { ...w, text: recentRow(w.row, repeatSourceOf(db, w.row)), gym: gymLabelText(gymRefLabel(db, w.row.gymId, w.row.gymClientId)) }
+          : { ...w, text: activityRecentRow(w.row, units), gym: null },
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a session saved here, a return to the tab)
+    [db, version, refreshKey, units],
   );
   // Opt-in (Settings › Gym): how you check in at the session's gym (brief §1.8).
   const reminderOn = useCheckInReminder();
@@ -429,21 +459,37 @@ export function MoveSummary({
       ) : null}
     </>
   );
-  const sessions = (
-    <>
-      <SectionLabel>{copy['move.recent']}</SectionLabel>
-      {recent.length === 0 ? (
-        <Muted>{copy['move.sessions.empty']}</Muted>
-      ) : (
-        recent.map(({ s, gym: gymText, source }) => (
-          <View key={s.clientId} testID="move-recent-row" style={{ gap: 2 }}>
-            <Text style={[body, { color: t.text }]}>{recentRow(s, source)}</Text>
-            <Muted testID="move-recent-gym">{gymText}</Muted>
-          </View>
-        ))
-      )}
-    </>
-  );
+  // Recent workouts (owner request 2026-12-07): nothing at all, label included, with none yet.
+  const sessions =
+    recent.length === 0 ? null : (
+      <>
+        <SectionLabel>{copy['move.recent']}</SectionLabel>
+        {recent.map((w) => {
+          const open = w.kind === 'gym' ? onOpenSession : onOpenActivity;
+          const icon = w.kind === 'activity' ? TYPE_ICON[w.row.type] : walkMinutes(w.row) !== null ? 'directions_walk' : 'fitness_center';
+          return (
+            <RecentWorkoutRow
+              key={`${w.kind}-${w.row.clientId}`}
+              testID={w.kind === 'gym' ? 'move-recent-row' : 'move-recent-activity'}
+              icon={icon}
+              text={w.text}
+              sub={w.gym}
+              onPress={open ? () => open(w.row.clientId) : undefined}
+            />
+          );
+        })}
+        {onSeeAll ? (
+          <Pressable
+            testID="move-recent-all"
+            accessibilityRole="link"
+            onPress={onSeeAll}
+            style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: 4 }}
+          >
+            <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['move.recent.seeAll']}</Text>
+          </Pressable>
+        ) : null}
+      </>
+    );
   const overlays = (
     <>
       {/* A Modal is its own window: its own SafeAreaProvider measures that window's insets, so the
@@ -498,6 +544,43 @@ export function MoveSummary({
       {plan}
       {sessions}
       {overlays}
+    </View>
+  );
+}
+
+/**
+ * One Recent workouts row: the type's icon, its one line ("Session 7 · Dec 2 · 42 min · 12 sets") and,
+ * for a gym session, its gym under it. A button to its summary when `onPress` is given (a 56 dp row,
+ * with a chevron); otherwise one plain screen-reader stop.
+ */
+function RecentWorkoutRow({ testID, icon, text, sub, onPress }: { testID: string; icon: string; text: string; sub: string | null; onPress?: () => void }) {
+  const { t } = useTheme();
+  const inner = (
+    <>
+      <Icon name={icon} size={20} color={t.accent} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[body, { color: t.text }]}>{text}</Text>
+        {sub ? <Muted testID="move-recent-gym">{sub}</Muted> : null}
+      </View>
+      {onPress ? <Icon name="chevron_right" size={20} color={t.muted} /> : null}
+    </>
+  );
+  const style = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, minHeight: GYM_TARGET, paddingHorizontal: 16, paddingVertical: 10, borderRadius: radii.lg, backgroundColor: t.surface };
+  const spoken = sub ? `${text}, ${sub}` : text;
+  return onPress ? (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      accessibilityHint={copy['move.recent.open.hint']}
+      onPress={onPress}
+      style={({ pressed }) => [style, { opacity: pressed ? 0.8 : 1 }]}
+    >
+      {inner}
+    </Pressable>
+  ) : (
+    <View testID={testID} accessible accessibilityLabel={spoken} style={style}>
+      {inner}
     </View>
   );
 }
