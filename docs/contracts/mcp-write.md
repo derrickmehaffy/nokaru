@@ -18,7 +18,7 @@ It ships as two PRs, probably just after v1.3.0:
 
 > **1.9 ([`mcp-one-connector.md`](mcp-one-connector.md)):** one connector, with levels set in the
 > app. `gym` goes up to `write` on the main connector, every area is reachable up to its highest
-> level from the app with step-up, and new connections start at that contract's §2 levels.
+> level from the app, and new connections start at that contract's §2 levels.
 
 Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `write`**.
 - **Write implies read.**
@@ -73,12 +73,12 @@ least one area is `write`, and the consent screen shows it.
 
 ## 2. Consent and changes (security conditions 1 and 5)
 
-> **1.9 ([`mcp-one-connector.md`](mcp-one-connector.md) §3–§4):**
-> - The consented ceiling (2.2) is replaced by Security's (b) 1–7. The consent screen sets no
->   levels, and `reconsent_required` goes away.
-> - Every tool is listed, and a call to an off area gets one fixed message (it replaces 2.4's
->   hidden tools).
-> - Step-up, the audit, lowering at once and the health-area rules are unchanged.
+> **1.9 ([`mcp-one-connector.md`](mcp-one-connector.md)):**
+> - Levels are toggles in the app, with no consented ceiling, no step-up and no
+>   `reconsent_required`.
+> - Every tool is listed, and a call to an off area gets one fixed message (it replaces 2.4's hidden
+>   tools).
+> - Lowering at once and the audit are unchanged.
 
 **Requirements:**
 1. **Area levels live on the grant and are checked on every call.** The token's scope is the
