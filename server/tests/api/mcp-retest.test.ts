@@ -10,7 +10,7 @@ import { isPublicAddress } from '../../src/plugins/end-users-mcp/server/lib/ip-p
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
 const HOST = 'localhost:1337';
-const MCP = '/api/end-users-mcp/mcp';
+const MCP = '/api/fitness/mcp';
 const RESOURCE = `http://${HOST}${MCP}`;
 const CID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
@@ -138,7 +138,7 @@ describe('SEC-033: standing and addresses', () => {
 });
 
 describe('SEC-034: the body rules hold on every path spelling that reaches the endpoint', () => {
-  it.each(['/api/end-users-mcp/mcp', '/API/End-Users-MCP/MCP', '/api/end-users-mcp/mcp/', '/api/end-users-mcp/mcp//', '/api//end-users-mcp/mcp', '/api/end-users-mcp/%6Dcp', '/api/end-users-mcp/mc%70', '/api/end-users-mcp/./mcp', '/api/end-users-mcp/mcp?x=1', '/api/end-users-mcp/mcp;x', '/api/end-users-mcp/mcp.json'])(
+  it.each(['/api/fitness/mcp', '/API/Fitness/MCP', '/api/fitness/mcp/', '/api/fitness/mcp//', '/api//fitness/mcp', '/api/fitness/%6Dcp', '/api/fitness/mc%70', '/api/fitness/./mcp', '/api/fitness/mcp?x=1', '/api/fitness/mcp;x', '/api/fitness/mcp.json'])(
     '%s: a big body and a text/plain batch never run a tool',
     async (path) => {
       const raw = await issue(alice.id);

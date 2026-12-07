@@ -1,5 +1,6 @@
 /** History copy. Days off and unlogged days are neutral states: never red, no judgement. */
 export const historyCopy = {
+  'day.tooOld': 'Days more than a year ago can be looked at, but not added to.',
   title: 'History',
   eyebrow: 'Progress',
   'summary.label': 'Last 7 days',
@@ -15,6 +16,7 @@ export const historyCopy = {
   'day.markOff': 'Mark {day} as a day off',
   'day.steps': 'Steps',
   'day.weighIn': 'Weigh-in',
+  'day.water': 'Water',
   'day.weighIn.add': 'Add',
   'menu.weighIn': 'Log a weigh-in for {day}',
   'menu.anotherDay': 'Log for another day',

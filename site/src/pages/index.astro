@@ -20,14 +20,14 @@ const trend = points
   description="Log food in a sentence or one tap. Watch the trend, not the daily number. Follow a beginner gym plan. Your data stays on your own server."
   path="/"
 >
-  {/* PM: features below follow the design spec. Health Connect sync, the Claude connector (MCP) and the in-app updater are specified but not yet merged on main (2026-11-28); check this copy as each one ships. */}
+  {/* PM: features below follow the design spec. Health Connect sync and the in-app updater are specified but not yet merged on main (2026-11-28); the Claude connector ships with v1.2.0; check this copy as each one ships. */}
   <section class="hero wrap" aria-labelledby="hero-title">
     <p class="label">Android · foldables first</p>
     <h1 id="hero-title">A calm health tracker that stays out of your way.</h1>
     <p class="lede">
       Nokaru keeps food, weight, steps and a beginner gym plan in one quiet place. Logging takes a
-      sentence or a tap. Your data lives on a server you choose, and soon Claude can read it when you
-      ask it to.
+      sentence or a tap. Your data lives on a server you choose, and Claude can read it when you ask
+      it to.
     </p>
     <div class="actions">
       <a class="button" href="#get"><Icon name="download" size={20} />Get the app</a>
@@ -44,7 +44,7 @@ const trend = points
         protein fills in a moment later. Every row stays editable.
       </p>
       <ul class="ticks">
-        <li>Coming soon: photograph a plate, or a nutrition label for exact numbers.</li>
+        <li>Photograph a plate for an estimate you review before saving, or a nutrition label for exact numbers.</li>
         <li>Re-log a usual meal or a saved recipe in one tap, with undo.</li>
         <li>Works offline. Nothing waits on the network.</li>
       </ul>
@@ -102,8 +102,8 @@ const trend = points
         small step up only when every set felt manageable.
       </p>
       <p>
-        A "lighter week" button is always there. Coming soon: your daily steps from Health
-        Connect, arriving on their own with no typing.
+        A "lighter week" button is always there. Your daily steps come in from Health Connect on
+        their own, with no typing.
       </p>
     </div>
     <figure class="art" aria-label="Example week: strength on Monday, Wednesday and Friday, an optional walk on Tuesday and Thursday, and rest at the weekend.">
@@ -128,21 +128,59 @@ const trend = points
         sees only their own entries. There are no ads, no trackers and no third-party analytics.
       </p>
       <p>
-        Coming soon: connect Claude to your account through a per-user, read-only connector (MCP).
-        Ask how your week went, and it reads your own entries to answer. You can disconnect it any
-        time in Settings.
+        Connect Claude to your account through a per-user connector (MCP), available now. It's
+        read-only unless you allow it to log or change some entries (meals, weigh-ins, days off). Ask how your week went, and it
+        reads your own entries to answer. You can disconnect it
+        any time in Settings › Claude. <a href={`${REPO}/blob/main/docs/mcp-connect.md`}>How to
+        connect Claude</a>.
       </p>
       <p><a href="/privacy/">Read the privacy policy</a></p>
     </div>
-    <figure class="art" aria-label="Diagram: the app syncs with your server, and Claude reads from the same server, read-only.">
+    <figure class="art" aria-label="Diagram: the app syncs with your server, and Claude reads from the same server, read-only unless you allow it to log or change some entries.">
       <div class="flow">
         <div class="node"><Icon name="android" size={22} />Nokaru app</div>
         <div class="link" aria-hidden="true"><span>sync</span></div>
         <div class="node hi"><Icon name="dns" size={22} />Your server</div>
-        <div class="link" aria-hidden="true"><span>read-only</span></div>
+        <div class="link" aria-hidden="true"><span>read, or what you allow</span></div>
         <div class="node"><Icon name="shield_lock" size={22} />Claude (MCP)</div>
       </div>
     </figure>
+  </section>
+
+  {/* What's new in 1.6, from merged PRs (each checked against main, 2026-12-02); 1.5's highlights below it. User-facing items only. */}
+  <section id="whats-new" class="news wrap" aria-labelledby="news-title">
+    <h2 id="news-title">What's new in 1.6</h2>
+    <p>More from the gym day: warm-ups, a weight for every set, repeat a session or fix one you saved. Import recipes from a photo or a link, and track your body, sleep and GPS distance.</p>
+    <div class="news-cols">
+      <div>
+        <h3><Icon name="fitness_center" size={20} /> Gym and workouts</h3>
+        <ul class="ticks">
+          <li><strong>Warm-up sets.</strong> A lighter warm-up before the first lift and the lifts that use one, and a second when the weight allows. Warm-ups don't count toward progress or records. Turn them off in Settings › Gym › Warm-up sets.</li>
+          <li><strong>A weight for each set,</strong> warm-ups included. Change one set, or use it for the sets after it.</li>
+          <li><strong>Do this again.</strong> Repeat a saved gym session from its review, with your next suggested weights or the same as last time. A repeat doesn't move your plan on.</li>
+          <li><strong>Edit sets.</strong> Fix the weights, reps and sets of a session you already saved.</li>
+          <li><strong>How hard was it?</strong> Rate a session or workout from Easy to Very hard, if you like. Progress shows your effort week by week.</li>
+          <li><strong>This week's sets</strong> per muscle on Progress, counted from the working sets you've done since Monday.</li>
+          <li><strong>Track distance with GPS</strong> on a walk, run, ride or hike, turned on per type of workout. Only the total distance is saved.</li>
+        </ul>
+      </div>
+      <div>
+        <h3><Icon name="show_chart" size={20} /> Food, body and sleep</h3>
+        <ul class="ticks">
+          <li><strong>Import a recipe</strong> on the Recipes tab: photograph a printed recipe or paste a link to a recipe page. You check everything before saving it to My recipes, and the photo and the link aren't kept.</li>
+          <li><strong>Body measurements.</strong> Measure your waist, and hips, chest, arm or thigh if you like, from the Body card on Progress. The weekly check-in notes a waist change over 4 weeks.</li>
+          <li><strong>Progress photos,</strong> if you turn them on: taken in Nokaru's own camera view or picked from your gallery, kept only on your phone, never uploaded or shown to Claude.</li>
+          <li><strong>Weight from your scale.</strong> Weigh-ins your smart scale saves to Health Connect come in on their own. A reading far from your trend asks "Is this you?" first.</li>
+          <li><strong>Sleep from your watch.</strong> Your nights from Health Connect, in the weekly check-in. No scores.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="muted">Also fixed: the widget keeps its action on the first tap after an update, and buttons at the bottom of the cover screen stay above the navigation bar.</p>
+    <h3 class="news-earlier">Also new in 1.5</h3>
+    <ul class="ticks">
+      <li><strong>Food:</strong> say a meal, log from a receipt, log a meal or a whole day again, fill what's left today, write your own recipes, and a quick-log widget.</li>
+      <li><strong>Gym and progress:</strong> plates for plate-loaded machines, gym heart rate per set, a This month calendar, and an estimated 1RM line on lift charts.</li>
+    </ul>
   </section>
 
   <section id="get" class="get wrap" aria-labelledby="get-title">
@@ -173,9 +211,9 @@ const trend = points
       <div>
         <h3>Updates</h3>
         <p>
-          Coming soon: the app will check GitHub for a newer release and offer a one-tap update.
-          It will never force one, or interrupt a workout. Until then, download each new release
-          from GitHub, or use Obtainium.
+          If your version gets too old for the server, the app says so calmly and links to the
+          latest release. It never forces an update. To get each release as it comes out, use
+          Obtainium, or download it from GitHub.
         </p>
         <p>
           Prefer to manage updates yourself? Add Nokaru to
@@ -443,6 +481,49 @@ const trend = points
     transform: translateY(-50%);
     font-size: 0.8125rem;
     color: var(--muted);
+  }
+
+  .news {
+    padding-block: clamp(2.5rem, 6vw, 4.5rem);
+    border-top: 1px solid var(--border);
+    scroll-margin-top: 1rem;
+  }
+
+  .news > p {
+    color: var(--muted);
+    max-width: 62ch;
+  }
+
+  .news-cols {
+    display: grid;
+    gap: 2rem;
+    margin-top: 2rem;
+  }
+
+  @media (min-width: 760px) {
+    .news-cols {
+      grid-template-columns: 1fr 1fr;
+      gap: 4rem;
+    }
+  }
+
+  .news h3 {
+    margin-top: 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .news h3 :global(.icon) {
+    color: var(--accent);
+  }
+
+  .news h3.news-earlier {
+    margin-top: 2.5rem;
+  }
+
+  .news li + li {
+    margin-top: 0.75rem;
   }
 
   .get {

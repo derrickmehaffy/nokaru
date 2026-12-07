@@ -8,8 +8,11 @@ import { and, asc, between, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/data/db';
 import { dayOffsBetween } from '@/data/queries';
 import { mealEntries, weightEntries } from '@/data/schema';
+import { activitySessions } from '@/features/activity/schema';
+import { checkIns } from '@/features/checkin/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { dailySteps } from '@/features/health/schema';
+import { waterEntries } from '@/features/water/schema';
 
 export interface MealDayAggregate {
   localDate: string;
@@ -77,14 +80,19 @@ export function weighInsBetween(db: Db, from: string, to: string): Map<string, n
   return new Map(rows.map((r) => [r.localDate, r.weightKg]));
 }
 
-/** Dates in the range with a live workout session. */
+/** Dates in the range with a live workout: a gym session or an ad-hoc workout (1.4.0). */
 export function sessionDatesBetween(db: Db, from: string, to: string): Set<string> {
   const rows = db
     .selectDistinct({ localDate: workoutSessions.localDate })
     .from(workoutSessions)
     .where(and(isNull(workoutSessions.deletedAt), between(workoutSessions.localDate, from, to)))
     .all();
-  return new Set(rows.map((r) => r.localDate));
+  const activities = db
+    .selectDistinct({ localDate: activitySessions.localDate })
+    .from(activitySessions)
+    .where(and(isNull(activitySessions.deletedAt), between(activitySessions.localDate, from, to)))
+    .all();
+  return new Set([...rows, ...activities].map((r) => r.localDate));
 }
 
 /** Stored daily steps in the range (read-only: Health Connect writes them, #89). */
@@ -97,15 +105,28 @@ export function stepsBetween(db: Db, from: string, to: string): Map<string, numb
   return new Map(rows.map((r) => [r.localDate, r.steps]));
 }
 
+/** Each day's water total in ml, live entries only (days with none are absent). */
+export function waterTotalsBetween(db: Db, from: string, to: string): Map<string, number> {
+  const rows = db
+    .select({ localDate: waterEntries.localDate, ml: sql<number>`sum(${waterEntries.amountMl})` })
+    .from(waterEntries)
+    .where(and(isNull(waterEntries.deletedAt), between(waterEntries.localDate, from, to)))
+    .groupBy(waterEntries.localDate)
+    .all();
+  return new Map(rows.map((r) => [r.localDate, Math.round(Number(r.ml) * 10) / 10]));
+}
+
 export interface HistoryRange {
   meals: Map<string, MealDayAggregate>;
   dayOffs: Set<string>;
   weighIns: Map<string, number>;
   sessions: Set<string>;
   steps: Map<string, number>;
+  /** Water totals (ml) by day; optional so older callers and fixtures still type-check. */
+  water?: Map<string, number>;
 }
 
-/** Everything the list (or a day) shows for `from`..`to`, in five bounded reads. */
+/** Everything the list (or a day) shows for `from`..`to`, in six bounded reads. */
 export function historyRange(db: Db, from: string, to: string): HistoryRange {
   return {
     meals: new Map(mealDays(db, from, to).map((d) => [d.localDate, d])),
@@ -113,6 +134,7 @@ export function historyRange(db: Db, from: string, to: string): HistoryRange {
     weighIns: weighInsBetween(db, from, to),
     sessions: sessionDatesBetween(db, from, to),
     steps: stepsBetween(db, from, to),
+    water: waterTotalsBetween(db, from, to),
   };
 }
 
@@ -126,4 +148,53 @@ export function weighInOn(db: Db, localDate: string): number | null {
     .limit(1)
     .get();
   return row?.weightKg ?? null;
+}
+
+/** The marks of a span of days for the consistency calendar (design 2026-12-02): live rows only. */
+export interface DayMarks {
+  /** Gym sessions. */
+  workouts: Set<string>;
+  /** Ad-hoc and imported workouts (activity sessions). */
+  activities: Set<string>;
+  /** Days with at least one meal. */
+  food: Set<string>;
+  /** Weekly check-ins, by their Monday (`weekOf`). */
+  checkIns: Set<string>;
+  dayOffs: Set<string>;
+}
+
+/** Five bounded reads over `from`..`to` (a month), each a distinct list of dates. */
+export function monthMarks(db: Db, from: string, to: string): DayMarks {
+  const dates = (rows: { d: string }[]) => new Set(rows.map((r) => r.d));
+  return {
+    workouts: dates(
+      db
+        .selectDistinct({ d: workoutSessions.localDate })
+        .from(workoutSessions)
+        .where(and(isNull(workoutSessions.deletedAt), between(workoutSessions.localDate, from, to)))
+        .all(),
+    ),
+    activities: dates(
+      db
+        .selectDistinct({ d: activitySessions.localDate })
+        .from(activitySessions)
+        .where(and(isNull(activitySessions.deletedAt), between(activitySessions.localDate, from, to)))
+        .all(),
+    ),
+    food: dates(
+      db
+        .selectDistinct({ d: mealEntries.localDate })
+        .from(mealEntries)
+        .where(and(isNull(mealEntries.deletedAt), between(mealEntries.localDate, from, to)))
+        .all(),
+    ),
+    checkIns: dates(
+      db
+        .selectDistinct({ d: checkIns.weekOf })
+        .from(checkIns)
+        .where(and(isNull(checkIns.deletedAt), between(checkIns.weekOf, from, to)))
+        .all(),
+    ),
+    dayOffs: new Set(dayOffsBetween(db, from, to)),
+  };
 }

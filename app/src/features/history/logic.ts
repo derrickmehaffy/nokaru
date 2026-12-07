@@ -18,6 +18,14 @@ const utc = (date: string) => {
 };
 /** `date` plus `n` calendar days (n may be negative); no timezone involved. */
 export const addDays = (date: string, n: number): string => new Date(utc(date) + n * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * How far back History can add to a day (a forgotten meal, a weigh-in, a day off): the server
+ * refuses a new record dated more than a year from its today (#245, date_out_of_range), so the
+ * app stops a little inside that. Older days are still shown; deleting stays possible.
+ */
+export const BACKFILL_DAYS = 365;
+export const canBackfill = (date: string, today: string): boolean => date >= addDays(today, -BACKFILL_DAYS);
 /** Whole days from `a` to `b` (b − a). */
 export const daysBetween = (a: string, b: string): number => Math.round((utc(b) - utc(a)) / DAY_MS);
 
@@ -94,6 +102,8 @@ export function dayRow(
   today: string,
   r: HistoryRange,
   targetOf: (date: string) => number | null,
+  /** Formats a day's water total ("64 oz"); without it the row shows no water. */
+  water?: (ml: number) => string,
 ): DayRow {
   const meals = r.meals.get(date);
   const steps = r.steps.get(date);
@@ -101,7 +111,12 @@ export function dayRow(
   const target = targetOf(date);
   const isToday = date === today;
   const label = isToday ? `Today · ${shortDay(date)}` : shortDay(date);
-  const extras = [workout ? 'workout' : null, steps != null ? `${groupThousands(steps)} steps` : null].filter(
+  const ml = r.water?.get(date);
+  const extras = [
+    workout ? 'workout' : null,
+    steps != null ? `${groupThousands(steps)} steps` : null,
+    water && ml != null && ml > 0 ? `${water(ml)} water` : null,
+  ].filter(
     (s): s is string => !!s,
   );
 

@@ -7,6 +7,40 @@
  * `{x}` marks a variable; fill it with hfmt().
  */
 export const healthCopy = {
+  // Scale weigh-ins (backlog P3, docs/superpowers/specs/2026-12-02-hc-weigh-ins-design.md; App 2)
+  'health.weight.title': 'Weight from your scale',
+  'health.weight.why': 'Weigh-ins a smart scale saves to Health Connect come in on their own. Ones you type still count, and never twice.',
+  'health.weight.from': 'Weight from: {app}',
+  'health.weight.fromNone': 'Weight from: the first app that saves a weigh-in',
+  'health.weight.denied': "Nokaru can't read your weight yet. Allow it in Health Connect.",
+  // QA 2 on #426: access revoked in Health Connect after turning it on
+  'health.weight.revoked': "Weight access was turned off in Health Connect, so Weight from your scale is off. Weigh-ins already here stay.",
+  'health.weight.via': 'via Health Connect',
+  'health.weight.pick': 'Weigh-ins come from',
+  'health.weight.isYou': 'Is this you?',
+  'health.weight.isYouBody': "This weigh-in is far from your trend. If someone else used the scale, it won't be saved.",
+  'health.weight.isYouRow': '{weight} at {time}',
+  'health.weight.yes': "Yes, it's me",
+  'health.weight.no': 'No',
+  'health.weight.on': 'On',
+  'health.weight.off': 'Off',
+  // Sleep nights (P7, docs/superpowers/specs/2026-12-02-sleep-app-design.md; App 2). No scores,
+  // colours or "debt" anywhere (Brief 2 §7)
+  'health.sleep.title': 'Sleep from your watch',
+  'health.sleep.why': 'How long you slept each night, as your watch or ring saves it to Health Connect. Read when the app is open.',
+  'health.sleep.from': 'Sleep from: {app}',
+  'health.sleep.fromAuto': "Sleep from: Health Connect's choice",
+  'health.sleep.auto': "Health Connect's choice",
+  'health.sleep.pick': 'Nights come from',
+  'health.sleep.denied': "Nokaru can't read your sleep yet. Allow it in Health Connect.",
+  'health.recovery.title': 'Recovery hint',
+  'health.recovery.why': 'On gym days, a quiet line when your overnight heart rate is above your usual or your HRV is below it. Read from Health Connect when the app is open; it stays on this phone.',
+  'health.recovery.learning': 'Learning your usual: {n} of 14 nights.',
+  'health.recovery.noData': 'No resting heart rate or HRV from your apps yet. The hint starts when one arrives.',
+  'health.recovery.ready': 'Comparing each night with your usual from {app}.',
+  'health.recovery.denied': "Nokaru can't read your resting heart rate or HRV yet. Allow either one in Health Connect.",
+  'health.recovery.revoked': 'Resting heart rate and HRV access were turned off in Health Connect, so the recovery hint is off.',
+  'health.sleep.revoked': 'Sleep access was turned off in Health Connect, so Sleep from your watch is off. Nights already here stay.',
   // Connect (Setup3-cover, Settings)
   // deck (kept: this phase reads steps only)
   'health.connect.title': 'Bring in your steps',
@@ -16,6 +50,9 @@ export const healthCopy = {
   'health.connect.read.steps': 'Steps',
   // deck
   'health.connect.read.steps.why': 'Your daily total, phone and watch combined',
+  // PM approved (#298; HC research #293, best-practices §11): on Android 14+, granting step
+  // access can turn on the phone's own step counting in Health Connect
+  'health.connect.read.steps.counting': "Allowing this may also turn on your phone's own step counting.",
   // PM ruling (PR 17), replacing the deck's mockup line: true whoever runs the server
   'health.connect.privacy': "Steps are saved to your Nokaru account. They're never sold or used for ads, and never sent to Google or Samsung.",
   // deck (the PM kept "Connect Health Connect")

@@ -2,8 +2,9 @@
  * Narrow screen queries (roadmap §3.6): one day, one row, or a capped list, with the
  * columns the screen shows. Never a whole table.
  */
-import { and, asc, between, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, between, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 
+import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import type { Db } from './db';
 import { dayOffs, mealEntries, outbox, savedMeals, weightEntries, type Slot } from './schema';
 
@@ -51,12 +52,55 @@ export function savedMealChips(db: Db, limit = 6) {
       proteinG: savedMeals.proteinG,
     })
     .from(savedMeals)
-    .where(isNull(savedMeals.deletedAt))
+    .where(and(isNull(savedMeals.deletedAt), isUsual))
     .orderBy(desc(savedMeals.updatedAt))
     .limit(limit)
     .all();
 }
 export type SavedMealChip = ReturnType<typeof savedMealChips>[number];
+
+/** A usual saved meal: `kind` null (every row from before leftovers) or 'usual'. */
+const isUsual = or(isNull(savedMeals.kind), eq(savedMeals.kind, 'usual'));
+
+/** "My usuals": live saved meals, most logged first, then most recently logged, then newest. */
+export function usualsList(db: Db) {
+  return db
+    .select()
+    .from(savedMeals)
+    .where(and(isNull(savedMeals.deletedAt), isUsual))
+    .orderBy(desc(savedMeals.useCount), sql`${savedMeals.lastUsedAt} IS NULL`, desc(savedMeals.lastUsedAt), desc(savedMeals.updatedAt))
+    .all();
+}
+export type UsualRow = ReturnType<typeof usualsList>[number];
+
+/** Live leftovers that haven't expired at `nowIso`, soonest to expire first (meal-finetune.md §G). */
+export function leftoversList(db: Db, nowIso: string) {
+  return db
+    .select()
+    .from(savedMeals)
+    .where(and(isNull(savedMeals.deletedAt), eq(savedMeals.kind, 'leftover'), gt(savedMeals.expiresAt, nowIso)))
+    .orderBy(asc(savedMeals.expiresAt))
+    .all();
+}
+export type LeftoverRow = ReturnType<typeof leftoversList>[number];
+
+/** One live saved meal, or undefined. */
+export function usualById(db: Db, clientId: string) {
+  return db
+    .select()
+    .from(savedMeals)
+    .where(and(eq(savedMeals.clientId, clientId), isNull(savedMeals.deletedAt)))
+    .get();
+}
+
+/** Each live meal's day and calories from `from` to `to` (inclusive): the Today weekly average (K1). */
+export function mealKcalBetween(db: Db, from: string, to: string): { localDate: string; calories: number | null }[] {
+  return db
+    .select({ localDate: mealEntries.localDate, calories: mealEntries.calories })
+    .from(mealEntries)
+    .where(and(isNull(mealEntries.deletedAt), between(mealEntries.localDate, from, to)))
+    .all();
+}
 
 /** The live day off on `localDate`, or undefined (one row: the live-unique index allows no more). */
 export function dayOffOn(db: Db, localDate: string) {
@@ -122,6 +166,8 @@ export function lastWeighIns(db: Db, limit = 7) {
       localDate: weightEntries.localDate,
       measuredAt: weightEntries.measuredAt,
       weightKg: weightEntries.weightKg,
+      // Health Connect imports are labelled (P3)
+      source: weightEntries.source,
     })
     .from(weightEntries)
     .where(isNull(weightEntries.deletedAt))
@@ -147,13 +193,17 @@ export interface OutboxCounts {
   offline: number;
 }
 
+const aheadList = () => `(${[...AHEAD_OF_SERVER].map((e) => `'${e}'`).join(', ')})`;
+
 /** The banner's counts, in one aggregate query over the (small) outbox. */
 export function outboxCounts(db: Db): OutboxCounts {
   const row = db
     .select({
       pending: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' then 1 else 0 end), 0)`,
       failed: sql<number>`coalesce(sum(case when ${outbox.status} = 'failed' then 1 else 0 end), 0)`,
-      retrying: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' and ${outbox.attempts} > 0 then 1 else 0 end), 0)`,
+      // A type ahead of the server whose last answer said the route isn't there (404/405/501) is
+      // waiting for the server, not failing: it stays out of "Sync failed, retrying" (Retry can't help)
+      retrying: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' and ${outbox.attempts} > 0 and not (${outbox.entity} in ${sql.raw(aheadList())} and coalesce(json_extract(${outbox.lastError}, '$.status'), 0) in ${sql.raw(`(${NOT_ON_SERVER_STATUSES.join(', ')})`)}) then 1 else 0 end), 0)`,
       offline: sql<number>`coalesce(sum(case when ${outbox.status} = 'pending' and json_extract(${outbox.lastError}, '$.kind') = 'offline' then 1 else 0 end), 0)`,
     })
     .from(outbox)

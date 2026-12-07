@@ -10,10 +10,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setClock } from '@/data/clock';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ClaudeAccessScreen } from '../ClaudeAccessScreen';
-import { claudeCopy, CONNECT_GUIDE_URL, relativeWhen } from '../copy';
+import { breakableHost, claudeCopy, CONNECT_GUIDE_URL, relativeWhen } from '../copy';
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
@@ -52,6 +53,9 @@ beforeEach(() => {
   secure.__store.clear();
   secure.__store.set('auth.token', 'test-token');
   setServerUrl('https://api.example.test');
+  resetAppConfig();
+  // The app config was just read (no refresh due): these tests count the connected-apps calls only
+  useAppConfig.setState({ fetchedAt: NOW });
   server = { sharing: true, apps: [], fail: false, calls: [] };
   (globalThis as { fetch: unknown }).fetch = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.toString());
@@ -98,10 +102,10 @@ describe('Claude access', () => {
   it('lists apps with when they connected and were last used, with the Bearer token', async () => {
     server.apps = [app('g1', { includeHealthConnect: true }), app('g2', { clientHost: 'mcp.example.org', verified: false, lastUsedAt: null })];
     await renderIt();
-    expect(await screen.findByText('claude.ai')).toBeOnTheScreen();
+    expect(await screen.findByText(breakableHost('claude.ai'))).toBeOnTheScreen();
     expect(screen.getByText('Connected Nov 28 · Last used 2 h ago')).toBeOnTheScreen();
     expect(screen.getByText('Verified app · Includes Health Connect data')).toBeOnTheScreen();
-    expect(screen.getByText('mcp.example.org')).toBeOnTheScreen();
+    expect(screen.getByText(breakableHost('mcp.example.org'))).toBeOnTheScreen();
     expect(screen.getByText('Connected Nov 28 · Not used yet')).toBeOnTheScreen();
     expect(server.calls[0]).toMatchObject({ method: 'GET', path: '/api/me/connected-apps', auth: 'Bearer test-token' });
   });
@@ -112,7 +116,7 @@ describe('Claude access', () => {
       { id: 'bad', clientHost: 42 },
     ];
     await renderIt();
-    await screen.findByText('claude.ai');
+    await screen.findByText(breakableHost('claude.ai'));
     const text = JSON.stringify(screen.toJSON());
     expect(text).not.toMatch(/SECRET/);
     expect(screen.queryByTestId('claude-app-bad')).toBeNull();
@@ -127,9 +131,9 @@ describe('Claude access', () => {
     expect(calls('DELETE')).toEqual([]);
     await fireEvent.press(screen.getByRole('button', { name: 'Disconnect claude.ai' }));
     await fireEvent.press(screen.getAllByRole('button', { name: 'Disconnect' }).pop()!);
-    await waitFor(() => expect(screen.queryByText('claude.ai')).toBeNull());
+    await waitFor(() => expect(screen.queryByText(breakableHost('claude.ai'))).toBeNull());
     expect(calls('DELETE').map((c) => c.path)).toEqual(['/api/me/connected-apps/g1']);
-    expect(screen.getByText('other.example')).toBeOnTheScreen();
+    expect(screen.getByText(breakableHost('other.example'))).toBeOnTheScreen();
   });
 
   it('Disconnect all shows only with two or more apps, asks first, then revokes all', async () => {
@@ -164,11 +168,36 @@ describe('Claude access', () => {
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     await renderIt();
     expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
-    expect(screen.getByTestId('claude-connector-url')).toHaveTextContent('https://api.example.test/api/end-users-mcp/mcp');
+    expect(screen.getByTestId('claude-connector-url')).toHaveTextContent('https://api.example.test/api/fitness/mcp');
     await fireEvent.press(screen.getByRole('link', { name: 'How to connect Claude, opens in your browser' }));
     expect(open).toHaveBeenCalledWith(CONNECT_GUIDE_URL);
     expect(CONNECT_GUIDE_URL).toBe('https://github.com/derrickmehaffy/nokaru/blob/main/docs/mcp-connect.md');
     open.mockRestore();
+  });
+
+  it("the connector address from the server's app config, when it sends a valid one", async () => {
+    useAppConfig.setState({ connectorUrl: 'https://api.example.test/api/fitness/mcp?v=2', fetchedAt: NOW });
+    await renderIt();
+    expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
+    expect(screen.getByTestId('claude-connector-url')).toHaveTextContent('https://api.example.test/api/fitness/mcp?v=2');
+  });
+
+  it('a sent address on another host is not shown: the built-in one is', async () => {
+    useAppConfig.setState({ connectorUrl: 'https://evil.example/mcp', fetchedAt: NOW });
+    await renderIt();
+    expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
+    expect(screen.getByTestId('claude-connector-url')).toHaveTextContent('https://api.example.test/api/fitness/mcp');
+  });
+
+  it("null from the server: says the connector isn't available here, and shows no address", async () => {
+    useAppConfig.setState({ connectorUrl: null, fetchedAt: NOW });
+    await renderIt();
+    expect(await screen.findByText('No apps connected')).toBeOnTheScreen();
+    expect(screen.getByTestId('claude-connector-off')).toHaveTextContent("The Claude connector isn't available on this server yet");
+    // The line above doesn't promise an address ("…with this address:")
+    expect(screen.getByText('You can connect Claude once the server turns the connector on.')).toBeOnTheScreen();
+    expect(screen.queryByText(claudeCopy['empty.body'])).toBeNull();
+    expect(screen.queryByTestId('claude-connector-url')).toBeNull();
   });
 
   it('a failed load says so and Try again reloads; a failed action keeps the sheet open with a message', async () => {
@@ -203,5 +232,13 @@ describe('Claude access', () => {
     expect(relativeWhen('2026-11-27T11:00:00.000Z', NOW)).toBe('3 days ago');
     // 10:00Z is Nov 1 everywhere from Honolulu (-10, 00:00) to Auckland (+13, 23:00)
     expect(relativeWhen('2026-11-01T10:00:00.000Z', NOW)).toBe('Nov 1');
+  });
+});
+
+describe('the connector address is read when due', () => {
+  it('opening the screen reads the app config when it is due, without a token', async () => {
+    useAppConfig.setState({ fetchedAt: null });
+    await renderIt();
+    await waitFor(() => expect(server.calls.some((c) => c.path === '/api/app-config' && c.auth === null)).toBe(true));
   });
 });

@@ -4,12 +4,12 @@ import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 
 /** The fictional sample user's profile. */
 const profileInput = {
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  sex: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 82,
-  startWeightKg: 100.244,
+  goalWeightKg: 50,
+  startWeightKg: 67.997,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: 150,
@@ -57,7 +57,7 @@ it('Member: PUT /api/me/profile with a valid ProfileInput → 200 and GET /api/m
   const body = MeResponse.parse(me.body);
   expect(body.role).toBe('Member');
   expect(body.profile).toEqual(saved);
-  expect(body.profile?.startWeightKg).toBe(100.244);
+  expect(body.profile?.startWeightKg).toBe(67.997);
 });
 
 it('PUT accepts the body wrapped in { data } too', async () => {

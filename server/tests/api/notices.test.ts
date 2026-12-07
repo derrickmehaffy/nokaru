@@ -24,7 +24,7 @@ beforeEach(async () => {
 const notice = (data: Record<string, unknown>) =>
   getStrapi()
     .documents(NOTICE as never)
-    .create({ data: { title: 'Planned maintenance', body: 'Sync pauses for 10 minutes.', kind: 'maintenance', important: false, startsAt: at(-HOUR), ...data } } as never) as Promise<{ documentId: string }>;
+    .create({ data: { title: 'Planned maintenance', body: 'Sync pauses for 10 minutes.', kind: 'maintenance', important: false, startsAt: at(-HOUR), ...data } } as never) as unknown as Promise<{ documentId: string }>;
 const list = (token = member.token) => request().get('/api/notices').set(as(token));
 
 describe('GET /api/notices', () => {
@@ -101,18 +101,60 @@ describe('the write rules (the same as the app’s zod)', () => {
 });
 
 describe('GET /api/app-config', () => {
-  it('anyone, signed in or not: { minVersionCode }, public for 5 minutes, no Set-Cookie', async () => {
+  it('anyone, signed in or not: { minVersionCode, connectorUrl }, public for 5 minutes, no Set-Cookie', async () => {
     const anon = await request().get('/api/app-config');
     expect(anon.status).toBe(200);
-    expect(anon.body).toEqual({ minVersionCode: null });
+    // No public URL in tests: the connector address is null
+    expect(anon.body).toEqual({ minVersionCode: null, myFoods: true, activities: true, gymHrPatch: true, userRecipes: true, recipeImportPhoto: true, recipeImportUrl: true, gymPlates: true, receiptPhoto: true, gpsDistance: true, sessionEffort: true, sleepNights: true, bodyMeasurements: true, gymRepeats: true, easedSets: true, targetsVersion: true, liveCommands: true, amountQuestions: true, stepRampCap: true, eatingDisorderSafe: true, mcpRecipesArea: true, mcpWater: true, mcpRecipes: true, pushupRung: true, connectorUrl: null });
     expect(anon.headers['cache-control']).toBe('public, max-age=300');
     expect(anon.headers['set-cookie']).toBeUndefined();
     await getStrapi().documents('api::app-config.app-config' as never).create({ data: { minVersionCode: 10200 } } as never);
     for (const token of [member.token, pending.token]) {
       const res = await request().get('/api/app-config').set(as(token));
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ minVersionCode: 10200 });
+      expect(res.body).toEqual({ minVersionCode: 10200, myFoods: true, activities: true, gymHrPatch: true, userRecipes: true, recipeImportPhoto: true, recipeImportUrl: true, gymPlates: true, receiptPhoto: true, gpsDistance: true, sessionEffort: true, sleepNights: true, bodyMeasurements: true, gymRepeats: true, easedSets: true, targetsVersion: true, liveCommands: true, amountQuestions: true, stepRampCap: true, eatingDisorderSafe: true, mcpRecipesArea: true, mcpWater: true, mcpRecipes: true, pushupRung: true, connectorUrl: null });
       expect(res.headers['cache-control']).toBe('public, max-age=300');
     }
+  });
+
+  describe('connectorUrl: the Claude connector\u2019s address, or null while it\u2019s off', () => {
+    const KEY = 'plugin::end-users-mcp.publicUrl';
+    const env = process.env.NODE_ENV;
+    let saved: unknown;
+    beforeEach(() => {
+      saved = getStrapi().config.get(KEY);
+    });
+    afterEach(() => {
+      getStrapi().config.set(KEY, saved);
+      process.env.NODE_ENV = env;
+    });
+
+    it('with an https public URL: that origin + /api/fitness/mcp, the same as the connector\u2019s own resource', async () => {
+      getStrapi().config.set(KEY, 'https://api.nokaru.app/');
+      process.env.NODE_ENV = 'production';
+      const res = await request().get('/api/app-config');
+      expect(res.body.connectorUrl).toBe('https://api.nokaru.app/api/fitness/mcp');
+      expect(res.headers['cache-control']).toBe('public, max-age=300');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      const prm = await request().get('/.well-known/oauth-protected-resource/api/fitness/mcp').set('Host', 'api.nokaru.app');
+      expect(prm.body.resource).toBe(res.body.connectorUrl);
+    });
+
+    it('never from the request: another Host gets the same answer (it\u2019s cached publicly)', async () => {
+      getStrapi().config.set(KEY, 'https://api.nokaru.app');
+      const res = await request().get('/api/app-config').set('Host', 'evil.example.test').set('X-Forwarded-Host', 'evil.example.test');
+      expect(res.body.connectorUrl).toBe('https://api.nokaru.app/api/fitness/mcp');
+    });
+
+    it('off in production (no https public URL, the 503 state): null, while the rest of the answer stands', async () => {
+      process.env.NODE_ENV = 'production';
+      for (const url of ['', 'http://api.nokaru.app']) {
+        getStrapi().config.set(KEY, url);
+        const res = await request().get('/api/app-config');
+        expect(res.status).toBe(200);
+        expect(res.body.connectorUrl).toBeNull();
+        expect(typeof res.body.minVersionCode === 'number' || res.body.minVersionCode === null).toBe(true);
+      }
+    });
   });
 });

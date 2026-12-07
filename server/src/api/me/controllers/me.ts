@@ -3,6 +3,7 @@ import { errors } from '@strapi/utils';
 import createError from 'http-errors';
 
 import { createAttemptLimiter } from '../../../lib/attempt-limiter';
+import { createSharedLimiter } from '../../../lib/shared-attempts';
 import { PROFILE_FIELDS, PROFILE_READ_FIELDS, stepsChangeOf, toProfile } from '../../../lib/profile';
 import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
 import { CALORIE_FLOOR } from '../../../shared/targets';
@@ -18,7 +19,7 @@ type Ctx = {
 type Engine = { verifyPassword(hash: string, plain: string): Promise<boolean>; revokeSessions(userId: string): Promise<void> };
 
 /** At most 5 wrong passwords per account per 15 minutes on `DELETE /api/me` (then 429). */
-export const deleteAttempts = createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+export const deleteAttempts = createSharedLimiter({ scope: 'delete-account', max: 5, windowMs: 15 * 60 * 1000 }, createAttemptLimiter({ max: 5, windowMs: 15 * 60 * 1000 }));
 
 /** One message for every refusal of the password, whatever the reason. */
 const NOT_VERIFIED = 'Your password could not be verified';
@@ -28,6 +29,11 @@ const signedIn = (ctx: Ctx) => {
   if (!user?.documentId) throw new errors.UnauthorizedError();
   return user;
 };
+
+/** Profile keys only the server writes (profile.md `pushupRungBy`): dropped from an app write, never refused. */
+const SERVER_OWNED = ['pushupRungBy'];
+const withoutServerOwned = (input: unknown): unknown =>
+  input && typeof input === 'object' && !Array.isArray(input) ? Object.fromEntries(Object.entries(input).filter(([k]) => !SERVER_OWNED.includes(k))) : input;
 
 const roleOf = (roles: Array<{ name: string }> = []): MeResponse['role'] =>
   roles.some((r) => r.name === 'Member') ? 'Member' : 'Pending';
@@ -70,9 +76,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           issues: [{ path: ['password'], message: 'Required', code: 'custom' }],
         });
       }
-      // Counted before the check runs (one synchronous step), forgiven on success: concurrent wrong
-      // passwords can't all pass the limit while the first is still being verified
-      if (!deleteAttempts.consume(user.documentId)) {
+      // Counted before the check runs (an atomic check-and-count, shared by every instance: SEC-064),
+      // forgiven on success: concurrent wrong passwords can't all pass while the first is verified
+      if (!(await deleteAttempts.consume(user.documentId))) {
         throw createError(429, 'Too many attempts: try again later', { details: { code: 'too_many_attempts' } });
       }
 
@@ -83,7 +89,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       })) as { password: string | null } | null;
       const ok = !!credential?.password && (await engine.verifyPassword(credential.password, password));
       if (!ok) throw createError(403, NOT_VERIFIED, { details: { code: 'password_not_verified' } });
-      deleteAttempts.reset(user.documentId);
+      await deleteAttempts.reset(user.documentId);
 
       await engine.revokeSessions(user.documentId);
       await strapi.plugin('end-users').service('user').delete(user.documentId);
@@ -101,7 +107,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const raw = ctx.request.body as Record<string, unknown> | undefined;
       const input = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw;
 
-      const parsed = ProfilePatchInput.safeParse(input ?? {});
+      // pushupRungBy (profile.md) is server-owned: a PATCH that sends it has it ignored, not refused,
+      // as a PUT drops it; the rest of the patch applies
+      const parsed = ProfilePatchInput.safeParse(withoutServerOwned(input ?? {}));
       if (!parsed.success) {
         throw new errors.ValidationError('Invalid profile', {
           issues: parsed.error.issues.map(({ path, message, code }) => ({ path, message, code })),
@@ -131,6 +139,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if ('favoriteRecipes' in patch) data.favoriteRecipes = patch.favoriteRecipes ?? [];
       if ('hiddenRecipes' in patch) data.hiddenRecipes = [...new Set((patch.hiddenRecipes as string[] | null | undefined) ?? [])];
       Object.assign(data, stepsChangeOf(current, patch));
+      // The app's write of the rung is now the latest: Claude's marker goes
+      if ('pushupRung' in patch) data.pushupRungBy = null;
       const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
       ctx.body = toProfile(row, { complete: true });
     },
@@ -154,9 +164,17 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       data.favoriteRecipes = parsed.data.favoriteRecipes ?? [];
       // Medication mode (S-CI3) is safety-relevant: an app that doesn't send it (an older release)
       // leaves it as it is, rather than turning it off
-      for (const f of ['medicationMode', 'medicationStartDate'] as const) {
+      // The water goal: an app that doesn't send it (1.3.0 and older) leaves it as it is
+      // targetsVersion (targets-v2.md): only a write that carries it changes it, so an older app's
+      // PUT never puts the user back on version 1; null clears it
+      // stepRampCap (profile.md): the same, so an older app's PUT keeps the user's ceiling
+      // eatingDisorderSafe (profile.md): the same; an older app's PUT never turns it off
+      // pushupRung (profile.md): the same, so an older app's PUT keeps the rung; a PUT that sends it
+      // (null included) is the app's write, so Claude's marker goes
+      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe', 'pushupRung'] as const) {
         if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
       }
+      if ('pushupRung' in data) data.pushupRungBy = null;
       // "Not for me" (REC-04): an app that doesn't send it (an older release) never wipes the list
       if (Array.isArray(parsed.data.hiddenRecipes)) data.hiddenRecipes = [...new Set(parsed.data.hiddenRecipes)];
       else delete data.hiddenRecipes;

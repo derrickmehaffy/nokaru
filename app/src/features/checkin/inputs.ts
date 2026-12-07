@@ -43,6 +43,7 @@ import {
 import type { Db } from '@/data/db';
 import * as queries from '@/data/queries';
 import { dayOffs, mealEntries } from '@/data/schema';
+import { activitiesBetween } from '@/features/activity/minutes';
 import { workoutSessions } from '@/features/gym/schema';
 import { addDays, mondayOf } from './week';
 
@@ -58,7 +59,7 @@ export interface PastCheckIn {
   weekOf: string;
   weekNo: number;
   /**
-   * The device-local date it was completed (`completedAt` in the device's zone), or null when it
+   * The local date it was completed (`completedAt` in the profile's zone), or null when it
    * was opened but not completed. An accepted change dates from here, or from `weekOf` if null;
    * a decline always dates from `weekOf` (the 14-day cooldown counts from the check-in's Monday).
    */
@@ -92,7 +93,11 @@ export interface CheckInHistory {
   lastCompletedWeekOf(): string | null;
 }
 
-/** Days with step data in a date range (`daily_steps` from PR 13). A missing day has no data. */
+/**
+ * Days with step data in a date range (`daily_steps` from PR 13). A missing day has no data. The
+ * rows keep the phone's days (PM ruling) and are matched by their stored `localDate` as-is; the
+ * range comes from the check-in's weeks, never from the device clock.
+ */
 export interface StepsSource {
   daysBetween(from: string, to: string): readonly { localDate: string; steps: number }[];
 }
@@ -107,11 +112,11 @@ export interface CheckInStats {
   proteinDays: { reached: number; of: number };
   /** Over the days with step data; null without any (or without step data at all). */
   avgSteps: number | null;
-  /** The week's cardio minutes (information only). */
+  /** The week's cardio minutes, plus ad-hoc workouts' moving time (information only). */
   activeMinutes: number;
   /** Sessions with a done working set. */
   strength: number;
-  /** Cardio-only sessions. */
+  /** Cardio-only sessions, plus ad-hoc workouts (timed here or imported). */
   bonus: number;
   /** Days with a meal or a day off (A15). */
   loggedDays: number;
@@ -139,7 +144,7 @@ export interface CheckInInputs {
 }
 
 export interface AssembleArgs {
-  /** Device-local today. */
+  /** The profile's today (profileToday). */
   today: string;
   profile: Profile;
   /** `calories`: the current daily target (the profile's override, else computed); `tdee`, `proteinG` as computed. */
@@ -368,6 +373,13 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     if (s.sets.some((x) => x.done && !x.warmup)) strength += 1;
     else if (minutes > 0) bonus += 1;
   }
+  // Ad-hoc workouts (1.4.0, timed here or imported): each one a bonus session, its moving time active
+  let activitySeconds = 0;
+  for (const w of activitiesBetween(db, date(7 * (n - 1) + 1), statsTo)) {
+    bonus += 1;
+    activitySeconds += w.movingSeconds;
+  }
+  activeMinutes += activitySeconds / 60;
 
   // Steps: only with step data (PR 13)
   const stepsTarget = a.steps ? (profile.stepsTarget ?? null) : null;
@@ -404,6 +416,8 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
         weeksAtCurrentTarget: th.weeksAtCurrentTarget,
         medicationMode: a.medicationMode,
         lastTwoWeeks: n >= 2 ? [stepWeek(n - 1), thisWeek] : [thisWeek],
+        // The user's ceiling (Research #522 S3, profile.md `stepRampCap`); left out, the default 8,000
+        ...(profile.stepRampCap != null ? { cap: profile.stepRampCap } : {}),
       };
     }
   }
@@ -440,6 +454,9 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       ...(rampResult
         ? { stepRampAction: rampResult.action, stepsTwoWeekAvg: 'twoWeekAvg' in rampResult ? rampResult.twoWeekAvg : null }
         : {}),
+      // Research #525 A1: at or below the goal, a slow or gaining week never offers a cut or more steps
+      goalWeightKg: profile.goalWeightKg,
+      trendKg: current,
     },
     steps: { baseline, ramp },
     stats: {

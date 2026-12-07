@@ -46,6 +46,12 @@
       "type": "boolean",
       "default": false
     },
+    "areas": {
+      "type": "json"
+    },
+    "ceiling": {
+      "type": "json"
+    },
     "lastUsedAt": {
       "type": "datetime"
     },
@@ -58,6 +64,10 @@
     },
     "consentedAt": {
       "type": "datetime"
+    },
+    "connector": {
+      "type": "string",
+      "maxLength": 16
     }
   },
   "indexes": [

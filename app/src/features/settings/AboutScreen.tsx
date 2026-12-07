@@ -4,13 +4,14 @@ import { useRouter } from 'expo-router';
 
 import { BrandMark } from '@/auth/ui/kit';
 import { TAPS_TO_UNLOCK, tapToast, useDevOptions } from '@/state/devOptions';
-import { hostOf, resolveServerUrl, useServerUrl } from '@/state/serverUrl';
+import { hostOf, isNoServer, NO_SERVER_LABEL, resolveServerUrl, useServerUrl } from '@/state/serverUrl';
 import { useTheme } from '@/theme/ThemeProvider';
 import { caption, label } from '@/theme/type';
 import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { NoticesList } from '@/features/notices/NoticeBanner';
 import { NoticeAlertsRow } from '@/features/notices/NoticeAlertsRow';
 import { noticesCopy } from '@/features/notices/copy';
+import { DataSources } from '@/features/foods/barcode/DataSources';
 import { appVersionLabel, buildCommit } from './appInfo';
 import { Row, Section, SettingsScreen, Toast } from './ui';
 
@@ -56,7 +57,11 @@ export function AboutScreen({ clock = Date.now }: { clock?: () => number }) {
           chevron={false}
           accessibilityLabel={`Version ${version}, build ${buildCommit()}`}
         />
-        <Row icon="dns" title="Server" sub={`Connected to ${hostOf(resolveServerUrl(stored))}`} />
+        <Row
+          icon="dns"
+          title="Server"
+          sub={isNoServer(resolveServerUrl(stored)) ? NO_SERVER_LABEL : `Connected to ${hostOf(resolveServerUrl(stored))}`}
+        />
         <Row
           icon="description"
           title="Open-source licences"
@@ -67,6 +72,8 @@ export function AboutScreen({ clock = Date.now }: { clock?: () => number }) {
           <Row icon="code" title="Developer options" onPress={() => router.push('/settings/developer')} last />
         ) : null}
       </Section>
+      {/* Barcode lookups use Open Food Facts (ODbL attribution, barcode-lookup.md §1; Build: App 3) */}
+      <DataSources />
       <View style={{ gap: 8 }}>
         <Text accessibilityRole="header" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
           {noticesCopy['section.title']}

@@ -1,0 +1,30 @@
+# Log a weigh-in on Progress; it shows under Recent weigh-ins.
+appId: ${APP_ID}
+name: Log weight
+# smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
+tags:
+  - writes
+  - signed-in
+---
+- runFlow: common/launch.yaml
+- runFlow:
+    when:
+      visible: "Sign in"
+    file: common/sign-in.yaml
+- openLink: "nokaru:///progress"
+- extendedWaitUntil:
+    visible:
+      id: "progress"
+    timeout: 20000
+- tapOn: "Weight in (pounds|kilograms)"
+- inputText: "180.4"
+- tapOn: "Save weight"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Recent weigh-ins"
+    direction: DOWN
+    timeout: 20000
+- scrollUntilVisible:
+    element: ".*180\\.4 lb.*"
+    direction: DOWN
+    timeout: 10000

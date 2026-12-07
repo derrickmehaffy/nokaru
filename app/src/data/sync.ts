@@ -16,6 +16,8 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
+import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
 import { ApiError, type ApiErrorKind } from '../api/client';
@@ -36,10 +38,14 @@ import {
 } from './outbox';
 import { backfillRefs, keepRefs, rekeyRefs, resolveRefs } from './refs';
 import { applyPendingRekeys, recordRekey } from './rekeyMap';
+import { deleteQueuedPhoto, readQueuedPhoto, sweepQueuedPhotos } from './photoFiles';
 import { hasPulled } from './syncMarks';
+import Storage from 'expo-sqlite/kv-store';
+
 import { dayOffs, outbox, syncState, type EntityName } from './schema';
 import { checkInCarryOver } from '../features/checkin/merge';
 import { dailyStepsCarryOver } from '../features/health/merge';
+import { activitySessions } from '../features/activity/schema';
 
 /** Features register re-key follow-ups here (re-exported; it lives in rekeyMap.ts). */
 export { onRekey, type RekeyHook } from './rekeyMap';
@@ -59,6 +65,12 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   workout_sessions: 'workout-sessions',
   check_ins: 'check-ins',
   daily_steps: 'daily-steps',
+  water_entries: 'water-entries',
+  my_foods: 'my-foods',
+  activity_sessions: 'activity-sessions',
+  user_recipes: 'user-recipes',
+  sleep_nights: 'sleep-nights',
+  body_measurements: 'body-measurements',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -72,8 +84,51 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'gyms',
   'workout_sessions',
   'daily_steps',
+  'water_entries',
+  'my_foods',
+  'activity_sessions',
+  'user_recipes',
+  'sleep_nights',
+  'body_measurements',
   'check_ins',
 ];
+/**
+ * Types the app ships before the server has them (a draft contract): while their path answers 404
+ * the type doesn't exist yet. A create stays pending (backoff, no failure) and the pull is skipped
+ * quietly, so nothing is lost and nothing is reported; once the server lands they sync. Water
+ * entries (docs/contracts/water.md, draft) until the server builds `water-entries`.
+ */
+export { AHEAD_OF_SERVER } from './ahead';
+
+/**
+ * Entities a server has only when it announces a flag: until then they aren't pulled at all, and
+ * their queued ops stay pending, unsent and untouched (an older server would answer 404 to every
+ * request). Kept apart from AHEAD_OF_SERVER, which still covers a server that announces the flag
+ * but answers 404 anyway.
+ *  - `user_recipes`: app-config `userRecipes` (user-recipes.md §7; QA 2: a 1.4 server got a 404
+ *    pull on every sync).
+ *  - `sleep_nights`: app-config `sleepNights` (sleep.md §5).
+ *  - `body_measurements`: app-config `bodyMeasurements` (body-measurements.md, P10).
+ */
+const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
+  user_recipes: serverHasUserRecipes,
+  sleep_nights: serverHasSleepNights,
+  body_measurements: serverHasBodyMeasurements,
+};
+/** The server doesn't announce this entity: no request for it now. */
+export const entityOff = (entity: EntityName): boolean => {
+  const on = ENTITY_FLAGS[entity];
+  return on !== undefined && !on();
+};
+
+/**
+ * A server without the type's route: Strapi answers 404, or 405 when another route shares the
+ * path (seen on a real server: POST → 405, Allow: HEAD, GET), and a proxy may say 501.
+ */
+const NOT_ON_SERVER: ReadonlySet<number> = new Set(NOT_ON_SERVER_STATUSES);
+export const notOnServer = (entity: string, e: unknown): boolean =>
+  AHEAD_OF_SERVER.has(entity as EntityName) && e instanceof ApiError && e.status !== undefined && NOT_ON_SERVER.has(e.status);
+
 /** Keyset page size: pagination[limit] (the server guarantees maxLimit ≥ 200). */
 export const PULL_PAGE_SIZE = 200;
 
@@ -81,12 +136,9 @@ export const PULL_PAGE_SIZE = 200;
  * Local columns the server doesn't have. They are never requested in `fields[]`, never
  * sent in bodies (the server answers 400 "Invalid key" for unknown attributes), and a
  * pulled or acked row never overwrites them.
- *  - meal `label`: arrives on the server with camera capture (roadmap 1b); remove the
- *    entry then;
  *  - session `gymClientId`: device-only for good (refs.ts REF_KEEP_COLUMNS, backfill).
  */
 export const LOCAL_ONLY_FIELDS: Partial<Record<EntityName, readonly string[]>> = {
-  meal_entries: ['label'],
   workout_sessions: ['gymClientId'],
 };
 
@@ -102,17 +154,100 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
   ]),
 ) as unknown as Record<EntityName, readonly string[]>;
 
+/**
+ * Columns the app stores but sends and requests only while the server announces them (an app-config
+ * flag): an older or self-hosted server would refuse the unknown key in a body or in `fields[]`.
+ * Off, the key is left out of both (never sent as null), and a pull without it keeps the local
+ * value (pickColumns takes only the keys a row has). Turning a flag on changes `fields[]`, so the
+ * next pull reads every row again (resetCursorIfFieldsChanged).
+ *  - gym `plates`: app-config `gymPlates` (gym.md "Plates").
+ *  - meal `photoKind`: app-config `receiptPhoto` (photo.md, "Receipt photos"). Accepted (QA 1): a
+ *    receipt meal saved with the flag on but sent after it went off (a server switch or downgrade
+ *    in between) is created without `photoKind`: kept as a photo meal, only the mark is lost.
+ *  - workout `distanceSource`: app-config `gpsDistance` (activity.md §1a).
+ *  - gym session `repeatOf`, `routineId`, `routineName`: app-config `gymRepeats` (gym-repeats.md §6).
+ *    A repeat saved while the flag is off keeps `repeatOf` on this phone only: its create goes
+ *    without it, and a later flag-on doesn't re-send it (the server then shows a plain session).
+ */
+const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => boolean>>>> = {
+  gyms: { plates: serverHasGymPlates },
+  meal_entries: { photoKind: serverHasReceiptPhoto },
+  // Not local columns: the server keeps them through edits that omit them (foods-barcode.md §4)
+  my_foods: { barcode: serverHasBarcodeLookup, dataSource: serverHasBarcodeLookup },
+  // distanceSource: GPS distance (activity.md §1a); effort: a session's rating (session-effort.md §3);
+  // repeatOf, routineId, routineName: a repeat or routine session (gym-repeats.md §4, §6).
+  // A pull without a key keeps the local value
+  workout_sessions: { effort: serverHasSessionEffort, repeatOf: serverHasGymRepeats, routineId: serverHasGymRepeats, routineName: serverHasGymRepeats },
+  activity_sessions: { distanceSource: serverHasGpsDistance, effort: serverHasSessionEffort },
+  // Source: where a recipe came from (recipe-import.md §1). Off, a recipe keeps its Source on this phone only.
+  // addedBy: Claude added it (mcp-recipes.md §4); a server without the tools refuses the key in fields[]
+  user_recipes: { source: serverHasRecipeSource, addedBy: () => serverHasUserRecipes() && serverHasMcpRecipes() },
+};
+const flaggedOff = (entity: EntityName, key: string): boolean => {
+  const on = FLAGGED_FIELDS[entity]?.[key];
+  return on !== undefined && !on();
+};
+
+/** The `fields[]` a request sends now: ENTITY_FIELDS without the flagged fields the server hasn't announced. */
+export const requestFields = (entity: EntityName): readonly string[] => ENTITY_FIELDS[entity].filter((f) => !flaggedOff(entity, f));
+
 /** A push body without the local-only keys. */
 function serverData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
   const localOnly = LOCAL_ONLY_FIELDS[entity];
-  if (!localOnly) return data;
+  if (!localOnly && !(PHOTO_FILE in data)) return data;
   const out = { ...data };
-  for (const k of localOnly) delete out[k];
+  for (const k of localOnly ?? []) delete out[k];
+  // The queued photo's local path: the photo itself goes as the request's image, never in data
+  delete out[PHOTO_FILE];
   return out;
 }
 
+/**
+ * What goes out for a push: serverData, plus meal items' My foods fields (my-foods.md §3, §6):
+ * `perServing` is server-owned and never sent; `food` and `nutrients` only to a server that
+ * announces `myFoods` (an older one would drop them, or a stricter one refuse them).
+ */
+function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
+  let out = serverData(entity, data);
+  const flagged = FLAGGED_FIELDS[entity];
+  if (flagged && Object.keys(flagged).some((k) => k in out && flaggedOff(entity, k))) {
+    out = { ...out };
+    for (const k of Object.keys(flagged)) if (flaggedOff(entity, k)) delete out[k];
+  }
+  if (entity !== 'meal_entries' || !Array.isArray(out.items)) return out;
+  const myFoods = serverHasMyFoods();
+  const amountQuestions = serverHasAmountQuestions();
+  out.items = (out.items as Record<string, unknown>[]).map((it) => {
+    if (!it || typeof it !== 'object') return it;
+    // amountGuess (portion-questions.md §3) only to a server that announces amountQuestions
+    const { perServing: _p, food, nutrients, amountGuess, ...rest } = it;
+    const guess = amountQuestions && amountGuess !== undefined ? { amountGuess } : {};
+    return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}), ...guess } : { ...rest, ...guess };
+  });
+  return out;
+}
+
+/**
+ * A meal queued with its photo while offline (camera contract): the create's payload holds the
+ * photo's local file (data/photoFiles.ts), and is sent as `POST /api/meal-entries/photo`
+ * (multipart, `mode=meal`), so the server estimates it from the photo and keeps a thumbnail.
+ */
+export const PHOTO_FILE = 'photoFile';
+/** A photo create waits on the model: as long as a preview read (features/meal/labelPhoto.ts). */
+const PHOTO_TIMEOUT_MS = 60_000;
+
+function photoCreateBody(o: OpRow, jpeg: Uint8Array): FormData {
+  const form = new FormData();
+  form.append('mode', 'meal');
+  // As a JSON push would send it (#319's pushData: no perServing; food and nutrients only with myFoods)
+  form.append('data', json({ clientId: o.clientId, ...pushData('meal_entries', o.payload) }));
+  // expo/fetch sends a part with name, type and bytes() as a file (#277)
+  form.append('image', { name: 'meal.jpg', type: 'image/jpeg', bytes: async () => jpeg } as unknown as Blob);
+  return form;
+}
+
 type Params = [string, string][];
-const fieldParams = (entity: EntityName): Params => ENTITY_FIELDS[entity].map((f, i) => [`fields[${i}]`, f]);
+const fieldParams = (entity: EntityName): Params => requestFields(entity).map((f, i) => [`fields[${i}]`, f]);
 const encode = (params: Params) =>
   params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 export const MAX_BACKOFF_MS = 300_000;
@@ -144,10 +279,13 @@ export class SyncLoopGuardError extends Error {
 /** Server-owned meal fields: a null in our payload never "disagrees" with the server's value. */
 const SERVER_COMPUTED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['calories', 'proteinG', 'items'],
+  // A recipe saved without numbers gets them from the estimator (user-recipes.md §3)
+  user_recipes: ['caloriesPerServing', 'proteinPerServing'],
 };
 /** Never re-sent after a 409: the server alone sets these (contract: ignored on writes). */
 const SERVER_OWNED: Partial<Record<EntityName, readonly string[]>> = {
   meal_entries: ['estimateStatus', 'estimateError', 'notes'],
+  user_recipes: ['estimate', 'addedBy'],
 };
 
 export interface FlushResult {
@@ -343,11 +481,17 @@ const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clie
  * features/checkin/schema.ts). A live server row can clash with a different live local
  * row on these.
  */
-const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf'>> = {
+const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf' | 'hcRecordId'>> = {
   day_offs: 'localDate',
   weight_entries: 'externalId',
   check_ins: 'weekOf',
   daily_steps: 'localDate',
+  // One live row per Health Connect record (docs/contracts/activity.md §1); merges: activityClash
+  activity_sessions: 'hcRecordId',
+  // One live row per night (sleep.md §1): a 409 already_exists is adopted; the next re-read updates it
+  sleep_nights: 'localDate',
+  // One live row per day (body-measurements.md §1): a 409 already_exists is adopted
+  body_measurements: 'localDate',
 };
 
 type Row = Record<string, unknown>;
@@ -414,6 +558,11 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     .get() as (Row & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
 
+  if (entity === 'activity_sessions') {
+    const decided = activityClash(db, srv, rival, value as string);
+    if (decided) return decided;
+  }
+
   // Both rows are on the server: keep the lower documentId, the same choice on every device,
   // so two devices pulling each other's row in crossed order can't each delete the one they
   // keep (docs/contracts/sync.md; the clash is otherwise decided by which row is local).
@@ -421,6 +570,13 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     return { kind: 'rivalKept', rivalClientId: rival.clientId, carry: CLASH_CARRY[entity]?.(srv, rival) ?? null };
   }
 
+  removeRival(db, entity, rival);
+  return { kind: 'serverKept', carry: CLASH_CARRY[entity]?.(rival, srv) ?? null };
+}
+
+/** The losing local row goes: dropped with its ops if it never reached the server, else tombstoned everywhere. */
+function removeRival(db: Db, entity: EntityName, rival: { clientId: string; documentId: string | null }): void {
+  const table = ENTITY_TABLES[entity] as typeof dayOffs;
   const rivalOps = db
     .select()
     .from(outbox)
@@ -435,7 +591,54 @@ function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, c
     // It may be on the server: never hard-delete it; tombstone it everywhere.
     enqueueInTx(db, { entity: entity as PushEntity, clientId: rival.clientId, op: 'delete' });
   }
-  return { kind: 'serverKept', carry: CLASH_CARRY[entity]?.(rival, srv) ?? null };
+}
+
+/**
+ * Two live activity rows hold one Health Connect record (docs/contracts/activity.md §3). A Nokaru
+ * workout always beats an import (never the documentId tiebreak, which could delete a workout):
+ *  - a local Nokaru workout (merging the record) and a pulled import row: the import row is
+ *    stored tombstoned with its delete queued, and the merge goes ahead;
+ *  - a pulled Nokaru workout (another phone merged the record into it) and a local Nokaru
+ *    workout merging it too: ours drops the merge (its hcRecordId and hcOrigin), keeping its
+ *    own numbers, and both workouts stay;
+ *  - a pulled Nokaru workout and a local import row: the import row goes;
+ * Two imports fall through to the generic rule (one kept on every device).
+ */
+function activityClash(db: Db, srv: ServerEntity, rival: Row & { clientId: string; documentId: string | null }, recordId: string): Clash | null {
+  const ours = rival.source;
+  const theirs = srv.source;
+  if (ours === 'nokaru' && theirs === 'health_connect') return { kind: 'rivalKept', rivalClientId: rival.clientId, carry: null };
+  if (ours === 'nokaru' && theirs === 'nokaru') {
+    dropActivityMerge(db, rival.clientId, recordId);
+    return { kind: 'none' };
+  }
+  if (ours === 'health_connect' && theirs === 'nokaru') {
+    removeRival(db, 'activity_sessions', rival);
+    return { kind: 'serverKept', carry: null };
+  }
+  return null;
+}
+
+const MERGE_KEYS = ['hcRecordId', 'hcOrigin'] as const;
+
+/** Takes a merge back on one Nokaru workout: its hcRecordId/hcOrigin locally and in its queued ops. */
+function dropActivityMerge(db: Db, clientId: string, recordId: string): void {
+  db.update(activitySessions)
+    .set({ hcRecordId: null, hcOrigin: null })
+    .where(and(eq(activitySessions.clientId, clientId), eq(activitySessions.hcRecordId, recordId)))
+    .run();
+  const ops = db
+    .select()
+    .from(outbox)
+    .where(and(eq(outbox.entity, 'activity_sessions'), eq(outbox.clientId, clientId)))
+    .all();
+  for (const o of ops) {
+    if (o.op === 'delete' || o.payload?.hcRecordId !== recordId) continue;
+    const payload = { ...o.payload };
+    for (const k of MERGE_KEYS) delete payload[k];
+    if (o.op === 'update' && Object.keys(payload).length === 0) db.delete(outbox).where(eq(outbox.id, o.id)).run();
+    else db.update(outbox).set({ payload }).where(eq(outbox.id, o.id)).run();
+  }
 }
 
 /**
@@ -473,9 +676,23 @@ function settleCreate(tx: Db, entity: PushEntity, op: OpRow, srv: ServerEntity):
  * doesn't re-POST it. This is generic: every per-user entity goes through here.
  * Returns true when it enqueued ops (the caller emits onEnqueued after commit).
  */
+/**
+ * A row stored before the server had an attribute answers `null` for it (Strapi fills defaults
+ * only on new writes), e.g. a meal's `estimateExact` or a saved meal's `useCount`. A local column
+ * that is NOT NULL with a default can't hold that: the null is dropped, so an insert takes the
+ * default and an update keeps the local value.
+ */
+function withoutNullDefaults(table: (typeof ENTITY_TABLES)[EntityName], fields: Record<string, unknown>): Record<string, unknown> {
+  const cols = getTableColumns(table) as Record<string, { notNull: boolean; hasDefault: boolean }>;
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null && cols[key]?.notNull && cols[key]?.hasDefault) delete fields[key];
+  }
+  return fields;
+}
+
 function applyServerRow(db: Db, entity: EntityName, srv: ServerEntity): boolean {
   const table = ENTITY_TABLES[entity];
-  const fields = serverData(entity, pickColumns(table, srv));
+  const fields = withoutNullDefaults(table, serverData(entity, pickColumns(table, srv)));
   fields.deletedAt = srv.deletedAt ?? null;
 
   const local =
@@ -590,6 +807,8 @@ export function resetSyncRuntime(): void {
  *    reconnect trigger retries at once)
  *  - server (5xx): stop; op kept with attempts+1 and backoff
  *  - 404 on PUT (the row is gone or not the caller's): the op moves to 'failed'; continue
+ *  - any server answer (404/405/5xx…) for an AHEAD_OF_SERVER type: op kept pending with
+ *    backoff and skipped; the flush continues (it can never block the other ops)
  *  - unauthorized (401): stop; ops kept, attempts untouched, session.expired = true
  *  - forbidden (403): stop; ops kept, attempts untouched, opts.onForbidden()
  *  - invalid (400) / unexpected conflict on PUT: the op moves to 'failed' (lastError,
@@ -627,6 +846,8 @@ function flushIn(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushRe
 
 async function runFlush(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<FlushResult> {
   const remaining = () => db.select({ id: outbox.id }).from(outbox).all().length;
+  // Photos whose meal is no longer queued (sent and answered 409, discarded, wiped) are deleted
+  sweepQueuedPhotos(new Set(db.select({ clientId: outbox.clientId }).from(outbox).where(and(eq(outbox.entity, 'meal_entries'), eq(outbox.op, 'create'))).all().map((r) => r.clientId)));
   let sent = 0;
   try {
     checkpoint(run);
@@ -657,7 +878,8 @@ async function flushOps(
     for (const o of listOps(db)) {
       const key = opKey(o);
       if (blocked.has(key)) continue;
-      if (o.status === 'failed' || processed.has(o.id) || (o.nextAttemptAt && Date.parse(o.nextAttemptAt) > t)) {
+      // Failed, done, backing off, or an entity the server doesn't announce (kept pending as is)
+      if (o.status === 'failed' || processed.has(o.id) || (o.nextAttemptAt && Date.parse(o.nextAttemptAt) > t) || entityOff(o.entity as EntityName)) {
         blocked.add(key);
         continue;
       }
@@ -713,27 +935,47 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
       // Committed before the request: from here on the server may have the row.
       if (!o.sentAt) db.update(outbox).set({ sentAt: nowIso() }).where(eq(outbox.id, o.id)).run();
       let res: One;
+      const photoFile = entity === 'meal_entries' && typeof o.payload[PHOTO_FILE] === 'string' ? (o.payload[PHOTO_FILE] as string) : null;
+      // A missing photo (deleted meanwhile) sends the meal as typed: estimated from its description
+      // Read by the op's own clientId: the path in the payload is only a marker (security on #312)
+      const photo = photoFile ? readQueuedPhoto(o.clientId) : null;
       try {
-        res = await call<One>(run, api, `${base}?${encode(fieldParams(entity))}`, {
-          method: 'POST',
-          body: json({ data: serverData(entity, o.payload) }),
-        });
+        res = photo
+          ? await call<One>(run, api, '/api/meal-entries/photo', { method: 'POST', body: photoCreateBody(o, photo), timeoutMs: PHOTO_TIMEOUT_MS } as RequestInit)
+          : await call<One>(run, api, `${base}?${encode(fieldParams(entity))}`, {
+              method: 'POST',
+              body: json({ data: pushData(entity, o.payload) }),
+            });
       } catch (e) {
         if (!(e instanceof ApiError) || e.kind !== 'conflict') throw e;
         const taken = alreadyExists(entity, e);
+        // A Nokaru workout created with a merged record (timed and merged offline): it's never
+        // adopted away for an import row holding that record, the import row goes (activity.md §3)
+        if (taken?.field === 'hcRecordId' && entity === 'activity_sessions' && o.payload.source === 'nokaru' && typeof o.payload.hcRecordId === 'string') {
+          return await resolveActivityMerge(db, api, o, base, run, taken.documentId);
+        }
         if (taken) return await adoptExisting(db, api, o, base, run, taken);
         return await resolveConflict(db, api, o, base, run);
       }
+      // Sent: the photo is on the server now (or there was none to send)
+      if (photoFile) deleteQueuedPhoto(o.clientId);
       return finishCreate(db, o.id, entity, res.data, sentSnapshot);
     }
 
     const documentId = localDocumentId(db, entity, o.clientId);
     if (!documentId) return 'wait'; // its create hasn't been acked yet
     const data = o.op === 'delete' ? { deletedAt: o.payload.deletedAt } : withoutImmutable(o.payload);
-    const res = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
-      method: 'PUT',
-      body: json({ data: serverData(entity, data) }),
-    });
+    let res: One;
+    try {
+      res = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams(entity))}`, {
+        method: 'PUT',
+        body: json({ data: pushData(entity, data) }),
+      });
+    } catch (e) {
+      const taken = entity === 'activity_sessions' && o.op === 'update' && e instanceof ApiError && e.kind === 'conflict' ? alreadyExists(entity, e) : null;
+      if (taken?.field === 'hcRecordId' && typeof o.payload.hcRecordId === 'string') return await resolveActivityMerge(db, api, o, base, run, taken.documentId);
+      throw e;
+    }
     return finishPut(db, o.id, entity, res.data, sentSnapshot);
   } catch (e) {
     return failOp(db, o, e, opts);
@@ -746,10 +988,60 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
  * `details: { code: 'already_exists', field, documentId, clientId }`. Only for an entity
  * with a NATURAL_KEY; any other 409 keeps the clientId path (resolveConflict).
  */
-function alreadyExists(entity: PushEntity, e: ApiError): { documentId: string } | null {
+function alreadyExists(entity: PushEntity, e: ApiError): { documentId: string; field: unknown } | null {
   if (!NATURAL_KEY[entity]) return null;
   const d = (e.body as { error?: { details?: Record<string, unknown> } } | undefined)?.error?.details;
-  return d?.code === 'already_exists' && typeof d.documentId === 'string' ? { documentId: d.documentId } : null;
+  return d?.code === 'already_exists' && typeof d.documentId === 'string' ? { documentId: d.documentId, field: d.field } : null;
+}
+
+/**
+ * Merge ops already retried once after tombstoning an import row, per flush pass (a second 409 in
+ * the same pass drops the merge). The retry runs in the same pass, so nothing outlives it.
+ */
+const mergeRetried = new WeakMap<Run, Set<number>>();
+const retriedIn = (run: Run) => {
+  let set = mergeRetried.get(run);
+  if (!set) mergeRetried.set(run, (set = new Set()));
+  return set;
+};
+
+/**
+ * A merge PUT (an activity session taking a Health Connect record), or the POST of a Nokaru
+ * workout created with one, got 409 `already_exists`: the
+ * server already has a live row holding that record, which this phone hasn't pulled yet
+ * (docs/contracts/activity.md §3):
+ *  - an import row: tombstone it on the server, then send the merge again, once;
+ *  - a Nokaru workout (another phone merged the record into it), or a second 409: drop this
+ *    merge (hcRecordId and hcOrigin); the workout keeps its own numbers, sent without them.
+ */
+async function resolveActivityMerge(db: Db, api: Api, o: OpRow, base: string, run: Run, documentId: string): Promise<Outcome> {
+  const recordId = o.payload.hcRecordId as string;
+  const retried = retriedIn(run);
+  if (!retried.has(o.id)) {
+    const q = encode([
+      ['filters[documentId][$eq]', documentId],
+      ['pagination[start]', '0'],
+      ['pagination[limit]', '1'],
+      ['pagination[withCount]', 'false'],
+      ...fieldParams('activity_sessions'),
+    ]);
+    const found = (await call<Many>(run, api, `${base}?${q}`)).data[0];
+    if (!found || found.deletedAt) return 'retry'; // gone meanwhile: the merge can go now
+    if (found.source === 'health_connect') {
+      retried.add(o.id);
+      const gone = await call<One>(run, api, `${base}/${encodeURIComponent(documentId)}?${encode(fieldParams('activity_sessions'))}`, {
+        method: 'PUT',
+        body: json({ data: { deletedAt: nowIso() } }),
+      });
+      db.transaction((tx) => {
+        applyServerRow(tx as unknown as Db, 'activity_sessions', gone.data);
+      });
+      return 'retry';
+    }
+  }
+  retried.delete(o.id);
+  db.transaction((tx) => dropActivityMerge(tx as unknown as Db, o.clientId, recordId));
+  return 'retry';
 }
 
 /**
@@ -781,6 +1073,19 @@ async function adoptExisting(db: Db, api: Api, o: OpRow, base: string, run: Run,
     applyServerRow(tx as unknown as Db, entity, srv);
   });
   return 'acked';
+}
+
+/**
+ * A row the server just answered outside the outbox (a photo meal saved by
+ * `POST /api/meal-entries/photo`, camera contract) stored as a pull would store it, so it shows
+ * at once instead of on the next pull. Ops it leaves for the flush are announced.
+ */
+export function storeServerRow(db: Db, entity: EntityName, srv: Record<string, unknown> & { documentId: string; updatedAt: string; clientId?: string }): void {
+  let enqueued = false;
+  db.transaction((tx) => {
+    enqueued = applyServerRow(tx as unknown as Db, entity, srv);
+  });
+  if (enqueued) emitEnqueued();
 }
 
 /**
@@ -1000,6 +1305,13 @@ function failOp(db: Db, o: OpRow, e: unknown, opts: SyncOptions): Outcome {
       db.update(outbox).set({ lastError: describe() }).where(eq(outbox.id, o.id)).run();
       return { stop: 'offline' };
     case 'server':
+      // A type ahead of the server never blocks the queue: whatever the server says about it
+      // (404/405/501: not built yet; 5xx or anything else), the op stays pending with backoff,
+      // is skipped for this pass, and the other ops carry on.
+      if (AHEAD_OF_SERVER.has(o.entity as EntityName)) {
+        bump(describe());
+        return 'skip';
+      }
       // 404: the row doesn't exist or isn't ours (contract). Retrying can't help, and
       // stopping would block the whole queue behind it: fail this op, carry on.
       if (e.status === 404) {
@@ -1125,8 +1437,38 @@ export function pull(db: Db, api: Api, entity: EntityName, opts: SyncOptions = {
 }
 
 /** Throws SyncAborted when the run is cancelled or the gate closes. */
+/** Where the `fields[]` an entity was last pulled with is kept (see resetCursorIfFieldsChanged). */
+export const pulledFieldsKey = (entity: EntityName) => `sync.pulledFields.${entity}`;
+
+/**
+ * A newer app may store columns an older one didn't pull (a saved meal's `kind`, added with
+ * leftovers): rows pulled before then keep those columns empty, and the keyset cursor is past
+ * them, so they would never be read again (QA 2: a "(½)" leftover shown as a usual). When an
+ * entity's `fields[]` differ from the ones it was last pulled with (or were never recorded), its
+ * cursor is reset once, so the next pull reads every row again. `pulledAt` is kept.
+ */
+function resetCursorIfFieldsChanged(db: Db, entity: EntityName): void {
+  const fields = requestFields(entity).join(',');
+  let pulledWith: string | null = null;
+  try {
+    pulledWith = Storage.getItemSync(pulledFieldsKey(entity));
+  } catch {
+    // Unknown: treated as changed (one extra full pull at most)
+  }
+  if (pulledWith === fields) return;
+  if (readCursor(db, entity)) {
+    db.update(syncState).set({ cursorUpdatedAt: null, cursorDocumentId: null }).where(eq(syncState.entity, entity)).run();
+  }
+  try {
+    Storage.setItemSync(pulledFieldsKey(entity), fields);
+  } catch {
+    // Not kept: the reset may happen again next time, which is only an extra full pull
+  }
+}
+
 async function pullIn(db: Db, api: Api, entity: EntityName, opts: SyncOptions, run: Run): Promise<void> {
   checkpoint(run);
+  resetCursorIfFieldsChanged(db, entity);
   const base = `/api/${ENTITY_PATHS[entity]}`;
   for (let pages = 0; ; pages++) {
     if (pages >= loopLimits.pull) throw new SyncLoopGuardError(`pull ${entity}`, loopLimits.pull);
@@ -1205,11 +1547,21 @@ async function syncPass(db: Db, api: Api, opts: SyncOptions, run: Run): Promise<
   // 'limit' isn't an error: pull anyway (syncAll re-arms the rest of the flush).
   if (result.stoppedBy && result.stoppedBy !== 'limit') return result;
   for (const entity of PULL_ENTITIES) {
+    // Not announced by this server: no request at all
+    if (entityOff(entity)) {
+      pullErrors.delete(entity);
+      continue;
+    }
     try {
       await pullIn(db, api, entity, opts, run);
       pullErrors.delete(entity);
     } catch (e) {
       if (e instanceof SyncAborted) return { ...result, stoppedBy: e.reason };
+      // Not on the server yet (AHEAD_OF_SERVER): nothing to pull, nothing to report
+      if (notOnServer(entity, e)) {
+        pullErrors.delete(entity);
+        continue;
+      }
       // One entity failing (e.g. a bug or a local constraint) must not block the others.
       pullErrors.set(entity, e instanceof Error ? `${e.name}: ${e.message}` : String(e));
       console.warn(`sync: pull ${entity} failed`, e);

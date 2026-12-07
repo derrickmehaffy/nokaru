@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentProps } from 'react';
 import { emaTrend } from '@nokaru/shared';
-import { ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
@@ -10,6 +10,7 @@ import { useLive } from '@/data/live';
 import { lastWeighIns, weighInsSince, weighInWindow } from '@/data/queries';
 import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
+import { unitFor } from '@/features/water/units';
 import { deviceTimeZone } from '@/setup/profile';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -18,11 +19,22 @@ import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { LiftChart } from './LiftChart';
 import { rangeStart, weekChangeKg, type ChartRange } from './chart';
 import { goalDateRange } from './goalDate';
 import { HistoryPreview } from './HistoryPreview';
 import { Staircase } from './Staircase';
 import { staircase } from './staircase';
+import { StepsProgress } from './StepsProgress';
+import { ActiveProgress } from '@/features/activity/ActiveProgress';
+import { BodyCard, MeasureSheet, PhotosSetupSheet } from './body/BodyCard';
+import { MuscleSets, TypicalSheet } from './MuscleSets';
+import { EffortWeeks } from '@/features/activity/EffortWeeks';
+import { ConsistencyCard } from '@/features/history/ConsistencyCard';
+import { MonthReviewTop } from './MonthReview';
+import { HeldWeighIns } from '@/features/health/HeldWeighIns';
+import { healthCopy } from '@/features/health/copy';
+import { WaterProgress } from './WaterProgress';
 import { WeightChart } from './WeightChart';
 import {
   bareWeight,
@@ -45,12 +57,28 @@ export function ProgressScreen() {
   const { t } = useTheme();
   const db = useDb();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  // Section chips (cover only): where each group starts in the scroll, measured as it lays out
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const offsets = useRef<Partial<Record<SectionId, number>>>({});
+  // A section with nothing in it (Lifts with no workouts, say) lays out 0 tall: its chip is hidden,
+  // so it never lands on the next section (QA 2 on #641)
+  const [empty, setEmpty] = useState<Partial<Record<SectionId, boolean>>>({});
+  const measured = (id: SectionId, e: { nativeEvent: { layout: { y: number; height: number } } }) => {
+    offsets.current[id] = e.nativeEvent.layout.y;
+    const none = e.nativeEvent.layout.height < 1;
+    setEmpty((cur) => (cur[id] === none ? cur : { ...cur, [id]: none }));
+  };
+  const jump = (id: SectionId) => {
+    const y = offsets.current[id];
+    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+  };
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
   const unit = unitWord(units);
   const today = useLocalDate(tz);
   // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
+  const router = useRouter();
   const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
@@ -59,6 +87,9 @@ export function ProgressScreen() {
   const start = profile?.startDate && profile.startDate <= today ? profile.startDate : today;
   const allWeights = useLive(() => weighInsSince(db, start, today), [db, start, today], ['weight_entries']);
   const [range, setRange] = useState<ChartRange>('30d');
+  const [measuring, setMeasuring] = useState(false);
+  const [photosSetup, setPhotosSetup] = useState(false);
+  const [typicalFrom, setTypicalFrom] = useState<ComponentProps<typeof TypicalSheet>['from'] | null>(null);
   const recent = useLive(() => lastWeighIns(db, 7), [db], ['weight_entries']);
   const summary = trendSummary(weights, profile?.startWeightKg ?? null, units);
   const latest = recent[0];
@@ -207,6 +238,33 @@ export function ProgressScreen() {
   );
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
+  const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} units={units} />;
+  const liftsEl = <LiftChart db={db} units={units} />;
+  // Nutrition details (owner request): calories and protein by day, week and month
+  const nutritionEl = (
+    <Pressable
+      testID="progress-nutrition"
+      accessibilityRole="link"
+      accessibilityLabel="Nutrition: calories and protein by day, week and month"
+      onPress={() => router.push('/nutrition?period=week' as Href)}
+      style={[styles.card, styles.linkCard, { backgroundColor: t.surface }]}
+    >
+      <Icon name="restaurant" size={22} color={t.accent} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>Nutrition</Text>
+        <Text style={[caption, { color: t.muted }]}>Calories and protein by day, week and month</Text>
+      </View>
+      <Icon name="chevron_right" size={22} color={t.muted} />
+    </Pressable>
+  );
+  const waterEl = <WaterProgress db={db} today={today} start={start} unit={unitFor(units)} />;
+  const stepsEl = <StepsProgress db={db} today={today} start={start} target={profile?.stepsTarget ?? null} />;
+  const activeEl = <ActiveProgress db={db} today={today} start={start} />;
+  const effortEl = <EffortWeeks db={db} today={today} />;
+  // P10: Body, next to Weight (once in each layout; progressBody.test pins it)
+  const bodyEl = <BodyCard db={db} today={today} units={units} onMeasure={() => setMeasuring(true)} onPhotosSetup={() => setPhotosSetup(true)} />;
+  // P5: this week's sets per muscle (once in each layout; progressMuscle.test pins it)
+  const musclesEl = <MuscleSets db={db} today={today} onTypical={setTypicalFrom} />;
 
   const list = (
     <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -222,7 +280,7 @@ export function ProgressScreen() {
             key={w.clientId}
             testID="weigh-in"
             accessible
-            accessibilityLabel={`${shortDate(w.localDate)}: ${value}${queued ? ', not synced yet' : ''}`}
+            accessibilityLabel={`${shortDate(w.localDate)}: ${value}${w.source === 'health_connect' ? `, ${healthCopy['health.weight.via']}` : ''}${queued ? ', not synced yet' : ''}`}
             style={styles.row}
           >
             <View style={{ flex: 1, gap: 2 }}>
@@ -233,6 +291,7 @@ export function ProgressScreen() {
                   <Text style={[caption, { color: t.muted }]}>Not synced yet</Text>
                 </View>
               ) : null}
+              {w.source === 'health_connect' ? <Text style={[caption, { color: t.muted }]}>{healthCopy['health.weight.via']}</Text> : null}
             </View>
             <Text style={[styles.rowValue, { color: t.text }]}>{value}</Text>
           </View>
@@ -244,30 +303,112 @@ export function ProgressScreen() {
   return (
     <View testID="progress" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title="Progress" eyebrow={dateLabel(now(), tz)} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      {wide ? null : <SectionChips hidden={empty} onJump={jump} />}
+      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {/* Last month in review, on days 1–7 of a new month (owner decision 2026-12-03) */}
+        <MonthReviewTop db={db} today={today} startDate={profile?.startDate ?? null} units={units} />
         {wide ? (
           <View testID="progress-wide" style={styles.columns}>
             <View style={styles.column}>
               {hero}
               {stairsEl}
+              <HeldWeighIns />
               {list}
             </View>
             <View style={styles.column}>
               {chart}
+              {bodyEl}
+              {consistencyEl}
+              {nutritionEl}
+              {waterEl}
+              {stepsEl}
+              {activeEl}
+              {effortEl}
+              {musclesEl}
+              {liftsEl}
               {historyEl}
             </View>
           </View>
         ) : (
           <>
-            {hero}
-            {chart}
+            {/* The section chips jump to these groups (UX audit: ~8 cover screens with no way to jump) */}
+            <View testID="progress-section-weight" style={styles.group} onLayout={(e) => measured('weight', e)}>
+              {hero}
+              {chart}
+            </View>
+            <View testID="progress-section-body" style={styles.group} onLayout={(e) => measured('body', e)}>
+              {bodyEl}
+            </View>
+            {consistencyEl}
             {stairsEl}
-            {historyEl}
-            {list}
+            {nutritionEl}
+            {waterEl}
+            <View testID="progress-section-activity" style={styles.group} onLayout={(e) => measured('activity', e)}>
+              {stepsEl}
+              {activeEl}
+              {effortEl}
+            </View>
+            <View testID="progress-section-lifts" style={styles.group} onLayout={(e) => measured('lifts', e)}>
+              {musclesEl}
+              {liftsEl}
+            </View>
+            <View testID="progress-section-history" style={styles.group} onLayout={(e) => measured('history', e)}>
+              {historyEl}
+              <HeldWeighIns />
+              {list}
+            </View>
           </>
         )}
       </ScrollView>
+      {/* P10: last in the screen, so it covers the screen, not the Body card (QA 2 on #469) */}
+      {measuring ? <MeasureSheet db={db} today={today} units={units} onClose={() => setMeasuring(false)} /> : null}
+      {photosSetup ? <PhotosSetupSheet onClose={() => setPhotosSetup(false)} /> : null}
+      {/* P5: last in the screen, so it covers the screen, not the muscle-sets card (QA 2, #473) */}
+      {typicalFrom ? <TypicalSheet from={typicalFrom} onClose={() => setTypicalFrom(null)} /> : null}
     </View>
+  );
+}
+
+export const SECTIONS = [
+  { id: 'weight', label: 'Weight' },
+  { id: 'body', label: 'Body' },
+  { id: 'activity', label: 'Activity' },
+  { id: 'lifts', label: 'Lifts' },
+  { id: 'history', label: 'History' },
+] as const;
+export type SectionId = (typeof SECTIONS)[number]['id'];
+
+/**
+ * One row of chips under the header on the cover: each jumps to its section of the long Progress
+ * scroll. Scrolls sideways when the text is large; 48 dp tall, 8 dp apart (rubric T1).
+ */
+function SectionChips({ hidden, onJump }: { hidden: Partial<Record<SectionId, boolean>>; onJump: (id: SectionId) => void }) {
+  const { t } = useTheme();
+  return (
+    <ScrollView
+      testID="progress-sections"
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      // A horizontal ScrollView shrinks by default (flexShrink 1), which clipped the chips under
+      // 48 dp on the cover (QA 2 on #641): the row keeps its content's height.
+      style={{ flexGrow: 0, flexShrink: 0 }}
+      contentContainerStyle={styles.chips}
+      accessibilityLabel="Jump to a section"
+    >
+      {SECTIONS.filter((s) => !hidden[s.id]).map((s) => (
+        <Pressable
+          key={s.id}
+          testID={`progress-chip-${s.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={s.label}
+          accessibilityHint="Scrolls to this section"
+          onPress={() => onJump(s.id)}
+          style={({ pressed }) => [styles.chip, { backgroundColor: pressed ? t.surfaceHi : t.surface2, borderColor: t.border }]}
+        >
+          <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{s.label}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -291,6 +432,9 @@ const styles = StyleSheet.create({
   heroHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   week: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   column: { flex: 1, gap: 12 },
+  group: { gap: 12 },
+  chips: { paddingHorizontal: 16, paddingBottom: 8, gap: 8 },
+  chip: { flexShrink: 0, minHeight: 48, paddingHorizontal: 16, borderRadius: radii.full, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   hero: { borderRadius: radii.lg, borderWidth: 1, padding: 18, gap: 8 },
@@ -310,6 +454,7 @@ const styles = StyleSheet.create({
   },
   input: { flex: 1, fontFamily: fonts.numeral700, fontSize: 18, fontVariant: ['tabular-nums'], paddingVertical: 8 },
   card: { borderRadius: radii.lg, padding: 16, gap: 4 },
+  linkCard: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingVertical: 6, gap: 12 },
   rowValue: { fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
 });

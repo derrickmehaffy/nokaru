@@ -1,0 +1,5 @@
+<!--
+  Music buttons on the gym screens (media controls level 1): no permission, no service, no
+  receiver. AudioManager.dispatchMediaKeyEvent needs none (pinned by appConfig.test.ts).
+-->
+<manifest />

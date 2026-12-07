@@ -18,6 +18,7 @@ import { BANDS_TIP_KEY, dismissBandsTip } from '@/features/gyms/bandsTip';
 import { CHECK_IN_REMINDER_KEY, checkInReminderOn, resetCheckInReminderCache, setCheckInReminder } from '@/features/gyms/checkInReminder';
 import { createGym, updateGym } from '@/features/gyms/data';
 import { FIRST_GYM_ASKED_KEY, markFirstGymAsked } from '@/features/gyms/firstRun';
+import { CHECK_SLED_KEY, markCheckSled } from '@/features/gyms/plates';
 import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { useSession } from '@/state/session';
@@ -30,6 +31,9 @@ import { inclineFeedback } from '../inclineSchema';
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { READINESS_KEY, resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY, markStopSignsSeen } from '../readiness';
 import { markSetupSeen, SETUP_SEEN_KEY } from '../setupSeen';
+import { MUSIC_BUTTONS_KEY, musicButtonsOn, resetMusicButtonsCache, setMusicButtons } from '../musicButtons';
+import { resetTickVibrateCache, setTickVibrate, TICK_VIBRATE_KEY, tickVibrateOn } from '../tickVibrate';
+import { GYM_HR_AT_KEY } from '../hrRereads';
 import { pickBusy } from '../swap';
 
 jest.mock('expo-secure-store', () => ({
@@ -75,6 +79,8 @@ const DEVICE_ONLY_KEYS = [
   'order',
   'skippedForSession',
   'setupSeen',
+  'musicButtons',
+  'tickVibrate',
 ];
 
 /** Device-level keys that are not account data: an account clear keeps them. */
@@ -108,10 +114,12 @@ beforeEach(() => {
   useSession.setState({ role: 'Member', expired: false });
   db = createDb('memory');
   server = createFakeServer();
-  for (const k of [TRIP_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, DRAFT_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, CHECK_IN_REMINDER_KEY, READINESS_KEY, ...KEPT_KEYS]) {
+  for (const k of [TRIP_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, DRAFT_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, CHECK_IN_REMINDER_KEY, READINESS_KEY, MUSIC_BUTTONS_KEY, TICK_VIBRATE_KEY, ...KEPT_KEYS]) {
     Storage.removeItemSync(k);
   }
   resetCheckInReminderCache();
+  resetMusicButtonsCache();
+  resetTickVibrateCache();
   resetReadinessCache();
   useGymPickerReturn.getState().clear();
 });
@@ -127,6 +135,8 @@ function writeDeviceOnlyState(): { draft: GymDraft } {
   const home = createGym(db, { name: 'Home', preset: 'bodyweight' });
   updateGym(db, gym.clientId, { checkIn: 'key-fob' });
   setCheckInReminder(true);
+  setMusicButtons(true); // Music buttons on gym screens: a device preference
+  setTickVibrate(false); // Vibrate when you tick a set (on by default): a device preference
   saveTrip({ gymClientId: gym.clientId, until: '2026-12-06' });
   dismissBandsTip(home.clientId);
   markFirstGymAsked();
@@ -135,6 +145,8 @@ function writeDeviceOnlyState(): { draft: GymDraft } {
   setReadiness({ tier: 'caution', date: '2026-11-29', cleared: false, notes: { disease: false, joint: true } });
   useGymChoice.getState().set(gym.clientId, '2026-11-29');
   useGymPickerReturn.getState().start('move');
+  Storage.setItemSync(GYM_HR_AT_KEY, '1796150000000'); // the heart-rate read throttle (B3)
+  markCheckSled(gym.clientId); // "Check your sled weights" (#402)
   for (const k of KEPT_KEYS) Storage.setItemSync(k, k === 'gym.restNotifId' ? 'notif-1' : '1');
 
   // A rated walk (week 5), then its pain answer.
@@ -220,9 +232,9 @@ describe('device-only gym state', () => {
     for (const r of server.requests) expect(r.path).toMatch(allowed);
   });
 
-  it('clearGymAccountState removes the trip, the draft, the bands-tip, first-run and setup-seen flags, and keeps the check-in reminder preference', () => {
+  it('clearGymAccountState removes the trip, the draft, the bands-tip, first-run and setup-seen flags, the check-sled list, and keeps the check-in reminder preference', () => {
     writeDeviceOnlyState();
-    const cleared = [TRIP_KEY, DRAFT_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, READINESS_KEY];
+    const cleared = [TRIP_KEY, DRAFT_KEY, BANDS_TIP_KEY, FIRST_GYM_ASKED_KEY, WALK_KEY, STOP_SIGNS_SEEN_KEY, SETUP_SEEN_KEY, READINESS_KEY, GYM_HR_AT_KEY, CHECK_SLED_KEY];
     for (const k of cleared) expect(Storage.getItemSync(k)).not.toBeNull();
     expect(JSON.parse(Storage.getItemSync(READINESS_KEY)!)).toMatchObject({ tier: 'caution', notes: { joint: true } });
     expect(useGymPickerReturn.getState().host).toBe('move');
@@ -236,6 +248,14 @@ describe('device-only gym state', () => {
     expect(Storage.getItemSync(CHECK_IN_REMINDER_KEY)).toBe('1');
     resetCheckInReminderCache();
     expect(checkInReminderOn()).toBe(true);
+    // So are the music buttons.
+    expect(Storage.getItemSync(MUSIC_BUTTONS_KEY)).toBe('1');
+    resetMusicButtonsCache();
+    expect(musicButtonsOn()).toBe(true);
+    // And "Vibrate when you tick a set" (turned off above: the clear doesn't turn it back on).
+    expect(Storage.getItemSync(TICK_VIBRATE_KEY)).toBe('0');
+    resetTickVibrateCache();
+    expect(tickVibrateOn()).toBe(false);
   });
 
   // rekey_map is wiped the same way (it is an ordinary user table); its entries only outlive a

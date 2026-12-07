@@ -1,5 +1,5 @@
 import { localDateOf, mondayOf } from '../shared/dates';
-import type { Profile } from '../shared/schemas';
+import { PUSHUP_RUNGS, type Profile, type PushupRung } from '../shared/schemas';
 
 /**
  * `stepsChangedWeekOf` for a write: the Monday of this week in the profile's time zone when the
@@ -31,6 +31,7 @@ export const PROFILE_FIELDS = [
   'calorieTarget',
   'proteinTargetG',
   'stepsTarget',
+  'waterGoalMl',
   'units',
   'timezone',
   'theme',
@@ -38,10 +39,14 @@ export const PROFILE_FIELDS = [
   'hiddenRecipes',
   'medicationMode',
   'medicationStartDate',
+  'eatingDisorderSafe',
+  'targetsVersion',
+  'stepRampCap',
+  'pushupRung',
 ] as const;
 
 /** What /api/me reads of a profile: its fields plus documentId, updatedAt and the server's own. */
-export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', 'mcpSharing', 'stepsChangedWeekOf', ...PROFILE_FIELDS];
+export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', 'mcpSharing', 'stepsChangedWeekOf', 'pushupRungBy', ...PROFILE_FIELDS];
 
 /** Fields that must be set before a profile counts as set up (setup steps 1–2). */
 const REQUIRED = ['heightCm', 'birthDate', 'formulaBasis', 'activityLevel', 'goalWeightKg', 'startWeightKg', 'startDate', 'timezone'] as const;
@@ -73,6 +78,7 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     calorieTarget: (row.calorieTarget as number | null) ?? null,
     proteinTargetG: (row.proteinTargetG as number | null) ?? null,
     stepsTarget: (row.stepsTarget as number | null) ?? null,
+    waterGoalMl: (row.waterGoalMl as number | null | undefined) ?? null,
     units: (row.units as Profile['units']) ?? 'imperial',
     timezone: row.timezone as string,
     theme: (row.theme as Profile['theme']) ?? 'dark',
@@ -82,6 +88,15 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     mcpSharing: row.mcpSharing === true,
     medicationMode: row.medicationMode === true,
     medicationStartDate: row.medicationStartDate ? day(row.medicationStartDate) : null,
+    // profile.md: the eating-disorder setting, false until the user turns it on
+    eatingDisorderSafe: row.eatingDisorderSafe === true,
+    // targets-v2.md: 1 or 2, else null (version 1)
+    targetsVersion: row.targetsVersion === 1 || row.targetsVersion === 2 ? row.targetsVersion : null,
+    // profile.md: the ramp's ceiling, or null (8,000)
+    stepRampCap: typeof row.stepRampCap === 'number' ? row.stepRampCap : null,
+    // profile.md: the push-up ladder's surface, or null (not chosen); `mcp` while Claude set it
+    pushupRung: (PUSHUP_RUNGS as readonly unknown[]).includes(row.pushupRung) ? (row.pushupRung as PushupRung) : null,
+    pushupRungBy: row.pushupRungBy === 'mcp' ? 'mcp' : null,
     stepsChangedWeekOf: (row.stepsChangedWeekOf as string | null | undefined) ?? null,
     updatedAt: iso(row.updatedAt),
   };

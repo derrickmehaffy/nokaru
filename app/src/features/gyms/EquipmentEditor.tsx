@@ -38,6 +38,8 @@ import {
   unknownFamilies,
   type AttrFamily,
 } from './equipment';
+import { isPlateFamily } from './plates';
+import { PlateMachineRow, PlatesHaveRow, type PlatesEdit, type PlatesRowRef } from './PlatesEditor';
 import { PresetCards } from './PresetCards';
 import type { EquipmentProfileValue } from './schema';
 import { isPresetEquipment, PRESET_LABELS, presetSummary } from './summary';
@@ -103,6 +105,8 @@ export function EquipmentEditor({
   onChoosePreset,
   onNotSure,
   presets,
+  plates,
+  platesRowRef,
 }: {
   value: EquipmentValue;
   onChange: (v: EquipmentValue) => void;
@@ -111,6 +115,10 @@ export function EquipmentEditor({
   onNotSure?: () => void;
   /** Show the preset cards above the checklist. */
   presets: boolean;
+  /** The plate controls (1.5): given only while the server stores plates (app-config `gymPlates`). */
+  plates?: PlatesEdit;
+  /** The "Plates you have" row's ref (focus returns there from the checklist). */
+  platesRowRef?: PlatesRowRef;
 }) {
   const { t } = useTheme();
   return (
@@ -127,7 +135,8 @@ export function EquipmentEditor({
           <PresetCards value={isCustomised(value) ? null : value.preset} onChange={onChoosePreset} />
         </View>
       ) : null}
-      <EquipmentChecklist value={value} onChange={onChange} onNotSure={onNotSure} />
+      <EquipmentChecklist value={value} onChange={onChange} onNotSure={onNotSure} plates={plates} />
+      {plates ? <PlatesHaveRow edit={plates} rowRef={platesRowRef} /> : null}
     </View>
   );
 }
@@ -137,11 +146,14 @@ export function EquipmentChecklist({
   value,
   onChange,
   onNotSure,
+  plates,
 }: {
   value: EquipmentValue;
   onChange: (v: EquipmentValue) => void;
   /** "I'm not sure what's here"; omitted, the link isn't offered. */
   onNotSure?: () => void;
+  /** The "Plate-loaded" switch under each ticked plate-loadable family; omitted, none. */
+  plates?: PlatesEdit;
 }) {
   const { t } = useTheme();
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
@@ -178,6 +190,7 @@ export function EquipmentChecklist({
                   onSet={(v) => edit(setAttr(value.equipment, f, v, value.preset))}
                 />
               ) : null}
+              {on && plates && isPlateFamily(f) ? <PlateMachineRow family={f} edit={plates} /> : null}
             </View>
           );
         })}

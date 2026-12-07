@@ -20,9 +20,8 @@ import { canDo, selectExercise, type EquipmentFamily } from '@nokaru/shared';
 
 import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { LastWeight } from './data';
-import { hasDoneSet, reselect, type GymDraft, type SlotDraft } from './draft';
+import { hasDoneSet, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
 import { candidatesFor, type ExerciseInfo, type SlotId } from './library';
-import { formatWeight } from './plan';
 
 /** What the sheet offers for a slot. */
 export function swapOptions(d: GymDraft, slot: SlotId): ExerciseInfo[] {
@@ -35,20 +34,23 @@ const withSlot = (d: GymDraft, slot: SlotId, e: SlotDraft): GymDraft => ({ ...d,
 
 /**
  * The slot does `exercise` instead, with no reason recorded (a swap after Keep). The sets
- * stay (they follow the slot, setsFor); the weight comes from that exercise's own history
- * when `last` is given, else it is blank.
+ * stay (they follow the slot, setsFor); the weight is that exercise's pre-fill from its own
+ * history (prefill: the progression's suggestion) when `last` is given, else it is blank. A working
+ * set's own weight (per-set weights) is dropped: it was for the other exercise.
  */
 export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record<string, LastWeight> = {}): GymDraft {
   const cur = d.exercises[slot];
   if (hasDoneSet(cur)) return d;
-  const prev = last[exercise];
+  const w = prefill(last, exercise, d.holdIncrease);
   const { skippedForSession: _skipped, ...rest } = cur;
   return withSlot(d, slot, {
     ...rest,
+    // A working set's own weight was for the other exercise: each follows the new weight again.
+    sets: workingWeightsCleared(cur.sets),
     exercise,
     status: exercise === slot ? 'main' : 'swap',
-    weightText: prev ? formatWeight(prev.weight) : '',
-    unit: prev?.unit ?? cur.unit,
+    weightText: w.weightText,
+    unit: w.unit ?? cur.unit,
   });
 }
 

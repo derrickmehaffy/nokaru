@@ -20,3 +20,11 @@ it('Health Connect announces its status after Sync now, and the status row wraps
   expect(src).toMatch(/testID="health-status" accessibilityLiveRegion="polite"/);
   expect(src).toMatch(/head: \{ flexDirection: 'row', flexWrap: 'wrap'/);
 });
+
+it('the offer option rows and the if-then input have a 3:1 edge (inputBorder, not the faint border)', () => {
+  const offer = read('features/checkin/cards/OfferCard.tsx');
+  expect(offer).toMatch(/borderColor: on \? t\.accent : t\.inputBorder/);
+  const ifThen = read('features/checkin/cards/IfThenCard.tsx');
+  expect(ifThen).toMatch(/styles\.input, \{ color: t\.text, borderColor: t\.inputBorder/);
+  for (const src of [offer, ifThen]) expect(src).not.toMatch(/borderColor: (on \? t\.accent : )?t\.border\b/);
+});

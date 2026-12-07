@@ -1,7 +1,7 @@
 /**
  * Developer options › "Seed sample weeks" (__DEV__ builds only; K5 device step). Writes four
  * tracking weeks of the check-in vectors' fictional sample user (checkin-vectors.json
- * `sampleUser`: male basis, born 1990-03-10, 178 cm, start 100 kg, goal 82 kg) so this Monday is
+ * `sampleUser`: average basis, born 1968-11-23, 191 cm, start 72 kg, goal 68 kg) so this Monday is
  * a week-4 check-in, on THIS DEVICE ONLY:
  * - the rows are inserted locally with no outbox op, so sync never sends them;
  * - the profile is replaced in the local cache only (setProfile), never PUT; while the sample is
@@ -10,7 +10,7 @@
  * - "Remove sample weeks" deletes exactly the rows it wrote, discards any pending profile patch
  *   (seeding refuses while one is waiting, so it can only be the sample's) and restores the
  *   cached profile.
- * The week is slow (about 0.15 % a week), with 3 of 5 protein days, a day off, one strength and
+ * The week is slow (about 0.17 % a week), with 3 of 5 protein days, a day off, one strength and
  * one bonus session: the offer, the if-then suggestion and every stat line show.
  *
  * Steps (K6): "Seed sample weeks with steps" adds a daily_steps row for each of the 28 days and a
@@ -88,15 +88,16 @@ const STEPS_PLAN: Record<SampleSteps, { stepsTarget: number | null; daily: numbe
 export function sampleProfile(current: Profile, today: string): Profile {
   return {
     ...current,
-    formulaBasis: 'male',
-    sex: 'male',
-    birthDate: '1990-03-10',
-    heightCm: 178,
-    startWeightKg: 100,
-    goalWeightKg: 82,
+    formulaBasis: 'average',
+    sex: 'average',
+    birthDate: '1968-11-23',
+    heightCm: 191,
+    startWeightKg: 72,
+    goalWeightKg: 68,
     activityLevel: 'sedentary',
     startDate: addDays(mondayOf(today), -28),
-    calorieTarget: null,
+    // A set target above the floor (the computed one is 1,350), so the week-4 offer can step down
+    calorieTarget: 1500,
     proteinTargetG: null,
     stepsTarget: null,
   };
@@ -122,7 +123,7 @@ export function seedSampleWeeks(db: Db, today: string, opts: { steps?: SampleSte
     for (let n = 1; n <= 28; n++) {
       const date = day(n);
       // About 0.15 kg a week down, with a little day-to-day noise
-      const kg = Math.round((100 - (0.15 * (n - 1)) / 7 + (n % 3 === 0 ? 0.3 : n % 3 === 1 ? -0.2 : 0)) * 1000) / 1000;
+      const kg = Math.round((72 - (0.15 * (n - 1)) / 7 + (n % 3 === 0 ? 0.3 : n % 3 === 1 ? -0.2 : 0)) * 1000) / 1000;
       const w = newClientId();
       tx.insert(weightEntries).values({ clientId: w, updatedAt: at, measuredAt: `${date}T07:00:00.000Z`, localDate: date, weightKg: kg, source: 'manual' }).run();
       rec.rows.weights.push(w);
@@ -134,8 +135,8 @@ export function seedSampleWeeks(db: Db, today: string, opts: { steps?: SampleSte
         rec.rows.dayOffs.push(d);
         continue;
       }
-      const protein = [130, 125, 104, 121, 112, 110][dow];
-      const kcal = [1910, 1720, 2070, 1880, 1630, 1800][dow];
+      const protein = [107, 103, 85, 100, 92, 90][dow];
+      const kcal = [1620, 1460, 1750, 1590, 1380, 1520][dow];
       for (const [slot, share] of [['lunch', 0.45], ['dinner', 0.55]] as const) {
         const m = newClientId();
         tx.insert(mealEntries)

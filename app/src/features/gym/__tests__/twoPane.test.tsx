@@ -109,6 +109,15 @@ const isInside = (el: El, ancestor: El) => {
  * exercise picture (a 48 dp thumbnail) and the ⋯ button (a 56 dp icon) have no words in them, so
  * they're left out.
  */
+/**
+ * Text cut with an ellipsis on purpose (task COVER): to one line the top bar's title, the one-line
+ * header, the rest bar's next name, the warm-up and finisher words and the gym's
+ * inline text at normal sizes. Each is named in full elsewhere or spoken whole.
+ */
+const ONE_LINE = /^(gym-header|gym-now|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+/** The card's name: up to two lines, cut only past that (QA/PM). */
+const TWO_LINES = /^name-.+$/;
+
 function expectNoClipping(el: El) {
   const pictures = new Set(screen.queryAllByTestId(/^(image|more)-/, hidden).flatMap((p) => [p, ...descendants(p)]));
   for (const v of [el, ...descendants(el)].filter((x) => !pictures.has(x))) {
@@ -118,7 +127,12 @@ function expectNoClipping(el: El) {
       height: undefined,
       maxHeight: undefined,
       overflow: undefined,
-      lines: undefined,
+      lines:
+        ONE_LINE.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 1
+          ? 1
+          : TWO_LINES.test(String(v.props.testID ?? '')) && v.props.numberOfLines === 2
+            ? 2
+            : undefined,
     });
   }
 }
@@ -213,7 +227,7 @@ describe('H. two panes at 752', () => {
     expect(paneShows()).toBe('chest-press');
   });
 
-  it('a manual selection is kept until the next advance', async () => {
+  it('a row tap is Start now: kept through rests, and once finished the day\'s order takes over', async () => {
     await openDay();
     await finishSlot('leg-press');
     // During the rest: the user picks another row; the rest ending doesn't take it away.
@@ -221,14 +235,14 @@ describe('H. two panes at 752', () => {
     expect(paneShows()).toBe('seated-leg-curl');
     await advance(91_000);
     expect(paneShows()).toBe('seated-leg-curl');
-    // Picked again after the rest: still kept until its own sets advance it.
+    // Started after the rest: kept until its own sets are done.
     await fireEvent.press(screen.getByTestId('row-lat-pulldown'));
     expect(paneShows()).toBe('lat-pulldown');
     await finishSlot('lat-pulldown');
     expect(paneShows()).toBe('lat-pulldown');
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
-    // The advance: to what the bar named next after lat pulldown.
-    expect(paneShows()).toBe('seated-leg-curl');
+    // Lat pulldown is finished, so the day's order is current again: chest press (Start now).
+    expect(paneShows()).toBe('chest-press');
   });
 
   it('the ⋯ menu and the swap side sheet hide the gym day from screen readers; the side sheet covers the right pane, not the list', async () => {
@@ -260,9 +274,9 @@ describe('H. two panes at 752', () => {
     jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
     await openDay();
     await finishSlot('leg-press');
-    // The warm-up and finisher words keep 140 dp per unit of font scale, so in the 300 dp list their
+    // At large text the warm-up and finisher words take their whole line, so in the list their
     // buttons go under them instead of breaking "Warm-up" mid-word (seen on the emulator).
-    for (const id of ['warmup-card-toggle', 'finisher-card-toggle']) expect(flat(screen.getByTestId(id)).minWidth).toBe(280);
+    for (const id of ['warmup-card-toggle', 'finisher-card-toggle']) expect(flat(screen.getByTestId(id)).width).toBe('100%');
     const panes = screen.getByTestId('gym-panes');
     expectNoClipping(panes);
     const list = screen.getByTestId('gym-day-list');
@@ -291,7 +305,9 @@ describe('the cover keeps one column', () => {
     expect(screen.queryByTestId('row-leg-press')).toBeNull();
     const row = screen.getByTestId('row-chest-press');
     expect(row.props.accessibilityState).toEqual({ expanded: false });
-    expect(screen.getByTestId('row-chevron-chest-press', hidden)).toBeOnTheScreen();
+    // A row with a set left is Start now: its cue replaces the expand chevron.
+    expect(screen.getByTestId('row-start-chest-press', hidden)).toBeOnTheScreen();
+    expect(screen.queryByTestId('row-chevron-chest-press', hidden)).toBeNull();
   });
 });
 

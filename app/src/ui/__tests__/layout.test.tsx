@@ -47,6 +47,28 @@ const wrap = (ui: React.ReactElement) =>
 
 beforeEach(() => setDims({ width: 360, height: 840, fontScale: 1 }));
 
+/**
+ * Spies on the screen reader focus calls. `expectFocus` checks the exact list of targets (by
+ * testID), in order, all as 'focus' events; on a mismatch it names every call and the line of
+ * AdaptiveSheet that sent it, so a flake says which call was extra (app-tests-node26, #421).
+ */
+function spyFocus() {
+  const calls: { target: string | undefined; event: string; from: string }[] = [];
+  const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation((target, event) => {
+    // Every AdaptiveSheet frame: focusOn's own line, then the timer that called it (title or return)
+    const frames = (new Error().stack ?? '').split('\n').filter((l) => l.includes('AdaptiveSheet.tsx'));
+    const from = frames.map((l) => l.trim().replace(/^at /, '').replace(/\(.*\/(AdaptiveSheet\.tsx:\d+):\d+\)$/, '$1')).join(' < ') || 'unknown';
+    calls.push({ target: (target as unknown as { props?: { testID?: string } } | null)?.props?.testID, event, from });
+  });
+  const expectFocus = (want: string[]) => {
+    const got = calls.map((c) => (c.event === 'focus' ? c.target : `${c.event}:${c.target}`));
+    if (JSON.stringify(got) !== JSON.stringify(want)) {
+      throw new Error(`focus calls ${JSON.stringify(got)}, expected ${JSON.stringify(want)}:\n${calls.map((c) => `  ${c.event} ${c.target} from ${c.from}`).join('\n')}`);
+    }
+  };
+  return { focus, expectFocus };
+}
+
 function WideProbe() {
   return <Text testID="wide">{String(useIsWide())}</Text>;
 }
@@ -386,8 +408,11 @@ describe('AdaptiveSheet is modal for screen readers by default (SheetRoot)', () 
   });
 
   it('focus moves to the title on open and back to the opener on close', async () => {
-    const wait = () => act(() => new Promise<void>((r) => setTimeout(r, 150)));
-    const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+    // The sheet moves focus from a timer: fire it deterministically, never a real sleep (it flaked
+    // on a loaded CI runner when 150 ms of real time wasn't enough).
+    jest.useFakeTimers();
+    const wait = () => act(() => jest.runOnlyPendingTimers());
+    const { focus, expectFocus } = spyFocus();
     function WithReturn() {
       const [open, setOpen] = useState(false);
       const opener = React.useRef<React.ComponentRef<typeof View>>(null);
@@ -404,35 +429,34 @@ describe('AdaptiveSheet is modal for screen readers by default (SheetRoot)', () 
       await rooted(<WithReturn />);
       await fireEvent.press(screen.getByTestId('opener'));
       await wait();
-      expect(focus).toHaveBeenCalledTimes(1);
-      expect(focus.mock.calls[0][1]).toBe('focus');
-      // The ref's target, named by its testID (a failing toBe would print the whole instance).
-      const target = (n: number) => (focus.mock.calls[n][0] as unknown as { props?: { testID?: string } }).props?.testID;
-      expect(target(0)).toBe('s-title');
+      expectFocus(['s-title']);
 
       await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
       await wait();
-      expect(focus).toHaveBeenCalledTimes(2);
-      expect(focus.mock.calls[1][1]).toBe('focus');
-      expect(target(1)).toBe('opener');
+      expectFocus(['s-title', 'opener']);
     } finally {
       focus.mockRestore();
+      jest.useRealTimers();
     }
   });
 
   it('no opener: closing moves no focus and nothing breaks', async () => {
-    const wait = () => act(() => new Promise<void>((r) => setTimeout(r, 150)));
-    const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+    // The sheet moves focus from a timer: fire it deterministically, never a real sleep (it flaked
+    // on a loaded CI runner when 150 ms of real time wasn't enough).
+    jest.useFakeTimers();
+    const wait = () => act(() => jest.runOnlyPendingTimers());
+    const { focus, expectFocus } = spyFocus();
     try {
       await rooted(<Screen />);
       await fireEvent.press(screen.getByRole('button', { name: 'Options' }));
       await wait();
       await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
       await wait();
-      expect(focus).toHaveBeenCalledTimes(1);
+      expectFocus(['s-title']);
       expect(screen.getByRole('button', { name: 'Options' })).toBeOnTheScreen();
     } finally {
       focus.mockRestore();
+      jest.useRealTimers();
     }
   });
 });

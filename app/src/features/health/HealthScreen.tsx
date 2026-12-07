@@ -12,6 +12,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { Button } from '@/auth/ui/kit';
+import { ImportCard } from '@/features/activity/ImportCard';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
 import { useDeviceToday } from '@/features/gym/MoveSummary';
@@ -25,6 +26,9 @@ import { ConnectScreen } from './ConnectScreen';
 import { healthCopy } from './copy';
 import { stepsForDay } from './data';
 import { openHcSettings } from './hc';
+import { RecoveryHintSwitch } from './RecoveryHintSwitch';
+import { SleepFromWatch } from './SleepFromWatch';
+import { WeightFromScale } from './WeightFromScale';
 
 export function HealthScreen() {
   const { t } = useTheme();
@@ -59,6 +63,7 @@ export function HealthScreen() {
     return (
       <SettingsScreen title={healthCopy['health.title']}>
         <ConnectScreen kind={conn.kind} busy={busy === 'connect'} denied={denied} onConnect={() => void connect()} onSkip={leave} />
+        {conn.kind === 'notConnected' ? <ImportCard /> : null}
       </SettingsScreen>
     );
   }
@@ -141,6 +146,10 @@ export function HealthScreen() {
         ) : null}
         <Button variant="plain" icon="open_in_new" title={healthCopy['health.manage']} onPress={() => void openHcSettings()} />
       </View>
+      {connected ? <WeightFromScale /> : null}
+      {connected ? <SleepFromWatch /> : null}
+      {connected ? <RecoveryHintSwitch /> : null}
+      <ImportCard />
     </SettingsScreen>
   );
 }

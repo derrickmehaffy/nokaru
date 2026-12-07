@@ -71,7 +71,6 @@ export function DevRestTester() {
           }}
         />
       )}
-      {alerts.sheet}
     </View>
   );
 }

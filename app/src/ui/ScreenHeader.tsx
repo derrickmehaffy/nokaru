@@ -17,10 +17,12 @@ interface Props {
   back?: boolean;
   /** Extra header control(s) left of the avatar (Today's ⋯ day menu). */
   right?: ReactNode;
+  /** What Back does, when the screen asks before leaving (an imported recipe not saved yet). Default: go back. */
+  onBack?: () => void;
 }
 
 /** Cover header: eyebrow over title; optional `right` controls, then the Settings avatar, on the right. */
-export function ScreenHeader({ title, eyebrow, back, right }: Props) {
+export function ScreenHeader({ title, eyebrow, back, right, onBack }: Props) {
   const { t } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -48,7 +50,7 @@ export function ScreenHeader({ title, eyebrow, back, right }: Props) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+            onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))}
             style={[styles.avatar, { backgroundColor: t.surfaceHi }]}
           >
             <Icon name="arrow_back" color={t.text} />

@@ -24,10 +24,12 @@ import { deviceTimeZone } from '@/setup/profile';
 import { useSession } from '@/state/session';
 import { useSettings } from '@/state/settings';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { healthCopy } from '../copy';
 import { saveDaySteps } from '../data';
 import { setHcForTests, zonedMidnightIso, type HcStatus } from '../hc';
 import { HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
+import { RECOVERY_KEY, readRecoveryState, resetRecoveryStateForTests, setRecoveryState } from '../recovery/store';
 import { dailySteps } from '../schema';
 
 jest.mock('expo-secure-store', () => {
@@ -145,6 +147,8 @@ describe('connect Health Connect', () => {
       await screen.findByText("Steps are saved to your Nokaru account. They're never sold or used for ads, and never sent to Google or Samsung."),
     ).toBeOnTheScreen();
     expect(screen.queryByText(/your own server only/)).toBeNull();
+    // HC research #293: granting step access may turn on the phone's own step counting
+    expect(screen.getByTestId('health-connect-counting')).toHaveTextContent("Allowing this may also turn on your phone's own step counting.");
     // The button label stays (PM)
     expect(screen.getByRole('button', { name: 'Connect Health Connect' })).toBeOnTheScreen();
   });
@@ -242,7 +246,261 @@ describe('connect Health Connect', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Skip for now. You can type entries yourself.' }));
     expect(await screen.findByRole('button', { name: 'Health Connect, Not connected' })).toBeOnTheScreen();
     expect(hc.calls).not.toContain('requestStepsPermission');
-    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null });
+    expect(readHealthState()).toEqual({ connectedAt: null, lastSyncAt: null, priorityHintSeen: false, userId: null, written: {}, weightOn: false, weightToken: null, weightOrigin: null, weightOrigins: [], lastWeightReadAt: null, weightPending: [], weightRejected: [], sleepOn: false, sleepOrigin: null, sleepOrigins: [], lastSleepReadAt: null });
     expect(listOps(mockDb)).toEqual([]);
+  });
+});
+
+describe('Weight from your scale (P3)', () => {
+  const weightFake = (grant: boolean) => {
+    const asked: string[] = [];
+    setHcForTests({
+      hcStatus: async () => 'available',
+      hasStepsPermission: async () => true,
+      stepsByLocalDay: async () => [],
+      hasWeightPermission: async () => grant,
+      requestWeightPermission: async () => {
+        asked.push('weight');
+        return grant;
+      },
+      weightChanges: async () => ({ upserts: [], deletions: [], nextToken: 't0', expired: false, hasMore: false }),
+      weightRecords: async () => [{ id: 'a', origin: 'com.withings.wiscale2', time: '2026-11-28T15:00:00.000Z', offsetSeconds: 0, kg: 65.5, automatic: true }],
+      openHcSettings: async () => {
+        asked.push('settings');
+      },
+    });
+    return asked;
+  };
+  const connected = () => setHealthState({ connectedAt: '2026-11-28T10:00:00.000Z', userId: 'sam1', lastSyncAt: '2026-11-28T10:00:00.000Z' });
+
+  it('off until turned on; on asks for weight read there and then, reads, and names the app', async () => {
+    connected();
+    const asked = weightFake(true);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    const sw = await screen.findByRole('switch', { name: 'Weight from your scale' });
+    expect(sw.props.accessibilityState).toMatchObject({ checked: false });
+    expect(asked).toEqual([]); // never asked at connect time or on opening the screen
+    await fireEvent.press(sw);
+    await waitFor(() => expect(readHealthState().weightOn).toBe(true));
+    expect(asked).toEqual(['weight']);
+    expect(await screen.findByText('Weight from: Withings')).toBeOnTheScreen();
+  });
+
+  it('denied: stays off, says so, offers Health Connect’s settings; no re-ask loop', async () => {
+    connected();
+    const asked = weightFake(false);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Weight from your scale' }));
+    expect(await screen.findByText(healthCopy['health.weight.denied'])).toBeOnTheScreen();
+    expect(readHealthState().weightOn).toBe(false);
+    expect(asked).toEqual(['weight']);
+  });
+
+  it('Weight from: the app picked is shown, and can be changed among those seen (PR 2)', async () => {
+    connected();
+    setHealthState({ weightOn: true, weightOrigin: 'com.withings.wiscale2', weightOrigins: ['com.samsung.android.app.health', 'com.withings.wiscale2'], weightToken: 't0' });
+    weightFake(true);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByText('Weight from: Withings'));
+    expect(screen.getByRole('radio', { name: 'Withings' }).props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(screen.getByRole('radio', { name: 'Samsung Health' }));
+    await waitFor(() => expect(readHealthState().weightOrigin).toBe('com.samsung.android.app.health'));
+    expect(screen.queryByRole('radio', { name: 'Withings' })).toBeNull();
+  });
+
+  it('access revoked in Health Connect since: the switch turns off, says why with Manage, never prompts (QA 2 on #426; the PM)', async () => {
+    connected();
+    setHealthState({ weightOn: true, weightOrigin: 'com.withings.wiscale2' });
+    const asked = weightFake(false);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await screen.findByTestId('health-weight-revoked');
+    expect(screen.getByText(healthCopy['health.weight.revoked'])).toBeOnTheScreen();
+    expect(screen.getAllByText(healthCopy['health.manage']).length).toBeGreaterThan(0);
+    await waitFor(() => expect(readHealthState().weightOn).toBe(false));
+    expect(screen.getByRole('switch', { name: 'Weight from your scale' }).props.accessibilityState).toMatchObject({ checked: false });
+    expect(readHealthState().weightOrigin).toBe('com.withings.wiscale2'); // kept for when it's back on
+    expect(asked).toEqual([]);
+  });
+
+  it('turning it off stops reading; nothing is asked', async () => {
+    connected();
+    setHealthState({ weightOn: true, weightOrigin: 'com.withings.wiscale2' });
+    const asked = weightFake(true);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Weight from your scale' }));
+    expect(readHealthState().weightOn).toBe(false);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('Sleep from your watch (P7)', () => {
+  const sleepFake = (grant: boolean) => {
+    const asked: string[] = [];
+    setHcForTests({
+      hcStatus: async () => 'available',
+      hasStepsPermission: async () => true,
+      stepsByLocalDay: async () => [],
+      hasWeightPermission: async () => false,
+      hasSleepPermission: async () => grant,
+      requestSleepPermission: async () => {
+        asked.push('sleep');
+        return grant;
+      },
+      sleepSessions: async () => [],
+      sleepAggregateOrigins: async () => [],
+      openHcSettings: async () => {
+        asked.push('settings');
+      },
+    });
+    return asked;
+  };
+  const connected = () => setHealthState({ connectedAt: '2026-11-28T10:00:00.000Z', userId: 'sam1', lastSyncAt: '2026-11-28T10:00:00.000Z' });
+  beforeEach(() => useAppConfig.setState({ sleepNights: true }));
+  afterEach(() => resetAppConfig());
+
+  it('hidden while the server does not announce sleepNights', async () => {
+    useAppConfig.setState({ sleepNights: false });
+    connected();
+    sleepFake(true);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await screen.findByRole('switch', { name: 'Weight from your scale' });
+    expect(screen.queryByTestId('health-sleep')).toBeNull();
+  });
+
+  it('off until turned on; on asks for sleep read there and then; Health Connect chooses the app until one is pinned', async () => {
+    connected();
+    const asked = sleepFake(true);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    const sw = await screen.findByRole('switch', { name: 'Sleep from your watch' });
+    expect(sw.props.accessibilityState).toMatchObject({ checked: false });
+    expect(asked).toEqual([]); // never asked at connect time or on opening the screen
+    await fireEvent.press(sw);
+    await waitFor(() => expect(readHealthState().sleepOn).toBe(true));
+    expect(asked).toEqual(['sleep']);
+    expect(await screen.findByText("Sleep from: Health Connect's choice")).toBeOnTheScreen();
+  });
+
+  it('denied: stays off, says so, offers Health Connect’s settings; no re-ask loop', async () => {
+    connected();
+    const asked = sleepFake(false);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Sleep from your watch' }));
+    expect(await screen.findByText(healthCopy['health.sleep.denied'])).toBeOnTheScreen();
+    expect(readHealthState().sleepOn).toBe(false);
+    expect(asked).toEqual(['sleep']);
+  });
+
+  it('Sleep from: pin an app seen, or give the choice back to Health Connect; a pick re-reads', async () => {
+    connected();
+    setHealthState({ sleepOn: true, sleepOrigins: ['com.ouraring.oura', 'com.samsung.android.app.health'], lastSleepReadAt: '2026-11-28T10:00:00.000Z' });
+    sleepFake(true);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByText("Sleep from: Health Connect's choice"));
+    expect(screen.getByRole('radio', { name: "Health Connect's choice" }).props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(screen.getByRole('radio', { name: 'Oura' }));
+    await waitFor(() => expect(readHealthState().sleepOrigin).toBe('com.ouraring.oura'));
+    expect(await screen.findByText('Sleep from: Oura')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Sleep from: Oura'));
+    await fireEvent.press(screen.getByRole('radio', { name: "Health Connect's choice" }));
+    await waitFor(() => expect(readHealthState().sleepOrigin).toBeNull());
+  });
+
+  it('access revoked in Health Connect since: the switch turns off, says why with Manage, never prompts', async () => {
+    connected();
+    setHealthState({ sleepOn: true, sleepOrigin: 'com.ouraring.oura' });
+    const asked = sleepFake(false);
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await screen.findByTestId('health-sleep-revoked');
+    expect(screen.getByText(healthCopy['health.sleep.revoked'])).toBeOnTheScreen();
+    await waitFor(() => expect(readHealthState().sleepOn).toBe(false));
+    expect(readHealthState().sleepOrigin).toBe('com.ouraring.oura'); // kept for when it's back on
+    expect(asked).toEqual([]);
+  });
+
+  it('no score, colour word or "debt" in the sleep copy (Brief 2 §7)', () => {
+    const sleepCopy = Object.entries(healthCopy).filter(([k]) => k.startsWith('health.sleep.')).map(([, v]) => v.toLowerCase());
+    expect(sleepCopy.length).toBeGreaterThan(0);
+    for (const v of sleepCopy) expect(v).not.toMatch(/score|debt|deprivation|insomnia|apnea|good|bad|poor|red|green/);
+  });
+});
+
+describe('Recovery hint (P11)', () => {
+  const recoveryFake = (grant: { restingHr: boolean; hrv: boolean }, now = grant) => {
+    const asked: string[] = [];
+    setHcForTests({
+      hcStatus: async () => 'available',
+      hasStepsPermission: async () => true,
+      stepsByLocalDay: async () => [],
+      hasWeightPermission: async () => false,
+      hasSleepPermission: async () => false,
+      recoveryPermissions: async () => now,
+      requestRecoveryPermissions: async () => {
+        asked.push('recovery');
+        return grant;
+      },
+      restingHrReadings: async () => [],
+      hrvReadings: async () => [],
+      openHcSettings: async () => {
+        asked.push('settings');
+      },
+    });
+    return asked;
+  };
+  const connected = () => setHealthState({ connectedAt: '2026-11-28T10:00:00.000Z', userId: 'sam1', lastSyncAt: '2026-11-28T10:00:00.000Z' });
+  beforeEach(() => {
+    Storage.removeItemSync(RECOVERY_KEY);
+    resetRecoveryStateForTests();
+  });
+
+  it('off until turned on; on asks for both reads there and then; then it is learning', async () => {
+    connected();
+    const asked = recoveryFake({ restingHr: true, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    const sw = await screen.findByRole('switch', { name: 'Recovery hint' });
+    expect(sw.props.accessibilityState).toMatchObject({ checked: false });
+    expect(asked).toEqual([]); // never at connect time or on opening the screen
+    await fireEvent.press(sw);
+    await waitFor(() => expect(readRecoveryState().on).toBe(true));
+    expect(asked).toEqual(['recovery']);
+    expect(await screen.findByText('Learning your usual: 0 of 14 nights.')).toBeOnTheScreen();
+  });
+
+  it('turning it back on reads the whole 35 nights again', async () => {
+    connected();
+    setRecoveryState({ on: false, lastReadAt: '2026-12-01T15:00:00.000Z' });
+    recoveryFake({ restingHr: true, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Recovery hint' }));
+    await waitFor(() => expect(readRecoveryState().on).toBe(true));
+    // Cleared by the switch; a read since may have set it again, never to the old value
+    expect(readRecoveryState().lastReadAt).not.toBe('2026-12-01T15:00:00.000Z');
+  });
+
+  it('denied: stays off, says so, with a way to Health Connect and no re-ask', async () => {
+    connected();
+    const asked = recoveryFake({ restingHr: false, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    await fireEvent.press(await screen.findByRole('switch', { name: 'Recovery hint' }));
+    expect(await screen.findByTestId('health-recovery-denied')).toBeOnTheScreen();
+    expect(readRecoveryState().on).toBe(false);
+    expect(asked).toEqual(['recovery']);
+  });
+
+  it('access revoked later: turned off and says why, never prompting', async () => {
+    connected();
+    setRecoveryState({ on: true, granted: true });
+    const asked = recoveryFake({ restingHr: false, hrv: false });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(await screen.findByTestId('health-recovery-revoked')).toBeOnTheScreen();
+    await waitFor(() => expect(readRecoveryState().on).toBe(false));
+    expect(asked).toEqual([]);
+  });
+
+  it('a week on with nothing from any app: says so, plainly', async () => {
+    connected();
+    setRecoveryState({ on: true, granted: true, onSince: '2026-11-01T10:00:00.000Z' });
+    recoveryFake({ restingHr: true, hrv: true });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(await screen.findByText(healthCopy['health.recovery.noData'])).toBeOnTheScreen();
   });
 });

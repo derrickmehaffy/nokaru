@@ -4,11 +4,15 @@
  * Timers store their end timestamp, never a tick count.
  */
 import Storage from 'expo-sqlite/kv-store';
+
+import { isoWithOffset } from '@/data/clock';
 import {
   PRESETS,
   SLOTS,
+  exerciseLoad,
   selectExercise,
   setsFor,
+  topWorkingWeight,
   weekOf,
   type PresetId,
   type Selection,
@@ -16,26 +20,198 @@ import {
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
+import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
-import { defaultReps, formatWeight, warmupWeight } from './plan';
-import type { WorkoutCardio, WorkoutSet } from './schema';
+import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
+import type { PlateSetup } from './plates';
+import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
+import { startWeightText } from './progress';
+import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
+/**
+ * The "Rest done" notification's pending "Log as planned" (restAction.ts): its one-time nonce and the
+ * set's expected values. Device-only, beside the draft and cleared with it (clearDraft): never in
+ * the notification, never in toSessionInput. A key of its own, not a draft field, because the gym
+ * day keeps the draft in memory and saves all of it on every edit: a field would be written over.
+ */
+export const REST_ACTION_KEY = 'gym.restAction';
 
 export interface DraftSet {
   setIndex: number;
   warmup: boolean;
   reps: number;
   done: boolean;
+  /**
+   * Epoch ms (the app clock) the set was last ticked done; absent while not done, and in
+   * drafts from before it. For per-set heart rate from Health Connect later (spec §6).
+   */
+  doneAt?: number;
+  /**
+   * A warm-up row only: which warm-up it is. 2 is the ramp (warmup.ts); absent is warm-up 1 (and
+   * every warm-up row in drafts from before the ramp).
+   */
+  step?: 2;
+  /**
+   * The set's own weight, in the lift's unit. Kept once it is changed on its own (`adjusted`) or
+   * ticked done (what was lifted); absent, the row shows and saves its default: a warm-up the
+   * suggestion worked out from the lift's weight (warmupPlan), a working set the lift's weight
+   * (setWeight). Drafts from before per-set weights have it on warm-up rows only.
+   */
+  weight?: number;
+  /** Changed on its own (a sheet, or "Use for the sets after this"): it keeps its own weight. */
+  adjusted?: true;
+  /**
+   * Ticked by a voice command (mcp-live-gym.md §4): the row shows a mic until the session ends.
+   * Device-only: toSessionInput never sends it.
+   */
+  byVoice?: true;
+  /**
+   * Ticked by the "Rest done" notification's "Log as planned" (restAction.ts). Device-only, like
+   * byVoice: toSessionInput never sends it.
+   */
+  fromNotification?: true;
+  /**
+   * The set's key in the live snapshot (live/snapshot.ts stampLiveKeys), given once when it's first
+   * published and kept through every edit that keeps the row (a warm-up made a working set keeps
+   * its own). Device-only: toSessionInput never sends it.
+   */
+  liveKey?: number;
+}
+
+/**
+ * A working set's weight as shown and saved: its own (changed on its own, or what was lifted once
+ * ticked), else the lift's weight (`lift`, the parsed weight field). A warm-up: warmupSetWeight.
+ */
+export function workingSetWeight(s: DraftSet, lift: number): number {
+  if (typeof s.weight === 'number' && Number.isFinite(s.weight)) return Math.max(0, Math.min(MAX_WEIGHT, s.weight));
+  return lift;
+}
+
+/** Set `index`'s weight, warm-up or working (a warm-up's default is its suggestion, plates included). */
+export function setWeight(x: Pick<SlotDraft, 'sets' | 'weightText' | 'unit'>, index: number, plates: PlateSetup | null = null): number {
+  const s = x.sets[index];
+  if (!s) return 0;
+  const lift = parseWeight(x.weightText);
+  return s.warmup ? warmupSetWeight(s, lift, x.unit, plates) : workingSetWeight(s, lift);
+}
+
+const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MAX_WEIGHT, Math.round(w * 100) / 100)) : 0);
+
+/** Set `index` changed on its own to `weight`: it keeps it, whatever the lift's weight does later. */
+export function withSetWeight(sets: DraftSet[], index: number, weight: number): DraftSet[] {
+  return sets.map((s, i) => (i === index ? { ...s, weight: clampWeight(weight), adjusted: true as const } : s));
+}
+
+/**
+ * "Use for the sets after this": every set after `index` that isn't done takes `weight` as its own
+ * (a done set never changes by itself), and so does set `index`.
+ */
+export function applyToSetsAfter(sets: DraftSet[], index: number, weight: number): DraftSet[] {
+  const w = clampWeight(weight);
+  return sets.map((s, i) => (i === index || (i > index && !s.done) ? { ...s, weight: w, adjusted: true as const } : s));
+}
+
+/** The sets with every working set's own weight dropped (a swap: each follows the new lift's weight). */
+export function workingWeightsCleared(sets: DraftSet[]): DraftSet[] {
+  if (!sets.some((s) => !s.warmup && (s.weight !== undefined || s.adjusted))) return sets;
+  return sets.map((s) => {
+    if (s.warmup || (s.weight === undefined && !s.adjusted)) return s;
+    const { weight: _w, adjusted: _a, ...rest } = s;
+    return rest;
+  });
+}
+
+/** Whether any set after `index` isn't done ("Use for the sets after this" would change one). */
+export function hasSetAfter(sets: readonly DraftSet[], index: number): boolean {
+  return sets.some((s, i) => i > index && !s.done);
+}
+
+/**
+ * Set `index` ticked or unticked (toggleSetDone), with its weight: ticked, it keeps what was lifted
+ * (`shown`, the weight its row showed) so it never changes by itself after; unticked and never
+ * changed on its own, it follows its default again. A working set ticked with no weight (0, a
+ * blank field) keeps following the lift's weight, so a weight typed just after still applies.
+ */
+export function tickSet(sets: DraftSet[], index: number, at: number, shown: number): DraftSet[] {
+  const nowDone = !sets[index]?.done;
+  return toggleSetDone(sets, index, at).map((s, i) => {
+    if (i !== index || s.adjusted) return s;
+    if (nowDone && (s.warmup || shown > 0)) return { ...s, weight: shown };
+    if (s.weight === undefined) return s;
+    const { weight: _w, ...rest } = s;
+    return rest;
+  });
+}
+
+/**
+ * A new working set at the end ("+ set"): the plan's reps, and the weight of the working set above
+ * when that one was changed on its own (else it follows the lift's weight, like every other set).
+ */
+export function addWorkingSet(x: SlotDraft, reps: number): SlotDraft {
+  const working = x.sets.filter((s) => !s.warmup);
+  const above = working[working.length - 1];
+  const own = above?.adjusted && typeof above.weight === 'number' ? { weight: above.weight, adjusted: true as const } : {};
+  return { ...x, sets: [...x.sets, { setIndex: working.length + 1, warmup: false, reps, done: false, ...own }] };
+}
+
+/** The working sets numbered 1, 2, … in row order (warm-ups first, as the card shows them). */
+function renumber(sets: DraftSet[]): DraftSet[] {
+  const warm = sets.filter((s) => s.warmup);
+  let n = 0;
+  return [...warm, ...sets.filter((s) => !s.warmup).map((s) => (s.setIndex === ++n ? s : { ...s, setIndex: n }))];
+}
+
+/**
+ * ⋯ › "Make it a working set": warm-up row `index` becomes the lift's first working set (the
+ * working sets after it move up one), at `weight` (the weight its row showed) as its own, with its
+ * reps, tick and doneAt. It then counts for progression, records and the set count. The lift's
+ * warm-up rows stop following the setting and the weight (`warmupsFixed`), so none comes back.
+ */
+export function warmupToWorking(x: SlotDraft, index: number, weight: number): SlotDraft {
+  const s = x.sets[index];
+  if (!s?.warmup) return x;
+  const { step: _step, ...rest } = s;
+  const made: DraftSet = { ...rest, warmup: false, setIndex: 0, weight: clampWeight(weight), adjusted: true };
+  const others = x.sets.filter((_, i) => i !== index);
+  const warm = others.filter((o) => o.warmup);
+  return { ...x, warmupsFixed: true, sets: renumber([...warm, made, ...others.filter((o) => !o.warmup)]) };
+}
+
+/** ⋯ › "Remove this warm-up": warm-up row `index` goes, and no warm-up row comes back for the lift. */
+export function removeWarmup(x: SlotDraft, index: number): SlotDraft {
+  if (!x.sets[index]?.warmup) return x;
+  return { ...x, warmupsFixed: true, sets: x.sets.filter((_, i) => i !== index) };
+}
+
+/**
+ * The sets with set `index` ticked or unticked. Ticking records when (`at`, re-ticking
+ * records a new time); unticking drops it. Every other set, and the set's reps, are kept.
+ */
+export function toggleSetDone(sets: DraftSet[], index: number, at: number): DraftSet[] {
+  return sets.map((s, i) => {
+    if (i !== index) return s;
+    if (!s.done) return { ...s, done: true, doneAt: at };
+    const { doneAt: _dropped, ...rest } = s;
+    return { ...rest, done: false };
+  });
 }
 
 export interface DraftExercise {
-  /** Kept as typed so "92.5" shows exactly as entered (see sanitizeWeightText). */
+  /**
+   * Kept as typed so "92.5" shows exactly as entered (see sanitizeWeightText). The lift's weight:
+   * every working set without its own weight uses it (workingSetWeight).
+   */
   weightText: string;
   unit: WeightUnit;
   sets: DraftSet[];
+  /**
+   * A warm-up of this lift was removed or made a working set (⋯): its warm-up rows no longer follow
+   * the setting or the weight (syncWarmups leaves them as they are). Absent: false.
+   */
+  warmupsFixed?: true;
 }
 
 /**
@@ -53,7 +229,10 @@ export interface SlotDraft extends DraftExercise {
 export interface CardioTimer {
   /** Epoch ms the running countdown ends at, or null when not running. */
   endAt: number | null;
-  /** Epoch ms the countdown was started (for "stopped early" minutes). */
+  /**
+   * Epoch ms the countdown was started (for "stopped early" minutes). Kept once the block is
+   * done (cardioDone), so the session says when it started; null when ticked without the timer.
+   */
   startedAt: number | null;
   /** Minutes credited once marked done; null while not done. */
   doneMinutes: number | null;
@@ -95,6 +274,133 @@ export interface GymDraft {
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
+  /**
+   * Set at start when the readiness result says start light (holdsIncrease): no weight is
+   * pre-filled higher than last time's this session (a swap's included). Absent: false.
+   */
+  holdIncrease?: true;
+  /**
+   * The weights were pre-filled from the progression's suggestion (startWeight), so the card
+   * explains today's number. Absent in a draft started before that (it pre-filled last time's
+   * weight): the card keeps the "Next time" hint.
+   */
+  suggested?: true;
+  /**
+   * "Start now" (owner feedback on 1.2.1: machines were busy): the exercise the user chose to do
+   * now, out of the day's order. Local to this device and this draft: toSessionInput never sends
+   * it, so it is cleared with the draft on save or discard. It counts only while that slot is still
+   * done this session as that exercise (a swap, a skip or Do later drops it) and has a required
+   * set left; then the day's order (currentSlot) takes over again. See startedNow.
+   */
+  startNow?: StartNow;
+  /**
+   * "Do this again" (P14): the saved session (its clientId) this one repeats. Saved on the row as
+   * `repeatOf` (phase 2), sent to the server only with `gymRepeats` (sync.ts FLAGGED_FIELDS). A
+   * repeat reuses the current highest plan sequenceNo (and so its planWeek), so saving it never
+   * advances the plan (PM).
+   */
+  repeatOf?: string;
+  /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
+  repeat?: RepeatPlan;
+  /**
+   * "Go lighter today" (P11, the recovery hint): this session is the plan's lighter version, a set
+   * fewer on each lift and no optional set (setsFor's `lighterWeek`). Today's draft only: the plan,
+   * its sequence and later sessions never change, and toSessionInput never sends it (device only,
+   * like startNow). Changed only before the first working set is done (setLighter).
+   */
+  lighter?: true;
+  /**
+   * Live gym logging (mcp-live-gym.md §2, §4): the snapshot version and what was done with each
+   * voice command. Device-only: toSessionInput never sends it, and it goes with the draft.
+   */
+  live?: LiveDraft;
+  /**
+   * The sets "Log as planned" ticked from the notification (restAction.ts), for the gym day's toast
+   * and its Undo. Device-only: toSessionInput never sends it, and it goes with the draft.
+   */
+  notif?: NotifDraft;
+}
+
+/** A set ticked from the notification: where, and the row before and after, for the toast's Undo. */
+export interface NotifTick {
+  /** The nonce the press used (single use, so unique in the session). */
+  id: string;
+  slot: SlotId;
+  /** The set as restAction.ts names it (setKeyOf). */
+  setKey: string;
+  before: DraftSet;
+  after: DraftSet;
+  /** The end of the rest this tick started: the toast's Undo ends that rest too, if still running as it was. */
+  restEndAt?: number;
+  /** The toast has said so. */
+  shown?: true;
+  /** Unticked by the toast's Undo. */
+  undone?: true;
+}
+
+export interface NotifDraft {
+  /** Bumped by every tick from the notification: the open gym day adopts the stored draft when it's ahead. */
+  seq: number;
+  ticks: NotifTick[];
+}
+
+/** A voice-ticked set (set_done applied): where it is, and the row before and after, for an undo. */
+export interface LiveTick {
+  slot: SlotId;
+  /** The set as the snapshot names it (live/snapshot.ts liveRef). */
+  ref: { exerciseId: string; setIndex: number };
+  before: DraftSet;
+  after: DraftSet;
+  /** Unticked on the phone (the toast's Undo): a voice undo of it then has nothing left to do. */
+  undone?: true;
+  /** The end of the rest this tick started, if it started one: the toast's Undo ends that rest too. */
+  restEndAt?: number;
+}
+
+/** The result posted for a command (the shared LiveCommandResult's shape). */
+export interface LiveResult {
+  status: 'applied' | 'refused';
+  refusal?: 'already_done' | 'changed' | 'session_closed' | 'not_this_session' | 'invalid';
+}
+
+export interface LiveDraft {
+  /** The last published snapshot's version (absent: none published yet; the first is 0). */
+  version?: number;
+  /** A later session took voice logging over (409 held_by_other_session): no more publishing or polling. */
+  held?: true;
+  /** Each command handled so far, by its clientId: a re-poll posts the same result and changes nothing. */
+  results?: Record<string, LiveResult>;
+  /** Each applied set_done, by its clientId (for undo). */
+  ticks?: Record<string, LiveTick>;
+  /** Per slot, every live key ever given this session: a key is never reused for another row. */
+  used?: Partial<Record<SlotId, number[]>>;
+}
+
+/** Weights for a repeat: the usual suggestion per exercise, or that session's own top working weight. */
+export type RepeatFill = 'next' | 'same';
+
+export interface RepeatPlan {
+  /** The repeated session's number and day, for "Repeat · Session {n} · {date}". */
+  sequenceNo: number;
+  localDate: string;
+  fill: RepeatFill;
+  /** Per slot it did: the exercise actually done (its swap when swapped). A slot it skipped is absent. */
+  picks: Partial<Record<SlotId, string>>;
+  /** Per slot it did: its working-set count (the slot's required sets in this draft). */
+  sets: Partial<Record<SlotId, number>>;
+  /** Per exercise (swap id when swapped): its top done working weight that session ('same' pre-fills it). */
+  weights: Record<string, { weight: number; unit: WeightUnit }>;
+  /**
+   * Per exercise (swap id when swapped): each working set's own weight that session, in set order
+   * ('same' gives each working set its own). Absent in drafts from before per-set weights.
+   */
+  setWeights?: Record<string, { weights: number[]; unit: WeightUnit }>;
+}
+
+export interface StartNow {
+  slot: SlotId;
+  /** The slot's exercise when it was chosen: a swap to another one since makes the choice stale. */
+  exercise: string | null;
 }
 
 /** What the slot is done as this session: its swap's name when swapped, else the machine's. */
@@ -103,19 +409,28 @@ export function slotName(d: GymDraft, slot: SlotId): string {
   return (pick ? exerciseInfo(pick)?.name : undefined) ?? exerciseInfo(slot)!.name;
 }
 
-const hasUnticked = (d: GymDraft, slot: SlotId) => d.exercises[slot].sets.some((s) => !s.done);
+/**
+ * Whether a slot has a working set still to tick (an optional one too). Warm-ups don't count: a lift
+ * whose working sets are all done no longer holds the session, whatever its warm-ups (QA 2's audit).
+ */
+const hasUnticked = (d: GymDraft, slot: SlotId) => workingSetLeft(d.exercises[slot].sets);
+
+/** Whether `sets` has a working set (not a warm-up) not ticked yet, an optional one included. */
+export function workingSetLeft(sets: readonly Pick<DraftSet, 'done' | 'warmup'>[]): boolean {
+  return sets.some((s) => !s.done && !s.warmup);
+}
 
 /**
  * What comes after a set of `afterSlot` (null: the finisher), for the draft as it is now.
- * Only a slot with a set still to do is ever named (skipped ones, and ones whose sets are
- * all done, are passed over):
+ * Only a slot with a working set still to do is ever named (skipped ones, and ones whose working
+ * sets are all done, are passed over; a warm-up left unticked never holds a lift):
  *  - `afterSlot` itself while it is still done this session and has a set to do;
  *  - else the next such slot in the day's order;
  *  - else, with nothing left after it, the first such slot before it (a slot left
  *    behind while working out of order).
- * `afterIndex` is its place in the order when the rest started: a Do later since then
- * moved it behind, so what now sits at that place comes first (and `afterSlot` again only
- * when nothing after that place is left).
+ * `afterIndex` is its place in the order when the rest started: a Do later of it since then
+ * (the card's "Busy, do later" or ⋯ › Do later) closes its card, so when the rest ends the
+ * current exercise opens (activeSlot), and that is what "Next" names.
  */
 export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): SlotId | null {
   const open = possibleSlots(d);
@@ -124,21 +439,36 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
   const toDo = (s: SlotId) => s !== afterSlot && open.includes(s) && hasUnticked(d, s);
   const stillHere = open.includes(afterSlot) && hasUnticked(d, afterSlot);
   const deferred = afterIndex !== undefined && at > afterIndex;
-  if (stillHere && !deferred) return afterSlot;
-  const from = deferred ? afterIndex : at + 1;
+  // Put off mid-rest: the bar names what the advance will open.
+  if (deferred) return activeSlot(d);
+  // Start now: the chosen exercise is what comes next, from any other card; after its own set it
+  // stays while it has a set to do, and once it is finished the day's order takes over again.
+  const c = d.startNow;
+  if (c && c.slot === afterSlot && choiceHolds(d, c)) {
+    return stillHere ? afterSlot : currentSlot(d);
+  }
+  const chosen = startedNow(d);
+  if (chosen && chosen !== afterSlot) return chosen;
+  if (stillHere) return afterSlot;
+  const from = at + 1;
   const later = order.slice(from).find(toDo);
   if (later) return later;
-  if (stillHere) return afterSlot;
   return order.slice(0, from).find(toDo) ?? null;
 }
 
 /**
- * Whether a slot still has a required set to tick: its warm-up set or one of the plan
- * week's required sets (an optional "+ 2nd set" never keeps a slot current).
+ * Whether a slot still has a required set to tick: one of the plan week's required working sets.
+ * Warm-ups never hold a lift (QA 2's audit: with both working sets done and the warm-ups left, the
+ * day stayed on the lift); while a working set is left, its warm-ups still come first on the card.
+ * An optional "+ 2nd set" never keeps a slot current either.
  */
-function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
-  const { requiredSets } = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: false });
-  return d.exercises[slot].sets.some((s) => !s.done && (s.warmup || s.setIndex <= requiredSets));
+export function requiredSetLeft(d: GymDraft, slot: SlotId): boolean {
+  return requiredWorkingLeft(d.exercises[slot].sets, slotSets(d, slot).requiredSets);
+}
+
+/** Whether `sets` has a required working set (setIndex up to `requiredSets`) not ticked yet. */
+export function requiredWorkingLeft(sets: readonly Pick<DraftSet, 'done' | 'warmup' | 'setIndex'>[], requiredSets: number): boolean {
+  return sets.some((s) => !s.done && !s.warmup && s.setIndex <= requiredSets);
 }
 
 /**
@@ -152,6 +482,122 @@ export function currentSlot(d: GymDraft): SlotId | null {
   return slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
 }
 
+/**
+ * A slot's required and most working sets: the plan week's (setsFor), or for a repeat the repeated
+ * session's own count for that slot (never fewer than one); the "+ set" cap then allows at least that.
+ */
+export function slotSets(d: Pick<GymDraft, 'sequenceNo' | 'repeat' | 'lighter'>, slot: SlotId): { requiredSets: number; maxSets: number } {
+  const plan = setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: slot, lighterWeek: d.lighter === true && !d.repeat });
+  const own = d.repeat?.sets[slot];
+  if (own === undefined) return { requiredSets: plan.requiredSets, maxSets: plan.maxSets };
+  const requiredSets = Math.max(1, own);
+  return { requiredSets, maxSets: Math.max(plan.maxSets, requiredSets) };
+}
+
+/** The repeat's own working-set count for a slot, else undefined (a plan draft: setsFor applies). */
+export function repeatRequired(d: Pick<GymDraft, 'repeat'>, slot: SlotId): number | undefined {
+  const own = d.repeat?.sets[slot];
+  return own === undefined ? undefined : Math.max(1, own);
+}
+
+/**
+ * A slot's required working sets when they aren't the plan week's: a repeat's own count, or the
+ * lighter version's (Go lighter today). Undefined: the plan week's (the cards' setsFor applies).
+ */
+export function draftRequired(d: Pick<GymDraft, 'sequenceNo' | 'repeat' | 'lighter'>, slot: SlotId): number | undefined {
+  const own = repeatRequired(d, slot);
+  if (own !== undefined) return own;
+  return d.lighter ? slotSets(d, slot).requiredSets : undefined;
+}
+
+/** Whether a working set (not a warm-up) has been ticked done this session. */
+export function hasDoneWorkingSet(d: GymDraft): boolean {
+  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done && !x.warmup));
+}
+
+/**
+ * Whether the lighter version would change this session: some lift possible here has more
+ * required sets in the full plan week than in the lighter one. Week 1 (one set each, "Easy
+ * start") and a repeat (its own counts) are already as light as the plan goes: false.
+ */
+export function lighterChanges(d: Pick<GymDraft, 'sequenceNo' | 'repeat' | 'exercises' | 'equipment' | 'busy'>): boolean {
+  if (d.repeat) return false;
+  const planWeek = weekOf(d.sequenceNo).planWeek;
+  return possibleSlots(d as GymDraft).some(
+    (slot) => setsFor({ planWeek, exercise: slot, lighterWeek: true }).requiredSets < setsFor({ planWeek, exercise: slot, lighterWeek: false }).requiredSets,
+  );
+}
+
+/**
+ * Go lighter today, or back to the full session (`on` false). Only before the first working set
+ * is done, and never for a repeat: the draft is returned unchanged then. Each lift keeps its
+ * warm-ups and its first working sets; going lighter drops the working sets past the lighter
+ * count (none is done yet), and going back adds the plan week's sets again at the default reps.
+ */
+export function setLighter(d: GymDraft, on: boolean): GymDraft {
+  if (d.repeat || hasDoneWorkingSet(d) || (d.lighter === true) === on) return d;
+  const next: GymDraft = { ...d };
+  if (on) next.lighter = true;
+  else delete next.lighter;
+  const ex = { ...d.exercises };
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const x = ex[slot];
+    if (x.exercise === null || x.sets.length === 0) continue;
+    const { requiredSets } = slotSets(next, slot);
+    const kept = x.sets.filter((s) => s.warmup || s.setIndex <= requiredSets);
+    const working = kept.filter((s) => !s.warmup).length;
+    const added: DraftSet[] = [];
+    const reps = defaultReps(exerciseInfo(x.exercise) ?? exerciseInfo(slot)!);
+    for (let i = working + 1; i <= requiredSets; i++) added.push({ setIndex: i, warmup: false, reps, done: false });
+    ex[slot] = { ...x, sets: [...kept, ...added] };
+  }
+  next.exercises = ex;
+  return next;
+}
+
+/**
+ * Whether a stored draft is a session in progress (Move's Resume, the widget's start link): a plan
+ * draft when its number is the next one or later (a lower one was saved already); a repeat, which
+ * reuses the current highest number (next − 1), when its number is at least that.
+ */
+export function isOpenDraft<T extends Pick<GymDraft, 'sequenceNo' | 'repeatOf'>>(d: T | null, next: number): d is T {
+  if (d === null) return false;
+  return d.sequenceNo >= (d.repeatOf ? next - 1 : next);
+}
+
+/** Whether a Start now choice still names this session's slot as the same exercise. */
+function choiceHolds(d: GymDraft, c: StartNow): boolean {
+  return possibleSlots(d).includes(c.slot) && d.exercises[c.slot].exercise === c.exercise;
+}
+
+/**
+ * The slot chosen with Start now, while the choice holds: still done this session, as the same
+ * exercise (no swap since), with a required set left. Else null: the day's order applies.
+ */
+export function startedNow(d: GymDraft): SlotId | null {
+  const c = d.startNow;
+  return c && choiceHolds(d, c) && requiredSetLeft(d, c.slot) ? c.slot : null;
+}
+
+/** The exercise that is current: the Start now choice while it holds, else the day's order. */
+export function activeSlot(d: GymDraft): SlotId | null {
+  return startedNow(d) ?? currentSlot(d);
+}
+
+/** Start now: `slot` becomes the current exercise (only one with a required set left can). */
+export function startNow(d: GymDraft, slot: SlotId): GymDraft {
+  if (!possibleSlots(d).includes(slot) || !requiredSetLeft(d, slot)) return d;
+  return { ...d, startNow: { slot, exercise: d.exercises[slot].exercise } };
+}
+
+/** The draft without a Start now choice that no longer holds (its exercise is finished, swapped or gone). */
+export function dropStaleStartNow(d: GymDraft): GymDraft {
+  if (!d.startNow || startedNow(d) !== null) return d;
+  const rest = { ...d };
+  delete rest.startNow;
+  return rest;
+}
+
 /** The name of what comes after a set of `afterSlot` (a swapped slot reads as its swap). */
 export function nextLabelAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): string {
   const next = nextSlotAfter(d, afterSlot, afterIndex);
@@ -163,37 +609,108 @@ export function restNextLabel(d: GymDraft, rest: RestState): string {
   return rest.afterSlot ? nextLabelAfter(d, rest.afterSlot, rest.afterIndex) : rest.nextLabel;
 }
 
+/** A warm-up or finisher marked done with `minutes`: the timer stops, its start (if it ran) is kept. */
+export function cardioDone(timer: CardioTimer, minutes: number): CardioTimer {
+  return { endAt: null, startedAt: timer.startedAt, doneMinutes: minutes };
+}
+
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const NO_GYM_EQUIPMENT: PresetId = 'big-box';
 
 /** A slot's sets for the plan week: the warm-up set where the slot has one, then the required sets. */
-function freshSets(slot: SlotId, planWeek: number): DraftSet[] {
+function freshSets(slot: SlotId, planWeek: number, working?: number, lighter = false): DraftSet[] {
   const main = exerciseInfo(slot)!;
-  const { requiredSets } = setsFor({ planWeek, exercise: slot, lighterWeek: false });
+  const requiredSets = working ?? setsFor({ planWeek, exercise: slot, lighterWeek: lighter }).requiredSets;
   const sets: DraftSet[] = [];
-  if (main.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: defaultReps(main), done: false });
+  // Warm-up 1 (warmup.ts); the ramp and the first lift's warm-up are added by syncWarmups.
+  if (main.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
   for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: defaultReps(main), done: false });
   return sets;
 }
 
-/** The weight pre-fill for `exercise` from `last` (nearestLast: same gym first, then anywhere). */
-function prefill(last: Record<string, LastWeight>, exercise: string): { weightText: string; unit: WeightUnit | null } {
-  const prev = last[exercise];
-  return prev ? { weightText: formatWeight(prev.weight), unit: prev.unit } : { weightText: '', unit: null };
+/**
+ * The weight pre-fill for `exercise` from `last` (nearestLast: same gym first, then anywhere):
+ * the progression's suggestion (startWeight), the same one the card's hint shows.
+ */
+export function prefill(
+  last: Record<string, LastWeight>,
+  exercise: string,
+  holdIncrease = false,
+): { weightText: string; unit: WeightUnit | null } {
+  return startWeightText(last[exercise], exercise, holdIncrease);
 }
 
-/** A slot as selected: sets from setsFor (a swap follows its slot), weight from that pick's own history. */
-function slotFor(slot: SlotId, sel: Selection, planWeek: number, last: Record<string, LastWeight>): SlotDraft {
+/**
+ * A slot as selected: sets from setsFor (a swap follows its slot), weight from that pick's own history.
+ * With `repeat`: the repeated session's set count for the slot, and its weight by the repeat's fill.
+ */
+function slotFor(
+  slot: SlotId,
+  sel: Selection,
+  planWeek: number,
+  last: Record<string, LastWeight>,
+  holdIncrease = false,
+  repeat?: RepeatPlan,
+  lighter = false,
+): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
-  const prev = last[sel.exercise];
+  const w = repeat ? repeatWeight(repeat, last, sel.exercise, holdIncrease) : prefill(last, sel.exercise, holdIncrease);
+  const sets = freshSets(slot, planWeek, repeat ? repeatRequired({ repeat }, slot) : undefined, lighter);
   return {
     exercise: sel.exercise,
     status: sel.status,
-    weightText: prev ? formatWeight(prev.weight) : '',
-    unit: prev?.unit ?? 'lb',
-    sets: freshSets(slot, planWeek),
+    weightText: w.weightText,
+    unit: w.unit ?? 'lb',
+    sets: repeat ? withRepeatSetWeights(sets, repeat, sel.exercise, w) : sets,
   };
+}
+
+/**
+ * A 'same' repeat: each working set takes its own weight from the repeated session (per-set
+ * weights), as its own (`adjusted`), where it differs from the lift's pre-filled top weight; the
+ * others follow the lift's weight as usual. Only while the lift is pre-filled with that session's
+ * top weight in its unit (not a readiness hold's lower suggestion, nor a re-pick of another exercise).
+ */
+function withRepeatSetWeights(
+  sets: DraftSet[],
+  repeat: Pick<RepeatPlan, 'fill' | 'weights' | 'setWeights'>,
+  exercise: string,
+  w: { weightText: string; unit: WeightUnit | null },
+): DraftSet[] {
+  const same = repeat.fill === 'same' ? repeat.weights[exercise] : undefined;
+  const own = repeat.fill === 'same' ? repeat.setWeights?.[exercise] : undefined;
+  if (!same || !own || own.unit !== same.unit || w.unit !== same.unit || w.weightText !== formatWeight(same.weight)) return sets;
+  const lift = same.weight;
+  let k = 0;
+  return sets.map((s) => {
+    if (s.warmup) return s;
+    const weight = own.weights[k++];
+    return weight === undefined || weight === lift ? s : { ...s, weight, adjusted: true as const };
+  });
+}
+
+/**
+ * A repeat's pre-fill for `exercise`. 'next': the usual suggestion (prefill). 'same': the repeated
+ * session's top working weight for that exercise (the suggestion when it didn't do it, e.g. a swap
+ * today). A readiness hold still applies: never more than the held suggestion (less help when assisted).
+ */
+export function repeatWeight(
+  repeat: Pick<RepeatPlan, 'fill' | 'weights'>,
+  last: Record<string, LastWeight>,
+  exercise: string,
+  holdIncrease = false,
+): { weightText: string; unit: WeightUnit | null } {
+  const usual = prefill(last, exercise, holdIncrease);
+  const same = repeat.fill === 'same' ? repeat.weights[exercise] : undefined;
+  if (!same) return usual;
+  if (holdIncrease && usual.unit === same.unit && usual.weightText !== '') {
+    const held = Number.parseFloat(usual.weightText);
+    const assisted = exerciseLoad(exercise) === 'assisted';
+    const harder = assisted ? same.weight < held : same.weight > held;
+    if (harder) return usual;
+  }
+  return { weightText: formatWeight(same.weight), unit: same.unit };
 }
 
 export function createDraft(args: {
@@ -205,14 +722,20 @@ export function createDraft(args: {
   /** Per slot, last time's choice at this gym (lastUsedBySlot). */
   lastUsed: Record<SlotId, string | null>;
   last: Record<string, LastWeight>;
+  /** The readiness result says start light (holdsIncrease): never pre-fill an increase. */
+  holdIncrease?: boolean;
+  /** Go lighter today (the recovery hint): the plan week's lighter version (setsFor's lighterWeek). */
+  lighter?: boolean;
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
+  const hold = args.holdIncrease === true;
+  const lighter = args.lighter === true;
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const busy: string[] = [];
   const ex = {} as Record<SlotId, SlotDraft>;
   for (const slot of SLOTS as readonly SlotId[]) {
     const sel = selectExercise({ equipment, slot, busy, lastUsed: args.lastUsed[slot] ?? null });
-    ex[slot] = slotFor(slot, sel, planWeek, args.last);
+    ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, undefined, lighter);
   }
   return {
     v: 2,
@@ -227,6 +750,119 @@ export function createDraft(args: {
     warmup: idleTimer(),
     finisher: idleTimer(),
     rest: null,
+    suggested: true,
+    ...(hold ? { holdIncrease: true as const } : {}),
+    ...(lighter ? { lighter: true as const } : {}),
+  };
+}
+
+/** The parts of a saved session a repeat is built from. */
+export type RepeatSource = Pick<WorkoutSessionRow, 'clientId' | 'sequenceNo' | 'localDate' | 'sets'>;
+
+/** The slots of a saved session with at least one done working set: the lifts a repeat repeats (PM). */
+export function doneSlotsOf(sets: readonly WorkoutSet[] | null | undefined): Set<SlotId> {
+  const out = new Set<SlotId>();
+  for (const set of sets ?? []) {
+    if (set.done && !set.warmup && (SLOTS as readonly string[]).includes(set.exerciseId)) out.add(set.exerciseId as SlotId);
+  }
+  return out;
+}
+
+/**
+ * What a repeat takes from the saved session (PM ruling: only the lifts with at least one done
+ * working set; a lift shown but never started is left out): per such slot, the exercise actually
+ * done (its swap when swapped) and its working-set count; per exercise, its top done working
+ * weight; and the order those slots were saved in (then every other slot, in program order).
+ */
+export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: RepeatPlan; order: SlotId[] } {
+  const done = doneSlotsOf(source.sets);
+  const picks: Partial<Record<SlotId, string>> = {};
+  const sets: Partial<Record<SlotId, number>> = {};
+  const byVariant = new Map<string, WorkoutSet[]>();
+  const order: SlotId[] = [];
+  for (const set of source.sets ?? []) {
+    const slot = set.exerciseId as SlotId;
+    if (!done.has(slot)) continue;
+    if (!order.includes(slot)) order.push(slot);
+    if (picks[slot] === undefined) {
+      // A swap the library knows for this slot, else the slot's main exercise.
+      const swap = set.swapId ? exerciseInfo(set.swapId) : null;
+      picks[slot] = swap && swap.slot === slot ? swap.id : slot;
+    }
+    if (!set.warmup) sets[slot] = (sets[slot] ?? 0) + 1;
+    const key = set.swapId ?? set.exerciseId;
+    byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
+  }
+  const weights: RepeatPlan['weights'] = {};
+  const setWeights: NonNullable<RepeatPlan['setWeights']> = {};
+  for (const [key, list] of byVariant) {
+    const top = topWorkingWeight(list, exerciseLoad(key));
+    if (!top) continue;
+    weights[key] = { weight: top.weight, unit: top.unit };
+    // Each working set's own, in set order (a set logged in another unit keeps the lift's top)
+    const working = list.filter((x) => !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+    setWeights[key] = { weights: working.map((x) => (x.unit === top.unit ? x.weight : top.weight)), unit: top.unit };
+  }
+  for (const slot of SLOTS as readonly SlotId[]) if (!order.includes(slot)) order.push(slot);
+  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights }, order };
+}
+
+/**
+ * "Do this again" (P14 phase 1): a new draft from a saved session. Its slots in that session's
+ * order, each with its working-set count (warm-up sets by the usual rule); each exercise it did
+ * re-checked at today's gym with selectExercise (that exercise as lastUsed, so it stays while still
+ * possible, else the usual swap or skip); a slot with no done working set is left out (Not here). Weights by
+ * `fill` (repeatWeight). `sequenceNo` is the current highest plan number (nextSequenceNo − 1): the
+ * plan never advances. The readiness hold applies as for a plan session.
+ */
+export function createRepeatDraft(args: {
+  source: RepeatSource;
+  fill: RepeatFill;
+  clientId: string;
+  /** The current highest plan sequenceNo (nextSequenceNo − 1). */
+  sequenceNo: number;
+  localDate: string;
+  now: number;
+  gym: GymRow | null;
+  last: Record<string, LastWeight>;
+  holdIncrease?: boolean;
+}): GymDraft {
+  const { planWeek } = weekOf(args.sequenceNo);
+  const hold = args.holdIncrease === true;
+  const { plan, order } = repeatPlanOf(args.source, args.fill);
+  const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
+  const ex = {} as Record<SlotId, SlotDraft>;
+  for (const slot of SLOTS as readonly SlotId[]) {
+    const pick = plan.picks[slot];
+    if (pick === undefined) {
+      ex[slot] = { exercise: null, status: 'allBusy', weightText: '', unit: 'lb', sets: [], skippedForSession: true };
+      continue;
+    }
+    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: pick });
+    ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, plan);
+  }
+  // The slots it did, in program order relative to each other: no order of its own (as a plan
+  // session; a skipped slot then keeps its program place).
+  const done = order.filter((s) => plan.picks[s] !== undefined);
+  const inProgramOrder = done.every((s, i) => i === 0 || SLOTS.indexOf(done[i - 1]) < SLOTS.indexOf(s));
+  return {
+    v: 2,
+    clientId: args.clientId,
+    sequenceNo: args.sequenceNo,
+    localDate: args.localDate,
+    startedAt: new Date(args.now).toISOString(),
+    gymClientId: args.gym?.clientId ?? null,
+    equipment,
+    busy: [],
+    exercises: ex,
+    ...(inProgramOrder ? {} : { order }),
+    warmup: idleTimer(),
+    finisher: idleTimer(),
+    rest: null,
+    ...(args.fill === 'next' ? { suggested: true as const } : {}),
+    ...(hold ? { holdIncrease: true as const } : {}),
+    repeatOf: args.source.clientId,
+    repeat: plan,
   };
 }
 
@@ -253,7 +889,7 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
     const sel = selectExercise({ equipment: d.equipment, slot, busy: d.busy, lastUsed: cur.exercise });
     if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
     if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
-    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {});
+    ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {}, d.holdIncrease, d.repeat, d.lighter === true);
     changed = true;
   }
   return changed ? { ...d, exercises: ex } : d;
@@ -293,13 +929,22 @@ export function changeGym(
       ex[slot] = cur;
       continue;
     }
-    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: a.lastUsed[slot] ?? null });
-    if (sel.exercise === null || sel.exercise !== cur.exercise) {
-      ex[slot] = slotFor(slot, sel, planWeek, a.last);
+    // A repeat keeps to the repeated session: its picks (re-checked at the new gym), and a slot it
+    // skipped stays out.
+    if (d.repeat && cur.skippedForSession) {
+      ex[slot] = cur;
       continue;
     }
-    const untouched = a.prevLast !== undefined && cur.weightText === prefill(a.prevLast, cur.exercise).weightText;
-    const fresh = prefill(a.last, cur.exercise);
+    const lastUsed = d.repeat ? (d.repeat.picks[slot] ?? null) : (a.lastUsed[slot] ?? null);
+    const sel = selectExercise({ equipment, slot, busy: [], lastUsed });
+    if (sel.exercise === null || sel.exercise !== cur.exercise) {
+      ex[slot] = slotFor(slot, sel, planWeek, a.last, d.holdIncrease, d.repeat, d.lighter === true);
+      continue;
+    }
+    const fill = (from: Record<string, LastWeight>) =>
+      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease);
+    const untouched = a.prevLast !== undefined && cur.weightText === fill(a.prevLast).weightText;
+    const fresh = fill(a.last);
     ex[slot] = untouched
       ? { exercise: cur.exercise, status: sel.status, weightText: fresh.weightText, unit: fresh.unit ?? cur.unit, sets: cur.sets }
       : { exercise: cur.exercise, status: sel.status, weightText: cur.weightText, unit: cur.unit, sets: cur.sets };
@@ -322,7 +967,10 @@ export function doLater(d: GymDraft, slot: SlotId): GymDraft {
   let at = rest.length;
   while (at > 0 && !open.has(rest[at - 1])) at--;
   if (at === 0) at = rest.length;
-  return { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)] };
+  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)] };
+  // A slot chosen with Start now that is put off is no longer the one to do now.
+  if (d.startNow?.slot === slot) delete moved.startNow;
+  return moved;
 }
 
 const isOrder = (v: unknown): v is SlotId[] =>
@@ -336,7 +984,7 @@ export function possibleSlots(d: GymDraft): SlotId[] {
   });
 }
 
-export const MAX_WEIGHT = 2000;
+export { MAX_WEIGHT };
 
 export function parseWeight(text: string): number {
   const n = Number.parseFloat(text.replace(',', '.'));
@@ -375,42 +1023,66 @@ export function setsLeft(draft: GymDraft): number {
   return n;
 }
 
+/** Done warm-up sets, in slots done this session: counted apart from the working sets ("· 2 warm-ups"). */
+export function doneWarmupCount(draft: GymDraft): number {
+  let n = 0;
+  for (const slot of possibleSlots(draft)) n += draft.exercises[slot].sets.filter((s) => s.done && s.warmup).length;
+  return n;
+}
+
 /** Done working sets (warm-up sets and skipped slots don't count). */
 export function doneSetCount(draft: GymDraft): number {
   let n = 0;
-  for (const slot of possibleSlots(draft)) n += draft.exercises[slot].sets.filter((s) => s.done && !s.warmup).length;
+  for (const slot of possibleSlots(draft)) n += doneWorkingSets(draft.exercises[slot].sets);
   return n;
 }
 
 /**
  * The session to save: `exerciseId` is always the slot, `swapId` the exercise when it
  * isn't the slot's main one; skipped slots send no sets. It carries the gym (`gymId`,
- * the gym's clientId; null for none) and never the equipment snapshot.
+ * the gym's clientId; null for none) and never the equipment snapshot. A done set carries
+ * `doneAt` and a timed cardio block `startedAt`, ISO with the device's offset; absent otherwise.
+ * Every set carries its own weight (setWeight): a working set its own, else the lift's.
  */
-export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput {
+export function toSessionInput(
+  draft: GymDraft,
+  now: number,
+  /** The lift's plate setup, for a warm-up with no weight of its own (the suggestion snaps to the plates). */
+  platesOf?: (slot: SlotId) => PlateSetup | null,
+): SessionDraftInput {
   const sets: WorkoutSet[] = [];
   for (const slot of possibleSlots(draft)) {
     const d = draft.exercises[slot];
     const weight = parseWeight(d.weightText);
+    // Two warm-ups take positions 0 and 1, so the working sets move up one: every set of an
+    // exercise keeps its own setIndex (the server matches doneAt and heart rate by it).
+    const warmups = d.sets.filter((s) => s.warmup).length;
+    const shift = Math.max(0, warmups - 1);
+    let w = 0;
     for (const s of d.sets) {
       sets.push({
         exerciseId: slot,
         ...(d.exercise && d.exercise !== slot ? { swapId: d.exercise } : {}),
-        setIndex: s.setIndex,
+        setIndex: s.warmup ? w++ : s.setIndex + shift,
         warmup: s.warmup,
-        weight: s.warmup ? warmupWeight(weight, d.unit) : weight,
+        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, platesOf?.(slot) ?? null) : workingSetWeight(s, weight),
         unit: d.unit,
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
+        ...(s.done && Number.isFinite(s.doneAt) ? { doneAt: isoWithOffset(s.doneAt!) } : {}),
       });
     }
   }
   const cardio: WorkoutCardio[] = [];
-  if (draft.warmup.doneMinutes !== null) {
-    cardio.push({ kind: 'warmup', minutes: Math.min(90, draft.warmup.doneMinutes) });
-  }
-  if (draft.finisher.doneMinutes !== null) {
-    cardio.push({ kind: 'finisher', minutes: Math.min(90, draft.finisher.doneMinutes) });
+  for (const kind of ['warmup', 'finisher'] as const) {
+    const t = draft[kind];
+    if (t.doneMinutes === null) continue;
+    cardio.push({
+      kind,
+      minutes: Math.min(90, t.doneMinutes),
+      // Only when its timer ran: a block ticked without it has no known start.
+      ...(Number.isFinite(t.startedAt) ? { startedAt: isoWithOffset(t.startedAt!) } : {}),
+    });
   }
   return {
     clientId: draft.clientId,
@@ -421,7 +1093,18 @@ export function toSessionInput(draft: GymDraft, now: number): SessionDraftInput 
     sets: sets.slice(0, 60),
     cardio,
     gymId: draft.gymClientId,
+    // A repeat names its source (gym-repeats.md §1); sync sends it only with `gymRepeats`
+    ...(draft.repeatOf ? { repeatOf: draft.repeatOf } : {}),
   };
+}
+
+/**
+ * A warm-up row's weight: its own (adjusted, or what was lifted when ticked), else the suggestion
+ * from the lift's weight (a draft from before the ramp has none: it is worked out here).
+ */
+export function warmupSetWeight(s: DraftSet, working: number, unit: WeightUnit, plates: PlateSetup | null = null): number {
+  if (typeof s.weight === 'number' && Number.isFinite(s.weight)) return Math.max(0, Math.min(MAX_WEIGHT, s.weight));
+  return suggestedWarmupWeight(s.step === 2 ? 2 : 1, working, unit, plates);
 }
 
 export const PLANNED_MINUTES = { warmup: WARMUP_MINUTES, finisher: FINISHER_MINUTES } as const;
@@ -435,7 +1118,89 @@ const isTimer = (v: unknown): v is CardioTimer =>
 const isRest = (v: unknown): v is RestState =>
   isObj(v) && typeof v.endAt === 'number' && typeof v.durationMs === 'number' && typeof v.nextLabel === 'string';
 const isSets = (v: unknown): v is DraftSet[] => Array.isArray(v) && v.every((s) => isObj(s) && typeof s.setIndex === 'number');
+/**
+ * A stored set's own weight kept only when it is a usable number, and `adjusted` only as true: a
+ * draft from before per-set weights (none on working sets) loads as it was, and a bad value is
+ * dropped (the set then shows its default) rather than the whole draft.
+ */
+function cleanSet(s: DraftSet): DraftSet {
+  const okWeight = s.weight === undefined || (typeof s.weight === 'number' && Number.isFinite(s.weight) && s.weight >= 0);
+  const okAdjusted = s.adjusted === undefined || s.adjusted === true;
+  const okVoice = s.byVoice === undefined || s.byVoice === true;
+  const okNotif = s.fromNotification === undefined || s.fromNotification === true;
+  const okKey = s.liveKey === undefined || (Number.isInteger(s.liveKey) && s.liveKey >= 0 && s.liveKey < 60);
+  if (okWeight && okAdjusted && okVoice && okNotif && okKey) return s;
+  const out = { ...s };
+  if (!okWeight) delete out.weight;
+  if (!okAdjusted) delete out.adjusted;
+  if (!okVoice) delete out.byVoice;
+  if (!okNotif) delete out.fromNotification;
+  if (!okKey) delete out.liveKey;
+  return out;
+}
+const cleanSets = (sets: DraftSet[]): DraftSet[] => (sets.every((s) => cleanSet(s) === s) ? sets : sets.map(cleanSet));
 const STATUSES = new Set(['main', 'swap', 'lastUsed', 'skip', 'allBusy']);
+const isCountMap = (v: unknown) => isObj(v) && Object.values(v).every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0);
+const isRepeatPlan = (v: unknown): v is RepeatPlan =>
+  isObj(v) &&
+  typeof v.sequenceNo === 'number' &&
+  Number.isInteger(v.sequenceNo) &&
+  v.sequenceNo >= 1 &&
+  typeof v.localDate === 'string' &&
+  (v.fill === 'next' || v.fill === 'same') &&
+  isObj(v.picks) &&
+  Object.values(v.picks).every((p) => typeof p === 'string') &&
+  isCountMap(v.sets) &&
+  isObj(v.weights) &&
+  Object.values(v.weights).every((w) => isObj(w) && typeof w.weight === 'number' && (w.unit === 'lb' || w.unit === 'kg'));
+const isStartNow = (v: unknown): v is StartNow =>
+  isObj(v) && (SLOTS as readonly string[]).includes(v.slot as string) && (v.exercise === null || typeof v.exercise === 'string');
+
+const RESULT_REFUSALS = new Set(['already_done', 'changed', 'session_closed', 'not_this_session', 'invalid']);
+const isResult = (v: unknown): v is LiveResult =>
+  isObj(v) && (v.status === 'applied' ? v.refusal === undefined : v.status === 'refused' && RESULT_REFUSALS.has(v.refusal as string));
+const isTick = (v: unknown): v is LiveTick =>
+  isObj(v) &&
+  (SLOTS as readonly string[]).includes(v.slot as string) &&
+  isObj(v.ref) &&
+  typeof v.ref.exerciseId === 'string' &&
+  typeof v.ref.setIndex === 'number' &&
+  isSets([v.before, v.after]) &&
+  (v.undone === undefined || v.undone === true) &&
+  (v.restEndAt === undefined || (typeof v.restEndAt === 'number' && Number.isFinite(v.restEndAt)));
+
+/** A stored draft's live state, keeping only well-formed parts (a bad one is dropped, never the draft). */
+function liveDraftOf(v: unknown): LiveDraft | null {
+  if (!isObj(v)) return null;
+  const out: LiveDraft = {};
+  if (typeof v.version === 'number' && Number.isInteger(v.version) && v.version >= 0) out.version = v.version;
+  if (v.held === true) out.held = true;
+  if (isObj(v.results)) out.results = Object.fromEntries(Object.entries(v.results).filter(([, r]) => isResult(r))) as Record<string, LiveResult>;
+  if (isObj(v.used)) {
+    const used = Object.entries(v.used).filter(
+      ([slot, keys]) => (SLOTS as readonly string[]).includes(slot) && Array.isArray(keys) && keys.every((k) => Number.isInteger(k) && k >= 0 && k < 60),
+    );
+    out.used = Object.fromEntries(used) as LiveDraft['used'];
+  }
+  if (isObj(v.ticks)) out.ticks = Object.fromEntries(Object.entries(v.ticks).filter(([, t]) => isTick(t))) as Record<string, LiveTick>;
+  return out;
+}
+
+const isNotifTick = (v: unknown): v is NotifTick =>
+  isObj(v) &&
+  typeof v.id === 'string' &&
+  (SLOTS as readonly string[]).includes(v.slot as string) &&
+  typeof v.setKey === 'string' &&
+  isSets([v.before, v.after]) &&
+  (v.restEndAt === undefined || (typeof v.restEndAt === 'number' && Number.isFinite(v.restEndAt))) &&
+  (v.shown === undefined || v.shown === true) &&
+  (v.undone === undefined || v.undone === true);
+
+/** A stored draft's notification ticks, keeping only well-formed ones (a bad one is dropped, never the draft). */
+function notifDraftOf(v: unknown): NotifDraft | null {
+  if (!isObj(v) || typeof v.seq !== 'number' || !Number.isInteger(v.seq) || v.seq < 0 || !Array.isArray(v.ticks)) return null;
+  return { seq: v.seq, ticks: v.ticks.filter(isNotifTick).slice(-60) };
+}
 
 /**
  * A stored draft as v2, or null when it isn't one (it is then dropped: the screen starts
@@ -466,16 +1231,33 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       const e = stored[slot];
       if (!isObj(e) || !isSets(e.sets) || typeof e.weightText !== 'string') return null;
       if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
-      exercises[slot] = e as unknown as SlotDraft;
+      const { warmupsFixed, ...slotDraft } = e;
+      exercises[slot] = {
+        ...(slotDraft as unknown as SlotDraft),
+        sets: cleanSets(e.sets),
+        ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
+      };
     }
+    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, ...v2 } = raw;
+    const liveState = liveDraftOf(live);
+    const notifState = notifDraftOf(notif);
     return {
-      ...(raw as unknown as GymDraft),
+      ...(v2 as unknown as GymDraft),
+      // Only `true` counts (Go lighter today); anything else resumes as the full session.
+      ...(lighter === true ? { lighter: true as const } : {}),
+      ...(liveState ? { live: liveState } : {}),
+      ...(notifState ? { notif: notifState } : {}),
+      ...(isStartNow(storedChoice) ? { startNow: { slot: storedChoice.slot, exercise: storedChoice.exercise } } : {}),
+      // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.
+      ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
       order: isOrder(raw.order) ? raw.order : undefined,
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
       finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
       rest: isRest(raw.rest) ? raw.rest : null,
+      holdIncrease: raw.holdIncrease === true ? true : undefined,
+      suggested: raw.suggested === true ? true : undefined,
     };
   }
 
@@ -493,7 +1275,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       status: isSwap ? 'swap' : 'main',
       weightText: typeof e.weightText === 'string' ? e.weightText : '',
       unit: e.unit === 'kg' ? 'kg' : 'lb',
-      sets: e.sets,
+      sets: cleanSets(e.sets),
     };
   }
   return {
@@ -531,10 +1313,13 @@ export function saveDraft(draft: GymDraft): void {
 }
 
 export function clearDraft(): void {
-  try {
-    Storage.removeItemSync(DRAFT_KEY);
-  } catch {
-    // ignore
+  // The pending "Log as planned" goes with the draft (finish, discard, an account wipe).
+  for (const key of [REST_ACTION_KEY, DRAFT_KEY]) {
+    try {
+      Storage.removeItemSync(key);
+    } catch {
+      // ignore
+    }
   }
 }
 

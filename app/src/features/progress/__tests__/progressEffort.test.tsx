@@ -1,0 +1,136 @@
+/**
+ * Progress › the weekly effort card (P13) appears exactly once in each layout: the cover (narrow)
+ * and unfolded (wide). QA 2 on #452: a merge left it twice in the wide column and missing on the
+ * cover.
+ */
+import { Stack } from 'expo-router';
+import { renderRouter, screen } from 'expo-router/testing-library';
+import { lbToKg, type Profile } from '@nokaru/shared';
+
+import HistoryDayRoute from '@/app/history/[date]';
+import HistoryRoute from '@/app/history/index';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { resetSyncRuntime } from '@/data/sync';
+import { resetWaterSettingsForTests } from '@/features/water/settings';
+import { ProgressScreen } from '@/features/progress/ProgressScreen';
+import { useNetwork } from '@/state/network';
+import { useProfile } from '@/state/profile';
+import { useSession } from '@/state/session';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
+import { WIDE_BREAKPOINT } from '@/ui/navItems';
+
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
+const mockDims = {
+  value: { width: 360, height: 840, scale: 2, fontScale: 1 },
+  listeners: new Set<() => void>(),
+};
+function setDims(patch: Partial<typeof mockDims.value>) {
+  mockDims.value = { ...mockDims.value, ...patch };
+  mockDims.listeners.forEach((l) => l());
+}
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
+
+const TZ = 'America/Los_Angeles';
+const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00-08:00`);
+
+// A fictional sample user, started at 140.4 lb on Nov 21.
+const PROFILE: Profile = {
+  documentId: 'prof1',
+  updatedAt: '2026-11-28T12:00:00.000Z',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  activityLevel: 'sedentary',
+  startWeightKg: lbToKg(145),
+  goalWeightKg: lbToKg(102),
+  startDate: '2026-07-01',
+  calorieTarget: null,
+  proteinTargetG: null,
+  stepsTarget: null,
+  units: 'imperial',
+  timezone: TZ,
+  theme: 'dark',
+  favoriteRecipes: [],
+};
+
+let db: Db;
+
+function Root() {
+  return (
+    <ThemeProvider>
+      <DbProvider db={db}>
+        <Stack screenOptions={{ headerShown: false }} />
+      </DbProvider>
+    </ThemeProvider>
+  );
+}
+
+async function renderProgress() {
+  await renderRouter(
+    { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
+    { initialUrl: '/' },
+  );
+  await screen.findByTestId('progress');
+}
+
+beforeEach(() => {
+  setClock(() => at('08:00'));
+  resetSyncRuntime();
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  useProfile.setState({ profile: PROFILE });
+  useNetwork.setState({ online: true });
+  useSession.setState({ role: 'Member', expired: false });
+  setDims({ width: 360, fontScale: 1 });
+  resetWaterSettingsForTests();
+});
+afterEach(() => {
+  resetAppConfig();
+  setClock(null);
+  setDbChangeSource(null);
+});
+
+describe('Progress › weekly effort', () => {
+  it('on the cover (narrow): shown once', async () => {
+    useAppConfig.setState({ sessionEffort: true });
+    await renderProgress();
+    expect(screen.queryByTestId('progress-wide')).toBeNull();
+    expect(screen.getAllByTestId('effort-weeks')).toHaveLength(1);
+  });
+
+  it('unfolded (wide): shown once', async () => {
+    useAppConfig.setState({ sessionEffort: true });
+    setDims({ width: WIDE_BREAKPOINT + 100 });
+    await renderProgress();
+    expect(screen.getByTestId('progress-wide')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('effort-weeks')).toHaveLength(1);
+  });
+
+  it('without the server flag: in neither layout', async () => {
+    await renderProgress();
+    expect(screen.queryByTestId('effort-weeks')).toBeNull();
+  });
+});

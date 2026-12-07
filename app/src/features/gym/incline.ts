@@ -38,11 +38,11 @@ import type { Db } from '@/data/db';
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { copy, fmt } from './copy';
 import { nextSequenceNo, saveSession } from './data';
-import { loadDraft } from './draft';
+import { isOpenDraft, loadDraft } from './draft';
 import { gymForSession } from './gymToday';
 import { inclineFeedback, type InclineFeedbackRow } from './inclineSchema';
 import { FINISHER_MINUTES } from './library';
-import { localToday } from './readiness';
+import { profileNextDay, profileToday } from './profileDate';
 import { workoutSessions, type WorkoutCardio, type WorkoutSessionRow } from './schema';
 
 export const WALK_KEY = 'gym.walk';
@@ -94,8 +94,8 @@ export const MIN_WALK_SAVE_MIN = 5;
  */
 export function walkGymNow(db: Db, now: number = clockNow()): { gymClientId: string | null; equipment: EquipmentProfileValue } {
   const d = loadDraft();
-  if (d !== null && d.sequenceNo >= nextSequenceNo(db)) return { gymClientId: d.gymClientId, equipment: d.equipment };
-  const gym = gymForSession(db, localToday(now));
+  if (isOpenDraft(d, nextSequenceNo(db))) return { gymClientId: d.gymClientId, equipment: d.equipment };
+  const gym = gymForSession(db, profileToday(now));
   return { gymClientId: gym?.clientId ?? null, equipment: walkEquipment(gym) };
 }
 
@@ -121,7 +121,7 @@ export function pendingPainAsk(db: Db, now: number = clockNow()): InclineFeedbac
 
 /** Whether a feedback row's walk was on `now`'s device-local date. */
 function walkedToday(row: Pick<InclineFeedbackRow, 'recordedAt'>, now: number): boolean {
-  return localToday(Date.parse(row.recordedAt)) === localToday(now);
+  return profileToday(Date.parse(row.recordedAt)) === profileToday(now);
 }
 
 /** The answer to cardio.pain.ask: it updates the previous walk's row, before the next step. */
@@ -184,7 +184,7 @@ export function inclineInputs(
     state,
     lastSession,
     planWeek: a.planWeek,
-    today: localToday(a.now ?? clockNow()),
+    today: profileToday(a.now ?? clockNow()),
     lastChangeDate: lastChange?.localDate ?? null,
     firstWalkDate: walks.firstDate,
     walksLogged: walks.count,
@@ -245,10 +245,9 @@ export function nextTimeLine(step: InclineStep): string {
   return step.action === 'stepBack' ? copy['cardio.rate.next.back'] : copy['cardio.rate.next.hold'];
 }
 
-/** Noon on the device-local day after `now`: when "next time" is planned for. */
+/** An instant on the profile's day after `now` (profileDate.ts): when "next time" is planned for. */
 export function nextLocalDay(now: number): number {
-  const d = new Date(now);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime();
+  return profileNextDay(now);
 }
 
 // --- blocks --------------------------------------------------------------------------------------
@@ -331,20 +330,13 @@ export interface WalkDraft {
   endedAt: number | null;
 }
 
-/** The device's local calendar date for an epoch ms. */
-function localDateOf(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 export function createWalkDraft(a: { clientId: string; sequenceNo: number; gymClientId: string | null; plan: WalkPlan; now: number }): WalkDraft {
   const base = {
     v: 1 as const,
     clientId: a.clientId,
     sequenceNo: a.sequenceNo,
     planWeek: weekOf(a.sequenceNo).planWeek,
-    localDate: localDateOf(a.now),
+    localDate: profileToday(a.now),
     startedAt: new Date(a.now).toISOString(),
     gymClientId: a.gymClientId,
     timer: { startedAt: a.now, pausedAt: null, pausedMs: 0, skippedMs: 0 },
@@ -544,7 +536,7 @@ export function saveWalk(db: Db, a: { draft: WalkDraft; rating: WalkRating | nul
         rating: a.rating,
         painOverADay: null,
         recordedAt: new Date(a.now).toISOString(),
-        localDate: localToday(a.now),
+        localDate: profileToday(a.now),
       })
       .onConflictDoNothing()
       .run();

@@ -5,6 +5,7 @@ import {
   CHECKIN_CONSTANTS,
   checkInDecision,
   clampManualTarget,
+  computeTargets,
   ifThenReduce,
   lossRate,
   milestoneProgress,
@@ -25,6 +26,18 @@ const vectors = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'checkin', 'checkin-vectors.json'), 'utf8'),
 ) as {
   version: string;
+  sampleUser: {
+    formulaBasis: 'male' | 'female' | 'average';
+    birthDate: string;
+    heightCm: number;
+    startWeightKg: number;
+    goalWeightKg: number;
+    startDate: string;
+    calorieTarget: number;
+    tdee: number;
+    proteinG: number;
+    proteinDayG: number;
+  };
   constants: unknown;
   lossRate: Case<Parameters<typeof lossRate>[0]>[];
   checkIn: Case<Parameters<typeof checkInDecision>[0]>[];
@@ -42,8 +55,8 @@ const vectors = JSON.parse(
 const rows = <I>(cases: Case<I>[]) => cases.map((c, i) => [c.name ?? `#${i + 1} ${JSON.stringify(c.input)}`, c] as const);
 
 describe('the check-in vectors (checkin-vectors.json)', () => {
-  it('are the agreed set of 116 (v1.2)', () => {
-    expect(vectors.version).toBe('1.2');
+  it('are the agreed set of 129 (v1.6)', () => {
+    expect(vectors.version).toBe('1.6');
     const counts = [
       vectors.lossRate,
       vectors.checkIn,
@@ -56,8 +69,8 @@ describe('the check-in vectors (checkin-vectors.json)', () => {
       vectors.ifThen,
       vectors.suggestionArea,
     ].map((g) => g.length);
-    expect(counts).toEqual([16, 39, 7, 7, 17, 8, 2, 8, 7, 5]);
-    expect(counts.reduce((a, b) => a + b, 0)).toBe(116);
+    expect(counts).toEqual([16, 45, 7, 7, 24, 8, 2, 8, 7, 5]);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(129);
   });
 
   it('A33: a caller that passes no ramp facts gets no steps option (the safe default)', () => {
@@ -114,6 +127,35 @@ describe('the check-in vectors (checkin-vectors.json)', () => {
 
   describe('milestoneProgress', () => {
     it.each(rows(vectors.milestones))('%s', (_n, c) => expect(milestoneProgress(c.input)).toEqual(c.expected));
+
+    // The vectors' sample has a short ladder (3 steps); this one is long enough to fill 2 steps short of the goal
+    it('a longer ladder: 2 filled short of the goal, next step 140', () => {
+      expect(milestoneProgress({ startWeightKg: 70, goalWeightKg: 58, trendKg: [70, 68.4, 66.9, 65.5] })).toEqual({
+        stepsLb: [150, 145, 140, 135, 130, 127.87],
+        filled: 2,
+        nextLb: 140,
+        partial: 0.119,
+        bestSoFarLb: 144.4,
+        currentLb: 144.4,
+        showBestMarker: false,
+        fivePercentReached: true,
+      });
+    });
+  });
+
+  it("sampleUser's targets are what targets.ts computes for it on its start date", () => {
+    const u = vectors.sampleUser;
+    const t = computeTargets(
+      // activityLevel is context only: the starting target ignores it
+      { formulaBasis: u.formulaBasis, birthDate: u.birthDate, heightCm: u.heightCm, weightKg: u.startWeightKg, goalWeightKg: u.goalWeightKg, activityLevel: 'sedentary' },
+      u.startDate,
+    );
+    expect({ calorieTarget: t.calories, tdee: Math.round(t.tdee * 10) / 10, proteinG: t.proteinG, proteinDayG: t.proteinDayG }).toEqual({
+      calorieTarget: u.calorieTarget,
+      tdee: u.tdee,
+      proteinG: u.proteinG,
+      proteinDayG: u.proteinDayG,
+    });
   });
 
   describe('ifThenReduce', () => {

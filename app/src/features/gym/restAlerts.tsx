@@ -3,7 +3,8 @@
  * - the "Rest done" notification (notify.ts), on time when Alarms & reminders is allowed;
  * - the live countdown notification (restCountdown.ts), only while the app is backgrounded
  *   during rest, cleared on return, at the rest end, on skip, on session end and on unmount;
- * - the one-time ask for Alarms & reminders, the first time rest starts.
+ * The asks (notifications, then Alarms & reminders) are at the gym day's Start, never on a rest
+ * (QA 2's audit; the device pass on the first rest's sheet): a rest never opens a prompt.
  *
  * Lifecycle (who clears the countdown):
  *   background during rest → show            active (return)        → clear
@@ -11,19 +12,14 @@
  *   "Rest done" delivered  → clear           skip / finish / discard → clear (ended)
  *   unmount                → clear           background outside rest → nothing
  */
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { AppState, Modal, Pressable, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 
-import { useTheme } from '@/theme/ThemeProvider';
-import { radii } from '@/theme/tokens';
-import { body } from '@/theme/type';
 import { copy, fmt } from './copy';
 import { loadDraft, type RestState } from './draft';
-import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
-import { ensurePermission, installForegroundHandler, onRestNotificationReceived, setRestNotification } from './notify';
+import { installForegroundHandler, onRestNotificationReceived, setRestNotification } from './notify';
+import type { RestActionPlan } from './restAction';
 import { clearRestCountdown, showRestCountdown } from './restCountdown';
-import { GymButton } from './ui';
 
 const doneTitle = () => copy['rest.notif.title'];
 const nextLine = (r: RestState) => fmt('rest.notif.next', { exercise: r.nextLabel });
@@ -44,25 +40,32 @@ export function clearStaleRestCountdown(
 }
 
 export interface RestAlerts {
-  /** A new rest began: schedule "Rest done"; the first time, maybe ask for on-time alerts. */
+  /** A new rest began: schedule "Rest done". Never asks anything. */
   started: (rest: RestState) => void;
   /** The end moved (+30 s): reschedule. */
   changed: (rest: RestState) => void;
   /** Rest is over (end, skip) or the session is (finish, discard): cancel and clear. */
   ended: () => void;
-  /** The ask sheet; render it once in the screen. */
-  sheet: ReactElement;
 }
 
-export function useRestAlerts(getRest: () => RestState | null, onActive?: () => void): RestAlerts {
+/**
+ * `getAction`: the "Log as planned" the gym day offers on "Rest done" for this rest (restAction.ts
+ * restActionPlan), or null; without it the notification has no action. Every (re)schedule makes a
+ * new nonce, and every cancel clears it (notify.ts setRestNotification).
+ */
+export function useRestAlerts(
+  getRest: () => RestState | null,
+  onActive?: () => void,
+  getAction?: (rest: RestState) => RestActionPlan | null,
+): RestAlerts {
   const getRestRef = useRef(getRest);
   const onActiveRef = useRef(onActive);
+  const getActionRef = useRef(getAction);
   useEffect(() => {
     getRestRef.current = getRest;
     onActiveRef.current = onActive;
+    getActionRef.current = getAction;
   });
-  const askedRef = useRef(false);
-  const [askOpen, setAskOpen] = useState(false);
 
   useEffect(() => {
     installForegroundHandler();
@@ -75,7 +78,7 @@ export function useRestAlerts(getRest: () => RestState | null, onActive?: () => 
         // The screen shows the timer: drop the pending notification.
         void setRestNotification(null);
       } else if (state === 'background' && r && r.endAt > Date.now()) {
-        void setRestNotification(r.endAt, doneTitle(), nextLine(r));
+        void setRestNotification(r.endAt, doneTitle(), nextLine(r), getActionRef.current?.(r) ?? null);
         showRestCountdown(r.endAt, copy['rest.title'], nextLine(r));
       }
     });
@@ -88,21 +91,13 @@ export function useRestAlerts(getRest: () => RestState | null, onActive?: () => 
   }, []);
 
   const started = useCallback((rest: RestState) => {
-    // The notifier cancels any previous rest notification first.
-    void setRestNotification(rest.endAt, doneTitle(), nextLine(rest));
-    if (askedRef.current) return;
-    askedRef.current = true;
-    // One prompt at a time: the notification permission first (the same in-flight request
-    // the scheduler awaits), and only after a yes the Alarms & reminders sheet. With
-    // notifications denied there is nothing to deliver on time: skip it, kv left unset.
-    void (async () => {
-      if (!(await ensurePermission())) return;
-      if (await shouldAskExactAlarm()) setAskOpen(true);
-    })();
+    // The notifier cancels any previous rest notification first. Nothing is asked here.
+    void setRestNotification(rest.endAt, doneTitle(), nextLine(rest), getActionRef.current?.(rest) ?? null);
   }, []);
 
+  // +30 s, −15 s or a rename: a new notification, and a new nonce (the old one is dead).
   const changed = useCallback((rest: RestState) => {
-    void setRestNotification(rest.endAt, doneTitle(), nextLine(rest));
+    void setRestNotification(rest.endAt, doneTitle(), nextLine(rest), getActionRef.current?.(rest) ?? null);
   }, []);
 
   const ended = useCallback(() => {
@@ -110,55 +105,5 @@ export function useRestAlerts(getRest: () => RestState | null, onActive?: () => 
     clearRestCountdown();
   }, []);
 
-  const notNow = useCallback(() => {
-    rememberExactAsk('declined');
-    setAskOpen(false);
-  }, []);
-
-  const allow = useCallback(() => {
-    rememberExactAsk('asked');
-    setAskOpen(false);
-    void requestExactAlarm();
-  }, []);
-
-  return { started, changed, ended, sheet: <ExactAlarmSheet open={askOpen} onAllow={allow} onNotNow={notNow} /> };
-}
-
-/** The calm one-time ask. Dismissing it counts as "Not now". */
-export function ExactAlarmSheet({
-  open,
-  onAllow,
-  onNotNow,
-}: {
-  open: boolean;
-  onAllow: () => void;
-  onNotNow: () => void;
-}) {
-  const { t } = useTheme();
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onNotNow}>
-      <Pressable
-        accessibilityLabel={copy['rest.exact.notNow']}
-        onPress={onNotNow}
-        style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}
-      />
-      <View
-        testID="exact-alarm-sheet"
-        accessibilityViewIsModal
-        style={{
-          backgroundColor: t.surface,
-          borderTopLeftRadius: radii.lg,
-          borderTopRightRadius: radii.lg,
-          paddingBottom: insets.bottom + 20,
-        }}
-      >
-        <View style={{ padding: 20, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' }}>
-          <Text style={[body, { color: t.text }]}>{copy['rest.exact.ask']}</Text>
-          <GymButton testID="exact-alarm-allow" primary label={copy['rest.exact.allow']} onPress={onAllow} />
-          <GymButton testID="exact-alarm-not-now" label={copy['rest.exact.notNow']} onPress={onNotNow} />
-        </View>
-      </View>
-    </Modal>
-  );
+  return { started, changed, ended };
 }

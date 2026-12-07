@@ -2,12 +2,12 @@ import { BirthDate, MealEntryInput, MealItem, ProfileInput, Profile, Recipe, Sav
 
 /** The fictional sample user's profile. */
 const profile = {
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  sex: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 82,
-  startWeightKg: 100,
+  goalWeightKg: 50,
+  startWeightKg: 68,
   startDate: '2026-11-28',
   calorieTarget: null,
   units: 'imperial',

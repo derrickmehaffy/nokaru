@@ -118,8 +118,8 @@ describe('PhotoEstimate', () => {
     notes: null,
   };
 
-  it('modes are auto, meal, label and scale', () => {
-    expect(PhotoMode.options).toEqual(['auto', 'meal', 'label', 'scale']);
+  it('modes are auto, meal, label, scale, (v1.5) receipt and (v1.6) recipe', () => {
+    expect(PhotoMode.options).toEqual(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
   });
 
   it('is a union discriminated on kind', () => {
@@ -127,7 +127,7 @@ describe('PhotoEstimate', () => {
     expect(
       PhotoEstimate.safeParse({ kind: 'label', servingSize: '1 cup', kcalPerServing: 120, proteinPerServing: 8, confidence: 'high', notes: null }).success,
     ).toBe(true);
-    expect(PhotoEstimate.safeParse({ kind: 'scale', value: 200.4, unit: 'lb', weightKg: 90.9, confidence: 'high', notes: null }).success).toBe(true);
+    expect(PhotoEstimate.safeParse({ kind: 'scale', value: 150.4, unit: 'lb', weightKg: 68.22, confidence: 'high', notes: null }).success).toBe(true);
     expect(PhotoEstimate.safeParse({ kind: 'unknown', reason: 'A photo of a cat' }).success).toBe(true);
     expect(PhotoEstimate.safeParse({ ...meal, kind: 'drink' }).success).toBe(false);
     expect(PhotoEstimate.safeParse({ kind: 'label', items: [] }).success).toBe(false);
@@ -136,8 +136,8 @@ describe('PhotoEstimate', () => {
 
 describe('ScaleReading', () => {
   it('accepts a weight the weight log can store', () => {
-    expect(ScaleReading.safeParse({ value: 200.4, unit: 'lb', weightKg: 90.9, confidence: 'high', notes: null }).success).toBe(true);
-    expect(ScaleReading.safeParse({ value: 90.9, unit: 'kg', weightKg: 90.9, confidence: 'low', notes: 'last digit unclear' }).success).toBe(true);
+    expect(ScaleReading.safeParse({ value: 150.4, unit: 'lb', weightKg: 68.22, confidence: 'high', notes: null }).success).toBe(true);
+    expect(ScaleReading.safeParse({ value: 68.22, unit: 'kg', weightKg: 68.22, confidence: 'low', notes: 'last digit unclear' }).success).toBe(true);
   });
 
   it.each([
@@ -146,7 +146,7 @@ describe('ScaleReading', () => {
     [{ value: 15, unit: 'kg', weightKg: 15 }],
     [{ value: 90, unit: 'stone', weightKg: 571 }],
     // weightKg must match value and unit
-    [{ value: 200, unit: 'lb', weightKg: 200 }],
+    [{ value: 150, unit: 'lb', weightKg: 70 }],
   ])('refuses %p', (reading) => {
     expect(ScaleReading.safeParse({ confidence: 'high', notes: null, ...reading }).success).toBe(false);
   });

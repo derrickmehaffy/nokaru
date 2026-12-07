@@ -29,6 +29,7 @@ import * as checkinData from '@/features/checkin/data';
 import { findCheckIn } from '@/features/checkin/data';
 import { flushProfileNow, queueProfileChange } from '@/features/checkin/profileSync';
 import { switchServer } from '@/features/settings/serverSwitch';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { saveProfile } from '@/setup/profile';
 import { useNetwork } from '@/state/network';
 import { PROFILE_KEY, useProfile, setProfile } from '@/state/profile';
@@ -64,13 +65,13 @@ const local = (date: string, h = 12) => {
 const SAM: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-02T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '2003-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-02',
   calorieTarget: null,
   proteinTargetG: null,
@@ -259,18 +260,18 @@ describe('queue and flush', () => {
     queueProfilePatch({ stepsTarget: 9000, calorieTarget: 1700 });
     expect(useProfilePatch.getState().record?.patch).toEqual({ calorieTarget: 1700, stepsTarget: 9000 });
     // Changed on another device meanwhile: the fresh copy wins for what the patch doesn't touch
-    server.profile = { ...SAM, goalWeightKg: 80 };
+    server.profile = { ...SAM, goalWeightKg: 64 };
 
     await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
     expect(server.log).toEqual(['GET /api/me', 'PUT /api/me/profile']);
     expect(server.puts).toHaveLength(1);
     expect(server.puts[0]).toEqual({
-      heightCm: 178,
-      birthDate: '1990-03-10',
-      formulaBasis: 'male',
+      heightCm: 191,
+      birthDate: '2003-11-23',
+      formulaBasis: 'average',
       activityLevel: 'sedentary',
-      startWeightKg: 100,
-      goalWeightKg: 80,
+      startWeightKg: 72,
+      goalWeightKg: 64,
       startDate: '2026-11-02',
       calorieTarget: 1700,
       proteinTargetG: null,
@@ -280,7 +281,7 @@ describe('queue and flush', () => {
       theme: 'dark',
       favoriteRecipes: ['rec1'],
     });
-    expect(useProfile.getState().profile).toMatchObject({ goalWeightKg: 80, calorieTarget: 1700, stepsTarget: 9000 });
+    expect(useProfile.getState().profile).toMatchObject({ goalWeightKg: 64, calorieTarget: 1700, stepsTarget: 9000 });
     expect(stored()).toBeNull();
     await expect(flushProfilePatch(server.api)).resolves.toBe('none');
   });
@@ -405,12 +406,12 @@ describe('review fixes', () => {
     const older = flushProfilePatch(put.api);
     await put.reached;
     const setupInput = {
-      heightCm: 178,
-      birthDate: '1990-03-10',
-      formulaBasis: 'male' as const,
+      heightCm: 191,
+      birthDate: '2003-11-23',
+      formulaBasis: 'average' as const,
       activityLevel: 'sedentary' as const,
-      startWeightKg: 100,
-      goalWeightKg: 80,
+      startWeightKg: 72,
+      goalWeightKg: 64,
       startDate: '2026-11-30',
       units: 'metric' as const,
       timezone: 'UTC',
@@ -422,7 +423,7 @@ describe('review fixes', () => {
     await expect(saving).resolves.toEqual({ ok: false, kind: 'retry' });
     // Only the older patch went out; setup's input wasn't sent and isn't kept (Retry sends it)
     expect(server.puts).toHaveLength(1);
-    expect(server.puts[0].goalWeightKg).toBe(82);
+    expect(server.puts[0].goalWeightKg).toBe(54);
     expect(useProfilePatch.getState().record).toBeNull();
   });
 
@@ -527,12 +528,12 @@ describe('review fixes', () => {
 describe('the setup kill window (PM on #95)', () => {
   /** What setup's Finish queues (setup/profile.ts saveProfile, before its flush): a full ProfileInput. */
   const SETUP = {
-    heightCm: 178,
-    birthDate: '1990-03-10',
-    formulaBasis: 'male' as const,
+    heightCm: 191,
+    birthDate: '2003-11-23',
+    formulaBasis: 'average' as const,
     activityLevel: 'sedentary' as const,
-    startWeightKg: 100,
-    goalWeightKg: 78,
+    startWeightKg: 72,
+    goalWeightKg: 62,
     startDate: '2026-11-30',
     units: 'metric' as const,
     timezone: 'UTC',
@@ -551,7 +552,7 @@ describe('the setup kill window (PM on #95)', () => {
     expect(server.puts).toHaveLength(1);
     expect(server.puts[0]).toMatchObject(SETUP);
     // The server has the profile: the next /api/me refresh routes to the tabs
-    expect(server.profile).toMatchObject({ goalWeightKg: 78, startDate: '2026-11-30' });
+    expect(server.profile).toMatchObject({ goalWeightKg: 62, startDate: '2026-11-30' });
     expect(app.patch.useProfilePatch.getState().record).toBeNull();
   });
 
@@ -565,21 +566,21 @@ describe('the setup kill window (PM on #95)', () => {
     expect(app.patch.useProfilePatch.getState().record?.patch).toMatchObject(SETUP);
     // Finish again (re-asked on setup): the new answers coalesce over the kept ones, one PUT
     server.offline = false;
-    app.patch.queueProfilePatch({ ...SETUP, goalWeightKg: 76 });
+    app.patch.queueProfilePatch({ ...SETUP, goalWeightKg: 60 });
     await app.sync.syncAll(db, server.api);
     expect(server.puts).toHaveLength(1);
-    expect(server.puts[0].goalWeightKg).toBe(76);
+    expect(server.puts[0].goalWeightKg).toBe(60);
   });
 
   it('an existing server profile (setup finished on another device): the answers merge over it, the same profile is updated', async () => {
-    server = makeServer({ ...SAM, goalWeightKg: 80 });
+    server = makeServer({ ...SAM, goalWeightKg: 64 });
     setProfileNull();
     queueProfilePatch(SETUP);
     const app = restart();
     await app.sync.syncAll(db, server.api);
     expect(server.puts).toHaveLength(1);
     // Setup's answers win; what setup doesn't set (favoriteRecipes) is kept
-    expect(server.puts[0]).toMatchObject({ goalWeightKg: 78, units: 'metric', favoriteRecipes: ['rec1'] });
+    expect(server.puts[0]).toMatchObject({ goalWeightKg: 62, units: 'metric', favoriteRecipes: ['rec1'] });
     expect(server.profile?.documentId).toBe('prof1');
   });
 });
@@ -743,4 +744,76 @@ describe('a check-in accept waits for the patch', () => {
     expect(server.outbox.liveRows('check-ins')).toHaveLength(1);
     expect(app.patch.useProfilePatch.getState().record).toBeNull();
   });
+});
+
+describe('targetsVersion (targets-v2.md §2)', () => {
+  const SETUP_INPUT = {
+    heightCm: 178,
+    birthDate: '1990-03-10',
+    formulaBasis: 'male' as const,
+    activityLevel: 'sedentary' as const,
+    startWeightKg: 72,
+    goalWeightKg: 55,
+    startDate: '2026-11-30',
+    units: 'metric' as const,
+    timezone: 'UTC',
+    theme: 'dark' as const,
+  };
+  afterEach(() => useAppConfig.setState({ targetsVersion: false }));
+
+  it('never copied from the fetched profile: a stale null is never sent back over another device’s update', async () => {
+    for (const fetched of [null, 2] as const) {
+      server = makeServer({ ...SAM, targetsVersion: fetched });
+      queueProfilePatch({ calorieTarget: 1700 });
+      await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+      expect(server.puts[0]).not.toHaveProperty('targetsVersion');
+    }
+  });
+
+  it('sent when the patch carries it (the update)', async () => {
+    queueProfilePatch({ targetsVersion: 2 });
+    await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+    expect(server.puts[0]).toMatchObject({ targetsVersion: 2, calorieTarget: null });
+  });
+
+  it('setup with the flag: version 2 only when the server has no profile yet, and it survives a kill', async () => {
+    useAppConfig.setState({ targetsVersion: true });
+    server = makeServer(null);
+    setProfileNull();
+    await expect(saveProfile(SETUP_INPUT, server.api)).resolves.toMatchObject({ ok: true });
+    expect(server.puts[0]).toMatchObject({ targetsVersion: 2 });
+
+    // Killed between the queue and the PUT: the restart still sends it to a new account
+    server = makeServer(null);
+    queueProfilePatch(SETUP_INPUT, { ifNew: { targetsVersion: 2 } });
+    const app = restart();
+    await app.sync.syncAll(db, server.api);
+    expect(server.puts[0]).toMatchObject({ targetsVersion: 2 });
+    expect(app.patch.useProfilePatch.getState().record).toBeNull();
+  });
+
+  it('setup over an existing server profile (finished on another device) never upgrades it', async () => {
+    useAppConfig.setState({ targetsVersion: true });
+    server = makeServer({ ...SAM, targetsVersion: null });
+    setProfileNull();
+    await expect(saveProfile(SETUP_INPUT, server.api)).resolves.toMatchObject({ ok: true });
+    expect(server.puts[0]).not.toHaveProperty('targetsVersion');
+  });
+
+  it('setup without the flag (an older server) never sends it', async () => {
+    server = makeServer(null);
+    setProfileNull();
+    await expect(saveProfile(SETUP_INPUT, server.api)).resolves.toMatchObject({ ok: true });
+    expect(server.puts[0]).not.toHaveProperty('targetsVersion');
+  });
+});
+
+it('stepRampCap is never copied from the fetched profile (profile.md: omit keeps it on the server)', async () => {
+  server = makeServer({ ...SAM, stepRampCap: 10000 });
+  queueProfilePatch({ calorieTarget: 1700 });
+  await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+  expect(server.puts[0]).not.toHaveProperty('stepRampCap');
+  queueProfilePatch({ stepRampCap: 6000 });
+  await expect(flushProfilePatch(server.api)).resolves.toBe('sent');
+  expect(server.puts[1]).toMatchObject({ stepRampCap: 6000 });
 });

@@ -3,7 +3,7 @@
  * (session-only), Not at this gym (Remove edits the gym and this session's snapshot),
  * no options left (Skip, Wait), and the cover/inner layouts. Through the real routes.
  */
-import { Alert, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
@@ -12,6 +12,7 @@ import { PRESETS } from '@nokaru/shared';
 import TabsLayout from '@/app/(tabs)/_layout';
 import Move from '@/app/(tabs)/move';
 import GymDayRoute from '@/app/gym/day';
+import SessionReviewRoute from '@/app/history/session/[clientId]';
 import GymEquipmentRoute from '@/app/settings/gyms/[clientId]/equipment';
 import GymDetailRoute from '@/app/settings/gyms/[clientId]';
 import GymsLayout from '@/app/settings/gyms/_layout';
@@ -35,13 +36,18 @@ import { useGymChoice } from '@/state/gymChoice';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
+import { copy } from '../copy';
 import { DRAFT_KEY, loadDraft, setsLeft, slotName } from '../draft';
+import { estimateMinutes } from '../preview';
 import type { SlotId } from '../library';
 import { TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
 /** Open a collapsed exercise (gym density A): tap its row, as a user would. Nothing when it's already open. */
 async function expand(slot: string) {
+  // A finished lift on the cover is folded into one row (task QW): show them first.
+  const fold = screen.queryByTestId('fold-done');
+  if (!screen.queryByTestId(`row-${slot}`) && fold && fold.props.accessibilityState?.expanded !== true) await fireEvent.press(fold);
   const row = screen.queryByTestId(`row-${slot}`);
   if (row) await fireEvent.press(row);
 }
@@ -123,6 +129,7 @@ const routes = {
   '(tabs)/_layout': TabsLayout,
   '(tabs)/move': Move,
   'gym/day': GymDayRoute,
+  'history/session/[clientId]': SessionReviewRoute,
   'settings/gyms/_layout': GymsLayout,
   'settings/gyms/index': GymsIndex,
   'settings/gyms/add': AddGymRoute,
@@ -165,8 +172,11 @@ const addGym = (name: string, over: Partial<Parameters<typeof createGym>[1]> = {
 };
 
 
-const finishOnConfirm = () =>
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+/** Finish, with sets left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves. */
+async function finishAndSave() {
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
+}
 
 async function openDay() {
   await renderRouter(routes, { initialUrl: '/move' });
@@ -196,14 +206,14 @@ describe('the options', () => {
     expect(ids).toEqual(['swap-shoulder-press-db-shoulder-press', 'swap-shoulder-press-high-incline-db-press', 'swap-shoulder-press-standing-db-press']);
   });
 
-  it('each option shows its name, "Needs: {equipment}" and an image placeholder', async () => {
+  it('each option shows its name and "Needs: {equipment}", with no picture box', async () => {
     addGym('Downtown', { isDefault: true });
     await openDay();
     const s = await openSwap('leg-press');
     const option = within(s).getByTestId('swap-leg-press-goblet-squat');
     expect(within(option).getByText('Goblet squat to a bench')).toBeOnTheScreen();
     expect(within(option).getByText('Needs: one dumbbell + bench')).toBeOnTheScreen();
-    expect(within(option).getByTestId('swap-image-goblet-squat-placeholder', { includeHiddenElements: true })).toBeTruthy();
+    expect(within(option).queryByTestId('swap-image-goblet-squat', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByText('Instead of Leg press')).toBeOnTheScreen();
   });
 });
@@ -231,15 +241,14 @@ describe('Busy right now', () => {
 
   it('busy is session-only: the next session at this gym starts with busy []', async () => {
     addGym('Downtown', { isDefault: true });
-    finishOnConfirm();
     await openDay();
     await openSwap('chest-press');
     await fireEvent.press(screen.getByTestId('swap-chest-press-db-bench'));
     expect(loadDraft()?.busy).toEqual(['chest-press']);
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
-    await fireEvent.press(screen.getByTestId('summary-done'));
+    await finishAndSave();
+    await fireEvent.press(await screen.findByTestId('session-review-done'));
     expect(screen).toHavePathname('/move');
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(loadDraft()).toMatchObject({ sequenceNo: 2, busy: [] });
@@ -247,14 +256,13 @@ describe('Busy right now', () => {
 
   it('the swap is remembered through swapId: the next session at this gym picks it via lastUsed', async () => {
     addGym('Downtown', { isDefault: true });
-    finishOnConfirm();
     await openDay();
     await openSwap('chest-press');
     await fireEvent.press(screen.getByTestId('swap-chest-press-db-bench'));
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
-    await fireEvent.press(screen.getByTestId('summary-done'));
+    await finishAndSave();
+    await fireEvent.press(await screen.findByTestId('session-review-done'));
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(loadDraft()?.exercises['chest-press']).toMatchObject({ exercise: 'db-bench', status: 'lastUsed' });
     await expand('chest-press');
@@ -364,19 +372,24 @@ describe('no options left', () => {
 
   it("Skip marks the slot skipped for this session only, and it isn't counted", async () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
-    finishOnConfirm();
     await openDay();
-    expect(screen.getByText('Full body · ~50 min · 3 lifts')).toBeOnTheScreen();
+    // The estimate is the plan preview's (estimateMinutes): a skipped lift takes its minutes off.
+    const before = estimateMinutes(loadDraft()!);
+    expect(screen.getByText(`Full body · ~${before} min · 3 lifts`)).toBeOnTheScreen();
     const s = await openSwap('leg-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));
-    expect(screen.getByText('Full body · ~50 min · 2 lifts')).toBeOnTheScreen();
+    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 2 lifts`)).toBeOnTheScreen();
+    expect(estimateMinutes(loadDraft()!)).toBeLessThanOrEqual(before);
     expect(screen.getByTestId('skipped-leg-press')).toBeOnTheScreen();
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ skippedForSession: true, sets: [] });
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(screen.getByTestId('summary-skipped')).toHaveTextContent('4 lifts not possible here');
-    await fireEvent.press(screen.getByTestId('summary-done'));
+    await finishAndSave();
+    // The review lists the 4 slots with nothing done here (3 not possible at home, and the skipped one)
+    await screen.findByTestId('session-review');
+    expect(screen.queryAllByTestId(/^review-skipped-/)).toHaveLength(4);
+    expect(screen.getByTestId('review-skipped-leg-press')).toHaveTextContent(/Skipped$/);
+    await fireEvent.press(screen.getByTestId('session-review-done'));
     // For this session only: the next one does the box squat again.
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ exercise: 'box-squat-bw' });
@@ -385,7 +398,6 @@ describe('no options left', () => {
 
   it('Wait keeps the row open and the busy list unchanged; finishing without it counts its sets as left', async () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await openDay();
     const before = setsLeft(loadDraft()!);
     const s = await openSwap('leg-press');
@@ -395,7 +407,7 @@ describe('no options left', () => {
     expect(loadDraft()).toMatchObject({ busy: [], exercises: { 'leg-press': { exercise: 'box-squat-bw' } } });
     expect(setsLeft(loadDraft()!)).toBe(before);
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(alert.mock.calls[0][0]).toBe(`${before} sets left. Finish anyway?`);
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${before} sets left. Finish anyway?`)).toBeOnTheScreen();
   });
 });
 
@@ -440,7 +452,6 @@ describe('layout', () => {
 describe('review fixes: logged sets are never lost', () => {
   it('Skip is not offered once the slot has a logged set; logged sets are saved', async () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
-    finishOnConfirm();
     await openDay();
     await expand('leg-press');
     await fireEvent.changeText(screen.getByTestId('weight-leg-press'), '25');
@@ -452,7 +463,7 @@ describe('review fixes: logged sets are never lost', () => {
     expect(within(s).getByRole('button', { name: 'Wait' })).toBeOnTheScreen();
     expect(within(s).getByRole('button', { name: 'Do later' })).toBeOnTheScreen();
     await fireEvent.press(within(s).getByRole('button', { name: 'Wait' }));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const [row] = listSessions(db, 1);
     const leg = row.sets.filter((x) => x.exerciseId === 'leg-press');
     expect(leg.find((x) => x.setIndex === 1)).toMatchObject({ done: true, weight: 25, swapId: 'box-squat-bw' });
@@ -460,7 +471,6 @@ describe('review fixes: logged sets are never lost', () => {
 
   it('a slot with a done set offers no swap through any path, and its sets save unchanged', async () => {
     addGym('Hotel', { preset: 'hotel', isDefault: true });
-    finishOnConfirm();
     await openDay();
     await expand('chest-press');
     await fireEvent.changeText(screen.getByTestId('weight-chest-press'), '40');
@@ -491,9 +501,13 @@ describe('review fixes: logged sets are never lost', () => {
     expect(loadDraft()!.exercises['chest-press']).toEqual(before);
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('40');
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const chest = listSessions(db, 1)[0].sets.filter((x) => x.exerciseId === 'chest-press');
-    expect(chest.every((x) => x.swapId === 'db-bench' && x.weight === 40)).toBe(true);
+    expect(chest.every((x) => x.swapId === 'db-bench')).toBe(true);
+    // Its working sets keep the lift's weight; its warm-ups (the first lift's, warm-up ramp) have
+    // their own: 50% and 75% of 40 lb (30 is two 5 lb steps above 20, so the ramp applies).
+    expect(chest.filter((x) => !x.warmup).every((x) => x.weight === 40)).toBe(true);
+    expect(chest.filter((x) => x.warmup).map((x) => x.weight)).toEqual([20, 30]);
     expect(chest.some((x) => x.done)).toBe(true);
   });
 
@@ -606,7 +620,7 @@ describe('QA polish from #70: "Next:" names the swapped exercise', () => {
     addGym('Home', { preset: 'bodyweight', isDefault: true });
     await openDay();
     await finishSlot('leg-press');
-    expect(within(restPanel()).getByText(`of 1:30 · Next: ${nameOf('chest-press')}`)).toBeOnTheScreen();
+    expect(within(restPanel()).getByText(new RegExp(`Next: ${nameOf('chest-press')}$`))).toBeOnTheScreen();
     const after = nameOf('seated-leg-curl');
     const s = await openSwap('chest-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));

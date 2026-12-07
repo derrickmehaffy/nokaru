@@ -4,8 +4,12 @@
  * code or hash, and the app parses only the fields it shows: nothing else can reach the screen.
  */
 import { z } from 'zod';
+import { PushupRungSchema } from '@nokaru/shared';
 
-import { apiFetch } from '@/api/client';
+import { ApiError, apiFetch } from '@/api/client';
+
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasPushupRung } from '@/features/appConfig/appConfig';
+import { parseLevels, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
 const demo: typeof import('./devDemo') | null = __DEV__
@@ -22,8 +26,13 @@ const ConnectedAppSchema = z.object({
   includeHealthConnect: z.boolean(),
   connectedAt: z.string(),
   lastUsedAt: z.string().nullable(),
+  // M7 (docs/contracts/mcp-write.md): the levels in effect and the consented ceiling. Optional, so
+  // a server from before M7 still lists its apps (they read as read-only, with no controls).
+  areas: z.unknown().optional(),
+  ceiling: z.unknown().optional(),
 });
-export type ConnectedApp = z.infer<typeof ConnectedAppSchema>;
+type ConnectedAppWire = z.infer<typeof ConnectedAppSchema>;
+export type ConnectedApp = Omit<ConnectedAppWire, 'areas' | 'ceiling'> & { areas: Levels | null; ceiling: Levels | null };
 
 const ListSchema = z.object({ sharing: z.boolean(), apps: z.array(z.unknown()) });
 
@@ -39,7 +48,10 @@ export async function fetchConnectedApps(): Promise<ConnectedApps> {
   const apps: ConnectedApp[] = [];
   for (const a of body.apps) {
     const r = ConnectedAppSchema.safeParse(a);
-    if (r.success) apps.push(r.data);
+    if (r.success) {
+      const { areas, ceiling, ...rest } = r.data;
+      apps.push({ ...rest, areas: areas === undefined ? null : parseLevels(areas), ceiling: ceiling === undefined ? null : parseLevels(ceiling) });
+    }
   }
   return { sharing: body.sharing, apps };
 }
@@ -67,4 +79,124 @@ export async function disconnectAll(): Promise<{ revoked: number }> {
     method: 'POST',
     schema: z.object({ revoked: z.number().int().nonnegative() }),
   });
+}
+
+/** Proof of a recent sign-in for a raise (spec §2): never logged, stored or shown back. */
+/** As the server reads it (#262, connected-apps.ts): the 2FA code under `code`, or the password. */
+export type StepUp = { code: string } | { password: string };
+
+export type AccessResult =
+  | { ok: true; areas: Levels }
+  /** A raise and the session is older than 10 minutes: ask for the code or password, then send again. */
+  | { ok: false; reason: 'step_up_required' }
+  /** The step-up was wrong (one fixed answer: it never says which part). */
+  | { ok: false; reason: 'step_up_failed' }
+  /** Above the consented ceiling: reconnect in Claude. */
+  | { ok: false; reason: 'reconsent_required' }
+  | { ok: false; reason: 'too_many_tries' };
+
+/**
+ * PATCH /api/me/connected-apps/:id { areas, preset?, stepUp?, healthConnectDisclosureShown? }:
+ * all of its areas or none. A lower never needs step-up; a raise within the ceiling may.
+ */
+export async function setAccess(
+  id: string,
+  body: { areas: Levels; preset?: Preset; stepUp?: StepUp; healthConnectDisclosureShown?: boolean },
+): Promise<AccessResult> {
+  if (demo && inDemo()) return demo.demoSetAccess(id, body);
+  try {
+    const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+      schema: z.object({ areas: z.unknown() }).passthrough(),
+    });
+    return { ok: true, areas: parseLevels(res.areas) };
+  } catch (e) {
+    if (e instanceof ApiError) {
+      if (e.code === 'step_up_required') return { ok: false, reason: body.stepUp ? 'step_up_failed' : 'step_up_required' };
+      if (e.code === 'step_up_failed') return { ok: false, reason: 'step_up_failed' };
+      if (e.code === 'reconsent_required') return { ok: false, reason: 'reconsent_required' };
+      if (e.status === 429) return { ok: false, reason: 'too_many_tries' };
+      // A wrong step-up is one fixed 401 without a code
+      if (e.status === 401 && body.stepUp) return { ok: false, reason: 'step_up_failed' };
+    }
+    throw e;
+  }
+}
+
+// --- Changes by Claude (spec §6 requirements 20 and 22) ------------------------------------------
+
+const ChangeSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  at: z.string(),
+  tool: z.string(),
+  // 'gym': a voice-logged gym command (mcp-live-gym.md §8a), only when the app asks (?include=gym)
+  // 'recipe': the user's own recipe, added, edited or deleted by Claude (mcp-recipes.md §4), only with ?include=recipes
+  // 'water': a drink logged by log_water (mcp-write.md req. 22), only when the app asks (?include=water)
+  // 'pushup_rung': the push-up surface set by Claude (profile.md pushupRung), only with ?include=pushup_rung
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung']),
+  documentId: z.string().nullable(),
+  clientId: z.string().nullable(),
+  byClient: z.string().max(255).nullable(),
+  undoable: z.boolean(),
+  undoneAt: z.string().nullable(),
+  /** Gym items only: the command's last status (null once purged unsettled). No numbers, no exercise. */
+  live: z
+    .object({ sessionClientId: z.string().nullable().optional(), status: z.enum(['pending', 'applied', 'refused']).nullable() })
+    .nullable()
+    .optional(),
+  /**
+   * Push-up surface items only (#704): the rung before Claude's change and the one it set. Rung ids,
+   * no numbers. A value the app doesn't know reads as absent (the row isn't dropped).
+   */
+  pushupRung: z
+    .object({ from: PushupRungSchema.nullable(), to: PushupRungSchema })
+    .nullable()
+    .optional()
+    .catch(undefined),
+});
+export type ClaudeChange = z.infer<typeof ChangeSchema>;
+/** The server's page size cap (requirement 22). */
+export const CHANGES_PAGE = 50;
+
+/** The answer (server, #129 at 99e6d00): `{ changes, nextBefore }`, nextBefore null after the last page. */
+const ChangesPage = z.object({ changes: z.array(z.unknown()), nextBefore: z.union([z.string(), z.number()]).transform(String).nullable() });
+
+/** GET /api/me/claude-changes?before=: newest first, 50 a page. No entry text or numbers: the app looks those up locally. */
+export async function fetchClaudeChanges(before?: string): Promise<{ changes: ClaudeChange[]; nextBefore: string | null }> {
+  if (demo && inDemo()) return demo.demoChanges(before);
+  // Gym items only when the server takes live commands (§8a), recipe changes only when it writes
+  // recipes (mcp-recipes.md §4), water only when its connector logs water (req. 22): an older server
+  // never sees a name it would refuse (400)
+  const include = [
+    ...(serverHasLiveCommands() ? ['gym'] : []),
+    ...(serverHasMcpRecipes() ? ['recipes'] : []),
+    ...(serverHasMcpWater() ? ['water'] : []),
+    // The push-up surface Claude set (profile.md pushupRung): only asked for while the server has it
+    ...(serverHasPushupRung() ? ['pushup_rung'] : []),
+  ].join(',');
+  const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
+  const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
+  const changes: ClaudeChange[] = [];
+  for (const c of body.changes) {
+    const r = ChangeSchema.safeParse(c);
+    if (r.success) changes.push(r.data);
+  }
+  return { changes, nextBefore: body.nextBefore };
+}
+
+export type UndoResult = 'undone' | 'changed_since' | 'already' | 'gone';
+
+/** POST /api/me/claude-changes/:id/undo: 200 undone; 409 changed_since (edited since); 409 already_undone; 404 (no such change, or its entry is gone). */
+export async function undoClaudeChange(id: string): Promise<UndoResult> {
+  if (demo && inDemo()) return demo.demoUndo(id);
+  try {
+    await apiFetch(`/api/me/claude-changes/${encodeURIComponent(id)}/undo`, { method: 'POST' });
+    return 'undone';
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'changed_since') return 'changed_since';
+    if (e instanceof ApiError && e.status === 409) return 'already';
+    if (e instanceof ApiError && e.status === 404) return 'gone';
+    throw e;
+  }
 }

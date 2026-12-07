@@ -116,7 +116,7 @@ describe('warm-up and finisher cards follow the gym', () => {
     createGym(db, { name: 'Hotel', preset: null, equipment: TREADMILL_ONLY, isDefault: true });
     await openGymDay();
     expect(cardWords('warmup-card')).toContain('5 min easy treadmill.');
-    expect(cardWords('warmup-card')).toContain('before goblet squat to a bench and one-arm dumbbell row.');
+    expect(cardWords('warmup-card')).toContain('before goblet squat to a bench and one-arm dumbbell row; heavier lifts get a second.');
     expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy treadmill');
     expect(cardWords('finisher-card')).not.toMatch(/bike|elliptical/i);
   });
@@ -125,7 +125,7 @@ describe('warm-up and finisher cards follow the gym', () => {
     createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
     await openGymDay();
     expect(cardWords('warmup-card')).toContain('5 min easy bike.');
-    expect(cardWords('warmup-card')).toContain('before leg press and seated row.');
+    expect(cardWords('warmup-card')).toContain('before leg press and seated row; heavier lifts get a second.');
     expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy bike');
   });
 
@@ -153,9 +153,11 @@ describe('older drafts still load mid-workout with their timers', () => {
       lastUsed: NO_HISTORY,
       last: {},
     });
-    // Exactly the v2 shape main writes: warm-up done, finisher running with 4 minutes left.
+    // Exactly the v2 shape main writes (main's drafts have no `suggested`): warm-up done, finisher
+    // running with 4 minutes left.
+    const { suggested: _suggested, ...mainShape } = d;
     const stored = {
-      ...d,
+      ...mainShape,
       warmup: { endAt: null, startedAt: null, doneMinutes: 5 },
       finisher: { endAt: T0 + 4 * 60_000, startedAt: T0 - 6 * 60_000, doneMinutes: null },
     };

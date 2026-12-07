@@ -1,7 +1,7 @@
 /**
  * K2: the check-in inputs, assembled from local data (decisions A1–A32 in checkin-vectors.md).
- * Fixtures use the fictional sample user (formulaBasis male, start 100 kg, goal 82 kg, 1,830 kcal,
- * TDEE 2,325, 145 g protein) and the vectors' startDate 2026-12-07, a Monday. Dates are injected;
+ * Fixtures use the fictional sample user (formulaBasis average, start 72 kg, goal 54 kg, 1,510 kcal,
+ * TDEE 2,011, a set protein target of 125 g) and the vectors' startDate 2026-12-07, a Monday. Dates are injected;
  * nothing here reads the clock or the time zone.
  */
 import type Database from 'better-sqlite3';
@@ -9,6 +9,7 @@ import { checkInDecision, dateOfTrackingDay, lbToKg, lossRate, lossRateExact, st
 
 import { createDb, type Db } from '@/data/db';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { activitySessions } from '@/features/activity/schema';
 import { workoutSessions, type WorkoutCardio, type WorkoutSet } from '@/features/gym/schema';
 import { assembleInputs, decisionInput, targetHistory, type CheckInHistory, type PastCheckIn, type StepsSource } from '../inputs';
 import { isCheckInDue, mondayOf, trackingDay } from '../week';
@@ -19,21 +20,21 @@ const day = (n: number, start = START) => dateOfTrackingDay(start, n);
 const SAMPLE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-12-07T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '2003-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: START,
   calorieTarget: null,
-  proteinTargetG: null,
+  proteinTargetG: 125,
   stepsTarget: null,
   units: 'metric',
   timezone: 'UTC',
   theme: 'dark',
 };
-const TARGETS = { calories: 1830, proteinG: 145, tdee: 2325 };
+const TARGETS = { calories: 1560, proteinG: 125, tdee: 2064.9 };
 
 let db: Db;
 let seq = 0;
@@ -172,7 +173,7 @@ describe('the tracking week', () => {
     expect(isCheckInDue({ today: '2026-12-14', startDate: wed, lastCompletedWeekOf: null })).toMatchObject({ due: false, completeWeeks: 0 });
     expect(isCheckInDue({ today: '2026-12-21', startDate: wed, lastCompletedWeekOf: null })).toMatchObject({ due: true, weekNo: 1 });
 
-    for (let n = 1; n <= 34; n++) addWeight(day(n, wed), 100 - n * 0.1);
+    for (let n = 1; n <= 34; n++) addWeight(day(n, wed), 72 - n * 0.1);
     const monday = '2027-01-11'; // day 34
     const a = assemble(monday, { profile: { ...SAMPLE, startDate: wed } });
     expect(a.week).toEqual({ weekOf: monday, weekNo: 4, completeWeeks: 4, asOfDay: 34 });
@@ -187,12 +188,12 @@ describe('the tracking week', () => {
 
 describe('the rate inputs', () => {
   it('weigh-ins in lb are converted with lbToKg before the slope (A6); the later entry wins a duplicate date (A1)', () => {
-    const lbs = Array.from({ length: 21 }, (_, i) => 220.5 - i * 0.3);
+    const lbs = Array.from({ length: 21 }, (_, i) => 150 - i * 0.3);
     lbs.forEach((lb, i) => addWeight(day(8 + i), lbToKg(lb))); // stored as entered: lbToKg (3 dp)
     // day 10 twice: the later one (19:00) wins, though it was written first
-    addWeight(day(10), lbToKg(230), '19:00');
+    addWeight(day(10), lbToKg(160), '19:00');
     addWeight(day(10), lbToKg(lbs[2]), '07:00');
-    lbs[2] = 230;
+    lbs[2] = 160;
 
     const a = assemble(day(29));
     expect(a.lossRate.weighIns).toEqual(lbs.map((lb, i) => ({ localDate: day(8 + i), weightKg: lbToKg(lb) })));
@@ -202,8 +203,8 @@ describe('the rate inputs', () => {
   });
 
   it("the window excludes today's weigh-in (A2)", () => {
-    for (let n = 1; n <= 29; n++) addWeight(day(n), 100 - n * 0.1);
-    addWeight(day(29), 120, '06:00');
+    for (let n = 1; n <= 29; n++) addWeight(day(n), 72 - n * 0.1);
+    addWeight(day(29), 72, '06:00');
     const a = assemble(day(29));
     expect(a.lossRate).toMatchObject({ startDate: START, asOf: day(29) });
     expect(a.lossRate.weighIns.map((w) => w.localDate)).not.toContain(day(29));
@@ -213,7 +214,7 @@ describe('the rate inputs', () => {
   });
 
   it('before week 4 the rate is tooEarly and no weigh-ins are passed', () => {
-    for (let n = 1; n <= 22; n++) addWeight(day(n), 100);
+    for (let n = 1; n <= 22; n++) addWeight(day(n), 72);
     const a = assemble(day(22));
     expect(a.lossRate.weighIns).toEqual([]);
     expect(lossRate(a.lossRate)).toEqual({ status: 'tooEarly', completeWeeks: 3 });
@@ -222,10 +223,10 @@ describe('the rate inputs', () => {
 
 describe('logging', () => {
   it('loggedDaysPerWeek counts days off as logged (A15)', () => {
-    for (const n of [8, 9, 10, 11, 12]) addMeal(day(n), 1800, 120); // week 2: 5
-    for (const n of [15, 16, 17, 18]) addMeal(day(n), 1800, 120); // week 3: 4 + a day off
+    for (const n of [8, 9, 10, 11, 12]) addMeal(day(n), 1800, 105); // week 2: 5
+    for (const n of [15, 16, 17, 18]) addMeal(day(n), 1800, 105); // week 3: 4 + a day off
     addDayOff(day(19));
-    for (const n of [22, 23, 24]) addMeal(day(n), 1800, 120); // week 4: 3 + a day off, and a day off with a meal
+    for (const n of [22, 23, 24]) addMeal(day(n), 1800, 105); // week 4: 3 + a day off, and a day off with a meal
     addDayOff(day(25));
     addDayOff(day(26));
     addMeal(day(26), 900, 10);
@@ -267,10 +268,10 @@ describe('logging', () => {
   });
 
   it('protein days count out of logged non-day-off days (A22)', () => {
-    addMeal(day(22), 900, 60);
-    addMeal(day(22), 900, 60); // 120 g: at the threshold counts
-    addMeal(day(23), 1800, 119);
-    addMeal(day(24), 1800, 150);
+    addMeal(day(22), 900, 50);
+    addMeal(day(22), 900, 55); // 105 g: at the threshold counts
+    addMeal(day(23), 1800, 104);
+    addMeal(day(24), 1800, 130);
     addDayOff(day(25));
     addMeal(day(25), 1800, 200); // a day off: neither number
     const a = assemble(day(29));
@@ -281,11 +282,11 @@ describe('logging', () => {
 
 describe('protein days with estimating meals', () => {
   it("leaves out a day whose total isn't known yet, unless its known protein already reaches the protein day", () => {
-    addMeal(day(22), 900, 80);
-    addMeal(day(22), null, 90); // estimating: its protein isn't counted, and 80 < 120: left out
-    addMeal(day(23), 900, 125);
-    addMeal(day(23), null, 0); // estimating, but 125 already reaches 120: counted, reached
-    addMeal(day(24), 1800, 100); // known: counted, not reached
+    addMeal(day(22), 900, 70);
+    addMeal(day(22), null, 90); // estimating: its protein isn't counted, and 70 < 105: left out
+    addMeal(day(23), 900, 110);
+    addMeal(day(23), null, 0); // estimating, but 110 already reaches 105: counted, reached
+    addMeal(day(24), 1800, 90); // known: counted, not reached
     const a = assemble(day(29));
     expect(a.stats.proteinDays).toEqual({ reached: 1, of: 2 });
     expect(a.stats.loggedDays).toBe(3); // still logged days
@@ -294,20 +295,20 @@ describe('protein days with estimating meals', () => {
 
 describe('the decision input', () => {
   it('decisionInput passes the exact rate: one that rounds to 0.250 % but is under 0.25 % is slow', () => {
-    // a straight line over the window, mean 100 kg; find a slope whose stored (3 dp) weights give
+    // a straight line over the window, mean 72 kg; find a slope whose stored (3 dp) weights give
     // an exact rate just under 0.25 % that the display rounding shows as 0.25
-    const stored = (k: number) => Array.from({ length: 21 }, (_, i) => Math.round((100 - k * (i - 10)) * 1000) / 1000);
+    const stored = (k: number) => Array.from({ length: 21 }, (_, i) => Math.round((72 - k * (i - 10)) * 1000) / 1000);
     const asIns = (ws: number[]) => ({ startDate: START, asOf: day(29), weighIns: ws.map((w, i) => ({ localDate: day(8 + i), weightKg: w })) });
     let found: number[] | null = null;
     for (let i = 0; i < 2000 && !found; i++) {
-      const ws = stored(0.0356 + i * 0.0000005);
+      const ws = stored(0.0256 + i * 0.0000005);
       const exact = lossRateExact(asIns(ws));
       const shown = lossRate(asIns(ws));
       if (exact.status === 'ok' && exact.lossPctPerWeek < 0.25 && shown.status === 'ok' && shown.lossPctPerWeek === 0.25) found = ws;
     }
     expect(found).not.toBeNull();
     (found as number[]).forEach((w, i) => addWeight(day(8 + i), w));
-    for (let n = 8; n <= 28; n++) addMeal(day(n), 1800, 120);
+    for (let n = 8; n <= 28; n++) addMeal(day(n), 1800, 105);
     const a = assemble(day(29));
     expect(checkInDecision(decisionInput(a)).offer?.key).toBe('offer.slow');
     // the rounded rate would have read on track
@@ -349,8 +350,8 @@ describe('from past check-ins (the history interface)', () => {
   it('declined on a Thursday at week 4, the offer is back at week 6 (asOfDay 43)', () => {
     // a slow rate with full logging, so only the cooldown could hold the offer back
     for (let n = 1; n <= 42; n++) {
-      addWeight(day(n), 100);
-      addMeal(day(n), 1800, 120);
+      addWeight(day(n), 72);
+      addMeal(day(n), 1800, 105);
     }
     const thursday = day(32); // week 4's check-in (Monday day 29), answered on day 32
     const list = [past(4, { adjustmentResponse: 'declined', completedOn: thursday })];
@@ -451,6 +452,31 @@ describe('workouts', () => {
 
   it("active minutes sum the week's cardio blocks (information only; HC minutes later)", () => {
     expect(assemble(day(29)).stats.activeMinutes).toBe(65);
+  });
+
+  it("ad-hoc workouts in the week (timed or imported) are bonus sessions; their moving time is active", () => {
+    const walk = (localDate: string, clientId: string, movingSeconds: number, deletedAt: string | null = null) => ({
+      clientId,
+      updatedAt: NOW,
+      deletedAt,
+      localDate,
+      type: 'walk' as const,
+      startedAt: `${localDate}T15:00:00.000Z`,
+      endedAt: `${localDate}T16:00:00.000Z`,
+      movingSeconds,
+      pauses: [],
+      source: 'nokaru' as const,
+    });
+    db.insert(activitySessions)
+      .values([
+        walk(day(27), 'w1', 30 * 60),
+        walk(day(28), 'w2', 20 * 60 + 40),
+        walk(day(28), 'w3', 45 * 60, NOW), // deleted
+        walk(day(21), 'w4', 60 * 60), // last week
+      ])
+      .run();
+    // 65 cardio minutes + 50 min 40 s of walking, rounded
+    expect(assemble(day(29)).stats).toMatchObject({ strength: 1, bonus: 4, activeMinutes: 116 });
   });
 });
 
@@ -572,7 +598,7 @@ describe('steps', () => {
 
 describe('the trend', () => {
   it('trendChangeKg is this week against last week; sinceStartKg against the start weight', () => {
-    for (let n = 1; n <= 28; n++) addWeight(day(n), 100 - n * 0.1);
+    for (let n = 1; n <= 28; n++) addWeight(day(n), 72 - n * 0.1);
     const a = assemble(day(29));
     expect(a.stats.trendChangeKg).toBeLessThan(0);
     expect(a.stats.sinceStartKg).toBeLessThan(a.stats.trendChangeKg as number);
@@ -586,7 +612,14 @@ describe('the trend', () => {
 
 it('the decision gets the profile and targets as they are now', () => {
   const a = assemble(day(29), { medicationMode: true, profile: { ...SAMPLE, calorieTarget: 1700 }, targets: { ...TARGETS, calories: 1700 } });
-  expect(a.decision).toMatchObject({ formulaBasis: 'male', target: 1700, tdee: 2325, medicationMode: true, completeWeeks: 4, asOfDay: 29, windowFromDay: 8 });
+  expect(a.decision).toMatchObject({ formulaBasis: 'average', target: 1700, tdee: 2064.9, medicationMode: true, completeWeeks: 4, asOfDay: 29, windowFromDay: 8 });
+  // Research #525 A1: the goal and the current trend go to the decision (no weigh-ins: no trend)
+  expect(a.decision).toMatchObject({ goalWeightKg: SAMPLE.goalWeightKg, trendKg: null });
+  for (let n = 1; n <= 28; n++) addWeight(day(n), 66 - n * 0.1);
+  const withTrend = assemble(day(29));
+  expect(withTrend.decision.goalWeightKg).toBe(SAMPLE.goalWeightKg);
+  // The unrounded trend at the week's end (sinceStartKg is the same trend, rounded to 3 dp)
+  expect(withTrend.decision.trendKg).toBeCloseTo(withTrend.stats.sinceStartKg! + SAMPLE.startWeightKg, 2);
 });
 
 it('inputs read only the window date range (narrow queries)', () => {

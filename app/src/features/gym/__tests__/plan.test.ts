@@ -4,7 +4,7 @@ import { nextSequenceNo, saveSession } from '../data';
 import { createDraft, parseWeight, sanitizeWeightText } from '../draft';
 import { SLOT_EXERCISES, type SlotId } from '../library';
 import * as plan from '../plan';
-import { formatClock, formatWeight, warmupWeight, weekLabel } from '../plan';
+import { formatClock, formatWeight, stepWeight, warmupWeight, weekLabel, weightStepText } from '../plan';
 import { extendRest, newRest, remainingMs } from '../timer';
 
 // Spy on the shared rules (same implementation) to pin that the app calls them.
@@ -124,5 +124,42 @@ describe('rest timer maths', () => {
   it('+30 s extends from the end time', () => {
     const r = extendRest(newRest(0, 'x'), 10_000, 30);
     expect(r.endAt).toBe(120_000);
+  });
+});
+
+describe('stepWeight: the weight buttons move by the plate increment and snap to it', () => {
+  it('lb: on the grid, one press is 5 lb either way', () => {
+    expect(stepWeight(50, 1, 'lb', 500)).toBe(55);
+    expect(stepWeight(50, -1, 'lb', 500)).toBe(45);
+    expect(stepWeight(0, 1, 'lb', 500)).toBe(5);
+  });
+
+  it('lb: off the grid, a press snaps to the next plate, never keeping the offset', () => {
+    expect(stepWeight(12, 1, 'lb', 500)).toBe(15);
+    expect(stepWeight(12, -1, 'lb', 500)).toBe(10);
+    expect(stepWeight(92.5, 1, 'lb', 500)).toBe(95);
+    expect(stepWeight(92.5, -1, 'lb', 500)).toBe(90);
+  });
+
+  it('kg: 2.5 kg steps, snapping the same way, with no float drift', () => {
+    expect(stepWeight(20, 1, 'kg', 250)).toBe(22.5);
+    expect(stepWeight(22.5, 1, 'kg', 250)).toBe(25);
+    expect(stepWeight(21, 1, 'kg', 250)).toBe(22.5);
+    expect(stepWeight(21, -1, 'kg', 250)).toBe(20);
+    let w = 0;
+    for (let i = 0; i < 40; i++) w = stepWeight(w, 1, 'kg', 250);
+    expect(w).toBe(100);
+  });
+
+  it('never below 0 or above the cap', () => {
+    expect(stepWeight(0, -1, 'lb', 500)).toBe(0);
+    expect(stepWeight(3, -1, 'lb', 500)).toBe(0);
+    expect(stepWeight(500, 1, 'lb', 500)).toBe(500);
+    expect(stepWeight(498, 1, 'lb', 500)).toBe(500);
+  });
+
+  it('the buttons show the step', () => {
+    expect(weightStepText('lb')).toBe('5');
+    expect(weightStepText('kg')).toBe('2.5');
   });
 });

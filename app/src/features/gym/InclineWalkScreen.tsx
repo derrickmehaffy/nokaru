@@ -26,12 +26,14 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { MAX_WALK_MIN, weekOf, type WalkRating } from '@nokaru/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ImageSearchLink } from '@/features/exercises/ImageSearchLink';
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, display, displayXL, fonts, headline, label, title } from '@/theme/type';
 import { cardioFor, finisherCard } from './cardio';
+import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { copy, fmt } from './copy';
 import { nextSequenceNo } from './data';
 import { newId } from './ids';
@@ -61,6 +63,7 @@ import {
 import { formatClock, shortDate } from './plan';
 import { ReadinessGate } from './ReadinessGate';
 import { Card, GymButton, Muted, StopSignsIconButton } from './ui';
+import { MusicRow } from './MusicRow';
 
 const TICK_MS = 250;
 const CHANGE_VIBRATION = [0, 400, 200, 400];
@@ -92,6 +95,8 @@ export function InclineWalkScreen({ db, onDone, keepAwake = true }: InclineWalkS
 
 function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwake: boolean }) {
   const { t } = useTheme();
+  // Every frame below pads both insets, so its scroll stops above the navigation bar (a button
+  // under the bar on the cover takes the tap as Home).
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 600;
@@ -264,18 +269,13 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     // Not ended yet: end it where the clock stopped (the planned end, or the pause).
     if (draftRef.current && draftRef.current.endedAt === null) endEarly();
   };
-  const discardStale = () => {
-    Alert.alert(copy['cardio.stale.discard.confirm'], undefined, [
-      { text: copy['cardio.stale.discard.no'], style: 'cancel' },
-      {
-        text: copy['lift.discard.yes'],
-        style: 'destructive',
-        onPress: () => {
-          setStaleAsk(false);
-          update(null);
-        },
-      },
-    ]);
+  // Asks in the app's own sheet (UX review 1.7), over the stale walk's question, not the stock dialog
+  const [staleDiscardAsk, setStaleDiscardAsk] = useState(false);
+  const discardStale = () => setStaleDiscardAsk(true);
+  const discardStaleNow = () => {
+    setStaleDiscardAsk(false);
+    setStaleAsk(false);
+    update(null);
   };
   const answer = (hurt: boolean) => {
     if (!pain) return;
@@ -291,6 +291,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
           {copy['cardio.walk.title']}
         </Text>
         <Muted>{fmt('cardio.walk.sub', { w: draft?.planWeek ?? weekOf(sequenceNo).planWeek })}</Muted>
+        <ImageSearchLink exerciseId="incline-walk" name={copy['cardio.walk.title']} testID="walk-look" />
       </View>
       <StopSignsIconButton />
     </View>
@@ -298,7 +299,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
 
   if (saved) {
     return (
-      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
         <ScrollView contentContainerStyle={[{ padding: 20, gap: 16 }, column]}>
           <Text testID="walk-saved" accessibilityRole="header" style={[headline, { color: t.text }]}>
             {copy['cardio.saved']}
@@ -343,7 +344,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
       />
     );
     return (
-      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
         {header}
         <ScrollView contentContainerStyle={[{ padding: 16, gap: 16 }, column]}>
           <Card active>
@@ -355,6 +356,15 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
             </View>
           </Card>
         </ScrollView>
+        <ConfirmSheet
+          open={staleDiscardAsk}
+          title={copy['cardio.stale.discard.confirm']}
+          confirm={copy['lift.discard.yes']}
+          cancel={copy['cardio.stale.discard.no']}
+          onConfirm={discardStaleNow}
+          onCancel={() => setStaleDiscardAsk(false)}
+          testID="walk-stale-discard-confirm"
+        />
       </View>
     );
   }
@@ -362,7 +372,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
   // --- the rating ----------------------------------------------------------------------------
   if (draft && draft.endedAt !== null) {
     return (
-      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
         {header}
         <ScrollView contentContainerStyle={[{ padding: 16, gap: 16 }, column]}>
           <Text testID="walk-rate" accessibilityRole="header" style={[title, { color: t.text }]}>
@@ -464,19 +474,21 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
             <GymButton testID="walk-skip" label={copy['cardio.skip']} onLongPress={skip} style={{ flexGrow: 1, flexBasis: half }} />
           ) : null}
         </View>
+        {/* Music buttons (Settings › Gym), when on: between Pause and End, away from the big numbers. */}
+        <MusicRow testID="walk-music" />
         <GymButton testID="walk-end" label={copy['cardio.end']} onPress={endEarly} />
       </View>
     );
     return (
-      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+      <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
         {header}
         {wide ? (
-          <ScrollView contentContainerStyle={[{ flexGrow: 1, padding: 16, gap: 24, paddingBottom: 16 + insets.bottom }, column]}>
+          <ScrollView contentContainerStyle={[{ flexGrow: 1, padding: 16, gap: 24, paddingBottom: 16 }, column]}>
             {numbers}
             {controls}
           </ScrollView>
         ) : (
-          <ScrollView contentContainerStyle={[{ padding: 16, gap: 20, paddingBottom: 32 + insets.bottom }, column]}>
+          <ScrollView contentContainerStyle={[{ padding: 16, gap: 20, paddingBottom: 32 }, column]}>
             {numbers}
             {controls}
           </ScrollView>
@@ -558,7 +570,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     );
   }
   return (
-    <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top }}>
+    <View testID="walk-screen" style={{ flex: 1, backgroundColor: t.gymBg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
       {header}
       <ScrollView contentContainerStyle={[{ padding: 16, gap: 16, paddingBottom: 48 }, column]}>{content}</ScrollView>
     </View>

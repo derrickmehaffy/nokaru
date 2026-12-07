@@ -5,12 +5,12 @@ import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/stra
 import { as, createUser } from '../helpers/users';
 
 const profileInput = {
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 82,
-  startWeightKg: 100,
+  goalWeightKg: 50,
+  startWeightKg: 68,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: 150,

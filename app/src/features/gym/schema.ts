@@ -3,7 +3,7 @@
  * Same common sync columns as every other per-user table (src/data/schema.ts).
  */
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { CardioBlock, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
+import type { ActivityEnrichment, CardioBlock, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
 
 /** Validation is the shared contract schema (docs/contracts/gym.md); no local copy. */
 export { WorkoutSessionInput } from '@nokaru/shared';
@@ -28,6 +28,11 @@ export const workoutSessions = sqliteTable(
     cardio: text('cardio', { mode: 'json' }).$type<WorkoutCardio[]>().notNull(),
     notes: text('notes'),
     /**
+     * Health Connect numbers for the whole session's window (activity.md §2, v1.4.0): heart rate,
+     * active calories, the apps they came from. Null until read; a later read replaces it whole.
+     */
+    enrichment: text('enrichment', { mode: 'json' }).$type<ActivityEnrichment>(),
+    /**
      * The gym it was at: the gym's documentId once synced (a plain id, like a meal's
      * `recipe`; a dangling one is kept). Null for sessions from before My gyms.
      */
@@ -39,6 +44,26 @@ export const workoutSessions = sqliteTable(
      * gym's documentId (refs.ts backfillRefs). Pulls never touch it.
      */
     gymClientId: text('gymClientId'),
+    /**
+     * The user's 0–10 "how hard overall?" (session-effort.md, 1.6; the gym review prompt writes it,
+     * App 1). Sent and requested only while the server announces `sessionEffort` (sync.ts
+     * FLAGGED_FIELDS); null: not rated.
+     */
+    effort: integer('effort'),
+    /**
+     * P14 phase 2 (gym-repeats.md §1): the clientId of the session this one repeats ("Do this
+     * again"); null on a plan session. Written on this phone with every repeat; sent and requested
+     * only while the server announces `gymRepeats` (sync.ts FLAGGED_FIELDS). Never looked up on
+     * write: the source may be deleted, or not on this phone.
+     */
+    repeatOf: text('repeatOf'),
+    /**
+     * P14 phase 2: the saved routine this session came from (its clientId) and a snapshot of its
+     * name, set together, never with repeatOf (gym-repeats.md §1). Routines aren't built yet: the app
+     * keeps what a pull brings and writes neither. Flagged like repeatOf.
+     */
+    routineId: text('routineId'),
+    routineName: text('routineName'),
   },
   (t) => [
     index('workout_sessions_sequenceNo_idx').on(t.sequenceNo),

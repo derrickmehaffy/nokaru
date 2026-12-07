@@ -3,6 +3,8 @@
  * days off, weigh-ins, sessions and steps; the row states and the "Last 7 days" maths, where days
  * off and unlogged days are neutral and never counted.
  */
+import { logWater, removeWater } from '@/features/water/data';
+import { formatAmount } from '@/features/water/units';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { enqueue } from '@/data/outbox';
@@ -106,17 +108,17 @@ describe('historyRange and weighInOn', () => {
   it('reads days off, the later weigh-in of a date, sessions and steps for the range only', async () => {
     await markDayOff(db, '2026-11-26');
     await markDayOff(db, '2026-11-10');
-    await weigh('2026-11-25', 100.2, '06:00');
-    await weigh('2026-11-25', 100.0, '09:00');
+    await weigh('2026-11-25', 71.2, '06:00');
+    await weigh('2026-11-25', 71.0, '09:00');
     steps('2026-11-25', 5100);
     steps('2026-10-01', 1);
     session('2026-11-24');
     const r = historyRange(db, '2026-11-20', '2026-11-28');
     expect([...r.dayOffs]).toEqual(['2026-11-26']);
-    expect([...r.weighIns]).toEqual([['2026-11-25', 100.0]]);
+    expect([...r.weighIns]).toEqual([['2026-11-25', 71.0]]);
     expect([...r.steps]).toEqual([['2026-11-25', 5100]]);
     expect([...r.sessions]).toEqual(['2026-11-24']);
-    expect(weighInOn(db, '2026-11-25')).toBe(100.0);
+    expect(weighInOn(db, '2026-11-25')).toBe(71.0);
     expect(weighInOn(db, '2026-11-24')).toBeNull();
   });
 });
@@ -184,6 +186,24 @@ describe('rows', () => {
       muted: true,
     });
     expect(dayRow('2026-11-28', '2026-11-28', r, target)).toMatchObject({ kind: 'today', label: 'Today · Sat 28', main: '620 so far' });
+  });
+
+  it("water: each day's live total, shown in the row when a formatter is given", async () => {
+    await meal('2026-11-25', 1180, 48);
+    const a = await logWater(db, { ml: 473.2, tz: 'America/Los_Angeles', at: Date.parse('2026-11-25T09:00:00-08:00') });
+    await logWater(db, { ml: 236.6, tz: 'America/Los_Angeles', at: Date.parse('2026-11-25T12:00:00-08:00') });
+    await logWater(db, { ml: 500, tz: 'America/Los_Angeles', at: Date.parse('2026-11-24T12:00:00-08:00') });
+    await removeWater(db, a);
+    const r = historyRange(db, '2026-11-20', '2026-11-28');
+    expect([...(r.water ?? new Map())]).toEqual([
+      ['2026-11-24', 500],
+      ['2026-11-25', 236.6],
+    ]);
+    const oz = (ml: number) => formatAmount(ml, 'oz');
+    expect(dayRow('2026-11-25', '2026-11-28', r, target, oz).sub).toBe('48 g protein · 8 oz water');
+    expect(dayRow('2026-11-24', '2026-11-28', r, target, oz).sub).toBe('16.9 oz water');
+    // Without a formatter (older callers): no water
+    expect(dayRow('2026-11-25', '2026-11-28', r, target).sub).toBe('48 g protein');
   });
 
   it('a day off wins over meals logged on it (it is not counted)', async () => {

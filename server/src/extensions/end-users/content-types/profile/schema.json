@@ -88,6 +88,38 @@
     "stepsTarget": {
       "type": "integer"
     },
+    "waterGoalMl": {
+      "type": "integer",
+      "min": 500,
+      "max": 6000
+    },
+    "stepRampCap": {
+      "type": "integer",
+      "min": 6000,
+      "max": 12000
+    },
+    "pushupRung": {
+      "type": "enumeration",
+      "enum": [
+        "wall",
+        "counter",
+        "desk",
+        "bench",
+        "knees",
+        "floor"
+      ]
+    },
+    "pushupRungBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "targetsVersion": {
+      "type": "integer",
+      "min": 1,
+      "max": 2
+    },
     "stepsChangedWeekOf": {
       "type": "string",
       "regex": "^\\d{4}-\\d{2}-\\d{2}$",
@@ -133,6 +165,10 @@
     },
     "medicationStartDate": {
       "type": "date"
+    },
+    "eatingDisorderSafe": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

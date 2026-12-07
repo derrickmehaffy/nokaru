@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 import { AuthError, resendVerification, signIn, type AuthErrorKind } from '@/auth/client';
 import { looksLikeEmail } from '@/auth/password';
-import { LOCKOUT_MS, useAuth } from '@/auth/state';
+import { hasSignedInBefore, LOCKOUT_MS, useAuth } from '@/auth/state';
 import { LoginAside } from '@/auth/ui/aside';
 import { ErrorBanner } from '@/auth/ui/ErrorBanner';
 import {
@@ -21,6 +21,8 @@ import {
 } from '@/auth/ui/kit';
 import { AUTH_MESSAGES } from '@/auth/ui/messages';
 import { formatSeconds, useCountdown } from '@/auth/ui/useCountdown';
+import { photoCopy } from '@/features/progress/body/photos/copy';
+import { photosRemovedNotice } from '@/features/progress/body/photos/files';
 import { useSession } from '@/state/session';
 import { KeepAboveKeyboard, KeyboardGroup } from '@/ui/keyboard';
 
@@ -30,7 +32,10 @@ export default function Login() {
   const router = useRouter();
   const wide = useWide();
   const params = useLocalSearchParams<{ email?: string }>();
-  const expired = useSession((s) => s.expired);
+  // First run (nobody has signed in on this install): plain "Sign in", never "Welcome back" or
+  // "Session expired" (a 401 before any account, such as a wrong password, isn't an expired session).
+  const [returning] = useState(hasSignedInBefore);
+  const expired = useSession((s) => s.expired) && returning;
   const notice = useAuth((s) => s.notice);
   const lockout = useAuth((s) => s.lockout);
   const setLockout = useAuth((s) => s.setLockout);
@@ -118,6 +123,9 @@ export default function Login() {
     banner = <Banner tone="info" icon="schedule">Session expired, sign in again</Banner>;
   }
 
+  // A 401 or a reset password removed this phone's progress photos (PM ruling on #475): said once
+  const [photosRemoved] = useState(photosRemovedNotice);
+
   return (
     <AuthScreen
       aside={<LoginAside />}
@@ -127,11 +135,18 @@ export default function Login() {
     >
       <View style={{ gap: 18 }}>
         {wide ? null : <BrandMark size={72} />}
-        <Title sub="Sign in to pick up where you left off.">Welcome back</Title>
+        {returning ? <Title sub="Sign in to pick up where you left off.">Welcome back</Title> : <Title>Sign in</Title>}
       </View>
       {banner}
+      {photosRemoved ? (
+        <Banner tone="info" icon="photo_library">
+          {photoCopy.removedNotice}
+        </Banner>
+      ) : null}
       <KeyboardGroup testID="login-form" style={{ gap: 18 }}>
         <Field
+          // Stable handles for the release smoke flows (e2e/smoke)
+          testID="login-email"
           label="Email"
           value={email}
           onChangeText={setEmail}
@@ -144,6 +159,7 @@ export default function Login() {
         />
         <View>
           <Field
+            testID="login-password"
             label="Password"
             password
             value={password}

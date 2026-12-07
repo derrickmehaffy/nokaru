@@ -13,9 +13,12 @@
 // in reverse plugin order (the last plugin's mod runs first), and this one has to run on the
 // library's output. plugins/__tests__/withHealthPrivacyRationale.test.js pins the order.
 //
-// Permissions: android.permission.health.READ_STEPS only. WRITE_STEPS (for the dev-options sample
-// writer) only when NOKARU_HC_DEV_WRITE=1 at prebuild, and then only in the debug source set's
-// manifest (app/src/debug), so a release build can never ask for it.
+// Permissions: exactly HEALTH_READS (steps, plus the 1.4.0 workout reads of docs/contracts/activity.md
+// §4: exercise, heart rate, active calories, distance, and history for imports past 30 days). Each is
+// declared only by the change that uses it (Play's Health Connect review expects every declared
+// permission to be used) and asked for only where it's used. Nothing is written in v1. WRITE_STEPS
+// (for the dev-options sample writer) only when NOKARU_HC_DEV_WRITE=1 at prebuild, and then only in
+// the debug source set's manifest (app/src/debug), so a release build can never ask for it.
 const fs = require('fs');
 const path = require('path');
 const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
@@ -33,6 +36,32 @@ const START_VIEW_PERMISSION_USAGE = 'android.permission.START_VIEW_PERMISSION_US
 const HEALTH_PERMISSION_PREFIX = 'android.permission.health.';
 const READ_STEPS = 'android.permission.health.READ_STEPS';
 const WRITE_STEPS = 'android.permission.health.WRITE_STEPS';
+/** Dev-only too (P3): the sample weigh-ins writer, under the same opt-in and in the debug manifest only. */
+const WRITE_WEIGHT = 'android.permission.health.WRITE_WEIGHT';
+/** Dev-only too (P7): the sample nights writer, under the same opt-in and in the debug manifest only. */
+const WRITE_SLEEP = 'android.permission.health.WRITE_SLEEP';
+/** Dev-only too (P11): the sample resting heart rates, under the same opt-in, debug manifest only. */
+const WRITE_RESTING_HEART_RATE = 'android.permission.health.WRITE_RESTING_HEART_RATE';
+/** Every dev-only write permission, in the order they're written. */
+const DEV_WRITES = [WRITE_STEPS, WRITE_WEIGHT, WRITE_SLEEP, WRITE_RESTING_HEART_RATE];
+/** Every Health Connect permission the app declares (all reads). The privacy page names these. */
+const HEALTH_READS = [
+  READ_STEPS,
+  'android.permission.health.READ_EXERCISE',
+  'android.permission.health.READ_HEART_RATE',
+  'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+  // Total calories (1.7, #496): a workout's own window only, when a watch writes no active figure
+  'android.permission.health.READ_TOTAL_CALORIES_BURNED',
+  'android.permission.health.READ_DISTANCE',
+  'android.permission.health.READ_HEALTH_DATA_HISTORY',
+  // Weigh-ins from a smart scale (backlog P3): asked only when the user turns on Weight from your scale
+  'android.permission.health.READ_WEIGHT',
+  // Sleep nights (P7): asked only when the user turns on Sleep from your watch
+  'android.permission.health.READ_SLEEP',
+  // The recovery hint (P11): asked only when the user turns it on; either alone is enough
+  'android.permission.health.READ_RESTING_HEART_RATE',
+  'android.permission.health.READ_HEART_RATE_VARIABILITY',
+];
 const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
 
 /** True when this prebuild opts in to the dev-only WRITE_STEPS permission. */
@@ -43,7 +72,7 @@ function allowDevWrite(env = process.env) {
 const actionsOf = (filter) => (filter.action || []).map((a) => a.$['android:name']);
 const handles = (el, action) => (el['intent-filter'] || []).some((f) => actionsOf(f).includes(action));
 
-/** Mutates the parsed main manifest: rationale activity + alias, READ_STEPS as the only health permission. */
+/** Mutates the parsed main manifest: rationale activity + alias, HEALTH_READS as the only health permissions. */
 function applyManifest(manifest) {
   const root = manifest.manifest;
   const app = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
@@ -89,7 +118,7 @@ function applyManifest(manifest) {
   root['uses-permission'] = (root['uses-permission'] || []).filter(
     (p) => !p.$['android:name'].startsWith(HEALTH_PERMISSION_PREFIX),
   );
-  root['uses-permission'].push({ $: { 'android:name': READ_STEPS } });
+  for (const name of HEALTH_READS) root['uses-permission'].push({ $: { 'android:name': name } });
   return manifest;
 }
 
@@ -97,10 +126,14 @@ const DEBUG_MANIFEST_SKELETON = `<manifest xmlns:android="http://schemas.android
 </manifest>
 `;
 
-/** The debug source set's manifest text, with the WRITE_STEPS block present only when devWrite. */
+/** The debug source set's manifest text, with the dev write block (DEV_WRITES) present only when devWrite. */
 function applyDebugManifest(xml, { devWrite }) {
-  const block = `    ${DEV_WRITE_MARKER}\n    <uses-permission android:name="${WRITE_STEPS}"/>\n`;
-  let out = (xml || DEBUG_MANIFEST_SKELETON).split(block).join('');
+  const block = `    ${DEV_WRITE_MARKER}\n${DEV_WRITES.map((p) => `    <uses-permission android:name="${p}"/>\n`).join('')}`;
+  // Any earlier prebuild's block (WRITE_STEPS alone, then with WRITE_WEIGHT): the marker and the dev
+  // write lines right after it, whatever they were
+  const marker = DEV_WRITE_MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const anyBlock = new RegExp(`    ${marker}\\n(?:    <uses-permission android:name="android\\.permission\\.health\\.WRITE_[A-Z_]+"/>\\n)*`, 'g');
+  let out = (xml || DEBUG_MANIFEST_SKELETON).replace(anyBlock, '');
   if (devWrite) out = out.replace(/(<manifest\b[^>]*>\n?)/, `$1${block}`);
   return out;
 }
@@ -171,4 +204,8 @@ module.exports.applyDebugManifest = applyDebugManifest;
 module.exports.buildActivitySource = buildActivitySource;
 module.exports.PRIVACY_POLICY_URL = PRIVACY_POLICY_URL;
 module.exports.READ_STEPS = READ_STEPS;
+module.exports.HEALTH_READS = HEALTH_READS;
 module.exports.WRITE_STEPS = WRITE_STEPS;
+module.exports.WRITE_WEIGHT = WRITE_WEIGHT;
+module.exports.WRITE_SLEEP = WRITE_SLEEP;
+module.exports.WRITE_RESTING_HEART_RATE = WRITE_RESTING_HEART_RATE;

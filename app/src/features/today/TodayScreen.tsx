@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
 import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
+import { useAuthGateCovered } from '@/auth/gate';
 import { handleForbidden } from '@/auth/state';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
@@ -22,6 +23,10 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import type { ShownHint } from '@/features/gym/RecoveryLine';
+import { RecoveryInfoSheet } from '@/features/health/recovery/hint';
+import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
+import { TodaySessionRow } from '@/features/gym/TodaySessionRow';
 import type { Slot } from '@/data/schema';
 import { syncAll } from '@/data/sync';
 import { deviceTimeZone } from '@/setup/profile';
@@ -32,7 +37,10 @@ import { useSession } from '@/state/session';
 import { useSyncStatus } from '@/state/syncStatus';
 import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
+import { leftoverChipTitle, logLeftover, undoLeftover } from '@/features/leftovers/logic';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { parseWidgetAction } from '@/features/widget/links';
 import { BannerSlot, pickBanner } from './BannerSlot';
 import { FailedOpsSheet } from './FailedOpsSheet';
 import { Hero } from './Hero';
@@ -55,17 +63,64 @@ import { usePendingDelete } from './pendingDelete';
 import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
+import { WaterCard } from '@/features/water/WaterCard';
+import { recipeMeal } from '@/features/recipes/logic';
+import { RecentMeals } from '@/features/meal/RecentMeals';
+import { useFavoriteRecipes } from '@/features/recipes/prefs';
+import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
+import { offerDue } from '@/features/targetsUpdate/model';
+import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
+import { errorKind } from '@/features/meal/logSafe';
 
 export function TodayScreen() {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
+  // The focused composer stays above the keyboard (edge to edge: the window no longer resizes)
+  const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
   // The "Log food" app shortcut opens nokaru:///?focus=log: focus the box, nothing more
-  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'log';
+  const params = useLocalSearchParams<{ focus?: string; action?: string }>();
+  const shortcutFocus = params.focus === 'log';
+  // The widget's "Log meal" (nokaru://today?action=meal, app/today.tsx): the same focus, nothing
+  // more. Only `action` is read (no prefilled text), and it's cleared once handled. Water and weight
+  // are their screens' owners' (features/widget/links.ts).
+  const widgetMeal = parseWidgetAction(params) === 'meal';
+  const linkFocus = shortcutFocus || widgetMeal;
+  // Both are one-shot: once LogBox has focused (onFocusHandled), the mount focus and the request
+  // are reset, so a later remount (fold/unfold swaps the layout, a tab switch back) never refocuses.
+  const [focusOnMount, setFocusOnMount] = useState(linkFocus);
+  // One focus request per arrival of either link (adjusted while rendering, not in an effect).
+  // QA 2's 1.7 smoke: the shortcut tapped while Today was already showing raised the keyboard but
+  // never focused the box: its focus was read on mount only, and the param stayed set, so a second
+  // shortcut didn't even change it. Now it's a request like the widget's, and cleared once seen.
+  const [linkRequest, setLinkRequest] = useState(0);
+  const [linkSeen, setLinkSeen] = useState(false);
+  if (linkFocus !== linkSeen) {
+    setLinkSeen(linkFocus);
+    if (linkFocus) setLinkRequest((n) => n + 1);
+  }
+  const focusHandled = () => {
+    setFocusOnMount(false);
+    setLinkRequest(0);
+  };
+  // Cleared once seen, so the next shortcut or widget tap is a new arrival (the request above
+  // stays until the box has focused).
+  useEffect(() => {
+    if (widgetMeal) router.setParams({ action: undefined });
+  }, [widgetMeal, router]);
+  // This screen's own navigation, not the global router: a launch by the shortcut mounts Today
+  // before the navigation container is ready, where the router's setParams is dropped.
+  const navigation = useNavigation();
+  useEffect(() => {
+    if (shortcutFocus) navigation.setParams({ focus: undefined } as never);
+  }, [shortcutFocus, navigation]);
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   // Re-read on focus: a session opened or saved on Move shows here on return.
   const focused = useIsFocused();
+  // A cold start mounts Today under the auth gate's cover (status loading until /api/me answers):
+  // the link's focus waits until Today is the focused screen and actually on show.
+  const gateCovered = useAuthGateCovered();
   useNetworkWatcher();
   const offline = useNetwork((s) => s.online === false);
   const expired = useSession((s) => s.expired);
@@ -74,7 +129,8 @@ export function TodayScreen() {
   const units = profile?.units ?? 'imperial';
 
   const localDate = useLocalDate(tz);
-  const { meals: allMeals, yesterdayDinner, saved, weights, counts } = useTodayData(db, localDate);
+  const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers, week } = useTodayData(db, localDate);
+  const favoriteRecipes = useFavoriteRecipes();
 
   // --- toast + deferred delete -------------------------------------------------
   const { toast, show: showToast, undo } = useUndoToast();
@@ -156,7 +212,7 @@ export function TodayScreen() {
   const send = (text: string, slot: Slot) => {
     // The box is already cleared (LogBox); on a local write failure, give the text back.
     logTextMeal(db, { text, slot, tz, at: now() }).catch((e: unknown) => {
-      console.warn('today: could not log the meal', e);
+      console.warn('today: could not log the meal', errorKind(e));
       const draft = useLogDraft.getState();
       if (!draft.text) draft.setText(text);
     });
@@ -166,10 +222,10 @@ export function TodayScreen() {
     logExactMeal(db, meal, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
       .then((clientId) =>
         showToast(`Added ${meal.description}`, () => {
-          deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', e));
+          deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', errorKind(e)));
         }),
       )
-      .catch((e: unknown) => console.warn('today: could not log the quick-log', e));
+      .catch((e: unknown) => console.warn('today: could not log the quick-log', errorKind(e)));
   };
 
   const remove = (clientId: string) => {
@@ -184,9 +240,13 @@ export function TodayScreen() {
       'Meal deleted',
       unhide,
       () => {
+        // Undo window over: the delete commits. The row stays hidden on success (it is tombstoned and
+        // leaves the list on the next live read); un-hiding first flashed it back for a frame (QA 2, #648).
         deleteMeal(db, clientId)
-          .catch((e: unknown) => console.warn('today: could not delete the meal', e))
-          .finally(unhide);
+          .catch((e: unknown) => {
+            console.warn('today: could not delete the meal', errorKind(e));
+            unhide();
+          });
       },
     );
   };
@@ -204,6 +264,21 @@ export function TodayScreen() {
   }, [pendingDelete, localDate]);
 
   const quickChips: QuickChip[] = [];
+  // Leftovers first, soonest to expire first: one tap logs it and uses it up (meal-finetune §G)
+  for (const l of leftovers) {
+    quickChips.push({
+      key: `leftover-${l.clientId}`,
+      title: leftoverChipTitle(l),
+      onPress: () =>
+        logLeftover(db, l, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
+          .then(({ clientId }) =>
+            showToast(`Added ${l.name}`, () => {
+              undoLeftover(db, clientId, l, now()).catch((e: unknown) => console.warn('today: undo failed', errorKind(e)));
+            }),
+          )
+          .catch((e: unknown) => console.warn('today: could not log the leftover', errorKind(e))),
+    });
+  }
   if (yesterdayDinner) {
     quickChips.push({
       key: 'yesterday',
@@ -226,6 +301,16 @@ export function TodayScreen() {
         }),
     });
   }
+  // Favorite recipes (REC-03): one tap logs a serving, exact
+  for (const r of favoriteRecipes) {
+    quickChips.push({
+      key: `recipe-${r.documentId}`,
+      title: r.title,
+      icon: 'star',
+      a11y: `Favorite recipe, ${r.title}. Log one serving`,
+      onPress: () => quickLog(recipeMeal(r, 1)),
+    });
+  }
 
   // --- day off (spec §8.6: one neutral line; nothing else on the screen changes) -----
   const isDayOff = useIsDayOff(db, localDate);
@@ -235,7 +320,17 @@ export function TodayScreen() {
       .then(() => {
         if (withToast) showToast(dayOffCopy[off ? 'toast.marked' : 'toast.unmarked'], () => setDayOff(!off, false));
       })
-      .catch((e: unknown) => console.warn('today: could not change the day off', e));
+      .catch((e: unknown) => console.warn('today: could not change the day off', errorKind(e)));
+  };
+
+  // --- "Update my targets?" (targets-v2.md §3): a banner while due, its sheet at screen level ----
+  const targetsUpdate = useTargetsUpdate();
+  const [targetsDue, setTargetsDue] = useState(() => offerDue(now()));
+  const [targetsSheet, setTargetsSheet] = useState(false);
+  const targetsBannerRef = useRef<ComponentRef<typeof View>>(null);
+  const closeTargets = () => {
+    setTargetsSheet(false);
+    setTargetsDue(offerDue(now()));
   };
 
   // --- banner --------------------------------------------------------------------
@@ -249,7 +344,7 @@ export function TodayScreen() {
       onReview={() => setSheet(true)}
       onRetry={() => {
         syncAll(db, apiFetch, { onForbidden: () => handleForbidden() }).catch((e: unknown) =>
-          console.warn('today: retry failed', e),
+          console.warn('today: retry failed', errorKind(e)),
         );
       }}
       onSignIn={() => router.replace('/login')}
@@ -261,6 +356,7 @@ export function TodayScreen() {
   const checkInEl = (
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {targetsUpdate && targetsDue ? <TargetsUpdateBanner openRef={targetsBannerRef} onOpen={() => setTargetsSheet(true)} /> : null}
       {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
       <UpdatePrompt />
       {/* Server notices (docs/contracts/notices.md): one calm banner, under the check-in */}
@@ -276,13 +372,43 @@ export function TodayScreen() {
       segments={segments}
       proteinG={sum.proteinG}
       proteinTarget={targets?.proteinG ?? null}
+      week={week}
+      onOpen={() => router.push('/nutrition?period=day' as Href)}
     />
   );
   const logEl = (
-    <LogBox tz={tz} onSend={send} chips={<QuickChips chips={quickChips} />} autoFocus={shortcutFocus} />
+    <LogBox
+      tz={tz}
+      onSend={send}
+      chips={
+        <>
+          <QuickChips chips={quickChips} />
+          {/* The last few distinct meals, one tap each (meal/RecentMeals, App 3) */}
+          <RecentMeals localDate={localDate} onLog={quickLog} />
+        </>
+      }
+      autoFocus={focusOnMount}
+      focusRequest={linkRequest}
+      focusReady={focused && !gateCovered}
+      onFocusHandled={focusHandled}
+    />
   );
-  // The workout card opens Move (Main / Today-inner mockups); its gym chip is read-only here.
-  const workoutEl = <TodayWorkoutCard db={db} refreshKey={focused} onOpen={() => router.push('/move')} />;
+  // Water (owner request): its adds and removes use this screen's undo toast
+  const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
+  // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
+  // its gym button the gym picker; Resume and the readiness check open Move. Its recovery hint's
+  // "Why?" opens the sheet here, at screen level (COMMON §3: never inside a card).
+  const [recoveryWhy, setRecoveryWhy] = useState<ShownHint | null>(null);
+  const workoutEl = (
+    <TodayWorkoutCard
+      db={db}
+      refreshKey={focused}
+      onOpen={() => router.push('/move')}
+      onPlan={() => router.push('/gym/plan')}
+      onAddGym={() => router.push('/settings/gyms/add')}
+      onRecoveryWhy={setRecoveryWhy}
+    />
+  );
   const listEl = (
     <MealList
       meals={meals}
@@ -313,42 +439,65 @@ export function TodayScreen() {
           />
         }
       />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <ScrollView
+        ref={scrollRef}
+        testID="today-scroll"
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, keyboardPadding(CONTENT_BOTTOM)]}
+      >
         {isDayOff ? <DayOffLine onUndo={() => setDayOff(false)} /> : null}
         {wide ? (
           <View testID="today-wide" style={styles.columns}>
             <View style={styles.left}>
               {heroEl}
               <StatChips chips={chips} notes={stepsNotes} />
+              {waterEl}
             </View>
             <View style={styles.right}>
               {bannerEl}
               {checkInEl}
               {workoutEl}
+              <StartWorkoutRow refreshKey={focused} />
+              <TodaySessionRow db={db} refreshKey={focused} />
               {logEl}
               {listEl}
             </View>
           </View>
         ) : (
+          // The cover: logging comes right after the numbers (QA 2's audit, N3/T3): the meal box's
+          // field and hint sit in the first screen at 1.0, first run and with data. Water, the
+          // readiness/workout card and the rows under it follow, in their old order.
           <>
             {bannerEl}
             {checkInEl}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
-            {workoutEl}
             {logEl}
             {listEl}
+            {waterEl}
+            {workoutEl}
+            <StartWorkoutRow refreshKey={focused} />
+            <TodaySessionRow db={db} refreshKey={focused} />
           </>
         )}
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
       <FailedOpsSheet db={db} visible={sheet} onClose={() => setSheet(false)} />
+      {targetsSheet && targetsUpdate ? (
+        <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
+      ) : null}
+      {recoveryWhy ? <RecoveryInfoSheet hint={recoveryWhy} onClose={() => setRecoveryWhy(null)} /> : null}
     </View>
   );
 }
 
+/** Room under Today's last card (plus the keyboard's height while it is up). */
+const CONTENT_BOTTOM = 96;
+
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
+  content: { paddingHorizontal: 16, paddingBottom: CONTENT_BOTTOM, gap: 12 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   left: { flex: 1, gap: 12 },
   right: { flex: 1.25, gap: 12 },

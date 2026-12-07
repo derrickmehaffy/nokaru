@@ -2,6 +2,7 @@
  * History screens (phase 3 PR 2): the list, a past day, backfill from it (a meal, a weigh-in),
  * its day menu, and a delete from a past day's meal detail with its Undo on that day.
  */
+import { logWater } from '@/features/water/data';
 import { Stack } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
@@ -20,8 +21,10 @@ import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
 import { markDayOff } from '@/features/dayoff/data';
 import { TodayScreen } from '@/features/today/TodayScreen';
+import * as todayLogic from '@/features/today/logic';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { UNDO_MS } from '@/features/today/UndoToast';
+import { historyCopy } from '../copy';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -56,13 +59,13 @@ const WED = '2026-11-25';
 const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
-  heightCm: 178,
-  birthDate: '1990-03-10',
-  formulaBasis: 'male',
-  sex: 'male',
+  heightCm: 191,
+  birthDate: '1968-11-23',
+  formulaBasis: 'average',
+  sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 100,
-  goalWeightKg: 82,
+  startWeightKg: 72,
+  goalWeightKg: 68,
   startDate: '2026-11-01',
   calorieTarget: 1860,
   proteinTargetG: 145,
@@ -213,6 +216,32 @@ describe('A past day', () => {
     expect(screen.getByRole('button', { name: 'Weigh-in: Add' })).toBeOnTheScreen();
   });
 
+  // Owner request: the day's water, and a tap to its drinks
+  it("shows the day's water total; a tap lists its drinks, and Remove has Undo", async () => {
+    await logWater(db, { ml: 473.2, tz: TZ, at: Date.parse(`${WED}T09:00:00-08:00`) });
+    const second = await logWater(db, { ml: 236.6, tz: TZ, at: Date.parse(`${WED}T15:30:00-08:00`) });
+    await logWater(db, { ml: 1000, tz: TZ, at: Date.parse('2026-11-26T09:00:00-08:00') }); // another day
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    expect(screen.getByRole('button', { name: 'Water: 24 oz' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('history-day-water'));
+    expect(await screen.findByText('Water on Wed, Nov 25')).toBeOnTheScreen();
+    expect(screen.getByText('9:00 AM · 16 oz')).toBeOnTheScreen();
+    expect(screen.getByText('3:30 PM · 8 oz')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId(`water-day-remove-${second}`));
+    expect(await screen.findByText('8 oz of water removed')).toBeOnTheScreen();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 16 oz' })).toBeOnTheScreen());
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 24 oz' })).toBeOnTheScreen());
+  });
+
+  it('a day with no water shows "—", and its list says so', async () => {
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByRole('button', { name: 'Water: —' }));
+    expect(await screen.findByText('No water logged on Wed, Nov 25.')).toBeOnTheScreen();
+  });
+
   it('a forgotten meal is stamped on that day at the slot time in the profile zone, with Undo', async () => {
     await renderRouter(routes, { initialUrl: `/history/${WED}` });
     await screen.findByTestId('history-day');
@@ -302,5 +331,96 @@ describe('A past day', () => {
   it.each(['2026-12-01', 'not-a-date'])('%s goes back to the list', async (d) => {
     await renderRouter(routes, { initialUrl: `/history/${d}` });
     expect(await screen.findByTestId('history-list')).toBeOnTheScreen();
+  });
+});
+
+describe('backfill is bounded to the last 365 days (the server refuses older new records, #245)', () => {
+  it('canBackfill: 365 days back is still in; 366 is out; today is in', () => {
+    const { canBackfill } = jest.requireActual<typeof import('../logic')>('../logic');
+    expect(canBackfill('2025-11-28', '2026-11-28')).toBe(true);
+    expect(canBackfill('2025-11-27', '2026-11-28')).toBe(false);
+    expect(canBackfill('2026-11-28', '2026-11-28')).toBe(true);
+  });
+
+  it('a day over a year ago can be looked at, not added to: no log box, no day menu, a note', async () => {
+    await meal('2025-06-01', 500, 30, '12:30', 'Old lunch');
+    await renderRouter(routes, { initialUrl: '/history/2025-06-01' });
+    expect(await screen.findByText('Old lunch')).toBeOnTheScreen();
+    expect(screen.getByTestId('history-too-old')).toHaveTextContent('Days more than a year ago can be looked at, but not added to.');
+    expect(screen.queryByLabelText('Day menu')).toBeNull();
+    expect(screen.queryByPlaceholderText(historyCopy['day.forgot.placeholder'].replace('{day}', 'Sun'))).toBeNull();
+    expect(screen.queryAllByPlaceholderText(/./)).toHaveLength(0);
+    // The empty weigh-in chip reads "—", not "Add", and isn't a button (QA 2 on #258)
+    expect(screen.getByLabelText('Weigh-in: —')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Weigh-in/ })).toBeNull();
+  });
+
+  // (A recent day's button on a wide screen: 'on the inner screen the list sits beside yesterday')
+  it('on a wide screen, an old day has no "Mark as a day off" button', async () => {
+    mockDims.value = { ...mockDims.value, width: 900 };
+    // The split view shows a day only from the profile's start date on
+    useProfile.setState({ profile: { ...PROFILE, startDate: '2025-01-01' } });
+    await meal('2025-06-01', 500, 30, '12:30', 'Old lunch');
+    await renderRouter(routes, { initialUrl: '/history/2025-06-01' });
+    expect(await screen.findByText('Old lunch')).toBeOnTheScreen();
+    expect(screen.getByTestId('split-detail')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /as a day off$/ })).toBeNull();
+  });
+
+  it('within the year, adding works as before', async () => {
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    expect(screen.queryByTestId('history-too-old')).toBeNull();
+    expect(screen.getByLabelText('Day menu')).toBeOnTheScreen();
+    expect(screen.queryAllByPlaceholderText(/./).length).toBeGreaterThan(0);
+  });
+});
+
+// QA 1's mutants on #660: the row stays hidden as the delete commits, and comes back if the delete fails
+describe("a past day's meal delete, when the Undo window ends (#660)", () => {
+  const mealRow = (id: string) => db.select().from(mealEntries).all().find((m) => m.clientId === id);
+  async function deleteBurger() {
+    const id = await meal(WED, 1180, 48, '12:30', 'Burger and fries');
+    jest.useFakeTimers({ now: Date.parse(`${TODAY}T10:00:00-08:00`) });
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByText('Burger and fries'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Delete meal' }));
+    expect(await screen.findByText('Meal deleted')).toBeOnTheScreen();
+    expect(screen.queryByText('Burger and fries')).toBeNull();
+    return id;
+  }
+  const endWindow = async () => {
+    await act(async () => {
+      jest.advanceTimersByTime(UNDO_MS + 100);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+
+  it('the row stays hidden while the delete commits (no flash back)', async () => {
+    const id = await deleteBurger();
+    // Hold the list as it is: an un-hide before the live read drops the row would show it again
+    setDbChangeSource(() => () => undefined);
+    await endWindow();
+    expect(screen.queryByText('Meal deleted')).toBeNull();
+    expect(mealRow(id)?.deletedAt).toEqual(expect.any(String));
+    expect(screen.queryByText('Burger and fries')).toBeNull();
+  });
+
+  it('a failed delete brings the row back', async () => {
+    const del = jest.spyOn(todayLogic, 'deleteMeal').mockRejectedValueOnce(new Error('disk full'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const id = await deleteBurger();
+      await endWindow();
+      expect(del).toHaveBeenCalledWith(expect.anything(), id);
+      expect(screen.getByText('Burger and fries')).toBeOnTheScreen();
+      expect(mealRow(id)?.deletedAt).toBeNull();
+    } finally {
+      del.mockRestore();
+      warn.mockRestore();
+    }
   });
 });

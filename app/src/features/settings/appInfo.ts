@@ -1,6 +1,6 @@
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
-import { computeTargets, localDateOf, type ActivityLevel } from '@nokaru/shared';
+import { computeTargets, localDateOf, proteinDayFor, type ActivityLevel } from '@nokaru/shared';
 
 import { basisOfProfile } from '../../setup/formulaBasis';
 import { groupThousands } from '../../setup/targets';
@@ -49,9 +49,10 @@ export function targetSummary(profile: Record<string, unknown> | null | undefine
   } catch {
     asOf = at.toISOString().slice(0, 10);
   }
-  // The shared starting target is ×1.2 whatever the usual-day answer (spec §10).
+  // The starting target's factor is fixed by the targets version, whatever the usual-day answer
   const activityLevel = (str(profile.activityLevel) ?? 'sedentary') as ActivityLevel;
-  const computed = computeTargets({ formulaBasis, birthDate, heightCm, weightKg, activityLevel, goalWeightKg }, asOf);
+  const targetsVersion = profile.targetsVersion === 2 ? 2 : null;
+  const computed = computeTargets({ formulaBasis, birthDate, heightCm, weightKg, activityLevel, goalWeightKg, targetsVersion }, asOf);
   const calOverride = num(profile.calorieTarget);
   const proteinOverride = num(profile.proteinTargetG);
   return {
@@ -59,6 +60,7 @@ export function targetSummary(profile: Record<string, unknown> | null | undefine
     caloriesSource: calOverride != null ? 'override' : 'auto',
     protein: `${proteinOverride ?? computed.proteinG} g`,
     proteinSource: proteinOverride != null ? 'override' : 'auto',
-    proteinDay: `${computed.proteinDayG} g`,
+    // From the protein target shown, as the check-in counts protein days (proteinDayFor(target))
+    proteinDay: `${proteinDayFor(proteinOverride ?? computed.proteinG)} g`,
   };
 }

@@ -1,15 +1,27 @@
 import { z } from 'zod';
 
-import type { OwnedReaders } from '../lib/owned';
+import { AreaDenied, type OwnedReaders, type OwnedWriters } from '../lib/owned';
 import { CALORIE_FLOOR, computeTargets, proteinDayFor, type FormulaBasis } from '../shared/targets';
 import { ToolError, type ToolContext } from '../plugins/end-users-mcp/server/services/registry';
 
 export { ToolError };
-/** What a tool handler gets: the grant, the grant-bound owned readers, and cursors. No `strapi`. */
-export type Ctx = ToolContext<OwnedReaders>;
+/**
+ * What a tool handler gets: the grant, the grant-bound owned readers, cursors, and for a write tool
+ * its own writer. No `strapi`.
+ */
+export type Ctx = ToolContext<OwnedReaders, OwnedWriters>;
 
-/** The scope every Nokaru tool needs today: they're all read-only (a write scope would be its own). */
+/** The scope of every read tool. */
 export const READ_SCOPE = 'nokaru.read';
+/** What a confirmed tool says (mcp-write.md §6a; Security, review item 10): never claims to check a spoken yes. */
+export const CONFIRM_NOTE =
+  'This change needs the user’s confirmation. The first call changes nothing and returns a preview: read it to the user, and call again with the same arguments plus `confirmToken` only after they clearly say yes. Never confirm on your own. A token works once, for 2 minutes.';
+
+/** The scope of every write tool (M7b): granted only when the user consented to a `write` level. */
+export const WRITE_SCOPE = 'nokaru.write';
+
+/** A write tool's id for an entry it creates: a v4 UUID the caller makes up once and resends on a retry. */
+export const ClientIdArg = z.uuid({ version: 'v4' }).describe('A new random UUID (v4) for this entry. Resend the same one when retrying, so it is saved once.');
 
 /** At most this many days per call. */
 export const MAX_RANGE_DAYS = 31;
@@ -49,12 +61,33 @@ export const localTime = (instant: unknown, tz: string): string | null => {
   return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 };
 
-const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units'];
+const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units', 'targetsVersion'];
 
 export interface UserSetup {
   timezone: string;
   units: 'imperial' | 'metric';
   targets: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null };
+}
+
+/**
+ * A read that needs an area the grant may not have: its result, or `undefined` when the area isn't
+ * granted, so the tool leaves that part of its answer **out** (an absent key; never an empty or
+ * zero value that would differ by whether data exists). Any other error passes through.
+ */
+export async function granted<T>(read: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof AreaDenied) return undefined;
+    throw error;
+  }
+}
+
+/** The user's time zone and units: preferences every grant may read (no targets area needed). */
+export async function userPrefs(ctx: Ctx): Promise<{ timezone: string; units: 'imperial' | 'metric' }> {
+  const p = await ctx.read.profile(['timezone', 'units']);
+  if (!p || !p.timezone) throw new ToolError('This account has not finished setting up Nokaru yet. Finish setup in the app first.');
+  return { timezone: p.timezone as string, units: p.units === 'metric' ? 'metric' : 'imperial' };
 }
 
 /**
@@ -73,6 +106,8 @@ export async function userSetup(ctx: Ctx): Promise<UserSetup> {
     weightKg: Number(p.startWeightKg),
     activityLevel: p.activityLevel as never,
     goalWeightKg: Number(p.goalWeightKg),
+    // targets-v2.md: the user's formula version, so Claude sees the same targets as the app
+    targetsVersion: p.targetsVersion === 2 ? 2 : 1,
   });
   const proteinG = num(p.proteinTargetG) ?? computed.proteinG;
   // Read explicitly: computed access with a variable key is refused in tool code (SEC-036)

@@ -4,11 +4,13 @@ import { z } from 'zod';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { createUser, roleDocumentId, shareWithApps } from '../helpers/users';
+import { legacyAreas } from '../../src/lib/mcp-areas';
 import { listOwned } from '../../src/lib/owned';
+import { toolVisible } from '../../src/lib/mcp-tool-areas';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 
 const HOST = 'localhost:1337';
-const MCP = '/api/end-users-mcp/mcp';
+const MCP = '/api/fitness/mcp';
 const RESOURCE = `http://${HOST}${MCP}`;
 const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
 
@@ -48,6 +50,12 @@ const modernCall = (token: string, name: string, args: Record<string, unknown> =
 beforeAll(async () => {
   await setupStrapi();
   getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
+  // This file tests the plugin with its own test_ tools, which have no areas: list them, and keep
+  // the app's area rule for every other tool
+  getStrapi()
+    .plugin('end-users-mcp')
+    .service('registry')
+    .setVisibility((tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown }) => tool.name.startsWith('test_') || toolVisible(tool, grant));
   for (const [key, name] of [['alice', 'Alice Sample'], ['bob', 'Bob Sample']] as const) {
     const made = await createUser({ role: 'Member', name });
     const row = await userRow(made.documentId);
@@ -73,7 +81,7 @@ beforeAll(async () => {
   registry.registerTool({ name: 'test_fail', title: 'Test: fails', scope: 'nokaru.read', description: 'Always fails.', annotations: { readOnlyHint: true }, handler: async () => { throw new Error('boom'); } });
   registry.registerTool({ name: 'test_big', title: 'Test: too big', scope: 'nokaru.read', description: 'Too large.', annotations: { readOnlyHint: true }, handler: async () => ({ text: 'x'.repeat(100_001) }) });
 
-  for (const [user, kg] of [[alice, [80, 79.5, 79, 78.4]], [bob, [90]]] as const) {
+  for (const [user, kg] of [[alice, [60, 59.5, 59, 58.4]], [bob, [70]]] as const) {
     for (const [i, weightKg] of kg.entries()) {
       await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: user.id, clientId: randomBytes(16).toString('hex'), localDate: `2026-11-2${i}`, measuredAt: new Date(`2026-11-2${i}T08:00:00Z`), weightKg, source: 'manual' } });
     }
@@ -92,7 +100,7 @@ describe('audience and token misuse', () => {
   });
 
   it('a token minted for another resource gets 401', async () => {
-    const raw = await issue(alice.id, { resource: 'https://other.example.test/api/end-users-mcp/mcp' });
+    const raw = await issue(alice.id, { resource: 'https://other.example.test/api/fitness/mcp' });
     expect((await modernCall(raw, 'test_weights')).status).toBe(401);
   });
 
@@ -143,20 +151,33 @@ describe('the registry', () => {
     expect(() => registry().registerTool({ ...base, scope: 'nokaru.write' })).toThrow(/scope/);
   });
 
-  it('each tool declares its scope; a grant sees only the tools its scopes cover (a write scope is config only)', async () => {
-    getStrapi().config.set('plugin::end-users-mcp.extraScopes', ['nokaru.write']);
+  it('each tool declares its scope; a grant sees only the tools its scopes cover', async () => {
+    const write = { ...base, name: 'test_write_only', scope: 'nokaru.write', annotations: { readOnlyHint: false, destructiveHint: false } };
+    registry().registerTool(write);
     try {
-      registry().registerTool({ ...base, name: 'test_write_only', scope: 'nokaru.write' });
       const raw = await issue(alice.id);
       const list = messageOf(await rpc(raw, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } }, { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/list' }));
       const names = list.result.tools.map((t: { name: string }) => t.name);
       expect(names).toContain('test_weights');
+      // A read-only token never sees a write tool
       expect(names).not.toContain('test_write_only');
       const meta = await request().get('/.well-known/oauth-protected-resource').set('Host', HOST);
       expect(meta.body.scopes_supported).toEqual(['nokaru.read', 'nokaru.write']);
     } finally {
       registry().unregisterTool('test_write_only');
-      getStrapi().config.set('plugin::end-users-mcp.extraScopes', []);
+    }
+  });
+
+  it('M7b: a write tool needs the write scope and a declared destructiveHint; a read tool can’t take the write scope', () => {
+    const write = { ...base, name: 'test_w', scope: 'nokaru.write', annotations: { readOnlyHint: false, destructiveHint: true } };
+    expect(() => registry().registerTool({ ...write, scope: 'nokaru.read' })).toThrow(/write scope/);
+    expect(() => registry().registerTool({ ...write, annotations: { readOnlyHint: false } })).toThrow(/destructiveHint/);
+    expect(() => registry().registerTool({ ...base, scope: 'nokaru.write' })).toThrow(/read scope/);
+    getStrapi().config.set('plugin::end-users-mcp.writeScope', '');
+    try {
+      expect(() => registry().registerTool(write)).toThrow(/write scope/);
+    } finally {
+      getStrapi().config.set('plugin::end-users-mcp.writeScope', 'nokaru.write');
     }
   });
 
@@ -166,16 +187,19 @@ describe('the registry', () => {
     try {
       await modernCall(await issue(alice.id), 'test_context');
       const ctx = seen as Record<string, unknown>;
-      expect(Object.keys(ctx).sort()).toEqual(['cursor', 'grant', 'position', 'read']);
+      expect(Object.keys(ctx).sort()).toEqual(['cursor', 'grant', 'position', 'read', 'write']);
+      // A read tool gets no writers (M7b)
+      expect(ctx.write).toBeUndefined();
       expect(Object.isFrozen(ctx)).toBe(true);
       const read = ctx.read as Record<string, unknown>;
-      expect(Object.keys(read).sort()).toEqual(['get', 'list', 'listAll', 'profile']);
+      // liveStatus: the gym connector's projection (mcp-live-gym.md §5), bound to the grant like the rest
+      expect(Object.keys(read).sort()).toEqual(['get', 'hiddenRecipes', 'library', 'libraryRecipe', 'list', 'listAll', 'liveStatus', 'profile']);
       expect(Object.isFrozen(read)).toBe(true);
       expect(Object.values(read).every((v) => typeof v === 'function')).toBe(true);
       // Nothing reachable in the context is strapi or a query handle
       const reachable = [ctx, read, ctx.grant];
       for (const o of reachable) for (const key of ['strapi', 'db', 'documents', 'query', 'entityService']) expect(key in (o as object)).toBe(false);
-      expect(Object.keys(ctx.grant as object).sort()).toEqual(['clientId', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
+      expect(Object.keys(ctx.grant as object).sort()).toEqual(['areas', 'clientHost', 'clientId', 'connector', 'consentVersion', 'grantId', 'includeHealthConnect', 'scope', 'userDocumentId', 'userId']);
     } finally {
       registry().unregisterTool('test_context');
     }
@@ -189,12 +213,12 @@ describe('the registry', () => {
   it('owner-scoped: each user sees only their own rows, paged by an opaque cursor', async () => {
     const aliceToken = await issue(alice.id);
     const first = messageOf(await modernCall(aliceToken, 'test_weights')).result.structuredContent;
-    expect(first.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([80, 79.5]);
+    expect(first.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([60, 59.5]);
     const second = messageOf(await modernCall(aliceToken, 'test_weights', { cursor: first.nextCursor })).result.structuredContent;
-    expect(second.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([79, 78.4]);
+    expect(second.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([59, 58.4]);
     expect(second.nextCursor).toBeNull();
     const bobs = messageOf(await modernCall(await issue(bob.id), 'test_weights')).result.structuredContent;
-    expect(bobs.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([90]);
+    expect(bobs.entries.map((e: { weightKg: number }) => e.weightKg)).toEqual([70]);
   });
 
   it('a cursor from another user, a forged one, or garbage is refused (isError, no data)', async () => {
@@ -278,11 +302,11 @@ describe('SEC-029/030/031: batches, body size, Health Connect in owned reads', (
   });
 
   it('listOwned leaves Health Connect rows out unless the grant shares them, and refuses a caller-set source', async () => {
-    await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: bob.id, clientId: randomBytes(16).toString('hex'), localDate: '2026-11-25', measuredAt: new Date('2026-11-25T08:00:00Z'), weightKg: 91, source: 'health_connect' } });
+    await getStrapi().db.query('api::weight-entry.weight-entry').create({ data: { owner: bob.id, clientId: randomBytes(16).toString('hex'), localDate: '2026-11-25', measuredAt: new Date('2026-11-25T08:00:00Z'), weightKg: 71, source: 'health_connect' } });
     const sources = async (includeHealthConnect: boolean) =>
-      (await listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, includeHealthConnect }, { fields: ['source'], limit: 50 })).rows.map((r) => r.source).sort();
+      (await listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, areas: legacyAreas(includeHealthConnect) }, { fields: ['source'], limit: 50 })).rows.map((r) => r.source).sort();
     expect(await sources(false)).toEqual(['manual']);
     expect(await sources(true)).toEqual(['health_connect', 'manual']);
-    await expect(listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, includeHealthConnect: false }, { fields: ['source'], where: { source: 'health_connect' }, limit: 5 })).rejects.toThrow(/source/);
+    await expect(listOwned(getStrapi(), 'api::weight-entry.weight-entry', { userId: bob.id, areas: legacyAreas(false) }, { fields: ['source'], where: { source: 'health_connect' }, limit: 5 })).rejects.toThrow(/source/);
   });
 });

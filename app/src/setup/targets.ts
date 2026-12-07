@@ -1,22 +1,22 @@
 /**
  * The setup 2 targets reveal (spec §8.1, §10): the shared computeTargets
- * (×1.2 always, whatever the usual day), each target
+ * (a fixed factor by targets version, whatever the usual day; targets-v2.md), each target
  * with one line of *why*. Copy is calm and factual: the deficit is "moderate",
  * never "−500". The usual-day answer is context only and never changes the target.
  */
-import { CALORIE_FLOOR, computeTargets, kgToLb, type FormulaBasis, type Units } from '@nokaru/shared';
+import { CALORIE_FLOOR, computeTargets, kgToLb, type FormulaBasis, type TargetsVersion, type Units } from '@nokaru/shared';
 
 export interface RevealTarget {
   key: 'calories' | 'protein' | 'steps';
   icon: string;
   label: string;
-  /** The hero value ("1,830", "145", "Your baseline"). */
+  /** The hero value ("1,550", "125", "Your baseline"). */
   value: string;
   unit: string;
   why: string;
 }
 
-/** 1830 → "1,830" (fixed grouping; no locale data needed). */
+/** 1550 → "1,550" (fixed grouping; no locale data needed). */
 export const groupThousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 export interface RevealInput {
@@ -28,6 +28,8 @@ export interface RevealInput {
   units: Units;
   /** YYYY-MM-DD the age is counted at (today in the device's zone). */
   asOf: string;
+  /** 2 when the server stores the version (new users start on it); else 1 (targets-v2.md §5). */
+  targetsVersion?: TargetsVersion | null;
 }
 
 export function revealTargets(p: RevealInput): RevealTarget[] {
@@ -37,9 +39,10 @@ export function revealTargets(p: RevealInput): RevealTarget[] {
       birthDate: p.birthDate,
       heightCm: p.heightCm,
       weightKg: p.startWeightKg,
-      // Context only: the shared starting target is ×1.2 whatever this says.
+      // Context only: the shared starting target's factor is fixed whatever this says.
       activityLevel: 'sedentary',
       goalWeightKg: p.goalWeightKg,
+      targetsVersion: p.targetsVersion,
     },
     p.asOf,
   );
@@ -54,7 +57,9 @@ export function revealTargets(p: RevealInput): RevealTarget[] {
       unit: 'kcal a day',
       why: floored
         ? 'The lowest target the app sets. Your trend guides any change from here.'
-        : `A moderate deficit below a mostly sitting day, so roughly ${perWeek} a week. From week 4 it follows your real results.`,
+        : p.targetsVersion === 2
+          ? `An estimated moderate deficit below a typical day, so roughly ${perWeek} a week. The app tunes it after 4 weeks.`
+          : `A moderate deficit below a mostly sitting day, so roughly ${perWeek} a week. From week 4 it follows your real results.`,
     },
     {
       key: 'protein',
