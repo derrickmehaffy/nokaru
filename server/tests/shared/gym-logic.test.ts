@@ -147,8 +147,12 @@ describe('the bundled exercise library (single source, D6)', () => {
   const withoutLoad = (lib: unknown) =>
     JSON.parse(JSON.stringify(lib), (key, value) => (key === 'load' || key === 'muscleMap' ? undefined : value)) as unknown;
 
-  it('equals tests/fixtures/gym/exercise-library.json, apart from the added `load` and `muscleMap`', () => {
-    expect(withoutLoad(EXERCISE_LIBRARY)).toEqual(read('exercise-library.json'));
+  it('equals tests/fixtures/gym/exercise-library.json, apart from the added `load` and `muscleMap` and the resolved catalogue', () => {
+    const { catalog, ...lib } = EXERCISE_LIBRARY;
+    const { catalog: raw = [], ...fixture } = read('exercise-library.json') as { catalog?: Array<{ ref?: string; id?: string }> };
+    expect(withoutLoad(lib)).toEqual(fixture);
+    // The catalogue (lift-catalogue.test.ts): the same lifts, in the same order, refs resolved
+    expect(catalog.map((e: { id: string }) => e.id)).toEqual(raw.map((e) => e.ref ?? e.id));
   });
 
   it('is what the generator writes (library.ts is never edited by hand)', () => {

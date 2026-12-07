@@ -81,9 +81,9 @@ const NAMES: ReadonlyMap<string, string> = new Map(
   (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; name: string; swaps?: ReadonlyArray<{ id: string; name: string }> }>).flatMap((e) => [
     [e.id, e.name] as [string, string],
     ...(e.swaps ?? []).map((s) => [s.id, s.name] as [string, string]),
-  ])
+  ]).concat((EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string; name: string }>).map((c) => [c.id, c.name] as [string, string]))
 );
-/** An exercise's library name, or null for a user exercise or an unknown id. */
+/** An exercise's library name (a main exercise, swap or catalogue lift), or null for a user exercise or an unknown id. */
 export const libraryName = (exerciseId: string): string | null => (exerciseId === 'user' ? null : (NAMES.get(exerciseId) ?? null));
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** At the start of a sentence. */
