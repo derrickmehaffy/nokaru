@@ -96,7 +96,7 @@ A short checklist, like [sources.md › Checking a source on a phone](sources.md
 3. **The late case:** finish without opening Zepp, so Nokaru writes. Then sync Zepp hours later, so Nokaru deletes its copy and links. **Does Samsung Health still show Nokaru's session the next day?** This decides whether the §2.2 delay is needed.
 4. **Daily totals:** do Samsung's activity, calories or Together numbers change because of Nokaru's session? Expected: no.
 5. **Google Health app**, if installed: as 1–3.
-6. **A deleted session** (the narrowed #168, which writes only): with "Save gym sessions to Health Connect" on, finish a gym session, check that Samsung Health › Exercise shows it, then delete that session. The app has no way to delete a gym session yet (only `DELETE /api/workout-sessions/:id` does), so this check waits for one. **Does Samsung Health still show it the next day?** If it does, the app adds those ids to the deleted-record list (activity.md §3), as gym.md says.
+6. **A deleted session** (the narrowed #168, which writes only): with "Save gym sessions to Health Connect" on, finish a gym session, check that Samsung Health › Exercise shows it, then delete that session. The app has no way to delete a gym session yet (only the API does: a tombstone, `PUT /api/workout-sessions/:documentId` with `{ "data": { "deletedAt": "<iso>" } }` (sync.md; there is no `DELETE`, it answers 403)), so this check waits for one. **Does Samsung Health still show it the next day?** If it does, the app adds those ids to the deleted-record list (activity.md §3), as gym.md says.
 
 Since #168 was narrowed to writing only (no links), checks 2 and 3 are out of scope; check 6 replaces check 3 for the stale-copy question (QA 3 on #168).
 
