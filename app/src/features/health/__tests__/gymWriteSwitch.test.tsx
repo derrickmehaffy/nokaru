@@ -15,7 +15,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { healthCopy } from '../copy';
 import { GymWriteSwitch } from '../GymWriteSwitch';
 import { setHcForTests } from '../hc';
-import { GYM_WRITE_KEY, readGymWriteState, resetGymWriteForTests, setGymWriteOn, markMineToWrite, setMineEntry } from '../gymWrite/store';
+import { GYM_WRITE_KEY, readGymWriteState, resetGymWriteForTests, setGymWriteOn, markMineToWrite, setMineEntry, useGymWriteState } from '../gymWrite/store';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), replace: jest.fn(), push: jest.fn() }) }));
 jest.mock('@/data/DbProvider', () => ({ useDb: () => ({}), useOptionalDb: () => ({}) }));
@@ -67,11 +67,18 @@ describe('Save gym sessions to Health Connect', () => {
 
   it('denied: stays off, says so with a way to Health Connect, no re-ask loop', async () => {
     grant = false;
+    // Never on, not even for a moment: the revoked check would hide a brief on (QA 1's M16 on #730)
+    const seen: boolean[] = [];
+    const off = useGymWriteState.subscribe((st) => seen.push(st.on));
     await ui();
     await fireEvent.press(sw());
     expect(readGymWriteState().on).toBe(false);
     expect(screen.getByTestId('health-gym-write-denied')).toHaveTextContent(new RegExp(healthCopy['health.gymWrite.denied'].slice(0, 30)));
     expect(asks).toBe(1);
+    expect(seen).not.toContain(true);
+    expect(sw().props.accessibilityState).toMatchObject({ checked: false });
+    expect(screen.queryByTestId('health-gym-write-revoked')).toBeNull();
+    off();
   });
 
   it('revoked in Health Connect: checked when shown, shows as off and says why; the list stays', async () => {
@@ -149,5 +156,16 @@ describe('account delete screen', () => {
     expect(DELETE_HC_LINE).toMatch(/^Nokaru tries to remove the gym sessions this phone added/);
     expect(DELETE_HC_LINE).toMatch(/you can delete it in Health Connect/);
     expect(DELETE_HC_LINE).not.toMatch(/are removed/);
+    // Off, with only marked ids never written: nothing was added, so no line (QA 1's M21 on #730)
+    await screen.unmount();
+    setGymWriteOn(false);
+    expect(readGymWriteState().mine).toEqual({});
+    useGymWriteState.setState({ on: false, onSince: null, mine: { 'c0000000-0000-4000-8000-000000000001': { v: 0, src: null } } });
+    await del();
+    expect(screen.queryByTestId('delete-hc-line')).toBeNull();
+    await screen.unmount();
+    useGymWriteState.setState({ on: false, onSince: null, mine: { 'c0000000-0000-4000-8000-000000000001': { v: 7, src: null } } });
+    await del();
+    expect(screen.getByTestId('delete-hc-line')).toBeTruthy();
   });
 });

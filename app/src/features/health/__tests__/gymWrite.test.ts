@@ -365,6 +365,29 @@ describe('the bookkeeping', () => {
     expect(deletes).toEqual([]);
   });
 
+  it('a pass in flight during sign-out never re-adds its id after the clear (QA 1\'s M9 on #730)', async () => {
+    setGymWriteOn(true);
+    saveSession(db, draft(1));
+    let release!: () => void;
+    setHcForTests({
+      hcStatus: async () => 'available',
+      hasExerciseWritePermission: async () => true,
+      writeGymRecord: (w) =>
+        new Promise<void>((resolve) => {
+          writes.push(w);
+          release = resolve;
+        }),
+    });
+    const pass = writeGymSessions(db);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(writes).toHaveLength(1); // the write is in flight
+    clearHealthConnection(); // sign-out
+    release();
+    await pass;
+    expect(readGymWriteState()).toEqual({ on: false, onSince: null, mine: {} });
+    expect(Storage.getItemSync(GYM_WRITE_KEY)).toBeNull();
+  });
+
   it('account delete: deleteWrittenGymRecords deletes only the written ids, whether or not the setting is on', async () => {
     setGymWriteOn(true);
     saveSession(db, draft(1));
