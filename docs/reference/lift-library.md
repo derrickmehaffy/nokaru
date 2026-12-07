@@ -20,26 +20,27 @@ Server builds the generator, schema and storage side. App builds the screens.
 
 ## 1. The catalogue
 
-- **129 lifts** in `catalog[]`:
-  - **27 existing lifts by reference:** the 24 plan, slot and swap lifts, plus the three core moves from the finisher (dead bug, bird dog, plank). None is defined twice.
-  - **102 new entries.**
+- **124 lifts** in `catalog[]`:
+  - **26 existing lifts by reference:** the 24 plan, slot and swap lifts, plus the dead bug and bird dog from the finisher. None is defined twice.
+  - **98 new entries.**
 - **Left out:** cardio, the stretches and the program itself, because they aren't lifts.
+- **Also left out:** timed holds and carries (plank, side plank, wall sit, farmer's and suitcase carries). A set records reps, not seconds or metres, so they can't be logged as an added lift. The finisher keeps the plank.
 
 | Body area | Lifts |
 |---|---|
-| Legs (22) | Leg press *(plan)*, Goblet squat to a bench *(plan)*, Bodyweight box squat *(plan)*, Seated leg curl *(plan)*, Lying leg curl *(plan)*, Back squat (barbell), Smith machine squat, Hack squat (machine), Leg extension (machine), Split squat (dumbbells), Reverse lunge (bodyweight), Walking lunge (dumbbells), Step-up (dumbbells), Rear-foot-elevated split squat (dumbbells), Goblet squat (kettlebell), Sumo squat (dumbbell), Wall sit, Standing calf raise (machine), Seated calf raise (machine), Calf raise (dumbbell), Calf raise (bodyweight), Standing leg curl (cable) |
+| Legs (21) | Leg press *(plan)*, Goblet squat to a bench *(plan)*, Bodyweight box squat *(plan)*, Seated leg curl *(plan)*, Lying leg curl *(plan)*, Back squat (barbell), Smith machine squat, Hack squat (machine), Leg extension (machine), Split squat (dumbbells), Reverse lunge (bodyweight), Walking lunge (dumbbells), Step-up (dumbbells), Rear-foot-elevated split squat (dumbbells), Goblet squat (kettlebell), Sumo squat (dumbbell), Standing calf raise (machine), Seated calf raise (machine), Calf raise (dumbbell), Calf raise (bodyweight), Standing leg curl (cable) |
 | Glutes and hips (18) | Dumbbell Romanian deadlift (light) *(plan)*, Glute bridge *(plan)*, Deadlift (barbell), Romanian deadlift (barbell), Hip thrust (barbell), Hip thrust (dumbbell), Single-leg glute bridge, Deadlift (kettlebell), Kettlebell swing, Single-leg Romanian deadlift (dumbbell), Hip abduction (machine), Hip adduction (machine), Glute kickback (cable), Cable pull-through, Back extension (45° bench), Lateral band walk, Glute bridge (band), Hip thrust (Smith machine) |
 | Chest (15) | Chest press *(plan)*, Dumbbell bench press *(plan)*, Incline push-up *(plan)*, Bench press (barbell), Incline press (dumbbells), Chest fly (dumbbells), Pec deck (machine), Cable fly, Low-to-high cable fly, Push-up, Push-up from the knees, Dip (chest-leaning), Chest press (band), Floor press (dumbbells), Bench press (Smith machine) |
 | Back (21) | Seated row *(plan)*, One-arm dumbbell row *(plan)*, Seated cable row *(plan)*, Band seated row *(plan)*, Lat pulldown *(plan)*, Assisted pull-up machine *(plan)*, Single-arm cable pulldown *(plan)*, Dumbbell pullover *(plan)*, Band pulldown *(plan)*, Bent-over row (barbell), Chest-supported row (dumbbells), Single-arm row (cable), Straight-arm pulldown (cable), Pull-up, Chin-up, Inverted row, Close-grip pulldown, Shrug (dumbbells), Shrug (barbell), Row (kettlebell), Bent-over row (Smith machine) |
 | Shoulders (18) | Shoulder press *(plan)*, Seated dumbbell shoulder press *(plan)*, High-incline dumbbell press *(plan)*, Standing dumbbell shoulder press *(plan)*, Band overhead press *(plan)*, Overhead press (barbell), Band pull-apart, Lateral raise (dumbbells), Lateral raise (cable), Reverse fly (machine), Rear-delt fly (dumbbells), Face pull (cable), Front raise (dumbbells), Arnold press (dumbbells), Shoulder press (Smith machine), Pike push-up, Lateral raise (band), Overhead press (kettlebell) |
 | Arms (19) | Biceps curl (dumbbells), Hammer curl (dumbbells), Biceps curl (barbell), Biceps curl (EZ bar), Biceps curl (cable), Preacher curl, Incline curl (dumbbells), Biceps curl (band), Concentration curl, Triceps pushdown (cable), Overhead triceps extension (cable), Overhead triceps extension (dumbbell), Lying triceps extension (EZ bar), Bench dip, Triceps kickback (dumbbell), Triceps pushdown (band), Close-grip push-up, Wrist curl (dumbbells), Reverse curl (EZ bar) |
-| Core (16) | Dead bug *(plan)*, Bird dog *(plan)*, Front plank (knees down if needed) *(plan)*, Side plank (knees down if needed), Cable crunch, Pallof press (cable), Pallof press (band), Hanging knee raise, Knee raise (captain's chair), Woodchop (cable), Reverse crunch, Crunch, Lying leg raise, Farmer's carry (dumbbells), Suitcase carry (dumbbell), Kettlebell halo |
+| Core (12) | Dead bug *(plan)*, Bird dog *(plan)*, Cable crunch, Pallof press (cable), Pallof press (band), Hanging knee raise, Knee raise (captain's chair), Woodchop (cable), Reverse crunch, Crunch, Lying leg raise, Kettlebell halo |
 
 | Main equipment family | Lifts |
 |---|---|
-| `dumbbells` | 34 |
-| `bodyweight` | 19 |
+| `dumbbells` | 32 |
 | `cable` | 17 |
+| `bodyweight` | 16 |
 | `bands` | 11 |
 | `barbell` | 9 |
 | `kettlebells` | 6 |
@@ -69,8 +70,8 @@ Server builds the generator, schema and storage side. App builds the screens.
 - `bodyArea`.
 
 **What's derived or kept elsewhere** (the contract in [gym.md](../contracts/gym.md), "Lift library"):
-- **`equipmentFamily` and `load`** are derived by the generator from each lift's requirements in `gym-equipment.json`. This PR adds requirements for the 105 lifts that had none: the 102 new lifts and the three core moves, which need nothing.
-- **`muscleMap`** comes from `muscle-map.json`, which gains 105 maps.
+- **`equipmentFamily` and `load`** are derived by the generator from each lift's requirements in `gym-equipment.json`. This PR adds requirements for the 100 lifts that had none: the 98 new lifts and the two core moves, which need nothing.
+- **`muscleMap`** comes from `muscle-map.json`, which gains 100 maps.
   - A muscle with no group on the body map is left out, never mapped to a muscle the lift doesn't work. This covers calves, forearms and the lower back.
   - So the four calf raises, the wrist curl and the reverse curl have an empty `primary`.
   - Side shoulders count as `front_shoulders` for now, since both are the deltoid.
@@ -80,7 +81,7 @@ Server builds the generator, schema and storage side. App builds the screens.
 - A reference is `{ "ref": "<id>", "bodyArea": "…" }`.
 - The six plan lifts add nothing else.
 - The 18 swaps add the five main-exercise fields they lack: `category`, `pattern`, `muscles`, `warmupSet` and `stopSigns`. A swap's warm-up flag follows its slot's plan lift.
-- The three core moves add `category`, `equipment`, `pattern`, `muscles`, `warmupSet`, `cues`, `commonMistake` and `stopSigns`.
+- The two core moves add `category`, `equipment`, `pattern`, `muscles`, `warmupSet`, `cues`, `commonMistake` and `stopSigns`.
   - Their name, image and finisher dose and cue are unchanged.
   - No reference overrides a field its definition already has.
 
@@ -91,7 +92,6 @@ Server builds the generator, schema and storage side. App builds the screens.
 
 **Stop signs:**
 - Every new lift carries the same four refs as a plan lift: cardiac, rhabdo, joint and the statin note.
-- A few holds and carries have a `dose` in seconds or metres instead of reps, as the finisher's plank does.
 
 **What's deliberately not in it:**
 - Olympic lifts (cleans, snatches).

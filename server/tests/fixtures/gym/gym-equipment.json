@@ -1,7 +1,7 @@
 {
  "version": "1.2",
  "date": "2026-12-07",
- "changes": "1.2: requirements for the lift library's catalogue (105 lifts, new families in the server's equipment change); 1.1: bands family, bodyweight-bands preset, additive swaps (B3); 1.1.1: labels map (cardio.fallback)",
+ "changes": "1.2: requirements for the lift library's catalogue (100 lifts, new families in the server's equipment change); 1.1: bands family, bodyweight-bands preset, additive swaps (B3); 1.1.1: labels map (cardio.fallback)",
  "families": {
   "leg-press": {
    "name": "Leg press machine",
@@ -239,7 +239,6 @@
   ],
   "dead-bug": [],
   "bird-dog": [],
-  "plank": [],
   "barbell-back-squat": [
    [
     "barbell",
@@ -359,7 +358,6 @@
     {}
    ]
   ],
-  "wall-sit": [],
   "standing-calf-raise": [
    [
     "calf-raise",
@@ -831,7 +829,6 @@
     {}
    ]
   ],
-  "side-plank": [],
   "cable-crunch": [
    [
     "cable",
@@ -871,18 +868,6 @@
   "reverse-crunch": [],
   "crunch": [],
   "lying-leg-raise": [],
-  "farmers-carry": [
-   [
-    "dumbbells",
-    {}
-   ]
-  ],
-  "suitcase-carry": [
-   [
-    "dumbbells",
-    {}
-   ]
-  ],
   "kb-halo": [
    [
     "kettlebells",

@@ -660,7 +660,7 @@
       "imageId": "core-stretch-finisher"
     }
   ],
-  "changes": "1.1: catalog[] (lift library): 27 existing lifts by ref and 102 new lifts with bodyArea; readiness.tierNotes (barbell compounds). 1.0: imageId added to every exercise, swap, cardio and accessory move (defaults to id); images are placeholders for now",
+  "changes": "1.1: catalog[] (lift library): 26 existing lifts by ref and 98 new lifts (no timed holds or carries: a set has reps) with bodyArea; readiness.tierNotes (barbell compounds). 1.0: imageId added to every exercise, swap, cardio and accessory move (defaults to id); images are placeholders for now",
   "catalog": [
     {
       "ref": "leg-press",
@@ -1041,30 +1041,6 @@
         "Hold briefly without tipping your hips, then switch."
       ],
       "commonMistake": "Lifting the leg too high so the lower back arches.",
-      "stopSigns": [
-        "stop.cardiac",
-        "care.rhabdo",
-        "see.joint",
-        "note.statin"
-      ]
-    },
-    {
-      "ref": "plank",
-      "bodyArea": "core",
-      "category": "strength",
-      "equipment": "floor",
-      "pattern": "anti-extension (core)",
-      "muscles": [
-        "stomach",
-        "shoulders"
-      ],
-      "warmupSet": false,
-      "cues": [
-        "Forearms under your shoulders; knees down if needed.",
-        "Straight line from head to knees or heels.",
-        "Breathe normally and stop before your hips sag."
-      ],
-      "commonMistake": "Hips sagging or piking up.",
       "stopSigns": [
         "stop.cardiac",
         "care.rhabdo",
@@ -1514,32 +1490,6 @@
         "note.statin"
       ],
       "imageId": "db-sumo-squat",
-      "bodyArea": "legs"
-    },
-    {
-      "id": "wall-sit",
-      "name": "Wall sit",
-      "equipment": "bodyweight",
-      "category": "strength",
-      "pattern": "isometric squat (legs)",
-      "muscles": [
-        "front of thighs"
-      ],
-      "warmupSet": false,
-      "dose": "2 × 20–40 s",
-      "cues": [
-        "Back flat on a wall, slide down until your knees are bent about 90°.",
-        "Feet hip-width, knees over ankles.",
-        "Hold and breathe normally; stop before your form slips."
-      ],
-      "commonMistake": "Holding your breath.",
-      "stopSigns": [
-        "stop.cardiac",
-        "care.rhabdo",
-        "see.joint",
-        "note.statin"
-      ],
-      "imageId": "wall-sit",
       "bodyArea": "legs"
     },
     {
@@ -3391,32 +3341,6 @@
       "bodyArea": "arms"
     },
     {
-      "id": "side-plank",
-      "name": "Side plank (knees down if needed)",
-      "equipment": "bodyweight",
-      "category": "strength",
-      "pattern": "anti-lateral flexion (core)",
-      "muscles": [
-        "sides of the stomach"
-      ],
-      "warmupSet": false,
-      "dose": "2 × 15–30 s per side",
-      "cues": [
-        "Elbow under your shoulder, body straight from head to feet or knees.",
-        "Lift your hips and hold.",
-        "Breathe normally; switch sides."
-      ],
-      "commonMistake": "Hips sagging toward the floor.",
-      "stopSigns": [
-        "stop.cardiac",
-        "care.rhabdo",
-        "see.joint",
-        "note.statin"
-      ],
-      "imageId": "side-plank",
-      "bodyArea": "core"
-    },
-    {
       "id": "cable-crunch",
       "name": "Cable crunch",
       "equipment": "cable station, high pulley + rope",
@@ -3644,61 +3568,6 @@
         "note.statin"
       ],
       "imageId": "lying-leg-raise",
-      "bodyArea": "core"
-    },
-    {
-      "id": "farmers-carry",
-      "name": "Farmer's carry (dumbbells)",
-      "equipment": "dumbbells",
-      "category": "strength",
-      "pattern": "carry (core)",
-      "muscles": [
-        "grip",
-        "upper back",
-        "core"
-      ],
-      "warmupSet": false,
-      "dose": "2–3 × 20–40 m",
-      "cues": [
-        "A heavy dumbbell in each hand.",
-        "Walk tall with short steps.",
-        "Set them down before your grip or posture fails."
-      ],
-      "commonMistake": "Leaning or shrugging.",
-      "stopSigns": [
-        "stop.cardiac",
-        "care.rhabdo",
-        "see.joint",
-        "note.statin"
-      ],
-      "imageId": "farmers-carry",
-      "bodyArea": "core"
-    },
-    {
-      "id": "suitcase-carry",
-      "name": "Suitcase carry (dumbbell)",
-      "equipment": "one dumbbell",
-      "category": "strength",
-      "pattern": "carry (core)",
-      "muscles": [
-        "sides of the stomach",
-        "grip"
-      ],
-      "warmupSet": false,
-      "dose": "2 × 20–40 m per side",
-      "cues": [
-        "One dumbbell in one hand.",
-        "Walk tall without leaning toward it.",
-        "Switch hands."
-      ],
-      "commonMistake": "Leaning toward the weight.",
-      "stopSigns": [
-        "stop.cardiac",
-        "care.rhabdo",
-        "see.joint",
-        "note.statin"
-      ],
-      "imageId": "suitcase-carry",
       "bodyArea": "core"
     },
     {

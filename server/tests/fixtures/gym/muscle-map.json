@@ -234,14 +234,6 @@
         "glutes"
       ]
     },
-    "plank": {
-      "primary": [
-        "core"
-      ],
-      "secondary": [
-        "front_shoulders"
-      ]
-    },
     "barbell-back-squat": {
       "primary": [
         "quads"
@@ -381,14 +373,6 @@
       "primary": [
         "quads",
         "inner_thighs"
-      ],
-      "secondary": [
-        "glutes"
-      ]
-    },
-    "wall-sit": {
-      "primary": [
-        "quads"
       ],
       "secondary": [
         "glutes"
@@ -911,12 +895,6 @@
         "biceps"
       ]
     },
-    "side-plank": {
-      "primary": [
-        "core"
-      ],
-      "secondary": []
-    },
     "cable-crunch": {
       "primary": [
         "core"
@@ -966,20 +944,6 @@
       "secondary": []
     },
     "lying-leg-raise": {
-      "primary": [
-        "core"
-      ],
-      "secondary": []
-    },
-    "farmers-carry": {
-      "primary": [
-        "core"
-      ],
-      "secondary": [
-        "back"
-      ]
-    },
-    "suitcase-carry": {
       "primary": [
         "core"
       ],
