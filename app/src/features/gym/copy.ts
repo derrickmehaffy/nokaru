@@ -79,7 +79,9 @@ export const copy = {
   'lift.warmup.easy': 'One easy practice set first',
   'lift.optional3rd': '3rd set (optional)',
   'lift.last': 'Last time: {weight} × {reps}',
-  'lift.finish.confirm': '{n} {setsWord} left. Finish anyway?',
+  // Owner feedback 2026-12-07: "Finish" under the open card read as "finish this machine", so the
+  // action is "End workout" (PM decision), in the top bar and at the end of the list.
+  'lift.finish.confirm': '{n} {setsWord} left. End workout anyway?',
   // added
   'lift.optional2nd': '2nd set (optional)',
   'lift.set': 'Set {n}',
@@ -88,8 +90,8 @@ export const copy = {
   'lift.reps': 'Reps',
   'lift.done': 'Done',
   'lift.notDone': 'Not done',
-  'lift.finish': 'Finish and save',
-  'lift.finish.yes': 'Finish',
+  'lift.finish': 'End workout',
+  'lift.finish.yes': 'End workout',
   'lift.finish.no': 'Keep going',
   'lift.saveFailed': "Couldn't save. Your session is still here; check the numbers and try again.",
   // Phase 2 brief §4.4 (D11): the text changed from "Machine busy? Swap".

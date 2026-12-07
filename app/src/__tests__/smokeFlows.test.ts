@@ -98,7 +98,7 @@ it('every launch turns off the dev client\'s floating Tools button and closes it
 it('only flows tagged writes change data, and the release launch flow is read-only and signed out (PM: no writes on production)', () => {
   const flows = fs.readdirSync(path.join(app, 'e2e/smoke')).filter((f) => /^\d\d-.+\.yaml$/.test(f));
   // Anything that types into the app or saves something must be tagged writes, so --apk skips it
-  const writes = /inputText|tapOn: "(Log meal|Save weight|Save|Mark as day off|Seed sample weeks)"|id: "finish-save"/;
+  const writes = /inputText|tapOn: "(Log meal|Save weight|Save|Mark as day off|Seed sample weeks)"|id: "(finish-save|end-workout)"/;
   for (const f of flows) {
     const src = read(`e2e/smoke/${f}`);
     const tagged = /tags:[\s\S]*?- writes/.test(src.split('---')[0]);

@@ -4,7 +4,7 @@
  * of done lifts, the open card, and one "Up next: {name} · {k} more" line under it. A tap on the line
  * shows every row for this visit. Skipped and pending rows are hidden while paging; the finisher
  * shows once no other lift is left. The inner two panes are unchanged. Busy, Do later, Start now,
- * the advance after a rest, Finish and Discard all work as before.
+ * the advance after a rest, End workout (from the top bar while paging) and Discard all work as before.
  *
  * Positions are checked through what decides them (quickWins.test.tsx's placement style).
  */
@@ -113,6 +113,9 @@ const contentOf = (testID: string) => (screen.getByTestId(testID).children as El
 const idsIn = (el: El) => (el.children as El[]).filter((c) => typeof c === 'object').map((c) => String(c.props.testID));
 const listIds = () => idsIn(contentOf('gym-day-list'));
 const FINISH_BLOCK = ['finish-save', 'discard', 'readiness-open'];
+// While paging the list's end is right under the open card, so End workout isn't there (owner
+// feedback 2026-12-07: it read as "finish this machine"); the top bar has it.
+const PAGE_END = ['discard', 'readiness-open'];
 
 const LAYOUT_KEYS = /^(position|top|bottom|left|right|inset|margin|padding|gap|rowGap|columnGap|flex|width|height|min|max|border.*Width|alignItems|alignSelf|alignContent|justifyContent|display|aspectRatio)/;
 const layoutStyle = (el: El) => Object.fromEntries(Object.entries(flat(el)).filter(([k]) => LAYOUT_KEYS.test(k)));
@@ -161,7 +164,7 @@ describe('on by default', () => {
     expect(Storage.getItemSync(ONE_PAGE_KEY)).toBeNull();
     expect(onePageOn()).toBe(true);
     await openDay();
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press', 'up-next', ...PAGE_END]);
   });
 
   it('turned off, the cover list is unchanged: every row, the finisher, no Up next line', async () => {
@@ -181,11 +184,11 @@ describe('on by default, at 360 dp (the cover)', () => {
     expect(onePageOn()).toBe(true);
   });
 
-  it.each([1, 2])('at %s×: only the warm-up, the open card and the Up next line (then Finish and Discard)', async (fs) => {
+  it.each([1, 2])('at %s×: only the warm-up, the open card and the Up next line (then Discard)', async (fs) => {
     setDims({ fontScale: fs });
     jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(fs);
     await openDay();
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press', 'up-next', ...PAGE_END]);
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Chest press · 4 more', { exact: true });
     // One line at normal text (ellipsis); at large text it wraps at words.
     expect(screen.getByTestId('up-next-text').props.numberOfLines).toBe(fs > 1.3 ? undefined : 1);
@@ -197,7 +200,7 @@ describe('on by default, at 360 dp (the cover)', () => {
     await finish('leg-press');
     await finish('chest-press');
     expect(openSlots()).toEqual(['seated-row']);
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'fold-done', 'machine-seated-row', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'fold-done', 'machine-seated-row', 'up-next', ...PAGE_END]);
     expect(screen.getByTestId('fold-done-text')).toHaveTextContent('2 done · Leg press, Chest press', { exact: true });
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Lat pulldown · 2 more', { exact: true });
   });
@@ -219,7 +222,7 @@ describe('on by default, at 360 dp (the cover)', () => {
       exercises: { ...d.exercises, 'lat-pulldown': { ...d.exercises['lat-pulldown'], skippedForSession: true } },
     }));
     await openDay();
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-chest-press', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-chest-press', 'up-next', ...PAGE_END]);
     // The skipped lift isn't counted in what's left.
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Seated row · 3 more', { exact: true });
     await fireEvent.press(screen.getByTestId('up-next'));
@@ -260,14 +263,14 @@ describe('on by default, at 360 dp (the cover)', () => {
     await openDay();
     await fireEvent.press(screen.getByTestId('busy-later-leg-press'));
     expect(openSlots()).toEqual(['chest-press']);
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-chest-press', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-chest-press', 'up-next', ...PAGE_END]);
     // Leg press went to the end of the order: still counted, not shown.
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Seated row · 4 more', { exact: true });
 
     await fireEvent.press(screen.getByTestId('more-chest-press'));
     await fireEvent.press(screen.getByTestId('more-later-chest-press'));
     expect(openSlots()).toEqual(['seated-row']);
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-seated-row', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-seated-row', 'up-next', ...PAGE_END]);
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Lat pulldown · 4 more', { exact: true });
   });
 
@@ -292,7 +295,7 @@ describe('on by default, at 360 dp (the cover)', () => {
     expect(placement('fold-done')).toEqual(fold);
     expect(placement('machine-lat-pulldown')).toEqual(card);
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Seated leg curl · 1 more', { exact: true });
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'fold-done', 'machine-lat-pulldown', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'fold-done', 'machine-lat-pulldown', 'up-next', ...PAGE_END]);
     // #158: the list still holds what's on screen, and the line is a direct child of its content.
     expect(screen.getByTestId('gym-day-list').props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
     expect(screen.getByTestId('up-next').parent).toBe(contentOf('gym-day-list'));
@@ -314,17 +317,18 @@ describe('on by default, at 360 dp (the cover)', () => {
     // Still every row for this visit, until the line is tapped again.
     expect(screen.getByTestId('row-leg-press')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('up-next'));
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-shoulder-press', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-shoulder-press', 'up-next', ...PAGE_END]);
     // After it, the day's order: leg press.
     expect(screen.getByTestId('up-next-text')).toHaveTextContent('Up next: Leg press · 4 more', { exact: true });
   });
 
-  it('Finish and Discard stay reachable while paging (and the readiness link, swaps and the stop signs)', async () => {
+  it('End workout (in the top bar) and Discard stay reachable while paging (and the readiness link, swaps and the stop signs)', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await openDay();
     expect(screen.getByTestId('up-next')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('finish-save'));
-    // Finish asks in the app's own sheet (ConfirmSheet), not a stock alert; Keep going closes it.
+    expect(screen.queryByTestId('finish-save')).toBeNull();
+    await fireEvent.press(screen.getByTestId('end-workout'));
+    // End workout asks in the app's own sheet (ConfirmSheet), not a stock alert; Keep going closes it.
     expect(within(screen.getByTestId('finish-confirm-panel')).getByText(fmt('lift.finish.confirm', { n: 6, setsWord: 'sets' }))).toBeOnTheScreen();
     await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.no'] }));
     expect(screen.queryByTestId('finish-confirm-panel')).toBeNull();
@@ -407,7 +411,7 @@ describe('the setting (Settings › Gym)', () => {
     await openDay();
     expect(listIds()).toEqual(FULL_COVER);
     await act(async () => setOnePage(true));
-    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press', 'up-next', ...FINISH_BLOCK]);
+    expect(listIds()).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press', 'up-next', ...PAGE_END]);
     await act(async () => setOnePage(false));
     expect(listIds()).toEqual(FULL_COVER);
   });
