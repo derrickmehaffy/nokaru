@@ -1,17 +1,16 @@
 /**
  * The push-up ladder's surface on the server (docs/contracts/profile.md `pushupRung`): the profile
- * field, the NOKARU_PUSHUP_RUNG flag, `get_pushup_rung` and `set_pushup_rung` on the main connector,
- * Claude's marker, the change row and its undo.
+ * field, always on (no flag), `get_pushup_rung` and `set_pushup_rung` on the main connector, Claude's
+ * marker, the change row and its undo.
  */
 import { randomBytes } from 'node:crypto';
 
-import { ACTIVITY_CONSENT_VERSIONS, CONSENT_GATED_UIDS, effectiveAreas, mainConsentAreas, mainConsentWording } from '../../src/lib/mcp-areas';
+import { ACTIVITY_CONSENT_VERSIONS, CONSENT_GATED_UIDS, CONSENT_AREAS, effectiveAreas, mainConsentWording } from '../../src/lib/mcp-areas';
 import { ownedReaders } from '../../src/lib/owned';
-import { PUSHUP_CONSENT_WORDING, pushupRungOn } from '../../src/lib/pushup-rung';
+import { PUSHUP_CONSENT_WORDING } from '../../src/lib/pushup-rung';
 import { defaultConfig } from '../../src/plugins/end-users-mcp/server/config';
 import { CONSENT_AREAS_WORDING_VERSION, CONSENT_GYM_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
-import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
-import { ownedWriters } from '../../src/lib/mcp-write';
+import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { PUSHUP_RUNGS, Profile } from '../../src/shared/schemas';
 import { BOTH, CLIENT, HOST, WRITE_ALL, callTool, errorOf, issueGrant, listTools, okOf, q, seedUser, type McpUser } from '../helpers/mcp';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -22,19 +21,11 @@ const AUDIT = 'plugin::end-users-mcp.mcp-audit';
 const GYM_MCP = '/api/fitness/gym/mcp';
 const GYM_WRITE = { ...WRITE_ALL, gym: 'write' };
 
-const on = () => {
-  process.env.NOKARU_PUSHUP_RUNG = '1';
-};
-
 beforeAll(async () => {
   await setupStrapi();
 });
 afterAll(async () => {
   await teardownStrapi();
-});
-// A failed assertion never leaves the flag on for the next test
-afterEach(() => {
-  delete process.env.NOKARU_PUSHUP_RUNG;
 });
 
 const me = async (u: McpUser) => Profile.parse((await request().get('/api/me').set(as(u.token))).body.profile);
@@ -77,7 +68,6 @@ describe('the profile field', () => {
   });
 
   it('a PUT that sends the rung clears Claude’s marker, even when it is the rung Claude set', async () => {
-    on();
     const u = await seedUser('rung-put-clears');
     expect((await putProfile(u)).status).toBe(200);
     const g = await issueGrant(u, GYM_WRITE);
@@ -97,7 +87,6 @@ describe('the profile field', () => {
     expect(p1.body).toMatchObject({ theme: 'light', pushupRungBy: null });
     expect((await putProfile(u, { pushupRungBy: 'mcp', theme: 'dark' })).body).toMatchObject({ theme: 'dark', pushupRungBy: null });
     // With Claude's marker: sending null (or junk) doesn't clear it
-    on();
     const g = await issueGrant(u, GYM_WRITE);
     okOf(await set(g.raw, 'desk'));
     expect((await patch(u, { pushupRungBy: null, units: 'imperial' })).body).toMatchObject({ units: 'imperial', pushupRungBy: 'mcp', pushupRung: 'desk' });
@@ -105,49 +94,36 @@ describe('the profile field', () => {
   });
 });
 
-describe('the flag', () => {
-  it('is off unless NOKARU_PUSHUP_RUNG is set, read per request', () => {
-    expect(pushupRungOn({})).toBe(false);
-    for (const v of ['', '0', 'off', 'no', 'false', 'maybe']) expect(pushupRungOn({ NOKARU_PUSHUP_RUNG: v })).toBe(false);
-    for (const v of ['1', 'true', 'YES', ' on ']) expect(pushupRungOn({ NOKARU_PUSHUP_RUNG: v })).toBe(true);
+describe('always on (no flag)', () => {
+  it('app-config always announces pushupRung: true, beside the keys older apps already read', async () => {
+    const body = (await request().get('/api/app-config')).body;
+    expect(body.pushupRung).toBe(true);
+    expect(body).toMatchObject({ mcpWater: true, mcpRecipes: true, mcpRecipesArea: true });
   });
 
-  it('app-config announces pushupRung: true only while it is on', async () => {
-    expect((await request().get('/api/app-config')).body).not.toHaveProperty('pushupRung');
-    on();
-    expect((await request().get('/api/app-config')).body.pushupRung).toBe(true);
-  });
-
-  it('off: gym stays read on the main connector, neither tool is listed or callable, and consent keeps its wording', async () => {
-    const u = await seedUser('rung-off');
-    const g = await issueGrant(u, GYM_WRITE);
-    expect(effectiveAreas(GYM_WRITE, false, 'main').gym).toBe('read');
-    const names = (await listTools(g.raw)).map((t) => t.name);
-    expect(names).not.toContain('get_pushup_rung');
-    expect(names).not.toContain('set_pushup_rung');
-    errorOf(await set(g.raw, 'desk'));
-    errorOf(await callTool(g.raw, 'get_pushup_rung', {}));
-    // The writer's own backstop, past the registry: off, it writes nothing
-    const grant = { userId: u.id, userDocumentId: u.documentId, grantId: g.grantId, clientId: CLIENT, clientHost: 'claude.ai', scope: [], includeHealthConnect: false, areas: GYM_WRITE } as unknown as AccessGrant;
-    await expect(ownedWriters(getStrapi())(grant, 'set_pushup_rung').setPushupRung?.({ rung: 'desk' })).rejects.toThrow();
-    expect((await me(u)).pushupRung).toBeNull();
-    expect(await rungRows(u)).toHaveLength(0);
-    expect(mainConsentAreas().find((a) => a.key === 'gym')).toMatchObject({ highest: 'read' });
-    expect(mainConsentAreas().find((a) => a.key === 'gym')).not.toHaveProperty('writeLine');
-    expect(mainConsentWording()).toBeNull();
-  });
-
-  it('on: gym can be write on the main connector, with its consent line and the draft-F wording', () => {
-    on();
+  it('gym can be write on the main connector, with its consent line and the draft-F wording', () => {
     expect(effectiveAreas(GYM_WRITE, false, 'main').gym).toBe('write');
-    expect(mainConsentAreas().find((a) => a.key === 'gym')).toMatchObject({ highest: 'write', writeLine: 'Change your push-up surface' });
+    expect(CONSENT_AREAS.find((a) => a.key === 'gym')).toMatchObject({ highest: 'write', writeLine: 'Change your push-up surface' });
     expect(mainConsentWording()).toEqual({ areas: 'draft-F-areas-2026-12-05', write: 'draft-F-areas-write-2026-12-05' });
+  });
+
+  it('the old variable does nothing: set to off, both tools are still listed and app-config still announces it', async () => {
+    process.env.NOKARU_PUSHUP_RUNG = '0';
+    try {
+      const u = await seedUser('rung-var-off');
+      const g = await issueGrant(u, GYM_WRITE);
+      const names = (await listTools(g.raw)).map((t) => t.name);
+      expect(names).toContain('get_pushup_rung');
+      expect(names).toContain('set_pushup_rung');
+      expect((await request().get('/api/app-config')).body.pushupRung).toBe(true);
+    } finally {
+      delete process.env.NOKARU_PUSHUP_RUNG;
+    }
   });
 });
 
 describe('get_pushup_rung (gym: read)', () => {
   it('answers the rung, its step and of; null reads as step 1', async () => {
-    on();
     const u = await seedUser('rung-get');
     const g = await issueGrant(u, WRITE_ALL);
     expect(okOf(await callTool(g.raw, 'get_pushup_rung', {}))).toEqual({ rung: null, step: 1, of: 6 });
@@ -160,7 +136,6 @@ describe('get_pushup_rung (gym: read)', () => {
   });
 
   it('is hidden without gym: read, and the field is refused to a meals or targets grant', async () => {
-    on();
     const u = await seedUser('rung-hidden');
     const noGym = { ...WRITE_ALL, gym: 'none' };
     const g = await issueGrant(u, noGym);
@@ -174,16 +149,13 @@ describe('get_pushup_rung (gym: read)', () => {
     await expect(readers({ gym: 'read' }).profile(['pushupRung'])).resolves.toMatchObject({ pushupRung: null });
     // The gym area reads the rung only, never targets
     await expect(readers({ gym: 'read' }).profile(['pushupRung', 'calorieTarget'])).rejects.toThrow();
-    // The marker is never a connector field; the rung isn't either while the flag is off
+    // The marker is never a connector field
     await expect(readers({ gym: 'read', targets: 'read' }).profile(['pushupRungBy'])).rejects.toThrow();
-    delete process.env.NOKARU_PUSHUP_RUNG;
-    await expect(readers({ gym: 'read' }).profile(['pushupRung'])).rejects.toThrow();
   });
 });
 
 describe('the gym voice connector', () => {
-  it('lists neither tool, even with gym: write and the flag on', async () => {
-    on();
+  it('lists neither tool, even with gym: write', async () => {
     const u = await seedUser('rung-voice');
     const areas = { gym: 'write' };
     const grant = await q('plugin::end-users-mcp.mcp-grant').create({
@@ -212,7 +184,7 @@ describe('the gym voice connector', () => {
 
 describe('consent and existing grants', () => {
   it('draft-F is pinned to its draft-E base: a change to the base screen needs a new F', () => {
-    // mainConsentWording logs draft-F over the plugin's pair while the flag is on, so a later base
+    // mainConsentWording logs draft-F over the plugin's pair, so a later base
     // (a draft-G) would still be logged as F. Bump PUSHUP_CONSENT_WORDING with any change here.
     expect(CONSENT_AREAS_WORDING_VERSION).toBe('draft-E-areas-2026-12-05');
     expect(CONSENT_WRITE_WORDING_VERSION).toBe('draft-E-areas-write-2026-12-05');
@@ -227,7 +199,6 @@ describe('consent and existing grants', () => {
   });
 
   it('an existing gym: read grant isn’t widened: write needs fresh consent, and a preset keeps it at read', async () => {
-    on();
     const u = await seedUser('rung-widen');
     const g = await issueGrant(u, WRITE_ALL);
     const settings = (data: Record<string, unknown>) => request().patch(`/api/me/connected-apps/${g.documentId}`).set(as(u.token)).send({ data });
@@ -245,7 +216,6 @@ describe('set_pushup_rung (gym: write)', () => {
   afterEach(() => getStrapi().config.set('plugin::end-users-mcp.writeCaps', defaultConfig.writeCaps));
 
   it('sets the rung with Claude’s marker and a change row; the same rung again writes nothing', async () => {
-    on();
     const u = await seedUser('rung-set');
     const g = await issueGrant(u, GYM_WRITE);
     const tool = (await listTools(g.raw)).find((t) => t.name === 'set_pushup_rung');
@@ -261,7 +231,6 @@ describe('set_pushup_rung (gym: write)', () => {
   });
 
   it('is refused below gym: write, and a bad id or null writes nothing', async () => {
-    on();
     const u = await seedUser('rung-refused');
     const read = await issueGrant(u, WRITE_ALL);
     errorOf(await set(read.raw, 'desk'));
@@ -272,7 +241,6 @@ describe('set_pushup_rung (gym: write)', () => {
   });
 
   it('counts toward the per-grant write cap', async () => {
-    on();
     getStrapi().config.set('plugin::end-users-mcp.writeCaps', { perGrantPerDay: 2, perUserPerDay: 100 });
     const u = await seedUser('rung-caps');
     const g = await issueGrant(u, GYM_WRITE);
@@ -286,7 +254,6 @@ describe('set_pushup_rung (gym: write)', () => {
 
 describe('the change list and undo', () => {
   it('lists rung changes only with include=pushup_rung, with from and to', async () => {
-    on();
     const u = await seedUser('rung-list');
     await patch(u, { pushupRung: 'counter' });
     const g = await issueGrant(u, GYM_WRITE);
@@ -303,7 +270,6 @@ describe('the change list and undo', () => {
   });
 
   it('undo restores the earlier rung exactly, null included, and clears the marker; once only', async () => {
-    on();
     const u = await seedUser('rung-undo');
     const g = await issueGrant(u, GYM_WRITE);
     okOf(await set(g.raw, 'bench'));
@@ -321,7 +287,6 @@ describe('the change list and undo', () => {
   });
 
   it('another profile field’s change leaves it undoable; an app write of the rung makes it stale', async () => {
-    on();
     const u = await seedUser('rung-stale');
     const g = await issueGrant(u, GYM_WRITE);
     okOf(await set(g.raw, 'desk'));
@@ -344,7 +309,6 @@ describe('the change list and undo', () => {
   });
 
   it('an app write that lands between the undo’s check and its restore is kept: changed_since (compare-and-set)', async () => {
-    on();
     const u = await seedUser('rung-race');
     const g = await issueGrant(u, GYM_WRITE);
     okOf(await set(g.raw, 'desk'));
@@ -367,7 +331,6 @@ describe('the change list and undo', () => {
   });
 
   it('a newer rung change makes an older one stale (A → B → A never revives the first)', async () => {
-    on();
     const u = await seedUser('rung-aba');
     const g = await issueGrant(u, GYM_WRITE);
     okOf(await set(g.raw, 'wall'));
@@ -387,7 +350,6 @@ describe('the change list and undo', () => {
   });
 
   it('another user can’t list or undo it', async () => {
-    on();
     const u = await seedUser('rung-owner');
     const other = await seedUser('rung-other');
     const g = await issueGrant(u, GYM_WRITE);

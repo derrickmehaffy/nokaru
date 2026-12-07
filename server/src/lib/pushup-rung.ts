@@ -1,16 +1,9 @@
 /**
- * The push-up ladder's surface on the server (docs/contracts/profile.md `pushupRung`).
- *
- * NOKARU_PUSHUP_RUNG turns the feature on, read per request so it needs no restart. Off (the
- * default), nothing about it is live: app-config doesn't announce it, the connector lists neither
- * tool, `gym` stays read-only on the main connector, and consent keeps today's wording version. Turn
- * it on only once the privacy page's lines are live and the draft-E consent wording has shipped,
- * since its screen is draft-E's with the gym write line.
- *
- * The profile field itself is always stored and answered (`null` until set): an app sends it only
- * after app-config announces it.
+ * The push-up ladder's surface on the server (docs/contracts/profile.md `pushupRung`). Always on:
+ * app-config announces it, the main connector lists `get_pushup_rung` and `set_pushup_rung`, `gym`
+ * goes up to write there (new consents only), and the main screen is logged as draft-F. An app that
+ * doesn't know the surface never sends the field and never asks for its changes.
  */
-export const pushupRungOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|true|yes|on)$/i.test((env.NOKARU_PUSHUP_RUNG ?? '').trim());
 
 /**
  * The per-area consent wording with the gym write line (profile.md `pushupRung`): the version after

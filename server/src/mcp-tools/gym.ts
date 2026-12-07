@@ -66,8 +66,7 @@ export const gymTools = () => [
     },
   },
   {
-    // profile.md `pushupRung`: the main connector only (never the gym voice one), listed only while
-    // NOKARU_PUSHUP_RUNG is on (lib/mcp-tool-areas.ts)
+    // profile.md `pushupRung`: the main connector only (never the gym voice one)
     name: 'get_pushup_rung',
     title: 'Push-up surface',
     description: `The surface the user does their incline push-ups on, on the desk break’s six-step ladder (${LADDER}, easiest first): \`rung\`, its \`step\` and \`of\` (6). \`rung\` is null when the user hasn’t chosen one yet; the app then starts at the wall (step 1).`,

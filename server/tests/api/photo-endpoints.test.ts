@@ -30,7 +30,7 @@ const calibratedItems = [
 ];
 const calibratedMeal = { ...mealEstimate, items: calibratedItems, calories: 582, adjustment: 1.2, rawCalories: 485, range: { low: 466, high: 728 } };
 const labelEstimate: PhotoEstimate = { kind: 'label', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, confidence: 'high', notes: null };
-const scaleEstimate: PhotoEstimate = { kind: 'scale', value: 200.4, unit: 'lb', weightKg: 90.9, confidence: 'high', notes: null };
+const scaleEstimate: PhotoEstimate = { kind: 'scale', value: 141.6, unit: 'lb', weightKg: 64.2, confidence: 'high', notes: null };
 const unknownEstimate: PhotoEstimate = { kind: 'unknown', reason: 'A photo of a keyboard.' };
 
 /** A stand-in photo estimator: records every call, answers from a queue (the last answer repeats). */
@@ -245,7 +245,7 @@ describe('POST /api/estimate/scale', () => {
     const photos = await photoRows().count();
     const res = await request().post('/api/estimate/scale').set(as(A.token)).attach('image', jpeg, { filename: 'p.jpg', contentType: 'image/jpeg' });
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ value: 200.4, unit: 'lb', weightKg: 90.9, confidence: 'high', notes: null });
+    expect(res.body.data).toEqual({ value: 141.6, unit: 'lb', weightKg: 64.2, confidence: 'high', notes: null });
     expect(fake.calls[0].mode).toBe('scale');
     expect(await getStrapi().db.query(MEAL_UID).count()).toBe(meals);
     expect(await getStrapi().db.query('api::weight-entry.weight-entry').count()).toBe(weights);
