@@ -15,6 +15,18 @@ talks to its own origin. Two dev-only details make that work without touching th
   passes. This is local development only, against a local server. The real web app is served
   same-origin (below) and needs no such rewrite.
 
+**Tried end to end on 2026-12-07** against a fresh local server (`scripts/local-env.sh`) with a
+seeded `@example.test` Member. It needed no server change. Two things it found:
+
+- **The local server trusts `http://localhost:<port>` as its own origin, not `http://127.0.0.1:<port>`.**
+  Better Auth refuses a sign-in or sign-up with `MISSING_OR_NULL_ORIGIN` or an untrusted origin
+  whenever fetch-metadata headers are present, and Node's `fetch` sends them too. The dev proxy and
+  the seed script send the `localhost` form. Nothing to change on the server; worth one line in
+  `docs/dev-environment.md`.
+- **Seeding a test account takes three steps:** sign up, follow the link in `.tmp/emails`, then
+  `npm run user:approve`. A dev-only `npm run user:seed -- <email>` that does all three, refused
+  outside development, would save every session these steps. Optional.
+
 **Auth is the app's Bearer flow:** sign in, read the `set-auth-token` header, then call the per-user
 APIs with `Authorization: Bearer`. The token lives in memory only. That's fine for a prototype; the
 real app shouldn't hold a token readable by script.

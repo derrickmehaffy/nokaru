@@ -320,7 +320,8 @@ export function GymSession() {
               {w.cardio.map((c) => (
                 <li key={c.kind} style={{ padding: '8px 0' }}>
                   <span>
-                    {c.kind === 'warmup' ? 'Warm-up' : 'Finisher'} · {c.equipment}
+                    {c.kind === 'warmup' ? 'Warm-up' : 'Finisher'}
+                    {c.equipment ? ` · ${c.equipment}` : ''}
                   </span>
                   <span className="figure">{c.minutes} min</span>
                 </li>
@@ -333,7 +334,7 @@ export function GymSession() {
               <p style={{ margin: 0 }}>{w.notes}</p>
             </Card>
           ) : null}
-          <InTheApp what="Live tracking, the rest timer and swaps" />
+          <InTheApp what="Live workout tracking" />
         </div>
       </div>
     </>

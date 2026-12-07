@@ -26,14 +26,68 @@ Other commands:
 
 ### Against a local Nokaru server (optional)
 
-1. Start the server locally as in `docs/dev-environment.md` (port 1337).
-2. Use a throwaway `@example.test` account.
-3. In the web app, go to **Settings › Data › Use my local server**.
+Tested end to end on 7 December 2026 with a fresh local server and a synthetic `@example.test`
+account. From the repo root:
 
-The dev server forwards `/api` to `http://localhost:1337`. To use another port, set
-`NOKARU_LOCAL_STRAPI=http://localhost:<port>` in `web/.env.local`. **Any target that isn't localhost
-is refused** when Vite starts, and **any email that isn't `@example.test` is refused** at sign-in,
-so the prototype can't reach production or a real account.
+1. **Start a local server on its own port and database** (the details are in
+   `docs/dev-environment.md`):
+
+   ```bash
+   grep -n autoOpen server/config/admin.ts
+   ```
+
+   It must say `autoOpen: false`, or the start opens a browser tab.
+
+   ```bash
+   cd server && npm ci && scripts/local-env.sh --port 1347
+   ```
+
+   This writes a dev-only `.env` with new secrets, fake AI, emails written to `.tmp/emails`, and
+   SQLite in `.tmp`. Then:
+
+   ```bash
+   rm -rf types/generated && npm run build && ./node_modules/.bin/strapi start
+   ```
+
+2. **Create a synthetic account and data.** In another terminal, from `web/`, choose any test
+   password:
+
+   ```bash
+   export SEED_EMAIL=web-tester@example.test SEED_PASSWORD='<a test password>'
+   ```
+
+   ```bash
+   node scripts/seed-local.mjs signup
+   ```
+
+   It signs up, then follows the verification link from `server/.tmp/emails`. Then make the account
+   a Member, and save a profile plus six weeks of meals, weigh-ins, steps, water, gym sessions and
+   a day off:
+
+   ```bash
+   (cd ../server && npm run user:approve -- "$SEED_EMAIL")
+   ```
+
+   ```bash
+   node scripts/seed-local.mjs data
+   ```
+
+3. **Point the web app at it:**
+
+   ```bash
+   NOKARU_LOCAL_STRAPI=http://127.0.0.1:1347 npm run dev
+   ```
+
+   Then use **Settings › Data › Use my local server** with that account. To check every page
+   automatically instead, run `node scripts/check-local.mjs` with the same `SEED_*` variables. It
+   saves `screenshots/local-*.png`.
+
+4. **Stop both servers by their ports** when you're done (`ss -ltnp | grep -E ':(1347|5181) '`).
+
+Guard rails:
+- any `NOKARU_LOCAL_STRAPI` that isn't localhost is refused when Vite starts;
+- any email that isn't `@example.test` is refused by the sign-in form and both scripts;
+- the scripts only talk to localhost.
 
 ## What's built
 
@@ -69,8 +123,8 @@ so the prototype can't reach production or a real account.
     app;
   - figures always show in kg, even for an account set to imperial;
   - two-step sign-in isn't supported;
-  - **it hasn't yet been tried against a running local server**: an approved `@example.test`
-    Member account is needed for that.
+  - checked end to end against a local server with seeded synthetic data (above): sign-in, Today,
+    Food, Progress, Gym and a session review, at phone and desktop widths, with no errors.
 
 ## Design choices
 
@@ -114,7 +168,8 @@ so the prototype can't reach production or a real account.
 `screenshots/<width>-<page>.png`:
 - **widths:** `mobile` (390 px), `tablet` (820 px) and `desktop` (1440 px);
 - **pages:** `today`, `food`, `food-day`, `progress`, `gym`, `gym-session`, `plan`, `settings`;
-- **light theme:** also `today-light` and `progress-light` at each width.
+- **light theme:** also `today-light` and `progress-light` at each width;
+- **local-server mode:** `local-desktop-*` and `local-mobile-*`, from the seeded local account.
 
 They're full-page captures. On the phone and tablet shots, the bottom tabs or rail appear once,
 where the viewport ended.
@@ -140,7 +195,7 @@ web/
   src/data/        types, the sample generator, local-server reads, derived read models
   src/ui/          shell (nav per width), charts, icons, small parts
   src/pages/       Today, Food (+ day), Progress, Gym (+ session), Plan, Settings
-  scripts/         screenshots.mjs (puppeteer-core + axe-core, local only)
+  scripts/         screenshots.mjs (puppeteer-core + axe-core), seed-local.mjs and check-local.mjs (localhost only)
   docs/            server-proposal.md
   screenshots/     the captures above
 ```

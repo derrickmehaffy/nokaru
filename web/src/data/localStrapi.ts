@@ -144,7 +144,8 @@ export async function loadLocal(): Promise<Dataset> {
     sets: Array.isArray(r.sets) ? (r.sets as Workout['sets']) : [],
     cardio: (Array.isArray(r.cardio) ? (r.cardio as { kind?: string; minutes?: number; inclinePct?: number | null }[]) : []).map((c) => ({
       kind: c.kind === 'warmup' ? 'warmup' : 'finisher',
-      equipment: `${CARDIO_LABEL[str(c.kind)] ?? 'Cardio'}${typeof c.inclinePct === 'number' ? ` at ${c.inclinePct}%` : ''}`,
+      // The server stores no machine name; only an incline walk says more than its kind.
+      equipment: c.kind === 'incline_walk' ? `${CARDIO_LABEL.incline_walk}${typeof c.inclinePct === 'number' ? ` at ${c.inclinePct}%` : ''}` : '',
       minutes: num(c.minutes),
     })),
     effort: typeof r.effort === 'number' ? r.effort : null,

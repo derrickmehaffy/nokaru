@@ -9,8 +9,10 @@ const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, here('.'), 'NOKARU_');
-  const strapi = env.NOKARU_LOCAL_STRAPI ?? 'http://localhost:1337';
+  const strapi = env.NOKARU_LOCAL_STRAPI ?? 'http://127.0.0.1:1337';
   if (!LOCAL.test(strapi)) throw new Error(`NOKARU_LOCAL_STRAPI must be a localhost URL, got ${strapi}`);
+  // A local server trusts http://localhost:<port> as its own origin (not 127.0.0.1), so present that.
+  const ownOrigin = strapi.replace(/127\.0\.0\.1|\[::1\]/, 'localhost');
   return {
     plugins: [react()],
     resolve: {
@@ -33,7 +35,7 @@ export default defineConfig(({ mode }) => {
           // same-origin with its server (docs/server-proposal.md) and needs none of this.
           configure: (proxy) => {
             proxy.on('proxyReq', (req) => {
-              if (req.getHeader('origin')) req.setHeader('origin', strapi);
+              if (req.getHeader('origin')) req.setHeader('origin', ownOrigin);
             });
           },
         },
