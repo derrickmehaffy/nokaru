@@ -10,7 +10,8 @@ Status: **confirmed** by `server/tests/api/workout-session.test.ts`, by
 ## Exercise library
 
 The library is **static and bundled**, and the server has no exercise type: it stores the ids the
-app sends and doesn't check them against a list.
+app sends and doesn't check a set's id against a list. Since 1.9, an added slot's id and a kept
+lift's id must be catalogue ids ("Lift library" below).
 - **Phase 2 (D6):** the single source is `EXERCISE_LIBRARY` in `@nokaru/shared`, generated verbatim
   from `docs/research/library/exercise-library.json`.
 - Every main exercise and swap also has `load`: `'external' | 'bodyweight' | 'band' | 'assisted'`
@@ -291,6 +292,216 @@ deletes its record. Every other device only pulls the row and never writes it.
 
 **Size:** app **S–M**, one PR (the setting, permission, writer and bookkeeping). Server: none
 (this contract only).
+
+## Lift library (1.9, additive)
+
+Status: **agreed (owner's design, 2026-12-07; the PM approved the server plan), not built.** It's
+the server's half of "Add a lift". Four server PRs follow this contract, each off main:
+1. equipment families;
+2. the catalogue in the generator;
+3. added lifts in `slots`;
+4. kept lifts.
+
+The server ships ahead of the app. Sets don't change: they keep `exerciseId`, and progression,
+"last time", PBs and history stay per id.
+
+### The catalogue (`EXERCISE_LIBRARY.catalog`)
+
+A new top-level `catalog[]` in the research fixture (`server/tests/fixtures/gym/exercise-library.json`).
+`server/scripts/generate-exercise-library.mjs` turns it into `EXERCISE_LIBRARY.catalog` in
+`library.ts`. It's still bundled and offline, with one source for the app and the server.
+
+**Two kinds of entry:**
+- **A reference** to a lift the library already defines: `{ "ref": "<id>", "bodyArea": "..." }`,
+  nothing else.
+  - The id must be a strength main exercise, a swap, or a core move under the accessory finisher.
+    Cardio, stretches and the finisher itself aren't lifts and can't be referenced.
+  - The generator copies the definition in, so no lift is defined twice.
+- **A new lift:** the fields of a main exercise:
+  - `id`, `name`, `equipment`, `category`, `pattern`, `muscles`, `warmupSet`, `cues`,
+    `commonMistake`, `stopSigns`, `imageId`;
+  - `bodyArea`;
+  - optional: `repRange` (when it differs from the plan's 10–12; barbell compounds use 6–10),
+    `startingLoad` and `tierNote`.
+
+**Added by the generator, on every catalogue entry, as for main exercises:**
+- **`load`:** from the entry's `gym-equipment.json` requirements, with the existing rule.
+- **`muscleMap`:** from `muscle-map.json`.
+  - A muscle the map has no group for (calves, forearms, lower back) is left out. It's never mapped
+    to a muscle the lift doesn't work (the PM, 2026-12-07).
+  - `primary` may be empty: that lift simply doesn't light up.
+  - Side shoulders count as `front_shoulders` for now, since both are the deltoid.
+  - Adding groups is a later, separate change.
+- **`equipmentFamily`:** the families in the entry's requirements, de-duplicated, in order. It's
+  derived, never hand-written, so it can't disagree with `canDo`.
+
+**The generator fails (no output) on:**
+- an id defined twice, across `exercises`, swaps, accessory moves and new catalogue entries;
+- a `ref` that isn't a lift the library defines;
+- the same `ref` twice;
+- a `bodyArea` outside `legs`, `glutes-hips`, `chest`, `back`, `shoulders`, `arms`, `core`;
+- a `tierNote` that isn't a path in the fixture's `readiness`;
+- a stop-sign ref that isn't in `stopSigns`;
+- a new id with no `muscle-map.json` map or no `gym-equipment.json` requirements.
+
+A fixture without `catalog` gives the same `library.ts` as today, apart from an empty
+`catalog: []`.
+
+**Lookups in `@nokaru/shared`:**
+- `catalogEntry(id)`: the catalogue entry, or null;
+- `isCatalogLift(id)`: true for every catalogue id.
+
+**Lookups that now read the catalogue too:**
+- `exerciseLoad(id)`;
+- the app's `exerciseInfo`;
+- the server's `libraryName` (`lib/mcp-live.ts`), so `list_workouts` and the live view name an added
+  lift.
+
+**Release order.** A new catalogue id is accepted in `slots` and kept lifts only once the server has
+it. So a catalogue change is always promoted to production before the app release that uses it, as
+the release checklist already requires for server changes.
+
+### Equipment families
+
+`EquipmentProfile` gains the families the catalogue needs. Research's final list comes with their
+fixture.
+
+**The families:**
+- `barbell {}`. Plates come from the gym's existing **Plates** section, not a flag.
+- `rack { safeties?: boolean }`.
+- `smith {}`, `ez-bar {}`, `pullup-bar {}`, `dip-station {}`.
+- `kettlebells { maxLb?: number }`, in lb like `dumbbells`.
+- **Single-purpose machines**, one family each: for example `hack-squat`, `hip-thrust`,
+  `t-bar-row`, `leg-extension`, `pec-deck`, `calf-raise`, `hip-abductor`, `hip-adductor`,
+  `back-extension`, `preacher-curl`. Each machine is its own family, so `canDo` can tell them apart.
+
+**Rules:**
+- Every family stays strict: unknown attributes are 400, as today.
+- **Older apps:** they read a gym's `equipment` with a catchall, keeping families they don't know.
+  They write them back unchanged on a gym `PUT`, and `canDo` ignores them. A test pins both.
+- **Connector:** `get_gym` parses with the new schema, which ships with it.
+
+### Added lifts in `slots`
+
+A `SlotOutcome` may carry **`added: true`**: a lift added to today's session, not a plan slot. The
+rest of the entry has the same shape.
+
+| Field | Rule for an added entry |
+|---|---|
+| `added` | `true`, or absent/false for a plan slot. Anything else is 400 |
+| `exerciseId` | a **catalogue** id (`isCatalogLift`). Anything else is **400** (`error.details.issues[]`, naming the field, never the value) |
+| `outcome` | `done` or `skipped` only. `done_later` and `swapped` are 400: an added lift can't be moved or swapped |
+| `order` | as today: required for `done`, null or absent for `skipped`, unique when set |
+| `reason` | as today: required for `skipped` (a `SkipReason`), refused for `done` |
+
+**Further rules:**
+- **Unique ids.** `exerciseId` stays unique across the whole `slots` array, plan and added entries
+  together, so a lift already in the session can't be added again. The picker hides those.
+- **Cap stays 20.** 6 plan slots, the extra and up to 8 added lifts make 15.
+  - Raising the cap would break older apps: their shared schema refuses more than 20 entries when
+    they parse a pulled session.
+- **Removed before any set:** the app leaves the entry out. A `PUT` with `slots` replaces them
+  whole, as today.
+- **Plan maths is unchanged.** `sequenceNo`, `planWeek` and "n of 3" don't read `added` entries.
+  Added lifts' sets count in set totals, the review, PBs and the muscle map like any set.
+
+**Older apps:**
+- **They send no `slots` today,** and a `PUT` without `slots` keeps them.
+- **On a pull,** an older app strips `added` (unknown keys are stripped). The entry still passes the
+  old rules: a known outcome, `order` as required, unique ids and orders, at most 20. So an older
+  app parses the session and sees one more slot outcome it doesn't use. A test parses an added
+  entry with the old `SlotOutcome`.
+- **The connector** doesn't expose `slots` (unchanged). It names added lifts through their sets.
+
+### Kept lifts (`/api/kept-lifts`, per-user)
+
+A lift the user chose to **keep** for later sessions. It's a new small per-user collection with
+**every rule in [`sync.md`](sync.md)**:
+- the owner is the caller;
+- a duplicate `clientId` is 409;
+- the pull is keyset;
+- a delete is a tombstone (`DELETE` answers 403);
+- another user's row is 404;
+- Pending and anonymous callers get 403.
+
+Shared schemas: `KeptLiftInput`, `KeptLift`.
+
+| Field | Type | Rules |
+|---|---|---|
+| `clientId` | uuid v4 | fixed at create |
+| `exerciseId` | string 1–64 | a **catalogue** id. Anything else is 400. Fixed at create (ignored on update) |
+| `addedAt` | ISO datetime with offset | when the user kept it. Required |
+| `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
+
+**Rules:**
+- **Why a collection and not a profile field.** Each keep is its own row with a clientId and a
+  tombstone, so two phones that keep or remove lifts offline merge cleanly. A JSON field on the
+  profile is replaced whole by a `PUT`: the last write would win, and one phone's keep would remove
+  the other's.
+- **No sets or weights.** Set counts follow the plan's week, including the lighter week and eased
+  sets.
+- **At most 20 live rows** per user. The 21st create is **400** with `error.details.code`
+  `kept_lift_cap`.
+- **One live row per `exerciseId`.** A second create while one is live is **409** with
+  `error.details.code` `already_kept`. The app pulls and keeps the existing row.
+- **Removing:** "Stop adding this" or Settings › Gym › Added lifts tombstones the row. Keeping the
+  lift again later creates a new row (a new `clientId`).
+- **Per user, not per gym.** A kept lift a gym can't do is the app's "Not set up at {gym}" row.
+- **Account export and deletion:** included through the per-user registry (`per-user.ts`), like
+  every per-user type.
+- **Connector:** `get_gym` adds a read-only `keptLifts: [{ exerciseId, name }]` under the **gym**
+  area, live rows only, in `addedAt` order. There's no connector write in this build.
+- **Privacy:** it's new user data. Site writes the privacy line ("lifts you chose to keep in your
+  sessions"), and the app release waits until it's live.
+
+### App switch
+
+`GET /api/app-config` answers **`liftLibrary: true`** once the server takes added slots and kept
+lifts. The app shows "Add a lift" and syncs kept lifts only when it's a literal `true`. It's always
+sent, with no env var. Older apps ignore it.
+
+### The five-minute check (qa-playbook)
+
+1. **What the server can't tell apart:**
+   - "Kept, removed, then kept again" (two rows, one live) from "kept twice": the live-row rule
+     settles it.
+   - An added lift from a plan slot: only by `added`, which the app sends.
+2. **Older apps:** they never send `added` or call `/api/kept-lifts`. They strip `added` on a pull
+   and still parse, and they keep unknown equipment families. The cap stays 20.
+3. **Offline:** added lifts live in the session draft and kept lifts in the outbox, both offline.
+   The app shows its local copy until sync. A 409 `already_kept` resolves by pulling.
+4. **Abuse:**
+   - kept lifts are owner-only, at most 20 live rows, one per id, with catalogue ids only;
+   - slots stay at most 20, with catalogue ids for added entries;
+   - every id is checked against a fixed bundled list, so no free text is stored.
+5. **Privacy:** kept lifts are exercise ids and a time. They're exported and deleted with the
+   account and never logged, and on the connector they're read-only under gym. An added slot is
+   part of the session, unchanged.
+
+### Tests (server)
+
+1. **Generator:**
+   - a synthetic 3-entry catalogue (a ref and two new lifts) gives `load`, `muscleMap`,
+     `equipmentFamily` and the copied ref;
+   - each failure above stops the run;
+   - today's fixture gives today's output plus `catalog: []`.
+2. **Equipment:**
+   - each new family and attribute is accepted, and an unknown attribute is 400;
+   - an older app's catchall keeps an unknown family through a `PUT`.
+3. **Slots:**
+   - an added `done` or `skipped` entry is stored and pulled;
+   - a non-catalogue id, `done_later`, `swapped`, `added: "yes"`, or a duplicate of a plan slot's
+     id is 400;
+   - the old `SlotOutcome` parses an added entry.
+4. **Kept lifts:**
+   - CRUD and pull, and the tombstone;
+   - 20 live rows accepted, the 21st `kept_lift_cap`;
+   - a second live row for one id `already_kept`;
+   - a non-catalogue id is 400;
+   - another user's row is 404;
+   - account export includes them and deletion removes them;
+   - `get_gym` lists live ones by name.
+5. **app-config:** `liftLibrary: true`.
 
 ## Gyms (per-user, "My gyms")
 
