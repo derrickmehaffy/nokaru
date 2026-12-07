@@ -22,7 +22,7 @@ export const DELETE_EXPLAINER =
 
 /** Shown when this phone saved gym sessions to Health Connect (gym.md, privacy): those go, the rest stay. */
 export const DELETE_HC_LINE =
-  'Gym sessions this phone added to Health Connect are removed from it too. Anything else there stays, and you can delete it in Health Connect.';
+  'Nokaru tries to remove the gym sessions this phone added to Health Connect. Anything else there stays, and you can delete it in Health Connect.';
 
 type Step = 'password' | 'confirm';
 

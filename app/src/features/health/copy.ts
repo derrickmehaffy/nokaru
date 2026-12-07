@@ -44,7 +44,7 @@ export const healthCopy = {
   // Gym sessions to Health Connect (docs/contracts/gym.md, #168; App 1 draft, not from the deck:
   // the PM confirms on the PR). Says what leaves Nokaru and that other apps can read it (contract)
   'health.gymWrite.title': 'Save gym sessions to Health Connect',
-  'health.gymWrite.why': "Each gym session you finish on this phone is added as strength training: when it started and ended, nothing else. Apps you allow in Health Connect can see it. Earlier sessions aren't added.",
+  'health.gymWrite.why': "Each gym session you start on this phone after turning this on is added as strength training: when it started and ended, nothing else. Apps you allow in Health Connect can see it.",
   'health.gymWrite.off': 'Turning this off stops adding sessions. Ones already added stay in Health Connect.',
   'health.gymWrite.denied': "Nokaru can't add workouts to Health Connect yet. Allow it in Health Connect.",
   'health.gymWrite.revoked': 'Adding workouts was turned off in Health Connect, so this is off. Sessions already added stay there.',

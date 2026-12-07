@@ -175,7 +175,7 @@ describe('Health Connect belongs to the account that connected', () => {
     await accountAConnectsAndSyncs(guard);
     const GS = 'c0000000-0000-4000-8000-000000000001';
     setGymWriteOn(true);
-    markMineToWrite(GS);
+    markMineToWrite(GS, '2099-01-01T00:00:00.000Z');
     setMineEntry(GS, { v: 5, src: '2026-11-28T12:00:00.000Z' });
     const seen: { ids: string[]; mineAtCall: string[] }[] = [];
     setHcForTests({
@@ -188,7 +188,7 @@ describe('Health Connect belongs to the account that connected', () => {
     expect(await deleteAccount(db, 'a-password')).toBe('deleted');
     // Deleted while the list was still there, then the wipe emptied it
     expect(seen).toEqual([{ ids: [GS], mineAtCall: [GS] }]);
-    expect(readGymWriteState()).toEqual({ on: false, mine: {} });
+    expect(readGymWriteState()).toEqual({ on: false, onSince: null, mine: {} });
     expect(Storage.getItemSync(GYM_WRITE_KEY)).toBeNull();
   });
 
@@ -196,9 +196,9 @@ describe('Health Connect belongs to the account that connected', () => {
     const guard = createAccountGuard(db);
     await accountAConnectsAndSyncs(guard);
     setGymWriteOn(true);
-    markMineToWrite('c0000000-0000-4000-8000-000000000002');
+    markMineToWrite('c0000000-0000-4000-8000-000000000002', '2099-01-01T00:00:00.000Z');
     await signOut();
-    expect(readGymWriteState()).toEqual({ on: false, mine: {} });
+    expect(readGymWriteState()).toEqual({ on: false, onSince: null, mine: {} });
     expect(Storage.getItemSync(GYM_WRITE_KEY)).toBeNull();
   });
 

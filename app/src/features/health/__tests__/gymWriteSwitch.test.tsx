@@ -77,7 +77,7 @@ describe('Save gym sessions to Health Connect', () => {
   it('revoked in Health Connect: checked when shown, shows as off and says why; the list stays', async () => {
     granted = false; // revoked while the app was away
     setGymWriteOn(true);
-    markMineToWrite('c0000000-0000-4000-8000-000000000001');
+    markMineToWrite('c0000000-0000-4000-8000-000000000001', '2099-01-01T00:00:00.000Z');
     await ui();
     await waitFor(() => expect(readGymWriteState().on).toBe(false));
     expect(sw().props.accessibilityState).toMatchObject({ checked: false });
@@ -106,7 +106,7 @@ describe('Save gym sessions to Health Connect', () => {
   it('turning it off asks nothing and keeps the list (deletes nothing)', async () => {
     granted = true;
     setGymWriteOn(true);
-    markMineToWrite('c0000000-0000-4000-8000-000000000001');
+    markMineToWrite('c0000000-0000-4000-8000-000000000001', '2099-01-01T00:00:00.000Z');
     setMineEntry('c0000000-0000-4000-8000-000000000001', { v: 3, src: null });
     await ui();
     await fireEvent.press(sw());
@@ -119,9 +119,10 @@ describe('Save gym sessions to Health Connect', () => {
 describe('the copy', () => {
   it('names what leaves Nokaru and that other apps can see it; no user text', () => {
     expect(healthCopy['health.gymWrite.why']).toMatch(/strength training/);
+    expect(healthCopy['health.gymWrite.why']).not.toMatch(/you finish/);
     expect(healthCopy['health.gymWrite.why']).toMatch(/started and ended, nothing else/);
     expect(healthCopy['health.gymWrite.why']).toMatch(/Apps you allow in Health Connect can see it/);
-    expect(healthCopy['health.gymWrite.why']).toMatch(/Earlier sessions aren't added/);
+    expect(healthCopy['health.gymWrite.why']).toMatch(/you start on this phone after turning this on/);
     expect(healthCopy['health.connect.write']).toMatch(/unless you turn on Save gym sessions/);
   });
 
@@ -145,6 +146,8 @@ describe('account delete screen', () => {
     setGymWriteOn(true);
     await del();
     expect(screen.getByTestId('delete-hc-line')).toHaveTextContent(DELETE_HC_LINE);
+    expect(DELETE_HC_LINE).toMatch(/^Nokaru tries to remove the gym sessions this phone added/);
     expect(DELETE_HC_LINE).toMatch(/you can delete it in Health Connect/);
+    expect(DELETE_HC_LINE).not.toMatch(/are removed/);
   });
 });

@@ -137,6 +137,27 @@ describe('when', () => {
     expect(readGymWriteState().mine).toEqual({});
   });
 
+  it('a session started before the setting was turned on is never written, even if it ends after (Security on #730)', async () => {
+    // Turned on at 19:00Z; this session started at 18:30Z and is saved (created) at finish, after
+    setGymWriteOn(true, '2026-12-07T19:00:00.000Z');
+    saveSession(db, draft(1, { startedAt: '2026-12-07T18:30:00.000Z', endedAt: '2026-12-07T19:20:00.000Z' }));
+    // One started exactly when it was turned on counts
+    saveSession(db, draft(2, { startedAt: '2026-12-07T19:00:00.000Z', endedAt: '2026-12-07T19:40:00.000Z' }));
+    await writeGymSessions(db);
+    expect(writes.map((w) => w.clientId)).toEqual([UUID(2)]);
+    expect(Object.keys(readGymWriteState().mine)).toEqual([UUID(2)]);
+  });
+
+  it('turning it off and on again moves onSince: a session started while it was off is not written', async () => {
+    setGymWriteOn(true, '2026-12-07T10:00:00.000Z');
+    setGymWriteOn(false);
+    expect(readGymWriteState().onSince).toBeNull();
+    setGymWriteOn(true, '2026-12-07T19:00:00.000Z');
+    saveSession(db, draft(1, { startedAt: '2026-12-07T12:00:00.000Z', endedAt: '2026-12-07T12:40:00.000Z' }));
+    await writeGymSessions(db);
+    expect(writes).toEqual([]);
+  });
+
   it('a pulled session this device did not create is never written', async () => {
     setGymWriteOn(true);
     db.insert(workoutSessions)
@@ -300,18 +321,22 @@ describe('the bookkeeping', () => {
     expect(raw).not.toContain('private note');
     expect(raw).not.toContain('23:00');
     resetGymWriteForTests();
-    expect(readGymWriteState()).toEqual({ on: true, mine: { [UUID(1)]: { v: writes[0]!.version, src: row(UUID(1)).updatedAt } } });
+    expect(readGymWriteState()).toEqual({ on: true, onSince: new Date(NOW).toISOString(), mine: { [UUID(1)]: { v: writes[0]!.version, src: row(UUID(1)).updatedAt } } });
   });
 
   it('a damaged kv value loads as off and empty', () => {
     Storage.setItemSync(GYM_WRITE_KEY, JSON.stringify({ on: 'yes', mine: { 'bad id!': { v: 1 }, [UUID(1)]: { v: -1 }, [UUID(2)]: { v: 3, src: 4 } } }));
     resetGymWriteForTests();
-    expect(readGymWriteState()).toEqual({ on: false, mine: { [UUID(2)]: { v: 3, src: null } } });
+    expect(readGymWriteState()).toEqual({ on: false, onSince: null, mine: { [UUID(2)]: { v: 3, src: null } } });
+    // On without a valid onSince loads as off: nothing could be marked safely
+    Storage.setItemSync(GYM_WRITE_KEY, JSON.stringify({ on: true, onSince: 'soon', mine: {} }));
+    resetGymWriteForTests();
+    expect(readGymWriteState().on).toBe(false);
   });
 
   it('keeps at most MINE_CAP ids, the newest', () => {
     setGymWriteOn(true);
-    for (let i = 1; i <= MINE_CAP + 2; i++) markMineToWrite(UUID(i));
+    for (let i = 1; i <= MINE_CAP + 2; i++) markMineToWrite(UUID(i), '2099-01-01T00:00:00.000Z');
     const ids = Object.keys(readGymWriteState().mine);
     expect(ids).toHaveLength(MINE_CAP);
     expect(ids[0]).toBe(UUID(3));
@@ -323,7 +348,7 @@ describe('the bookkeeping', () => {
     saveSession(db, draft(1));
     await writeGymSessions(db);
     clearAccountDeviceState();
-    expect(readGymWriteState()).toEqual({ on: false, mine: {} });
+    expect(readGymWriteState()).toEqual({ on: false, onSince: null, mine: {} });
     expect(Storage.getItemSync(GYM_WRITE_KEY)).toBeNull();
   });
 
@@ -331,7 +356,7 @@ describe('the bookkeeping', () => {
     setGymWriteOn(true);
     saveSession(db, draft(1));
     clearHealthConnection();
-    expect(readGymWriteState()).toEqual({ on: false, mine: {} });
+    expect(readGymWriteState()).toEqual({ on: false, onSince: null, mine: {} });
     // A second account's pass never touches the first account's record
     await writeGymSessions(db);
     patch(UUID(1), { deletedAt: '2026-12-07T21:00:00.000Z' });

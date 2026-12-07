@@ -3,6 +3,8 @@
  * gym sessions"): the switch and the bookkeeping, on this device only. kv-store `health.gymWrite`,
  * never synced, sent or logged.
  * - `on`: the user turned it on and WRITE_EXERCISE was granted then. Off by default.
+ * - `onSince`: when it was last turned on (ISO). Only a session that STARTED at or after it is marked,
+ *   so one started before turning it on is never written, even if it ends after (Security on #730).
  * - `mine`: the sessions this device created while it was on ("mine to write"), each with the
  *   last clientRecordVersion written (0: not yet) and the session's `updatedAt` that write was for.
  *   Only these are ever written, upserted or deleted, so a session another device created is never
@@ -15,6 +17,8 @@
  */
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
+
+import { now } from '@/data/clock';
 
 export const GYM_WRITE_KEY = 'health.gymWrite';
 /** The newest ids kept; an older session past it is simply no longer kept up to date. */
@@ -29,10 +33,11 @@ export interface MineEntry {
 
 export interface GymWriteState {
   on: boolean;
+  onSince: string | null;
   mine: Record<string, MineEntry>;
 }
 
-const EMPTY: GymWriteState = { on: false, mine: {} };
+const EMPTY: GymWriteState = { on: false, onSince: null, mine: {} };
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 function readMine(v: unknown): Record<string, MineEntry> {
@@ -52,7 +57,8 @@ function load(): GymWriteState {
     const raw = Storage.getItemSync(GYM_WRITE_KEY);
     if (!raw) return { ...EMPTY, mine: {} };
     const v = JSON.parse(raw) as Record<string, unknown>;
-    return { on: v.on === true, mine: readMine(v.mine) };
+    const since = typeof v.onSince === 'string' && Number.isFinite(Date.parse(v.onSince)) ? v.onSince : null;
+    return { on: v.on === true && since !== null, onSince: since, mine: readMine(v.mine) };
   } catch {
     return { ...EMPTY, mine: {} };
   }
@@ -61,8 +67,8 @@ function load(): GymWriteState {
 export const useGymWriteState = create<GymWriteState>()(() => load());
 
 export function readGymWriteState(): GymWriteState {
-  const { on, mine } = useGymWriteState.getState();
-  return { on, mine };
+  const { on, onSince, mine } = useGymWriteState.getState();
+  return { on, onSince, mine };
 }
 
 function save(next: GymWriteState): void {
@@ -74,18 +80,21 @@ function save(next: GymWriteState): void {
   useGymWriteState.setState(next);
 }
 
-export function setGymWriteOn(on: boolean): void {
-  save({ ...readGymWriteState(), on });
+/** On: records when (sessions started from then on are written). Off: keeps the list, writes nothing. */
+export function setGymWriteOn(on: boolean, nowIso: string = new Date(now()).toISOString()): void {
+  save({ ...readGymWriteState(), on, onSince: on ? nowIso : null });
 }
 
 /**
- * Marks a session this device just created as "mine to write", only while the setting is on
- * (a session created with it off is never written). Called by saveSession, the one place a
- * session is created.
+ * Marks a session this device just created as "mine to write", only while the setting is on and
+ * only when the session started at or after it was turned on (so one started before, or with it
+ * off, is never written). Called by saveSession, the one place a session is created (at finish).
  */
-export function markMineToWrite(clientId: string): void {
+export function markMineToWrite(clientId: string, startedAt: string): void {
   const s = readGymWriteState();
-  if (!s.on || !ID.test(clientId) || s.mine[clientId]) return;
+  if (!s.on || !s.onSince || !ID.test(clientId) || s.mine[clientId]) return;
+  const start = Date.parse(startedAt);
+  if (!Number.isFinite(start) || start < Date.parse(s.onSince)) return;
   const entries = Object.entries(s.mine);
   entries.push([clientId, { v: 0, src: null }]);
   save({ ...s, mine: Object.fromEntries(entries.slice(-MINE_CAP)) });
@@ -113,7 +122,7 @@ export function clearGymWrite(): void {
   } catch {
     // The memory state is cleared below either way
   }
-  useGymWriteState.setState({ on: false, mine: {} });
+  useGymWriteState.setState({ on: false, onSince: null, mine: {} });
 }
 
 /** Tests: re-read the stored state. */

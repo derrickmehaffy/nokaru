@@ -94,8 +94,8 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
     enqueueInTx(tx as unknown as Db, { entity: 'workout_sessions', clientId: input.clientId, op: 'create', payload });
   });
   // Created here, so this device is the one that writes it to Health Connect (gym.md), if the
-  // setting is on now
-  markMineToWrite(input.clientId);
+  // setting is on and was on when the session started
+  markMineToWrite(input.clientId, input.startedAt);
   emitEnqueued();
   emitSessionsChanged();
   return db.select().from(workoutSessions).where(eq(workoutSessions.clientId, input.clientId)).get()!;
