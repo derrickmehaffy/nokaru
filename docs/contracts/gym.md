@@ -312,11 +312,14 @@ A new top-level `catalog[]` in the research fixture (`server/tests/fixtures/gym/
 `library.ts`. It's still bundled and offline, with one source for the app and the server.
 
 **Two kinds of entry:**
-- **A reference** to a lift the library already defines: `{ "ref": "<id>", "bodyArea": "..." }`,
-  nothing else.
+- **A reference** to a lift the library already defines: `{ "ref": "<id>", "bodyArea": "..." }`.
   - The id must be a strength main exercise, a swap, or a core move under the accessory finisher.
     Cardio, stretches and the finisher itself aren't lifts and can't be referenced.
   - The generator copies the definition in, so no lift is defined twice.
+  - A ref may **add** a main-exercise field the definition lacks, but never **override** one it
+    has (the generator fails on that). This is for the core moves, which have only `name`, `dose`,
+    `cue` and `imageId`: their refs add `cues`, `commonMistake`, `pattern` and the rest. The
+    finisher keeps using its own fields.
 - **A new lift:** the fields of a main exercise:
   - `id`, `name`, `equipment`, `category`, `pattern`, `muscles`, `warmupSet`, `cues`,
     `commonMistake`, `stopSigns`, `imageId`;
@@ -342,7 +345,10 @@ A new top-level `catalog[]` in the research fixture (`server/tests/fixtures/gym/
 - a `bodyArea` outside `legs`, `glutes-hips`, `chest`, `back`, `shoulders`, `arms`, `core`;
 - a `tierNote` that isn't a path in the fixture's `readiness`;
 - a stop-sign ref that isn't in `stopSigns`;
-- a new id with no `muscle-map.json` map or no `gym-equipment.json` requirements.
+- a catalogue entry that, after a ref is resolved, lacks a main-exercise field;
+- a ref that overrides a field its definition already has;
+- any catalogue id (a ref's included: the core moves have none today) with no `muscle-map.json`
+  map or no `gym-equipment.json` requirements.
 
 A fixture without `catalog` gives the same `library.ts` as today, apart from an empty
 `catalog: []`.
