@@ -895,26 +895,32 @@
         "Amazfit watches and bands (including Helio Strap, Helio Ring) via the Zepp app"
       ],
       "writes": [
-        "StepsRecord (community)",
-        "HeartRateRecord (community)",
-        "SleepSessionRecord (community)",
-        "ActiveCaloriesBurnedRecord / TotalCaloriesBurnedRecord (community; which one unverified)",
+        "SleepSessionRecord with stages awake/light/deep/REM only (observed 2026-12-04)",
+        "HeartRateRecord, one sample per record, about one a minute all day (observed 2026-12-04)",
+        "HeartRateVariabilityRmssdRecord, about one a minute during sleep only (observed 2026-12-04)",
+        "RespiratoryRateRecord, about one a minute during sleep only (observed 2026-12-04)",
+        "RestingHeartRateRecord, one a day (observed 2026-12-04)",
+        "StepsRecord in 10-minute buckets (observed 2026-12-04)",
+        "DistanceRecord and TotalCaloriesBurnedRecord over the same short activity intervals (observed 2026-12-04)",
+        "ActiveCaloriesBurnedRecord: not seen, although the permission is granted (observed 2026-12-04)",
+        "OxygenSaturationRecord: not seen, although the permission is granted (observed 2026-12-04)",
+        "ExerciseSessionRecord: none written, including on a day with a gym session; heart rate stayed at one a minute (observed, second pass; a workout started on the device is not yet checked, zepp-observed.md section 4)",
         "WeightRecord (press)",
-        "ExerciseSessionRecord (community: third-party readers list workouts; unverified)",
-        "DistanceRecord (inference: GPS/step workouts only)",
         "BloodPressureRecord (press, unverified)"
       ],
       "reads": [],
-      "granularity": "Unverified. Heart-rate sample rate depends on the device and its continuous-HR setting (community); no source gives it.",
-      "latency": "Writes when the band syncs to the Zepp app over Bluetooth, periodically or when Zepp is opened (community): minutes to hours.",
+      "granularity": "Observed 2026-12-04 on one device: heart rate about one sample a minute, one record per sample; HRV and respiratory rate about one a minute during sleep; steps in 10-minute buckets. See zepp-observed.md.",
+      "latency": "Writes when the band syncs to the Zepp app over Bluetooth, periodically or when Zepp is opened (community): minutes to hours. On first link it backfills everything the device holds in one burst (observed 2026-12-04). Day-to-day it writes in batches a few hours apart: heart rate and steps typically arrive about two to three hours after the minute they describe, from under half an hour up to about six hours (observed, second pass).",
       "quirks": [
         "press (Jan 2025): up to 26 data types, all or per-type, under Profile > 3rd-party account linking > Health Connect",
         "press/community: write-only; Zepp reads nothing from Health Connect",
-        "unverified: exercise-type mapping (strength, indoor cycling) and HR sample rate; confirm with the checklist in sources.md",
         "reviews: Helio Strap automatic workout detection is unreliable; start workouts manually",
         "inference: Helio Strap has no GPS, so no route and little or no distance indoors",
         "PAI and readiness scores stay in Zepp (not Health Connect types)",
-        "community: Samsung Health does not pick up Zepp data from Health Connect"
+        "community: Samsung Health does not pick up Zepp data from Health Connect",
+        "observed 2026-12-04: writes nothing until linked under Profile > 3rd-party account linking > Health Connect; before linking Health Connect lists Zepp as declared with no data",
+        "observed 2026-12-04: device metadata is sparse: sleep has device type watch, the other types unknown, and none has a manufacturer or model",
+        "unverified: exercise-type mapping (strength, indoor cycling); pending a workout started on the device (zepp-observed.md section 4)"
       ],
       "refs": [
         {
@@ -961,10 +967,15 @@
           "url": "https://support.amazfit.com/en/amazfit_bip_5/docs/MRugdoNZdoPr9ux1NV6cNxhPnLf",
           "checked": "2026-12-01",
           "kind": "vendor-doc"
+        },
+        {
+          "url": "docs/health-connect/zepp-observed.md",
+          "checked": "2026-12-04",
+          "kind": "observed"
         }
       ],
       "confidence": "community",
-      "notes": "No vendor list of Health Connect record types; every type is community-reported or inferred. Use the device checklist in sources.md."
+      "notes": "No vendor list of Health Connect record types. Most types are now observed on one device (zepp-observed.md); weight and blood pressure are still press reports. confidence stays community because the folder has no observed level and the observation covers one device."
     },
     {
       "name": "COROS",
