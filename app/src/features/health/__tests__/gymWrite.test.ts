@@ -194,6 +194,23 @@ describe('when', () => {
     expect(deletes).toEqual([[UUID(1)]]);
   });
 
+  it('a stored off with an onSince left over writes and deletes nothing (#730 follow-up)', async () => {
+    setGymWriteOn(true, '2026-12-07T10:00:00.000Z');
+    saveSession(db, draft(1, { startedAt: '2026-12-07T10:20:00.000Z', endedAt: '2026-12-07T10:54:00.000Z' }));
+    await writeGymSessions(db);
+    expect(writes).toHaveLength(1);
+    saveSession(db, draft(2, { startedAt: '2026-12-07T10:30:00.000Z', endedAt: '2026-12-07T11:00:00.000Z' }));
+    // The switch was turned off, but the stored value kept its onSince (damaged or older kv)
+    const kept = readGymWriteState();
+    Storage.setItemSync(GYM_WRITE_KEY, JSON.stringify({ on: false, onSince: '2026-12-07T10:00:00.000Z', mine: kept.mine }));
+    resetGymWriteForTests();
+    resetGymWriterForTests();
+    patch(UUID(1), { deletedAt: '2026-12-07T21:00:00.000Z', updatedAt: '2026-12-07T21:00:00.000Z' });
+    await writeGymSessions(db);
+    expect(writes).toHaveLength(1);
+    expect(deletes).toEqual([]);
+  });
+
   it('a pulled session this device did not create is never written', async () => {
     setGymWriteOn(true);
     db.insert(workoutSessions)
@@ -364,6 +381,11 @@ describe('the bookkeeping', () => {
     Storage.setItemSync(GYM_WRITE_KEY, JSON.stringify({ on: 'yes', mine: { 'bad id!': { v: 1 }, [UUID(1)]: { v: -1 }, [UUID(2)]: { v: 3, src: 4 } } }));
     resetGymWriteForTests();
     expect(readGymWriteState()).toEqual({ on: false, onSince: null, mine: { [UUID(2)]: { v: 3, src: null } } });
+    // Off with an onSince left in a damaged value: onSince loads as null, so nothing is written or
+    // deleted while the switch is off (kills the "drop !on" mutant of the writer, QA 1 on #730)
+    Storage.setItemSync(GYM_WRITE_KEY, JSON.stringify({ on: false, onSince: '2026-12-07T10:00:00.000Z', mine: {} }));
+    resetGymWriteForTests();
+    expect(readGymWriteState()).toEqual({ on: false, onSince: null, mine: {} });
     // On without a valid onSince loads as off: nothing could be marked safely
     Storage.setItemSync(GYM_WRITE_KEY, JSON.stringify({ on: true, onSince: 'soon', mine: {} }));
     resetGymWriteForTests();

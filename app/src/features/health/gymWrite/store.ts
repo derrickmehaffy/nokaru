@@ -58,7 +58,10 @@ function load(): GymWriteState {
     if (!raw) return { ...EMPTY, mine: {} };
     const v = JSON.parse(raw) as Record<string, unknown>;
     const since = typeof v.onSince === 'string' && Number.isFinite(Date.parse(v.onSince)) ? v.onSince : null;
-    return { on: v.on === true && since !== null, onSince: since, mine: readMine(v.mine) };
+    // Both or neither: on needs a valid onSince, and onSince is null unless on, so a damaged value
+    // can never leave the writer a usable onSince while the switch is off (#730 follow-up)
+    const on = v.on === true && since !== null;
+    return { on, onSince: on ? since : null, mine: readMine(v.mine) };
   } catch {
     return { ...EMPTY, mine: {} };
   }
