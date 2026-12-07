@@ -14,7 +14,7 @@ const updated = '2026-12-06';
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
     <p class="muted">Last updated <time datetime={updated}>6 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* This policy describes the app and server as of v1.7.0 (2026-12-03): the recovery hint (#493), total calories when no active calories are recorded (#551), logging sets by voice through the gym connector (#545, #562). Barcode lookup at Open Food Facts (#406, #412, #416) since 2026-12-03, live when a server turns it on. The Recipes connector area, read only (#627), since 2026-12-04, and its switch in the app (#645) from v1.8. Claude adding, editing and deleting your own recipes (#650), and those changes in Changes by Claude (#662), from v1.8. The setting that hides some food features (server #579, app #601), from v1.8. Water on the connector, read and log (server #578), with the server release after v1.8. The push-up surface on the connector (server #704, consent draft-F), always on from server #725, with no switch. */}
+    {/* This policy describes the app and server as of v1.7.0 (2026-12-03): the recovery hint (#493), total calories when no active calories are recorded (#551), logging sets by voice through the gym connector (#545, #562). Barcode lookup at Open Food Facts (#406, #412, #416) since 2026-12-03, live when a server turns it on. The Recipes connector area, read only (#627), since 2026-12-04, and its switch in the app (#645) from v1.8. Claude adding, editing and deleting your own recipes (#650), and those changes in Changes by Claude (#662), from v1.8. The setting that hides some food features (server #579, app #601), from v1.8. Water on the connector, read and log (server #578), with the server release after v1.8. The push-up surface on the connector (server #704, consent draft-F), always on from server #725, with no switch. Saving gym sessions to Health Connect (contract gym.md, #168; app #730), from the app release that ships it. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
@@ -203,8 +203,8 @@ const updated = '2026-12-06';
 
     <h2 id="health-connect">Health Connect</h2>
     <p>
-      Health Connect is Android's on-device health store. Nokaru only reads from it, and writes
-      nothing. It asks for each permission when you first use the feature that needs it, and works
+      Health Connect is Android's on-device health store. Nokaru reads from it, and writes only your
+      gym sessions, if you turn that on (see below). It asks for each permission when you first use the feature that needs it, and works
       without any of them if you say no.
     </p>
     <ul>
@@ -220,11 +220,13 @@ const updated = '2026-12-06';
           <li><strong>Total calories burned:</strong> read only for the time of a workout or gym session, and only when your watch or band records no active calories for it. Never a whole day. Shown as "total, includes resting". Without it, it's left blank.</li>
           <li><strong>Distance:</strong> a workout's distance. Without it, you can still type one.</li>
           <li><strong>Resting heart rate</strong> and <strong>heart rate variability</strong> (Settings › Health Connect › Recovery hint): only if you turn on the recovery hint. Either one alone works.</li>
+          <li><strong>Write exercise:</strong> only if you turn on <em>Save gym sessions to Health Connect</em>, so Nokaru can write your gym sessions there (see below). It's the only thing Nokaru writes, and it doesn't let Nokaru read anything.</li>
           <li><strong>Health data history</strong> (Android 14 and later): only if you choose to import workouts from more than 30 days ago.</li>
         </ul>
       </li>
       <li><strong>Weight (Health Connect).</strong> If you turn on Weight from your scale, Nokaru reads your weight records from Health Connect, only from the app shown on the setting (picked automatically at first; you can change it) and only when Nokaru is open. Each weigh-in's weight and time are saved to your account like one you typed, with Health Connect's record id so the same reading is never saved twice. Nokaru doesn't write your weight to Health Connect. Claude sees these weigh-ins only if you give it access to Health Connect data. A reading far from your recent trend is first held on your phone and shown as <em>Is this you?</em>; it's saved only if you say yes. Held readings stay on your phone, are never synced or logged, and are cleared when you sign out or delete your account. If you say no, the phone remembers that reading's Health Connect record id so it isn't imported or asked about again.</li>
       <li><strong>Sleep (Health Connect).</strong> If you turn on Sleep from your watch, Nokaru reads your sleep sessions from Health Connect when the app is open and saves one total per night to Nokaru's server (time asleep, time in bed, when you went to bed). Stages aren't saved, Nokaru doesn't write sleep, and Claude doesn't see your sleep.</li>
+      <li><strong>Gym sessions to Health Connect.</strong> If you turn on <em>Save gym sessions to Health Connect</em> (it's off until you do), the phone you start a gym session on writes it to Health Connect when you finish, as a strength-training workout: its start and end time, titled "Strength training". Nothing else goes with it: no exercises, sets, weights, notes, heart rate or calories. Only sessions you start after turning it on are written, never your history. When you change a session's times or delete it, on any of your devices, that phone updates or deletes the workout once it has synced. If that phone is signed out, reset or has the setting off, it can't. This happens on your phone, and Nokaru's server stores nothing new for it. Once it's in Health Connect, other apps you allow to read exercise can see it, and an app that copies Health Connect to its own cloud may keep a copy. Turning the setting off, revoking the permission or signing out stops the writing and deletes nothing: workouts already written stay in Health Connect until you delete them there.</li>
       <li><strong>Only for your workouts' times.</strong> Heart rate, calories and distance are read only for the time of a workout or gym session (and, for a gym set's recovery, the minute after it), not all day.</li>
       <li><strong>The recovery hint stays on your phone.</strong> If you turn on the recovery hint, Nokaru reads your resting heart rate and heart rate variability from Health Connect to compare each night with your own recent usual. These stay on your phone: they're never sent to Nokaru's server or shown to Claude. Nokaru keeps one value of each per night, for about the last two months, with the name of the app that recorded them. Turning the hint off stops the reads, and what's kept is cleared when you sign out.</li>
       <li>Everything else Nokaru reads is stored on your phone and synced to Nokaru's server, like any other entry. Nokaru sends none of it to Google, Samsung or anyone else, and never uses it for advertising. The Claude connector leaves it out unless you allow Health Connect data.</li>
@@ -269,7 +271,8 @@ const updated = '2026-12-06';
         logged: meals and their photo thumbnails, My foods, My recipes, saved meals and leftovers, water, steps,
         weigh-ins, body measurements, sleep nights, days off, check-ins, gym workouts and other workouts with their heart rate and calories, including entries you had already deleted. It
         can't be undone. The app also clears its copy on that phone, including any photo still
-        waiting to sync.
+        waiting to sync. If you save gym sessions to Health Connect, that phone also tries to delete
+        the workouts it wrote there; any others stay in Health Connect, where you can delete them.
         Do it in <strong>Settings › Delete account</strong>. If you can't use the app, email
         <a href="mailto:privacy@nokaru.app">privacy@nokaru.app</a> from the address you signed up
         with, and the owner runs the same deletion and confirms by email.
