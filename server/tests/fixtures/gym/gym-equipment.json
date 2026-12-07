@@ -1,7 +1,7 @@
 {
- "version": "1.1",
- "date": "2026-11-29",
- "changes": "1.1: bands family, bodyweight-bands preset, additive swaps (B3); 1.1.1: labels map (cardio.fallback)",
+ "version": "1.2",
+ "date": "2026-12-07",
+ "changes": "1.2: requirements for the lift library's catalogue (105 lifts, new families in the server's equipment change); 1.1: bands family, bodyweight-bands preset, additive swaps (B3); 1.1.1: labels map (cardio.fallback)",
  "families": {
   "leg-press": {
    "name": "Leg press machine",
@@ -235,6 +235,658 @@
     {
      "adjustable": true
     }
+   ]
+  ],
+  "dead-bug": [],
+  "bird-dog": [],
+  "plank": [],
+  "barbell-back-squat": [
+   [
+    "barbell",
+    {}
+   ],
+   [
+    "rack",
+    {
+     "safeties": true
+    }
+   ]
+  ],
+  "barbell-deadlift": [
+   [
+    "barbell",
+    {}
+   ]
+  ],
+  "barbell-bench-press": [
+   [
+    "barbell",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ],
+   [
+    "rack",
+    {
+     "safeties": true
+    }
+   ]
+  ],
+  "barbell-overhead-press": [
+   [
+    "barbell",
+    {}
+   ],
+   [
+    "rack",
+    {}
+   ]
+  ],
+  "barbell-row": [
+   [
+    "barbell",
+    {}
+   ]
+  ],
+  "barbell-rdl": [
+   [
+    "barbell",
+    {}
+   ]
+  ],
+  "smith-squat": [
+   [
+    "smith",
+    {}
+   ]
+  ],
+  "hack-squat": [
+   [
+    "hack-squat",
+    {}
+   ]
+  ],
+  "leg-extension": [
+   [
+    "leg-extension",
+    {}
+   ]
+  ],
+  "db-split-squat": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "reverse-lunge-bw": [],
+  "db-walking-lunge": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "db-step-up": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "bulgarian-split-squat": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "kb-goblet-squat": [
+   [
+    "kettlebells",
+    {}
+   ]
+  ],
+  "db-sumo-squat": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "wall-sit": [],
+  "standing-calf-raise": [
+   [
+    "calf-raise",
+    {
+     "variant": "standing"
+    }
+   ]
+  ],
+  "seated-calf-raise": [
+   [
+    "calf-raise",
+    {
+     "variant": "seated"
+    }
+   ]
+  ],
+  "db-calf-raise": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "bw-calf-raise": [],
+  "cable-leg-curl": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "barbell-hip-thrust": [
+   [
+    "barbell",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "db-hip-thrust": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "single-leg-glute-bridge": [],
+  "kb-deadlift": [
+   [
+    "kettlebells",
+    {}
+   ]
+  ],
+  "kb-swing": [
+   [
+    "kettlebells",
+    {}
+   ]
+  ],
+  "single-leg-db-rdl": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "hip-abduction-machine": [
+   [
+    "hip-abductor",
+    {}
+   ]
+  ],
+  "hip-adduction-machine": [
+   [
+    "hip-adductor",
+    {}
+   ]
+  ],
+  "cable-kickback": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "cable-pull-through": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "back-extension": [
+   [
+    "back-extension",
+    {}
+   ]
+  ],
+  "band-lateral-walk": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "band-glute-bridge": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "smith-hip-thrust": [
+   [
+    "smith",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "incline-db-press": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {
+     "adjustable": true
+    }
+   ]
+  ],
+  "db-fly": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "pec-deck": [
+   [
+    "pec-deck",
+    {}
+   ]
+  ],
+  "cable-fly": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "low-to-high-cable-fly": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "pushup": [],
+  "knee-pushup": [],
+  "chest-dip": [
+   [
+    "dip-station",
+    {}
+   ]
+  ],
+  "band-chest-press": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "db-floor-press": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "smith-bench-press": [
+   [
+    "smith",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "chest-supported-db-row": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {
+     "adjustable": true
+    }
+   ]
+  ],
+  "cable-row-1arm": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "straight-arm-pulldown": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "pullup": [
+   [
+    "pullup-bar",
+    {}
+   ]
+  ],
+  "chinup": [
+   [
+    "pullup-bar",
+    {}
+   ]
+  ],
+  "inverted-row": [
+   [
+    "rack",
+    {}
+   ]
+  ],
+  "close-grip-pulldown": [
+   [
+    "lat-pulldown",
+    {}
+   ]
+  ],
+  "db-shrug": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "barbell-shrug": [
+   [
+    "barbell",
+    {}
+   ],
+   [
+    "rack",
+    {}
+   ]
+  ],
+  "kb-row": [
+   [
+    "kettlebells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "smith-row": [
+   [
+    "smith",
+    {}
+   ]
+  ],
+  "band-pull-apart": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "db-lateral-raise": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "cable-lateral-raise": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "reverse-pec-deck": [
+   [
+    "pec-deck",
+    {}
+   ]
+  ],
+  "db-rear-delt-fly": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "face-pull": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "db-front-raise": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "arnold-press": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {
+     "adjustable": true
+    }
+   ]
+  ],
+  "smith-shoulder-press": [
+   [
+    "smith",
+    {}
+   ],
+   [
+    "bench",
+    {
+     "adjustable": true
+    }
+   ]
+  ],
+  "pike-pushup": [],
+  "band-lateral-raise": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "kb-press": [
+   [
+    "kettlebells",
+    {}
+   ]
+  ],
+  "db-curl": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "hammer-curl": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "barbell-curl": [
+   [
+    "barbell",
+    {}
+   ]
+  ],
+  "ez-bar-curl": [
+   [
+    "ez-bar",
+    {}
+   ]
+  ],
+  "cable-curl": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "preacher-curl": [
+   [
+    "preacher-curl",
+    {}
+   ]
+  ],
+  "incline-db-curl": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {
+     "adjustable": true
+    }
+   ]
+  ],
+  "band-curl": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "concentration-curl": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "cable-pushdown": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "overhead-cable-extension": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "db-overhead-extension": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "ez-skullcrusher": [
+   [
+    "ez-bar",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "bench-dip": [],
+  "db-kickback": [
+   [
+    "dumbbells",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ]
+  ],
+  "band-pushdown": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "close-grip-pushup": [],
+  "wrist-curl": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "reverse-curl": [
+   [
+    "ez-bar",
+    {}
+   ]
+  ],
+  "side-plank": [],
+  "cable-crunch": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "pallof-press": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "band-pallof-press": [
+   [
+    "bands",
+    {}
+   ]
+  ],
+  "hanging-knee-raise": [
+   [
+    "pullup-bar",
+    {}
+   ]
+  ],
+  "captains-chair-knee-raise": [
+   [
+    "dip-station",
+    {}
+   ]
+  ],
+  "cable-woodchop": [
+   [
+    "cable",
+    {}
+   ]
+  ],
+  "reverse-crunch": [],
+  "crunch": [],
+  "lying-leg-raise": [],
+  "farmers-carry": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "suitcase-carry": [
+   [
+    "dumbbells",
+    {}
+   ]
+  ],
+  "kb-halo": [
+   [
+    "kettlebells",
+    {}
    ]
   ]
  },

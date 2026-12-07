@@ -219,6 +219,779 @@
         "triceps",
         "chest"
       ]
+    },
+    "dead-bug": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "bird-dog": {
+      "primary": [
+        "core"
+      ],
+      "secondary": [
+        "glutes"
+      ]
+    },
+    "plank": {
+      "primary": [
+        "core"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
+    },
+    "barbell-back-squat": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs",
+        "core"
+      ]
+    },
+    "barbell-deadlift": {
+      "primary": [
+        "glutes",
+        "hamstrings"
+      ],
+      "secondary": [
+        "back",
+        "quads",
+        "core"
+      ]
+    },
+    "barbell-bench-press": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "barbell-overhead-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps",
+        "chest",
+        "core"
+      ]
+    },
+    "barbell-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "rear_shoulders",
+        "biceps",
+        "hamstrings"
+      ]
+    },
+    "barbell-rdl": {
+      "primary": [
+        "hamstrings",
+        "glutes"
+      ],
+      "secondary": [
+        "core"
+      ]
+    },
+    "smith-squat": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "hack-squat": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "leg-extension": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": []
+    },
+    "db-split-squat": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "reverse-lunge-bw": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes"
+      ]
+    },
+    "db-walking-lunge": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "db-step-up": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes"
+      ]
+    },
+    "bulgarian-split-squat": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "kb-goblet-squat": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "inner_thighs"
+      ]
+    },
+    "db-sumo-squat": {
+      "primary": [
+        "quads",
+        "inner_thighs"
+      ],
+      "secondary": [
+        "glutes"
+      ]
+    },
+    "wall-sit": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes"
+      ]
+    },
+    "standing-calf-raise": {
+      "primary": [],
+      "secondary": []
+    },
+    "seated-calf-raise": {
+      "primary": [],
+      "secondary": []
+    },
+    "db-calf-raise": {
+      "primary": [],
+      "secondary": []
+    },
+    "bw-calf-raise": {
+      "primary": [],
+      "secondary": []
+    },
+    "cable-leg-curl": {
+      "primary": [
+        "hamstrings"
+      ],
+      "secondary": []
+    },
+    "barbell-hip-thrust": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ]
+    },
+    "db-hip-thrust": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ]
+    },
+    "single-leg-glute-bridge": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ]
+    },
+    "kb-deadlift": {
+      "primary": [
+        "glutes",
+        "hamstrings"
+      ],
+      "secondary": []
+    },
+    "kb-swing": {
+      "primary": [
+        "glutes",
+        "hamstrings"
+      ],
+      "secondary": [
+        "core"
+      ]
+    },
+    "single-leg-db-rdl": {
+      "primary": [
+        "hamstrings",
+        "glutes"
+      ],
+      "secondary": [
+        "core"
+      ]
+    },
+    "hip-abduction-machine": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": []
+    },
+    "hip-adduction-machine": {
+      "primary": [
+        "inner_thighs"
+      ],
+      "secondary": []
+    },
+    "cable-kickback": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ]
+    },
+    "cable-pull-through": {
+      "primary": [
+        "glutes",
+        "hamstrings"
+      ],
+      "secondary": []
+    },
+    "back-extension": {
+      "primary": [
+        "glutes",
+        "hamstrings"
+      ],
+      "secondary": []
+    },
+    "band-lateral-walk": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": []
+    },
+    "band-glute-bridge": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ]
+    },
+    "smith-hip-thrust": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ]
+    },
+    "incline-db-press": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "db-fly": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
+    },
+    "pec-deck": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
+    },
+    "cable-fly": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
+    },
+    "low-to-high-cable-fly": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
+    },
+    "pushup": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps",
+        "core"
+      ]
+    },
+    "knee-pushup": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "chest-dip": {
+      "primary": [
+        "chest",
+        "triceps"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
+    },
+    "band-chest-press": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "triceps",
+        "front_shoulders"
+      ]
+    },
+    "db-floor-press": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "triceps",
+        "front_shoulders"
+      ]
+    },
+    "smith-bench-press": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "chest-supported-db-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "rear_shoulders",
+        "biceps"
+      ]
+    },
+    "cable-row-1arm": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps",
+        "rear_shoulders"
+      ]
+    },
+    "straight-arm-pulldown": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "core"
+      ]
+    },
+    "pullup": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps",
+        "rear_shoulders"
+      ]
+    },
+    "chinup": {
+      "primary": [
+        "back",
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "inverted-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps",
+        "rear_shoulders",
+        "core"
+      ]
+    },
+    "close-grip-pulldown": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps"
+      ]
+    },
+    "db-shrug": {
+      "primary": [
+        "back"
+      ],
+      "secondary": []
+    },
+    "barbell-shrug": {
+      "primary": [
+        "back"
+      ],
+      "secondary": []
+    },
+    "kb-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps"
+      ]
+    },
+    "smith-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "biceps",
+        "rear_shoulders"
+      ]
+    },
+    "band-pull-apart": {
+      "primary": [
+        "rear_shoulders"
+      ],
+      "secondary": [
+        "back"
+      ]
+    },
+    "db-lateral-raise": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": []
+    },
+    "cable-lateral-raise": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": []
+    },
+    "reverse-pec-deck": {
+      "primary": [
+        "rear_shoulders"
+      ],
+      "secondary": [
+        "back"
+      ]
+    },
+    "db-rear-delt-fly": {
+      "primary": [
+        "rear_shoulders"
+      ],
+      "secondary": [
+        "back"
+      ]
+    },
+    "face-pull": {
+      "primary": [
+        "rear_shoulders"
+      ],
+      "secondary": [
+        "back"
+      ]
+    },
+    "db-front-raise": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": []
+    },
+    "arnold-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps"
+      ]
+    },
+    "smith-shoulder-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps"
+      ]
+    },
+    "pike-pushup": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps"
+      ]
+    },
+    "band-lateral-raise": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": []
+    },
+    "kb-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "triceps",
+        "core"
+      ]
+    },
+    "db-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "hammer-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "barbell-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "ez-bar-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "cable-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "preacher-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "incline-db-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "band-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "concentration-curl": {
+      "primary": [
+        "biceps"
+      ],
+      "secondary": []
+    },
+    "cable-pushdown": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": []
+    },
+    "overhead-cable-extension": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": []
+    },
+    "db-overhead-extension": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": []
+    },
+    "ez-skullcrusher": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": []
+    },
+    "bench-dip": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
+    },
+    "db-kickback": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": []
+    },
+    "band-pushdown": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": []
+    },
+    "close-grip-pushup": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": [
+        "chest"
+      ]
+    },
+    "wrist-curl": {
+      "primary": [],
+      "secondary": []
+    },
+    "reverse-curl": {
+      "primary": [],
+      "secondary": [
+        "biceps"
+      ]
+    },
+    "side-plank": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "cable-crunch": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "pallof-press": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "band-pallof-press": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "hanging-knee-raise": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "captains-chair-knee-raise": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "cable-woodchop": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "reverse-crunch": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "crunch": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "lying-leg-raise": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "farmers-carry": {
+      "primary": [
+        "core"
+      ],
+      "secondary": [
+        "back"
+      ]
+    },
+    "suitcase-carry": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "kb-halo": {
+      "primary": [
+        "core"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
     }
   }
 }

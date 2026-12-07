@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "1.0",
-  "updated": "2026-11-28",
+  "schemaVersion": "1.1",
+  "updated": "2026-12-07",
   "source": "Nokaru research library (docs/research/library), public-safe",
   "program": {
     "id": "beginner-fatloss-machines",
@@ -57,7 +57,16 @@
       "refer": "A known condition or medication: check with a doctor or exercise professional; start with walking meanwhile.",
       "caution": "A bone or joint issue: start light, skip anything that hurts, mention it at your next check-up."
     },
-    "evidence": "01 [45][46]; 11 §3."
+    "evidence": "01 [45][46]; 11 §3.",
+    "tierNotes": {
+      "barbell-compound": {
+        "lifts": "Barbell deadlift, back squat, bench press, overhead press, row and Romanian deadlift.",
+        "caution": "First time added: start with the empty bar, skip it if it hurts; machines build strength just as well. The user picks Add it or Pick another.",
+        "refer": "As caution, plus: heavy barbell lifts raise blood pressure more than most machine lifts, so check with a doctor or exercise professional first. Pick another is first in focus order.",
+        "all": "Cues include breathing out during each rep. Bench press and back squat need a rack with safeties.",
+        "evidence": "docs/reference/lift-library.md section 3 (MacDougall 1985; Narloch 1995; Keogh 2017; CPSC via 2021 case report)."
+      }
+    }
   },
   "exercises": [
     {
@@ -651,5 +660,3072 @@
       "imageId": "core-stretch-finisher"
     }
   ],
-  "changes": "imageId added to every exercise, swap, cardio and accessory move (defaults to id); images are placeholders for now"
+  "changes": "1.1: catalog[] (lift library): 27 existing lifts by ref and 102 new lifts with bodyArea; readiness.tierNotes (barbell compounds). 1.0: imageId added to every exercise, swap, cardio and accessory move (defaults to id); images are placeholders for now",
+  "catalog": [
+    {
+      "ref": "leg-press",
+      "bodyArea": "legs"
+    },
+    {
+      "ref": "goblet-squat",
+      "bodyArea": "legs",
+      "category": "strength",
+      "pattern": "squat (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes",
+        "inner thighs"
+      ],
+      "warmupSet": true,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "box-squat-bw",
+      "bodyArea": "legs",
+      "category": "strength",
+      "pattern": "squat (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": true,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "chest-press",
+      "bodyArea": "chest"
+    },
+    {
+      "ref": "db-bench",
+      "bodyArea": "chest",
+      "category": "strength",
+      "pattern": "horizontal push (push, chest)",
+      "muscles": [
+        "chest",
+        "front of shoulders",
+        "back of arms"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "incline-pushup",
+      "bodyArea": "chest",
+      "category": "strength",
+      "pattern": "horizontal push (push, chest)",
+      "muscles": [
+        "chest",
+        "front of shoulders",
+        "back of arms"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "seated-row",
+      "bodyArea": "back"
+    },
+    {
+      "ref": "db-row",
+      "bodyArea": "back",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "mid and upper back",
+        "back of shoulders",
+        "biceps"
+      ],
+      "warmupSet": true,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "cable-row",
+      "bodyArea": "back",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "mid and upper back",
+        "back of shoulders",
+        "biceps"
+      ],
+      "warmupSet": true,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "band-row",
+      "bodyArea": "back",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "mid and upper back",
+        "back of shoulders",
+        "biceps"
+      ],
+      "warmupSet": true,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "lat-pulldown",
+      "bodyArea": "back"
+    },
+    {
+      "ref": "assisted-pullup",
+      "bodyArea": "back",
+      "category": "strength",
+      "pattern": "vertical pull (pull, back)",
+      "muscles": [
+        "upper back (lats)",
+        "biceps",
+        "back of shoulders"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "cable-pulldown-1arm",
+      "bodyArea": "back",
+      "category": "strength",
+      "pattern": "vertical pull (pull, back)",
+      "muscles": [
+        "upper back (lats)",
+        "biceps"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "db-pullover",
+      "bodyArea": "back",
+      "category": "strength",
+      "pattern": "shoulder extension (pull, back)",
+      "muscles": [
+        "upper back (lats)",
+        "chest"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "band-pulldown",
+      "bodyArea": "back",
+      "category": "strength",
+      "pattern": "vertical pull (pull, back)",
+      "muscles": [
+        "upper back (lats)",
+        "biceps"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "seated-leg-curl",
+      "bodyArea": "legs"
+    },
+    {
+      "ref": "lying-leg-curl",
+      "bodyArea": "legs",
+      "category": "strength",
+      "pattern": "knee flexion (pull, legs)",
+      "muscles": [
+        "back of thighs (hamstrings)"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "db-rdl",
+      "bodyArea": "glutes-hips",
+      "category": "strength",
+      "pattern": "hinge (pull, hips)",
+      "muscles": [
+        "back of thighs (hamstrings)",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "glute-bridge",
+      "bodyArea": "glutes-hips",
+      "category": "strength",
+      "pattern": "hip extension (push, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs (hamstrings)"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "shoulder-press",
+      "bodyArea": "shoulders"
+    },
+    {
+      "ref": "db-shoulder-press",
+      "bodyArea": "shoulders",
+      "category": "strength",
+      "pattern": "vertical push (push, shoulders)",
+      "muscles": [
+        "shoulders",
+        "back of arms"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "high-incline-db-press",
+      "bodyArea": "shoulders",
+      "category": "strength",
+      "pattern": "incline push (push, shoulders)",
+      "muscles": [
+        "shoulders",
+        "upper chest",
+        "back of arms"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "standing-db-press",
+      "bodyArea": "shoulders",
+      "category": "strength",
+      "pattern": "vertical push (push, shoulders)",
+      "muscles": [
+        "shoulders",
+        "back of arms",
+        "core"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "band-overhead-press",
+      "bodyArea": "shoulders",
+      "category": "strength",
+      "pattern": "vertical push (push, shoulders)",
+      "muscles": [
+        "shoulders",
+        "back of arms"
+      ],
+      "warmupSet": false,
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "dead-bug",
+      "bodyArea": "core",
+      "category": "strength",
+      "equipment": "floor",
+      "pattern": "anti-extension (core)",
+      "muscles": [
+        "stomach"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie on your back, arms up, knees bent over your hips.",
+        "Press your lower back gently into the floor.",
+        "Slowly reach one arm back and the opposite leg out, then switch."
+      ],
+      "commonMistake": "Letting your lower back arch off the floor as the leg goes out.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "bird-dog",
+      "bodyArea": "core",
+      "category": "strength",
+      "equipment": "floor",
+      "pattern": "anti-rotation (core)",
+      "muscles": [
+        "stomach",
+        "lower back",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "On hands and knees, hands under shoulders, knees under hips.",
+        "Reach one arm forward and the opposite leg back until both are long.",
+        "Hold briefly without tipping your hips, then switch."
+      ],
+      "commonMistake": "Lifting the leg too high so the lower back arches.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "ref": "plank",
+      "bodyArea": "core",
+      "category": "strength",
+      "equipment": "floor",
+      "pattern": "anti-extension (core)",
+      "muscles": [
+        "stomach",
+        "shoulders"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Forearms under your shoulders; knees down if needed.",
+        "Straight line from head to knees or heels.",
+        "Breathe normally and stop before your hips sag."
+      ],
+      "commonMistake": "Hips sagging or piking up.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ]
+    },
+    {
+      "id": "barbell-back-squat",
+      "name": "Back squat (barbell)",
+      "equipment": "barbell + plates in a rack with safeties",
+      "category": "strength",
+      "pattern": "squat (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes",
+        "inner thighs",
+        "lower back"
+      ],
+      "warmupSet": true,
+      "startingLoad": "First time: the empty bar. If it feels easy and every rep looks the same, add a small plate each side per set, and stop at a weight you could lift about 15 times. Use 10–12 reps with 3–4 left.",
+      "cues": [
+        "Set the safeties just below the lowest point of your squat, and the bar at mid-chest height.",
+        "Bar on your upper back, not your neck; feet shoulder-width, toes slightly out.",
+        "Sit down between your heels with your chest up; stand by pushing the floor away.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
+      ],
+      "commonMistake": "Squatting without the safeties set; if a rep stalls, sit down and let the safeties take the bar.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "tierNote": "tierNotes.barbell-compound",
+      "imageId": "barbell-back-squat",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "barbell-deadlift",
+      "name": "Deadlift (barbell)",
+      "equipment": "barbell + plates",
+      "category": "strength",
+      "pattern": "hinge (pull, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs",
+        "lower back",
+        "upper back"
+      ],
+      "warmupSet": true,
+      "startingLoad": "First time: a light bar raised on blocks so it starts at mid-shin. Add a little each set while every rep looks the same, and stop at a weight you could lift about 15 times. Use 10–12 reps with 3–4 left; set the bar down for a breath between reps if you need to.",
+      "cues": [
+        "Bar over the middle of your foot, shins close to it. With light weights, raise the bar on blocks or plates so it starts at mid-shin.",
+        "Hinge to grip just outside your legs; chest up, back flat.",
+        "Push the floor away and stand tall; lower it the same way, close to your legs.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
+      ],
+      "commonMistake": "Rounding your lower back to reach the bar; raise the bar on blocks instead.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "tierNote": "tierNotes.barbell-compound",
+      "imageId": "barbell-deadlift",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "barbell-bench-press",
+      "name": "Bench press (barbell)",
+      "equipment": "barbell + plates, flat bench in a rack or bench station with safeties",
+      "category": "strength",
+      "pattern": "horizontal push (push, chest)",
+      "muscles": [
+        "chest",
+        "front of shoulders",
+        "triceps"
+      ],
+      "warmupSet": true,
+      "startingLoad": "First time: the empty bar, with the safeties set. Add a small plate each side per set while every rep looks the same, and stop at a weight you could lift about 15 times. Use 10–12 reps with 3–4 left.",
+      "cues": [
+        "Set the safety arms just above your chest at the bottom, or have a spotter. Never bench a loaded bar alone without safeties.",
+        "Eyes under the bar, feet flat, shoulder blades pulled back into the bench.",
+        "Lower to your lower chest with elbows at about 45°, then press up and slightly back.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
+      ],
+      "commonMistake": "Bouncing the bar off your chest; touch lightly and press.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "tierNote": "tierNotes.barbell-compound",
+      "imageId": "barbell-bench-press",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "barbell-overhead-press",
+      "name": "Overhead press (barbell)",
+      "equipment": "barbell + plates in a rack",
+      "category": "strength",
+      "pattern": "vertical push (push, shoulders)",
+      "muscles": [
+        "front of shoulders",
+        "triceps",
+        "upper chest"
+      ],
+      "warmupSet": true,
+      "startingLoad": "First time: the empty bar. Many people start the overhead press lighter than they expect; add the smallest plates only while every rep looks the same, and stop at a weight you could lift about 15 times.",
+      "cues": [
+        "Unrack the bar at collarbone height; hands just outside your shoulders.",
+        "Squeeze your glutes and brace your stomach so your back doesn't arch.",
+        "Press straight up, moving your head back then through once the bar passes your face.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
+      ],
+      "commonMistake": "Leaning back to push the bar up; lighten it until you can stand tall.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "tierNote": "tierNotes.barbell-compound",
+      "imageId": "barbell-overhead-press",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "barbell-row",
+      "name": "Bent-over row (barbell)",
+      "equipment": "barbell + plates",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "upper back",
+        "lats",
+        "rear shoulders",
+        "biceps"
+      ],
+      "warmupSet": true,
+      "startingLoad": "First time: the empty bar. Add a little per set while your back stays flat, and stop at a weight you could lift about 15 times.",
+      "cues": [
+        "Hinge until your chest faces down at about 45°; back flat, knees soft.",
+        "Pull the bar to your lower ribs, elbows close to your sides.",
+        "Lower it under control without standing up between reps.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
+      ],
+      "commonMistake": "Standing up and swinging the weight; if you have to, it's too heavy.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "tierNote": "tierNotes.barbell-compound",
+      "imageId": "barbell-row",
+      "bodyArea": "back"
+    },
+    {
+      "id": "barbell-rdl",
+      "name": "Romanian deadlift (barbell)",
+      "equipment": "barbell + plates",
+      "category": "strength",
+      "pattern": "hinge (pull, hips)",
+      "muscles": [
+        "back of thighs",
+        "glutes",
+        "lower back"
+      ],
+      "warmupSet": true,
+      "startingLoad": "First time: the empty bar. Most people only reach about knee or mid-shin height at first; that's fine. Stop at a weight you could lift about 15 times.",
+      "cues": [
+        "Start standing with the bar; knees soft and they stay that way.",
+        "Push your hips back and slide the bar down your thighs until you feel a stretch in the back of your legs.",
+        "Stop when your back would start to round, then drive your hips forward to stand.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
+      ],
+      "commonMistake": "Turning it into a squat by bending the knees more on the way down.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "tierNote": "tierNotes.barbell-compound",
+      "imageId": "barbell-rdl",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "smith-squat",
+      "name": "Smith machine squat",
+      "equipment": "Smith machine",
+      "category": "strength",
+      "pattern": "squat (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Set the stops just below your lowest point.",
+        "Feet slightly in front of the bar, shoulder-width.",
+        "Sit down with your chest up, then push the floor away.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
+      ],
+      "commonMistake": "Feet directly under the bar, which tips your knees far forward.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "smith-squat",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "hack-squat",
+      "name": "Hack squat (machine)",
+      "equipment": "hack squat machine",
+      "category": "strength",
+      "pattern": "squat (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Shoulders under the pads, back flat against the pad.",
+        "Feet hip-width in the middle of the platform.",
+        "Lower until your thighs are about parallel, then push through your whole foot."
+      ],
+      "commonMistake": "Releasing the safety handles before your feet are set.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "hack-squat",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "leg-extension",
+      "name": "Leg extension (machine)",
+      "equipment": "leg extension machine",
+      "category": "strength",
+      "pattern": "knee extension (push, legs)",
+      "muscles": [
+        "front of thighs"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Line your knee up with the machine's pivot; pad just above your ankles.",
+        "Straighten your legs, pause briefly at the top.",
+        "Lower over about two seconds."
+      ],
+      "commonMistake": "Kicking the weight up and letting it drop.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "leg-extension",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "db-split-squat",
+      "name": "Split squat (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "lunge (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Stand in a long stride, back heel up, a dumbbell in each hand.",
+        "Lower straight down until your back knee nearly touches the floor.",
+        "Push through your front foot to rise; do all reps, then switch."
+      ],
+      "commonMistake": "Front knee caving inward.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-split-squat",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "reverse-lunge-bw",
+      "name": "Reverse lunge (bodyweight)",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "lunge (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Step one foot back and lower until both knees are bent.",
+        "Keep most of your weight on the front foot.",
+        "Push through the front heel to return; hold a wall for balance if needed."
+      ],
+      "commonMistake": "Stepping back too short so your front knee shoots forward.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "reverse-lunge-bw",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "db-walking-lunge",
+      "name": "Walking lunge (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "lunge (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "A dumbbell in each hand, tall posture.",
+        "Step forward and lower until your back knee nearly touches the floor.",
+        "Push up and bring the back foot through into the next step."
+      ],
+      "commonMistake": "Taking short, choppy steps.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-walking-lunge",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "db-step-up",
+      "name": "Step-up (dumbbells)",
+      "equipment": "dumbbells + bench or box",
+      "category": "strength",
+      "pattern": "step (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Whole foot on a knee-height box or bench.",
+        "Push through the top foot to stand; don't spring off the back foot.",
+        "Step down slowly with the same leg."
+      ],
+      "commonMistake": "Pushing off the floor foot instead of the top one.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-step-up",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "bulgarian-split-squat",
+      "name": "Rear-foot-elevated split squat (dumbbells)",
+      "equipment": "dumbbells + bench",
+      "category": "strength",
+      "pattern": "lunge (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Back foot laces-down on a bench, front foot a long stride ahead.",
+        "Lower straight down until your front thigh is about parallel.",
+        "Push through the front foot to rise."
+      ],
+      "commonMistake": "Front foot too close to the bench.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "bulgarian-split-squat",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "kb-goblet-squat",
+      "name": "Goblet squat (kettlebell)",
+      "equipment": "kettlebell",
+      "category": "strength",
+      "pattern": "squat (push, legs)",
+      "muscles": [
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Hold the kettlebell by the horns at your chest.",
+        "Sit down between your heels with your chest up.",
+        "Stand by pushing the floor away."
+      ],
+      "commonMistake": "Heels lifting; widen your stance a little.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "kb-goblet-squat",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "db-sumo-squat",
+      "name": "Sumo squat (dumbbell)",
+      "equipment": "one dumbbell",
+      "category": "strength",
+      "pattern": "squat (push, legs)",
+      "muscles": [
+        "inner thighs",
+        "front of thighs",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Wide stance, toes turned out, one dumbbell hanging between your legs.",
+        "Sit straight down, knees following your toes.",
+        "Stand by squeezing your glutes."
+      ],
+      "commonMistake": "Knees caving in past your toes.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-sumo-squat",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "wall-sit",
+      "name": "Wall sit",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "isometric squat (legs)",
+      "muscles": [
+        "front of thighs"
+      ],
+      "warmupSet": false,
+      "dose": "2 × 20–40 s",
+      "cues": [
+        "Back flat on a wall, slide down until your knees are bent about 90°.",
+        "Feet hip-width, knees over ankles.",
+        "Hold and breathe normally; stop before your form slips."
+      ],
+      "commonMistake": "Holding your breath.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "wall-sit",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "standing-calf-raise",
+      "name": "Standing calf raise (machine)",
+      "equipment": "standing calf raise machine",
+      "category": "strength",
+      "pattern": "calf raise (push, legs)",
+      "muscles": [
+        "calves"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Balls of your feet on the edge, shoulders under the pads.",
+        "Lower your heels slowly for a stretch.",
+        "Rise as high as you can and pause."
+      ],
+      "commonMistake": "Bouncing at the bottom.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "standing-calf-raise",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "seated-calf-raise",
+      "name": "Seated calf raise (machine)",
+      "equipment": "seated calf raise machine",
+      "category": "strength",
+      "pattern": "calf raise (push, legs)",
+      "muscles": [
+        "calves"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Pad snug on your thighs, balls of your feet on the edge.",
+        "Lower your heels slowly.",
+        "Rise high and pause."
+      ],
+      "commonMistake": "Short, bouncing reps.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "seated-calf-raise",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "db-calf-raise",
+      "name": "Calf raise (dumbbell)",
+      "equipment": "dumbbell + step",
+      "category": "strength",
+      "pattern": "calf raise (push, legs)",
+      "muscles": [
+        "calves"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Ball of one foot on a step, dumbbell in the same-side hand, other hand on a support.",
+        "Lower the heel slowly.",
+        "Rise high and pause; switch sides."
+      ],
+      "commonMistake": "Rushing the lowering part.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-calf-raise",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "bw-calf-raise",
+      "name": "Calf raise (bodyweight)",
+      "equipment": "bodyweight + step",
+      "category": "strength",
+      "pattern": "calf raise (push, legs)",
+      "muscles": [
+        "calves"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Balls of both feet on a step, hand on a wall.",
+        "Lower your heels slowly.",
+        "Rise high and pause."
+      ],
+      "commonMistake": "Bouncing.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "bw-calf-raise",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "cable-leg-curl",
+      "name": "Standing leg curl (cable)",
+      "equipment": "cable station, low pulley + ankle strap",
+      "category": "strength",
+      "pattern": "knee flexion (pull, legs)",
+      "muscles": [
+        "back of thighs"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Ankle strap on, face the pulley and hold the frame.",
+        "Curl your heel toward your glutes, knee pointing down.",
+        "Lower slowly; switch sides."
+      ],
+      "commonMistake": "Swinging the hips to move the weight.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-leg-curl",
+      "bodyArea": "legs"
+    },
+    {
+      "id": "barbell-hip-thrust",
+      "name": "Hip thrust (barbell)",
+      "equipment": "barbell + plates + bench",
+      "category": "strength",
+      "pattern": "hip extension (push, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Upper back against a bench, bar over your hips with a pad.",
+        "Feet flat, about hip-width, shins vertical at the top.",
+        "Drive your hips up until your body is straight from knees to shoulders; chin tucked."
+      ],
+      "commonMistake": "Arching your lower back at the top instead of squeezing your glutes.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "barbell-hip-thrust",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "db-hip-thrust",
+      "name": "Hip thrust (dumbbell)",
+      "equipment": "one dumbbell + bench",
+      "category": "strength",
+      "pattern": "hip extension (push, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Upper back on a bench, dumbbell held on your hips.",
+        "Feet flat, shins vertical at the top.",
+        "Drive your hips up and squeeze; lower slowly."
+      ],
+      "commonMistake": "Pushing through your toes; drive through your heels.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-hip-thrust",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "single-leg-glute-bridge",
+      "name": "Single-leg glute bridge",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "hip extension (push, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie on your back, one foot flat, the other leg straight up or bent in.",
+        "Push through the planted heel to lift your hips.",
+        "Keep your hips level; lower slowly."
+      ],
+      "commonMistake": "Letting one hip drop.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "single-leg-glute-bridge",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "kb-deadlift",
+      "name": "Deadlift (kettlebell)",
+      "equipment": "kettlebell",
+      "category": "strength",
+      "pattern": "hinge (pull, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Kettlebell between your feet, under your hips.",
+        "Hinge back and grip it with a flat back.",
+        "Stand tall by pushing your hips forward; lower the same way."
+      ],
+      "commonMistake": "Squatting down with a rounded back.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "kb-deadlift",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "kb-swing",
+      "name": "Kettlebell swing",
+      "equipment": "kettlebell",
+      "category": "strength",
+      "pattern": "hinge (power, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs",
+        "core"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Learn the kettlebell deadlift first.",
+        "Hike the bell back between your thighs, then snap your hips forward so it floats to chest height.",
+        "Let it fall back into the hinge; arms just guide it."
+      ],
+      "commonMistake": "Lifting with the arms or squatting the swing.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "kb-swing",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "single-leg-db-rdl",
+      "name": "Single-leg Romanian deadlift (dumbbell)",
+      "equipment": "one dumbbell",
+      "category": "strength",
+      "pattern": "hinge (pull, hips)",
+      "muscles": [
+        "back of thighs",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Dumbbell in the hand opposite your standing leg; hold a support if needed.",
+        "Hinge forward as the free leg reaches back, hips square.",
+        "Stand tall by squeezing the standing-side glute."
+      ],
+      "commonMistake": "Opening the hips toward the ceiling.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "single-leg-db-rdl",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "hip-abduction-machine",
+      "name": "Hip abduction (machine)",
+      "equipment": "hip abductor machine",
+      "category": "strength",
+      "pattern": "hip abduction (hips)",
+      "muscles": [
+        "outer hips",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Sit tall, pads on the outside of your knees.",
+        "Push your knees apart, pause.",
+        "Return slowly without letting the stack touch."
+      ],
+      "commonMistake": "Rocking your body to move the pads.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "hip-abduction-machine",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "hip-adduction-machine",
+      "name": "Hip adduction (machine)",
+      "equipment": "hip adductor machine",
+      "category": "strength",
+      "pattern": "hip adduction (hips)",
+      "muscles": [
+        "inner thighs"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Sit tall, pads on the inside of your knees.",
+        "Squeeze your knees together, pause.",
+        "Open slowly to a comfortable stretch only."
+      ],
+      "commonMistake": "Starting wider than is comfortable.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "hip-adduction-machine",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "cable-kickback",
+      "name": "Glute kickback (cable)",
+      "equipment": "cable station, low pulley + ankle strap",
+      "category": "strength",
+      "pattern": "hip extension (hips)",
+      "muscles": [
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Ankle strap on, face the pulley and hold the frame, slight forward lean.",
+        "Push your leg back and slightly up, knee nearly straight.",
+        "Return slowly; switch sides."
+      ],
+      "commonMistake": "Arching your lower back to lift the leg higher.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-kickback",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "cable-pull-through",
+      "name": "Cable pull-through",
+      "equipment": "cable station, low pulley + rope",
+      "category": "strength",
+      "pattern": "hinge (pull, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Face away from the pulley, rope between your legs.",
+        "Hinge back until you feel the back of your thighs.",
+        "Drive your hips forward to stand tall."
+      ],
+      "commonMistake": "Pulling with the arms.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-pull-through",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "back-extension",
+      "name": "Back extension (45° bench)",
+      "equipment": "back extension bench",
+      "category": "strength",
+      "pattern": "hip extension (pull, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs",
+        "lower back"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Pad just below your hip bones, feet locked in.",
+        "Lower your upper body with a flat back.",
+        "Rise until your body is straight; don't swing past it."
+      ],
+      "commonMistake": "Over-arching at the top.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "back-extension",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "band-lateral-walk",
+      "name": "Lateral band walk",
+      "equipment": "resistance band",
+      "category": "strength",
+      "pattern": "hip abduction (hips)",
+      "muscles": [
+        "outer hips",
+        "glutes"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Loop a band above your knees, slight squat.",
+        "Step sideways, keeping tension on the band.",
+        "Take 10–15 steps each way."
+      ],
+      "commonMistake": "Letting the knees cave in.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "band-lateral-walk",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "band-glute-bridge",
+      "name": "Glute bridge (band)",
+      "equipment": "resistance band",
+      "category": "strength",
+      "pattern": "hip extension (push, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Band above your knees, lie on your back, feet flat.",
+        "Push your knees out against the band and lift your hips.",
+        "Squeeze at the top, lower slowly."
+      ],
+      "commonMistake": "Pushing through the toes.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "band-glute-bridge",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "smith-hip-thrust",
+      "name": "Hip thrust (Smith machine)",
+      "equipment": "Smith machine + bench",
+      "category": "strength",
+      "pattern": "hip extension (push, hips)",
+      "muscles": [
+        "glutes",
+        "back of thighs"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Bench behind you, bar over your hips with a pad.",
+        "Set the stops so you can slide out at the bottom.",
+        "Drive your hips up, chin tucked; lower slowly."
+      ],
+      "commonMistake": "Arching the lower back at the top.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "smith-hip-thrust",
+      "bodyArea": "glutes-hips"
+    },
+    {
+      "id": "incline-db-press",
+      "name": "Incline press (dumbbells)",
+      "equipment": "dumbbells + adjustable bench",
+      "category": "strength",
+      "pattern": "incline push (push, chest)",
+      "muscles": [
+        "upper chest",
+        "front of shoulders",
+        "triceps"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Bench at about 30°, dumbbells at chest height.",
+        "Press up and slightly together; elbows about 45° from your body.",
+        "Lower slowly to a stretch."
+      ],
+      "commonMistake": "Setting the bench so steep it becomes a shoulder press.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "incline-db-press",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "db-fly",
+      "name": "Chest fly (dumbbells)",
+      "equipment": "dumbbells + bench",
+      "category": "strength",
+      "pattern": "fly (push, chest)",
+      "muscles": [
+        "chest"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie on the bench, dumbbells above your chest, palms facing.",
+        "Open your arms in a wide arc with soft elbows.",
+        "Stop at a comfortable stretch and bring them back together."
+      ],
+      "commonMistake": "Lowering too far and straining the shoulder.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-fly",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "pec-deck",
+      "name": "Pec deck (machine)",
+      "equipment": "pec deck / fly machine",
+      "category": "strength",
+      "pattern": "fly (push, chest)",
+      "muscles": [
+        "chest"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Seat so the handles are at chest height.",
+        "Bring the handles together in front of you, elbows soft.",
+        "Return slowly to a comfortable stretch."
+      ],
+      "commonMistake": "Letting the weight pull your arms back too far.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "pec-deck",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "cable-fly",
+      "name": "Cable fly",
+      "equipment": "cable station (two pulleys, or one arm at a time)",
+      "category": "strength",
+      "pattern": "fly (push, chest)",
+      "muscles": [
+        "chest"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Pulleys at shoulder height, step forward into a split stance.",
+        "Bring the handles together in front of your chest in an arc.",
+        "Return slowly; elbows soft throughout."
+      ],
+      "commonMistake": "Turning it into a press by bending the elbows.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-fly",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "low-to-high-cable-fly",
+      "name": "Low-to-high cable fly",
+      "equipment": "cable station (two pulleys, or one arm at a time)",
+      "category": "strength",
+      "pattern": "fly (push, chest)",
+      "muscles": [
+        "upper chest"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Pulleys low, handles in hand, split stance.",
+        "Sweep your hands up and together to chin height.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Shrugging your shoulders up.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "low-to-high-cable-fly",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "pushup",
+      "name": "Push-up",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "horizontal push (push, chest)",
+      "muscles": [
+        "chest",
+        "front of shoulders",
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hands a bit wider than shoulders, body straight from head to heels.",
+        "Lower until your chest is near the floor, elbows about 45°.",
+        "Push the floor away."
+      ],
+      "commonMistake": "Hips sagging; brace your stomach or do them from the knees.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "pushup",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "knee-pushup",
+      "name": "Push-up from the knees",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "horizontal push (push, chest)",
+      "muscles": [
+        "chest",
+        "front of shoulders",
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Knees down, body straight from head to knees.",
+        "Lower your chest toward the floor.",
+        "Push back up."
+      ],
+      "commonMistake": "Hips pushed back.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "knee-pushup",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "chest-dip",
+      "name": "Dip (chest-leaning)",
+      "equipment": "dip station",
+      "category": "strength",
+      "pattern": "dip (push, chest)",
+      "muscles": [
+        "chest",
+        "triceps",
+        "front of shoulders"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Use the assisted machine or keep your feet on a box until you can do 8 good reps.",
+        "Lean slightly forward and lower until your upper arms are about parallel.",
+        "Press back up without locking hard."
+      ],
+      "commonMistake": "Going so deep your shoulders roll forward.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "chest-dip",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "band-chest-press",
+      "name": "Chest press (band)",
+      "equipment": "resistance band with door anchor",
+      "category": "strength",
+      "pattern": "horizontal push (push, chest)",
+      "muscles": [
+        "chest",
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Anchor at chest height behind you, split stance.",
+        "Press your hands forward until your arms are straight.",
+        "Return slowly."
+      ],
+      "commonMistake": "Letting the band snap your arms back.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "band-chest-press",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "db-floor-press",
+      "name": "Floor press (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "horizontal push (push, chest)",
+      "muscles": [
+        "chest",
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie on the floor, knees bent, dumbbells over your chest.",
+        "Lower until your upper arms touch the floor lightly.",
+        "Press up."
+      ],
+      "commonMistake": "Dropping the elbows onto the floor.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-floor-press",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "smith-bench-press",
+      "name": "Bench press (Smith machine)",
+      "equipment": "Smith machine + flat bench",
+      "category": "strength",
+      "pattern": "horizontal push (push, chest)",
+      "muscles": [
+        "chest",
+        "front of shoulders",
+        "triceps"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Set the stops just above your chest at the bottom.",
+        "Bar over your lower chest, shoulder blades pulled back.",
+        "Lower lightly to your chest and press.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
+      ],
+      "commonMistake": "Not setting the stops.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "smith-bench-press",
+      "bodyArea": "chest"
+    },
+    {
+      "id": "chest-supported-db-row",
+      "name": "Chest-supported row (dumbbells)",
+      "equipment": "dumbbells + adjustable bench",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "upper back",
+        "lats",
+        "rear shoulders"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie face-down on a bench at about 30°, dumbbells hanging.",
+        "Row your elbows back past your body.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Lifting your chest off the pad.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "chest-supported-db-row",
+      "bodyArea": "back"
+    },
+    {
+      "id": "cable-row-1arm",
+      "name": "Single-arm row (cable)",
+      "equipment": "cable station",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "lats",
+        "upper back"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Pulley at chest height, split stance.",
+        "Pull the handle to your side, elbow close.",
+        "Let your shoulder reach forward on the way back."
+      ],
+      "commonMistake": "Twisting the whole body.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-row-1arm",
+      "bodyArea": "back"
+    },
+    {
+      "id": "straight-arm-pulldown",
+      "name": "Straight-arm pulldown (cable)",
+      "equipment": "cable station, high pulley",
+      "category": "strength",
+      "pattern": "shoulder extension (pull, back)",
+      "muscles": [
+        "lats"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "High pulley with a bar or rope, slight hinge.",
+        "Arms nearly straight, sweep the handle down to your thighs.",
+        "Return slowly."
+      ],
+      "commonMistake": "Bending the elbows into a pushdown.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "straight-arm-pulldown",
+      "bodyArea": "back"
+    },
+    {
+      "id": "pullup",
+      "name": "Pull-up",
+      "equipment": "pull-up bar",
+      "category": "strength",
+      "pattern": "vertical pull (pull, back)",
+      "muscles": [
+        "lats",
+        "upper back",
+        "biceps"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Use the assisted machine or a band until you can do 5 good reps.",
+        "Hang with hands a bit wider than shoulders, then pull your chest toward the bar.",
+        "Lower all the way under control."
+      ],
+      "commonMistake": "Kicking and swinging.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "pullup",
+      "bodyArea": "back"
+    },
+    {
+      "id": "chinup",
+      "name": "Chin-up",
+      "equipment": "pull-up bar",
+      "category": "strength",
+      "pattern": "vertical pull (pull, back)",
+      "muscles": [
+        "lats",
+        "biceps"
+      ],
+      "warmupSet": true,
+      "cues": [
+        "Palms facing you, shoulder-width.",
+        "Pull until your chin passes the bar.",
+        "Lower all the way under control."
+      ],
+      "commonMistake": "Half reps.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "chinup",
+      "bodyArea": "back"
+    },
+    {
+      "id": "inverted-row",
+      "name": "Inverted row",
+      "equipment": "bar in a rack or Smith machine",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "upper back",
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Set a bar at waist height; hang under it, heels on the floor.",
+        "Body straight, pull your chest to the bar.",
+        "Lower slowly. Bend your knees to make it easier."
+      ],
+      "commonMistake": "Hips sagging.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "inverted-row",
+      "bodyArea": "back"
+    },
+    {
+      "id": "close-grip-pulldown",
+      "name": "Close-grip pulldown",
+      "equipment": "lat pulldown machine, close-grip handle",
+      "category": "strength",
+      "pattern": "vertical pull (pull, back)",
+      "muscles": [
+        "lats",
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Thighs under the pads, close-grip handle.",
+        "Pull to your upper chest, elbows down and close.",
+        "Return slowly to a full stretch."
+      ],
+      "commonMistake": "Leaning far back.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "close-grip-pulldown",
+      "bodyArea": "back"
+    },
+    {
+      "id": "db-shrug",
+      "name": "Shrug (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "shrug (pull, back)",
+      "muscles": [
+        "upper traps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Stand tall, a dumbbell in each hand.",
+        "Lift your shoulders straight up toward your ears.",
+        "Pause and lower slowly."
+      ],
+      "commonMistake": "Rolling the shoulders.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-shrug",
+      "bodyArea": "back"
+    },
+    {
+      "id": "barbell-shrug",
+      "name": "Shrug (barbell)",
+      "equipment": "barbell + plates",
+      "category": "strength",
+      "pattern": "shrug (pull, back)",
+      "muscles": [
+        "upper traps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Take the bar from the rack at thigh height.",
+        "Lift your shoulders straight up.",
+        "Pause and lower slowly."
+      ],
+      "commonMistake": "Bending the elbows to help.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "barbell-shrug",
+      "bodyArea": "back"
+    },
+    {
+      "id": "kb-row",
+      "name": "Row (kettlebell)",
+      "equipment": "kettlebell + bench",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "lats",
+        "upper back"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "One hand and knee on a bench, kettlebell hanging.",
+        "Row your elbow back past your body.",
+        "Lower slowly; switch sides."
+      ],
+      "commonMistake": "Twisting the torso.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "kb-row",
+      "bodyArea": "back"
+    },
+    {
+      "id": "smith-row",
+      "name": "Bent-over row (Smith machine)",
+      "equipment": "Smith machine",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, back)",
+      "muscles": [
+        "upper back",
+        "lats"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hinge to about 45° with a flat back.",
+        "Row the bar to your lower ribs.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Standing up between reps.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "smith-row",
+      "bodyArea": "back"
+    },
+    {
+      "id": "band-pull-apart",
+      "name": "Band pull-apart",
+      "equipment": "resistance band",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, shoulders)",
+      "muscles": [
+        "rear shoulders",
+        "upper back"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hold a band at shoulder height, arms straight.",
+        "Pull it apart until it touches your chest.",
+        "Return slowly."
+      ],
+      "commonMistake": "Shrugging up.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "band-pull-apart",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "db-lateral-raise",
+      "name": "Lateral raise (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "raise (push, shoulders)",
+      "muscles": [
+        "side of shoulders"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Light dumbbells at your sides, slight lean forward.",
+        "Raise your arms out to shoulder height, elbows soft.",
+        "Lower over about two seconds."
+      ],
+      "commonMistake": "Swinging; this lift needs light weights.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-lateral-raise",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "cable-lateral-raise",
+      "name": "Lateral raise (cable)",
+      "equipment": "cable station, low pulley",
+      "category": "strength",
+      "pattern": "raise (push, shoulders)",
+      "muscles": [
+        "side of shoulders"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Stand side-on to the pulley; handle in the far hand.",
+        "Raise your arm out to shoulder height, elbow soft.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Leaning away to cheat the weight up.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-lateral-raise",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "reverse-pec-deck",
+      "name": "Reverse fly (machine)",
+      "equipment": "pec deck / fly machine",
+      "category": "strength",
+      "pattern": "reverse fly (pull, shoulders)",
+      "muscles": [
+        "rear shoulders",
+        "upper back"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Face the pad, handles at shoulder height.",
+        "Sweep your arms back in an arc.",
+        "Return slowly."
+      ],
+      "commonMistake": "Shrugging the shoulders.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "reverse-pec-deck",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "db-rear-delt-fly",
+      "name": "Rear-delt fly (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "reverse fly (pull, shoulders)",
+      "muscles": [
+        "rear shoulders",
+        "upper back"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hinge forward with a flat back, or lie face-down on an incline bench.",
+        "Raise the dumbbells out to the sides, elbows soft.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Rowing instead of flying.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-rear-delt-fly",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "face-pull",
+      "name": "Face pull (cable)",
+      "equipment": "cable station + rope",
+      "category": "strength",
+      "pattern": "horizontal pull (pull, shoulders)",
+      "muscles": [
+        "rear shoulders",
+        "upper back"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Rope at face height, thumbs toward you.",
+        "Pull toward your forehead, elbows high and wide.",
+        "Return slowly."
+      ],
+      "commonMistake": "Pulling down to your chest.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "face-pull",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "db-front-raise",
+      "name": "Front raise (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "raise (push, shoulders)",
+      "muscles": [
+        "front of shoulders"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Light dumbbells in front of your thighs.",
+        "Raise to shoulder height, arms nearly straight.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Leaning back.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-front-raise",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "arnold-press",
+      "name": "Arnold press (dumbbells)",
+      "equipment": "dumbbells + bench",
+      "category": "strength",
+      "pattern": "vertical push (push, shoulders)",
+      "muscles": [
+        "front and side of shoulders",
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Seated, dumbbells at chin height, palms facing you.",
+        "Press up while turning your palms to face forward.",
+        "Reverse on the way down."
+      ],
+      "commonMistake": "Rushing the turn.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "arnold-press",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "smith-shoulder-press",
+      "name": "Shoulder press (Smith machine)",
+      "equipment": "Smith machine + bench",
+      "category": "strength",
+      "pattern": "vertical push (push, shoulders)",
+      "muscles": [
+        "front of shoulders",
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Bench upright under the bar; bar starts at chin height.",
+        "Press straight up.",
+        "Lower to chin height."
+      ],
+      "commonMistake": "Lowering the bar behind the neck.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "smith-shoulder-press",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "pike-pushup",
+      "name": "Pike push-up",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "vertical push (push, shoulders)",
+      "muscles": [
+        "front of shoulders",
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hands and feet on the floor, hips high in an upside-down V.",
+        "Bend your elbows to bring your head toward the floor between your hands.",
+        "Push back up."
+      ],
+      "commonMistake": "Letting the hips drop into a normal push-up.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "pike-pushup",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "band-lateral-raise",
+      "name": "Lateral raise (band)",
+      "equipment": "resistance band",
+      "category": "strength",
+      "pattern": "raise (push, shoulders)",
+      "muscles": [
+        "side of shoulders"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Stand on the band, handles at your sides.",
+        "Raise your arms out to shoulder height.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Shrugging.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "band-lateral-raise",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "kb-press",
+      "name": "Overhead press (kettlebell)",
+      "equipment": "kettlebell",
+      "category": "strength",
+      "pattern": "vertical push (push, shoulders)",
+      "muscles": [
+        "front of shoulders",
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Kettlebell resting on your forearm at shoulder height.",
+        "Brace and press straight up.",
+        "Lower under control; switch sides."
+      ],
+      "commonMistake": "Leaning away from the bell.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "kb-press",
+      "bodyArea": "shoulders"
+    },
+    {
+      "id": "db-curl",
+      "name": "Biceps curl (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Dumbbells at your sides, palms forward.",
+        "Curl up without moving your elbows forward.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Swinging the body.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "hammer-curl",
+      "name": "Hammer curl (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps",
+        "forearms"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Palms facing each other.",
+        "Curl up, elbows still.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Swinging.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "hammer-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "barbell-curl",
+      "name": "Biceps curl (barbell)",
+      "equipment": "barbell",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Shoulder-width grip, palms up.",
+        "Curl to your chest, elbows by your sides.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Leaning back to start the bar moving.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "barbell-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "ez-bar-curl",
+      "name": "Biceps curl (EZ bar)",
+      "equipment": "EZ bar",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Grip the angled parts of the bar.",
+        "Curl up, elbows still.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Swinging.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "ez-bar-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "cable-curl",
+      "name": "Biceps curl (cable)",
+      "equipment": "cable station, low pulley",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Low pulley, bar or rope.",
+        "Curl up, elbows by your sides.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Stepping too close so there's no tension at the bottom.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "preacher-curl",
+      "name": "Preacher curl",
+      "equipment": "preacher bench + EZ bar or dumbbell",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Armpits snug on the pad.",
+        "Curl up, then lower until your arms are nearly straight.",
+        "Control the bottom; don't drop into it."
+      ],
+      "commonMistake": "Letting the weight yank the elbow straight.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "preacher-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "incline-db-curl",
+      "name": "Incline curl (dumbbells)",
+      "equipment": "dumbbells + adjustable bench",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Sit back on a bench at about 45°, arms hanging.",
+        "Curl up without bringing the elbows forward.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Going too heavy for the stretch position.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "incline-db-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "band-curl",
+      "name": "Biceps curl (band)",
+      "equipment": "resistance band",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Stand on the band, handles at your sides.",
+        "Curl up, elbows still.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Letting the band snap down.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "band-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "concentration-curl",
+      "name": "Concentration curl",
+      "equipment": "one dumbbell + bench",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Sit, elbow braced on the inside of your thigh.",
+        "Curl up, pause.",
+        "Lower slowly; switch sides."
+      ],
+      "commonMistake": "Using the shoulder to lift.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "concentration-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "cable-pushdown",
+      "name": "Triceps pushdown (cable)",
+      "equipment": "cable station, high pulley",
+      "category": "strength",
+      "pattern": "elbow extension (push, arms)",
+      "muscles": [
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "High pulley with a rope or bar, elbows by your sides.",
+        "Push down until your arms are straight.",
+        "Return slowly to about 90°."
+      ],
+      "commonMistake": "Elbows drifting forward.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-pushdown",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "overhead-cable-extension",
+      "name": "Overhead triceps extension (cable)",
+      "equipment": "cable station + rope",
+      "category": "strength",
+      "pattern": "elbow extension (push, arms)",
+      "muscles": [
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Face away from the pulley, rope behind your head.",
+        "Straighten your arms overhead.",
+        "Return slowly; elbows stay pointing forward."
+      ],
+      "commonMistake": "Flaring the elbows wide.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "overhead-cable-extension",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "db-overhead-extension",
+      "name": "Overhead triceps extension (dumbbell)",
+      "equipment": "one dumbbell",
+      "category": "strength",
+      "pattern": "elbow extension (push, arms)",
+      "muscles": [
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hold one dumbbell overhead with both hands; sit if you like.",
+        "Lower it behind your head.",
+        "Straighten your arms."
+      ],
+      "commonMistake": "Arching the lower back.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-overhead-extension",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "ez-skullcrusher",
+      "name": "Lying triceps extension (EZ bar)",
+      "equipment": "EZ bar + bench",
+      "category": "strength",
+      "pattern": "elbow extension (push, arms)",
+      "muscles": [
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie on a bench, bar over your forehead.",
+        "Bend only at the elbows to lower it toward your head.",
+        "Straighten your arms."
+      ],
+      "commonMistake": "Moving the upper arms.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "ez-skullcrusher",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "bench-dip",
+      "name": "Bench dip",
+      "equipment": "bench or sturdy chair",
+      "category": "strength",
+      "pattern": "elbow extension (push, arms)",
+      "muscles": [
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hands on the bench edge, feet on the floor, knees bent.",
+        "Lower until your elbows are about 90°.",
+        "Push back up."
+      ],
+      "commonMistake": "Going deep enough to strain the front of the shoulder.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "bench-dip",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "db-kickback",
+      "name": "Triceps kickback (dumbbell)",
+      "equipment": "one dumbbell + bench",
+      "category": "strength",
+      "pattern": "elbow extension (push, arms)",
+      "muscles": [
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "One hand and knee on a bench, upper arm along your side.",
+        "Straighten your elbow behind you.",
+        "Lower slowly; switch sides."
+      ],
+      "commonMistake": "Swinging the upper arm.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "db-kickback",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "band-pushdown",
+      "name": "Triceps pushdown (band)",
+      "equipment": "resistance band with door anchor",
+      "category": "strength",
+      "pattern": "elbow extension (push, arms)",
+      "muscles": [
+        "triceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Anchor high, elbows by your sides.",
+        "Push down until your arms are straight.",
+        "Return slowly."
+      ],
+      "commonMistake": "Elbows drifting.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "band-pushdown",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "close-grip-pushup",
+      "name": "Close-grip push-up",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "horizontal push (push, arms)",
+      "muscles": [
+        "triceps",
+        "chest"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hands under your shoulders.",
+        "Lower with elbows close to your sides.",
+        "Push up. From the knees is fine."
+      ],
+      "commonMistake": "Elbows flaring.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "close-grip-pushup",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "wrist-curl",
+      "name": "Wrist curl (dumbbells)",
+      "equipment": "dumbbells + bench",
+      "category": "strength",
+      "pattern": "wrist flexion (arms)",
+      "muscles": [
+        "forearms"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Forearms on your thighs, palms up, wrists past your knees.",
+        "Curl the weights up with your wrists.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Too heavy, so the forearms lift.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "wrist-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "reverse-curl",
+      "name": "Reverse curl (EZ bar)",
+      "equipment": "EZ bar or dumbbells",
+      "category": "strength",
+      "pattern": "elbow flexion (pull, arms)",
+      "muscles": [
+        "forearms",
+        "biceps"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Palms down, shoulder-width grip.",
+        "Curl up, elbows still.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Swinging.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "reverse-curl",
+      "bodyArea": "arms"
+    },
+    {
+      "id": "side-plank",
+      "name": "Side plank (knees down if needed)",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "anti-lateral flexion (core)",
+      "muscles": [
+        "sides of the stomach"
+      ],
+      "warmupSet": false,
+      "dose": "2 × 15–30 s per side",
+      "cues": [
+        "Elbow under your shoulder, body straight from head to feet or knees.",
+        "Lift your hips and hold.",
+        "Breathe normally; switch sides."
+      ],
+      "commonMistake": "Hips sagging toward the floor.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "side-plank",
+      "bodyArea": "core"
+    },
+    {
+      "id": "cable-crunch",
+      "name": "Cable crunch",
+      "equipment": "cable station, high pulley + rope",
+      "category": "strength",
+      "pattern": "trunk flexion (core)",
+      "muscles": [
+        "stomach"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Kneel facing the pulley, rope by your head.",
+        "Curl your ribs toward your hips.",
+        "Return slowly; hips stay still."
+      ],
+      "commonMistake": "Sitting back with the hips instead of curling.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-crunch",
+      "bodyArea": "core"
+    },
+    {
+      "id": "pallof-press",
+      "name": "Pallof press (cable)",
+      "equipment": "cable station",
+      "category": "strength",
+      "pattern": "anti-rotation (core)",
+      "muscles": [
+        "stomach",
+        "sides of the stomach"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Stand side-on to a chest-height pulley, handle at your chest.",
+        "Press it straight out and hold for two seconds without turning.",
+        "Return; switch sides."
+      ],
+      "commonMistake": "Letting the cable turn you.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "pallof-press",
+      "bodyArea": "core"
+    },
+    {
+      "id": "band-pallof-press",
+      "name": "Pallof press (band)",
+      "equipment": "resistance band with door anchor",
+      "category": "strength",
+      "pattern": "anti-rotation (core)",
+      "muscles": [
+        "stomach",
+        "sides of the stomach"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Anchor at chest height, stand side-on.",
+        "Press the band straight out and hold.",
+        "Return; switch sides."
+      ],
+      "commonMistake": "Twisting toward the anchor.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "band-pallof-press",
+      "bodyArea": "core"
+    },
+    {
+      "id": "hanging-knee-raise",
+      "name": "Hanging knee raise",
+      "equipment": "pull-up bar",
+      "category": "strength",
+      "pattern": "hip flexion (core)",
+      "muscles": [
+        "stomach",
+        "hip flexors"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hang from the bar, shoulders active.",
+        "Raise your knees toward your chest, curling your pelvis.",
+        "Lower slowly without swinging."
+      ],
+      "commonMistake": "Swinging to get momentum.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "hanging-knee-raise",
+      "bodyArea": "core"
+    },
+    {
+      "id": "captains-chair-knee-raise",
+      "name": "Knee raise (captain's chair)",
+      "equipment": "dip station with back pad",
+      "category": "strength",
+      "pattern": "hip flexion (core)",
+      "muscles": [
+        "stomach",
+        "hip flexors"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Forearms on the pads, back against the pad.",
+        "Raise your knees toward your chest.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Arching off the back pad.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "captains-chair-knee-raise",
+      "bodyArea": "core"
+    },
+    {
+      "id": "cable-woodchop",
+      "name": "Woodchop (cable)",
+      "equipment": "cable station",
+      "category": "strength",
+      "pattern": "rotation (core)",
+      "muscles": [
+        "sides of the stomach"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Pulley high, stand side-on, both hands on the handle.",
+        "Pull diagonally down across your body, turning from your trunk and hips.",
+        "Return slowly; switch sides."
+      ],
+      "commonMistake": "Doing it all with the arms.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "cable-woodchop",
+      "bodyArea": "core"
+    },
+    {
+      "id": "reverse-crunch",
+      "name": "Reverse crunch",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "trunk flexion (core)",
+      "muscles": [
+        "stomach"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie on your back, knees bent at 90°.",
+        "Curl your hips off the floor toward your ribs.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Swinging the legs.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "reverse-crunch",
+      "bodyArea": "core"
+    },
+    {
+      "id": "crunch",
+      "name": "Crunch",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "trunk flexion (core)",
+      "muscles": [
+        "stomach"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie on your back, knees bent, hands at your temples.",
+        "Curl your shoulders off the floor.",
+        "Lower slowly."
+      ],
+      "commonMistake": "Pulling on your neck.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "crunch",
+      "bodyArea": "core"
+    },
+    {
+      "id": "lying-leg-raise",
+      "name": "Lying leg raise",
+      "equipment": "bodyweight",
+      "category": "strength",
+      "pattern": "hip flexion (core)",
+      "muscles": [
+        "stomach",
+        "hip flexors"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Lie on your back, hands under your hips, legs straight or knees bent.",
+        "Raise your legs until your hips are at 90°.",
+        "Lower slowly, stopping before your lower back arches."
+      ],
+      "commonMistake": "Arching your lower back.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "lying-leg-raise",
+      "bodyArea": "core"
+    },
+    {
+      "id": "farmers-carry",
+      "name": "Farmer's carry (dumbbells)",
+      "equipment": "dumbbells",
+      "category": "strength",
+      "pattern": "carry (core)",
+      "muscles": [
+        "grip",
+        "upper back",
+        "core"
+      ],
+      "warmupSet": false,
+      "dose": "2–3 × 20–40 m",
+      "cues": [
+        "A heavy dumbbell in each hand.",
+        "Walk tall with short steps.",
+        "Set them down before your grip or posture fails."
+      ],
+      "commonMistake": "Leaning or shrugging.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "farmers-carry",
+      "bodyArea": "core"
+    },
+    {
+      "id": "suitcase-carry",
+      "name": "Suitcase carry (dumbbell)",
+      "equipment": "one dumbbell",
+      "category": "strength",
+      "pattern": "carry (core)",
+      "muscles": [
+        "sides of the stomach",
+        "grip"
+      ],
+      "warmupSet": false,
+      "dose": "2 × 20–40 m per side",
+      "cues": [
+        "One dumbbell in one hand.",
+        "Walk tall without leaning toward it.",
+        "Switch hands."
+      ],
+      "commonMistake": "Leaning toward the weight.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "suitcase-carry",
+      "bodyArea": "core"
+    },
+    {
+      "id": "kb-halo",
+      "name": "Kettlebell halo",
+      "equipment": "kettlebell",
+      "category": "strength",
+      "pattern": "rotation (core, shoulders)",
+      "muscles": [
+        "shoulders",
+        "stomach"
+      ],
+      "warmupSet": false,
+      "cues": [
+        "Hold a light kettlebell upside down by the horns.",
+        "Circle it slowly around your head.",
+        "Keep your ribs down; switch directions."
+      ],
+      "commonMistake": "Arching back.",
+      "stopSigns": [
+        "stop.cardiac",
+        "care.rhabdo",
+        "see.joint",
+        "note.statin"
+      ],
+      "imageId": "kb-halo",
+      "bodyArea": "core"
+    }
+  ]
 }
