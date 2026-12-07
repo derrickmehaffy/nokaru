@@ -2,7 +2,6 @@ import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/conf
 import { connectorUrl } from '../../../lib/connector-url';
 import { foodProfileOn } from '../../../lib/food-profile';
 import { offFakeOn } from '../../../lib/off-fake';
-import { pushupRungOn } from '../../../lib/pushup-rung';
 import { offContact } from '../../../services/off';
 
 /**
@@ -62,8 +61,7 @@ import { offContact } from '../../../services/off';
  * - `mcpRecipes`: Claude can create, edit and delete the user's own recipes (mcp-recipes.md §4), and
  *   `GET /api/me/claude-changes?include=recipes` lists those changes, with Undo;
  * - `pushupRung`: the profile stores the push-up ladder's surface with omit-keeps on PUT (profile.md
- *   `pushupRung`), so the app may send it. Only while NOKARU_PUSHUP_RUNG is set (on once the privacy
- *   lines are live); absent otherwise.
+ *   `pushupRung`), so the app may send it, and the connector can read and set it.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -93,9 +91,9 @@ export default {
       mcpRecipesArea: true,
       mcpWater: true,
       mcpRecipes: true,
+      pushupRung: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
-      ...(pushupRungOn() ? { pushupRung: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },

@@ -79,8 +79,7 @@ afterAll(async () => {
 /** Every read tool (a write tool needs the write scope and a `write` level, M7b). */
 // The main connector's read tools: workout_status is the gym connector's (mcp-live-gym.md §7)
 const READ_TOOLS = Object.entries(TOOL_AREAS)
-  // get_pushup_rung is listed only while NOKARU_PUSHUP_RUNG is on (tests/api/pushup-rung.test.ts)
-  .filter(([name, needs]) => !needs.write && name !== 'workout_status' && name !== 'get_pushup_rung')
+  .filter(([name, needs]) => !needs.write && name !== 'workout_status')
   .map(([name]) => name)
   .sort();
 /** The read tools a legacy grant sees: none whose areas are all outside its screen (NOT_IN_LEGACY, e.g. recipes). */
@@ -101,7 +100,7 @@ describe('the area table', () => {
   });
 
   it('effective levels: unknown areas and values are none; nothing exceeds its area’s highest; null is the legacy grant', () => {
-    expect(effectiveAreas({ meals: 'write', gym: 'write', made_up: 'read', weights: 'admin' }, false)).toEqual({ meals: 'write', gym: 'read' });
+    expect(effectiveAreas({ meals: 'write', steps: 'write', made_up: 'read', weights: 'admin' }, false)).toEqual({ meals: 'write', steps: 'read' });
     expect(effectiveAreas(null, false)).toEqual(legacyAreas(false));
     expect(effectiveAreas('nope', false)).toEqual({});
     const legacy = legacyAreas(false);

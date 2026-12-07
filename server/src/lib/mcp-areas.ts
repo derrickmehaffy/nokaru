@@ -1,5 +1,5 @@
 import { PER_USER_UIDS, type PerUserUid } from './per-user';
-import { PUSHUP_CONSENT_WORDING, PUSHUP_WRITE_LINE, pushupRungOn } from './pushup-rung';
+import { PUSHUP_CONSENT_WORDING, PUSHUP_WRITE_LINE } from './pushup-rung';
 
 /** The live gym types (mcp-live-gym.md §2–§3): owned, transient, not per-user (no sync, no Content API). */
 export const LIVE_SESSION = 'api::live-session.live-session';
@@ -25,7 +25,9 @@ export const AREAS = {
   meals: 'write',
   weights: 'write',
   days_off: 'write',
-  gym: 'read',
+  // profile.md `pushupRung`: `set_pushup_rung`, the one gym write on the main connector. A grant
+  // stored at read stays at read: write needs a fresh consent
+  gym: 'write',
   checkins: 'read',
   steps: 'read',
   // food-ideas.md, MCP parity: `log_water` (an insert, marked and undoable as a weigh-in). A grant
@@ -48,9 +50,9 @@ export type Area = keyof typeof AREAS;
 
 /**
  * The connectors (OAuth resources) a grant can be for (mcp-live-gym.md §7): the main one, and the
- * gym one ("Nokaru gym", voice logging). The highest level is **per connector**: `gym` is `write`
- * only on the gym connector, and it is the only area a gym grant ever holds. The main connector's
- * table is AREAS, unchanged.
+ * gym one ("Nokaru gym", voice logging). The highest level is **per connector**: `gym` is the only
+ * area a gym grant ever holds, up to write there. The main connector's table is AREAS, where `gym`'s
+ * write covers only `set_pushup_rung` (the live gym tools are listed on the gym connector alone).
  */
 export const CONNECTORS = ['main', 'gym'] as const;
 export type Connector = (typeof CONNECTORS)[number];
@@ -59,15 +61,11 @@ const CONNECTOR_AREAS: Record<Connector, Partial<Record<Area, Level>>> = { main:
 /** The connector a grant is for: its stored key, and the main one for anything else (every grant from before). */
 export const connectorOf = (value: unknown): Connector => (value === 'gym' ? 'gym' : 'main');
 /**
- * An area's highest level on a connector, or null when the connector never offers it. On the main
- * connector `gym` is `write` while NOKARU_PUSHUP_RUNG is on (profile.md `pushupRung`: its one write
- * tool, `set_pushup_rung`), else `read`. Existing grants keep what they stored: a raise above a
- * grant's ceiling still needs fresh consent (planAreaChange).
+ * An area's highest level on a connector, or null when the connector never offers it. Existing
+ * grants keep what they stored: a raise above a grant's ceiling still needs fresh consent
+ * (planAreaChange).
  */
-export const highestOn = (connector: Connector, area: Area): Level | null => {
-  if (connector === 'main' && area === 'gym' && pushupRungOn()) return 'write';
-  return CONNECTOR_AREAS[connector][area] ?? null;
-};
+export const highestOn = (connector: Connector, area: Area): Level | null => CONNECTOR_AREAS[connector][area] ?? null;
 
 /** Health-sensitive areas: `none` by default, never in a preset, raised one at a time. */
 export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body'];
@@ -120,7 +118,7 @@ export const ACTIVITY_CONSENT_VERSIONS: readonly string[] = [
   // draft-E (the 1.8 cut): one screen for #578 and #650; the write wording names water and recipes
   'draft-E-areas-2026-12-05',
   'draft-E-areas-write-2026-12-05',
-  // draft-F (profile.md `pushupRung`): the screen with the gym write line, only while NOKARU_PUSHUP_RUNG is on
+  // draft-F (profile.md `pushupRung`): draft-E's screen with the gym write line; the main screen's wording now
   PUSHUP_CONSENT_WORDING.areas,
   PUSHUP_CONSENT_WORDING.write,
 ];
@@ -170,7 +168,7 @@ export function legacyAreas(includeHealthConnect: boolean): Areas {
  * A grant's levels in effect: its stored `areas` when it has them, the legacy ones when it is null.
  * Unknown areas and values are dropped (so they are `none`), and no level exceeds its area's highest
  * **on the grant's connector**: a gym grant holds only `gym` (up to write), whatever is stored, and
- * is never a legacy grant (null reads as nothing); the main connector keeps `gym` at read.
+ * is never a legacy grant (null reads as nothing).
  */
 export function effectiveAreas(stored: unknown, includeHealthConnect: boolean, connector: Connector = 'main'): Areas {
   if (stored === null || stored === undefined) return connector === 'main' ? legacyAreas(includeHealthConnect) : {};
@@ -205,7 +203,7 @@ export const CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read' | 
   { key: 'meals', label: 'your food log (meals and saved meals)', highest: AREAS.meals, health: false },
   { key: 'weights', label: 'weight', highest: AREAS.weights, health: false },
   { key: 'days_off', label: 'days off', highest: AREAS.days_off, health: false },
-  { key: 'gym', label: 'workouts (gym sessions, activities) and gyms', highest: AREAS.gym, health: false },
+  { key: 'gym', label: 'workouts (gym sessions, activities) and gyms', highest: AREAS.gym, health: false, writeLine: PUSHUP_WRITE_LINE },
   { key: 'checkins', label: 'weekly check-ins', highest: AREAS.checkins, health: false },
   { key: 'steps', label: 'steps', highest: AREAS.steps, health: false },
   { key: 'water', label: 'water', highest: AREAS.water, health: false },
@@ -223,14 +221,10 @@ export const CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read' | 
 ];
 
 /**
- * The main connector's consent screen as served now: CONSENT_AREAS, and while NOKARU_PUSHUP_RUNG is
- * on, `gym` up to write with its write line (profile.md `pushupRung`). Read on every request.
+ * The wording versions the main screen is logged with: draft-F (profile.md `pushupRung`), draft-E's
+ * screen with the gym write line, over the plugin's own draft-E pair.
  */
-export const mainConsentAreas = (): typeof CONSENT_AREAS =>
-  pushupRungOn() ? CONSENT_AREAS.map((a) => (a.key === 'gym' ? { ...a, highest: 'write' as const, writeLine: PUSHUP_WRITE_LINE } : a)) : CONSENT_AREAS;
-
-/** The wording versions the main screen is logged with now: draft-F while NOKARU_PUSHUP_RUNG is on, else the plugin's. */
-export const mainConsentWording = (): { areas: string; write: string } | null => (pushupRungOn() ? { ...PUSHUP_CONSENT_WORDING } : null);
+export const mainConsentWording = (): { areas: string; write: string } => ({ ...PUSHUP_CONSENT_WORDING });
 
 /**
  * The gym connector's consent screen (mcp-live-gym.md §7): one area, `gym`, which defaults to none

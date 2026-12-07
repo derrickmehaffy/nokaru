@@ -11,7 +11,6 @@ import { DayOffInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEnt
 import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type WaterAnswer, type WriteAnswer } from './owned';
-import { pushupRungOn } from './pushup-rung';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 import { recipeWriters } from './mcp-recipe-write';
 
@@ -100,7 +99,7 @@ export const TOOL_WRITERS = {
   create_recipe: { method: 'createRecipe', area: 'recipes' },
   update_recipe: { method: 'updateRecipe', area: 'recipes' },
   delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
-  // profile.md `pushupRung`: the first gym write on the main connector, only while NOKARU_PUSHUP_RUNG is on
+  // profile.md `pushupRung`: the one gym write on the main connector
   set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
 } as const satisfies Record<string, { method: keyof OwnedWriters; area: Area }>;
 type WriteTool = keyof typeof TOOL_WRITERS;
@@ -408,7 +407,6 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
      */
     async setPushupRung(input): Promise<PushupRungAnswer> {
       must('gym');
-      if (!pushupRungOn()) throw notAllowed();
       const parsed = PushupRungSchema.safeParse(input?.rung);
       if (!parsed.success) throw new ToolError(`The surface must be one of ${PUSHUP_RUNGS.join(', ')}. Nothing was saved.`);
       const rung = parsed.data;

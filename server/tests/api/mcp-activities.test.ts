@@ -57,8 +57,8 @@ it('the allowlist holds the plugin’s current per-area wording versions, and ev
   expect(ACTIVITY_CONSENT_VERSIONS).toEqual(expect.arrayContaining([CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION]));
   // draft-B named activities first; draft-C added the Recipes row (mcp-recipes.md §1); draft-C-12-03
   // (water) and draft-D (recipes) were never served; draft-E is the 1.8 cut's screen; draft-F is
-  // draft-E's with the gym write line, served only while NOKARU_PUSHUP_RUNG is on (profile.md
-  // `pushupRung`). Nothing else
+  // draft-E's with the gym write line, the main screen's wording now (profile.md `pushupRung`).
+  // Nothing else
   expect([...ACTIVITY_CONSENT_VERSIONS].sort()).toEqual([
     'draft-B-areas-2026-12-01',
     'draft-B-areas-write-2026-12-01',

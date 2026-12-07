@@ -34,6 +34,6 @@ describe('levelsFromForm', () => {
     const out = levelsFromForm({ area_hurt_reports: 'write', include_health_connect: '1' }, areas, 'allow_all', WRITE_OFFER);
     for (const a of areas.filter((x) => !x.health)) expect(out[a.key]).toBe(a.highest);
     expect(out).toMatchObject({ hurt_reports: 'none', health_connect: 'read' });
-    expect(levelsFromForm({ area_weights: 'write', area_gym: 'write' }, areas, 'allow_custom', WRITE_OFFER)).toMatchObject({ weights: 'write', gym: 'none' });
+    expect(levelsFromForm({ area_weights: 'write', area_steps: 'write' }, areas, 'allow_custom', WRITE_OFFER)).toMatchObject({ weights: 'write', steps: 'none' });
   });
 });
