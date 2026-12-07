@@ -8,6 +8,7 @@
  * The real web app would use an HttpOnly cookie instead (docs/server-proposal.md).
  */
 import { dailyWeighIns } from '@nokaru/shared/trend';
+import { computeTargets, type TargetInput } from '@nokaru/shared/targets';
 import { localToday } from './dates';
 import type { Dataset, Meal, StepsDay, WaterDay, WeighIn, Workout } from './types';
 
@@ -79,15 +80,17 @@ const num = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFin
 const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
 
 export async function loadLocal(): Promise<Dataset> {
-  const [me, mealRows, weightRows, stepRows, waterRows, workoutRows, offRows] = await Promise.all([
-    get<Record<string, unknown>>('/api/me'),
+  const [me, mealRows, weightRows, stepRows, waterRows, workoutRows, offRows, gymRows] = await Promise.all([
+    get<{ user?: Record<string, unknown>; profile?: Record<string, unknown> | null }>('/api/me'),
     pullAll('meal-entries'),
     pullAll('weight-entries'),
     pullAll('daily-steps'),
     pullAll('water-entries'),
     pullAll('workout-sessions'),
     pullAll('day-offs'),
+    pullAll('gyms').catch(() => [] as Row[]),
   ]);
+  const gymNames = new Map(gymRows.map((g) => [g.documentId, str(g.name, 'Your gym')]));
 
   const meals: Meal[] = mealRows.map((r) => ({
     id: r.documentId,
@@ -129,6 +132,7 @@ export async function loadLocal(): Promise<Dataset> {
     waterByDay.set(d, { localDate: d, totalMl: held.totalMl + num(r.amountMl), drinks: held.drinks + 1 });
   }
 
+  const CARDIO_LABEL: Record<string, string> = { warmup: 'Warm-up', finisher: 'Finisher', incline_walk: 'Incline walk' };
   const workouts: Workout[] = workoutRows.map((r) => ({
     id: r.documentId,
     localDate: str(r.localDate),
@@ -136,31 +140,45 @@ export async function loadLocal(): Promise<Dataset> {
     endedAt: (r.endedAt as string | null) ?? null,
     sequenceNo: num(r.sequenceNo, 1),
     planWeek: num(r.planWeek, 1),
-    gymName: 'Your gym',
+    gymName: gymNames.get(str(r.gymId)) ?? 'Your gym',
     sets: Array.isArray(r.sets) ? (r.sets as Workout['sets']) : [],
-    cardio: [],
+    cardio: (Array.isArray(r.cardio) ? (r.cardio as { kind?: string; minutes?: number; inclinePct?: number | null }[]) : []).map((c) => ({
+      kind: c.kind === 'warmup' ? 'warmup' : 'finisher',
+      equipment: `${CARDIO_LABEL[str(c.kind)] ?? 'Cardio'}${typeof c.inclinePct === 'number' ? ` at ${c.inclinePct}%` : ''}`,
+      minutes: num(c.minutes),
+    })),
     effort: typeof r.effort === 'number' ? r.effort : null,
     notes: (r.notes as string | null) ?? null,
     deletedAt: null,
   }));
 
-  const profile = (me.profile ?? me) as Record<string, unknown>;
-  const targets = (profile.targets ?? {}) as Record<string, unknown>;
+  // GET /api/me answers { user, role, profile } (profile.md); profile is null before setup.
+  const user = me.user ?? {};
+  const profile = me.profile ?? {};
+  // Targets as the app works them out: the manual override if set, else computeTargets (targets-v2.md).
+  const latestKg = weighIns.length ? weighIns[weighIns.length - 1].weightKg : num(profile.startWeightKg, 0);
+  let computed: { calories: number; proteinG: number } | null = null;
+  try {
+    if (profile.birthDate && profile.heightCm && latestKg) computed = computeTargets({ ...(profile as object), weightKg: latestKg } as unknown as TargetInput);
+  } catch {
+    computed = null;
+  }
 
   return {
     origin: { kind: 'local', url: 'local Strapi (proxied)' },
     today: localToday(),
     profile: {
-      displayName: str(me.name, str(me.email, 'You')),
-      email: str(me.email),
-      units: profile.units === 'lb' ? 'lb' : 'kg',
-      timeZone: str(profile.timeZone, 'UTC'),
+      displayName: str(user.name, str(user.email, 'You')),
+      email: str(user.email),
+      units: profile.units === 'imperial' ? 'lb' : 'kg',
+      timeZone: str(profile.timezone, 'UTC'),
     },
     targets: {
-      calories: num(targets.calories, num(profile.calorieTarget, 1800)),
-      proteinG: num(targets.proteinG, num(profile.proteinTargetG, 100)),
-      steps: num(profile.stepGoal, 8000),
-      waterMl: num(profile.waterGoalMl, 2000),
+      calories: num(profile.calorieTarget, computed?.calories ?? 1800),
+      proteinG: num(profile.proteinTargetG, computed?.proteinG ?? 100),
+      steps: num(profile.stepsTarget, num(profile.stepRampCap, 8000)),
+      // The app's default water goal is 64 fl oz (water.md).
+      waterMl: num(profile.waterGoalMl, 1893),
       goalWeightKg: num(profile.goalWeightKg, 0),
     },
     meals,

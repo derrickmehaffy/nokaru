@@ -63,10 +63,14 @@ so the prototype can't reach production or a real account.
 - **The Plan page saves nothing.** Both builders live in the tab's memory; "Send to the app" and "Use
   in the app" are disabled, since those need new server types (`docs/server-proposal.md`).
 - **Local-server mode is read-only, and partial:**
-  - it reads meals, weigh-ins, steps, water, workouts, days off and `/api/me`;
-  - target field names are guessed defensively and may need adjusting;
-  - the gym name and cardio blocks aren't mapped yet;
-  - two-step sign-in isn't supported.
+  - it reads meals, weigh-ins, steps, water, workouts, gyms, days off and `/api/me`, mapped to the
+    shared schemas' field names;
+  - targets come from the profile's own numbers, or `computeTargets` when it has none, as in the
+    app;
+  - figures always show in kg, even for an account set to imperial;
+  - two-step sign-in isn't supported;
+  - **it hasn't yet been tried against a running local server**: an approved `@example.test`
+    Member account is needed for that.
 
 ## Design choices
 
