@@ -16,6 +16,10 @@ It ships as two PRs, probably just after v1.3.0:
 
 ## 1. The permission model
 
+> **1.9 ([`mcp-one-connector.md`](mcp-one-connector.md)):** one connector, with levels set in the
+> app. `gym` goes up to `write` on the main connector, every area is reachable up to its highest
+> level from the app with step-up, and new connections start at that contract's §2 levels.
+
 Each connection (an `mcp-grant`) has **one level per area: `none`, `read` or `write`**.
 - **Write implies read.**
 - **An area the grant doesn't list is `none`.** So is any area added later, until the user picks
@@ -68,6 +72,13 @@ validated against the fixed table above on every write:
 least one area is `write`, and the consent screen shows it.
 
 ## 2. Consent and changes (security conditions 1 and 5)
+
+> **1.9 ([`mcp-one-connector.md`](mcp-one-connector.md) §3–§4):**
+> - The consented ceiling (2.2) is replaced by Security's (b) 1–7. The consent screen sets no
+>   levels, and `reconsent_required` goes away.
+> - Every tool is listed, and a call to an off area gets one fixed message (it replaces 2.4's
+>   hidden tools).
+> - Step-up, the audit, lowering at once and the health-area rules are unchanged.
 
 **Requirements:**
 1. **Area levels live on the grant and are checked on every call.** The token's scope is the

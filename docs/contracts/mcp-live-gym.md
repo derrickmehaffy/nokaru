@@ -181,7 +181,7 @@ a small pure function (`projectLive` in `@nokaru/shared`). It works only on the 
 
 ## 6. The tools
 
-They're on a **separate connector** (§7), and each needs `gym: write` (`workout_status`: `gym: read`).
+They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-one-connector.md`](mcp-one-connector.md)), and each needs `gym: write` (`workout_status`: `gym: read`).
 
 | Tool | Input | Does | Annotations |
 |---|---|---|---|
@@ -218,6 +218,11 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   most one insert. The target is well under 300 ms.
 
 ## 7. A separate grant for voice
+
+> **Superseded in 1.9 ([`mcp-one-connector.md`](mcp-one-connector.md)):**
+> - The four tools move to the main connector under `gym: write`, with every limit in §6 and §8.
+> - This connector takes no new grants. Its existing grants work until the cutoff (30 days after
+>   promotion), and their write isn't carried over.
 
 - **A second connector**, "Nokaru gym" at `/api/fitness/gym/mcp`. It's its own OAuth resource, so a
   token for one connector is refused at the other (tokens are already bound to their resource).
