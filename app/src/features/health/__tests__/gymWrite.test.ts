@@ -158,6 +158,42 @@ describe('when', () => {
     expect(writes).toEqual([]);
   });
 
+  it('revoked, a session finished, then turned on again: that session is never written (QA 1 on #730)', async () => {
+    // On at 10:00; access revoked in Health Connect, but the switch is still on until it's shown
+    setGymWriteOn(true, '2026-12-07T10:00:00.000Z');
+    granted = false;
+    saveSession(db, draft(1, { startedAt: '2026-12-07T10:20:00.000Z', endedAt: '2026-12-07T10:54:00.000Z' }));
+    await writeGymSessions(db);
+    expect(writes).toEqual([]);
+    expect(Object.keys(readGymWriteState().mine)).toEqual([UUID(1)]); // marked, v 0
+    // The switch shows it as off, then the user turns it on again at 10:57 and allows
+    setGymWriteOn(false);
+    setGymWriteOn(true, '2026-12-07T10:57:00.000Z');
+    granted = true;
+    await writeGymSessions(db);
+    expect(writes).toEqual([]);
+    expect(readGymWriteState().mine).toEqual({}); // dropped, never written
+    // A session started after re-enabling is written
+    saveSession(db, draft(2, { startedAt: '2026-12-07T11:00:00.000Z', endedAt: '2026-12-07T11:40:00.000Z' }));
+    await writeGymSessions(db);
+    expect(writes.map((w) => w.clientId)).toEqual([UUID(2)]);
+  });
+
+  it('off then on keeps the upserts and delete of a session already written before', async () => {
+    setGymWriteOn(true, '2026-12-07T10:00:00.000Z');
+    saveSession(db, draft(1, { startedAt: '2026-12-07T10:20:00.000Z', endedAt: '2026-12-07T10:54:00.000Z' }));
+    await writeGymSessions(db);
+    expect(writes).toHaveLength(1);
+    setGymWriteOn(false);
+    setGymWriteOn(true, '2026-12-07T12:00:00.000Z');
+    patch(UUID(1), { endedAt: '2026-12-07T11:00:00.000Z', updatedAt: '2026-12-07T20:00:00.000Z' });
+    await writeGymSessions(db);
+    expect(writes.map((w) => w.endTime)).toEqual(['2026-12-07T10:54:00.000Z', '2026-12-07T11:00:00.000Z']);
+    patch(UUID(1), { deletedAt: '2026-12-07T21:00:00.000Z', updatedAt: '2026-12-07T21:00:00.000Z' });
+    await writeGymSessions(db);
+    expect(deletes).toEqual([[UUID(1)]]);
+  });
+
   it('a pulled session this device did not create is never written', async () => {
     setGymWriteOn(true);
     db.insert(workoutSessions)

@@ -11,6 +11,8 @@
  * a cardio-only session too (its cardio blocks are inside it, never written on their own: the
  * contract's one record per session, so Nokaru never writes two records of its own that overlap).
  *
+ * A "mine" id never written (v 0) whose session started before the switch was last turned on
+ * (`onSince`) is dropped unwritten; one already written keeps its upserts and its delete.
  * Runs only while the setting is on and WRITE_EXERCISE is held: offline too, as these are local
  * Health Connect calls. A failure (revoked, Health Connect gone) ends the pass quietly, logging
  * only the error's kind; the next pass retries. Single-flight: a call during a pass runs one more.
@@ -47,9 +49,10 @@ export function writeGymSessions(db: Db): Promise<void> {
 const ms = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : NaN);
 
 async function pass(db: Db): Promise<void> {
-  const { on, mine } = readGymWriteState();
+  const { on, onSince, mine } = readGymWriteState();
   const ids = Object.keys(mine);
-  if (!on || ids.length === 0) return;
+  if (!on || !onSince || ids.length === 0) return;
+  const since = Date.parse(onSince);
   if (!(await hasExerciseWritePermission())) return;
   try {
     for (const id of ids) {
@@ -65,8 +68,15 @@ async function pass(db: Db): Promise<void> {
         dropMine(id);
         continue;
       }
-      if (row.endedAt == null || row.updatedAt === entry.src) continue;
       const start = ms(row.startedAt);
+      // Never written and started before the switch was last turned on: dropped, never written. It
+      // was marked while access was revoked (the switch still on until shown) or before an off and
+      // on; the copy promises only sessions started after turning it on (QA 1 on #730).
+      if (entry.v === 0 && !(start >= since)) {
+        dropMine(id);
+        continue;
+      }
+      if (row.endedAt == null || row.updatedAt === entry.src) continue;
       const end = ms(row.endedAt);
       if (!(Number.isFinite(start) && Number.isFinite(end) && end > start)) {
         if (entry.v > 0) await deleteGymRecords([id]);
