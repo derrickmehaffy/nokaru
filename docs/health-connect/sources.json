@@ -904,13 +904,13 @@
         "DistanceRecord and TotalCaloriesBurnedRecord over the same short activity intervals (observed 2026-12-04)",
         "ActiveCaloriesBurnedRecord: not seen, although the permission is granted (observed 2026-12-04)",
         "OxygenSaturationRecord: not seen, although the permission is granted (observed 2026-12-04)",
-        "ExerciseSessionRecord: none written, including on a day with a gym session; heart rate stayed at one a minute (observed 2026-12-05; a workout started on the device is not yet checked, zepp-observed.md section 4)",
+        "ExerciseSessionRecord: none written, including on a day with a gym session; heart rate stayed at one a minute (observed, second pass; a workout started on the device is not yet checked, zepp-observed.md section 4)",
         "WeightRecord (press)",
         "BloodPressureRecord (press, unverified)"
       ],
       "reads": [],
       "granularity": "Observed 2026-12-04 on one device: heart rate about one sample a minute, one record per sample; HRV and respiratory rate about one a minute during sleep; steps in 10-minute buckets. See zepp-observed.md.",
-      "latency": "Writes when the band syncs to the Zepp app over Bluetooth, periodically or when Zepp is opened (community): minutes to hours. On first link it backfills everything the device holds in one burst (observed 2026-12-04). Day-to-day it writes in batches a few hours apart: heart rate and steps typically arrive about two to three hours after the minute they describe, from under half an hour up to about six hours (observed 2026-12-05).",
+      "latency": "Writes when the band syncs to the Zepp app over Bluetooth, periodically or when Zepp is opened (community): minutes to hours. On first link it backfills everything the device holds in one burst (observed 2026-12-04). Day-to-day it writes in batches a few hours apart: heart rate and steps typically arrive about two to three hours after the minute they describe, from under half an hour up to about six hours (observed, second pass).",
       "quirks": [
         "press (Jan 2025): up to 26 data types, all or per-type, under Profile > 3rd-party account linking > Health Connect",
         "press/community: write-only; Zepp reads nothing from Health Connect",

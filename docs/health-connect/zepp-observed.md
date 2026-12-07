@@ -10,10 +10,10 @@ This page records what the Zepp app wrote to Health Connect on one real phone, a
   - Health Connect's own export file showed the record types, their fields and their spacing.
 - **Structure only:** no values, times or dates from the data appear here.
 - **Labels:**
-  - **observed:** seen directly in this check, on one device with about two days of data.
+  - **observed:** seen directly in this check, on one device with a short history of data.
   - **vendor-doc**, **review**, **inference:** as in the rest of this folder.
 
-**Second pass (2026-12-05):** a later export, after a gym session while wearing the device, gave the day-to-day sync timing (§2) and what reaches Health Connect around a workout (§4).
+**Second pass:** a later export, after a gym session while wearing the device, gave the day-to-day sync timing (§2) and what reaches Health Connect around a workout (§4).
 
 ## Summary
 
@@ -53,8 +53,8 @@ All records carry `recordingMethod` = automatically recorded and a `clientRecord
 
 ## 2. Sync timing
 
-- **On first link, Zepp backfilled everything the device held**, about two days on this device. Every record arrived in one burst, so this check says nothing about day-to-day latency (observed).
-- **How far back Zepp backfills on a device with a long history is unknown.** The device here was new.
+- **On first link, Zepp backfilled everything the device held**, a short history on this device. Every record arrived in one burst, so this check says nothing about day-to-day latency (observed).
+- **How far back Zepp backfills on a device with a long history is unknown.**
 - **Day-to-day, Zepp writes in batches, a few hours apart** (observed). Comparing each record's `lastModifiedTime` with its end time, after the first link:
   - heart rate and steps typically arrive **about two to three hours** after the minute they describe; the fastest in under half an hour, and the slowest about six hours later;
   - overnight HRV arrives on the same pattern, a few hours after the reading;
@@ -77,11 +77,10 @@ All records carry `recordingMethod` = automatically recorded and a `clientRecord
 
 **What this doesn't settle:** whether a workout started on the device itself would come through. That needs a pass where a strength workout is started and stopped on the device and has synced to Zepp before the export. Until then, treat Zepp workouts as **not available to Nokaru through Health Connect** (inference).
 
-**The gym-equipment app** was the only writer of exercise sessions on this phone (observed):
+**Another app** wrote the exercise sessions seen on this phone (observed):
 - It sets `exerciseType`, `title` and a rate of perceived exertion, with `notes` empty.
 - It writes no segments, laps or route.
 - Its recording method is *manual entry*, and its device type is *phone*.
-- Most sessions arrived within minutes of ending, though one arrived hours later.
 
 **For Nokaru:** a gym workout logged in Nokaru is the richer record. If Nokaru reads exercise sessions, it should match them to its own logged sessions by time, and use them only to fill in heart rate and calories, never to create sets (inference).
 

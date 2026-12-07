@@ -15,7 +15,7 @@ It's general knowledge, not about any person, and every claim links to a primary
 | [best-practices.md](best-practices.md) | Deduplicating across sources, timezones, reconciling steps with distance and calories, merging sleep, sync cadence, battery, consent UX, privacy, testing, and Nokaru's current steps code | Batch 3 |
 | [nokaru-opportunities.md](nokaru-opportunities.md) | A ranked list of the data that would help a weight-loss and gym app most, with the effort for each | Batch 3 |
 | [strength-hr.md](strength-hr.md) | Heart rate during strength sessions: the sample density needed per set and rest, what Zepp and the Helio Strap provide, the other useful types, and recovery-heart-rate display ideas (no medical claims) | Added 2026-12-01 |
-| [zepp-observed.md](zepp-observed.md) | What Zepp actually writes once linked (observed on one phone): record types, sample density, sleep stages, and the gaps (SpO₂, active calories). Also sync timing, the absence of workout records, and what Nokaru needs to read it | Added 2026-12-04, second pass 2026-12-05 |
+| [zepp-observed.md](zepp-observed.md) | What Zepp actually writes once linked (observed on one phone): record types, sample density, sleep stages, and the gaps (SpO₂, active calories). Also sync timing, the absence of workout records, and what Nokaru needs to read it | Added 2026-12-04, with a second pass |
 
 ## How to use it
 
