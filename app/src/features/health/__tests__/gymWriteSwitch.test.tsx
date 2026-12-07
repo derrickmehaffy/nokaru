@@ -5,9 +5,12 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { DELETE_HC_LINE, DeleteAccountScreen } from '@/features/settings/DeleteAccountScreen';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { healthCopy } from '../copy';
 import { GymWriteSwitch } from '../GymWriteSwitch';
@@ -123,14 +126,13 @@ describe('the copy', () => {
   });
 
   it('the Connect screen carries the write line under the privacy line', () => {
-    const src = require('fs').readFileSync(require('path').join(__dirname, '../ConnectScreen.tsx'), 'utf8') as string;
+    const src = readFileSync(join(__dirname, '../ConnectScreen.tsx'), 'utf8');
     expect(src.indexOf("healthCopy['health.connect.write']")).toBeGreaterThan(src.indexOf("healthCopy['health.connect.privacy']"));
   });
 });
 
 describe('account delete screen', () => {
   it('says written sessions go and the rest stays in Health Connect, only when this phone wrote some or the setting is on', async () => {
-    const { DeleteAccountScreen, DELETE_HC_LINE } = require('@/features/settings/DeleteAccountScreen') as typeof import('@/features/settings/DeleteAccountScreen');
     const del = () =>
       render(
         <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>

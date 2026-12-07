@@ -92,6 +92,7 @@ describe('what is written', () => {
     jest.resetModules();
     const lib = { insertRecords: jest.fn(async () => ['x']), deleteRecordsByUuids: jest.fn(async () => undefined), getSdkStatus: jest.fn(async () => 3), initialize: jest.fn(async () => true), SdkAvailabilityStatus: { SDK_UNAVAILABLE: 1, SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED: 2, SDK_AVAILABLE: 3 } };
     jest.doMock('react-native-health-connect', () => lib);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- a fresh hc.ts over the mocked library
     const hc = require('../hc') as typeof import('../hc');
     await hc.writeGymRecord({ clientId: UUID(9), startTime: '2026-12-07T23:00:00.000Z', endTime: '2026-12-07T23:45:00.000Z', version: 1765148400000 });
     expect(lib.insertRecords).toHaveBeenCalledWith([
