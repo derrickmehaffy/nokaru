@@ -576,7 +576,7 @@ describe('the logger', () => {
       .reduce((n, e) => n + e.sets.filter((s) => !s.warmup).length, 0);
     expect(expected).toBeGreaterThan(0);
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${expected} sets left. Finish anyway?`)).toBeOnTheScreen();
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${expected} sets left. End workout anyway?`)).toBeOnTheScreen();
   });
 
   it('the review shows the slot not possible here as "Skipped", in words, with no icon or colour', async () => {
