@@ -153,6 +153,20 @@ it("B can't read, change or tombstone A's gym, and B's list never shows it", asy
   expect((await liveGyms(B.token)).map((g) => g.documentId)).not.toContain(id);
 });
 
+it('the lift library families (1.9) are stored and returned; an older app’s PUT without equipment keeps them; a bad attribute is 400', async () => {
+  const equipment = { barbell: {}, rack: { safeties: true }, kettlebells: { maxLb: 50 }, 'calf-raise': { variants: ['seated'] }, 'pullup-bar': {} };
+  const res = await create(A.token, { equipment });
+  expect(res.status).toBe(201);
+  expect(res.body.data.equipment).toEqual(equipment);
+  const id = res.body.data.documentId as string;
+  const renamed = await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { name: 'Renamed' } });
+  expect(renamed.status).toBe(200);
+  expect(renamed.body.data.equipment).toEqual(equipment);
+  const bad = await request().put(`${PATH}/${id}`).set(as(A.token)).send({ data: { equipment: { rack: { safeties: 'yes' } } } });
+  expect(bad.status).toBe(400);
+  expect(JSON.stringify(bad.body)).not.toContain('yes');
+});
+
 describe('plates (gym.md "Plates")', () => {
   const equipment = { 'leg-press': {}, 'chest-press': {}, dumbbells: { maxLb: 50 } };
   const plates = { unit: 'lb', available: [5, 45, 2.5, 25], machines: { 'leg-press': { base: 90 }, 'chest-press': { base: 0 } } };

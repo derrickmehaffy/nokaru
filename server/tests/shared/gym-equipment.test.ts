@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { z } from 'zod';
 
 import {
   EQUIPMENT_DATA,
@@ -9,6 +10,7 @@ import {
   PRESETS,
   SLOTS,
   canDo,
+  hasFamily,
   inclineCap,
   selectCardio,
   selectExercise,
@@ -38,8 +40,10 @@ describe('the research data (gym-equipment.json v1.1)', () => {
     expect(fixture.version).toBe('1.1');
   });
 
-  it('has 14 families, 5 presets and the 6 lift slots of the program', () => {
-    expect(EQUIPMENT_FAMILIES).toHaveLength(14);
+  it('has 29 families (14, plus 15 for the lift library), 5 presets and the 6 lift slots of the program', () => {
+    expect(EQUIPMENT_FAMILIES).toHaveLength(29);
+    // Every family the data lists is one EquipmentProfile accepts, and no other
+    expect(Object.keys(EquipmentProfile.shape).sort()).toEqual([...EQUIPMENT_FAMILIES].sort());
     expect(Object.keys(PRESETS)).toEqual(['big-box', 'hotel', 'home-dumbbells', 'bodyweight', 'bodyweight-bands']);
     expect(SLOTS).toEqual(['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press']);
   });
@@ -137,6 +141,60 @@ describe('EquipmentProfile (what a gym stores)', () => {
 
   it('optional attributes may be left out', () => {
     expect(EquipmentProfile.safeParse({ dumbbells: {}, bench: {}, treadmill: {} }).success).toBe(true);
+  });
+});
+
+describe('the lift library families (1.9, docs/contracts/gym.md "Equipment families")', () => {
+  const NEW = {
+    barbell: {},
+    rack: { safeties: true },
+    smith: {},
+    'ez-bar': {},
+    kettlebells: { maxLb: 70 },
+    'pullup-bar': {},
+    'dip-station': {},
+    'hack-squat': {},
+    'leg-extension': {},
+    'calf-raise': { variants: ['standing', 'seated'] },
+    'hip-abductor': {},
+    'hip-adductor': {},
+    'back-extension': {},
+    'pec-deck': {},
+    'preacher-curl': {},
+  };
+
+  it('accepts all 15, with their attributes, and with the optional ones left out', () => {
+    expect(EquipmentProfile.parse(NEW)).toEqual(NEW);
+    expect(EquipmentProfile.safeParse({ rack: {}, kettlebells: {}, 'calf-raise': { variants: ['seated'] } }).success).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['an attribute on barbell', { barbell: { maxKg: 100 } }],
+    ['rack safeties not boolean', { rack: { safeties: 'yes' } }],
+    ['kettlebells over 200 lb', { kettlebells: { maxLb: 201 } }],
+    ['kettlebells under 5 lb', { kettlebells: { maxLb: 4 } }],
+    ['calf-raise with no variant', { 'calf-raise': { variants: [] } }],
+    ['calf-raise with an unknown variant', { 'calf-raise': { variants: ['lying'] } }],
+    ['calf-raise with a repeated variant', { 'calf-raise': { variants: ['seated', 'seated'] } }],
+    ['a machine with an attribute', { 'pec-deck': { plates: true } }],
+  ])('refuses %s', (_label, value) => {
+    expect(EquipmentProfile.safeParse(value).success).toBe(false);
+  });
+
+  it('an older app (its schema without the new families, plus the catchall) keeps them unchanged', () => {
+    const shape = Object.fromEntries(Object.entries(EquipmentProfile.shape).filter(([k]) => !(k in NEW)));
+    const older = z.object(shape).catchall(z.looseObject({}));
+    expect(older.parse({ 'leg-press': {}, ...NEW })).toEqual({ 'leg-press': {}, ...NEW });
+  });
+
+  it('a requirement for rack safeties needs safeties: true; a calf-raise variant needs that variant', () => {
+    expect(hasFamily({ rack: { safeties: true } }, 'rack', { safeties: true })).toBe(true);
+    expect(hasFamily({ rack: {} }, 'rack', { safeties: true })).toBe(false);
+    expect(hasFamily({ rack: { safeties: false } }, 'rack', { safeties: true })).toBe(false);
+    expect(hasFamily({ rack: {} }, 'rack', {})).toBe(true);
+    expect(hasFamily({ 'calf-raise': { variants: ['seated'] } }, 'calf-raise', { variant: 'standing' })).toBe(false);
+    expect(hasFamily({ 'calf-raise': { variants: ['seated', 'standing'] } }, 'calf-raise', { variant: 'standing' })).toBe(true);
+    expect(hasFamily({}, 'barbell', {})).toBe(false);
   });
 });
 

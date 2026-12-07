@@ -40,6 +40,30 @@ export const EquipmentProfile = z
     elliptical: Plain,
     treadmill: z.object({ maxInclinePct: z.number().min(0).max(30).optional() }).strict(),
     bands: Plain,
+    // 1.9, the lift library (docs/contracts/gym.md "Equipment families")
+    barbell: Plain,
+    rack: z.object({ safeties: z.boolean().optional() }).strict(),
+    smith: Plain,
+    'ez-bar': Plain,
+    kettlebells: z.object({ maxLb: z.number().min(5).max(200).optional() }).strict(),
+    'pullup-bar': Plain,
+    'dip-station': Plain,
+    'hack-squat': Plain,
+    'leg-extension': Plain,
+    'calf-raise': z
+      .object({
+        variants: z
+          .array(z.enum(['standing', 'seated']))
+          .min(1)
+          .max(2)
+          .refine((v) => new Set(v).size === v.length, 'Repeated variant'),
+      })
+      .strict(),
+    'hip-abductor': Plain,
+    'hip-adductor': Plain,
+    'back-extension': Plain,
+    'pec-deck': Plain,
+    'preacher-curl': Plain,
   })
   .partial()
   .strict();
@@ -54,11 +78,12 @@ const CANDIDATES = EQUIPMENT_DATA.slotCandidates as Record<string, readonly stri
 const REQUIREMENTS = EQUIPMENT_DATA.requirements as unknown as Record<string, ReadonlyArray<readonly [string, Record<string, unknown>]>>;
 
 /** Whether the gym has one requirement: the family, with the attribute asked for. */
-const has = (equipment: EquipmentProfileValue, family: string, need: Record<string, unknown>): boolean => {
+export const hasFamily = (equipment: EquipmentProfileValue, family: string, need: Record<string, unknown>): boolean => {
   const attrs = (equipment as Record<string, Record<string, unknown> | undefined>)[family];
   if (!attrs) return false;
   if (need.variant !== undefined && !((attrs.variants as string[] | undefined) ?? []).includes(need.variant as string)) return false;
   if (need.adjustable === true && attrs.adjustable !== true) return false;
+  if (need.safeties === true && attrs.safeties !== true) return false;
   return true;
 };
 
@@ -66,7 +91,7 @@ const has = (equipment: EquipmentProfileValue, family: string, need: Record<stri
 export function canDo(equipment: EquipmentProfileValue, exerciseId: string): boolean {
   const needs = REQUIREMENTS[exerciseId];
   if (!needs) return false;
-  return needs.every(([family, need]) => has(equipment, family, need));
+  return needs.every(([family, need]) => hasFamily(equipment, family, need));
 }
 
 export type Selection =
