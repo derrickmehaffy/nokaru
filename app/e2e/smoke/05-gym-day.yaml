@@ -1,8 +1,8 @@
-# A gym day: swap the first lift, put the next one off with "Do later", then Finish and its review.
+# A gym day: swap the first lift, put the next one off with "Do later", then End workout and its review.
 # A first-time account answers the readiness check (all clear, a healthy test user) and picks the
 # big-box gym first. Works whichever lifts today's session has.
 appId: ${APP_ID}
-name: Gym day with a swap, a Do later and Finish
+name: Gym day with a swap, a Do later and End workout
 # smoke.sh --apk skips writes and dev-only flows, and signed-in ones without an account
 tags:
   - writes
@@ -131,18 +131,19 @@ tags:
     element: "${output.lift} · later"
     direction: DOWN
     timeout: 20000
-# Finish now (sets left: confirm), then the session's review (it replaces the gym day)
-- scrollUntilVisible:
-    element:
-      id: "finish-save"
-    direction: DOWN
+# End workout now, from the top bar (sets left: confirm), then the session's review (it replaces
+# the gym day). With one exercise at a time on (the default), the list's own End workout only shows
+# once no other lift is left.
 - tapOn:
-    id: "finish-save"
+    id: "end-workout"
 - runFlow:
     when:
-      visible: ".*Finish anyway\\?"
+      visible: ".*End workout anyway\\?"
     commands:
-      - tapOn: "(FINISH|Finish)"
+      - tapOn:
+          text: "(END WORKOUT|End workout)"
+          childOf:
+            id: "finish-confirm-panel"
 - extendedWaitUntil:
     visible:
       id: "session-review"
