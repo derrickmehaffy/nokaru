@@ -22,6 +22,7 @@ import { ApiError, apiFetch, TWO_FACTOR_REQUIRED } from '../../api/client';
 import { clearLocalSession, expireSession, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
 import { withSyncStopped } from '../../data/sync';
+import { deleteWrittenGymRecords } from '../health/gymWrite/writer';
 import { wipeLocal } from './serverSwitch';
 
 /** The server refuses longer passwords with 400 (the contract's limit). */
@@ -64,6 +65,9 @@ function outcomeOf(e: unknown): DeleteOutcome {
 
 /** Wipes this device's copy of the deleted account and signs out with the notice. Sync is held. */
 async function forgetDeletedAccount(db: Db): Promise<void> {
+  // The gym sessions this device wrote to Health Connect go first, best effort: wipeLocal empties
+  // the list of them (clearAccountDeviceState; gym.md, privacy)
+  await deleteWrittenGymRecords();
   try {
     wipeLocal(db);
   } catch (e) {

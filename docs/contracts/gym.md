@@ -252,7 +252,7 @@ deletes its record. Every other device only pulls the row and never writes it.
   session" rule already gives that copy no row: it overlaps the session completely.
 - **One edge:** a gym session deleted in Nokaru whose copy another app keeps. With nothing left to
   overlap, an import could bring that copy back as a strength activity. It needs import on, and an
-  app that copies and keeps deleted sessions (Research's exercise-write.md, check B3). If check B3
+  app that copies and keeps deleted sessions (Research's exercise-write.md §3B, check 6). If check 6
   shows it, the app PR adds those ids to the deleted-record list activity.md §3 already describes.
 
 **The five-minute check** ([qa-playbook](../superpowers/qa-playbook.md)).
