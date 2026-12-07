@@ -58,11 +58,11 @@ describe('GET /api/me/claude-changes (req. 22)', () => {
   it('{ changes, nextBefore }: the caller’s own, newest first, each item exactly the listed keys, no entry text or numbers', async () => {
     const u = await seedUser('List Shape');
     const { raw } = await issueGrant(u, WRITE_ALL);
-    const weight = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 83.7 }));
+    const weight = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 63.7 }));
     const meal = okOf(await callTool(raw, 'log_meal', { clientId: randomUUID(), text: 'secret rice bowl' }));
     // Bob's never appear
     const b = await issueGrant(bob, WRITE_ALL);
-    okOf(await callTool(b.raw, 'log_weight', { clientId: randomUUID(), kg: 90 }));
+    okOf(await callTool(b.raw, 'log_weight', { clientId: randomUUID(), kg: 70 }));
     const res = await list(u);
     expect(res.status).toBe(200);
     expect(Object.keys(res.body).sort()).toEqual(['changes', 'nextBefore']);
@@ -84,7 +84,7 @@ describe('GET /api/me/claude-changes (req. 22)', () => {
     }
     const fixedParts = res.body.changes.map((c: Record<string, unknown>) => ({ ...c, id: 0, at: '', documentId: '', clientId: '', undoneAt: null }));
     const text = JSON.stringify({ ...res.body, changes: fixedParts });
-    for (const secret of ['secret', 'rice', '777', '83.7', 'snapshot']) expect(text).not.toContain(secret);
+    for (const secret of ['secret', 'rice', '777', '63.7', 'snapshot']) expect(text).not.toContain(secret);
   });
 
   it('pages by ?before= without gaps or repeats; limit is capped at 50; any before value is an ordinary page of the caller’s own rows', async () => {
@@ -112,7 +112,7 @@ describe('GET /api/me/claude-changes (req. 22)', () => {
   it('a change older than 30 days isn’t listed, can’t be undone, and is purged by the daily cron task', async () => {
     const u = await seedUser('Old Changes');
     const { raw } = await issueGrant(u, WRITE_ALL);
-    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 60 }));
     const row = await q(CHANGE).findOne({ where: { entryDocumentId: out.documentId } });
     await q(CHANGE).update({ where: { id: row.id }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000) } });
     expect((await list(u)).body.changes).toEqual([]);
@@ -127,7 +127,7 @@ describe('undo (req. 20)', () => {
   it('a create’s undo tombstones the entry; a second undo is 409 already_undone with one effect only', async () => {
     const u = await seedUser('Undo Create');
     const { raw } = await issueGrant(u, WRITE_ALL);
-    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 60 }));
     const [change] = (await list(u)).body.changes;
     const res = await undo(u, change.id);
     expect(res.status).toBe(200);
@@ -182,8 +182,8 @@ describe('undo (req. 20)', () => {
   it('refused (409 changed_since) after a later app edit, by the stored updatedAt; undoable turns false', async () => {
     const u = await seedUser('Undo Changed');
     const { raw } = await issueGrant(u, WRITE_ALL);
-    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
-    expect((await request().put(`/api/weight-entries/${out.documentId}`).set(as(u.token)).send({ data: { weightKg: 81 } })).status).toBe(200);
+    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 60 }));
+    expect((await request().put(`/api/weight-entries/${out.documentId}`).set(as(u.token)).send({ data: { weightKg: 61 } })).status).toBe(200);
     const [change] = (await list(u)).body.changes;
     expect(change.undoable).toBe(false);
     const res = await undo(u, change.id);
@@ -195,7 +195,7 @@ describe('undo (req. 20)', () => {
   it('404: another user’s change, an unknown id, garbage, or a change whose entry is gone; undoable false when the entry is gone', async () => {
     const u = await seedUser('Undo 404');
     const { raw } = await issueGrant(u, WRITE_ALL);
-    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 60 }));
     const [change] = (await list(u)).body.changes;
     expect((await undo(bob, change.id)).status).toBe(404);
     expect((await undo(u, 999999999)).status).toBe(404);
@@ -208,7 +208,7 @@ describe('undo (req. 20)', () => {
   it('another user’s change is 404 even on an entry the caller could see: the change lookup itself is owner-scoped (QA 1)', async () => {
     const u = await seedUser('Undo Owner Pin');
     const { raw } = await issueGrant(u, WRITE_ALL);
-    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 60 }));
     const [change] = (await list(u)).body.changes;
     // Move the entry to the attacker, so only the change row's own owner check can refuse
     const thief = await seedUser('Undo Thief');
@@ -220,7 +220,7 @@ describe('undo (req. 20)', () => {
   it('an entry deleted for good (the Document Service) takes its changes with it', async () => {
     const u = await seedUser('Hard Delete');
     const { raw } = await issueGrant(u, WRITE_ALL);
-    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    const out = okOf(await callTool(raw, 'log_weight', { clientId: randomUUID(), kg: 60 }));
     expect(await q(CHANGE).count({ where: { entryDocumentId: out.documentId } })).toBe(1);
     await getStrapi().documents(WEIGHT as never).delete({ documentId: out.documentId } as never);
     expect(await q(CHANGE).count({ where: { entryDocumentId: out.documentId } })).toBe(0);

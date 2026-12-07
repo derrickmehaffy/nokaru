@@ -18,7 +18,7 @@ function meal(clientId: string, localDate: string, eatenAt: string, deletedAt: s
     localDate,
     eatenAt,
     slot: 'lunch' as const,
-    description: 'Greek yogurt with berries',
+    description: 'Pasta with tomato sauce and peas',
     source: 'manual' as const,
     updatedAt: NOW,
     deletedAt,

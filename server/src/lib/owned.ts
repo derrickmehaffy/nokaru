@@ -4,6 +4,7 @@ import type { AccessGrant } from '../plugins/end-users-mcp/server/services/token
 import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
 import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
+import type { RecipeWriters } from './mcp-recipe-write';
 
 /**
  * Owner-scoped reads for the Claude connector's tools (spec §14, plan D6). Tool code reads data
@@ -172,9 +173,10 @@ export const PROFILE_PREFERENCES = ['timezone', 'units'];
 
 /**
  * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
- * compute the targets as the app does (mcp-tools/common.ts `userSetup`).
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`), and the water goal (`list_water`'s
+ * `goalMl`).
  */
-export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion'];
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl'];
 
 /**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
@@ -185,6 +187,16 @@ export const PROFILE_NEVER_ON_CONNECTOR = ['eatingDisorderSafe'];
 
 /** Every profile field the connector may ever read (Security on #579): anything else is refused. */
 export const PROFILE_CONNECTOR_FIELDS: readonly string[] = [...PROFILE_PREFERENCES, ...PROFILE_TARGET_FIELDS];
+
+/**
+ * Profile fields one area reads, beyond the global allow-list (profile.md `pushupRung`, Security on
+ * #694): only a grant with that area at read gets them, whatever else it holds. Never in PROFILE_CONNECTOR_FIELDS, so no other grant can read them.
+ */
+export const PROFILE_AREA_FIELDS: Readonly<Partial<Record<Area, readonly string[]>>> = { gym: ['pushupRung'] };
+const areaOfProfileField = (field: string): Area | null => {
+  for (const [area, fields] of Object.entries(PROFILE_AREA_FIELDS) as Array<[Area, readonly string[]]>) if (fields.includes(field)) return area;
+  return null;
+};
 
 /** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
 export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
@@ -227,6 +239,11 @@ export interface OwnedReaders {
   /** One library recipe by documentId, or null. Same rules as `library`. */
   libraryRecipe(documentId: string, fields: string[]): Promise<Record<string, unknown> | null>;
   /**
+   * Whether the user hid a recipe (mcp-recipes.md §2–§3): a test, never the list, so a tool can leave
+   * hidden recipes out without being able to answer them. Needs `recipes` at read.
+   */
+  hiddenRecipes(): Promise<(documentId: string) => boolean>;
+  /**
    * The workout open on the phone, from the projection (mcp-live-gym.md §5–§6): only for a gym
    * connector grant with `gym` at read on the gym wording, else refused.
    */
@@ -243,8 +260,8 @@ export interface WriteAnswer {
 
 /**
  * The writes an MCP write tool gets (M7b, lib/mcp-write.ts): each bound to the verified grant, and
- * a tool gets **only its own** (the others are absent). Weights and days off are insert-only: there
- * is no update or delete for them (mcp-write.md requirement 11).
+ * a tool gets **only its own** (the others are absent). Weights, days off and water are insert-only:
+ * there is no update or delete for them (mcp-write.md requirement 11).
  */
 export interface OwnedWriters {
   logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
@@ -254,10 +271,32 @@ export interface OwnedWriters {
   updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
   /** A tombstone, as the app's delete (req. 10). */
   deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+  /** One drink, in ml (food-ideas.md, MCP parity): insert-only, as a weigh-in. */
+  logWater?(input: { clientId: string; amountMl: number; localDate?: string }): Promise<WaterAnswer>;
+  /** The user's own recipes (mcp-recipes.md §4): update and delete answer a preview without `confirmToken`. */
+  createRecipe?: RecipeWriters['createRecipe'];
+  updateRecipe?: RecipeWriters['updateRecipe'];
+  deleteRecipe?: RecipeWriters['deleteRecipe'];
   /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
   logSet?(input: LogSetInput): Promise<LiveAnswer>;
   doLater?(input: { clientId: string }): Promise<LiveAnswer>;
   undoLast?(input: { clientId: string }): Promise<LiveAnswer>;
+  /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
+  setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
+}
+
+/** What the rung tools answer (profile.md `pushupRung`): the rung (null: not chosen), its step of six. */
+export interface PushupRungAnswer {
+  rung: string | null;
+  step: number;
+  of: number;
+  /** set_pushup_rung only: `unchanged` when it was already that rung (nothing written, no change row). */
+  status?: 'updated' | 'unchanged';
+}
+
+/** What `log_water` answers: the entry, and the amount stored (null on a retry, which never re-reads it). */
+export interface WaterAnswer extends WriteAnswer {
+  amountMl: number | null;
 }
 
 /** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
@@ -287,12 +326,25 @@ export const ownedReaders =
       // so a refusal is always a rejected promise
       profile: async (fields) => {
         if (!Array.isArray(fields) || fields.length === 0) throw new Error('Ask for at least one profile field.');
-        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || !PROFILE_CONNECTOR_FIELDS.includes(f))) throw new Error('That profile field is not available to connected apps.');
-        if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
+        const ofArea = (f: string) => (PROFILE_CONNECTOR_FIELDS.includes(f) ? null : areaOfProfileField(f));
+        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || (!PROFILE_CONNECTOR_FIELDS.includes(f) && !ofArea(f))))
+          throw new Error('That profile field is not available to connected apps.');
+        if (fields.some((f) => PROFILE_CONNECTOR_FIELDS.includes(f) && !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
+        // An area's own fields (PROFILE_AREA_FIELDS): that area at read, never targets or any other
+        for (const f of fields) {
+          const area = ofArea(f);
+          if (area && !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
+        }
         return getOwnProfile(strapi, grant.userDocumentId, fields);
       },
       library: (fields) => readLibrary(strapi, reader, fields),
       libraryRecipe: async (documentId, fields) => (await readLibrary(strapi, reader, fields, documentId))[0] ?? null,
+      hiddenRecipes: async () => {
+        if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
+        const row = await getOwnProfile(strapi, grant.userDocumentId, ['hiddenRecipes']);
+        const hidden = new Set(Array.isArray(row?.hiddenRecipes) ? (row.hiddenRecipes as unknown[]).filter((id): id is string => typeof id === 'string') : []);
+        return (documentId: string) => hidden.has(documentId);
+      },
       liveStatus: liveReader(strapi, grant as AccessGrant),
     } as OwnedReaders);
   };

@@ -114,7 +114,7 @@ describe('within the ceiling', () => {
     const u = await member();
     const g = await grantFor(u, READ_ALL, CEILING);
     expect((await patch(u, g.documentId, { areas: { made_up: 'read' } })).body.error.details.code).toBe('invalid_areas');
-    expect((await patch(u, g.documentId, { areas: { gym: 'write' } })).body.error.details.code).toBe('invalid_areas');
+    expect((await patch(u, g.documentId, { areas: { steps: 'write' } })).body.error.details.code).toBe('invalid_areas');
     const other = await member();
     expect((await patch(other, g.documentId, { areas: { meals: 'none' } })).status).toBe(404);
   });

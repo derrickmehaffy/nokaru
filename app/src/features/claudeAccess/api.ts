@@ -4,10 +4,11 @@
  * code or hash, and the app parses only the fields it shows: nothing else can reach the screen.
  */
 import { z } from 'zod';
+import { PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
-import { serverHasLiveCommands } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasPushupRung } from '@/features/appConfig/appConfig';
 import { parseLevels, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
@@ -130,7 +131,10 @@ const ChangeSchema = z.object({
   at: z.string(),
   tool: z.string(),
   // 'gym': a voice-logged gym command (mcp-live-gym.md §8a), only when the app asks (?include=gym)
-  type: z.enum(['meal', 'weight', 'day_off', 'gym']),
+  // 'recipe': the user's own recipe, added, edited or deleted by Claude (mcp-recipes.md §4), only with ?include=recipes
+  // 'water': a drink logged by log_water (mcp-write.md req. 22), only when the app asks (?include=water)
+  // 'pushup_rung': the push-up surface set by Claude (profile.md pushupRung), only with ?include=pushup_rung
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
@@ -141,6 +145,15 @@ const ChangeSchema = z.object({
     .object({ sessionClientId: z.string().nullable().optional(), status: z.enum(['pending', 'applied', 'refused']).nullable() })
     .nullable()
     .optional(),
+  /**
+   * Push-up surface items only (#704): the rung before Claude's change and the one it set. Rung ids,
+   * no numbers. A value the app doesn't know reads as absent (the row isn't dropped).
+   */
+  pushupRung: z
+    .object({ from: PushupRungSchema.nullable(), to: PushupRungSchema })
+    .nullable()
+    .optional()
+    .catch(undefined),
 });
 export type ClaudeChange = z.infer<typeof ChangeSchema>;
 /** The server's page size cap (requirement 22). */
@@ -152,8 +165,17 @@ const ChangesPage = z.object({ changes: z.array(z.unknown()), nextBefore: z.unio
 /** GET /api/me/claude-changes?before=: newest first, 50 a page. No entry text or numbers: the app looks those up locally. */
 export async function fetchClaudeChanges(before?: string): Promise<{ changes: ClaudeChange[]; nextBefore: string | null }> {
   if (demo && inDemo()) return demo.demoChanges(before);
-  // Gym items only when the server takes live commands (§8a): an older server never sees `include`
-  const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(serverHasLiveCommands() ? { include: 'gym' } : {}) });
+  // Gym items only when the server takes live commands (§8a), recipe changes only when it writes
+  // recipes (mcp-recipes.md §4), water only when its connector logs water (req. 22): an older server
+  // never sees a name it would refuse (400)
+  const include = [
+    ...(serverHasLiveCommands() ? ['gym'] : []),
+    ...(serverHasMcpRecipes() ? ['recipes'] : []),
+    ...(serverHasMcpWater() ? ['water'] : []),
+    // The push-up surface Claude set (profile.md pushupRung): only asked for while the server has it
+    ...(serverHasPushupRung() ? ['pushup_rung'] : []),
+  ].join(',');
+  const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
   const changes: ClaudeChange[] = [];
   for (const c of body.changes) {

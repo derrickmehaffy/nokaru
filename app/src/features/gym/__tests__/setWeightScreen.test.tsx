@@ -8,13 +8,14 @@
  * guards; the row here adds no line: the weight lives in the label's column at 1×).
  */
 import { act } from 'react';
-import { Alert, DeviceEventEmitter, PixelRatio, StyleSheet } from 'react-native';
+import { DeviceEventEmitter, PixelRatio, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import { copy } from '../copy';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { labelSlop } from '../SetRowParts';
@@ -71,8 +72,6 @@ beforeEach(() => {
   Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
   resetReadinessCache();
   setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
-  // Finish with sets left asks first: answer Finish.
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -100,6 +99,11 @@ const textOf = (el: El): string =>
 function descendants(el: El): El[] {
   const kids = ((el.children ?? []) as (El | string)[]).filter((c): c is El => typeof c === 'object');
   return kids.flatMap((c) => [c, ...descendants(c)]);
+}
+/** Finish, with sets left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves. */
+async function finishAndSave() {
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
 }
 const legs = () => loadDraft()!.exercises['leg-press'];
 const typeWeight = (w: string) => fireEvent.changeText(screen.getByTestId('weight-leg-press'), w);
@@ -209,7 +213,7 @@ describe('warm-up rows', () => {
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     await fireEvent.press(screen.getByTestId(`toggle-leg-press-${rowOf(1)}`));
     const clientId = loadDraft()!.clientId;
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const saved = sessionById(db, clientId)!.sets.filter((s) => s.exerciseId === 'leg-press');
     expect(saved.find((s) => s.warmup && s.setIndex === 0)).toMatchObject({ weight: 90, done: true });
     expect(saved.filter((s) => !s.warmup).every((s) => s.weight === 90)).toBe(true);
@@ -245,7 +249,7 @@ describe('warm-up rows', () => {
     await typeWeight('100');
     expect(screen.queryByTestId('warmup-targets-leg-press')).toBeNull();
     const clientId = loadDraft()!.clientId;
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const saved = sessionById(db, clientId)!.sets.filter((s) => s.exerciseId === 'leg-press');
     expect(saved[0]).toMatchObject({ warmup: false, setIndex: 1, weight: 15, done: true, reps: 8 });
     expect(saved.every((s) => !s.warmup)).toBe(true);

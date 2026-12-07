@@ -16,7 +16,7 @@ import { ownedWriters } from './lib/mcp-write';
 import { LIVE_TOOL_WRITERS, liveWriters } from './lib/mcp-live';
 import { nokaruTools } from './mcp-tools';
 import { toolVisible } from './lib/mcp-tool-areas';
-import { CONSENT_AREAS, GYM_CONSENT_AREAS } from './lib/mcp-areas';
+import { CONSENT_AREAS, GYM_CONSENT_AREAS, mainConsentWording } from './lib/mcp-areas';
 import { assertEmailConfig } from './lib/email-config';
 import { aiFakeOn, assertAiFakeAllowed, installAiFake } from './lib/ai-fake';
 import { assertOffFakeAllowed, offFakeOn } from './lib/off-fake';
@@ -104,7 +104,9 @@ export default {
     // M7: a tool is listed and callable only when the grant has the areas it reads
     registry.setVisibility(toolVisible);
     // M7a: the consent screen offers a level per area
+    // gym's write line is on the screen, so it is logged as draft-F (profile.md `pushupRung`)
     registry.setConsentAreas(CONSENT_AREAS);
+    registry.setConsentWording(mainConsentWording);
     // The gym connector's own screen: its one area (mcp-live-gym.md §7)
     registry.setConsentAreas(GYM_CONSENT_AREAS, 'gym');
     // The separate sharing consent lives on the profile (plan D7)

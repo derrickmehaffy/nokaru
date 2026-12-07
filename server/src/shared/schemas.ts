@@ -984,7 +984,7 @@ export type SomethingHurt = z.infer<typeof SomethingHurt>;
  * no control characters, bidi overrides or line separators (the same set the connector strips).
  */
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
-const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+export const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
 export const ROUTINE_NAME_MAX = 60;
 export const RoutineName = z
   .string()
@@ -1292,6 +1292,14 @@ export const BirthDate = LocalDate.superRefine((value, ctx) => {
   }
 });
 
+/**
+ * The push-up ladder's six surfaces, easiest first (profile.md `pushupRung`, gym-extras.md §2): the
+ * one list of ids and their order. The app keeps its own copy of the names and where the hands go.
+ */
+export const PUSHUP_RUNGS = ['wall', 'counter', 'desk', 'bench', 'knees', 'floor'] as const;
+export const PushupRungSchema = z.enum(PUSHUP_RUNGS);
+export type PushupRung = z.infer<typeof PushupRungSchema>;
+
 const ProfileBase = z.object({
   heightCm: z.number().min(100).max(250),
   birthDate: BirthDate,
@@ -1342,6 +1350,12 @@ const ProfileBase = z.object({
    * 1,000, or null (= 8,000). Left out of a PUT: unchanged. Never coerced.
    */
   stepRampCap: Nullable(z.int().min(6000).max(12000).multipleOf(1000)),
+  /**
+   * The push-up ladder's surface (profile.md `pushupRung`): one of PUSHUP_RUNGS, or null (not chosen;
+   * the app starts at the wall). Left out of a PUT: unchanged. The app sends it only with the
+   * `pushupRung` flag.
+   */
+  pushupRung: Nullable(PushupRungSchema),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */
@@ -1422,6 +1436,12 @@ export const Profile = ProfileFields.extend({
   sex: FormulaBasisSchema.optional(),
   /** Connected apps may read this user's data (the separate sharing consent); set by PUT /api/me/mcp-sharing. */
   mcpSharing: z.boolean().optional(),
+  /**
+   * `mcp` while the push-up surface is one Claude set (`set_pushup_rung`), else null (profile.md
+   * `pushupRung`). Server-owned: ignored in any write, cleared by the app's next write of the rung.
+   * Optional so older fixtures still compile.
+   */
+  pushupRungBy: z.literal('mcp').nullable().optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);

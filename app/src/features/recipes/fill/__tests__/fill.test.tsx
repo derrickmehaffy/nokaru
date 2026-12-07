@@ -36,11 +36,11 @@ const PROFILE = {
   documentId: 'prof1',
   updatedAt: '2026-12-02T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-01',
   calorieTarget: 2000,
   proteinTargetG: 150,
@@ -215,4 +215,17 @@ it('steppers are 48 dp, on their own row under the name (cover at 2.0)', async (
   // The stepper row is a sibling of the name, not beside it
   expect(within(more.parent!).queryByText('Greek yogurt')).toBeNull();
   expect(StyleSheet.flatten(more.parent!.props.style)).toMatchObject({ flexDirection: 'row' });
+});
+
+it('a search with no match says "No match." rather than that there is nothing here (UX review 1.7)', async () => {
+  await eaten(1000, 70);
+  await renderRouter(routes, { initialUrl: '/' });
+  await fireEvent.press(await screen.findByRole('button', { name: FILL_COPY.entry }));
+  await screen.findByRole('checkbox', { name: /^Greek yogurt/ });
+  await fireEvent.changeText(screen.getByLabelText(FILL_COPY.search), 'zzz');
+  expect(await screen.findByText(FILL_COPY.noMatch)).toBeOnTheScreen();
+  expect(screen.queryByText(FILL_COPY.none)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText(FILL_COPY.search), 'yog');
+  expect(await screen.findByRole('checkbox', { name: /^Greek yogurt/ })).toBeOnTheScreen();
+  expect(screen.queryByText(FILL_COPY.noMatch)).toBeNull();
 });

@@ -63,17 +63,17 @@ const YESTERDAY = '2026-11-27';
 /** 10:00 on Nov 28 in Los Angeles (PST, UTC−8). */
 const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md): computed target 1,550 kcal, 125 g protein.
+// The fictional sample user (constraints.md): computed target 1,560 kcal, 95 g protein.
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -180,7 +180,6 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-// Before 'Today': its last test restores a spy on the mocked AppState.addEventListener, which leaves it returning undefined
 describe('the weekly view under the hero (weekly-budget.md K1)', () => {
   const seedDays = async (days: [string, number][]) => {
     for (const [date, calories] of days) await seedMeal({ calories, date });
@@ -195,8 +194,8 @@ describe('the weekly view under the hero (weekly-budget.md K1)', () => {
     await seedMeal({ calories: 900 });
     await renderToday();
     const line = screen.getByTestId('hero-week');
-    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,550');
-    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,550.');
+    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,560');
+    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,560.');
     expect(colours().filter(isRed)).toEqual([]);
   });
 
@@ -226,14 +225,14 @@ describe('the weekly view under the hero (weekly-budget.md K1)', () => {
 });
 
 describe('Today', () => {
-  it('1,000 eaten of 1,550 → "550" "kcal left" and 3 segments', async () => {
+  it('1,000 eaten of 1,560 → "560" "kcal left" and 3 segments', async () => {
     await seedMeal({ calories: 300, slot: 'breakfast' });
     await seedMeal({ calories: 400, slot: 'lunch' });
     await seedMeal({ calories: 300, slot: 'snack' });
     await renderToday();
-    expect(screen.getByText('550')).toBeOnTheScreen();
+    expect(screen.getByText('560')).toBeOnTheScreen();
     expect(screen.getByText('kcal left')).toBeOnTheScreen();
-    expect(screen.getByLabelText('550 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('560 kcal left')).toBeOnTheScreen();
     expect(screen.getAllByTestId('segment')).toHaveLength(3);
     expect(screen.queryByTestId('segment-overflow')).toBeNull();
     expect(screen.getByTestId('target-tick')).toBeOnTheScreen();
@@ -301,12 +300,42 @@ describe('Today', () => {
     await renderToday();
     await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
     const button = screen.getByRole('button', { name: 'Log meal' });
+    // Both presses go through the button's own click handler (the path an
+    // accessibility tap takes) inside one act: fireEvent opens an act per press,
+    // and two of those at once overlap.
+    const click = () => button.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
     await act(async () => {
-      fireEvent.press(button);
-      fireEvent.press(button);
+      click();
+      click();
     });
     expect(liveMeals()).toHaveLength(1);
     expect(db.select().from(outbox).all()).toHaveLength(1);
+    expect(useLogDraft.getState().text).toBe('');
+  });
+
+  it('a second Send in the same frame is ignored even with new text, and sends after the frame', async () => {
+    // The sending guard on its own: the draft is refilled between the presses, so clearing it
+    // can't be what stops the second one. Without the guard it would be a second meal (and a
+    // second AI estimate).
+    jest.useFakeTimers();
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
+    const button = screen.getByRole('button', { name: 'Log meal' });
+    const click = () => button.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
+    await act(async () => {
+      click();
+      useLogDraft.getState().setText('gyoza');
+      click();
+    });
+    expect(liveMeals().map((m) => m.description)).toEqual(['ramen']);
+    expect(db.select().from(outbox).all()).toHaveLength(1);
+    expect(useLogDraft.getState().text).toBe('gyoza');
+    // The next frame frees Send again
+    await act(async () => {
+      jest.advanceTimersToNextFrame();
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    await waitFor(() => expect(liveMeals().map((m) => m.description).sort()).toEqual(['gyoza', 'ramen']));
     expect(useLogDraft.getState().text).toBe('');
   });
 
@@ -417,7 +446,7 @@ describe('Today', () => {
     expect(await screen.findByText("↻ Yesterday's dinner")).toBeOnTheScreen();
   });
 
-  it('chip tap logs exact numbers and shows Undo for 5 s; Undo removes it', async () => {
+  it('chip tap logs exact numbers and shows Undo for 10 s; Undo removes it', async () => {
     await seedMeal({ calories: 620, proteinG: 32, slot: 'dinner', date: YESTERDAY, description: 'Curry and rice' });
     await renderToday();
     await fireEvent.press(screen.getByRole('button', { name: "↻ Yesterday's dinner" }));
@@ -430,13 +459,13 @@ describe('Today', () => {
     expect(db.select().from(outbox).where(eq(outbox.clientId, meal.clientId)).all()).toEqual([]);
     await waitFor(() => expect(screen.queryByText('Curry and rice')).toBeNull());
 
-    // The toast goes after 5 s, and the meal stays.
+    // The toast goes after 10 s (the app-wide toast time), and the meal stays.
     jest.useFakeTimers();
     await fireEvent.press(screen.getByRole('button', { name: "↻ Yesterday's dinner" }));
     [meal] = liveMeals();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
     await act(async () => {
-      jest.advanceTimersByTime(4900);
+      jest.advanceTimersByTime(9900);
     });
     expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
     await act(async () => {
@@ -725,7 +754,7 @@ describe('Today', () => {
       await syncAll(db, server.api);
     });
     expect(await screen.findByText('~620 kcal · 32 g protein')).toBeOnTheScreen();
-    expect(screen.getByLabelText('930 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('940 kcal left')).toBeOnTheScreen();
   });
 
   it('failed and daily-limit estimates show their status in words', async () => {
@@ -789,7 +818,7 @@ describe('Today', () => {
     await renderToday();
     expect(screen.getByLabelText('Steps: not connected')).toBeOnTheScreen();
     expect(screen.getByLabelText('Trend weight: —')).toBeOnTheScreen();
-    // No weigh-in yet: no milestone either (QA nit: never "194.0 · 0.0 to go").
+    // No weigh-in yet: no milestone either (QA nit: never "158.7 · 0.0 to go").
     expect(screen.getByLabelText('Next milestone: —')).toBeOnTheScreen();
     expect(screen.queryByText(/to go/)).toBeNull();
     await act(async () => {
@@ -797,32 +826,37 @@ describe('Today', () => {
         entity: 'weight_entries',
         clientId: globalThis.crypto.randomUUID(),
         op: 'create',
-        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 87, source: 'manual' },
+        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 71, source: 'manual' },
       });
     });
-    expect(await screen.findByLabelText('Trend weight: 191.8 lb')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Next milestone: 190.0 lb')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Trend weight: 156.5 lb')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Next milestone: 155.0 lb')).toBeOnTheScreen();
   });
 
   it('switches to the new day when the app returns on a new local date', async () => {
-    const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+    // AppState.addEventListener is already a mock here: read its calls from this test on. A spy's
+    // mockRestore() would wipe the mock's own implementation, and every later screen's listener
+    // would come back undefined (its unmount then throws on sub.remove())
+    const addListener = jest.mocked(AppState.addEventListener);
+    const from = addListener.mock.calls.length;
     await seedMeal({ calories: 300, description: 'Toast' });
     await renderToday();
     expect(screen.getByText('Toast')).toBeOnTheScreen();
     clockMs = at('09:00', '2026-11-29');
-    const handlers = appStateSpy.mock.calls.filter(([type]) => type === 'change').map(([, h]) => h);
+    const handlers = addListener.mock.calls.slice(from).filter(([type]) => type === 'change').map(([, h]) => h);
     expect(handlers.length).toBeGreaterThan(0);
     await act(async () => handlers.forEach((h) => h('active')));
     expect(await screen.findByText('Sunday, Nov 29')).toBeOnTheScreen();
-    expect(screen.queryByText('Toast')).toBeNull();
-    appStateSpy.mockRestore();
+    // Yesterday's toast left today's list; it's only offered again in Recent
+    expect(within(screen.getByTestId('recent-meals')).getByText('Toast')).toBeOnTheScreen();
+    expect(screen.getAllByText('Toast')).toHaveLength(1);
   });
 });
 
 describe('profile cache', () => {
   it('keeps a valid server profile on the device and forgets it on sign-out', () => {
     setProfile({ ...SAM_PROFILE, extra: 'dropped' });
-    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 88 });
+    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 72 });
     expect(JSON.parse(Storage.getItemSync(PROFILE_KEY) ?? 'null')).not.toHaveProperty('extra');
     // An answer that fails the shared schema doesn't replace the cached profile.
     setProfile({ ...SAM_PROFILE, timezone: 'Not/AZone' });

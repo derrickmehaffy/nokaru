@@ -19,8 +19,10 @@ import { withSyncStopped } from '../data/sync';
 import { clearProfile, setProfile } from '../state/profile';
 import { useSession } from '../state/session';
 import { useSetupDraft } from '../state/setupDraft';
+import { clearBedtime } from '../features/checkin/sleepBedtime';
 import { clearReminders } from '../features/reminders/notify';
 import { cancelRestNotificationForSignOut } from '../features/gym/notify';
+import { applyServerRung } from '../features/gym/rungSync';
 import { resetTargetsOffer } from '../features/targetsUpdate/offer';
 import { resetWidgetForSignOut } from '../features/widget/store';
 import { clearBodyPhotosForced, clearPhotosRemovedNotice } from '../features/progress/body/photos/files';
@@ -28,6 +30,7 @@ import { clearRecovery } from '../features/health/recovery/store';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
+import { errorKind } from '@/features/meal/logSafe';
 
 export type AuthStatus =
   | 'loading'
@@ -53,6 +56,29 @@ export type AuthNotice =
 
 /** kv key for the last /api/me result (role + whether a profile exists; no secrets). */
 export const ME_CACHE_KEY = 'auth.me';
+/**
+ * Set once an account has signed in on this install (kept across sign-outs). Without it the
+ * sign-in screen is a first run: "Sign in", never "Welcome back" or "Session expired" (UX audit:
+ * a fresh install said both).
+ */
+export const SIGNED_IN_BEFORE_KEY = 'auth.signedInBefore';
+
+/** Whether an account has signed in on this install before (an older install's /api/me cache counts). */
+export function hasSignedInBefore(): boolean {
+  try {
+    return Storage.getItemSync(SIGNED_IN_BEFORE_KEY) === '1' || Storage.getItemSync(ME_CACHE_KEY) != null;
+  } catch {
+    return false;
+  }
+}
+
+function markSignedIn(): void {
+  try {
+    Storage.setItemSync(SIGNED_IN_BEFORE_KEY, '1');
+  } catch (e) {
+    console.warn('auth: could not record the first sign-in', errorKind(e));
+  }
+}
 export const LOCKOUT_MS = 15 * 60_000;
 /** A 403 re-fetches /api/me at most once per this window (and never while one is in flight). */
 export const FORBIDDEN_REFETCH_COOLDOWN_MS = 5_000;
@@ -115,7 +141,7 @@ export async function readToken(): Promise<string | null> {
   try {
     return await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
   } catch (e) {
-    console.warn('auth: could not read token', e);
+    console.warn('auth: could not read token', errorKind(e));
     return null;
   }
 }
@@ -124,7 +150,7 @@ async function deleteToken(): Promise<void> {
   try {
     await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
   } catch (e) {
-    console.warn('auth: could not delete token', e);
+    console.warn('auth: could not delete token', errorKind(e));
   }
 }
 
@@ -144,7 +170,7 @@ function writeCachedMe(me: CachedMe | null): void {
     if (me) Storage.setItemSync(ME_CACHE_KEY, JSON.stringify(me));
     else Storage.removeItemSync(ME_CACHE_KEY);
   } catch (e) {
-    console.warn('auth: could not write the /api/me cache', e);
+    console.warn('auth: could not write the /api/me cache', errorKind(e));
   }
 }
 
@@ -180,8 +206,11 @@ async function doRefresh(gen: number): Promise<AuthStatus> {
     }
     const cached = { role: me.role, hasProfile: me.profile != null };
     writeCachedMe(cached);
+    markSignedIn();
     // Today reads targets, timezone and units from the cached profile (offline too).
     if (me.profile) setProfile(me.profile, { fromServer: true });
+    // The push-up rung (profile.md `pushupRung`): kv follows the server's, behind its app-config flag
+    applyServerRung(me.profile);
     useSession.getState().setRole(me.role);
     return setStatus(statusFor(cached.role, cached.hasProfile));
   } catch (e) {
@@ -248,7 +277,7 @@ export async function discardOtherAccountData(): Promise<AuthStatus> {
   try {
     await accountGuard.discard(pendingSwitch.userId);
   } catch (e) {
-    console.warn('auth: could not discard the other account\'s data', e);
+    console.warn('auth: could not discard the other account\'s data', errorKind(e));
     await clearLocalSession('guardError');
     return 'signedOut';
   }
@@ -277,6 +306,8 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   // The reminders are this account's: nothing fires for a signed-out phone. Here, so every way of
   // signing out clears them: the Sign out button, and a forced one (401: expired or revoked session)
   clearReminders();
+  // The bedtime the user aims for is this account's too (review-share-sleep-media.md §3: cleared on sign-out)
+  clearBedtime();
   // The gym's pending "Rest done" and its "Log as planned" nonce: no button on a signed-out phone.
   void cancelRestNotificationForSignOut();
   // "Update my targets?" was asked of this account: the next one is asked afresh (targets-v2.md §3)

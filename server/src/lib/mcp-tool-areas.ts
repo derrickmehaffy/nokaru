@@ -23,14 +23,23 @@ export const TOOL_AREAS: Record<string, { all?: Area[]; any?: Area[]; write?: Ar
   log_meal: { write: ['meals'] },
   update_meal: { write: ['meals'] },
   delete_meal: { write: ['meals'] },
+  list_water: { all: ['water'] },
+  log_water: { write: ['water'] },
   // mcp-recipes.md §2: "made before" from meals is added only when meals is granted too
   find_recipes: { all: ['recipes'] },
   get_recipe: { all: ['recipes'] },
+  // mcp-recipes.md §4: the user's own recipes, at write
+  create_recipe: { write: ['recipes'] },
+  update_recipe: { write: ['recipes'] },
+  delete_recipe: { write: ['recipes'] },
   // mcp-live-gym.md §6: the gym connector's tools (the registry lists them only there)
   workout_status: { all: ['gym'] },
   log_set: { write: ['gym'] },
   do_later: { write: ['gym'] },
   undo_last: { write: ['gym'] },
+  // profile.md `pushupRung`: main connector only (the registry lists them only there)
+  get_pushup_rung: { all: ['gym'] },
+  set_pushup_rung: { write: ['gym'] },
 };
 
 /** Whether a grant sees a tool: its areas, as stored on the grant this call verified. */

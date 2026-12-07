@@ -30,6 +30,11 @@ const signedIn = (ctx: Ctx) => {
   return user;
 };
 
+/** Profile keys only the server writes (profile.md `pushupRungBy`): dropped from an app write, never refused. */
+const SERVER_OWNED = ['pushupRungBy'];
+const withoutServerOwned = (input: unknown): unknown =>
+  input && typeof input === 'object' && !Array.isArray(input) ? Object.fromEntries(Object.entries(input).filter(([k]) => !SERVER_OWNED.includes(k))) : input;
+
 const roleOf = (roles: Array<{ name: string }> = []): MeResponse['role'] =>
   roles.some((r) => r.name === 'Member') ? 'Member' : 'Pending';
 
@@ -102,7 +107,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const raw = ctx.request.body as Record<string, unknown> | undefined;
       const input = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw;
 
-      const parsed = ProfilePatchInput.safeParse(input ?? {});
+      // pushupRungBy (profile.md) is server-owned: a PATCH that sends it has it ignored, not refused,
+      // as a PUT drops it; the rest of the patch applies
+      const parsed = ProfilePatchInput.safeParse(withoutServerOwned(input ?? {}));
       if (!parsed.success) {
         throw new errors.ValidationError('Invalid profile', {
           issues: parsed.error.issues.map(({ path, message, code }) => ({ path, message, code })),
@@ -132,6 +139,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if ('favoriteRecipes' in patch) data.favoriteRecipes = patch.favoriteRecipes ?? [];
       if ('hiddenRecipes' in patch) data.hiddenRecipes = [...new Set((patch.hiddenRecipes as string[] | null | undefined) ?? [])];
       Object.assign(data, stepsChangeOf(current, patch));
+      // The app's write of the rung is now the latest: Claude's marker goes
+      if ('pushupRung' in patch) data.pushupRungBy = null;
       const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
       ctx.body = toProfile(row, { complete: true });
     },
@@ -160,9 +169,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // PUT never puts the user back on version 1; null clears it
       // stepRampCap (profile.md): the same, so an older app's PUT keeps the user's ceiling
       // eatingDisorderSafe (profile.md): the same; an older app's PUT never turns it off
-      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe'] as const) {
+      // pushupRung (profile.md): the same, so an older app's PUT keeps the rung; a PUT that sends it
+      // (null included) is the app's write, so Claude's marker goes
+      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe', 'pushupRung'] as const) {
         if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
       }
+      if ('pushupRung' in data) data.pushupRungBy = null;
       // "Not for me" (REC-04): an app that doesn't send it (an older release) never wipes the list
       if (Array.isArray(parsed.data.hiddenRecipes)) data.hiddenRecipes = [...new Set(parsed.data.hiddenRecipes)];
       else delete data.hiddenRecipes;

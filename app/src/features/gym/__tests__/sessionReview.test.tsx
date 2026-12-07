@@ -24,7 +24,9 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { saveSession } from '../data';
 import { candidatesFor, exerciseInfo } from '../library';
 import { eq } from 'drizzle-orm';
+import Storage from 'expo-sqlite/kv-store';
 import { setHcForTests } from '@/features/health/hc';
+import { TOTAL_KCAL_ASKED_KEY, WORKOUT_READS_ASKED_KEY } from '@/features/activity/enrichment';
 import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { listOps } from '@/data/outbox';
 import { outbox } from '@/data/schema';
@@ -202,6 +204,37 @@ it('shows each set’s heart rate and the session’s numbers once Health Connec
   expect(screen.getByText('Avg 131 bpm · max 162 · 310 kcal')).toBeOnTheScreen();
   expect(screen.getByText('from Zepp')).toBeOnTheScreen();
   setHcForTests(null);
+});
+
+describe('Health Connect\'s sheet: one line on why first, never from History (UX audit)', () => {
+  const nothingGranted = (request: jest.Mock) =>
+    setHcForTests({ hcStatus: async () => 'available', grantedWorkoutReads: async () => new Set(), requestWorkoutReads: request, workoutWindowTotals: async () => ({ avgHr: null, maxHr: null, activeKcal: null, totalKcal: null, distanceM: null, origins: [] }) });
+  afterEach(() => {
+    setHcForTests(null);
+    Storage.removeItemSync(WORKOUT_READS_ASKED_KEY);
+    Storage.removeItemSync(TOTAL_KCAL_ASKED_KEY);
+  });
+
+  it('a saved session from History: no line, no sheet', async () => {
+    const request = jest.fn(async () => new Set());
+    nothingGranted(request);
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    await screen.findByTestId('session-review-totals');
+    await act(async () => {});
+    expect(screen.queryByTestId('workout-reads-ask')).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('right after Finish: the line, and the sheet only from Continue', async () => {
+    const request = jest.fn(async () => new Set());
+    nothingGranted(request);
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}?done=1` });
+    expect(await screen.findByTestId('workout-reads-ask-why')).toHaveTextContent('Nokaru can add heart rate, calories and distance from Health Connect to your workouts.');
+    expect(request).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId('workout-reads-ask')).toBeNull());
+  });
 });
 
 it('a watch that writes only a total: the session line labels it as including resting (#496)', async () => {

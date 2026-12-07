@@ -42,7 +42,10 @@
         "meal",
         "weight",
         "day_off",
-        "gym"
+        "gym",
+        "water",
+        "recipe",
+        "pushup_rung"
       ],
       "required": true
     },

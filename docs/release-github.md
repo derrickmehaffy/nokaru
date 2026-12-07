@@ -79,7 +79,26 @@ publishes.
      public, so anyone can comment.
    - **Never edit a verdict:** if the latest verdict was edited, publish refuses until a new
      verdict comment is posted. An earlier verdict never takes its place.
-6. **Publish:**
+6. **Promote the server first** (once the `production` branch exists; docs/ops/production-branch.md).
+   Merging to main no longer deploys the server: production does. So before publishing:
+   ```bash
+   scripts/promote.sh <cut sha7>     # the release's cut: git merge-base origin/release/vX.Y.Z origin/main
+   scripts/promote-merge.sh <PR>     # once the promotion PR's `promotion` status is green
+   ```
+   When that status came from the PR's own `pull_request_target` run, promote-merge dispatches
+   production's `promotion.yml` for the PR itself and waits for that run (at most 5 minutes), because
+   a `pull_request_target` run can't show which branch's workflow ran. `DRY_RUN=1` never dispatches,
+   so it refuses that case.
+   Then wait for **production-verify** (Actions) to go green for production's new head: it waits for
+   Cloud's deploy and checks `/api/health`'s `source` fingerprint. If a server fix reached the release
+   by cherry-pick, promote the main commit that has it, not just the cut. Promoting a later main
+   commit is fine: the gate only needs the cut to be on production.
+   **If the promotion changed only `server/package.json` or `server/package-lock.json`,**
+   production-verify passes as soon as health answers: the fingerprint leaves both files out
+   ([`contracts/health.md`](contracts/health.md)). Before publishing, the owner checks in Strapi
+   Cloud → Deployments that the deploy of production's head finished, and tells the PM. No workflow
+   reads Cloud's deploy status, and only the owner can see it.
+7. **Publish:**
    ```bash
    gh workflow run release-publish.yml -f version=X.Y.Z
    ```
@@ -89,18 +108,20 @@ publishes.
    - `vX.Y.Z` doesn't exist yet;
    - the CHANGELOG has the section;
    - `app-checks` and `server-checks` from GitHub Actions are green on that commit;
-   - the latest QA verdict is `QA: APPROVED` naming that commit.
+   - the latest QA verdict is `QA: APPROVED` naming that commit;
+   - once GitHub has a `production` branch: the cut commit is on production, production-verify
+     passed at production's head, and the live server reports that head's fingerprint right now.
 
    Then it builds **that commit**.
-7. **The owner approves the signing:** the unsigned build runs first. Then Actions › the
+8. **The owner approves the signing:** the unsigned build runs first. Then Actions › the
    release-publish run › Review deployments › `release`. **Before approving, check the sha** in the
    `check` job's last line, "Publishing vX.Y.Z from release/vX.Y.Z at <sha>". It must be the head QA
    approved, the one in its `QA: APPROVED <sha>`.
-8. **The GitHub Release `vX.Y.Z` appears**, tagged on the release commit, with `nokaru-X.Y.Z.apk`
+9. **The GitHub Release `vX.Y.Z` appears**, tagged on the release commit, with `nokaru-X.Y.Z.apk`
    and `nokaru-X.Y.Z.apk.sha256`. Its body is the version's `CHANGELOG.md` section verbatim, plus a
    footer on checking the APK. The milestone `vX.Y.Z` is closed. Carry on with the checklist from
    section 4; the owner installs the APK.
-9. **Merge the release PR into main with a merge commit, not a squash.** Release PRs are the one
+10. **Merge the release PR into main with a merge commit, not a squash.** Release PRs are the one
    exception to squash-only.
    - The merge commit keeps the tagged commit, so the tag is reachable from main and the next
      release counts from it.
@@ -246,7 +267,15 @@ key signed the file, and the build already runs it.
 - **just before tagging, all of the above again** (the build waits for the owner's approval, so a
   QA rejection, a new push to the branch or a red check in the meantime stops it), and the branch
   head must still be the commit that was built;
-- the build's version differs from the one checked.
+- the build's version differs from the one checked;
+- **once GitHub has a `production` branch** (`scripts/release/production.mjs gate`):
+  - this run's `origin/production` is missing or isn't GitHub's production (a fetch that missed it
+    never switches the gate off; nor does an API error);
+  - the release's cut commit (the merge-base of `release/vX.Y.Z` and main) isn't on production;
+  - there's no successful production-verify run at production's head;
+  - `/api/health`'s `source` isn't that head's fingerprint, or `/api/app-config` doesn't answer 200;
+  - just before tagging: production has moved since the check (the tag job runs no production
+    code; it compares the live server with the check job's fingerprint).
 
 **release-apk refuses when:**
 - **in `build`:**

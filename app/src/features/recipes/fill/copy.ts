@@ -10,6 +10,8 @@ export const FILL_COPY = {
   search: 'Search',
   upTo: 'Up to 5 at a time.',
   none: 'Nothing here with numbers yet.',
+  /** A search that matches none of what's here (UX review 1.7, polish). */
+  noMatch: 'No match.',
   size: (n: number) => (n === 1 ? 'Size it' : `Size these ${n}`),
   noRoom: 'No room today',
   noProtein: 'No protein',

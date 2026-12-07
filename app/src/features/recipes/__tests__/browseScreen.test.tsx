@@ -165,12 +165,21 @@ describe('browsing recipes', () => {
     await press('button', 'Filters');
     const sheet = within(await screen.findByTestId('recipe-filters-panel'));
     await fireEvent.press(sheet.getByRole('checkbox', { name: 'Up to 300 kcal' }));
-    expect(sheet.getByRole('button', { name: 'Show 2 recipes' })).toBeOnTheScreen();
+    // The count and Clear are pinned under the scrolling groups, not at their end (QA 2 on #629)
+    const footer = within(screen.getByTestId('recipe-filters-footer'));
+    expect(footer.getByRole('button', { name: 'Show 2 recipes' })).toBeOnTheScreen();
+    expect(footer.getByRole('button', { name: 'Clear filters' })).toBeOnTheScreen();
     await fireEvent.changeText(sheet.getByLabelText('Leave out'), 'tuna');
     await fireEvent.press(sheet.getByRole('button', { name: 'Add to leave out' }));
-    expect(sheet.getByRole('button', { name: 'Show 1 recipe' })).toBeOnTheScreen();
-    await fireEvent.press(sheet.getByRole('button', { name: 'Show 1 recipe' }));
+    const show = sheet.getByRole('button', { name: 'Show 1 recipe' });
+    // The count is read out as it changes: Show N sits in a polite live region (QA 1 on #643)
+    let region: typeof show | null = show;
+    while (region && region.props.accessibilityLiveRegion !== 'polite') region = region.parent;
+    expect(region).not.toBeNull();
+    await fireEvent.press(show);
 
+    // Show N closes the sheet (QA 1 on #643)
+    await waitFor(() => expect(screen.queryByTestId('recipe-filters-panel')).toBeNull());
     await waitFor(() => expect(titles()).toEqual(['Greek yogurt bowl']));
     expect(screen.getByRole('button', { name: 'Filters, 2 on' })).toBeOnTheScreen();
     const applied = within(screen.getByTestId('recipes-applied'));

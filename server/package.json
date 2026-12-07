@@ -25,6 +25,9 @@
     "pretypecheck": "npm run build:plugins",
     "golden": "ts-node --transpile-only scripts/golden/run.ts",
     "golden:fallback-check": "ts-node --transpile-only scripts/golden/fallback-check.ts",
+    "golden:photo": "ts-node --transpile-only scripts/golden/run-photo.ts",
+    "golden:photo:fetch": "ts-node --transpile-only scripts/golden/fetch-nutrition5k.ts",
+    "golden:photo:fetch-open": "ts-node --transpile-only scripts/golden/fetch-open-set.ts",
     "test:tz": "TZ=America/Chicago npm test -- tests/shared && TZ=UTC npm test -- tests/shared && TZ=Pacific/Auckland npm test -- tests/shared",
     "user:approve": "npm run -s build:plugins && ts-node --transpile-only scripts/user-approve.ts"
   },

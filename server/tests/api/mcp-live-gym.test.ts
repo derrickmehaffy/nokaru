@@ -13,7 +13,7 @@ import { levelsFromForm, WRITE_OFFER } from '../../src/plugins/end-users-mcp/ser
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { BOTH, HOST, MCP, WRITE_ALL, issueGrant, q, seedUser, type McpUser } from '../helpers/mcp';
-import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { getStrapi, pgSchema, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
 
 const GYM_MCP = '/api/fitness/gym/mcp';
@@ -354,15 +354,21 @@ describe('the gym connector (§7)', () => {
     expect(list.body.apps.find((a: { id: string }) => a.id === g.documentId)).toMatchObject({ connector: 'gym', areas: { gym: 'write' } });
   });
 
-  it('gym write exists only on the gym connector: the main one keeps gym at read, its preset never grants it', async () => {
-    expect(AREAS.gym).toBe('read');
-    expect(effectiveAreas({ gym: 'write' }, false, 'main')).toEqual({ gym: 'read' });
-    const plan = planAreaChange({ current: { gym: 'read' }, ceiling: { ...WRITE_ALL, gym: 'write' } as never, requested: {}, preset: 'read_write_all' });
+  it('the main connector’s gym write is set_pushup_rung only: the live gym tools stay on the gym connector, and a gym: read grant isn’t raised', async () => {
+    // profile.md `pushupRung`: gym goes up to write on the main connector, for the push-up surface
+    expect(AREAS.gym).toBe('write');
+    expect(effectiveAreas({ gym: 'write' }, false, 'main')).toEqual({ gym: 'write' });
+    const plan = planAreaChange({ current: { gym: 'read' }, ceiling: { ...WRITE_ALL, gym: 'read' } as never, requested: {}, preset: 'read_write_all' });
     expect(plan.ok && plan.next.gym).toBe('read');
-    expect(planAreaChange({ current: {}, ceiling: { gym: 'write' }, requested: { gym: 'write' } })).toEqual({ ok: false, code: 'invalid_areas' });
+    expect(planAreaChange({ current: {}, ceiling: { gym: 'read' }, requested: { gym: 'write' } })).toEqual({ ok: false, code: 'reconsent_required' });
     const mainArea = getStrapi().plugin('end-users-mcp').service('registry').consentAreas('main').find((a: { key: string }) => a.key === 'gym');
-    expect(mainArea.highest).toBe('read');
-    expect(levelsFromForm({}, [mainArea], 'allow_all', WRITE_OFFER)).toEqual({ gym: 'read' });
+    expect(mainArea.highest).toBe('write');
+    expect(levelsFromForm({}, [mainArea], 'allow_all', WRITE_OFFER)).toEqual({ gym: 'write' });
+    const u = await seedUser('Main Gym Write');
+    const g = await issueGrant(u, { gym: 'write' });
+    const tools = await toolsAt(MCP, g.raw);
+    expect(tools).toContain('set_pushup_rung');
+    for (const live of ['workout_status', 'log_set', 'do_later', 'undo_last']) expect(tools).not.toContain(live);
   });
 
   it('NOT_IN_LEGACY is unchanged and a legacy grant still reads gym, never the live types', async () => {
@@ -601,7 +607,7 @@ describe('caps (§8)', () => {
     expect((await gym(third.raw, 'do_later', { clientId: randomUUID() })).result.isError).toBe(true);
     // Live attempts never count against M7's write caps
     const main = await issueGrant(u, WRITE_ALL);
-    expect((await rpcAt(MCP, main.raw, 'tools/call', { name: 'log_weight', arguments: { clientId: randomUUID(), kg: 80 } }, 'log_weight')).result.isError).toBeFalsy();
+    expect((await rpcAt(MCP, main.raw, 'tools/call', { name: 'log_weight', arguments: { clientId: randomUUID(), kg: 60 } }, 'log_weight')).result.isError).toBeFalsy();
   });
 
   it('50 pending per session', async () => {
@@ -664,7 +670,7 @@ describe('retention, the account and export (§3, §9)', () => {
     const indexes =
       knex.client.config.client === 'sqlite' || String(knex.client.config.client).includes('sqlite')
         ? JSON.stringify(await knex.raw("select name, sql from sqlite_master where tbl_name = 'live_sessions' and type = 'index'"))
-        : JSON.stringify((await knex.raw("select indexname, indexdef from pg_indexes where tablename = 'live_sessions'")).rows);
+        : JSON.stringify((await knex.raw("select indexname, indexdef from pg_indexes where tablename = 'live_sessions' and schemaname = ?", [pgSchema()])).rows);
     let inserted = false;
     try {
       await knex('live_sessions').insert({ document_id: randomUUID(), owner_id: u.id, session_client_id: randomUUID(), opened_at: now, version: 0, snapshot: JSON.stringify(snap()), received_at: now, created_at: now, updated_at: now });

@@ -13,6 +13,10 @@ export type Ctx = ToolContext<OwnedReaders, OwnedWriters>;
 
 /** The scope of every read tool. */
 export const READ_SCOPE = 'nokaru.read';
+/** What a confirmed tool says (mcp-write.md §6a; Security, review item 10): never claims to check a spoken yes. */
+export const CONFIRM_NOTE =
+  'This change needs the user’s confirmation. The first call changes nothing and returns a preview: read it to the user, and call again with the same arguments plus `confirmToken` only after they clearly say yes. Never confirm on your own. A token works once, for 2 minutes.';
+
 /** The scope of every write tool (M7b): granted only when the user consented to a `write` level. */
 export const WRITE_SCOPE = 'nokaru.write';
 

@@ -55,7 +55,10 @@
       "required": true,
       "columnType": {
         "type": "decimal",
-        "args": [6, 2]
+        "args": [
+          6,
+          2
+        ]
       }
     },
     "prepMinutes": {
@@ -76,7 +79,10 @@
       "type": "decimal",
       "columnType": {
         "type": "decimal",
-        "args": [5, 1]
+        "args": [
+          5,
+          1
+        ]
       }
     },
     "estimate": {
@@ -89,12 +95,31 @@
     },
     "deletedAt": {
       "type": "datetime"
+    },
+    "addedBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "lastEditedBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "byClient": {
+      "type": "string",
+      "maxLength": 255
     }
   },
   "indexes": [
     {
       "name": "user_recipes_sync_cursor_idx",
-      "columns": ["updated_at", "document_id"]
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
     }
   ]
 }

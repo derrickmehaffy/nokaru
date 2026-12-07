@@ -181,11 +181,11 @@ describe('writes', () => {
       documentId: 'prof1',
       updatedAt: '2026-11-28T12:00:00.000Z',
       heightCm: 191,
-      birthDate: '1968-11-23',
+      birthDate: '2003-11-23',
       formulaBasis: 'average',
       activityLevel: 'sedentary',
-      startWeightKg: 88,
-      goalWeightKg: 70,
+      startWeightKg: 72,
+      goalWeightKg: 54,
       startDate: '2026-11-28',
       calorieTarget: 2000,
       proteinTargetG: 150,
@@ -204,7 +204,7 @@ describe('writes', () => {
 });
 
 describe('how a recipe of yours looks to the library code', () => {
-  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null, source: null };
+  const row = { clientId: 'c1', documentId: null, updatedAt: '', deletedAt: null, title: 'Eggs', summary: null, ingredients: [], steps: [], servings: 1, prepMinutes: 5, tags: [], caloriesPerServing: null, proteinPerServing: null, estimate: null, source: null, addedBy: null };
 
   it('before it syncs it has a local id; without numbers it never shows under Fits today', () => {
     const r = toRecipe(row);

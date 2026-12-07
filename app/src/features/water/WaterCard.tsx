@@ -241,7 +241,9 @@ function OtherSheet({ visible, unit, onClose, onAdd }: { visible: boolean; unit:
 const styles = StyleSheet.create({
   // The same card as Today's meal composer (LogBox: padding 16, gap 8), so the cards line up
   card: { borderRadius: radii.lg, padding: 16, gap: 8 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, flexWrap: 'wrap' },
+  // alignContent: a wrapping row otherwise puts its line at the top of the 48 dp, leaving an
+  // empty band above the bar (QA 2's UX audit, cover)
+  head: { flexDirection: 'row', alignItems: 'center', alignContent: 'center', gap: 8, minHeight: 48, flexWrap: 'wrap' },
   track: { height: 8, borderRadius: radii.full, overflow: 'hidden' },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   button: { minHeight: 48, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radii.md, justifyContent: 'center', alignItems: 'flex-start', flexGrow: 1 },

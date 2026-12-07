@@ -33,7 +33,7 @@ async function seed(name: string, timezone = 'UTC'): Promise<User> {
   const made = await createUser({ role: 'Member', name });
   const row = await q('plugin::end-users.user').findOne({ where: { documentId: made.documentId } });
   await shareWithApps(made.documentId);
-  const profile = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70, startWeightKg: 80, startDate: '2026-01-01', units: 'metric', timezone, theme: 'dark' };
+  const profile = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70, startWeightKg: 74, startDate: '2026-01-01', units: 'metric', timezone, theme: 'dark' };
   expect((await request().put('/api/me/profile').set(as(made.token)).send({ data: profile })).status).toBe(200);
   return { id: row.id as number, documentId: made.documentId, token: made.token, tz: timezone };
 }
@@ -114,7 +114,7 @@ describe('write tools follow the scope and the levels (C1, req. 1 and 4)', () =>
     const { raw, grantId } = await issue(alice, areas as Record<string, string> | null, scope);
     expect((await listTools(raw)).map((t) => t.name)).not.toContain('log_weight');
     const before = (await liveOf(WEIGHT, alice)).length;
-    const answer = await call(raw, 'log_weight', { clientId: randomUUID(), kg: 80 });
+    const answer = await call(raw, 'log_weight', { clientId: randomUUID(), kg: 64 });
     expect(errorText(answer)).toMatch(/not found|unknown|tool/i);
     expect((await liveOf(WEIGHT, alice)).length).toBe(before);
     expect(await writesOf(grantId)).toHaveLength(0);
@@ -141,10 +141,10 @@ describe('log_weight (req. 11, 14, dates)', () => {
     const u = await seed('Log Weight');
     const { raw, grantId } = await issue(u, WRITE_ALL, BOTH, 'claude.ai');
     const clientId = randomUUID();
-    const out = ok(await call(raw, 'log_weight', { clientId, kg: 81.25 }));
+    const out = ok(await call(raw, 'log_weight', { clientId, kg: 65.25 }));
     expect(out).toEqual({ documentId: expect.any(String), clientId, date: localDateOf(new Date(), 'UTC'), status: 'created' });
     const [row] = await liveOf(WEIGHT, u);
-    expect(row).toMatchObject({ documentId: out.documentId, clientId, weightKg: 81.25, source: 'manual', addedBy: 'mcp', lastEditedBy: null, byClient: 'claude.ai' });
+    expect(row).toMatchObject({ documentId: out.documentId, clientId, weightKg: 65.25, source: 'manual', addedBy: 'mcp', lastEditedBy: null, byClient: 'claude.ai' });
     const change = await q(CHANGE).findOne({ where: { entryDocumentId: out.documentId }, populate: { owner: { select: ['id'] } } });
     expect(change).toMatchObject({ grantId, tool: 'log_weight', type: 'weight', entryClientId: clientId, byClient: 'claude.ai', snapshot: null, undoneAt: null });
     expect(change.owner.id).toBe(u.id);
@@ -152,19 +152,19 @@ describe('log_weight (req. 11, 14, dates)', () => {
     const [audit] = await writesOf(grantId);
     expect(audit).toMatchObject({ tool: 'log_weight', status: 'ok', entryDocumentId: out.documentId, grantId });
     // C7: the audit carries no numbers or text
-    expect(JSON.stringify(audit)).not.toContain('81.25');
+    expect(JSON.stringify(audit)).not.toContain('65.25');
   });
 
   it('a retry with the same clientId answers the first entry and never updates it', async () => {
     const u = await seed('Retry Weight');
     const { raw } = await issue(u, WRITE_ALL);
     const clientId = randomUUID();
-    const first = ok(await call(raw, 'log_weight', { clientId, kg: 80 }));
-    const again = ok(await call(raw, 'log_weight', { clientId, kg: 99 }));
+    const first = ok(await call(raw, 'log_weight', { clientId, kg: 64 }));
+    const again = ok(await call(raw, 'log_weight', { clientId, kg: 72 }));
     expect(again).toEqual({ ...first, status: 'existing' });
     const rows = await liveOf(WEIGHT, u);
     expect(rows).toHaveLength(1);
-    expect(Number(rows[0].weightKg)).toBe(80);
+    expect(Number(rows[0].weightKg)).toBe(64);
   });
 
   it('a clientId of another type, of another user, or of a deleted entry: the same refusal, nothing written', async () => {
@@ -173,11 +173,11 @@ describe('log_weight (req. 11, 14, dates)', () => {
     const offId = randomUUID();
     ok(await call(raw, 'mark_day_off', { clientId: offId, localDate: shift(localDateOf(new Date(), 'UTC'), -3) }));
     const bobsId = randomUUID();
-    await q(WEIGHT).create({ data: { owner: bob.id, clientId: bobsId, localDate: '2026-01-01', measuredAt: new Date(), weightKg: 90, source: 'manual' } });
+    await q(WEIGHT).create({ data: { owner: bob.id, clientId: bobsId, localDate: '2026-01-01', measuredAt: new Date(), weightKg: 70, source: 'manual' } });
     const goneId = randomUUID();
-    await q(WEIGHT).create({ data: { owner: u.id, clientId: goneId, localDate: '2026-01-01', measuredAt: new Date(), weightKg: 90, source: 'manual', deletedAt: new Date() } });
+    await q(WEIGHT).create({ data: { owner: u.id, clientId: goneId, localDate: '2026-01-01', measuredAt: new Date(), weightKg: 70, source: 'manual', deletedAt: new Date() } });
     const texts = [];
-    for (const clientId of [offId, bobsId, goneId]) texts.push(errorText(await call(raw, 'log_weight', { clientId, kg: 80 })));
+    for (const clientId of [offId, bobsId, goneId]) texts.push(errorText(await call(raw, 'log_weight', { clientId, kg: 64 })));
     expect(new Set(texts).size).toBe(1);
     expect(texts[0]).toMatch(/already used/);
     expect(await liveOf(WEIGHT, u)).toHaveLength(0);
@@ -187,11 +187,11 @@ describe('log_weight (req. 11, 14, dates)', () => {
     const u = await seed('Same Day');
     const { raw } = await issue(u, WRITE_ALL);
     const day = shift(localDateOf(new Date(), 'UTC'), -2);
-    await q(WEIGHT).create({ data: { owner: u.id, clientId: randomUUID(), localDate: day, measuredAt: new Date(), weightKg: 80, source: 'manual' } });
-    expect(errorText(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 79, localDate: day }))).toMatch(/already a weigh-in/);
+    await q(WEIGHT).create({ data: { owner: u.id, clientId: randomUUID(), localDate: day, measuredAt: new Date(), weightKg: 64, source: 'manual' } });
+    expect(errorText(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 63, localDate: day }))).toMatch(/already a weigh-in/);
     const hcDay = shift(day, -1);
-    await q(WEIGHT).create({ data: { owner: u.id, clientId: randomUUID(), localDate: hcDay, measuredAt: new Date(), weightKg: 80, source: 'health_connect' } });
-    ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 79, localDate: hcDay }));
+    await q(WEIGHT).create({ data: { owner: u.id, clientId: randomUUID(), localDate: hcDay, measuredAt: new Date(), weightKg: 64, source: 'health_connect' } });
+    ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 63, localDate: hcDay }));
   });
 
   it('dates are the user’s: never in the future, at most 30 days back; a bad value is refused; nothing is written', async () => {
@@ -203,12 +203,12 @@ describe('log_weight (req. 11, 14, dates)', () => {
     expect(eastToday > westToday).toBe(true);
     const e = await issue(east, WRITE_ALL);
     const w = await issue(west, WRITE_ALL);
-    expect(errorText(await call(w.raw, 'log_weight', { clientId: randomUUID(), kg: 80, localDate: eastToday }))).toMatch(/future/);
-    ok(await call(e.raw, 'log_weight', { clientId: randomUUID(), kg: 80, localDate: westToday }));
-    ok(await call(e.raw, 'log_weight', { clientId: randomUUID(), kg: 80, localDate: shift(eastToday, -30) }));
-    expect(errorText(await call(e.raw, 'log_weight', { clientId: randomUUID(), kg: 80, localDate: shift(eastToday, -31) }))).toMatch(/30 days/);
+    expect(errorText(await call(w.raw, 'log_weight', { clientId: randomUUID(), kg: 64, localDate: eastToday }))).toMatch(/future/);
+    ok(await call(e.raw, 'log_weight', { clientId: randomUUID(), kg: 64, localDate: westToday }));
+    ok(await call(e.raw, 'log_weight', { clientId: randomUUID(), kg: 64, localDate: shift(eastToday, -30) }));
+    expect(errorText(await call(e.raw, 'log_weight', { clientId: randomUUID(), kg: 64, localDate: shift(eastToday, -31) }))).toMatch(/30 days/);
     expect(errorText(await call(e.raw, 'mark_day_off', { clientId: randomUUID(), localDate: shift(eastToday, 1) }))).toMatch(/future/);
-    expect(errorText(await call(e.raw, 'log_weight', { clientId: randomUUID(), kg: 80, localDate: '2026-02-30' }))).toMatch(/real date/);
+    expect(errorText(await call(e.raw, 'log_weight', { clientId: randomUUID(), kg: 64, localDate: '2026-02-30' }))).toMatch(/real date/);
     expect(await liveOf(WEIGHT, west)).toHaveLength(0);
     expect(await liveOf(WEIGHT, east)).toHaveLength(2);
   });
@@ -244,10 +244,10 @@ describe('mark_day_off (req. 11, 14)', () => {
 });
 
 describe('insert-only (req. 11)', () => {
-  it('no writer can update or delete a weigh-in or a day off', () => {
+  it('no writer can update or delete a weigh-in, a day off or a drink of water', () => {
     const methods = writerMethods();
-    expect(methods.sort()).toEqual(['deleteMeal', 'logMeal', 'logWeight', 'markDayOff', 'updateMeal']);
-    for (const m of methods) expect(m).not.toMatch(/^(update|delete|remove|edit|patch|set|restore|undo|upsert).*(Weight|WeighIn|DayOff|DaysOff)/i);
+    expect(methods.sort()).toEqual(['createRecipe', 'deleteMeal', 'deleteRecipe', 'logMeal', 'logWater', 'logWeight', 'markDayOff', 'setPushupRung', 'updateMeal', 'updateRecipe']);
+    for (const m of methods) expect(m).not.toMatch(/^(update|delete|remove|edit|patch|set|restore|undo|upsert).*(Weight|WeighIn|DayOff|DaysOff|Water|Drink)/i);
   });
 
   it('a tool gets only its own writer; an unknown tool gets none', () => {
@@ -271,7 +271,7 @@ describe('daily write caps (C5, req. 15)', () => {
     getStrapi().config.set('plugin::end-users-mcp.writeCaps', { perGrantPerDay: 3, perUserPerDay: 100 });
     const u = await seed('Grant Cap');
     const { raw, grantId } = await issue(u, WRITE_ALL);
-    ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 64 }));
     errorText(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 5 }));
     errorText(await call(raw, 'mark_day_off', { clientId: randomUUID(), localDate: '2001-01-01' }));
     const capped = errorText(await call(raw, 'mark_day_off', { clientId: randomUUID(), localDate: localDateOf(new Date(), 'UTC') }));
@@ -291,7 +291,7 @@ describe('daily write caps (C5, req. 15)', () => {
     const b = await issue(u, WRITE_ALL);
     for (let i = 0; i < 3; i++) errorText(await call(a.raw, 'log_weight', { clientId: randomUUID(), kg: 1 }));
     errorText(await call(b.raw, 'log_weight', { clientId: randomUUID(), kg: 1 }));
-    expect(errorText(await call(b.raw, 'log_weight', { clientId: randomUUID(), kg: 80 }))).toMatch(/429/);
+    expect(errorText(await call(b.raw, 'log_weight', { clientId: randomUUID(), kg: 64 }))).toMatch(/429/);
     expect(await liveOf(WEIGHT, u)).toHaveLength(0);
   });
 
@@ -304,7 +304,7 @@ describe('daily write caps (C5, req. 15)', () => {
     // Yesterday's attempts (UTC) no longer count
     const midnight = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
     await q(AUDIT).updateMany({ where: { grantId }, data: { createdAt: new Date(midnight.getTime() - 1000) } });
-    ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 64 }));
   });
 
   it('concurrent calls can’t pass a cap', async () => {
@@ -321,8 +321,9 @@ describe('the marker is server-owned (C6, req. 18 and 21)', () => {
   const MARKER = { addedBy: 'mcp', lastEditedBy: 'mcp', byClient: 'evil.example' };
 
   it.each([
-    ['weight-entries', { measuredAt: new Date().toISOString(), localDate: '2026-02-01', weightKg: 80, source: 'manual', externalId: null }],
+    ['weight-entries', { measuredAt: new Date().toISOString(), localDate: '2026-02-01', weightKg: 64, source: 'manual', externalId: null }],
     ['day-offs', { localDate: '2026-02-02', note: null }],
+    ['water-entries', { loggedAt: new Date().toISOString(), localDate: '2026-02-04', amountMl: 250, source: 'manual' }],
     ['meal-entries', { localDate: '2026-02-03', eatenAt: new Date().toISOString(), slot: 'lunch', description: 'Soup', calories: 300, proteinG: 10, source: 'manual', items: [] }],
   ])('the app’s create and update (the sync push, an outbox replay) can’t set the marker on %s', async (path, data) => {
     const u = await seed(`Marker ${path}`);
@@ -336,7 +337,7 @@ describe('the marker is server-owned (C6, req. 18 and 21)', () => {
     expect(updated.body.data).toMatchObject({ addedBy: null, lastEditedBy: null, byClient: null });
     // A replay of the same create changes nothing either
     await request().post(`/api/${path}`).set(as(u.token)).send({ data: { clientId, ...data, ...MARKER } });
-    const uid = { 'weight-entries': WEIGHT, 'day-offs': DAY_OFF, 'meal-entries': 'api::meal-entry.meal-entry' }[path] as string;
+    const uid = { 'weight-entries': WEIGHT, 'day-offs': DAY_OFF, 'meal-entries': 'api::meal-entry.meal-entry', 'water-entries': 'api::water-entry.water-entry' }[path] as string;
     const stored = await q(uid).findOne({ where: { clientId } });
     expect(stored).toMatchObject({ addedBy: null, lastEditedBy: null, byClient: null });
   });
@@ -344,13 +345,13 @@ describe('the marker is server-owned (C6, req. 18 and 21)', () => {
   it('the marker comes down on the pulls; an app edit clears lastEditedBy and keeps addedBy', async () => {
     const u = await seed('Marker Pull');
     const { raw } = await issue(u, WRITE_ALL);
-    const out = ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 80 }));
+    const out = ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 64 }));
     // As an MCP edit would leave it (slice 2b's update_meal sets it on meals)
     await q(WEIGHT).update({ where: { documentId: out.documentId }, data: { lastEditedBy: 'mcp' } });
     const pulled = await request().get('/api/weight-entries').set(as(u.token));
     expect(pulled.status).toBe(200);
     expect(pulled.body.data.find((r: { documentId: string }) => r.documentId === out.documentId)).toMatchObject({ addedBy: 'mcp', lastEditedBy: 'mcp', byClient: 'claude.ai' });
-    const edited = await request().put(`/api/weight-entries/${out.documentId}`).set(as(u.token)).send({ data: { weightKg: 79.5 } });
+    const edited = await request().put(`/api/weight-entries/${out.documentId}`).set(as(u.token)).send({ data: { weightKg: 63.5 } });
     expect(edited.status).toBe(200);
     expect(edited.body.data).toMatchObject({ addedBy: 'mcp', lastEditedBy: null, byClient: 'claude.ai' });
     // The change log and the audit stay

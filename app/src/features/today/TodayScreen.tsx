@@ -65,11 +65,13 @@ import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
 import { WaterCard } from '@/features/water/WaterCard';
 import { recipeMeal } from '@/features/recipes/logic';
+import { RecentMeals } from '@/features/meal/RecentMeals';
 import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
 import { offerDue } from '@/features/targetsUpdate/model';
 import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
+import { errorKind } from '@/features/meal/logSafe';
 
 export function TodayScreen() {
   const { t } = useTheme();
@@ -210,7 +212,7 @@ export function TodayScreen() {
   const send = (text: string, slot: Slot) => {
     // The box is already cleared (LogBox); on a local write failure, give the text back.
     logTextMeal(db, { text, slot, tz, at: now() }).catch((e: unknown) => {
-      console.warn('today: could not log the meal', e);
+      console.warn('today: could not log the meal', errorKind(e));
       const draft = useLogDraft.getState();
       if (!draft.text) draft.setText(text);
     });
@@ -220,10 +222,10 @@ export function TodayScreen() {
     logExactMeal(db, meal, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
       .then((clientId) =>
         showToast(`Added ${meal.description}`, () => {
-          deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', e));
+          deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', errorKind(e)));
         }),
       )
-      .catch((e: unknown) => console.warn('today: could not log the quick-log', e));
+      .catch((e: unknown) => console.warn('today: could not log the quick-log', errorKind(e)));
   };
 
   const remove = (clientId: string) => {
@@ -238,9 +240,13 @@ export function TodayScreen() {
       'Meal deleted',
       unhide,
       () => {
+        // Undo window over: the delete commits. The row stays hidden on success (it is tombstoned and
+        // leaves the list on the next live read); un-hiding first flashed it back for a frame (QA 2, #648).
         deleteMeal(db, clientId)
-          .catch((e: unknown) => console.warn('today: could not delete the meal', e))
-          .finally(unhide);
+          .catch((e: unknown) => {
+            console.warn('today: could not delete the meal', errorKind(e));
+            unhide();
+          });
       },
     );
   };
@@ -267,10 +273,10 @@ export function TodayScreen() {
         logLeftover(db, l, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
           .then(({ clientId }) =>
             showToast(`Added ${l.name}`, () => {
-              undoLeftover(db, clientId, l, now()).catch((e: unknown) => console.warn('today: undo failed', e));
+              undoLeftover(db, clientId, l, now()).catch((e: unknown) => console.warn('today: undo failed', errorKind(e)));
             }),
           )
-          .catch((e: unknown) => console.warn('today: could not log the leftover', e)),
+          .catch((e: unknown) => console.warn('today: could not log the leftover', errorKind(e))),
     });
   }
   if (yesterdayDinner) {
@@ -314,7 +320,7 @@ export function TodayScreen() {
       .then(() => {
         if (withToast) showToast(dayOffCopy[off ? 'toast.marked' : 'toast.unmarked'], () => setDayOff(!off, false));
       })
-      .catch((e: unknown) => console.warn('today: could not change the day off', e));
+      .catch((e: unknown) => console.warn('today: could not change the day off', errorKind(e)));
   };
 
   // --- "Update my targets?" (targets-v2.md §3): a banner while due, its sheet at screen level ----
@@ -338,7 +344,7 @@ export function TodayScreen() {
       onReview={() => setSheet(true)}
       onRetry={() => {
         syncAll(db, apiFetch, { onForbidden: () => handleForbidden() }).catch((e: unknown) =>
-          console.warn('today: retry failed', e),
+          console.warn('today: retry failed', errorKind(e)),
         );
       }}
       onSignIn={() => router.replace('/login')}
@@ -374,7 +380,13 @@ export function TodayScreen() {
     <LogBox
       tz={tz}
       onSend={send}
-      chips={<QuickChips chips={quickChips} />}
+      chips={
+        <>
+          <QuickChips chips={quickChips} />
+          {/* The last few distinct meals, one tap each (meal/RecentMeals, App 3) */}
+          <RecentMeals localDate={localDate} onLog={quickLog} />
+        </>
+      }
       autoFocus={focusOnMount}
       focusRequest={linkRequest}
       focusReady={focused && !gateCovered}
@@ -454,17 +466,20 @@ export function TodayScreen() {
             </View>
           </View>
         ) : (
+          // The cover: logging comes right after the numbers (QA 2's audit, N3/T3): the meal box's
+          // field and hint sit in the first screen at 1.0, first run and with data. Water, the
+          // readiness/workout card and the rows under it follow, in their old order.
           <>
             {bannerEl}
             {checkInEl}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
+            {logEl}
+            {listEl}
             {waterEl}
             {workoutEl}
             <StartWorkoutRow refreshKey={focused} />
             <TodaySessionRow db={db} refreshKey={focused} />
-            {logEl}
-            {listEl}
           </>
         )}
       </ScrollView>

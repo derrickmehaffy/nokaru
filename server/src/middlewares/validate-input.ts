@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
+import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window';
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
@@ -136,6 +137,23 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     ...(config.uid === USER_RECIPE ? { reestimate: z.literal(true).optional() } : {}),
   });
   const hasItems = ITEM_TOTALS.has(config.uid);
+
+  /**
+   * The record date being **set** must be within a year of today (lib/date-window.ts): on a create,
+   * or an update that changes it. Edits and tombstones of existing old rows always pass.
+   */
+  const checkDates = async (ctx: Ctx, data: Record<string, unknown>, isCreate: boolean) => {
+    for (const field of RECORD_DATE_FIELDS) {
+      const value = data[field];
+      if (typeof value !== 'string' || inDateWindow(value)) continue;
+      if (!isCreate) {
+        const row = await ownRow(ctx, [field]);
+        if (row && row[field] === value) continue;
+      }
+      const { from, to } = dateWindow();
+      refuse('date_out_of_range', field, `Must be between ${from} and ${to}`);
+    }
+  };
 
   /** The stored items (and a meal's servings and removed names) of the caller's own row, for the §E merge; none when it isn't theirs. */
   const storedRow = async (ctx: Ctx): Promise<{ items: Item[] | null; servings: number; removedItems?: unknown } | null> => {
@@ -428,6 +446,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       }
       if (config.uid === USER_RECIPE) plainSource(created);
       if (config.uid === SESSION) clearEasedWarmups(created);
+      // After the types' own rules, so their codes stand (sleep's and body's pre-2010 floor)
+      await checkDates(ctx, created, true);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
@@ -436,6 +456,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
+      await checkDates(ctx, kept, false);
       // activity.md §2: a top-level enrichment without the totalKcal key keeps the stored total
       if ((config.uid === ACTIVITY || config.uid === SESSION) && mayKeepTotal(kept.enrichment)) {
         const stored = await ownRow(ctx, ['enrichment']);

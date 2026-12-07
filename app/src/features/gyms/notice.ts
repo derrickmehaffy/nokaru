@@ -9,11 +9,12 @@ import { gfmt, gymsCopy } from './copy';
 
 /**
  * How long a toast with an action stays up: every gym and gyms toast with Undo (the voice toast,
- * "Log as planned"'s toast) and "{gym} is now your default · Change". One value (PM, 2026-12-04):
- * 6 s was short for someone who has just pulled the phone out at the gym (QA 1 on #637). While a
- * screen reader is on, a toast with an action stays until the next toast or the screen is left.
+ * "Log as planned"'s toast) and "{gym} is now your default · Change". The app-wide value from
+ * `@/ui/toast`, shared with Today's Undo (PM, 2026-12-04): 6 s was short for someone who has just
+ * pulled the phone out at the gym (QA 1 on #637). While a screen reader is on, a toast with an
+ * action stays until the next toast or the screen is left.
  */
-export const UNDO_TOAST_MS = 10_000;
+export { UNDO_TOAST_MS } from '@/ui/toast';
 /** A toast with nothing to tap: a short note. */
 export const PLAIN_TOAST_MS = 2500;
 
