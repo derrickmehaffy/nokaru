@@ -172,6 +172,126 @@ Messages name the field, never the value.
 5. Another user's session is 404, as today.
 6. The note never appears in `strapi.log` output or in a 400 body.
 
+## Health Connect: Nokaru writes its gym sessions (phase 4, app only)
+
+> **Status: agreed (the owner's go, 2026-12-06, narrowed), not built.** Nokaru writes each finished
+> gym session into Health Connect as an exercise session, so other health apps see it. That's all:
+> no linking to another app's workout, no calories from another app, no server fields. The earlier
+> proposal's `linkedExternalId`, `externalCalories` and `externalCaloriesKind` are dropped. Users who
+> log workouts only in Nokaru don't need them, and a band app that writes no exercise sessions has
+> nothing to link.
+
+**The server needs nothing.** No field, endpoint, app-config key or MCP change. Everything below is
+the device's, and its bookkeeping stays on the device.
+
+**What's written.** One `ExerciseSessionRecord` per finished gym session:
+- `exerciseType` = `EXERCISE_TYPE_STRENGTH_TRAINING`;
+- `startTime` = `startedAt`, `endTime` = `endedAt`, as exact instants. The zone offsets are left
+  unset: react-native-health-connect 4.1.3 always writes them as null (App 1's review);
+- `title` = a fixed "Strength training" (never a routine name or any text the user typed);
+- no notes, segments, sets, weights, laps, heart rate or calories (no other record types at all);
+- `metadata`: `clientRecordId` = the session's `clientId`, `recordingMethod` =
+  `RECORDING_METHOD_ACTIVELY_RECORDED`, device type phone.
+
+A cardio block stays inside the session's record and is never written on its own, so Nokaru never
+writes two records of its own that overlap.
+
+**When.**
+- **Write or upsert** when the session has an `endedAt` later than its `startedAt`. An in-progress
+  session (`endedAt` null) isn't written. One whose end isn't after its start is skipped, and if a
+  record was already written for it, that record is deleted.
+- **Edits** (times changed on any device; the connector can't change session times) reach the
+  writing device through the normal pull, and it upserts the same `clientRecordId`.
+- **Deletes:** a tombstone (`deletedAt`), local or pulled, makes the writing device delete its
+  record with `deleteRecordsByUuids('ExerciseSession', [], [clientId])`.
+- **`clientRecordVersion`** comes from `updatedAt` (epoch ms), so an edit always upserts. Health
+  Connect ignores a lower version, so the device writes the larger of `updatedAt` and its last
+  written version + 1. A device clock that runs ahead, or an offline edit before the server's
+  `updatedAt` comes back, can't make an edit get dropped.
+- **Offline:** the write is local and needs no server, so it happens offline too, at finish. Before
+  the first sync the version is the local edit time; the rule above keeps it growing afterwards.
+- Only sessions **created after the setting is turned on** are written. Turning it on writes no
+  history.
+
+**Which device writes, when two devices sync the same session: the one that created it.** A session
+is created on exactly one device: the one that generated its `clientId` (a duplicate create is a
+409). That device marks the session "mine to write" and is the only one that writes, upserts or
+deletes its record. Every other device only pulls the row and never writes it.
+- **Why:** Health Connect is per device. Two phones each writing would give the user two records, and
+  an app that syncs Health Connect to its cloud (Samsung Health does both ways) would show the
+  session twice.
+- **A session started on one phone and finished on another:** the creating phone writes it when it
+  pulls the ended row.
+- **Known limits.** The creating phone must still be signed in to this account, with the setting on.
+  If it was reinstalled, signed out or reset, the session isn't written or kept up to date anywhere.
+  It's never handed to another device: two devices can't agree on that without server state, and a
+  missed write is better than a duplicate. A session created on the server (none are today) is
+  never written.
+- **The bookkeeping** (the "mine to write" ids and the last version written per id) is held on the
+  device. It's never sent, synced or logged, and it's **cleared in `clearAccountDeviceState()`** on
+  sign-out or account switch, like the steps tokens. A second account on the same phone then never
+  upserts or deletes the first account's records. Records already in Health Connect stay there:
+  they're the user's Health Connect data from then on.
+
+**Permissions: `WRITE_EXERCISE` only.**
+- **`READ_EXERCISE` isn't needed for this.** Nothing is read back: no overlap check, no link. Upserts
+  and deletes by `clientRecordId` need only the write permission. The existing import (activity.md
+  §4) still asks for `READ_EXERCISE` for its own reasons, unchanged.
+- **Asked** when the user turns on the new setting ("Save gym sessions to Health Connect"), off by
+  default, never at startup. It needs Health Connect's rationale screen, the **Play Console
+  health-permissions declaration** for `WRITE_EXERCISE` and a **privacy-page update**: owner and Site
+  work, listed in the app PR.
+- **Revoked** in Health Connect settings: writes and deletes stop without an error, and the setting
+  shows as off. Records already written stay until the user deletes them in Health Connect.
+- **Turning the setting off** stops writing; it deletes nothing.
+
+**With the existing import (activity.md §3).**
+- The import already skips our own origin (`OWN_PACKAGE`, with `importPlan` tests), so our records
+  never come back as activity rows.
+- If another app copies our record into Health Connect under its own origin, the "whole gym
+  session" rule already gives that copy no row: it overlaps the session completely.
+- **One edge:** a gym session deleted in Nokaru whose copy another app keeps. With nothing left to
+  overlap, an import could bring that copy back as a strength activity. It needs import on, and an
+  app that copies and keeps deleted sessions (Research's exercise-write.md, check B3). If check B3
+  shows it, the app PR adds those ids to the deleted-record list activity.md §3 already describes.
+
+**The five-minute check** ([qa-playbook](../superpowers/qa-playbook.md)).
+1. **What the server can't tell apart:** nothing new. It stores nothing for this.
+2. **Older apps:** they don't write. Their edits and deletes still reach the writing device through
+   the pull, which upserts or deletes. A session created on an older app is never written, as it has
+   no "mine to write" mark.
+3. **Offline:** the write, upsert and delete are local Health Connect calls, so they work offline.
+   The app shows nothing new per session: the setting is the only UI.
+4. **Abuse:** no server surface. On the device, writes use only the session's own times and a fixed
+   title, and one record per session, so a bad row can't fill Health Connect.
+5. **Privacy:**
+   - **What leaves Nokaru:** start, end, the strength-training type and a fixed title. No sets,
+     weights, notes, heart rate or calories. Other apps the user allows can read it in Health
+     Connect, and the setting's copy says so.
+   - **Logs:** no record contents, ids or times are logged.
+   - **Export and account delete:** these are server data and unchanged. Records already in Health
+     Connect stay after account delete, as Health Connect is the user's own store. The device that
+     deletes the account deletes the records it wrote, best effort, **before**
+     `clearAccountDeviceState()` empties the "mine to write" list. A test pins that order. The delete screen and privacy
+     page say the user can remove the rest in Health Connect.
+
+**Tests (the app PR).**
+- **Fake client:**
+  - finish → one insert with the fields above;
+  - an edit → a higher version on the same `clientRecordId`;
+  - a tombstone → a delete;
+  - an in-progress or invalid session → nothing written;
+  - a pulled session this device didn't create → nothing written;
+  - `clearAccountDeviceState()` empties the bookkeeping;
+  - account delete removes this device's records first, then clears the bookkeeping;
+  - the release Health Connect allow-list test allows exactly one write permission, `WRITE_EXERCISE`;
+  - revoked → no throw.
+- **QA on a throwaway emulator:** A1, A5, A6, A8 and A9 from Research's exercise-write.md §3. The
+  link cases (A2–A4) are out of scope.
+
+**Size:** app **S–M**, one PR (the setting, permission, writer and bookkeeping). Server: none
+(this contract only).
+
 ## Gyms (per-user, "My gyms")
 
 `/api/gyms`, Bearer, role **Member**, with **every rule in [`sync.md`](sync.md)**:

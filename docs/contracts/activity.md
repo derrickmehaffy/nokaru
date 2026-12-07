@@ -302,7 +302,7 @@ the import setting**, never before. Each is optional, and the feature degrades w
 | `android.permission.health.READ_DISTANCE` | `enrichment.distanceM` | null; a typed distance still works |
 | `android.permission.health.READ_HEALTH_DATA_HISTORY` (Android 14+) | only if the import setting reaches back more than 30 days | the import covers the last 30 days |
 
-`READ_STEPS` is unchanged. Nothing is written to Health Connect in v1. App B confirms the final
+`READ_STEPS` is unchanged. This feature writes nothing to Health Connect. Gym sessions are written by their own setting ([`gym.md`](gym.md), "Health Connect: Nokaru writes its gym sessions"), with `WRITE_EXERCISE` only. App B confirms the final
 list in the app PR, and the privacy page and Health Connect's rationale screen name these.
 
 ## 5. Sync
