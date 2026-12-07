@@ -110,7 +110,7 @@ describe('the gym day: the extra row after the finisher', () => {
   it('one collapsed row right after the finisher, before Finish; its words, sub-line, label and 56 dp', async () => {
     createGym(db, { name: 'Big box', preset: 'big-box', isDefault: true });
     await openGymDay(jest.fn());
-    // In the list's tree order: the finisher, the extra, then Finish and save.
+    // In the list's tree order: the finisher, the extra, then End workout.
     const tree = JSON.stringify(screen.toJSON());
     const at = (id: string) => tree.indexOf(`"testID":"${id}"`);
     expect(at('finisher-card')).toBeGreaterThan(0);

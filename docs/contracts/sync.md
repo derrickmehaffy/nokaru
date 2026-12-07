@@ -92,7 +92,8 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
 
   The meal is saved in every case; the app offers manual entry.
 - **One live row per owner and key** for `day-offs.localDate`, `weight-entries.externalId` (when
-  not null or empty) and `check-ins.weekOf`. "Live" means `deletedAt` is null.
+  not null or empty), `check-ins.weekOf` and `kept-lifts.exerciseId` (1.9, [`gym.md`](gym.md)
+  "Kept lifts"). "Live" means `deletedAt` is null.
   - A create, or an update that changes the key or brings a tombstoned row back, is refused with
     **409** while the owner has another live row with that key.
   - The 409's `error.details` is `{ code: "already_exists", field, documentId, clientId }`: the

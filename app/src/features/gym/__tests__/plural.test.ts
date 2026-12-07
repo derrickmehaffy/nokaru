@@ -15,8 +15,8 @@ describe('set plurals', () => {
   });
 
   it.each([
-    [1, '1 set left. Finish anyway?'],
-    [2, '2 sets left. Finish anyway?'],
+    [1, '1 set left. End workout anyway?'],
+    [2, '2 sets left. End workout anyway?'],
   ])('lift.finish.confirm with %i', (n, out) => {
     expect(fmt('lift.finish.confirm', { n, setsWord: plural(n, 'set', 'sets') })).toBe(out);
   });
