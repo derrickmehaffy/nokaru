@@ -29,7 +29,7 @@ All checked 2026-12-01. No medical claims: this is a training hint about the use
 
 | Writer | Resting HR | HRV (RMSSD) | Notes |
 |---|---|---|---|
-| **Zepp** (Amazfit) | **Yes** | **Yes** (observed 2026-12-04): about one reading a minute during sleep. Google's partner list says "not shared", but the export of a linked phone shows it ([zepp-observed.md](../zepp-observed.md)). | Amazfit straps measure overnight HRV and send it to Apple Health (review: DC Rainmaker, Notebookcheck). Zepp publishes no field list of its own. |
+| **Zepp** (Amazfit) | **Yes** | **Yes** (observed 2026-12-04): about one reading a minute during sleep. Google's partner list says "not shared", but the export of a linked phone shows it ([zepp-observed.md](../zepp-observed.md)). | One Amazfit strap was reviewed measuring overnight HRV and sending it to Apple Health (review: DC Rainmaker, Notebookcheck). Zepp publishes no field list of its own. |
 | Garmin | Yes | No: "HRV status" is not shared (vendor-doc; review) | |
 | WHOOP | Yes | No | |
 | Oura | No | **Yes** | Oura's own Health Connect page lists HRV (vendor-doc) |

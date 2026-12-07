@@ -22,7 +22,7 @@ This page records what the Zepp app wrote to Health Connect on one real phone, a
 - **It writes HRV.** That corrects [brief 3](briefs/03-recovery-hint.md), which said Zepp doesn't share HRV with Health Connect, based on Google's partner list. (observed)
 - **It wrote no SpO₂, no active calories and no exercise sessions** in the data checked, including a day with a gym session. It holds the permissions for all three. Heart rate during the session stayed at the all-day one-a-minute rate (§4). (observed)
 - **Nokaru 1.7.0 already holds the reads for Zepp's sleep, heart rate, steps and distance.** It also declares HRV, resting heart rate and total calories. Those are granted when the user turns on the feature that uses them: the recovery hint for HRV and resting HR, and workout calories for total calories. Only respiratory rate is not declared (§5). (observed, plus the app's code)
-- **1.7.0 can't keep up with Zepp's HRV density.** The recovery hint's reader stops at 1,000 vitals, oldest first. At about one HRV reading a minute through each night, that cap is reached within a few nights, so the most recent nights are missed. App 1 has a fix planned for 1.8 (§5).
+- **1.7.0 can't keep up with Zepp's HRV density.** The recovery hint's reader stops at 1,000 vitals, oldest first. At about one HRV reading a minute through each night, that cap is reached within a few nights, so the most recent nights are missed. Fixed in 1.8 (#658), which reads one night at a time, newest first (§5). (observed density, plus the app's code)
 
 ## 1. Record types Zepp wrote
 
@@ -88,7 +88,7 @@ All records carry `recordingMethod` = automatically recorded and a `clientRecord
 
 | To use… | Read permission | Status in 1.7.0 and note |
 |---|---|---|
-| Overnight HRV (the [recovery hint](briefs/03-recovery-hint.md)) | `READ_HEART_RATE_VARIABILITY` | **Declared** (#493). Granted when the user turns on Settings › Health Connect › Recovery hint. Zepp writes it during sleep only, about one a minute. The reader's 1,000-record cap, oldest first, misses recent nights at this density; a fix is planned for 1.8. Take the night's median or mean, not a single reading (inference). |
+| Overnight HRV (the [recovery hint](briefs/03-recovery-hint.md)) | `READ_HEART_RATE_VARIABILITY` | **Declared** (#493). Granted when the user turns on Settings › Health Connect › Recovery hint. Zepp writes it during sleep only, about one a minute. The reader's 1,000-record cap, oldest first, misses recent nights at this density in 1.7.0; fixed in 1.8 (#658). Take the night's median or mean, not a single reading (inference). |
 | Resting heart rate (recovery hint) | `READ_RESTING_HEART_RATE` | **Declared** (#493), granted with the recovery hint. One a day. |
 | Calories from Zepp | `READ_TOTAL_CALORIES_BURNED` | **Declared.** Asked for as a workout-calorie fallback when there are no active calories. Zepp writes total, not active. Total calories include resting burn (record-types.md), so they can't be dropped in as active calories. |
 | Respiratory rate | `READ_RESPIRATORY_RATE` | **Not declared.** Optional; no feature uses it yet. |
@@ -97,9 +97,9 @@ All records carry `recordingMethod` = automatically recorded and a `clientRecord
 - **Sleep** needs no new permission. Map the four stage types Zepp uses, and don't expect "sleeping" or "unknown" from Zepp.
 - **Heart rate** at one record a minute means about 1,440 records a day. Use the aggregate API (`HeartRateRecord.BPM_AVG`, `BPM_MIN` and `BPM_MAX`) rather than `readRecords` for any day-level number, and page through any raw reads ([api.md](api.md)).
 - **Filtering by source:** to show Zepp's data only, filter on the data origin `com.huami.watch.hmwatchmanager` (observed package name).
-- **Background reads:** if a check-in should update before the app is opened, it needs `READ_HEALTH_DATA_IN_BACKGROUND` ([api.md](api.md)). 1.7.0 doesn't hold it.
+- **Background reads:** if a check-in should update before the app is opened, it needs `READ_HEALTH_DATA_IN_BACKGROUND` ([api.md](api.md)). 1.7.0 declares it, but it was not granted on the phone checked (observed).
 
 ## 6. Corrections to other files
 
 - **[brief 3](briefs/03-recovery-hint.md):** Zepp **does** write HRV (RMSSD) to Health Connect (observed). The brief's "resting HR alone" conclusion for Zepp users no longer holds, so both signals are available.
-- **[sources.json](sources.json), Zepp entry:** updated in this change with the observed types, heart-rate density, the missing SpO₂ and active calories, and the backfill-on-link behaviour.
+- **[sources.json](sources.json), Zepp entry:** updated in this change with the observed types, heart-rate density, the missing SpO₂ and active calories, the backfill-on-link behaviour, the day-to-day sync latency and the absence of exercise sessions.

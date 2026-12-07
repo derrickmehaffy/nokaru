@@ -920,7 +920,7 @@
         "community: Samsung Health does not pick up Zepp data from Health Connect",
         "observed 2026-12-04: writes nothing until linked under Profile > 3rd-party account linking > Health Connect; before linking Health Connect lists Zepp as declared with no data",
         "observed 2026-12-04: device metadata is sparse: sleep has device type watch, the other types unknown, and none has a manufacturer or model",
-        "unverified: exercise-type mapping (strength, indoor cycling); pending the second pass in zepp-observed.md"
+        "unverified: exercise-type mapping (strength, indoor cycling); pending a workout started on the device (zepp-observed.md section 4)"
       ],
       "refs": [
         {
@@ -975,7 +975,7 @@
         }
       ],
       "confidence": "community",
-      "notes": "No vendor list of Health Connect record types; every type is community-reported or inferred. Use the device checklist in sources.md."
+      "notes": "No vendor list of Health Connect record types. Most types are now observed on one device (zepp-observed.md); weight and blood pressure are still press reports. confidence stays community because the folder has no observed level and the observation covers one device."
     },
     {
       "name": "COROS",
