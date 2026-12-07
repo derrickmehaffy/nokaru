@@ -10,7 +10,8 @@
  * the run. The second is the derived `load`:
  * - `band`: it needs resistance bands;
  * - `assisted`: it needs a counterweight-assisted machine (the weight is assistance: more is easier);
- * - `bodyweight`: it needs nothing beyond the floor, a bench or a chair (the body is the load);
+ * - `bodyweight`: it needs nothing beyond the floor, a bench, a chair, a pull-up bar or a dip station
+ *   (the body is the load);
  * - `external`: anything else (a machine, a cable, dumbbells).
  * It is derived from the equipment families each exercise needs in tests/fixtures/gym/gym-equipment.json.
  * An exercise with no requirements entry stops the run, so a new one is classified by a person,
@@ -55,8 +56,8 @@ const muscleMapOf = (id) => {
   return { primary: map.primary, secondary: map.secondary };
 };
 
-/** Families that carry no load of their own: the body is the load. */
-const NO_LOAD = new Set(['bench']);
+/** Families that carry no load of their own: the body is the load (a pull-up bar and a dip station since 1.9). */
+const NO_LOAD = new Set(['bench', 'pullup-bar', 'dip-station']);
 
 /** Counterweight-assisted machine families: the weight on the stack is help, not load. */
 const ASSISTED = new Set(['assisted-pullup']);

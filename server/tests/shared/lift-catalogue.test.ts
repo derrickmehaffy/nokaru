@@ -101,6 +101,18 @@ describe('the lift catalogue (generator)', () => {
     expect((library!.exercises as Json[]).map((e) => e.id)).toEqual(EXERCISE_LIBRARY.exercises.map((e) => e.id));
   });
 
+  it('a lift needing only a pull-up bar or a dip station (and a bench) is bodyweight', () => {
+    const { library, error } = generate(
+      [newLift({ id: 'test-hang', imageId: 'test-hang' }), newLift({ id: 'test-dip', imageId: 'test-dip' }), newLift({ id: 'test-bar-row', imageId: 'test-bar-row' })],
+      {
+        requirements: { 'test-hang': [['pullup-bar', {}]], 'test-dip': [['dip-station', {}], ['bench', {}]], 'test-bar-row': [['pullup-bar', {}], ['dumbbells', {}]] },
+        maps: Object.fromEntries(['test-hang', 'test-dip', 'test-bar-row'].map((id) => [id, { primary: ['back'], secondary: [] }])),
+      },
+    );
+    expect(error).toBeUndefined();
+    expect((library!.catalog as Json[]).map((e) => e.load)).toEqual(['bodyweight', 'bodyweight', 'external']);
+  });
+
   it('an empty primary is allowed (a muscle with no group is left out, never mapped elsewhere)', () => {
     const { error } = generate([newLift()], { ...NEW, maps: { 'test-hinge-lift': { primary: [], secondary: [] } } });
     expect(error).toBeUndefined();
