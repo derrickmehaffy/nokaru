@@ -186,7 +186,8 @@ the device's, and its bookkeeping stays on the device.
 
 **What's written.** One `ExerciseSessionRecord` per finished gym session:
 - `exerciseType` = `EXERCISE_TYPE_STRENGTH_TRAINING`;
-- `startTime` = `startedAt`, `endTime` = `endedAt`, with their offsets;
+- `startTime` = `startedAt`, `endTime` = `endedAt`, as exact instants. The zone offsets are left
+  unset: react-native-health-connect 4.1.3 always writes them as null (App 1's review);
 - `title` = a fixed "Strength training" (never a routine name or any text the user typed);
 - no notes, segments, sets, weights, laps, heart rate or calories (no other record types at all);
 - `metadata`: `clientRecordId` = the session's `clientId`, `recordingMethod` =
@@ -199,8 +200,8 @@ writes two records of its own that overlap.
 - **Write or upsert** when the session has an `endedAt` later than its `startedAt`. An in-progress
   session (`endedAt` null) isn't written. One whose end isn't after its start is skipped, and if a
   record was already written for it, that record is deleted.
-- **Edits** (times changed on any device, or by Claude through the connector) reach the writing
-  device through the normal pull, and it upserts the same `clientRecordId`.
+- **Edits** (times changed on any device; the connector can't change session times) reach the
+  writing device through the normal pull, and it upserts the same `clientRecordId`.
 - **Deletes:** a tombstone (`deletedAt`), local or pulled, makes the writing device delete its
   record with `deleteRecordsByUuids('ExerciseSession', [], [clientId])`.
 - **`clientRecordVersion`** comes from `updatedAt` (epoch ms), so an edit always upserts. Health
@@ -270,7 +271,8 @@ deletes its record. Every other device only pulls the row and never writes it.
    - **Logs:** no record contents, ids or times are logged.
    - **Export and account delete:** these are server data and unchanged. Records already in Health
      Connect stay after account delete, as Health Connect is the user's own store. The device that
-     deletes the account deletes the records it wrote, best effort. The delete screen and privacy
+     deletes the account deletes the records it wrote, best effort, **before**
+     `clearAccountDeviceState()` empties the "mine to write" list. A test pins that order. The delete screen and privacy
      page say the user can remove the rest in Health Connect.
 
 **Tests (the app PR).**
@@ -281,6 +283,8 @@ deletes its record. Every other device only pulls the row and never writes it.
   - an in-progress or invalid session → nothing written;
   - a pulled session this device didn't create → nothing written;
   - `clearAccountDeviceState()` empties the bookkeeping;
+  - account delete removes this device's records first, then clears the bookkeeping;
+  - the release Health Connect allow-list test allows exactly one write permission, `WRITE_EXERCISE`;
   - revoked → no throw.
 - **QA on a throwaway emulator:** A1, A5, A6, A8 and A9 from Research's exercise-write.md §3. The
   link cases (A2–A4) are out of scope.
