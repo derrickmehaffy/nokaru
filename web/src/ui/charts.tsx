@@ -11,9 +11,20 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setW(Math.max(160, Math.round(e.contentRect.width))));
+    // Measure now as well as on resize: a ResizeObserver callback can be late (or never come) in a
+    // background tab, which left charts at their first-guess width.
+    const measure = () => {
+      const cw = el.clientWidth;
+      if (cw > 0) setW(Math.max(160, Math.round(cw)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    window.addEventListener('resize', measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
   return [ref, w];
 }

@@ -26,6 +26,8 @@ const PAGES = [
   { name: 'gym-session', path: '/gym/{lastSession}' },
   { name: 'plan', path: '/plan' },
   { name: 'settings', path: '/settings' },
+  { name: 'today-light', path: '/?theme=light' },
+  { name: 'progress-light', path: '/progress?theme=light' },
 ];
 const only = process.argv[2]?.split(',');
 
