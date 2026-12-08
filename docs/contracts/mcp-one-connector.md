@@ -82,9 +82,21 @@ More voice control (§8) is a follow-up contract.
   - `healthConnectDisclosureShown` is no longer required: the Health Connect toggle's line carries
     the disclosure.
 - **Wording-gated types go away.** Activity sessions, `live-session`, `live-command` and the push-up
-  rows follow their area's level like every other type. Every consent version reads them.
-  - The live types are the presence data, and they need `gym: write` (§1), which only a toggle in
+  rows follow their area's level like every other type, with one exception, `noActivities`:
+  - **The live types** are the presence data. They need `gym: write` (§1), which only a toggle in
     the app turns on, under its line.
+  - **Activity sessions** carry Health Connect numbers (enrichment), so a grant whose consent didn't
+    name them doesn't start reading them (Security on #734):
+    - the migration sets **`noActivities: true`** on every grant whose wording isn't in
+      `ACTIVITY_CONSENT_VERSIONS`;
+    - while it's set, activity sessions are left out of every tool for that grant, as if `gym` were
+      off for them alone;
+    - it's cleared on the user's next change of that grant's **Gym** toggle in the app, to any
+      level, and the clear is audited;
+    - the Gym read line names them: "See your gyms, gym sessions and workouts, including ones
+      imported from Health Connect".
+  - **The push-up rows** need no bit: they're the user's own setting, not health data, and their
+    write is the Gym write toggle.
 
 ## 4. Tools: always listed, refused when off
 
@@ -112,16 +124,9 @@ More voice control (§8) is a follow-up contract.
 - **A new area** is added to the area table at `none` for every grant. The app shows its toggle,
   off, when the server lists it (`GET /api/me/connected-apps` returns the area table with each
   area's highest level, so the app needs no release to show a new one).
-- **`notifications/tools/list_changed`:** the server declares the `tools.listChanged` capability.
-  - **The constraint:** the endpoint is stateless today (each request builds its own server), so it
-    has no open stream to send the notification on.
-  - **So the server PR adds** a session stream (Streamable HTTP's `GET` with `Mcp-Session-Id`). It
-    sends `tools/list_changed` once to every open stream when the server starts on a release whose
-    tool list differs from the last one.
-  - **Clients without a stream** pick up new tools on their next `tools/list`, which they do on
-    reconnect.
-  - If Security or the build finds the stream not worth its cost, the fallback is "clients rescan
-    on reconnect". Nothing else depends on it.
+- **`notifications/tools/list_changed` isn't sent, and `listChanged` isn't declared** (Security on
+  #734). The endpoint is stateless, so there's no stream to send it on. Clients pick up a release's
+  new tools on their next `tools/list`, which they do on reconnect.
 
 ## 5. Privacy and the gym connector's line
 
@@ -149,7 +154,13 @@ More voice control (§8) is a follow-up contract.
 
 ## 7. Migration and the cutoff
 
-- **Main grants keep their `areas` exactly.** Nothing is raised, and `ceiling` is ignored.
+- **Migration never raises anything** (Security (a)). Main grants keep their `areas`, with two
+  exceptions, each written as an audit row with reason `migration`:
+  - **`gym: write` on a main grant becomes `gym: read`.** Today it agreed only to `set_pushup_rung`.
+    Under this contract it would also gain the live tools and presence (Security on #734). The user
+    turns Gym changes back on in the app, under its new line.
+  - **Old-wording grants get `noActivities`** (§3).
+- **`ceiling` is ignored.**
 - **Gym-connector grants keep working until the cutoff,** unchanged. Their `gym: write` is not copied
   to the main grant: the owner turns Gym changes on once in the app.
 - **The cutoff: 30 days after the server PR is promoted.** The PM sets the date at promotion, and the
@@ -217,13 +228,18 @@ be its own decision, because it means new data and its own privacy line.
    - with `gym: write`, the live tools and `set_pushup_rung` run;
    - with `gym: read`, `workout_status` is `area_off`;
    - undo across the two connectors is `nothing_to_undo`.
-6. **No wording gates:** an old-wording grant reads activity sessions at `gym: read`, and the live
-   types at `gym: write`.
+6. **Wording gates:**
+   - an old-wording grant reads the live types only at `gym: write`, and push-up rows at `gym: read`;
+   - with `noActivities` it never reads activity sessions in any tool;
+   - a change of its Gym toggle clears the bit, with an audit row;
+   - a new grant (`draft-G`) never has the bit.
 7. **New tools:**
    - a test-only tool registered in an existing area follows its level;
    - a new area defaults to `none` and is listed by `GET /api/me/connected-apps`;
-   - `tools/list_changed` reaches an open stream when the tool list changes.
+   - `initialize` doesn't declare `tools.listChanged`.
 8. **Migration:**
-   - main grants' `areas` are unchanged;
+   - main grants' `areas` are unchanged, except that `gym: write` becomes `gym: read`;
+   - `noActivities` is set on old-wording grants only;
+   - both are audited with reason `migration`;
    - a gym grant's write isn't copied;
    - after the cutoff (a test clock), gym tokens are refused and the grants revoked.
