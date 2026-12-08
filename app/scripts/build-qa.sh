@@ -22,7 +22,10 @@
 #                   prebuild lists, for a phone).
 #   QA_BUILD_MEMORY_MAX  the hard memory cap for the whole build (default 8G), in its own systemd
 #                   scope: if Gradle runs away, only the build is killed, not the app it runs in.
-#   NOKARU_ANDROID_BUILD_LOCK  the machine-wide lock (default ~/.cache/nokaru-android-build.lock).
+#   NOKARU_ANDROID_BUILD_LOCK  the machine-wide lock (default ~/.cache/nokaru/android-build.lock).
+#
+# Nothing of the build lives in RAM: it refuses a checkout, Gradle user home or lock under /tmp or
+# /dev/shm (both are memory on this machine; 46 GB of builds there helped run it out once).
 #
 # One Android build at a time on this machine: a second build waits for the lock, and says so.
 # Gradle keeps the prebuild's -Xmx2048m, runs at most 4 workers and compiles Kotlin inside its own
@@ -40,6 +43,16 @@ fail() {
   exit 1
 }
 
+[ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] || fail "qa builds are local only, never in CI"
+in_ram() {
+  local p
+  p="$(realpath -m "$1")"
+  case "$p/" in /tmp/* | /dev/shm/*) return 0 ;; *) return 1 ;; esac
+}
+in_ram "$app" && fail "the checkout $app is under /tmp or /dev/shm (RAM): build from a worktree under .claude/worktrees/"
+in_ram "$gradle_home" && fail "QA_GRADLE_HOME $gradle_home is under /tmp or /dev/shm (RAM)"
+[ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
+
 # The hard cap: run the whole build in its own transient scope with a memory limit, so an
 # out-of-memory kill takes the build, not everything else in the caller's cgroup. Without a user
 # systemd (no systemd-run, or no session bus), the build still runs, with the JVM caps below only.
@@ -52,7 +65,8 @@ fi
 [ -n "${NOKARU_BUILD_SCOPE:-}" ] || echo "build-qa: no user systemd scope: building without the $memory_max hard cap" >&2
 
 # One Android build at a time, machine-wide. The lock is held until this script exits.
-lock="${NOKARU_ANDROID_BUILD_LOCK:-${XDG_CACHE_HOME:-$HOME/.cache}/nokaru-android-build.lock}"
+lock="${NOKARU_ANDROID_BUILD_LOCK:-$HOME/.cache/nokaru/android-build.lock}"
+in_ram "$lock" && fail "the build lock $lock is under /tmp or /dev/shm: every build must share one lock outside RAM"
 mkdir -p "$(dirname "$lock")"
 exec 9>"$lock"
 if ! flock -n 9; then
@@ -60,9 +74,6 @@ if ! flock -n 9; then
   flock 9
   echo "build-qa: got the build lock"
 fi
-
-[ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] || fail "qa builds are local only, never in CI"
-[ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
 
 # A Gradle user home without the upload key: no gradle.properties that names it
 mkdir -p "$gradle_home"
