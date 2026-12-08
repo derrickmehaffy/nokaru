@@ -42,4 +42,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     : context.resolveRequest(context, moduleName, platform);
 };
 
+// Local Android builds (app/scripts/build-qa.sh) cap Metro's transform workers: by default it
+// starts one per core, which with Gradle alongside ran the machine out of memory.
+const maxWorkers = Number(process.env.NOKARU_METRO_MAX_WORKERS);
+if (Number.isInteger(maxWorkers) && maxWorkers > 0) config.maxWorkers = maxWorkers;
+
 module.exports = config;

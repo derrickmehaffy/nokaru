@@ -26,7 +26,8 @@
 #
 # One Android build at a time on this machine: a second build waits for the lock, and says so.
 # Gradle keeps the prebuild's -Xmx2048m, runs at most 4 workers and compiles Kotlin inside its own
-# JVM (no separate Kotlin daemon, which had no heap cap and once grew to 19 GB).
+# JVM (no separate Kotlin daemon, which had no heap cap and once grew to 19 GB); Metro bundles with
+# 4 workers, not one per core.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -89,7 +90,7 @@ gradle_caps=(--max-workers=4 -Pkotlin.compiler.execution.strategy=in-process)
 # Not NOKARU_QA: it marks the prebuild only (Gradle reads the app config again, for its config and
 # bundle tasks, and must not run the prebuild's checks against the bundle's http opt-in).
 (cd "$app/android" && env "${dev_flags[@]}" -u NOKARU_QA GRADLE_USER_HOME="$gradle_home" \
-  EXPO_PUBLIC_SERVER_URL="$server" EXPO_PUBLIC_ALLOW_DEV_HTTP=1 \
+  EXPO_PUBLIC_SERVER_URL="$server" EXPO_PUBLIC_ALLOW_DEV_HTTP=1 NOKARU_METRO_MAX_WORKERS=4 \
   ./gradlew assembleQa --no-daemon --no-configuration-cache "${gradle_caps[@]}" "${archs[@]+"${archs[@]}"}")
 
 apk="$app/android/app/build/outputs/apk/qa/app-qa.apk"
