@@ -42,7 +42,11 @@ More voice control (§8) is a follow-up contract.
 
 - **The consent screen** is "Connect Claude to Nokaru", with no choices. It says:
   - what Claude can see and change is set in the app at Settings › Claude access;
-  - Claude starts able to read the non-health areas and change nothing.
+  - Claude starts able to **read** meals, weights, days off, gym (gyms, gym sessions, workouts and
+    the push-up surface), check-ins, steps, water, targets and recipes, and **change nothing**;
+  - steps and workouts can come from Health Connect, but **Health Connect numbers** (heart rate,
+    calories, distances, and workouts imported from it) **stay off** until the user turns on the
+    Health Connect toggle in the app (Security on #734, for Play's Health Connect policy).
 
   It gets a new wording version, `draft-G-one-connector-2026-12-07`.
 - **The token covers everything.** A completed consent grants `nokaru.read nokaru.write`. Scopes
@@ -75,6 +79,11 @@ More voice control (§8) is a follow-up contract.
   - No MCP tool can change levels, and there's no "request access" tool.
 - **There's no step-up.** The signed-in app session is enough, for raises too. The `stepUp` field is
   ignored if an older app sends it.
+- **The Health Connect filter stays** (`owned.ts`, SEC-031):
+  - without `health_connect` at `read`, rows imported from Health Connect are left out;
+  - so are activity and gym session `enrichment`, each cardio block's, each set's `hr`, and a Health
+    Connect `distanceM`.
+  - This holds whatever other area is on.
 - **Health areas are ordinary toggles** that start at `none`. A PATCH may change several areas at
   once.
 - **Raising Gym needs the 1.9 line** (QA 3 and App 1 on #734). Any PATCH that raises `gym`
@@ -114,11 +123,12 @@ More voice control (§8) is a follow-up contract.
   - `ceiling`, **kept for 1.8 and older apps**, which show their toggles only when it's present and
     cap every choice by it. It's answered as each area's highest level **on that connector**: the
     main connector's table, and `{ gym: 'write' }` on a gym grant. **One exception** (QA 3 on #734):
-    on a main grant whose consent wording isn't draft-F or draft-G, `ceiling.gym` is the grant's
-    **current** `gym` level. So a 1.8 app shows Gym capped where it is: off and disabled for a grant
-    lowered at migration, and its presets leave Gym alone. It can lower Gym but never raise it.
-    - Once a 1.9 app turns Gym back on (with `gymLineShown`), the answer follows the new level. A
-      1.8 app's whole-map PATCH then keeps it.
+    on every main grant, `ceiling.gym` is the grant's **current** `gym` level, capped at `read`.
+    - **Why:** 1.8 builds a preset on the phone as min(its own highest, `ceiling`), and its own Gym
+      highest is `read`. With this `ceiling` its presets and Custom leave Gym where it is, so a 1.8
+      app never sends a Gym raise. It would get `gym_line_required` and fail the whole PATCH.
+    - **A grant lowered at migration** shows Gym off and disabled in 1.8.
+    - **Once a 1.9 app turns Gym back on** (with `gymLineShown`), the answer follows the new level.
     - `ceiling` is never read on a PATCH. It stays in the answer while those apps are supported.
 
 **Access history:** `GET /api/me/connected-apps/:id/access-history`, app session only, paged like
@@ -135,8 +145,8 @@ More voice control (§8) is a follow-up contract.
     the app turns on, under its line.
   - **A grant whose consent didn't name these types** doesn't start reading them. The migration
     lowers its `gym` instead (§7), and the user turns it back on with one toggle, under the Gym read
-    line: "See your gyms, gym sessions and workouts, including ones imported from Health Connect,
-    and your push-up surface."
+    line: "See your gyms, gym sessions, workouts and push-up surface. Workouts and numbers from Health
+    Connect also need the Health Connect toggle."
 
 ## 4. Tools: always listed, refused when off
 
@@ -263,9 +273,10 @@ be its own decision, because it means new data and its own privacy line.
    - an MCP or OAuth token is refused;
    - several areas, health areas included, change in one PATCH;
    - presets never touch the health areas, and `read_write_all` leaves `gym` at `read`;
-   - on an old-wording main grant, the GET's `ceiling.gym` equals its current `gym` level (`none`
-     after migration, `read` after a 1.9 raise), and `highest` elsewhere; on a draft-F or draft-G
-     grant it's `write`;
+   - on every main grant, the GET's `ceiling.gym` is its current `gym` level capped at `read`
+     (`none` after migration, `read` after a 1.9 raise, `read` at `write`), and `highest` elsewhere;
+   - **1.8 presets:** on a `gym: none` grant, a 1.8-style preset PATCH (gym echoed at `none`, other
+     areas raised) is accepted;
    - a gym raise (by `areas` or a preset) without `gymLineShown: true` is 400 `gym_line_required`,
      as a 1.8 app sends it, with nothing changed; with it, it's accepted; lowering gym needs nothing;
    - `areaTable` carries `presetHighest`;
@@ -282,21 +293,26 @@ be its own decision, because it means new data and its own privacy line.
    - an off-area call gets the fixed message, identical with and without data, before any argument
      check;
    - it counts against the caps and audits `area_off`.
-5. **Gym write on main:**
+5. **The Health Connect filter at draft-G defaults:**
+   - `enrichment`, `sets[].hr`, cardio enrichment and a Health Connect distance read null;
+   - imported rows are absent;
+   - with `health_connect: read` they show.
+6. **Gym write on main:**
    - with `gym: write`, the live tools and `set_pushup_rung` run;
    - with `gym: read`, `workout_status` is `area_off`;
    - undo across the two connectors is `nothing_to_undo`.
-6. **Wording gates gone:**
+7. **Wording gates gone:**
    - any grant reads activity sessions and push-up rows at `gym: read`, and the live types only at
      `gym: write`;
    - an old-wording grant lowered to `gym: none` can't be raised by a 1.8-style PATCH (no
      `gymLineShown`); raised with it, it reads them like any other grant.
-7. **New tools:**
+8. **New tools:**
    - a test-only tool registered in an existing area follows its level;
    - a new area defaults to `none` and is listed by `GET /api/me/connected-apps`;
    - `initialize` doesn't declare `tools.listChanged`.
-8. **Migration:**
-   - main grants' `areas` are unchanged, except that `gym: write` becomes `gym: read`;
+9. **Migration:**
+   - main grants' `areas` are unchanged, except for the two `gym` changes below;
+   - `gym: write` becomes `gym: read`;
    - `gym` becomes `none` on old-wording grants only (draft-F grants keep `read`);
    - both are audited with reason `migration`;
    - migration run twice changes nothing more;

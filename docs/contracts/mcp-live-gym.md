@@ -181,7 +181,7 @@ a small pure function (`projectLive` in `@nokaru/shared`). It works only on the 
 
 ## 6. The tools
 
-They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-one-connector.md`](mcp-one-connector.md)), and each needs `gym: write` (`workout_status`: `gym: read`).
+They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-one-connector.md`](mcp-one-connector.md)), and each needs `gym: write` (`workout_status`: `gym: read` on the gym connector; `gym: write` on the main connector, as presence data).
 
 | Tool | Input | Does | Annotations |
 |---|---|---|---|
