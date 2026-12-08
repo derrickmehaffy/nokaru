@@ -222,7 +222,7 @@ They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-
 > **Superseded in 1.9 ([`mcp-one-connector.md`](mcp-one-connector.md)):**
 > - The four tools move to the main connector under `gym: write`, with every limit in §6 and §8.
 > - This connector takes no new grants. Its existing grants work until the cutoff (30 days after
->   promotion), and their write isn't carried over.
+>   the 1.9 app release), and their write isn't carried over.
 
 - **A second connector**, "Nokaru gym" at `/api/fitness/gym/mcp`. It's its own OAuth resource, so a
   token for one connector is refused at the other (tokens are already bound to their resource).

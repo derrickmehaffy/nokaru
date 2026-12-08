@@ -47,7 +47,8 @@ More voice control (§8) is a follow-up contract.
   It gets a new wording version, `draft-G-one-connector-2026-12-07`.
 - **The token covers everything.** A completed consent grants `nokaru.read nokaru.write`. Scopes
   decide nothing per area: **the grant's `areas` decide on every call.**
-- **The grant's `ceiling` is no longer read or enforced.** A later PR drops it.
+- **The grant's `ceiling` is no longer read or enforced.** The GET still answers it (§3,
+  "The wire") for older apps.
   `reconsent_required` goes away.
 - **Starting levels for a new connection:**
   - **read** on every non-health area: `meals`, `weights`, `days_off`, `gym`, `checkins`, `steps`,
@@ -64,20 +65,51 @@ More voice control (§8) is a follow-up contract.
 - **Only the signed-in app session can change levels.**
   - `PATCH /api/me/connected-apps/:id { areas?, preset? }` takes an app session only. An MCP access
     token, or any OAuth token, is refused (401/403), and a test pins it.
+  - **`areas` is a merge:**
+    - an area the PATCH leaves out keeps its level;
+    - an area sent at its current level is a no-op, with no audit row;
+    - an unknown area, or a level above the area's highest, is 400 `invalid_areas`, and nothing is
+      changed;
+    - a PATCH applies all its areas or none;
+    - the answer is the connection's full levels.
   - No MCP tool can change levels, and there's no "request access" tool.
 - **There's no step-up.** The signed-in app session is enough, for raises too. The `stepUp` field is
   ignored if an older app sends it.
-- **Health areas are ordinary toggles** that start at `none`.
-  - Presets never touch them: `read_only` and `read_write_all` cover the non-health areas only.
-  - A PATCH may change several areas at once.
+- **Health areas are ordinary toggles** that start at `none`. A PATCH may change several areas at
+  once.
+- **Presets** (`read_only`, `read_write_all`):
+  - they never touch the health areas;
+  - they never raise `gym` above `read`. Gym write carries presence, so it's turned on only by its
+    own toggle, under its line (QA 3 on #734).
 - **Lowering and revoking take effect at once,** for live tokens too.
 - **Levels are read fresh on every tool call.** They're never in the token, and never cached past the
   request. Test: lower an area mid-session, and the next call is refused.
 - **Every level change writes an audit row:** the grant, the area, and the levels before and after,
   ids and levels only. The app shows them as the connection's **access history** in Settings ›
   Claude access.
-- **Each write toggle has one short line under it** saying what turning it on lets Claude do. For
-  example, Gym: "Log sets in your open workout, and see whether you're working out right now."
+- **Each toggle has one short line under it** saying what it lets Claude do: a read line, and a
+  write line for areas that have write, the health areas included. For example, Gym write: "Log
+  sets in your open workout, and see whether you're working out right now."
+
+**The wire (`GET /api/me/connected-apps`, app session only).** The answer has:
+- **`areaTable`** at the top level, in display order:
+  `[{ id, label, highest, health, readLine, writeLine }]`.
+  - `writeLine` is null where `highest` is `read`.
+  - The labels and lines are the server's, so a new area needs no app release.
+- **Per connection:**
+  - `areas`, the full levels;
+  - `connector: 'main' | 'gym'`;
+  - `stopsAt`: the cutoff (an ISO date) for a gym-connector grant once the PM sets it, else null;
+  - `ceiling`, **kept for 1.8 and older apps**, which show their toggles only when it's present and
+    cap every choice by it. It's answered as each area's highest level **on that connector**: the
+    main connector's table, and `{ gym: 'write' }` on a gym grant. It's never read on a PATCH. It
+    stays in the answer while those apps are supported.
+
+**Access history:** `GET /api/me/connected-apps/:id/access-history`, app session only, paged like
+`claude-changes`.
+- **Each row:** `{ at, area, from, to, reason }`, where `reason` is `app`, `migration` or `cutoff`.
+- Ids and levels only.
+- Another user's connection is 404.
   - There's no separate disclosure sheet and nothing recorded per area.
   - `healthConnectDisclosureShown` is no longer required: the Health Connect toggle's line carries
     the disclosure.
@@ -122,8 +154,7 @@ More voice control (§8) is a follow-up contract.
 - **A tool added to an existing area** follows that area's level at once. There's no migration and no
   reconnect.
 - **A new area** is added to the area table at `none` for every grant. The app shows its toggle,
-  off, when the server lists it (`GET /api/me/connected-apps` returns the area table with each
-  area's highest level, so the app needs no release to show a new one).
+  off, from the GET's `areaTable`, so it needs no release.
 - **`notifications/tools/list_changed` isn't sent, and `listChanged` isn't declared** (Security on
   #734). The endpoint is stateless, so there's no stream to send it on. Clients pick up a release's
   new tools on their next `tools/list`, which they do on reconnect.
@@ -160,11 +191,14 @@ More voice control (§8) is a follow-up contract.
     Under this contract it would also gain the live tools and presence (Security on #734). The user
     turns Gym changes back on in the app, under its new line.
   - **Old-wording grants get `noActivities`** (§3).
-- **`ceiling` is ignored.**
+- **`ceiling` is ignored on writes,** and answered as described in §3.
 - **Gym-connector grants keep working until the cutoff,** unchanged. Their `gym: write` is not copied
   to the main grant: the owner turns Gym changes on once in the app.
-- **The cutoff: 30 days after the server PR is promoted.** The PM sets the date at promotion, and the
-  app shows it.
+- **The cutoff: 30 days after the 1.9 app release.** That's the first app that can turn Gym changes
+  on for the main connector (App 1 on #734). 1.8 apps keep gym at read.
+  - The PM sets the date once the release is out. Until then, `stopsAt` is null and there's no
+    cutoff.
+  - The app shows the date.
   - After it, gym-connector access and refresh tokens are refused (401 `invalid_token`), and their
     grants are revoked, with an audit row.
   - The resource stays registered until a later release removes it, so clients get an OAuth error,
@@ -215,7 +249,12 @@ be its own decision, because it means new data and its own privacy line.
    - a raise above an old ceiling is accepted, with no step-up and no `reconsent_required`;
    - an MCP or OAuth token is refused;
    - several areas, health areas included, change in one PATCH;
-   - presets never touch the health areas;
+   - presets never touch the health areas, and `read_write_all` leaves `gym` at `read`;
+   - an absent area keeps its level, an echoed unchanged area writes no audit row, and an invalid
+     area is 400 `invalid_areas` with nothing changed;
+   - the GET answers `areaTable`, `connector`, `stopsAt`, and `ceiling` as each area's highest on
+     that connector, for main and gym grants;
+   - the access history lists app, migration and cutoff rows, paged, and is 404 for another user;
    - a lower is immediate;
    - every change writes an audit row, and the history lists it.
 3. **Fresh levels:** lower `gym` mid-session, and the next `log_set` is `area_off`.
@@ -242,4 +281,5 @@ be its own decision, because it means new data and its own privacy line.
    - `noActivities` is set on old-wording grants only;
    - both are audited with reason `migration`;
    - a gym grant's write isn't copied;
-   - after the cutoff (a test clock), gym tokens are refused and the grants revoked.
+   - with `stopsAt` set and passed (a test clock), gym tokens are refused and the grants revoked,
+     with a `cutoff` history row; with `stopsAt` null nothing is cut off.
