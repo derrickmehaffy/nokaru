@@ -18,7 +18,15 @@
 #                   ~/.gradle: a qa build refuses to run where the upload key's NOKARU_UPLOAD_*
 #                   properties are, and ~/.gradle/gradle.properties is where they live. Its
 #                   downloads (caches, wrapper, jdks) are shared with ~/.gradle by symlink.
-#   QA_ARCHS        ABIs to build (default all; x86_64 for the emulator is much faster).
+#   QA_ARCHS        ABIs to build (default x86_64, the emulator's; `all` builds every ABI the
+#                   prebuild lists, for a phone).
+#   QA_BUILD_MEMORY_MAX  the hard memory cap for the whole build (default 8G), in its own systemd
+#                   scope: if Gradle runs away, only the build is killed, not the app it runs in.
+#   NOKARU_ANDROID_BUILD_LOCK  the machine-wide lock (default ~/.cache/nokaru-android-build.lock).
+#
+# One Android build at a time on this machine: a second build waits for the lock, and says so.
+# Gradle keeps the prebuild's -Xmx2048m, runs at most 4 workers and compiles Kotlin inside its own
+# JVM (no separate Kotlin daemon, which had no heap cap and once grew to 19 GB).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -30,6 +38,27 @@ fail() {
   echo "build-qa: $1" >&2
   exit 1
 }
+
+# The hard cap: run the whole build in its own transient scope with a memory limit, so an
+# out-of-memory kill takes the build, not everything else in the caller's cgroup. Without a user
+# systemd (no systemd-run, or no session bus), the build still runs, with the JVM caps below only.
+memory_max="${QA_BUILD_MEMORY_MAX:-8G}"
+if [ -z "${NOKARU_BUILD_SCOPE:-}" ] && command -v systemd-run >/dev/null 2>&1 \
+  && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+  exec systemd-run --user --scope --quiet -p MemoryMax="$memory_max" -p MemorySwapMax=0 \
+    env NOKARU_BUILD_SCOPE=1 "$0" "$@"
+fi
+[ -n "${NOKARU_BUILD_SCOPE:-}" ] || echo "build-qa: no user systemd scope: building without the $memory_max hard cap" >&2
+
+# One Android build at a time, machine-wide. The lock is held until this script exits.
+lock="${NOKARU_ANDROID_BUILD_LOCK:-${XDG_CACHE_HOME:-$HOME/.cache}/nokaru-android-build.lock}"
+mkdir -p "$(dirname "$lock")"
+exec 9>"$lock"
+if ! flock -n 9; then
+  echo "build-qa: another Android build holds $lock: waiting for it to finish"
+  flock 9
+  echo "build-qa: got the build lock"
+fi
 
 [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] || fail "qa builds are local only, never in CI"
 [ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
@@ -52,13 +81,16 @@ echo "build-qa: prebuild (qa, $server)"
   npx expo prebuild -p android --clean --no-install)
 
 echo "build-qa: assembleQa (Gradle user home $gradle_home)"
+qa_archs="${QA_ARCHS:-x86_64}"
 archs=()
-[ -z "${QA_ARCHS:-}" ] || archs=("-PreactNativeArchitectures=$QA_ARCHS")
+[ "$qa_archs" = all ] || archs=("-PreactNativeArchitectures=$qa_archs")
+# Memory: at most 4 workers, and Kotlin compiled in Gradle's own capped JVM.
+gradle_caps=(--max-workers=4 -Pkotlin.compiler.execution.strategy=in-process)
 # Not NOKARU_QA: it marks the prebuild only (Gradle reads the app config again, for its config and
 # bundle tasks, and must not run the prebuild's checks against the bundle's http opt-in).
 (cd "$app/android" && env "${dev_flags[@]}" -u NOKARU_QA GRADLE_USER_HOME="$gradle_home" \
   EXPO_PUBLIC_SERVER_URL="$server" EXPO_PUBLIC_ALLOW_DEV_HTTP=1 \
-  ./gradlew assembleQa --no-daemon --no-configuration-cache "${archs[@]+"${archs[@]}"}")
+  ./gradlew assembleQa --no-daemon --no-configuration-cache "${gradle_caps[@]}" "${archs[@]+"${archs[@]}"}")
 
 apk="$app/android/app/build/outputs/apk/qa/app-qa.apk"
 [ -s "$apk" ] || fail "no APK at $apk"
@@ -68,5 +100,10 @@ echo "build-qa: $apk (checked: see app/plugins/withQaBuildType.js)"
 # module pulls in nothing from ML Kit, Play services or Firebase, and nothing anywhere brings a
 # CameraX video, extensions, ML Kit vision or view artifact (scripts/camera-deps-check.js).
 echo "build-qa: camera dependency check (releaseRuntimeClasspath)"
-(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :nokaru-body-camera:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache -q | node "$app/scripts/camera-deps-check.js")
-(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache -q | node "$app/scripts/camera-deps-check.js" --app)
+(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :nokaru-body-camera:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache "${gradle_caps[@]}" -q | node "$app/scripts/camera-deps-check.js")
+(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache "${gradle_caps[@]}" -q | node "$app/scripts/camera-deps-check.js" --app)
+
+# The scope's peak memory, for the record (cgroup v2; page cache included).
+peak_file="/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)/memory.peak"
+[ ! -r "$peak_file" ] || echo "build-qa: peak memory of this build's cgroup: $(( $(cat "$peak_file") / 1048576 )) MiB"
+
