@@ -114,21 +114,13 @@ More voice control (§8) is a follow-up contract.
   - `healthConnectDisclosureShown` is no longer required: the Health Connect toggle's line carries
     the disclosure.
 - **Wording-gated types go away.** Activity sessions, `live-session`, `live-command` and the push-up
-  rows follow their area's level like every other type, with one exception, `noActivities`:
+  rows follow their area's level like every other type. No per-grant mark is kept.
   - **The live types** are the presence data. They need `gym: write` (§1), which only a toggle in
     the app turns on, under its line.
-  - **Activity sessions** carry Health Connect numbers (enrichment), so a grant whose consent didn't
-    name them doesn't start reading them (Security on #734):
-    - the migration sets **`noActivities: true`** on every grant whose wording isn't in
-      `ACTIVITY_CONSENT_VERSIONS`;
-    - while it's set, activity sessions are left out of every tool for that grant, as if `gym` were
-      off for them alone;
-    - it's cleared on the user's next change of that grant's **Gym** toggle in the app, to any
-      level, and the clear is audited;
-    - the Gym read line names them: "See your gyms, gym sessions and workouts, including ones
-      imported from Health Connect".
-  - **The push-up rows** need no bit: they're the user's own setting, not health data, and their
-    write is the Gym write toggle.
+  - **A grant whose consent didn't name these types** doesn't start reading them. The migration
+    lowers its `gym` instead (§7), and the user turns it back on with one toggle, under the Gym read
+    line: "See your gyms, gym sessions and workouts, including ones imported from Health Connect,
+    and your push-up surface."
 
 ## 4. Tools: always listed, refused when off
 
@@ -185,12 +177,17 @@ More voice control (§8) is a follow-up contract.
 
 ## 7. Migration and the cutoff
 
-- **Migration never raises anything** (Security (a)). Main grants keep their `areas`, with two
-  exceptions, each written as an audit row with reason `migration`:
-  - **`gym: write` on a main grant becomes `gym: read`.** Today it agreed only to `set_pushup_rung`.
-    Under this contract it would also gain the live tools and presence (Security on #734). The user
-    turns Gym changes back on in the app, under its new line.
-  - **Old-wording grants get `noActivities`** (§3).
+- **Migration never raises anything** (Security (a)). It demotes instead of marking (the PM, keep it
+  simple). Main grants keep their `areas`, with two exceptions, each written as an audit row with
+  reason `migration` ("lowered at migration" in the access history):
+  - **`gym: write` becomes `gym: read`.** Today it agreed only to `set_pushup_rung`. Under this
+    contract it would also gain the live tools and presence (Security on #734). The user turns Gym
+    changes back on in the app with one toggle, under its line.
+  - **`gym` becomes `none`** on a grant whose consent wording didn't name every type the area now
+    covers: activity sessions with their Health Connect numbers, and the push-up rows. That's
+    wording outside the draft-F pair (`PUSHUP_CONSENT_WORDING`), the latest to name them. The user
+    turns Gym back on with one toggle, under its read line. A grant already at `gym: none` is left
+    alone.
 - **`ceiling` is ignored on writes,** and answered as described in §3.
 - **Gym-connector grants keep working until the cutoff,** unchanged. Their `gym: write` is not copied
   to the main grant: the owner turns Gym changes on once in the app.
@@ -267,19 +264,19 @@ be its own decision, because it means new data and its own privacy line.
    - with `gym: write`, the live tools and `set_pushup_rung` run;
    - with `gym: read`, `workout_status` is `area_off`;
    - undo across the two connectors is `nothing_to_undo`.
-6. **Wording gates:**
-   - an old-wording grant reads the live types only at `gym: write`, and push-up rows at `gym: read`;
-   - with `noActivities` it never reads activity sessions in any tool;
-   - a change of its Gym toggle clears the bit, with an audit row;
-   - a new grant (`draft-G`) never has the bit.
+6. **Wording gates gone:**
+   - any grant reads activity sessions and push-up rows at `gym: read`, and the live types only at
+     `gym: write`;
+   - an old-wording grant whose Gym toggle is turned back on reads them like any other grant.
 7. **New tools:**
    - a test-only tool registered in an existing area follows its level;
    - a new area defaults to `none` and is listed by `GET /api/me/connected-apps`;
    - `initialize` doesn't declare `tools.listChanged`.
 8. **Migration:**
    - main grants' `areas` are unchanged, except that `gym: write` becomes `gym: read`;
-   - `noActivities` is set on old-wording grants only;
+   - `gym` becomes `none` on old-wording grants only (draft-F grants keep `read`);
    - both are audited with reason `migration`;
+   - migration run twice changes nothing more;
    - a gym grant's write isn't copied;
    - with `stopsAt` set and passed (a test clock), gym tokens are refused and the grants revoked,
      with a `cutoff` history row; with `stopsAt` null nothing is cut off.
