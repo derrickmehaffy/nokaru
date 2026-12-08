@@ -113,8 +113,13 @@ More voice control (§8) is a follow-up contract.
   - `stopsAt`: the cutoff (an ISO date) for a gym-connector grant once the PM sets it, else null;
   - `ceiling`, **kept for 1.8 and older apps**, which show their toggles only when it's present and
     cap every choice by it. It's answered as each area's highest level **on that connector**: the
-    main connector's table, and `{ gym: 'write' }` on a gym grant. It's never read on a PATCH. It
-    stays in the answer while those apps are supported.
+    main connector's table, and `{ gym: 'write' }` on a gym grant. **One exception** (QA 3 on #734):
+    on a main grant whose consent wording isn't draft-F or draft-G, `ceiling.gym` is the grant's
+    **current** `gym` level. So a 1.8 app shows Gym capped where it is: off and disabled for a grant
+    lowered at migration, and its presets leave Gym alone. It can lower Gym but never raise it.
+    - Once a 1.9 app turns Gym back on (with `gymLineShown`), the answer follows the new level. A
+      1.8 app's whole-map PATCH then keeps it.
+    - `ceiling` is never read on a PATCH. It stays in the answer while those apps are supported.
 
 **Access history:** `GET /api/me/connected-apps/:id/access-history`, app session only, paged like
 `claude-changes`.
@@ -258,6 +263,9 @@ be its own decision, because it means new data and its own privacy line.
    - an MCP or OAuth token is refused;
    - several areas, health areas included, change in one PATCH;
    - presets never touch the health areas, and `read_write_all` leaves `gym` at `read`;
+   - on an old-wording main grant, the GET's `ceiling.gym` equals its current `gym` level (`none`
+     after migration, `read` after a 1.9 raise), and `highest` elsewhere; on a draft-F or draft-G
+     grant it's `write`;
    - a gym raise (by `areas` or a preset) without `gymLineShown: true` is 400 `gym_line_required`,
      as a 1.8 app sends it, with nothing changed; with it, it's accepted; lowering gym needs nothing;
    - `areaTable` carries `presetHighest`;
