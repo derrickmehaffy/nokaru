@@ -32,8 +32,8 @@
 #
 # One Android build at a time on this machine: a second build waits for the lock, and says so.
 # Gradle keeps the prebuild's -Xmx2048m, runs at most 4 workers and compiles Kotlin inside its own
-# JVM (no separate Kotlin daemon, which had no heap cap and once grew to 19 GB); Metro bundles with
-# 4 workers, not one per core.
+# JVM (no separate Kotlin daemon); Metro bundles with 4 workers and CMake compiles 2 files at a
+# time, not one per core.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -110,8 +110,9 @@ qa_archs="${QA_ARCHS:-x86_64}"
 archs=()
 [ "$qa_archs" = all ] || archs=("-PreactNativeArchitectures=$qa_archs")
 # Memory: Gradle's JVM at 2 GB (the prebuild's value, set here so the build doesn't depend on it),
-# at most 4 workers, and Kotlin compiled in that JVM. Java's temp files go to TMPDIR, on disk.
-gradle_caps=(--max-workers=4 -Pkotlin.compiler.execution.strategy=in-process
+# at most 4 workers, Kotlin compiled in that JVM, and at most 2 C++ compiles per CMake build
+# (qa-native-jobs.gradle). Java's temp files go to TMPDIR, on disk.
+gradle_caps=(--max-workers=4 -Pkotlin.compiler.execution.strategy=in-process --init-script "$here/qa-native-jobs.gradle"
   "-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -Djava.io.tmpdir=$TMPDIR")
 # Not NOKARU_QA: it marks the prebuild only (Gradle reads the app config again, for its config and
 # bundle tasks, and must not run the prebuild's checks against the bundle's http opt-in).

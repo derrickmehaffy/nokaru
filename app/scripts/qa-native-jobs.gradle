@@ -1,0 +1,20 @@
+// Gradle init script for app/scripts/build-qa.sh: caps parallel C++ work in every module's CMake
+// build. Ninja otherwise runs one job per core (34 here), and 33 clang++ processes at ~300 MB each
+// took the build past its memory cap. NOKARU_NATIVE_JOBS sets the compile pool (default 2); links
+// run one at a time. CMake 3.11+ reads CMAKE_JOB_POOLS and the Ninja generator applies the pools.
+def jobs = System.getenv('NOKARU_NATIVE_JOBS') ?: '2'
+if (!(jobs ==~ /[1-9][0-9]?/)) throw new GradleException("NOKARU_NATIVE_JOBS must be 1-99, not '${jobs}'")
+
+allprojects { p ->
+  ['com.android.application', 'com.android.library'].each { id ->
+    p.plugins.withId(id) {
+      // finalizeDsl runs after the module's own build.gradle, so its arguments are kept and ours added.
+      p.extensions.getByName('androidComponents').finalizeDsl { android ->
+        android.defaultConfig.externalNativeBuild.cmake.arguments(
+          "-DCMAKE_JOB_POOLS=compile=${jobs};link=1",
+          '-DCMAKE_JOB_POOL_COMPILE=compile',
+          '-DCMAKE_JOB_POOL_LINK=link')
+      }
+    }
+  }
+}
