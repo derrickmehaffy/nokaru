@@ -77,6 +77,15 @@ More voice control (§8) is a follow-up contract.
   ignored if an older app sends it.
 - **Health areas are ordinary toggles** that start at `none`. A PATCH may change several areas at
   once.
+- **Raising Gym needs the 1.9 line** (QA 3 and App 1 on #734). Any PATCH that raises `gym`
+  (none→read or read→write, through `areas` or a preset) must carry `gymLineShown: true`. Without
+  it, the answer is 400 `gym_line_required` and nothing is changed.
+  - The 1.9 app sends it when it has shown the Gym line: the read line names imported workouts and
+    the push-up surface, and the write line names presence.
+  - A 1.8 app never sends it, so it can't raise Gym, and shows its generic error. It can still lower
+    Gym and change every other area.
+  - So a grant lowered at migration (§7) is only ever raised again under the new line.
+  - Lowering never needs it.
 - **Presets** (`read_only`, `read_write_all`):
   - they never touch the health areas;
   - they never raise `gym` above `read`. Gym write carries presence, so it's turned on only by its
@@ -93,8 +102,10 @@ More voice control (§8) is a follow-up contract.
 
 **The wire (`GET /api/me/connected-apps`, app session only).** The answer has:
 - **`areaTable`** at the top level, in display order:
-  `[{ id, label, highest, health, readLine, writeLine }]`.
+  `[{ id, label, highest, presetHighest, health, readLine, writeLine }]`.
   - `writeLine` is null where `highest` is `read`.
+  - `presetHighest` is the most `read_write_all` sets: `none` for the health areas, `read` for `gym`,
+    and `highest` elsewhere. So the app doesn't hard-code the presets' caps.
   - The labels and lines are the server's, so a new area needs no app release.
 - **Per connection:**
   - `areas`, the full levels;
@@ -247,6 +258,9 @@ be its own decision, because it means new data and its own privacy line.
    - an MCP or OAuth token is refused;
    - several areas, health areas included, change in one PATCH;
    - presets never touch the health areas, and `read_write_all` leaves `gym` at `read`;
+   - a gym raise (by `areas` or a preset) without `gymLineShown: true` is 400 `gym_line_required`,
+     as a 1.8 app sends it, with nothing changed; with it, it's accepted; lowering gym needs nothing;
+   - `areaTable` carries `presetHighest`;
    - an absent area keeps its level, an echoed unchanged area writes no audit row, and an invalid
      area is 400 `invalid_areas` with nothing changed;
    - the GET answers `areaTable`, `connector`, `stopsAt`, and `ceiling` as each area's highest on
@@ -267,7 +281,8 @@ be its own decision, because it means new data and its own privacy line.
 6. **Wording gates gone:**
    - any grant reads activity sessions and push-up rows at `gym: read`, and the live types only at
      `gym: write`;
-   - an old-wording grant whose Gym toggle is turned back on reads them like any other grant.
+   - an old-wording grant lowered to `gym: none` can't be raised by a 1.8-style PATCH (no
+     `gymLineShown`); raised with it, it reads them like any other grant.
 7. **New tools:**
    - a test-only tool registered in an existing area follows its level;
    - a new area defaults to `none` and is listed by `GET /api/me/connected-apps`;
