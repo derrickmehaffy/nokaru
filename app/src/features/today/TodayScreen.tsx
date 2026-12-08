@@ -23,6 +23,7 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import { useGymFirst } from '@/features/gym/gymFirst';
 import type { ShownHint } from '@/features/gym/RecoveryLine';
 import { RecoveryInfoSheet } from '@/features/health/recovery/hint';
 import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
@@ -396,14 +397,18 @@ export function TodayScreen() {
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
   // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
-  // its gym button the gym picker; Resume and the readiness check open Move. Its recovery hint's
-  // "Why?" opens the sheet here, at screen level (COMMON §3: never inside a card).
+  // its gym button the gym picker; Resume opens the session (the gym day, deep dive #1) and the
+  // readiness check opens Move. Its recovery hint's "Why?" opens the sheet here, at screen level
+  // (COMMON §3: never inside a card).
   const [recoveryWhy, setRecoveryWhy] = useState<ShownHint | null>(null);
+  const gymFirst = useGymFirst(db, isDayOff, focused);
   const workoutEl = (
     <TodayWorkoutCard
       db={db}
       refreshKey={focused}
       onOpen={() => router.push('/move')}
+      // An open draft only: the gym day resumes it without a Start tap (sessionStart.ts)
+      onResume={() => router.push('/gym/day')}
       onPlan={() => router.push('/gym/plan')}
       onAddGym={() => router.push('/settings/gyms/add')}
       onRecoveryWhy={setRecoveryWhy}
@@ -468,16 +473,18 @@ export function TodayScreen() {
         ) : (
           // The cover: logging comes right after the numbers (QA 2's audit, N3/T3): the meal box's
           // field and hint sit in the first screen at 1.0, first run and with data. Water, the
-          // readiness/workout card and the rows under it follow, in their old order.
+          // readiness/workout card and the rows under it follow, in their old order. On a gym day,
+          // or with a session in progress, the workout card goes above the numbers (deep dive #1).
           <>
             {bannerEl}
             {checkInEl}
+            {gymFirst ? workoutEl : null}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
             {logEl}
             {listEl}
             {waterEl}
-            {workoutEl}
+            {gymFirst ? null : workoutEl}
             <StartWorkoutRow refreshKey={focused} />
             <TodaySessionRow db={db} refreshKey={focused} />
           </>
