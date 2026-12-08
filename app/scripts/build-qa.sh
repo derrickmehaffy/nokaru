@@ -22,10 +22,13 @@
 #                   prebuild lists, for a phone).
 #   QA_BUILD_MEMORY_MAX  the hard memory cap for the whole build (default 8G), in its own systemd
 #                   scope: if Gradle runs away, only the build is killed, not the app it runs in.
-#   NOKARU_ANDROID_BUILD_LOCK  the machine-wide lock (default ~/.cache/nokaru/android-build.lock).
+#   NOKARU_ANDROID_BUILD_LOCK  the machine-wide lock (default <main checkout>/.scratch/android-build.lock;
+#                   every worktree shares the main checkout, so every build shares the lock).
+#   TMPDIR          temp files for Gradle, Java, Metro and the native build (default
+#                   <main checkout>/.scratch/build-tmp).
 #
-# Nothing of the build lives in RAM: it refuses a checkout, Gradle user home or lock under /tmp or
-# /dev/shm (both are memory on this machine; 46 GB of builds there helped run it out once).
+# Nothing of the build lives in RAM: it refuses a checkout, Gradle user home, lock or TMPDIR under
+# /tmp or /dev/shm (both are memory on this machine; 46 GB of builds there helped run it out once).
 #
 # One Android build at a time on this machine: a second build waits for the lock, and says so.
 # Gradle keeps the prebuild's -Xmx2048m, runs at most 4 workers and compiles Kotlin inside its own
@@ -51,6 +54,16 @@ in_ram() {
 }
 in_ram "$app" && fail "the checkout $app is under /tmp or /dev/shm (RAM): build from a worktree under .claude/worktrees/"
 in_ram "$gradle_home" && fail "QA_GRADLE_HOME $gradle_home is under /tmp or /dev/shm (RAM)"
+
+# The main checkout (the one every worktree belongs to) holds .scratch/, which is on disk.
+common="$(git -C "$app" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+  || fail "$app isn't in a git checkout: can't find the main checkout's .scratch/"
+scratch="$(dirname "$common")/.scratch"
+export TMPDIR="${TMPDIR:-$scratch/build-tmp}"
+in_ram "$TMPDIR" && fail "TMPDIR $TMPDIR is under /tmp or /dev/shm (RAM): unset it, or point it at a folder on disk"
+mkdir -p "$TMPDIR"
+# Java ignores TMPDIR: give the Gradle client its temp folder here, and the daemon below.
+export GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Djava.io.tmpdir=$TMPDIR"
 [ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
 
 # The hard cap: run the whole build in its own transient scope with a memory limit, so an
@@ -65,7 +78,7 @@ fi
 [ -n "${NOKARU_BUILD_SCOPE:-}" ] || echo "build-qa: no user systemd scope: building without the $memory_max hard cap" >&2
 
 # One Android build at a time, machine-wide. The lock is held until this script exits.
-lock="${NOKARU_ANDROID_BUILD_LOCK:-$HOME/.cache/nokaru/android-build.lock}"
+lock="${NOKARU_ANDROID_BUILD_LOCK:-$scratch/android-build.lock}"
 in_ram "$lock" && fail "the build lock $lock is under /tmp or /dev/shm: every build must share one lock outside RAM"
 mkdir -p "$(dirname "$lock")"
 exec 9>"$lock"
@@ -96,8 +109,10 @@ echo "build-qa: assembleQa (Gradle user home $gradle_home)"
 qa_archs="${QA_ARCHS:-x86_64}"
 archs=()
 [ "$qa_archs" = all ] || archs=("-PreactNativeArchitectures=$qa_archs")
-# Memory: at most 4 workers, and Kotlin compiled in Gradle's own capped JVM.
-gradle_caps=(--max-workers=4 -Pkotlin.compiler.execution.strategy=in-process)
+# Memory: Gradle's JVM at 2 GB (the prebuild's value, set here so the build doesn't depend on it),
+# at most 4 workers, and Kotlin compiled in that JVM. Java's temp files go to TMPDIR, on disk.
+gradle_caps=(--max-workers=4 -Pkotlin.compiler.execution.strategy=in-process
+  "-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -Djava.io.tmpdir=$TMPDIR")
 # Not NOKARU_QA: it marks the prebuild only (Gradle reads the app config again, for its config and
 # bundle tasks, and must not run the prebuild's checks against the bundle's http opt-in).
 (cd "$app/android" && env "${dev_flags[@]}" -u NOKARU_QA GRADLE_USER_HOME="$gradle_home" \
