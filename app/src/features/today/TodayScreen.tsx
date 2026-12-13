@@ -177,7 +177,7 @@ export function TodayScreen() {
           tint: t.steps,
           name: 'Steps',
           value: '—',
-          sub: healthCopy['steps.chip.sub'],
+          sub: healthCopy['steps.chip.notConnected'],
           spoken: healthCopy['steps.spoken.notConnected'],
           onPress: () => router.push('/settings/health' as Href),
           accessibilityHint: healthCopy['health.connect.cta'],
@@ -412,7 +412,7 @@ export function TodayScreen() {
     />
   );
   // Water (owner request): its adds and removes use this screen's undo toast
-  const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
+  const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo, undefined, { place: 'top' })} />;
   // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
   // its gym button the gym picker; Resume opens the session (the gym day, deep dive #1) and the
   // readiness check opens Move. Its recovery hint's "Why?" opens the sheet here, at screen level

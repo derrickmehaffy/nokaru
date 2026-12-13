@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { DeviceEventEmitter, TextInput } from 'react-native';
 
-import { KEYBOARD_GAP, scrollToClear, useKeyboardAwareScroll } from '../useKeyboardAwareScroll';
+import { KEYBOARD_GAP, revealWithField, scrollToClear, useKeyboardAwareScroll } from '../useKeyboardAwareScroll';
 
 describe('scrollToClear', () => {
   it('scrolls just enough to put the field above the keyboard, with a gap', () => {
@@ -54,6 +54,24 @@ describe('useKeyboardAwareScroll', () => {
     jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({
       measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 200, 300, 60),
     } as never);
+    await show(300, 540);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("a field that names a view to reveal (Today's meal box) brings that whole view clear, buttons included", async () => {
+    const { result } = await renderHook(() => useKeyboardAwareScroll());
+    const scrollTo = jest.fn();
+    (result.current.scrollRef as { current: unknown }).current = { scrollTo };
+    const field = { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 400, 300, 48) };
+    // The box: the field, then photo and Send stacked under it, ending at 400 + 180
+    const box = { current: { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 380, 320, 200) } };
+    const unregister = revealWithField(field, box);
+    jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue(field as never);
+    await show(300, 540);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 580 + KEYBOARD_GAP - 540, animated: true });
+    // Unregistered: the field alone again (448 is already clear of 540)
+    unregister();
+    scrollTo.mockClear();
     await show(300, 540);
     expect(scrollTo).not.toHaveBeenCalled();
   });

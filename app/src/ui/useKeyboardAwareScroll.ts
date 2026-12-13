@@ -29,6 +29,20 @@ export function scrollToClear(fieldBottom: number, keyboardTop: number, gap = KE
 
 type Measurable = { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void };
 
+/**
+ * A field whose controls sit beside or under it (Today's meal box: photo and Send, which stack under
+ * the field at large text) can name the view to keep clear of the keyboard instead of the field
+ * alone (UX deep dive #6: Send half under the tab bar at 2.0).
+ */
+const revealTargets = new WeakMap<object, { current: Measurable | null }>();
+export function revealWithField(field: object | null, target: { current: Measurable | null }): () => void {
+  if (!field) return () => undefined;
+  revealTargets.set(field, target);
+  return () => {
+    if (revealTargets.get(field) === target) revealTargets.delete(field);
+  };
+}
+
 export function useKeyboardAwareScroll() {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const offset = useRef(0);
@@ -37,7 +51,8 @@ export function useKeyboardAwareScroll() {
   useEffect(() => {
     const reveal = (e: KeyboardEvent) => {
       setKeyboardHeight(e.endCoordinates.height);
-      const field = TextInput.State.currentlyFocusedInput() as Measurable | null;
+      const focused = TextInput.State.currentlyFocusedInput() as Measurable | null;
+      const field = (focused && revealTargets.get(focused)?.current) ?? focused;
       if (!field?.measureInWindow) return;
       // After the padding is laid out, so even the last field can scroll clear.
       requestAnimationFrame(() => {
