@@ -104,9 +104,9 @@ Server builds the generator, schema and storage side. App builds the screens.
   - At 3–4 reps in reserve, 10–12 reps on a deadlift or squat is a moderate load. That suits someone new to the lift.
   - Strength gains are similar across a wide range of loads when sets are taken near effort (review, ACSM 2026; research 01 [14][20]).
 
-## 2. Equipment families to add
+## 2. Equipment families
 
-Today's `EquipmentProfile` has 14 families: leg-press, chest-press, seated-row, lat-pulldown, leg-curl, shoulder-press, assisted-pullup, cable, dumbbells, bench, bike, elliptical, treadmill and bands. The catalogue needs the families below. All are additive.
+Server's equipment PR (#753, merged) added the 15 families below. Before it, `EquipmentProfile` had 14 families: leg-press, chest-press, seated-row, lat-pulldown, leg-curl, shoulder-press, assisted-pullup, cable, dumbbells, bench, bike, elliptical, treadmill and bands. The catalogue needs the new ones. All are additive.
 
 | Family id | Name | Attributes | Needed by |
 |---|---|---|---|
@@ -133,7 +133,7 @@ Today's `EquipmentProfile` has 14 families: leg-press, chest-press, seated-row, 
 - **Load class:** the generator derives `load` from families. The new families are all `external`, except:
   - `pullup-bar` and `dip-station`, which are bodyweight, like `bench`. They join the generator's no-load set.
   - Lifts with an empty requirements list are bodyweight, as today.
-- **Who adds them:** Server's equipment PR adds the families, their schema and the presets to `gym-equipment.json` and `EquipmentProfile`. This PR adds only the lifts' requirements.
+- **Who adds them:** Server's equipment PR (#753) added the families, their schema and the presets to `gym-equipment.json` and `EquipmentProfile`. This PR adds only the lifts' requirements.
 - **Plates:** `barbell` has no plate attribute. Plates come from the gym's existing Plates section.
 - **Presets:** `big-box` should gain barbell, rack (with safeties), smith, ez-bar, kettlebells, pullup-bar, dip-station, hack-squat, leg-extension, calf-raise (both variants), hip-abductor, hip-adductor, back-extension, pec-deck and preacher-curl. The other presets are unchanged (inference: hotel and home gyms rarely have them).
 
