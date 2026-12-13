@@ -105,6 +105,8 @@ export interface LiftInfo {
   startingLoad: string | null;
   stopSigns: readonly string[];
   slot: SlotId | null;
+  /** The movement ("squat (push, legs)"), or null where the entry has none. */
+  pattern: string | null;
 }
 
 /** The catalogue's fields as read here: every entry has the first group, some the rest. */
@@ -122,6 +124,7 @@ interface CatalogFields {
   tierNote?: string;
   startingLoad?: string;
   stopSigns?: readonly string[];
+  pattern?: string;
 }
 
 const LIFTS = new Map<string, LiftInfo>();
@@ -144,6 +147,7 @@ for (const raw of EXERCISE_LIBRARY.catalog as readonly unknown[]) {
     startingLoad: e.startingLoad ?? null,
     stopSigns: e.stopSigns ?? [],
     slot: plan?.slot ?? null,
+    pattern: e.pattern ?? null,
   });
 }
 
