@@ -3,11 +3,7 @@
  * most 20, read-only on the connector. The lifts come from the bundled catalogue, so these tests need
  * its content (Research's catalogue PR) on main.
  */
-<<<<<<< HEAD
 import { EXERCISE_LIBRARY, SLOTS } from '../../src/shared/gym';
-=======
-import { EXERCISE_LIBRARY } from '../../src/shared/gym';
->>>>>>> origin/main
 import { MAX_KEPT_LIFTS } from '../../src/shared/schemas';
 import { BOTH, callTool, issueGrant, okOf, seedUser } from '../helpers/mcp';
 import { uuid } from '../helpers/fixtures';
@@ -16,13 +12,8 @@ import { TEST_PASSWORD, as, createUser } from '../helpers/users';
 
 const PATH = '/api/kept-lifts';
 const KEPT = 'api::kept-lift.kept-lift';
-<<<<<<< HEAD
 /** Catalogue ids that aren't the plan's own, enough for the cap and one over. */
 const LIFTS = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string; name: string }>).map((e) => e.id).filter((id) => !(SLOTS as readonly string[]).includes(id));
-=======
-/** Catalogue ids, enough for the cap and one over. */
-const LIFTS = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string; name: string }>).map((e) => e.id);
->>>>>>> origin/main
 
 type User = { token: string; documentId: string };
 let A: User;
@@ -83,10 +74,7 @@ describe('stored, pulled and tombstoned', () => {
 describe('refused (400), naming the field only', () => {
   it.each<[string, (lift: string) => Record<string, unknown>, string]>([
     ['an id outside the catalogue', () => input('not-a-library-lift'), 'exerciseId'],
-<<<<<<< HEAD
     ['one of the plan’s own lifts (Security on #766)', () => input(SLOTS[0]), 'exerciseId'],
-=======
->>>>>>> origin/main
     ['an addedAt more than 24 hours ahead', (lift) => input(lift, { addedAt: new Date(Date.now() + 26 * 3600_000).toISOString() }), 'addedAt'],
     ['no addedAt', (lift) => ({ clientId: uuid(), exerciseId: lift }), 'addedAt'],
   ])('%s', async (_label, data, field) => {
@@ -154,7 +142,6 @@ describe(`at most ${MAX_KEPT_LIFTS} live rows`, () => {
   });
 });
 
-<<<<<<< HEAD
 describe('the owner (Security on #766)', () => {
   it('a create that adds a live row with no owner is refused, never let through unchecked', async () => {
     const docs = getStrapi().documents(KEPT as never);
@@ -164,8 +151,6 @@ describe('the owner (Security on #766)', () => {
   });
 });
 
-=======
->>>>>>> origin/main
 describe('account data', () => {
   it('deleting the account removes the kept lifts', async () => {
     const u = await fresh();
