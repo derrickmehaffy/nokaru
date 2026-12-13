@@ -155,7 +155,7 @@ describe('the lift catalogue (generator)', () => {
     ['no cues', [newLift({ cues: [] })], NEW, /cues must be/],
     ['no requirements', [newLift()], { maps: NEW.maps }, /no requirements/],
     ['no muscle map', [newLift()], { requirements: NEW.requirements }, /no map/],
-    ['a muscle group the map doesn’t have', [newLift()], { ...NEW, maps: { 'test-hinge-lift': { primary: ['calves'], secondary: [] } } }, /unknown group/],
+    ['a muscle group the map doesn’t have', [newLift()], { ...NEW, maps: { 'test-hinge-lift': { primary: ['neck'], secondary: [] } } }, /unknown group/],
   ])('stops the run on %s', (_, catalog, extra, message) => {
     const { library, error } = generate(catalog, extra);
     expect(library).toBeUndefined();

@@ -156,7 +156,13 @@ describe('weeklySetsByMuscle', () => {
       glutes: 3,
       hamstrings: 6,
       inner_thighs: 3,
+      // The four groups added with the lift catalogue: the plan's lifts don't train them
+      lower_back: 0,
+      side_shoulders: 0,
+      forearms: 0,
+      calves: 0,
     });
+    expect(r.coreOnly).toBe(0);
     expect(r.groups.find((g) => g.group === 'back')!.exercises).toEqual([
       { id: 'lat-pulldown', sets: 6 },
       { id: 'seated-row', sets: 6 },
