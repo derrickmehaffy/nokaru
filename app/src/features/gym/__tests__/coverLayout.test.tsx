@@ -165,11 +165,16 @@ describe.each([
 ] as const)('cover 360 at %s', (_n, fontScale) => {
   beforeEach(() => setDims({ ...COVER, fontScale }));
 
-  it('a slim top bar: one line, the labelled stop-signs button inside it (the one fixed entry), nothing floating over the list', async () => {
+  it('a slim top bar: the title on at most two lines, never cut on one (deep dive #6), the labelled stop-signs button inside it (the one fixed entry), nothing floating over the list', async () => {
     await openDay();
     const header = screen.getByTestId('gym-header');
-    expect(header.props.numberOfLines).toBe(1);
+    expect(header.props.numberOfLines).toBe(2);
+    // At large text the title has the bar's whole width, the buttons under it (on the device, beside
+    // them it was "Session 1 · Wee.." on two lines); at 1× it shares the row
+    expect(flat(header).width).toBe(fontScale > 1.3 ? '100%' : undefined);
+    expect(flat(header).flex).toBe(fontScale > 1.3 ? undefined : 1);
     const bar = screen.getByTestId('gym-topbar');
+    expect(flat(bar).flexWrap).toBe(fontScale > 1.3 ? 'wrap' : undefined);
     expect(isInside(header, bar)).toBe(true);
     expect(isInside(screen.getByTestId('stop-signs-button'), bar)).toBe(true);
     // Labelled on screen, not a bare shield (deep dive), and no second entry in the strip
@@ -259,7 +264,7 @@ describe.each([
   it('the warm-up while it runs', async () => {
     await openDay();
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
-    expect(textOf(screen.getByTestId('gym-now'))).toBe('Warm-up · 5 min');
+    expect(textOf(screen.getByTestId('gym-now'))).toBe('Warm-up cardio · 5 min');
   });
 
   it('the rest bar is one row of 48 dp targets; a tap shows the full bar over the list and another the row again', async () => {
@@ -373,6 +378,8 @@ describe.each([
     expect(isInside(busy, screen.getByTestId('card-head-leg-press'))).toBe(true);
     expect(flat(busy).minHeight).toBeGreaterThanOrEqual(48);
     expect(busy.props.accessibilityLabel).toBe('Leg press is busy, do it later');
+    // Its "Busy" label stays at every text size: not a bare clock icon at 2× (deep dive #6)
+    expect(within(busy).getByText(copy['lift.busyLater.short'])).toBeOnTheScreen();
     await fireEvent.press(busy);
     expect(screen.queryByTestId('weight-leg-press')).toBeNull();
     expect(screen.getByTestId('weight-chest-press')).toBeOnTheScreen();

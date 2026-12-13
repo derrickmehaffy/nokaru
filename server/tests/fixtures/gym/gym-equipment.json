@@ -69,6 +69,75 @@
   "bands": {
    "name": "Resistance bands (with a door anchor)",
    "attrs": {}
+  },
+  "barbell": {
+   "name": "Barbell with plates",
+   "attrs": {}
+  },
+  "rack": {
+   "name": "Squat rack or power rack",
+   "attrs": {
+    "safeties": "boolean (true = safety bars or spotter arms)"
+   }
+  },
+  "smith": {
+   "name": "Smith machine",
+   "attrs": {}
+  },
+  "ez-bar": {
+   "name": "EZ curl bar",
+   "attrs": {}
+  },
+  "kettlebells": {
+   "name": "Kettlebells",
+   "attrs": {
+    "maxLb": "number"
+   }
+  },
+  "pullup-bar": {
+   "name": "Pull-up bar",
+   "attrs": {}
+  },
+  "dip-station": {
+   "name": "Dip station or parallel bars",
+   "attrs": {}
+  },
+  "hack-squat": {
+   "name": "Hack squat machine",
+   "attrs": {}
+  },
+  "leg-extension": {
+   "name": "Leg extension machine",
+   "attrs": {}
+  },
+  "calf-raise": {
+   "name": "Calf raise machine",
+   "attrs": {
+    "variants": [
+     "standing",
+     "seated"
+    ]
+   }
+  },
+  "hip-abductor": {
+   "name": "Hip abductor machine (outer thigh)",
+   "attrs": {}
+  },
+  "hip-adductor": {
+   "name": "Hip adductor machine (inner thigh)",
+   "attrs": {}
+  },
+  "back-extension": {
+   "name": "Back extension bench (45° or 90°)",
+   "attrs": {}
+  },
+  "pec-deck": {
+   "name": "Pec deck / rear delt fly machine",
+   "attrs": {}
+  },
+  "preacher-curl": {
+   "name": "Preacher curl bench or machine",
+   "attrs": {}
   }
  },
  "implicit": [

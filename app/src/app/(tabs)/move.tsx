@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useIsFocused, useRouter, type Href } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
 import { onPulled } from '@/data/sync';
@@ -15,13 +15,13 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 /**
- * Move tab: the next gym session (Start or Resume) and the last sessions. Start opens
+ * Move tab: the next gym session (Start or Resume) and Recent workouts (gym sessions open their review). Start opens
  * the gym day route (app/gym/day.tsx), which runs the readiness check first if needed; "See the
  * plan" opens the plan preview (app/gym/plan.tsx); from week 5 the bonus walk card opens
  * app/gym/walk.tsx; the desk break (every day) opens app/gym/break.tsx. The widget's "Start workout" (nokaru://move?action=start) opens this tab, or
  * the gym day to resume a session in progress; it never starts one (features/widget/startLink.ts).
  * On the inner screen it's two panes (movePaneLayout): the plan and its entries on the left, Recent
- * sessions on the right, each scrolling on its own.
+ * workouts on the right, each scrolling on its own.
  */
 export default function Move() {
   const { t } = useTheme();
@@ -57,6 +57,11 @@ export default function Move() {
       onExtra={() => router.push('/gym/extra?from=move')}
       onBreak={() => router.push('/gym/break')}
       onAddGym={() => router.push('/settings/gyms/add')}
+      // Recent workouts: a gym session opens its review (as from History); See all opens History
+      onOpenSession={(clientId) => router.push(`/history/session/${clientId}` as Href)}
+      // An ad-hoc workout's row opens its summary (#737); wired after both PRs landed (PM)
+      onOpenActivity={(clientId) => router.push(`/history/activity/${clientId}` as Href)}
+      onSeeAll={() => router.push('/history' as Href)}
       panes={panes}
       planFooter={planFooter}
     />
@@ -69,10 +74,7 @@ export default function Move() {
         summary({ listWidth, bottomInset: insets.bottom }, <StartWorkoutRow refreshKey={focused} />)
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 12, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
-          {summary(null)}
-          <View style={{ marginTop: 12 }}>
-            <StartWorkoutRow refreshKey={focused} />
-          </View>
+          {summary(null, <StartWorkoutRow refreshKey={focused} />)}
         </ScrollView>
       )}
     </View>

@@ -91,13 +91,21 @@ function Root() {
   );
 }
 
-async function renderProgress() {
+async function renderProgress(tab = 'body') {
   await renderRouter(
     { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
     { initialUrl: '/' },
   );
   await screen.findByTestId('progress');
+  await openTab(tab);
 }
+
+/** On the cover Progress shows one tab at a time (UX deep dive #10): open the one under test. */
+async function openTab(tab: string) {
+  const chip = screen.queryByTestId(`progress-chip-${tab}`);
+  if (chip) await fireEvent.press(chip);
+}
+
 
 beforeEach(() => {
   setClock(() => at('08:00'));

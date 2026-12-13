@@ -381,14 +381,11 @@ describe('the Move card', () => {
     session(3, d.clientId);
     deleteGym(db, gone.clientId);
     await openMove();
-    expect(screen.getAllByTestId('move-recent-gym').map((r) => r.props.children)).toEqual([
-      'Downtown',
-      'No gym set',
-      'A gym you removed',
-    ]);
+    // A session with no gym has no gym line (UX deep dive 2026-12-07: no "No gym set")
+    expect(screen.getAllByTestId('move-recent-gym').map((r) => r.props.children)).toEqual(['Downtown', 'A gym you removed']);
   });
 
-  it("a session from another device whose gym isn't pulled yet reads \"No gym set\" until the gyms pull completes", async () => {
+  it("a session from another device whose gym isn't pulled yet has no gym line until the gyms pull completes", async () => {
     db.delete(syncState).run();
     // A pulled session naming a gym documentId this device hasn't seen.
     db.insert(workoutSessions)
@@ -407,7 +404,7 @@ describe('the Move card', () => {
       } as typeof workoutSessions.$inferInsert)
       .run();
     await openMove();
-    expect(screen.getByTestId('move-recent-gym')).toHaveTextContent('No gym set');
+    expect(screen.queryByTestId('move-recent-gym')).toBeNull();
     // The gyms pull completes (it brings the gym): the row names it.
     const { notifySessionsChanged } = jest.requireActual<typeof import('../data')>('../data');
     await act(async () => {
@@ -557,13 +554,13 @@ describe('the logger', () => {
     await openMove();
     await startSession();
     // The estimate is the plan preview's (estimateMinutes): it counts the lifts possible here.
-    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 3 lifts`)).toBeOnTheScreen();
+    expect(screen.getByText(`~${estimateMinutes(loadDraft()!)} min · 3 lifts`)).toBeOnTheScreen();
   });
 
   it('a big-box session still shows 6 lifts', async () => {
     await openMove();
     await startSession();
-    expect(screen.getByText('Full body · ~40 min · 6 lifts')).toBeOnTheScreen();
+    expect(screen.getByText('~40 min · 6 lifts')).toBeOnTheScreen();
   });
 
   it('finish confirm counts sets in non-skipped slots only', async () => {
@@ -632,6 +629,7 @@ describe('the logger', () => {
     const day = screen.getByTestId('gym-day');
     // Nothing is cut, except the lines kept to one on purpose (task COVER): the top bar's title, the
     // one-line header and the card's name, each said whole elsewhere or to the screen reader.
+    // The title wraps to two lines at most (deep dive #6)
     const oneLine = /^(gym-header|gym-now|name-.+)$/;
     for (const t of within(day).getAllByText(/./)) if (!oneLine.test(String(t.props.testID ?? ''))) expect(t.props.numberOfLines).toBeUndefined();
     expect(chipText()).toHaveTextContent('At The community recreation centre on the far side of town');
@@ -657,7 +655,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
     await renderRouter(routes, { initialUrl: '/' });
     expect(screen.getByTestId('today')).toBeOnTheScreen();
   }
-  /** Three sessions of every lift (the next is Session 4 · Week 2): leg press 90 × 12, 12 goes up
+  /** Three sessions of every lift (the next is Full body · Week 2): leg press 90 × 12, 12 goes up
    * to 95, chest press 60 × 12, 10 stays at 60. */
   function trainWeek1(unit: 'lb' | 'kg' = 'lb', legPress = 90) {
     const lift = (exerciseId: string, weight: number, reps: number[]) =>
@@ -686,8 +684,9 @@ describe('the Today card: the next session (4b) and Resume', () => {
     withHours(addGym('Big-box gym', { isDefault: true }));
     trainWeek1();
     await openToday();
-    expect(within(card()).getByTestId('today-next-title')).toHaveTextContent('Session 4 · Week 2');
-    expect(within(card()).getByText('Full body ·')).toBeOnTheScreen();
+    expect(within(card()).getByTestId('today-next-title')).toHaveTextContent('Full body · Week 2');
+    // Line 2 is the gym alone: the title already says "Full body" (deep dive #3)
+    expect(within(card()).queryByText(/^Full body ·$/)).toBeNull();
     expect(todayGym()).toHaveTextContent('Big-box gym');
     expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('6 lifts · ~50 min · Leg press 95 · Chest press 60 lb · +4');
     // One line each for the title, the gym and line 3 (cut, never wrapped); no boxed icon tile.
@@ -860,10 +859,10 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(line).toHaveTextContent(/^6 lifts · ~50 min$/);
   });
 
-  it('uses the same estimate as the gym day; week 1 is "Session 1 · Week 1" (one line)', async () => {
+  it('uses the same estimate as the gym day; week 1 is "Full body · Week 1" (one line)', async () => {
     addGym('Downtown', { isDefault: true });
     await openToday();
-    expect(within(card()).getByTestId('today-next-title')).toHaveTextContent(/^Session 1 · Week 1$/);
+    expect(within(card()).getByTestId('today-next-title')).toHaveTextContent(/^Full body · Week 1$/);
     // A first time has no starting weight: the lifts are named without one.
     expect(within(card()).getByTestId('today-next-line')).toHaveTextContent('6 lifts · ~40 min · Leg press · Chest press · +4');
   });
@@ -957,7 +956,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
     trainWeek1();
     await openToday();
     expect(card().props.accessibilityLabel).toBe(
-      'Next session, Session 4 · Week 2. Full body. 6 lifts, about 50 minutes. Leg press 95 pounds, Chest press 60 pounds, and 4 more',
+      'Next session, Full body · Week 2. 6 lifts, about 50 minutes. Leg press 95 pounds, Chest press 60 pounds, and 4 more',
     );
     const gymButton = within(card()).getByTestId('today-gym');
     expect(gymButton.props.accessibilityRole).toBe('button');
@@ -1000,7 +999,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(todayGym()).toHaveTextContent('Downtown');
   });
 
-  it("while a session is open it reads Resume and that session's gym, with no next-session line, and opens Move", async () => {
+  it("while a session is open it reads Resume and that session's gym, with no next-session line, and opens the session (deep dive #1)", async () => {
     addGym('Downtown', { isDefault: true });
     const h = addGym('Hotel', { preset: 'hotel' });
     await openMove();
@@ -1009,12 +1008,15 @@ describe('the Today card: the next session (4b) and Resume', () => {
     await fireEvent.press(within(picker()).getByRole('button', { name: 'This session' }));
     await startSession();
     await act(async () => router.replace('/'));
-    expect(within(card()).getByText('Resume session 1')).toBeOnTheScreen();
+    expect(within(card()).getByText('Resume workout')).toBeOnTheScreen();
     expect(todayChip()).toHaveTextContent('At Hotel');
     expect(within(card()).queryByTestId('today-next-line')).toBeNull();
     expect(within(card()).queryByTestId('today-gym')).toBeNull();
     await fireEvent.press(card());
-    expect(screen).toHavePathname('/move');
+    // The session itself, not Move's second Resume
+    expect(screen).toHavePathname('/gym/day');
+    expect(await screen.findByTestId('gym-day')).toBeOnTheScreen();
+    expect(screen.queryByTestId('plan-preview')).toBeNull();
   });
 
   it('before the readiness check, or while the plan is held, only the way in: no next-session line, no gym', async () => {

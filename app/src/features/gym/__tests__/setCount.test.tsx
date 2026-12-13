@@ -60,5 +60,5 @@ it("Move's recent row, the review's totals and History's row all say 2 sets for 
       <MoveSummary db={db} onStart={() => undefined} />
     </ThemeProvider>,
   );
-  expect(screen.getByTestId('move-recent-row')).toHaveTextContent(/Session 1 .*2 sets/);
+  expect(screen.getByTestId('move-recent-row')).toHaveTextContent(/Full body · Week 1 .*2 sets/);
 });

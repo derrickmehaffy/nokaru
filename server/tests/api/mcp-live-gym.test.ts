@@ -345,7 +345,7 @@ describe('the gym connector (§7)', () => {
     const res = await request()
       .patch(`/api/me/connected-apps/${g.documentId}`)
       .set(as(u.token))
-      .send({ areas: { gym: 'write', meals: 'write', weights: 'write' } });
+      .send({ areas: { gym: 'write', meals: 'write', weights: 'write' }, gymLineShown: true });
     expect(res.status).toBe(200);
     expect(res.body.areas).toEqual({ gym: 'write' });
     expect((await q(GRANT).findOne({ where: { id: g.grantId } })).areas).toEqual({ gym: 'write' });
@@ -358,9 +358,10 @@ describe('the gym connector (§7)', () => {
     // profile.md `pushupRung`: gym goes up to write on the main connector, for the push-up surface
     expect(AREAS.gym).toBe('write');
     expect(effectiveAreas({ gym: 'write' }, false, 'main')).toEqual({ gym: 'write' });
-    const plan = planAreaChange({ current: { gym: 'read' }, ceiling: { ...WRITE_ALL, gym: 'read' } as never, requested: {}, preset: 'read_write_all' });
+    const plan = planAreaChange({ current: { gym: 'read' }, requested: {}, preset: 'read_write_all' });
     expect(plan.ok && plan.next.gym).toBe('read');
-    expect(planAreaChange({ current: {}, ceiling: { gym: 'read' }, requested: { gym: 'write' } })).toEqual({ ok: false, code: 'reconsent_required' });
+    // Raising it needs the app's Gym line (mcp-one-connector.md §3)
+    expect(planAreaChange({ current: {}, requested: { gym: 'write' } })).toEqual({ ok: false, code: 'gym_line_required' });
     const mainArea = getStrapi().plugin('end-users-mcp').service('registry').consentAreas('main').find((a: { key: string }) => a.key === 'gym');
     expect(mainArea.highest).toBe('write');
     expect(levelsFromForm({}, [mainArea], 'allow_all', WRITE_OFFER)).toEqual({ gym: 'write' });
