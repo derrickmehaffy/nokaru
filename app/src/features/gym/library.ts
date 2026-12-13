@@ -159,3 +159,26 @@ export const ALL_LIFTS: readonly LiftInfo[] = [...LIFTS.values()];
 export function liftName(id: string): string {
   return BY_ID.get(id)?.name ?? LIFTS.get(id)?.name ?? id;
 }
+
+/**
+ * A catalogue lift in the shape the gym day's row and card read (an added lift): its own name, cues
+ * and rep range; never a swap. `slot` is the plan slot when it has one, else its own id (the card
+ * uses it only as a key).
+ */
+export function liftAsExercise(id: string): ExerciseInfo | null {
+  const l = LIFTS.get(id);
+  if (!l) return null;
+  return {
+    id,
+    slot: (l.slot ?? id) as SlotId,
+    isMain: true,
+    name: l.name,
+    equipment: l.equipment,
+    cues: l.cues,
+    commonMistake: l.commonMistake,
+    imageId: l.imageId,
+    repRange: l.repRange,
+    warmupSet: l.warmupSet,
+    reason: null,
+  };
+}

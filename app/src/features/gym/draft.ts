@@ -642,7 +642,35 @@ export function dropStaleStartNow(d: GymDraft): GymDraft {
 /** The name of what comes after a set of `afterSlot` (a swapped slot reads as its swap). */
 export function nextLabelAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): string {
   const next = nextSlotAfter(d, afterSlot, afterIndex);
-  return next ? slotName(d, next) : copy['finisher.short'];
+  if (next) return slotName(d, next);
+  // The plan's lifts are done: the added lifts come next, then the finisher
+  const added = currentAdded(d);
+  return added ? (liftInfo(added.id)?.name ?? added.id) : copy['finisher.short'];
+}
+
+/** An added lift's working sets the plan week asks for (setsFor, a lighter day's included). */
+export function addedRequired(d: Pick<GymDraft, 'sequenceNo' | 'lighter'>, id: string): number {
+  return setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: id, lighterWeek: d.lighter === true }).requiredSets;
+}
+
+/**
+ * The added lift up now: once no plan lift has a required set left (currentSlot), the first added
+ * lift (in the order added) with a required working set left; `except` skips one (the rest's next
+ * after the lift just finished). Null while a plan lift is left, or when every added lift is done.
+ */
+export function currentAdded(d: GymDraft, except?: string): AddedLift | null {
+  if (currentSlot(d) !== null) return null;
+  return liveAdded(d).find((a) => a.id !== except && requiredWorkingLeft(a.sets, addedRequired(d, a.id))) ?? null;
+}
+
+/** The rest's "next" after a set of added lift `id`: the same lift while it has a set left, else the next one, else the finisher. */
+export function nextLabelAfterAdded(d: GymDraft, id: string): string {
+  const a = liveAdded(d).find((x) => x.id === id);
+  if (a && requiredWorkingLeft(a.sets, addedRequired(d, id))) return liftInfo(id)?.name ?? id;
+  const next = currentSlot(d) ? slotName(d, currentSlot(d)!) : null;
+  if (next) return next;
+  const other = currentAdded(d, id);
+  return other ? (liftInfo(other.id)?.name ?? other.id) : copy['finisher.short'];
 }
 
 /** The rest's "next" name for the draft as it is now (recomputed: see nextSlotAfter). */
