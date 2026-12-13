@@ -10,12 +10,14 @@ import {
   PRESETS,
   SLOTS,
   exerciseLoad,
+  isCatalogLift,
   selectExercise,
   setsFor,
   topWorkingWeight,
   weekOf,
   type PresetId,
   type Selection,
+  type SlotOutcome,
   type WeightUnit,
 } from '@nokaru/shared';
 
@@ -23,7 +25,7 @@ import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
-import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
+import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
@@ -192,7 +194,8 @@ export function turnOffWarmups(d: GymDraft): GymDraft {
     const x = exercises[slot];
     exercises[slot] = { ...x, warmupsFixed: true, sets: x.sets.filter((s) => !s.warmup || s.done) };
   }
-  return { ...d, exercises };
+  const added = d.added?.map((a) => ({ ...a, warmupsFixed: true as const, sets: a.sets.filter((s) => !s.warmup || s.done) }));
+  return { ...d, exercises, ...(added ? { added } : {}) };
 }
 
 /** ⋯ › "Remove this warm-up": warm-up row `index` goes, and no warm-up row comes back for the lift. */
@@ -241,6 +244,24 @@ export interface SlotDraft extends DraftExercise {
   skippedForSession?: boolean;
 }
 
+/**
+ * A lift added to today's session from the catalogue (lift library, gym.md "Added lifts in
+ * `slots`"): not a plan slot. Its sets save under its own id (`exerciseId` = `id`, no `swapId`).
+ * - `kept`: it came from the user's kept lifts (or was kept when added): the card says "Kept".
+ * - `notSetUp`: a kept lift this gym's equipment can't do; skipped unless the user adds the
+ *   equipment or does it anyway (clears it).
+ * - `skipped`: skipped today. It saves as a skipped entry and none of its sets.
+ */
+export interface AddedLift extends DraftExercise {
+  id: string;
+  kept?: true;
+  notSetUp?: true;
+  skipped?: true;
+}
+
+/** At most this many added lifts in one session (gym.md: 6 plan slots, the extra and 8 added fit the 20 slots). */
+export const MAX_ADDED_LIFTS = 8;
+
 export interface CardioTimer {
   /** Epoch ms the running countdown ends at, or null when not running. */
   endAt: number | null;
@@ -286,6 +307,8 @@ export interface GymDraft {
   exercises: Record<SlotId, SlotDraft>;
   /** The day's order of the slots after "Do later" (H3); absent: program order. Saving keeps program order. */
   order?: SlotId[];
+  /** Lifts added today (lift library), in the order added; absent: none. They come after the plan's lifts. */
+  added?: AddedLift[];
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
@@ -527,7 +550,10 @@ export function draftRequired(d: Pick<GymDraft, 'sequenceNo' | 'repeat' | 'light
 
 /** Whether a working set (not a warm-up) has been ticked done this session. */
 export function hasDoneWorkingSet(d: GymDraft): boolean {
-  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done && !x.warmup));
+  return (
+    (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done && !x.warmup)) ||
+    (d.added ?? []).some((a) => a.sets.some((x) => x.done && !x.warmup))
+  );
 }
 
 /**
@@ -912,7 +938,7 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
 
 /** Whether a set (a warm-up set included) has been ticked done: the session's gym is then fixed (brief §3.1). */
 export function hasLoggedSet(d: GymDraft): boolean {
-  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done));
+  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done)) || (d.added ?? []).some((a) => a.sets.some((x) => x.done));
 }
 
 /**
@@ -1001,6 +1027,119 @@ export function possibleSlots(d: GymDraft): SlotId[] {
 
 export { MAX_WEIGHT };
 
+/** The added lifts done this session: not skipped, and not a kept lift this gym can't do. */
+export function liveAdded(d: Pick<GymDraft, 'added'>): AddedLift[] {
+  return (d.added ?? []).filter((a) => !a.skipped && !a.notSetUp);
+}
+
+/** Every exercise id in today's session: each slot's pick (or the slot) and each added lift. The picker hides them. */
+export function inSessionIds(d: GymDraft): Set<string> {
+  const ids = new Set<string>();
+  for (const slot of SLOTS as readonly SlotId[]) {
+    ids.add(slot);
+    const pick = d.exercises[slot]?.exercise;
+    if (pick) ids.add(pick);
+  }
+  for (const a of d.added ?? []) ids.add(a.id);
+  return ids;
+}
+
+/**
+ * "Add a lift" (lift library): `id` goes at the end of today's added lifts, with the plan week's
+ * sets (setsFor, a lighter day's included), a warm-up row when the lift has one, and its weight from
+ * its own history (prefill: the progression's suggestion; blank the first time). Returns `d` itself
+ * when it can't be added: a plan slot's id (its sets would look like the slot's), an id already in
+ * the session, an id the catalogue doesn't have, or MAX_ADDED_LIFTS already added.
+ */
+export function addLift(
+  d: GymDraft,
+  id: string,
+  opts: { kept?: boolean; notSetUp?: boolean; last?: Record<string, LastWeight> } = {},
+): GymDraft {
+  const info = liftInfo(id);
+  if (!info || !isCatalogLift(id) || (SLOTS as readonly string[]).includes(id)) return d;
+  if (inSessionIds(d).has(id) || (d.added?.length ?? 0) >= MAX_ADDED_LIFTS) return d;
+  const { planWeek } = weekOf(d.sequenceNo);
+  const { requiredSets } = setsFor({ planWeek, exercise: id, lighterWeek: d.lighter === true });
+  const sets: DraftSet[] = [];
+  if (info.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
+  for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: defaultReps(info), done: false });
+  const w = prefill(opts.last ?? {}, id, d.holdIncrease === true);
+  const lift: AddedLift = {
+    id,
+    weightText: w.weightText,
+    unit: w.unit ?? 'lb',
+    sets,
+    ...(opts.kept ? { kept: true as const } : {}),
+    ...(opts.notSetUp ? { notSetUp: true as const } : {}),
+  };
+  return { ...d, added: [...(d.added ?? []), lift] };
+}
+
+/** One added lift changed by `f` (its card's edits); `d` itself when it isn't there. */
+export function updateAdded(d: GymDraft, id: string, f: (a: AddedLift) => AddedLift): GymDraft {
+  if (!d.added?.some((a) => a.id === id)) return d;
+  return { ...d, added: d.added.map((a) => (a.id === id ? f(a) : a)) };
+}
+
+/** ⋯ › "Remove from today": only before any of its sets is ticked (then it's Skip). `d` itself otherwise. */
+export function removeAddedLift(d: GymDraft, id: string): GymDraft {
+  const a = d.added?.find((x) => x.id === id);
+  if (!a || a.sets.some((s) => s.done)) return d;
+  const added = d.added!.filter((x) => x.id !== id);
+  return { ...d, added: added.length > 0 ? added : undefined };
+}
+
+/** Skip an added lift today (or bring it back): a skipped one saves as skipped, with none of its sets. */
+export function skipAddedLift(d: GymDraft, id: string, on: boolean): GymDraft {
+  return updateAdded(d, id, (a) => {
+    const { skipped: _s, ...rest } = a;
+    return on ? { ...rest, skipped: true as const } : rest;
+  });
+}
+
+/** "Do it anyway": a kept lift this gym isn't set up for is done today after all. */
+export function doAddedAnyway(d: GymDraft, id: string): GymDraft {
+  return updateAdded(d, id, (a) => {
+    const { notSetUp: _n, ...rest } = a;
+    return rest;
+  });
+}
+
+/**
+ * The `slots` entries for the added lifts (gym.md "Added lifts in `slots`"): done when a working set
+ * was ticked, ordered 1..n by its first done set; else skipped, `equipment_missing` for a kept lift
+ * this gym isn't set up for, `other` otherwise. Plan slots aren't listed: the app sends none for them.
+ */
+export function addedSlotOutcomes(d: Pick<GymDraft, 'added'>): SlotOutcome[] {
+  const all = d.added ?? [];
+  const firstDone = (a: AddedLift) => {
+    const times = a.sets.filter((s) => s.done && !s.warmup).map((s) => (Number.isFinite(s.doneAt) ? s.doneAt! : Number.MAX_SAFE_INTEGER));
+    return times.length > 0 ? Math.min(...times) : null;
+  };
+  const done = all
+    .filter((a) => !a.skipped && !a.notSetUp && firstDone(a) !== null)
+    .map((a, i) => ({ id: a.id, at: firstDone(a)!, i }))
+    .sort((x, y) => x.at - y.at || x.i - y.i);
+  const order = new Map(done.map((x, k) => [x.id, k + 1]));
+  return all.map((a): SlotOutcome => {
+    const n = order.get(a.id);
+    if (n !== undefined) return { exerciseId: a.id, added: true, outcome: 'done', order: n };
+    return { exerciseId: a.id, added: true, outcome: 'skipped', reason: a.notSetUp ? 'equipment_missing' : 'other' };
+  });
+}
+
+/**
+ * Sets over the session cap (MAX_SETS, 60) lose their not-done rows first, from the end, so a long
+ * day with added lifts never drops a set that was lifted. Done sets past 60 are cut last.
+ */
+export function capSets(sets: WorkoutSet[], max = 60): WorkoutSet[] {
+  if (sets.length <= max) return sets;
+  const out = [...sets];
+  for (let i = out.length - 1; i >= 0 && out.length > max; i--) if (!out[i].done) out.splice(i, 1);
+  return out.slice(0, max);
+}
+
 export function parseWeight(text: string): number {
   const n = Number.parseFloat(text.replace(',', '.'));
   // Contract cap: 0-2000.
@@ -1035,6 +1174,7 @@ export function setsLeft(draft: GymDraft): number {
   for (const slot of possibleSlots(draft)) {
     n += draft.exercises[slot].sets.filter((s) => !s.warmup && !s.done).length;
   }
+  for (const a of liveAdded(draft)) n += a.sets.filter((s) => !s.warmup && !s.done).length;
   return n;
 }
 
@@ -1042,6 +1182,7 @@ export function setsLeft(draft: GymDraft): number {
 export function doneWarmupCount(draft: GymDraft): number {
   let n = 0;
   for (const slot of possibleSlots(draft)) n += draft.exercises[slot].sets.filter((s) => s.done && s.warmup).length;
+  for (const a of liveAdded(draft)) n += a.sets.filter((s) => s.done && s.warmup).length;
   return n;
 }
 
@@ -1049,6 +1190,7 @@ export function doneWarmupCount(draft: GymDraft): number {
 export function doneSetCount(draft: GymDraft): number {
   let n = 0;
   for (const slot of possibleSlots(draft)) n += doneWorkingSets(draft.exercises[slot].sets);
+  for (const a of liveAdded(draft)) n += doneWorkingSets(a.sets);
   return n;
 }
 
@@ -1066,8 +1208,7 @@ export function toSessionInput(
   platesOf?: (slot: SlotId) => PlateSetup | null,
 ): SessionDraftInput {
   const sets: WorkoutSet[] = [];
-  for (const slot of possibleSlots(draft)) {
-    const d = draft.exercises[slot];
+  const push = (exerciseId: string, swapId: string | null, d: DraftExercise, plates: PlateSetup | null) => {
     const weight = parseWeight(d.weightText);
     // Two warm-ups take positions 0 and 1, so the working sets move up one: every set of an
     // exercise keeps its own setIndex (the server matches doneAt and heart rate by it).
@@ -1076,18 +1217,25 @@ export function toSessionInput(
     let w = 0;
     for (const s of d.sets) {
       sets.push({
-        exerciseId: slot,
-        ...(d.exercise && d.exercise !== slot ? { swapId: d.exercise } : {}),
+        exerciseId,
+        ...(swapId ? { swapId } : {}),
         setIndex: s.warmup ? w++ : s.setIndex + shift,
         warmup: s.warmup,
-        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, platesOf?.(slot) ?? null) : workingSetWeight(s, weight),
+        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, plates) : workingSetWeight(s, weight),
         unit: d.unit,
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
         ...(s.done && Number.isFinite(s.doneAt) ? { doneAt: isoWithOffset(s.doneAt!) } : {}),
       });
     }
+  };
+  for (const slot of possibleSlots(draft)) {
+    const d = draft.exercises[slot];
+    push(slot, d.exercise && d.exercise !== slot ? d.exercise : null, d, platesOf?.(slot) ?? null);
   }
+  // Added lifts (lift library): their own id, never a swap; a skipped one sends no sets
+  for (const a of liveAdded(draft)) push(a.id, null, a, null);
+  const slots = addedSlotOutcomes(draft);
   const cardio: WorkoutCardio[] = [];
   for (const kind of ['warmup', 'finisher'] as const) {
     const t = draft[kind];
@@ -1105,11 +1253,13 @@ export function toSessionInput(
     startedAt: draft.startedAt,
     endedAt: new Date(now).toISOString(),
     sequenceNo: draft.sequenceNo,
-    sets: sets.slice(0, 60),
+    sets: capSets(sets),
     cardio,
     gymId: draft.gymClientId,
     // A repeat names its source (gym-repeats.md §1); sync sends it only with `gymRepeats`
     ...(draft.repeatOf ? { repeatOf: draft.repeatOf } : {}),
+    // Only a session with added lifts says how they went: a plan-only one keeps today's body
+    ...(slots.length > 0 ? { slots } : {}),
   };
 }
 
@@ -1228,6 +1378,32 @@ function notifDraftOf(v: unknown): NotifDraft | null {
  * swap (when the library has it, for that slot) else the slot's main exercise. A slot a
  * v1 draft lacks starts fresh.
  */
+/**
+ * A stored draft's added lifts, each checked on its own: a catalogue id that isn't a plan slot, once,
+ * with valid sets and a weight field. One that fails is dropped, never the whole draft (a draft from
+ * before the lift library has none).
+ */
+function addedOf(raw: unknown): AddedLift[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AddedLift[] = [];
+  for (const e of raw) {
+    if (!isObj(e) || typeof e.id !== 'string' || !isCatalogLift(e.id) || (SLOTS as readonly string[]).includes(e.id)) continue;
+    if (out.some((a) => a.id === e.id) || out.length >= MAX_ADDED_LIFTS) continue;
+    if (!isSets(e.sets) || typeof e.weightText !== 'string') continue;
+    out.push({
+      id: e.id,
+      weightText: e.weightText,
+      unit: e.unit === 'kg' ? 'kg' : 'lb',
+      sets: cleanSets(e.sets),
+      ...(e.warmupsFixed === true ? { warmupsFixed: true as const } : {}),
+      ...(e.kept === true ? { kept: true as const } : {}),
+      ...(e.notSetUp === true ? { notSetUp: true as const } : {}),
+      ...(e.skipped === true ? { skipped: true as const } : {}),
+    });
+  }
+  return out;
+}
+
 export function upgradeDraft(raw: unknown): GymDraft | null {
   if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2)) return null;
   if (typeof raw.clientId !== 'string' || !raw.clientId) return null;
@@ -1253,7 +1429,8 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
         ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
       };
     }
-    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, ...v2 } = raw;
+    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, added: storedAdded, ...v2 } = raw;
+    const added = addedOf(storedAdded);
     const liveState = liveDraftOf(live);
     const notifState = notifDraftOf(notif);
     return {
@@ -1267,6 +1444,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
+      ...(added.length > 0 ? { added } : {}),
       order: isOrder(raw.order) ? raw.order : undefined,
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
       finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),

@@ -13,7 +13,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { mondayOf } from '@/features/checkin/week';
-import { exerciseInfo } from '@/features/gym/library';
+import { liftName } from '@/features/gym/library';
 import { workoutSessions } from '@/features/gym/schema';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -136,7 +136,7 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
               <Text testID={`muscle-exercises-${g.group}`} style={[caption, { color: t.text, paddingBottom: 8 }]}>
                 {g.exercises
                   .map((e) => {
-                    const name = exerciseInfo(e.id)?.name ?? e.id;
+                    const name = liftName(e.id);
                     const secondary = muscleMapFor(e.id)?.secondary.includes(g.group) ?? false;
                     return secondary ? fmt(muscleCopy.half, { name, n: num(e.sets) }) : `${name} ${num(e.sets)}`;
                   })
