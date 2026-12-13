@@ -1,24 +1,22 @@
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { twoStepEnabled } from '@/auth/twoStep';
-import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useNetwork } from '@/state/network';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
-import { Icon } from '@/ui/Icon';
-import { setAccess, type ConnectedApp, type StepUp } from './api';
+import { setAccess, type ConnectedApp } from './api';
 import {
-  applyPreset,
+  changedAreas,
   choicesFor,
   currentOption,
+  GYM,
   levelOf,
-  presetReachable,
+  lineFor,
+  presetLevels,
   raisesBetween,
-  raiseWords,
-  shownAreas,
   unknownAreas,
+  type AreaRow,
   type Level,
   type Levels,
   type Preset,
@@ -29,113 +27,97 @@ export const accessCopy = {
   readOnly: 'Read only',
   readWrite: 'Read & write all',
   custom: 'Custom',
-  advanced: 'Advanced',
-  health: 'Health-sensitive',
-  none: 'None',
+  presetsNote: 'Presets never change the health areas, and never turn on Gym changes.',
+  health: 'Health',
+  none: 'Off',
   read: 'Read',
   write: 'Write',
-  reconnect: 'Reconnect in Claude to allow',
-  reconnectWrite: 'Reconnect in Claude to allow writing',
-  other: 'Other ({name})',
+  readLine: 'Read: {line}',
+  writeLine: 'Write: {line}',
+  other: '{name}: {level}',
   saved: 'Saved',
-  offline: 'Needs a connection',
-  // Confirms
-  raiseTitle: 'Allow more?',
-  lowerTitle: 'Read only?',
-  lowerBody: "{client} won't be able to log or change anything. You can allow it again here.",
-  hcDisclosure: 'Steps, workouts and weigh-ins that Nokaru reads from Health Connect will also be available to {client} in your Claude account.',
+  offline: 'Needs a connection to change',
+  // The raise confirm: what each raised area lets Claude do, in the server's words
+  raiseTitle: 'Allow {client} to:',
   allow: 'Allow',
-  confirm: 'Make read only',
   cancel: 'Cancel',
-  // Step-up
-  stepTitle: 'Confirm it’s you',
-  stepCode: 'Enter the 6-digit code from your authenticator app.',
-  stepPassword: 'Enter your password.',
-  stepCodeLabel: 'Code',
-  stepPasswordLabel: 'Password',
-  stepWrong: 'That didn’t match. Try again.',
-  continue: 'Continue',
   // Errors
-  reconsent: 'That needs a new connection in Claude. Reconnect in Claude to allow more.',
   tooMany: 'Too many tries. Try again later.',
   failed: 'That didn’t go through. Try again.',
 } as const;
-const afmt = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? '');
+
+export const afmt = (s: string, vars: Record<string, string>): string => s.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? '');
+
 const LEVEL_WORD: Record<Level, string> = { none: accessCopy.none, read: accessCopy.read, write: accessCopy.write };
 
-type Pending = { next: Levels; preset?: Preset; health: boolean };
-type Dialog =
-  | { kind: 'raise'; pending: Pending; words: string }
-  | { kind: 'lower'; pending: Pending }
-  | { kind: 'stepUp'; pending: Pending; useCode: boolean; wrong: boolean };
+interface Pending {
+  next: Levels;
+  preset?: Preset;
+  raises: { row: AreaRow; level: Level }[];
+}
 
 /**
- * A connected app's access (M7): "Read only", "Read & write all" or "Custom", and Advanced with
- * each area. The app moves areas up to the consented ceiling; above it, a reconnect in Claude.
- * A raise is confirmed in plain words and may need step-up (the server answers step_up_required
- * when the sign-in is older than 10 minutes: the code with two-step on, else the password).
- * Presets never touch the health-sensitive areas; a health raise is one area at a time here,
- * with its disclosure. Nothing about levels is ever logged.
+ * Settings › Claude access, per main connection (docs/contracts/mcp-one-connector.md §3, §6): the
+ * two presets and a toggle per area from the server's table, each with the line saying what it lets
+ * Claude do. Lowers apply at once. A raise first shows what it allows, in the areas' own lines, and
+ * only then sends; a Gym raise carries `gymLineShown`, since its line is on screen and in the
+ * confirm. No step-up, no ceiling: the signed-in app is enough, and every change is in the
+ * connection's access history.
  */
-export function AccessControls({ app, onChanged }: { app: ConnectedApp & { areas: Levels; ceiling: Levels }; onChanged: (areas: Levels) => void }) {
+export function AccessControls({
+  app,
+  table,
+  onChanged,
+}: {
+  app: ConnectedApp & { areas: Levels };
+  table: readonly AreaRow[];
+  onChanged: (areas: Levels) => void;
+}) {
   const { t } = useTheme();
-  const offline = useNetwork((s) => s.online === false);
-  const [open, setOpen] = useState(false);
+  const online = useNetwork((s) => s.online) !== false;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
-  // Subscribed so the Recipes row appears as soon as app-config says the server has the area.
-  useAppConfig((st) => st.mcpRecipesArea);
-  const areas = shownAreas();
-  const option = currentOption(app.areas, app.ceiling);
-  const canWrite = presetReachable('read_write_all', app.ceiling);
-  const disabled = offline || busy;
+  const [pending, setPending] = useState<Pending | null>(null);
+  const disabled = busy || !online;
+  const option = currentOption(app.areas, table);
 
-  const send = async (p: Pending, stepUp?: StepUp) => {
+  const send = async (p: Pending) => {
+    const areas = changedAreas(app.areas, p.next, table);
+    if (!Object.keys(areas).length && !p.preset) return;
     setBusy(true);
     setNote(null);
     try {
       const r = await setAccess(app.id, {
-        areas: p.next,
+        areas,
         ...(p.preset ? { preset: p.preset } : {}),
-        ...(stepUp ? { stepUp } : {}),
-        ...(p.health ? { healthConnectDisclosureShown: true } : {}),
+        // Gym's line is under its toggle and in the confirm, so a raise from here has shown it
+        ...(p.raises.some((x) => x.row.id === GYM) ? { gymLineShown: true as const } : {}),
       });
+      setPending(null);
       if (r.ok) {
-        setDialog(null);
         onChanged(r.areas);
         setNote(accessCopy.saved);
-      } else if (r.reason === 'step_up_required' || r.reason === 'step_up_failed') {
-        const useCode = await twoStepEnabled().catch(() => false);
-        setDialog({ kind: 'stepUp', pending: p, useCode, wrong: r.reason === 'step_up_failed' });
-      } else {
-        setDialog(null);
-        setNote(r.reason === 'reconsent_required' ? accessCopy.reconsent : accessCopy.tooMany);
-      }
+      } else setNote(r.reason === 'too_many_tries' ? accessCopy.tooMany : accessCopy.failed);
     } catch {
-      setDialog(null);
+      setPending(null);
       setNote(accessCopy.failed);
     } finally {
       setBusy(false);
     }
   };
 
-  /** A change: a raise is confirmed first (with the HC disclosure when that's raised); a lower to read-only too. */
   const change = (next: Levels, preset?: Preset) => {
-    const raises = raisesBetween(app.areas, next);
-    const health = raises.some((r) => r.id === 'health_connect');
-    const pending: Pending = { next, preset, health };
-    if (raises.length) {
-      const words = raiseWords(raises, app.clientHost);
-      setDialog({ kind: 'raise', pending, words: health ? `${words} ${afmt(accessCopy.hcDisclosure, { client: app.clientHost })}` : words });
-    } else if (preset === 'read_only') setDialog({ kind: 'lower', pending });
-    else void send(pending);
+    const raises = raisesBetween(app.areas, next, table);
+    const p = { next, preset, raises };
+    if (raises.length) setPending(p);
+    else void send(p);
   };
 
-  const options: { key: Preset | 'custom'; text: string; enabled: boolean }[] = [
-    { key: 'read_only', text: accessCopy.readOnly, enabled: true },
-    { key: 'read_write_all', text: accessCopy.readWrite, enabled: canWrite },
-    { key: 'custom', text: accessCopy.custom, enabled: true },
+  const health = table.filter((a) => a.health);
+  const plain = table.filter((a) => !a.health);
+  const options: { key: Preset | 'custom'; text: string }[] = [
+    { key: 'read_only', text: accessCopy.readOnly },
+    { key: 'read_write_all', text: accessCopy.readWrite },
   ];
 
   return (
@@ -150,94 +132,66 @@ export function AccessControls({ app, onChanged }: { app: ConnectedApp & { areas
               testID={`claude-option-${o.key}`}
               accessibilityRole="radio"
               accessibilityLabel={o.text}
-              accessibilityState={{ checked: on, disabled: disabled || !o.enabled }}
-              disabled={disabled || !o.enabled}
-              onPress={() => (o.key === 'custom' ? setOpen(true) : on ? undefined : change(applyPreset(o.key, app.areas, app.ceiling), o.key))}
-              style={[styles.chip, { backgroundColor: on ? t.surfaceHi : t.surface2, opacity: o.enabled ? 1 : 0.45 }]}
+              accessibilityState={{ checked: on, disabled }}
+              disabled={disabled}
+              onPress={() => (on || o.key === 'custom' ? undefined : change(presetLevels(o.key, table, app.areas), o.key))}
+              style={[styles.chip, { backgroundColor: on ? t.surfaceHi : t.surface2 }]}
             >
               <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{o.text}</Text>
             </Pressable>
           );
         })}
+        {option === 'custom' ? (
+          <View testID="claude-option-custom" style={[styles.chip, { backgroundColor: t.surfaceHi }]}>
+            <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{accessCopy.custom}</Text>
+          </View>
+        ) : null}
       </View>
-      {!canWrite ? <Text style={[caption, { color: t.muted }]}>{accessCopy.reconnectWrite}</Text> : null}
-      {offline ? <Text style={[caption, { color: t.muted }]}>{accessCopy.offline}</Text> : null}
+      <Text style={[caption, { color: t.muted }]}>{accessCopy.presetsNote}</Text>
+      {!online ? <Text style={[caption, { color: t.muted }]}>{accessCopy.offline}</Text> : null}
       {note ? (
         <Text testID="claude-access-note" accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
           {note}
         </Text>
       ) : null}
 
-      <Pressable
-        testID={`claude-advanced-${app.id}`}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((o) => !o)}
-        style={styles.toggle}
-      >
-        <Icon name={open ? 'expand_less' : 'expand_more'} size={22} color={t.accent} />
-        <Text style={[label, { color: t.accent }]}>{accessCopy.advanced}</Text>
-      </Pressable>
-      {open ? (
-        <View testID={`claude-areas-${app.id}`} style={{ gap: 6 }}>
-          {areas.map((a, i) => (
-            <View key={a.id}>
-              {a.health && !areas[i - 1]?.health ? (
-                <Text accessibilityRole="header" style={[label, { color: t.muted, marginTop: 8 }]}>
-                  {accessCopy.health}
-                </Text>
-              ) : null}
-              <AreaRow
-                id={a.id}
-                name={a.label}
-                level={levelOf(app.areas, a.id)}
-                choices={choicesFor(a.id, app.ceiling)}
-                disabled={disabled}
-                onPick={(level) => change({ ...app.areas, [a.id]: level })}
-              />
-            </View>
-          ))}
-          {unknownAreas(app.areas).map((id) => (
-            <Text key={id} style={[caption, { color: t.muted }]}>
-              {afmt(accessCopy.other, { name: id })}: {LEVEL_WORD[levelOf(app.areas, id)]}
-            </Text>
-          ))}
-        </View>
-      ) : null}
+      <View testID={`claude-areas-${app.id}`} style={{ gap: 12, marginTop: 4 }}>
+        {plain.map((a) => (
+          <AreaToggle key={a.id} row={a} level={levelOf(app.areas, a.id)} disabled={disabled} onPick={(level) => change({ ...app.areas, [a.id]: level })} />
+        ))}
+        {health.length ? (
+          <Text accessibilityRole="header" style={[label, { color: t.muted, marginTop: 4 }]}>
+            {accessCopy.health}
+          </Text>
+        ) : null}
+        {health.map((a) => (
+          <AreaToggle key={a.id} row={a} level={levelOf(app.areas, a.id)} disabled={disabled} onPick={(level) => change({ ...app.areas, [a.id]: level })} />
+        ))}
+        {unknownAreas(app.areas, table).map((id) => (
+          <Text key={id} style={[caption, { color: t.muted }]}>
+            {afmt(accessCopy.other, { name: id, level: LEVEL_WORD[levelOf(app.areas, id)] })}
+          </Text>
+        ))}
+      </View>
 
-      <Modal visible={dialog !== null} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => (busy ? undefined : setDialog(null))}>
-        <Pressable accessibilityLabel={accessCopy.cancel} style={[StyleSheet.absoluteFill, styles.scrim]} onPress={() => (busy ? undefined : setDialog(null))} />
+      <Modal visible={pending !== null} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => (busy ? undefined : setPending(null))}>
+        <Pressable accessibilityLabel={accessCopy.cancel} style={[StyleSheet.absoluteFill, styles.scrim]} onPress={() => (busy ? undefined : setPending(null))} />
         <View style={styles.center} pointerEvents="box-none">
-          {dialog ? (
-            <View testID={`claude-dialog-${dialog.kind}`} style={[styles.dialog, { backgroundColor: t.surfaceHi }]}>
-              {dialog.kind === 'stepUp' ? (
-                <StepUpForm
-                  useCode={dialog.useCode}
-                  wrong={dialog.wrong}
-                  busy={busy}
-                  onCancel={() => setDialog(null)}
-                  onSubmit={(v) => void send(dialog.pending, dialog.useCode ? { code: v } : { password: v })}
-                />
-              ) : (
-                <>
-                  <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
-                    {dialog.kind === 'raise' ? accessCopy.raiseTitle : accessCopy.lowerTitle}
-                  </Text>
-                  <Text testID="claude-dialog-words" style={[body, { color: t.text }]}>
-                    {dialog.kind === 'raise' ? dialog.words : afmt(accessCopy.lowerBody, { client: app.clientHost })}
-                  </Text>
-                  <View style={styles.buttons}>
-                    <DialogButton text={accessCopy.cancel} onPress={() => setDialog(null)} disabled={busy} />
-                    <DialogButton
-                      testID="claude-dialog-ok"
-                      primary
-                      text={dialog.kind === 'raise' ? accessCopy.allow : accessCopy.confirm}
-                      onPress={() => void send(dialog.pending)}
-                      disabled={busy}
-                    />
-                  </View>
-                </>
-              )}
+          {pending ? (
+            <View testID="claude-raise-confirm" accessibilityViewIsModal style={[styles.dialog, { backgroundColor: t.surface }]}>
+              <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
+                {afmt(accessCopy.raiseTitle, { client: app.clientHost })}
+              </Text>
+              {pending.raises.map(({ row, level }) => (
+                <View key={row.id} testID={`claude-raise-${row.id}`} style={{ gap: 2 }}>
+                  <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{`${row.label}: ${LEVEL_WORD[level]}`}</Text>
+                  <Text style={[body, { color: t.text }]}>{lineFor(row, level)}</Text>
+                </View>
+              ))}
+              <View style={styles.buttons}>
+                <DialogButton text={accessCopy.cancel} disabled={busy} onPress={() => setPending(null)} />
+                <DialogButton testID="claude-raise-allow" text={accessCopy.allow} primary disabled={busy} onPress={() => void send(pending)} />
+              </View>
             </View>
           ) : null}
         </View>
@@ -246,86 +200,42 @@ export function AccessControls({ app, onChanged }: { app: ConnectedApp & { areas
   );
 }
 
-function AreaRow({
-  id,
-  name,
-  level,
-  choices,
-  disabled,
-  onPick,
-}: {
-  id: string;
-  name: string;
-  level: Level;
-  choices: { level: Level; allowed: boolean }[];
-  disabled: boolean;
-  onPick: (level: Level) => void;
-}) {
+/** One area: its name, the toggle up to its highest, and the lines saying what read and write let Claude do. */
+function AreaToggle({ row, level, disabled, onPick }: { row: AreaRow; level: Level; disabled: boolean; onPick: (level: Level) => void }) {
   const { t } = useTheme();
-  const capped = choices.some((c) => !c.allowed);
   return (
-    <View testID={`claude-area-${id}`} style={{ gap: 2 }}>
+    <View testID={`claude-area-${row.id}`} style={{ gap: 4 }}>
       <View style={styles.areaRow}>
-        <Text style={[body, { color: t.text, flex: 1, minWidth: 120 }]}>{name}</Text>
-        <View accessibilityRole="radiogroup" accessibilityLabel={name} style={styles.segments}>
-          {choices.map((c) => {
-            const on = c.level === level;
+        <Text style={[body, { color: t.text, flex: 1, minWidth: 120, fontFamily: fonts.body500 }]}>{row.label}</Text>
+        <View accessibilityRole="radiogroup" accessibilityLabel={row.label} style={styles.segments}>
+          {choicesFor(row).map((c) => {
+            const on = c === level;
             return (
               <Pressable
-                key={c.level}
-                testID={`claude-area-${id}-${c.level}`}
+                key={c}
+                testID={`claude-area-${row.id}-${c}`}
                 accessibilityRole="radio"
-                accessibilityLabel={`${name}: ${LEVEL_WORD[c.level]}${c.allowed ? '' : `, ${accessCopy.reconnect}`}`}
-                accessibilityState={{ checked: on, disabled: disabled || !c.allowed }}
-                // The current level stays enabled (TalkBack: "checked", never "checked, disabled"); a tap on it does nothing
-                disabled={disabled || !c.allowed}
-                onPress={() => (on ? undefined : onPick(c.level))}
-                style={[styles.segment, { backgroundColor: on ? t.surfaceHi : t.surface2, opacity: c.allowed ? 1 : 0.4 }]}
+                accessibilityLabel={`${row.label}: ${LEVEL_WORD[c]}`}
+                accessibilityState={{ checked: on, disabled }}
+                disabled={disabled}
+                onPress={() => (on ? undefined : onPick(c))}
+                style={[styles.segment, { backgroundColor: on ? t.surfaceHi : t.surface2 }]}
               >
-                <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{LEVEL_WORD[c.level]}</Text>
+                <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{LEVEL_WORD[c]}</Text>
               </Pressable>
             );
           })}
         </View>
       </View>
-      {capped ? <Text style={[caption, { color: t.muted }]}>{accessCopy.reconnect}</Text> : null}
-    </View>
-  );
-}
-
-/** The code (two-step on) or the password. Its value lives only in this form and the one request. */
-function StepUpForm({ useCode, wrong, busy, onCancel, onSubmit }: { useCode: boolean; wrong: boolean; busy: boolean; onCancel: () => void; onSubmit: (v: string) => void }) {
-  const { t } = useTheme();
-  const [value, setValue] = useState('');
-  const ok = useCode ? /^\d{6}$/.test(value) : value.length > 0;
-  return (
-    <>
-      <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
-        {accessCopy.stepTitle}
+      <Text testID={`claude-area-${row.id}-read-line`} style={[caption, { color: t.muted }]}>
+        {afmt(accessCopy.readLine, { line: row.readLine })}
       </Text>
-      <Text style={[body, { color: t.text }]}>{useCode ? accessCopy.stepCode : accessCopy.stepPassword}</Text>
-      <TextInput
-        testID="claude-stepup-input"
-        accessibilityLabel={useCode ? accessCopy.stepCodeLabel : accessCopy.stepPasswordLabel}
-        value={value}
-        onChangeText={(v) => setValue(useCode ? v.replace(/\D/g, '').slice(0, 6) : v)}
-        secureTextEntry={!useCode}
-        keyboardType={useCode ? 'number-pad' : 'default'}
-        autoComplete={useCode ? 'one-time-code' : 'current-password'}
-        textContentType={useCode ? 'oneTimeCode' : 'password'}
-        autoFocus
-        style={[body, styles.input, { color: t.text, borderColor: t.inputBorder }]}
-      />
-      {wrong ? (
-        <Text testID="claude-stepup-wrong" accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
-          {accessCopy.stepWrong}
+      {row.writeLine ? (
+        <Text testID={`claude-area-${row.id}-write-line`} style={[caption, { color: t.muted }]}>
+          {afmt(accessCopy.writeLine, { line: row.writeLine })}
         </Text>
       ) : null}
-      <View style={styles.buttons}>
-        <DialogButton text={accessCopy.cancel} onPress={onCancel} disabled={busy} />
-        <DialogButton testID="claude-stepup-ok" primary text={accessCopy.continue} onPress={() => onSubmit(value)} disabled={busy || !ok} />
-      </View>
-    </>
+    </View>
   );
 }
 
@@ -348,7 +258,6 @@ function DialogButton({ text, onPress, primary, disabled, testID }: { text: stri
 const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 48, paddingHorizontal: 14, borderRadius: radii.full, justifyContent: 'center' },
-  toggle: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, alignSelf: 'flex-start' },
   areaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   segments: { flexDirection: 'row', gap: 4 },
   segment: { minHeight: 48, minWidth: 56, paddingHorizontal: 10, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' },
@@ -357,5 +266,4 @@ const styles = StyleSheet.create({
   dialog: { width: '100%', maxWidth: 480, borderRadius: radii.lg, padding: 16, gap: 12 },
   buttons: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   button: { flexGrow: 1, minHeight: 48, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
-  input: { minHeight: 48, borderWidth: 1, borderRadius: radii.md, paddingHorizontal: 12 },
 });
