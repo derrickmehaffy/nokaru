@@ -63,7 +63,8 @@ cd "$root"
 # the lock `flock … heavy.lock <cmd>` takes, then run again under it. Under that flock already, it
 # goes straight on.
 main="$(nokaru_main_checkout "$root")" || { echo "ready-for-qa: can't find the main checkout of $root" >&2; exit 1; }
-nokaru_heavy_lock "${NOKARU_HEAVY_LOCK:-$main/.scratch/heavy.lock}" ready-for-qa "$BASH" "$script_dir/ready-for-qa.sh" "$@"
+heavy_lock="$(nokaru_heavy_lock_path "$main" ready-for-qa)" || exit 1
+nokaru_heavy_lock "$heavy_lock" ready-for-qa "$BASH" "$script_dir/ready-for-qa.sh" "$@"
 # SWC's native cache: a private folder in /tmp unless the caller set one (scripts/lib/machine.sh)
 nokaru_swc_cache ready-for-qa || exit 1
 

@@ -114,6 +114,30 @@ describe('nokaru_heavy_lock', () => {
     assert.equal(spawnSync('flock', ['-n', lock, 'true']).status, 0, 'free while the leftover sleep runs');
   });
 
+  it('names an exited holder: a descriptor left open in the caller\'s own shell', () => {
+    const lock = lockPath();
+    const script = lockedScript(lock, 'echo "ran"');
+    // QA 3's case on #740: the shell holds the lock through fd 9, taken by a child that has exited
+    const r = spawnSync('bash', ['-c', `exec 9>${JSON.stringify(lock)}; bash -c 'flock 9'; bash ${JSON.stringify(script)}`], {
+      encoding: 'utf8', timeout: 20_000, env: { ...process.env, NOKARU_HEAVY_LOCK_WAIT: '1' },
+    });
+    assert.equal(r.status, 75, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /held through pid \d+, which has exited: a descriptor it left open holds the lock, maybe in your own shell/);
+    assert.doesNotMatch(r.stderr, /held by pid/);
+  });
+
+  it('says it gave up only when it was told to wait a limited time', () => {
+    const lock = lockPath();
+    const script = lockedScript(lock, 'exit 75');
+    let r = spawnSync('bash', [script], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, NOKARU_HEAVY_LOCK_WAIT: '' } });
+    assert.equal(r.status, 75);
+    assert.equal(r.stderr, '', 'a script that exits 75 by itself, with no wait limit: nothing about giving up');
+    r = spawnSync('bash', [script], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, NOKARU_HEAVY_LOCK_WAIT: '5' } });
+    assert.equal(r.status, 75);
+    assert.match(r.stderr, /gave up after 5s waiting .* \(or the command itself exited 75\)/);
+  });
+
   it('runs without the lock, saying so, when flock is missing', () => {
     const lock = lockPath();
     const bin = join(base, 'nofl');
@@ -126,6 +150,38 @@ describe('nokaru_heavy_lock', () => {
     assert.equal(r.status, 0, r.err);
     assert.equal(r.out, 'went on\n');
     assert.match(r.err, /flock not found: running without the heavy-job lock/);
+  });
+});
+
+describe('nokaru_holds_file', () => {
+  it('tells a process that has the file open from one that doesn\'t', () => {
+    const f = join(base, 'held-file');
+    writeFileSync(f, '');
+    const other = join(base, 'other-file');
+    writeFileSync(other, '');
+    const r = sh(`exec 7<${JSON.stringify(f)}; nokaru_holds_file $$ ${JSON.stringify(f)} && echo yes || echo no; nokaru_holds_file $$ ${JSON.stringify(other)} && echo yes || echo no`);
+    assert.equal(r.out, 'yes\nno\n', r.err);
+  });
+});
+
+describe('nokaru_heavy_lock_path', () => {
+  const path = (env) => sh('nokaru_heavy_lock_path /main/checkout t', { env: { NOKARU_HEAVY_LOCK: '', ...env } });
+
+  it('defaults to <main>/.scratch/heavy.lock and takes an override on disk', () => {
+    assert.equal(path({}).out, '/main/checkout/.scratch/heavy.lock\n');
+    const onDisk = join(REPO, '.scratch-not-made/h.lock');
+    const r = path({ NOKARU_HEAVY_LOCK: onDisk });
+    if (/tmpfs|ramfs/.test(spawnSync('stat', ['-f', '-c', '%T', REPO], { encoding: 'utf8' }).stdout)) return;
+    assert.equal(r.out, `${onDisk}\n`, r.err);
+  });
+
+  it('refuses an override in memory, where another user could hold it (Security, #740)', () => {
+    for (const p of ['/tmp/heavy.lock', '/dev/shm/x/heavy.lock']) {
+      const r = path({ NOKARU_HEAVY_LOCK: p });
+      assert.equal(r.status, 1, p);
+      assert.equal(r.out, '');
+      assert.match(r.err, /is in memory .* where anyone can hold it/);
+    }
   });
 });
 
