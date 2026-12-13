@@ -629,6 +629,7 @@ describe('the logger', () => {
     const day = screen.getByTestId('gym-day');
     // Nothing is cut, except the lines kept to one on purpose (task COVER): the top bar's title, the
     // one-line header and the card's name, each said whole elsewhere or to the screen reader.
+    // The title wraps to two lines at most (deep dive #6)
     const oneLine = /^(gym-header|gym-now|name-.+)$/;
     for (const t of within(day).getAllByText(/./)) if (!oneLine.test(String(t.props.testID ?? ''))) expect(t.props.numberOfLines).toBeUndefined();
     expect(chipText()).toHaveTextContent('At The community recreation centre on the far side of town');

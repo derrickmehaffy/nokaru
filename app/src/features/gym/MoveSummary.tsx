@@ -28,7 +28,7 @@
  * workouts in the right, each scrolling on its own. On the cover it's one column, as before.
  */
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
-import { sessionKind, weekOf } from '@nokaru/shared';
+import { weekOf } from '@nokaru/shared';
 import { AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
