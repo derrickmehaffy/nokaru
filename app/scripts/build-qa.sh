@@ -70,7 +70,16 @@ export GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Djava.io.tmpdir=$TMPDIR"
 if [ -z "${SWC_NATIVE_BINDING_CACHE:-}" ]; then
   SWC_NATIVE_BINDING_CACHE="/tmp/claude-$(id -u)/swc-native"
   export SWC_NATIVE_BINDING_CACHE
-  (umask 077 && mkdir -p "$SWC_NATIVE_BINDING_CACHE") && chmod 700 "$SWC_NATIVE_BINDING_CACHE"
+  (umask 077 && mkdir -p "$SWC_NATIVE_BINDING_CACHE")
+  # /tmp is shared: use the folders only if they're real directories of ours, never a symlink or
+  # something another user made first (SWC loads native code from there).
+  for d in "${SWC_NATIVE_BINDING_CACHE%/*}" "$SWC_NATIVE_BINDING_CACHE"; do
+    if [ -L "$d" ] || [ ! -d "$d" ] || [ "$(stat -c %u "$d")" != "$(id -u)" ]; then
+      echo "build-qa: $d isn't a directory of yours: set SWC_NATIVE_BINDING_CACHE to a private folder" >&2
+      exit 1
+    fi
+    chmod 700 "$d"
+  done
 fi
 [ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
 
