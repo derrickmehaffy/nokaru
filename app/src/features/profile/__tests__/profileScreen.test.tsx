@@ -104,10 +104,10 @@ describe('Settings › Profile', () => {
     await fireEvent.changeText(field, '99');
     expect(screen.getByText('Enter a height between 100 and 250 cm.')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    await fireEvent.changeText(field, '178.5');
+    await fireEvent.changeText(field, '160');
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(pending()).toEqual({ heightCm: 178.5 }));
-    await waitFor(() => expect(rowValue('profile-height')).toHaveTextContent('178.5 cm', { exact: false }));
+    await waitFor(() => expect(pending()).toEqual({ heightCm: 160 }));
+    await waitFor(() => expect(rowValue('profile-height')).toHaveTextContent('160 cm', { exact: false }));
   });
 
   it('edits the height in feet and inches', async () => {
@@ -115,9 +115,10 @@ describe('Settings › Profile', () => {
     await fireEvent.press(screen.getByTestId('profile-height'));
     expect(await screen.findByTestId('profile-height-ft')).toHaveDisplayValue('6');
     expect(screen.getByTestId('profile-height-in')).toHaveDisplayValue('3');
-    await fireEvent.changeText(screen.getByTestId('profile-height-in'), '1');
+    await fireEvent.changeText(screen.getByTestId('profile-height-ft'), '5');
+    await fireEvent.changeText(screen.getByTestId('profile-height-in'), '4');
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(pending()).toEqual({ heightCm: 185 }));
+    await waitFor(() => expect(pending()).toEqual({ heightCm: 163 }));
   });
 
   it('edits the goal weight in the profile units', async () => {

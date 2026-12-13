@@ -3,18 +3,18 @@ import { basisChange, heightText, parseGoal, parseHeight, weightText } from '../
 describe('profile logic', () => {
   it('shows a height in the chosen units', () => {
     expect(heightText(191, 'metric')).toBe('191 cm');
-    expect(heightText(172.5, 'metric')).toBe('172.5 cm');
+    expect(heightText(158.5, 'metric')).toBe('158.5 cm');
     expect(heightText(191, 'imperial')).toBe('6′ 3″');
     expect(heightText(152, 'imperial')).toBe('5′ 0″');
   });
 
   it('reads a typed height as setup does, in range only', () => {
-    expect(parseHeight('metric', { cm: '172.5', ft: '', inches: '' })).toBe(172.5);
+    expect(parseHeight('metric', { cm: '158.5', ft: '', inches: '' })).toBe(158.5);
     expect(parseHeight('metric', { cm: '99', ft: '', inches: '' })).toBeNull();
     expect(parseHeight('metric', { cm: '251', ft: '', inches: '' })).toBeNull();
     expect(parseHeight('metric', { cm: 'tall', ft: '', inches: '' })).toBeNull();
     expect(parseHeight('imperial', { cm: '', ft: '6', inches: '3' })).toBe(191);
-    expect(parseHeight('imperial', { cm: '', ft: '6', inches: '' })).toBe(183);
+    expect(parseHeight('imperial', { cm: '', ft: '5', inches: '' })).toBe(152);
     expect(parseHeight('imperial', { cm: '', ft: '6', inches: '12' })).toBeNull();
     // The metric text is ignored in imperial, and the other way round
     expect(parseHeight('imperial', { cm: '191', ft: '', inches: '' })).toBeNull();
