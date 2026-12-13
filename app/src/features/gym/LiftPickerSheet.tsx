@@ -4,7 +4,14 @@
  * at {gym}", the rest (still pickable). Lifts already in today's session aren't listed.
  *
  * Picking a not-set-up lift at a gym asks "{gym} doesn't have {equipment} in its list. Add it?":
- * Add to {gym} (onPickAddingEquipment) or Just pick the lift (onPick). With no gym it just picks.
+ * Add to {gym} (`addEquipment`) or Just pick the lift. With no gym it just picks. Back to the list
+ * returns with the search kept.
+ *
+ * The safeties gate (Security and the PM on #773): a lift that needs a rack whose safeties catch the
+ * bar (the barbell back squat and bench press), at a gym whose rack isn't known to have them, asks
+ * the equipment editor's rack question first. Yes adds it and marks the rack (`rackSafeties`), then
+ * asks about any other missing equipment; No or Not sure adds nothing, says why, and offers the plan's
+ * lifts for the same movement. The picker never marks safeties without that Yes.
  *
  * A bottom sheet on the cover screen, a side sheet on the inner one (AdaptiveSheet). Gym mode:
  * every target is at least 56 dp, and a chosen chip says so in words (selected, a check), never by
@@ -14,15 +21,16 @@ import { useMemo, useState, type ComponentRef, type RefObject } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { BODY_AREAS, type BodyArea, type EquipmentFamily, type EquipmentProfileValue } from '@nokaru/shared';
 
+import { gymsCopy } from '@/features/gyms/copy';
 import { FAMILY_LABELS } from '@/features/gyms/equipment';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, label } from '@/theme/type';
+import { body, fonts, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt, type CopyKey } from './copy';
 import type { LiftInfo } from './library';
-import { missingFamilies, PICKER_FAMILIES, pickerList } from './liftPicker';
+import { alternativesFor, missingFamilies, PICKER_FAMILIES, pickerList, safetiesGated, withRackSafeties } from './liftPicker';
 import { GYM_TARGET, GymButton } from './ui';
 
 export interface LiftPickerSheetProps {
@@ -32,9 +40,11 @@ export interface LiftPickerSheetProps {
   /** The session's gym name; null with no gym (the groups say "this gym" and nothing is asked). */
   gymName: string | null;
   onClose: () => void;
-  onPick: (id: string) => void;
-  /** Add to {gym}: the gym gets what the lift needs, then the lift is added. */
-  onPickAddingEquipment: (id: string) => void;
+  /**
+   * A lift picked. `addEquipment`: Add to {gym}, the gym gets what the lift needs. `rackSafeties`:
+   * the user said Yes to the rack question, so the rack is marked as catching the bar.
+   */
+  onPick: (id: string, opts?: { addEquipment?: boolean; rackSafeties?: boolean }) => void;
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
 }
 
@@ -49,13 +59,15 @@ export function equipmentWords(families: readonly string[]): string {
   return fmt('picker.addEquip.and', { a: words.slice(0, -1).join(', '), b: words[words.length - 1] });
 }
 
-export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, onPickAddingEquipment, returnFocusRef }: LiftPickerSheetProps) {
+export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, returnFocusRef }: LiftPickerSheetProps) {
   const { t } = useTheme();
   const [query, setQuery] = useState('');
   const [area, setArea] = useState<BodyArea | 'all'>('all');
   const [family, setFamily] = useState<string | 'any'>('any');
   const [equipOpen, setEquipOpen] = useState(false);
-  const [asking, setAsking] = useState<LiftInfo | null>(null);
+  // "Add it?" for a lift (and whether its rack was just said to have safeties), or the rack question
+  const [asking, setAsking] = useState<{ lift: LiftInfo; rackSafeties: boolean } | null>(null);
+  const [safety, setSafety] = useState<{ lift: LiftInfo; step: 'ask' | 'no' } | null>(null);
   const gym = gymName ?? copy['picker.gym.none'];
 
   const { here, notSetUp } = useMemo(() => pickerList({ equipment, query, area, family, hide }), [equipment, query, area, family, hide]);
@@ -67,8 +79,19 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, onP
   };
 
   const pick = (l: LiftInfo, setUp: boolean) => {
+    if (safetiesGated(equipment, l.id)) return setSafety({ lift: l, step: 'ask' });
     if (setUp || !gymName || missingFamilies(equipment, l.id).length === 0) return onPick(l.id);
-    setAsking(l);
+    setAsking({ lift: l, rackSafeties: false });
+  };
+  // Yes to the rack question: anything else the lift needs is asked about next, as for any lift
+  const rackYes = (l: LiftInfo) => {
+    setSafety(null);
+    if (gymName && missingFamilies(withRackSafeties(equipment, null), l.id).length > 0) return setAsking({ lift: l, rackSafeties: true });
+    onPick(l.id, { rackSafeties: true });
+  };
+  const back = () => {
+    setAsking(null);
+    setSafety(null);
   };
 
   const row = (l: LiftInfo, setUp: boolean) => (
@@ -76,7 +99,10 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, onP
       key={l.id}
       testID={`picker-lift-${l.id}`}
       accessibilityRole="button"
-      accessibilityLabel={fmt('picker.a11y.lift', { lift: l.name, area: copy[areaKey(l.bodyArea)], equipment: l.equipment })}
+      accessibilityLabel={(() => {
+        const said = fmt('picker.a11y.lift', { lift: l.name, area: copy[areaKey(l.bodyArea)], equipment: l.equipment });
+        return setUp ? said : fmt('picker.a11y.notSetUp', { label: said, gym });
+      })()}
       onPress={() => pick(l, setUp)}
       style={({ pressed }) => ({
         minHeight: GYM_TARGET,
@@ -95,13 +121,51 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, onP
 
   return (
     <AdaptiveSheet open onClose={onClose} cover="bottom" inner="side" title={copy['picker.title']} testID="lift-picker" returnFocusRef={returnFocusRef}>
-      {asking ? (
+      {safety?.step === 'ask' ? (
+        <View testID="picker-safeties" style={{ gap: 12 }}>
+          <Text style={[body, { color: t.text }]}>{fmt('picker.safeties.ask', { lift: safety.lift.name })}</Text>
+          <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+            {gymsCopy['equip.rack.label']}
+          </Text>
+          <GymButton testID="picker-safeties-yes" label={gymsCopy['equip.rack.yes']} onPress={() => rackYes(safety.lift)} />
+          <GymButton testID="picker-safeties-no" label={gymsCopy['equip.rack.no']} onPress={() => setSafety({ lift: safety.lift, step: 'no' })} />
+          <GymButton testID="picker-safeties-notSure" label={gymsCopy['equip.attr.notSure']} onPress={() => setSafety({ lift: safety.lift, step: 'no' })} />
+          <GymButton testID="picker-back" icon="arrow_back" label={copy['picker.back']} onPress={back} />
+        </View>
+      ) : safety?.step === 'no' ? (
+        <View testID="picker-safeties-why" style={{ gap: 12 }}>
+          <Text style={[body, { color: t.text }]}>{copy['picker.safeties.why']}</Text>
+          {(() => {
+            const alts = alternativesFor(equipment, safety.lift.id, hide);
+            return alts.length > 0 ? (
+              <View testID="picker-safeties-instead" style={{ gap: 8 }}>
+                <Text style={[label, { color: t.muted }]}>{copy['picker.safeties.instead']}</Text>
+                {alts.map((l) => row(l, true))}
+              </View>
+            ) : null;
+          })()}
+          <GymButton testID="picker-back" icon="arrow_back" label={copy['picker.back']} onPress={back} />
+        </View>
+      ) : asking ? (
         <View testID="picker-addEquip" style={{ gap: 12 }}>
           <Text style={[body, { color: t.text }]}>
-            {fmt('picker.addEquip.ask', { gym, equipment: equipmentWords(missingFamilies(equipment, asking.id)) })}
+            {fmt('picker.addEquip.ask', {
+              gym,
+              equipment: equipmentWords(missingFamilies(asking.rackSafeties ? withRackSafeties(equipment, null) : equipment, asking.lift.id)),
+            })}
           </Text>
-          <GymButton testID="picker-addEquip-yes" primary label={fmt('picker.addEquip.yes', { gym })} onPress={() => onPickAddingEquipment(asking.id)} />
-          <GymButton testID="picker-addEquip-no" label={copy['picker.addEquip.no']} onPress={() => onPick(asking.id)} />
+          <GymButton
+            testID="picker-addEquip-yes"
+            primary
+            label={fmt('picker.addEquip.yes', { gym })}
+            onPress={() => onPick(asking.lift.id, { addEquipment: true, rackSafeties: asking.rackSafeties })}
+          />
+          <GymButton
+            testID="picker-addEquip-no"
+            label={copy['picker.addEquip.no']}
+            onPress={() => onPick(asking.lift.id, asking.rackSafeties ? { rackSafeties: true } : undefined)}
+          />
+          <GymButton testID="picker-back" icon="arrow_back" label={copy['picker.back']} onPress={back} />
         </View>
       ) : (
         <View style={{ gap: 12 }}>
