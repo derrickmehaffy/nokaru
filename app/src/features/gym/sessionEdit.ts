@@ -20,7 +20,7 @@ import { exerciseLoad, MAX_SETS, SLOTS } from '@nokaru/shared';
 import type { Db } from '@/data/db';
 import { enqueue } from '@/data/outbox';
 import { notifySessionsChanged } from './data';
-import { exerciseInfo } from './library';
+import { exerciseInfo, liftName } from './library';
 import { MAX_WEIGHT } from './plan';
 import { sessionById } from './reviewData';
 import type { WorkoutSessionRow, WorkoutSet } from './schema';
@@ -90,7 +90,7 @@ export function startEdit(row: Pick<WorkoutSessionRow, 'sets'>): SessionEdit {
 }
 
 /** The lifts in program order (then any this app doesn't know), as the review lists them. */
-export function editLifts(edit: SessionEdit, nameOf: (id: string) => string = (id) => exerciseInfo(id)?.name ?? id): EditLift[] {
+export function editLifts(edit: SessionEdit, nameOf: (id: string) => string = liftName): EditLift[] {
   const known = new Set<string>(SLOTS);
   const ids = [...SLOTS, ...[...new Set(edit.sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))];
   const out: EditLift[] = [];
