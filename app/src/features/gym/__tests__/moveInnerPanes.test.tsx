@@ -180,7 +180,7 @@ describe('the Move tab', () => {
       expect(isInside(r, sessions)).toBe(true);
       expect(isInside(r, plan)).toBe(false);
     }
-    expect(rows[0]).toHaveTextContent(/Session 2/);
+    expect(rows[0]).toHaveTextContent(/Full body · Week 1 · /);
 
     // The sessions pane is the gym day's list width for the tab's width; the plan takes the rest.
     expect(flat(sessions.props.style).width).toBe(movePaneLayout(width).listWidth);
@@ -205,13 +205,13 @@ describe('the Move tab', () => {
     }
   });
 
-  it('cover (360 dp): one column, one scroll, in the same order as before', async () => {
+  it('cover (360 dp): one column, one scroll; Start a workout above the history', async () => {
     await openMove(COVER);
     expect(screen.queryByTestId('move-panes')).toBeNull();
     expect(screen.queryByTestId('move-plan-pane')).toBeNull();
     expect(screen.queryByTestId('move-sessions-pane')).toBeNull();
-    // The plan, its entries, Recent sessions, then Start a workout last (unchanged).
-    expect(entryOrder()).toEqual(['move-start', 'move-extra', 'move-break', 'move-recent-row', 'start-workout']);
+    // The plan, its entries, Start a workout, then the history (UX deep dive #6: never under its heading).
+    expect(entryOrder()).toEqual(['move-start', 'move-extra', 'move-break', 'start-workout', 'move-recent-row']);
     const scroll = scrollAncestors(screen.getByTestId('move-start'));
     expect(scroll).toHaveLength(1);
     expect(scrollAncestors(screen.getAllByTestId('move-recent-row')[0])).toEqual(scroll);
@@ -221,6 +221,6 @@ describe('the Move tab', () => {
   it('a window just under the two-pane width (540 dp): one column, as the gym day', async () => {
     await openMove(540);
     expect(screen.queryByTestId('move-panes')).toBeNull();
-    expect(entryOrder()).toEqual(['move-start', 'move-extra', 'move-break', 'move-recent-row', 'start-workout']);
+    expect(entryOrder()).toEqual(['move-start', 'move-extra', 'move-break', 'start-workout', 'move-recent-row']);
   });
 });

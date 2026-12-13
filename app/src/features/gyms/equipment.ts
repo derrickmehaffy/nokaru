@@ -15,8 +15,15 @@ import { isPresetEquipment } from './summary';
 
 /** The checklist's three groups (brief §2.2), in display order. */
 export const EQUIP_GROUPS: { machines: EquipmentFamily[]; free: EquipmentFamily[]; cardio: EquipmentFamily[] } = {
-  machines: ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'leg-curl', 'shoulder-press', 'assisted-pullup'],
-  free: ['cable', 'dumbbells', 'bench', 'bands'],
+  // The plan's machines first, then the lift library's (Research's lift-library.md §2, 1.9)
+  machines: [
+    'leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'leg-curl', 'shoulder-press', 'assisted-pullup',
+    'smith', 'hack-squat', 'leg-extension', 'calf-raise', 'hip-abductor', 'hip-adductor', 'pec-deck',
+  ],
+  free: [
+    'cable', 'dumbbells', 'bench', 'bands',
+    'barbell', 'rack', 'ez-bar', 'kettlebells', 'pullup-bar', 'dip-station', 'back-extension', 'preacher-curl',
+  ],
   cardio: ['bike', 'elliptical', 'treadmill'],
 };
 
@@ -24,8 +31,8 @@ export const EQUIP_GROUPS: { machines: EquipmentFamily[]; free: EquipmentFamily[
 export { FAMILY_LABELS } from './equipmentNames';
 
 /** The families with an attribute row (brief §2.2). */
-export type AttrFamily = 'leg-curl' | 'dumbbells' | 'bench' | 'treadmill';
-export const ATTR_FAMILIES: readonly AttrFamily[] = ['leg-curl', 'dumbbells', 'bench', 'treadmill'];
+export type AttrFamily = 'leg-curl' | 'dumbbells' | 'bench' | 'treadmill' | 'rack' | 'kettlebells' | 'calf-raise';
+export const ATTR_FAMILIES: readonly AttrFamily[] = ['leg-curl', 'dumbbells', 'bench', 'treadmill', 'rack', 'kettlebells', 'calf-raise'];
 
 /** D10: "Not sure" with no preset value to keep. */
 export const NOT_SURE_FALLBACK = {
@@ -33,6 +40,10 @@ export const NOT_SURE_FALLBACK = {
   dumbbells: { maxLb: 50 },
   bench: { adjustable: false },
   treadmill: { maxInclinePct: 12 },
+  // Not sure about safeties: no, so the back squat and bench press stay off until someone says so
+  rack: { safeties: false },
+  kettlebells: { maxLb: 35 },
+  'calf-raise': { variants: ['standing', 'seated'] },
 } as const satisfies Record<AttrFamily, Record<string, unknown>>;
 
 export const DUMBBELLS_MIN_LB = 5;
@@ -95,6 +106,9 @@ function notSureAttrs(f: AttrFamily, from: PresetId | null): Loose {
  *  - dumbbells: the heaviest pair in lb, rounded to 5 and clamped to 5–200;
  *  - bench: adjusts to upright (boolean);
  *  - treadmill: the highest incline in %, a whole number clamped to 0–30;
+ *  - rack: safeties that catch the bar (boolean);
+ *  - kettlebells: the heaviest in lb, as dumbbells (rounded to 5, 5–200);
+ *  - calf raise: 'standing' | 'seated' | 'both';
  *  - 'notSure' (any family): the starting preset's value, else the D10 fallback.
  * A value it can't read leaves the profile as it is.
  */
@@ -108,6 +122,13 @@ export function setAttr(eq: EquipmentProfileValue, f: AttrFamily, value: unknown
     if (typeof value === 'number' && Number.isFinite(value)) attrs = { maxLb: roundLb(value) };
   } else if (f === 'bench') {
     if (typeof value === 'boolean') attrs = { adjustable: value };
+  } else if (f === 'rack') {
+    if (typeof value === 'boolean') attrs = { safeties: value };
+  } else if (f === 'kettlebells') {
+    if (typeof value === 'number' && Number.isFinite(value)) attrs = { maxLb: roundLb(value) };
+  } else if (f === 'calf-raise') {
+    if (value === 'standing' || value === 'seated') attrs = { variants: [value] };
+    else if (value === 'both') attrs = { variants: ['standing', 'seated'] };
   } else if (typeof value === 'number' && Number.isFinite(value)) {
     attrs = { maxInclinePct: clamp(Math.round(value), INCLINE_MIN_PCT, INCLINE_MAX_PCT) };
   }

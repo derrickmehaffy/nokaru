@@ -10,6 +10,7 @@ import Login from '@/app/(auth)/login';
 import Pending from '@/app/(auth)/pending';
 import DeleteAccountRoute from '@/app/settings/delete-account';
 import SettingsIndex from '@/app/settings/index';
+import SettingsAccount from '@/app/settings/account';
 import Setup1 from '@/app/setup/1';
 import { apiFetch, ApiError, AUTH_TOKEN_KEY, onForbidden, onUnauthorized } from '@/api/client';
 import { START_SEEDED_KEY, USER_ID_KEY } from '@/auth/accountGuard';
@@ -98,6 +99,7 @@ const routes = {
   '(auth)/login': Login,
   '(auth)/pending': Pending,
   'settings/index': SettingsIndex,
+  'settings/account': SettingsAccount,
   'settings/delete-account': DeleteAccountRoute,
   'setup/1': Setup1,
   '(tabs)/index': () => <Text>Today screen</Text>,
@@ -162,7 +164,7 @@ afterEach(() => {
 
 /** Signed-in Member at Settings, through the row, to step 1 with the password typed. */
 async function openFlowAndType(password = PASSWORD) {
-  await renderRouter(routes, { initialUrl: '/settings' });
+  await renderRouter(routes, { initialUrl: '/settings/account' });
   await waitFor(() => expect(useAuth.getState().status).toBe('member'));
   await fireEvent.press(await screen.findByRole('button', { name: /^Delete account/ }));
   await waitFor(() => expect(screen).toHavePathname('/settings/delete-account'));
@@ -208,7 +210,8 @@ describe('Delete account', () => {
     expect(screen.getByRole('button', { name: 'Delete my account' })).toBeOnTheScreen();
     // Cancel leaves without deleting.
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen).toHavePathname('/settings'));
+    // Back to Settings › Account, where Delete account is (UX deep dive #8)
+    await waitFor(() => expect(screen).toHavePathname('/settings/account'));
     expect(deleteCalls()).toHaveLength(0);
     expect(secure.__store.get(AUTH_TOKEN_KEY)).toBe(TOKEN);
   });

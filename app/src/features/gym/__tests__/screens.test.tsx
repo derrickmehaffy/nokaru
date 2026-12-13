@@ -264,7 +264,7 @@ describe('GymDayScreen', () => {
   it('first session: week 1 sets; one calm stop-signs row, no full list', async () => {
     const db = createDb('memory');
     await render(wrap(<GymDayScreen db={db} />));
-    expect(screen.getByTestId('gym-header').props.children).toBe('Session 1 · Week 1 · Easy start');
+    expect(screen.getByTestId('gym-header').props.children).toBe('Full body · Week 1 · Easy start');
     expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
     // Leg press: warm-up set + 1 working set, with an optional 2nd.
@@ -286,7 +286,7 @@ describe('GymDayScreen', () => {
     const db = createDb('memory');
     seed(db, 3, 92.5);
     await render(wrap(<GymDayScreen db={db} />));
-    expect(screen.getByTestId('gym-header').props.children).toBe('Session 4 · Week 2');
+    expect(screen.getByTestId('gym-header').props.children).toBe('Full body · Week 2');
     // chest press: opened first (Start now), so it is the first lift and has a warm-up (warm-up
     // ramp), then its 2 working sets.
     await expand('chest-press');
@@ -438,7 +438,7 @@ describe('MoveSummary', () => {
     setReadiness(CLEARED);
     seed(db, 4);
     await render(wrap(<MoveSummary db={db} onStart={onStart} />));
-    expect(screen.getByTestId('move-next').props.children).toBe('Next: Session 5 · Week 2 · Full body');
+    expect(screen.getByTestId('move-next').props.children).toBe('Next: Full body · Week 2');
     // Recent workouts: every saved session (up to 7), newest first
     expect(screen.getAllByTestId('move-recent-row')).toHaveLength(4);
     await fireEvent.press(screen.getByTestId('move-start'));

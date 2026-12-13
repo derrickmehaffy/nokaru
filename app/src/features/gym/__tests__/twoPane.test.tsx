@@ -114,9 +114,9 @@ const isInside = (el: El, ancestor: El) => {
  * header, the rest bar's next name, the warm-up and finisher words and the gym's
  * inline text at normal sizes. Each is named in full elsewhere or spoken whole.
  */
-const ONE_LINE = /^(gym-header|gym-now|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+const ONE_LINE = /^(gym-now|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
 /** The card's name: up to two lines, cut only past that (QA/PM). */
-const TWO_LINES = /^name-.+$/;
+const TWO_LINES = /^(name-.+|gym-header)$/;
 
 function expectNoClipping(el: El) {
   const pictures = new Set(screen.queryAllByTestId(/^(image|more)-/, hidden).flatMap((p) => [p, ...descendants(p)]));
@@ -405,12 +405,13 @@ describe('End workout in the top bar (owner feedback 2026-12-07: "Finish" under 
     expect(screen.queryByTestId('end-workout')).toBeNull();
   });
 
-  it('at 200% text on the cover its words stay whole: the title gives way', async () => {
+  it('at 200% text on the cover its words stay whole, and the title has its own row above it (deep dive #6)', async () => {
     setDims({ ...COVER, fontScale: 2 });
     jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
     await openDay();
     expectNoClipping(screen.getByTestId('end-workout'));
     expect(flat(screen.getByTestId('end-workout')).flexShrink).toBe(0);
-    expect(flat(screen.getByTestId('gym-header')).flex).toBe(1);
+    // Beside End workout the title had ~120 dp ("Session 1 · Wee.." on the device): now the whole row
+    expect(flat(screen.getByTestId('gym-header')).width).toBe('100%');
   });
 });

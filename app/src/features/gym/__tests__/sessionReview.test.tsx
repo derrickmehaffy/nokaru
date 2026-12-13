@@ -128,7 +128,7 @@ it('a gym day in History lists its sessions in start order, and one opens its re
   await fireEvent.press(gym);
   await screen.findByTestId('session-review');
   expect(screen).toHavePathname(`/history/session/${S1}`);
-  expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
+  expect(screen.getByText(/Full body · Week 2/)).toBeTruthy();
   expect(screen.getByText('At Iron Works')).toBeTruthy();
   expect(screen.getByTestId('session-review-time')).toHaveTextContent('18:02 – 18:54 · 52 min');
   expect(screen.getByTestId('session-review-totals')).toHaveTextContent(`2 of ${SLOTS.length} exercises · 3 of 4 sets · 1 warm\u2011up · Warm‑up 5 min`);
@@ -412,12 +412,12 @@ describe('a repeat (P14 phase 2, gym-repeats.md): its title names the repeated s
       repeatOf,
     });
 
-  it('with its source on this phone: "Repeat · Session 4 · Nov 25" after the day', async () => {
+  it('with its source on this phone: "Repeat of Nov 25" after the day', async () => {
     repeat(S1);
     await renderRouter(routes, { initialUrl: `/history/session/${R}` });
     await screen.findByTestId('session-review');
-    expect(screen.getByText(/Repeat · Session 4 · Nov 25/)).toBeTruthy();
-    expect(screen.queryByText(/Session 4 · Week 2/)).toBeNull();
+    expect(screen.getByText(/Repeat of Nov 25/)).toBeTruthy();
+    expect(screen.queryByText(/Full body · Week 2/)).toBeNull();
   });
 
   it('with its source not on this phone (another device, deleted): just "Repeat" (gym-repeats.md §3)', async () => {
@@ -428,11 +428,11 @@ describe('a repeat (P14 phase 2, gym-repeats.md): its title names the repeated s
     expect(screen.queryByText(/Session 4|Week 2/)).toBeNull();
   });
 
-  it('a plan session keeps "Session 4 · Week 2"', async () => {
+  it('a plan session keeps "Full body · Week 2"', async () => {
     repeat(S1);
     await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
     await screen.findByTestId('session-review');
-    expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
+    expect(screen.getByText(/Full body · Week 2/)).toBeTruthy();
     expect(screen.queryByText(/Repeat · Session/)).toBeNull();
   });
 });

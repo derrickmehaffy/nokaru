@@ -97,6 +97,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     // A grant belongs to one connector: a token for it is valid only at that connector's resource
     const connector = connectorOfPath(resource);
     if (!connector || connectorKey(grant.connector) !== connector) return null;
+    // mcp-one-connector.md §7: past its connector's cutoff, the grant is ended and the token refused
+    if (await strapi.plugin('end-users-mcp').service('registry').pastCutoff(connector, { id: grant.id, userId: grant.user.id, clientId: row.clientId, areas: grant.areas }, now)) return null;
     // SEC-036: sharing switched off (an admin edit included) ends access too
     if (!(await accessAllowed(strapi, grant.user.documentId, now))) {
       // SEC-033: durable, so a ban written straight to the database and lifted later doesn't bring the tokens back

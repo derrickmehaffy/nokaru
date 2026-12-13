@@ -70,7 +70,6 @@ export const activityCopy = {
   gpsSwitch: 'Track distance with GPS',
   gpsSwitchSub: 'Uses your location only during this workout.',
   startWorkout: (type: string) => `Start ${type.toLowerCase()}`,
-  back: 'Back',
   gpsDisclosureTitle: 'Track distance with GPS',
   // The disclosure comes before any system prompt (Security §4)
   gpsDisclosure: [
