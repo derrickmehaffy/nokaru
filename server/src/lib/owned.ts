@@ -1,7 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
-import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
+import { allows, areaOfUid, connectorOf, effectiveAreas, levelNeededFor, type Area, type Areas, type Connector } from './mcp-areas';
 import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 import type { RecipeWriters } from './mcp-recipe-write';
@@ -20,8 +20,8 @@ export type Where = Record<string, unknown>;
 export interface Reader {
   userId: number;
   areas: Areas;
-  /** The grant's stored consent wording version (activity.md §5); null when none was stored. */
-  consentVersion?: string | null;
+  /** The grant's connector: the live types need `gym: write` on the main one (mcp-one-connector.md §1). */
+  connector?: Connector;
 }
 
 /**
@@ -36,13 +36,14 @@ export class AreaDenied extends Error {
   }
 }
 
-/** The type's area must be granted at `read`; an unmapped type is never readable (mcp-write.md req. 6). */
+/**
+ * The type's area must be granted at the level it needs (`read`; the live types `write` on the main
+ * connector, levelNeededFor); an unmapped type is never readable (mcp-write.md req. 6). No consent
+ * wording is checked: every type follows its area (mcp-one-connector.md §3).
+ */
 const assertArea = (uid: string, reader: Reader) => {
   const area = areaOfUid(uid);
-  if (!area || !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
-  // A type the grant's consent wording didn't name (activity sessions before draft-B): fail closed
-  const versions = CONSENT_GATED_UIDS[uid as GatedUid];
-  if (versions && !(typeof reader.consentVersion === 'string' && versions.includes(reader.consentVersion))) throw new AreaDenied(area);
+  if (!area || !allows(reader.areas, area, levelNeededFor(uid, reader.connector ?? 'main'))) throw new AreaDenied(area);
 };
 
 /**
@@ -315,7 +316,8 @@ export const ownedReaders =
   (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown; consentVersion?: string | null; connector?: string; grantId?: number }): OwnedReaders => {
     // The levels as stored on the grant this call verified (a change in the app applies at once),
     // on its own connector (mcp-live-gym.md §7)
-    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector)), consentVersion: grant.consentVersion ?? null };
+    const connector = connectorOf(grant.connector);
+    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect, connector), connector };
     return Object.freeze({
       list: (uid, opts) => listOwned(strapi, uid, reader, opts),
       listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),

@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { effectiveAreas, legacyAreas } from '../../src/lib/mcp-areas';
+import { offRead, offWrite } from '../../src/lib/mcp-tool-areas';
 import { MAX_WATER_ENTRIES_PER_DAY } from '../../src/shared/schemas';
 import { localDateOf } from '../../src/shared/dates';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -49,22 +50,32 @@ describe('the water area and its tools follow the levels', () => {
     ['water at read (every grant before this)', WRITE_ALL, ['list_water']],
     ['water at none', { ...WRITE_ALL, water: 'none' }, []],
     ['a legacy grant', null, []],
-  ])('%s: the water tools listed are exactly the allowed ones', async (_label, areas, expected) => {
+  ])('%s: both water tools are listed; exactly the allowed ones run, the rest answer area_off', async (_label, areas, expected) => {
     const u = await seedUser(`Levels ${_label}`);
     const { raw } = await issueGrant(u, areas as Record<string, string> | null, areas ? undefined : 'nokaru.read');
     const names = (await listTools(raw)).map((t) => t.name).filter((n) => n.includes('water'));
-    expect(names.sort()).toEqual(expected);
+    expect(names.sort()).toEqual(['list_water', 'log_water']);
+    const runs: string[] = [];
+    const list = (await callTool(raw, 'list_water', { from: today(), to: today() })).result;
+    if (list.isError) expect(list.structuredContent).toEqual({ say: offRead('water'), status: 'area_off', area: 'water' });
+    else runs.push('list_water');
+    const log = (await callTool(raw, 'log_water', { clientId: randomUUID(), amountMl: 250 })).result;
+    if (log.isError) expect(log.structuredContent).toEqual({ say: offWrite('water'), status: 'area_off', area: 'water' });
+    else runs.push('log_water');
+    expect(runs).toEqual(expected);
+    expect(await liveOf(u)).toHaveLength((expected as string[]).includes('log_water') ? 1 : 0);
   });
 
   it.each([
     ['water at read', WRITE_ALL, undefined],
     ['a legacy grant', null, 'nokaru.read'],
-  ])('%s: log_water called by name is refused, writes nothing and isn’t counted', async (_label, areas, scope) => {
+  ])('%s: log_water is area_off, writes nothing, and counts (audited area_off, no entry)', async (_label, areas, scope) => {
     const u = await seedUser(`Refused ${_label}`);
     const { raw, grantId } = await issueGrant(u, areas as Record<string, string> | null, scope);
-    expect(errorOf(await callTool(raw, 'log_water', { clientId: randomUUID(), amountMl: 250 }))).toMatch(/not found|unknown|tool/i);
+    expect(errorOf(await callTool(raw, 'log_water', { clientId: randomUUID(), amountMl: 250 }))).toBe(offWrite('water'));
     expect(await liveOf(u)).toHaveLength(0);
-    expect(await q(AUDIT).count({ where: { grantId, write: true } })).toBe(0);
+    const rows = await q(AUDIT).findMany({ where: { grantId, write: true } });
+    expect(rows.map((r: { status: string; entryDocumentId: string | null }) => [r.status, r.entryDocumentId])).toEqual([['area_off', null]]);
   });
 
   it('the annotations: list_water is read-only; log_water is an idempotent, non-destructive write', async () => {

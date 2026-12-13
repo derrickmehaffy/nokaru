@@ -20,6 +20,23 @@ export const RESULT_CAP = 100_000;
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
 
 /**
+ * A plain consent (mcp-one-connector.md §2): the screen offers no choices, and Allow grants these
+ * levels, both scopes, and logs this wording version.
+ */
+export interface PlainConsent {
+  areas: Record<string, string>;
+  wording: string;
+  /** The grant's Health Connect share (off at the start). */
+  healthConnect: boolean;
+}
+
+/** The app's refusal of a call to an area that's off (mcp-one-connector.md §4): the area, and the fixed sentence. */
+export interface AreaOff {
+  area: string;
+  say: string;
+}
+
+/**
  * A tool's answer was refused on purpose (bad input the user can fix, or no such entry): an
  * `isError` result with this text. `status` is what the audit row records (`invalid_input` by default).
  */
@@ -64,8 +81,8 @@ export interface ToolDefinition {
   /** `readOnlyHint: true` (a read tool), or false with `destructiveHint` declared (a write tool). */
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean } & Record<string, unknown>;
   /**
-   * The connector that serves the tool (mcp-live-gym.md §7): `main` (the default) or `gym`. A grant
-   * sees, and can call, only its own connector's tools.
+   * `gym`: the gym connector serves the tool too, until its cutoff (mcp-live-gym.md §7,
+   * mcp-one-connector.md §1). The main connector serves every tool; the gym one only these.
    */
   connector?: McpConnector;
   /**
@@ -103,17 +120,24 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   /** The app's grant-bound writers (setWriters, M7b): only write tools get them. */
   let writersFor: ((grant: AccessGrant, tool: string) => unknown) | null = null;
   /**
-   * The app's per-grant visibility (setVisibility): a tool is listed, and callable, only when this
-   * answers true for the grant (M7: the areas it reads). Default: every tool the scope allows.
+   * The app's per-grant area check (setAreaCheck, mcp-one-connector.md §4): null when the grant may
+   * call the tool, else the off area and the fixed sentence to say. Every tool is listed whatever
+   * it answers; a call it refuses runs nothing. Default: every tool is on.
    */
-  let visibleFor: (tool: ToolDefinition, grant: AccessGrant) => boolean = () => true;
+  let areaOff: (tool: ToolDefinition, grant: AccessGrant) => AreaOff | null = () => null;
   /** The app's areas for each connector's per-area consent screen (setConsentAreas); none means the old screen. */
   const areas = new Map<McpConnector, ConsentArea[] | (() => ConsentArea[])>();
   /** The app's wording version pair for a connector's per-area screen (setConsentWording); none means the plugin's own. */
   const wordings = new Map<McpConnector, () => ConsentWording | null>();
+  /** Connectors whose consent is plain (setPlainConsent): no choices, the app's starting levels. */
+  const plain = new Map<McpConnector, () => PlainConsent>();
+  /** Connectors that take no new grants (closeAuthorize): their authorize step answers invalid_request. */
+  const closed = new Set<McpConnector>();
+  /** Connectors with a cutoff (setCutoff): past it their tokens are refused and their grants ended. */
+  const cutoffs = new Map<McpConnector, { passed(now: Date): boolean; end(grant: { id: number; userId: number; clientId: string; areas: unknown }): Promise<void> }>();
   const secret = () => createHash('sha256').update(`end-users-mcp cursor|${(strapi.config.get('server.app.keys') as string[] | undefined)?.join(',') ?? ''}`).digest('hex');
 
-  const call = async (tool: ToolDefinition, args: Record<string, unknown>, grant: AccessGrant) => {
+  const call = async (tool: ToolDefinition, args: Record<string, unknown>, grant: AccessGrant, off: AreaOff | null = null) => {
     const started = Date.now();
     const cursors = createCursors(secret());
     if (!readersFor) throw new Error('end-users-mcp: no readers set (registry.setReaders)');
@@ -152,6 +176,14 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         const text = live ? 'That’s the limit for now. Log the rest in the app.' : 'Too many changes today (429): the daily limit on changes from Claude is reached. It resets at 00:00 UTC; until then, make changes in the app.';
         return { isError: true, content: [{ type: 'text' as const, text }] };
       }
+    }
+    // mcp-one-connector.md §4: an area that's off is refused with one fixed answer, after the caps
+    // (it counts like an allowed call) and before the tool's arguments or any data are looked at
+    if (off) {
+      const status = 'area_off';
+      if (reserved !== null) await audits.finishWrite(reserved, { status, latencyMs: Date.now() - started });
+      else await audits.record({ userId: grant.userId, clientId: grant.clientId, tool: tool.name, scope: grant.scope.join(' '), status, latencyMs: Date.now() - started, grantId: grant.grantId });
+      return { isError: true, structuredContent: { say: off.say, status, area: off.area }, content: [{ type: 'text' as const, text: off.say }] };
     }
     const audit = (status: string, resultChars?: number, entryDocumentId?: string | null, revertedId?: string | null) =>
       reserved !== null
@@ -254,9 +286,44 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       return wordings.get(connector)?.() ?? null;
     },
 
-    /** The app's per-grant tool visibility (its areas), checked whenever a server is built for a call. */
-    setVisibility(predicate: (tool: ToolDefinition, grant: AccessGrant) => boolean) {
-      visibleFor = predicate;
+    /** A plain consent on a connector (mcp-one-connector.md §2): no choices; Allow grants the app's starting levels. */
+    setPlainConsent(consent: () => PlainConsent, connector: McpConnector = 'main') {
+      plain.set(connector, consent);
+    },
+
+    plainConsent(connector: McpConnector = 'main'): PlainConsent | null {
+      const consent = plain.get(connector)?.();
+      return consent ? { ...consent, areas: { ...consent.areas } } : null;
+    },
+
+    /** A connector that takes no new grants (mcp-one-connector.md §1): its existing ones work until its cutoff. */
+    closeAuthorize(connector: McpConnector) {
+      closed.add(connector);
+    },
+
+    authorizeClosed(connector: McpConnector): boolean {
+      return closed.has(connector);
+    },
+
+    /**
+     * A connector's cutoff (mcp-one-connector.md §7): once `passed` answers true, a token of one of
+     * its grants is refused and the app's `end` ends that grant (revoked, with its history row).
+     */
+    setCutoff(connector: McpConnector, passed: (now: Date) => boolean, end: (grant: { id: number; userId: number; clientId: string; areas: unknown }) => Promise<void>) {
+      cutoffs.set(connector, { passed, end });
+    },
+
+    /** Whether a grant is past its connector's cutoff: ended here when it is (true), else false. */
+    async pastCutoff(connector: McpConnector, grant: { id: number; userId: number; clientId: string; areas: unknown }, now = new Date()): Promise<boolean> {
+      const cutoff = cutoffs.get(connector);
+      if (!cutoff || !cutoff.passed(now)) return false;
+      await cutoff.end(grant);
+      return true;
+    },
+
+    /** The app's per-grant area check (its areas), run on every call before the tool's arguments are checked. */
+    setAreaCheck(check: (tool: ToolDefinition, grant: AccessGrant) => AreaOff | null) {
+      areaOff = check;
     },
 
     unregisterTool(name: string) {
@@ -271,22 +338,31 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     serverFor(grant: AccessGrant): McpServer {
       const config = pluginConfig();
       const connector = connectorKey(grant.connector);
-      const server = new McpServer({ name: resourceNameOf(config, connector), version: '1.0.0' }, { capabilities: { tools: {} } });
-      // A grant sees only its own connector's tools (mcp-live-gym.md §7), and of those only the ones
-      // its areas allow. The token's scopes no longer decide per tool: the grant's areas, set only
-      // from the app, do (mcp-one-connector.md §2), so a grant consented read-only reaches a write
-      // tool once the app turns its area to write. A hidden tool isn't registered on this server, so
-      // calling it by name is the SDK's "unknown tool" and runs nothing
-      const own = (t: ToolDefinition) => (t.connector ?? 'main') === connector;
-      for (const tool of [...tools.values()].filter((t) => own(t) && visibleFor(t, grant))) {
+      // No `listChanged` (mcp-one-connector.md §4, Security on #734): the endpoint is stateless, so
+      // there's nothing to send it on; the SDK would otherwise declare it
+      const server = new McpServer({ name: resourceNameOf(config, connector), version: '1.0.0' }, { capabilities: { tools: { listChanged: false } } });
+      // Every tool is listed, whatever the grant's levels (mcp-one-connector.md §4): the main
+      // connector serves them all; the gym one, until its cutoff, only its own (mcp-live-gym.md §7).
+      // The grant's areas, read with it on this request, decide each call
+      const served = (t: ToolDefinition) => connector === 'main' || t.connector === connector;
+      const off = new Map<string, AreaOff>();
+      for (const tool of [...tools.values()].filter(served)) {
+        const refused = areaOff(tool, grant);
+        if (refused) off.set(tool.name, refused);
         const annotations = tool.annotations.readOnlyHint === false ? writeAnnotations(tool.annotations) : ANNOTATIONS;
         const meta = { title: tool.title, description: tool.description, annotations: { ...annotations, title: tool.title } };
         if (tool.inputSchema) {
-          server.registerTool(tool.name, { ...meta, inputSchema: tool.inputSchema as never, outputSchema: tool.outputSchema as never }, (async (args: Record<string, unknown>) => call(tool, args ?? {}, grant)) as never);
+          server.registerTool(tool.name, { ...meta, inputSchema: tool.inputSchema as never, outputSchema: tool.outputSchema as never }, (async (args: Record<string, unknown>) => call(tool, args ?? {}, grant, off.get(tool.name) ?? null)) as never);
         } else {
-          server.registerTool(tool.name, { ...meta, outputSchema: tool.outputSchema as never }, (async () => call(tool, {}, grant)) as never);
+          server.registerTool(tool.name, { ...meta, outputSchema: tool.outputSchema as never }, (async () => call(tool, {}, grant, off.get(tool.name) ?? null)) as never);
         }
       }
+      // The area check comes before the arguments are checked (§4): a call to an off tool skips the
+      // SDK's argument validation, so its answer is the same whatever it sent, and runs nothing
+      const sdk = server as unknown as { validateToolInput(tool: unknown, args: unknown, name: string): Promise<unknown> };
+      const validate = sdk.validateToolInput.bind(server);
+      // (a confirm tool's token still decides whether the call counts against the caps, as when allowed)
+      sdk.validateToolInput = async (tool, args, name) => (off.has(name) ? (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) : validate(tool, args, name));
       return server;
     },
   };

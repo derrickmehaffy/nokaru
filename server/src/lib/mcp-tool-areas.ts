@@ -1,15 +1,19 @@
-import { allows, connectorOf, effectiveAreas, type Area } from './mcp-areas';
+import { AREA_TABLE, allows, connectorOf, effectiveAreas, type Area, type Areas, type Connector } from './mcp-areas';
+
+type Need = { all?: Area[]; any?: Area[]; write?: Area[] };
 
 /**
- * The areas each Nokaru connector tool reads (mcp-write.md §1, §2.4). Kept out of src/mcp-tools:
- * tool code never sees the areas (SEC-034); the readers and this list enforce them.
- * - `all`: every one must be granted at `read` for the tool to be listed.
- * - `any`: a tool that combines areas is listed when at least one is granted, and leaves the
- *   others' parts out.
- * - `write` (M7b): every one must be granted at `write`.
- * A tool missing here is never listed.
+ * The areas each Nokaru connector tool needs (mcp-write.md §1, §2.4; mcp-one-connector.md §4). Kept
+ * out of src/mcp-tools: tool code never sees the areas (SEC-034); the readers and this list enforce
+ * them.
+ * - `all`: every one at `read`.
+ * - `any`: a tool that combines areas runs when at least one is at `read`, and leaves the others'
+ *   parts out.
+ * - `write` (M7b): every one at `write`.
+ * - `onGym`: what the gym connector needs instead, until its cutoff (it keeps its own rules).
+ * Every tool is listed whatever the levels; one missing here is refused for every grant.
  */
-export const TOOL_AREAS: Record<string, { all?: Area[]; any?: Area[]; write?: Area[] }> = {
+export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   get_today: { any: ['meals', 'targets', 'weights', 'gym', 'days_off', 'steps'] },
   get_days: { any: ['meals', 'targets', 'days_off', 'steps'] },
   list_meals: { all: ['meals'] },
@@ -32,24 +36,54 @@ export const TOOL_AREAS: Record<string, { all?: Area[]; any?: Area[]; write?: Ar
   create_recipe: { write: ['recipes'] },
   update_recipe: { write: ['recipes'] },
   delete_recipe: { write: ['recipes'] },
-  // mcp-live-gym.md §6: the gym connector's tools (the registry lists them only there)
-  workout_status: { all: ['gym'] },
+  // mcp-one-connector.md §1: the live tools, at gym write on the main connector; what's open right
+  // now is presence, so even reading it needs write there. The gym connector keeps read for it
+  workout_status: { write: ['gym'], onGym: { all: ['gym'] } },
   log_set: { write: ['gym'] },
   do_later: { write: ['gym'] },
   undo_last: { write: ['gym'] },
-  // profile.md `pushupRung`: main connector only (the registry lists them only there)
+  // profile.md `pushupRung`
   get_pushup_rung: { all: ['gym'] },
   set_pushup_rung: { write: ['gym'] },
 };
 
-/** Whether a grant sees a tool: its areas, as stored on the grant this call verified. */
-export function toolVisible(tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown; connector?: string }): boolean {
-  if (!Object.prototype.hasOwnProperty.call(TOOL_AREAS, tool.name)) return false;
-  const needs = TOOL_AREAS[tool.name];
-  // The levels on the grant's own connector: gym write exists only on the gym one (mcp-live-gym.md §7)
-  const areas = effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector));
-  if (needs.all && !needs.all.every((a) => allows(areas, a, 'read'))) return false;
-  if (needs.any && !needs.any.some((a) => allows(areas, a, 'read'))) return false;
-  if (needs.write && !needs.write.every((a) => allows(areas, a, 'write'))) return false;
-  return true;
+/** An area's fixed display name (the app's toggle label), for the off answer and the descriptions. */
+const nameOf = (area: Area): string => AREA_TABLE.find((row) => row.id === area)?.label ?? area.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+/** The fixed sentences of an off area (mcp-one-connector.md §4): no user data, never a raise offered. */
+export const offWrite = (area: Area) => `${nameOf(area)} changes are off. Turn them on in Nokaru › Settings › Claude access.`;
+export const offRead = (area: Area) => `${nameOf(area)} is off for Claude. Turn it on in Nokaru › Settings › Claude access.`;
+
+const needOn = (tool: string, connector: Connector): Need | null => {
+  if (!Object.prototype.hasOwnProperty.call(TOOL_AREAS, tool)) return null;
+  const need = TOOL_AREAS[tool];
+  return connector === 'gym' && need.onGym ? need.onGym : need;
+};
+
+/**
+ * Whether a grant may call a tool (mcp-one-connector.md §4): null when it may, else the first area
+ * that's off and its fixed sentence. Its areas as stored on the grant this call verified, on its own
+ * connector (mcp-live-gym.md §7). The registry lists every tool and runs this before anything else.
+ */
+export function toolAreaOff(tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown; connector?: string }): { area: string; say: string } | null {
+  const connector = connectorOf(grant.connector);
+  const need = needOn(tool.name, connector);
+  if (!need) return { area: 'none', say: 'This is off for Claude.' };
+  const areas: Areas = effectiveAreas(grant.areas, grant.includeHealthConnect, connector);
+  const write = need.write?.find((a) => !allows(areas, a, 'write'));
+  if (write) return { area: write, say: offWrite(write) };
+  const all = need.all?.find((a) => !allows(areas, a, 'read'));
+  if (all) return { area: all, say: offRead(all) };
+  if (need.any && !need.any.some((a) => allows(areas, a, 'read'))) return { area: need.any[0], say: offRead(need.any[0]) };
+  return null;
+}
+
+/** What a tool needs, said in its description so Claude can name the toggle ("Needs Gym: write in Nokaru."). */
+export function needsLine(tool: string): string {
+  const need = needOn(tool, 'main');
+  if (!need) return '';
+  if (need.write?.length) return `Needs ${need.write.map((a) => `${nameOf(a)}: write`).join(' and ')} in Nokaru.`;
+  if (need.all?.length) return `Needs ${need.all.map((a) => `${nameOf(a)}: read`).join(' and ')} in Nokaru.`;
+  if (need.any?.length) return `Needs at least one of ${need.any.map(nameOf).join(', ')} at read in Nokaru; the parts that are off are left out.`;
+  return '';
 }
