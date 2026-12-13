@@ -87,13 +87,21 @@ function Root() {
   );
 }
 
-async function renderProgress() {
+async function renderProgress(tab = 'food') {
   await renderRouter(
     { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
     { initialUrl: '/' },
   );
   await screen.findByTestId('progress');
+  await openTab(tab);
 }
+
+/** On the cover Progress shows one tab at a time (UX deep dive #10): open the one under test. */
+async function openTab(tab: string) {
+  const chip = screen.queryByTestId(`progress-chip-${tab}`);
+  if (chip) await fireEvent.press(chip);
+}
+
 const addDays = (date: string, n: number) => {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
@@ -170,7 +178,7 @@ describe('Progress › Water', () => {
 
   it("History's preview on Progress says today's water", async () => {
     await drink(16, 0);
-    await renderProgress();
+    await renderProgress('history');
     expect(await screen.findByText(/16 oz water/)).toBeOnTheScreen();
   });
 

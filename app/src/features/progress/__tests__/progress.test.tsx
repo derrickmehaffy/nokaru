@@ -92,10 +92,18 @@ function Root() {
   );
 }
 
-async function renderProgress() {
+async function renderProgress(tab = 'weight') {
   await renderRouter({ _layout: Root, index: ProgressScreen }, { initialUrl: '/' });
   await screen.findByTestId('progress');
+  await openTab(tab);
 }
+
+/** On the cover Progress shows one tab at a time (UX deep dive #10): open the one under test. */
+async function openTab(tab: string) {
+  const chip = screen.queryByTestId(`progress-chip-${tab}`);
+  if (chip) await fireEvent.press(chip);
+}
+
 
 const weighIn = (lb: number, date: string) => logWeight(db, { weightKg: lbToKg(lb), tz: TZ, at: at('07:00', date) });
 
@@ -185,6 +193,16 @@ describe('Progress: weight', () => {
     expect(screen.getByText(/Scale today 138\.0/)).toBeOnTheScreen();
   });
 
+  it('started today: "since this morning", not "since Nov 28" on Nov 28 (UX deep dive, QA 2 C3)', async () => {
+    useProfile.setState({ profile: { ...SAM_PROFILE, startDate: '2026-11-28' } });
+    await weighIn(140.0, '2026-11-26');
+    await weighIn(139.0, '2026-11-27');
+    await weighIn(138.0, '2026-11-28');
+    await renderProgress();
+    expect(screen.getByText(/ since this morning$/)).toBeOnTheScreen();
+    expect(screen.queryByText(/since Nov 28/)).toBeNull();
+  });
+
   it('offline save updates trend locally', async () => {
     useNetwork.setState({ online: false });
     const server = createFakeServer();
@@ -253,6 +271,7 @@ describe('Progress: weight', () => {
     await renderProgress();
     expect(screen.getByText('Last 30 days')).toBeOnTheScreen();
     expect(screen.getByText('Milestones')).toBeOnTheScreen();
+    await openTab('history');
     expect(screen.getByTestId('history-preview')).toBeOnTheScreen();
   });
 
