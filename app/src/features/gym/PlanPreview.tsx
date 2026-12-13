@@ -36,7 +36,7 @@ import { pickForNextSession, type GymPick } from './gymToday';
 import { CARD_TITLE, otherGymWords } from './GymDayScreen';
 import { exerciseInfo, rirFor } from './library';
 import { useNextSessionGym } from './MoveSummary';
-import { weekLabel } from './plan';
+import { sessionTitle } from './sessionTitle';
 import { useProfileToday } from './profileDate';
 import { draftOpen, estimateMinutes, previewPlan, previewRows, type PreviewRow } from './preview';
 import { lastLine } from './progress';
@@ -98,8 +98,8 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
   const { planWeek } = weekOf(draft.sequenceNo);
   const headerText =
     planWeek === 1
-      ? fmt('gym.header.week1', { n: draft.sequenceNo })
-      : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) });
+      ? copy['gym.header.week1']
+      : sessionTitle(draft);
   const n = possibleSlots(draft).length;
   const sub = fmt('gym.header.sub', { min: estimateMinutes(draft), n, liftWord: liftWord(n) });
 
