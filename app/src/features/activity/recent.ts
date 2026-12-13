@@ -1,9 +1,9 @@
 /**
  * Recent workouts on Move (owner request 2026-12-07): the last workouts of every kind, newest first.
  * Gym sessions (plan, repeat, a bonus walk or finisher) and ad-hoc workouts (Nokaru's own and
- * Health Connect imports) together; deleted ones never show.
+ * Health Connect imports) together; deleted ones and a gym session still in progress never show.
  */
-import { desc, isNull } from 'drizzle-orm';
+import { and, desc, isNotNull, isNull } from 'drizzle-orm';
 
 import type { Db } from '@/data/db';
 import { shortDate } from '@/features/gym/plan';
@@ -22,7 +22,8 @@ export function recentWorkouts(db: Db, limit = RECENT_WORKOUTS): RecentWorkout[]
   const gym = db
     .select()
     .from(workoutSessions)
-    .where(isNull(workoutSessions.deletedAt))
+    // Finished sessions only: one still in progress is the Move card's Resume, not a past workout
+    .where(and(isNull(workoutSessions.deletedAt), isNotNull(workoutSessions.endedAt)))
     .orderBy(desc(workoutSessions.startedAt), desc(workoutSessions.sequenceNo))
     .limit(limit)
     .all();

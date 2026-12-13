@@ -109,6 +109,12 @@ describe('recentWorkouts', () => {
     expect(recentWorkouts(db).map((w) => w.row.clientId)).toEqual([UUID(101), UUID(1)]);
   });
 
+  it('leaves out a gym session still in progress (it is the Move card\'s Resume)', () => {
+    gym(1, '2026-12-01');
+    saveSession(db, { clientId: UUID(2), localDate: '2026-12-06', startedAt: '2026-12-06T18:00:00.000Z', endedAt: null, sequenceNo: 2, sets: [set(0)], cardio: [], gymId: null } as never);
+    expect(recentWorkouts(db).map((w) => w.row.clientId)).toEqual([UUID(1)]);
+  });
+
   it('"Run · Dec 3 · 32 min · 3.10 mi"; km in metric; no distance, no number', () => {
     const r = { type: 'run', localDate: '2026-12-03', movingSeconds: 32 * 60, distanceM: 4989 } as ActivitySessionRow;
     expect(activityRecentRow(r, 'imperial')).toBe('Run · Dec 3 · 32 min · 3.10 mi');
