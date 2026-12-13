@@ -479,7 +479,7 @@ describe('G. the gym folds into the session line once a set is logged', () => {
     expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent(copy['session.gym.locked']);
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     // The stop-signs line stays, word for word, as the top bar button's spoken hint (task COVER).
-    expect(screen.getByTestId('stop-signs-row-open').props.accessibilityHint).toBe(copy['stop.summary']);
+    expect(screen.getByTestId('stop-signs-button').props.accessibilityHint).toBe(copy['stop.summary']);
     // Unticking the only set unlocks the gym again: the chip comes back.
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));

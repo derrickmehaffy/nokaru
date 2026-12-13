@@ -261,11 +261,11 @@ describe('GymDayScreen', () => {
     Storage.setItemSync('gym.stopSignsSeen', '1');
   });
 
-  it('first session: week 1 sets; one calm stop-signs row, no full list', async () => {
+  it('first session: week 1 sets; one calm, labelled stop-signs button, no full list', async () => {
     const db = createDb('memory');
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.getByTestId('gym-header').props.children).toBe('Session 1 · Week 1 · Easy start');
-    expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
+    expect(screen.getByTestId('stop-signs-button')).toBeTruthy();
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
     // Leg press: warm-up set + 1 working set, with an optional 2nd.
     await expand('leg-press');
@@ -301,19 +301,16 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('');
   });
 
-  it('stop signs are one tap away: the strip\'s labelled link opens the sheet', async () => {
+  it('stop signs are one tap away: the top bar\'s labelled button opens the sheet', async () => {
     const db = createDb('memory');
     seed(db, 1);
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    expect(screen.queryByTestId('stop-signs-button')).toBeNull();
-    await fireEvent.press(screen.getByTestId('stop-signs-row-open'));
+    expect(screen.queryByTestId('stop-signs-row-open')).toBeNull();
+    await fireEvent.press(screen.getByTestId('stop-signs-button'));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('stop-signs-close'));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    // The strip's link is hidden from screen readers (the header icon is their one stop, task COVER).
-    await fireEvent.press(screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true }));
-    expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
   });
 
   it('its readiness check (the "Quick readiness check" link) clears the status bar: its own SafeAreaProvider in the Modal', async () => {
@@ -496,7 +493,7 @@ describe('gate inside the gym day screen', () => {
     await first.unmount();
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
+    expect(screen.getByTestId('stop-signs-button')).toBeTruthy();
   });
 });
 
