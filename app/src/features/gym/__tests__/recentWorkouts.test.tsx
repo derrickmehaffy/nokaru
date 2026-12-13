@@ -131,7 +131,7 @@ describe('on Move', () => {
     activity(2, '2026-12-04', 7, { type: 'walk', distanceM: null });
     await renderMove();
     expect(screen.getByText('Recent workouts')).toBeOnTheScreen();
-    expect(rowTexts()).toEqual(['Walk · Dec 4 · 32 min', 'Run · Dec 3 · 32 min · 3.10 mi', 'Session 1 · Dec 2 · 40 min · 12 sets, No gym set']);
+    expect(rowTexts()).toEqual(['Walk · Dec 4 · 32 min', 'Run · Dec 3 · 32 min · 3.10 mi', 'Session 1 · Dec 2 · 40 min · 12 sets']);
   });
 
   it('a gym row is a 56 dp button that opens its review', async () => {

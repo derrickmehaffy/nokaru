@@ -178,6 +178,11 @@ export function gymLabelText(l: GymRefLabel): string {
   return l.kind === 'removed' ? gymsCopy['gyms.deleted.label'] : gymsCopy['gyms.none.label'];
 }
 
+/** A Recent workouts row's gym line: the gym, or "A gym you removed"; none for a session with no gym (UX deep dive 2026-12-07). */
+export function recentGymLine(l: GymRefLabel): string | null {
+  return l.kind === 'live' || l.kind === 'removed' ? gymLabelText(l) : null;
+}
+
 /** The chip's words for a gym: "At {gym}", plus today's hours when known. */
 export function chipWords(gym: Pick<GymRow, 'name'> | null, hours: string | null, fallback: string): string {
   if (!gym) return fallback;
@@ -290,7 +295,7 @@ export function MoveSummary({
     () =>
       recentWorkouts(db).map((w) =>
         w.kind === 'gym'
-          ? { ...w, text: recentRow(w.row, repeatSourceOf(db, w.row)), gym: gymLabelText(gymRefLabel(db, w.row.gymId, w.row.gymClientId)) }
+          ? { ...w, text: recentRow(w.row, repeatSourceOf(db, w.row)), gym: recentGymLine(gymRefLabel(db, w.row.gymId, w.row.gymClientId)) }
           : { ...w, text: activityRecentRow(w.row, units), gym: null },
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a session saved here, a return to the tab)
