@@ -198,17 +198,20 @@ describe('consent and existing grants', () => {
     }
   });
 
-  it('an existing gym: read grant isn’t widened: write needs fresh consent, and a preset keeps it at read', async () => {
+  it('an existing gym: read grant isn’t widened by a preset; the app’s Gym toggle (with its line) turns write on (mcp-one-connector.md §3)', async () => {
     const u = await seedUser('rung-widen');
     const g = await issueGrant(u, WRITE_ALL);
     const settings = (data: Record<string, unknown>) => request().patch(`/api/me/connected-apps/${g.documentId}`).set(as(u.token)).send({ data });
+    expect((await settings({ preset: 'read_write_all' })).status).toBe(200);
+    const stored = async () => (await q('plugin::end-users-mcp.mcp-grant').findOne({ where: { id: g.grantId } })).areas.gym;
+    expect(await stored()).toBe('read');
+    expect((await listTools(g.raw)).map((t) => t.name)).not.toContain('set_pushup_rung');
     const asked = await settings({ areas: { gym: 'write' } });
     expect(asked.status).toBe(400);
-    expect(asked.body.error.details.code).toBe('reconsent_required');
-    expect((await settings({ preset: 'read_write_all' })).status).toBe(200);
-    const stored = await q('plugin::end-users-mcp.mcp-grant').findOne({ where: { id: g.grantId } });
-    expect(stored.areas.gym).toBe('read');
-    expect((await listTools(g.raw)).map((t) => t.name)).not.toContain('set_pushup_rung');
+    expect(asked.body.error.details.code).toBe('gym_line_required');
+    expect((await settings({ areas: { gym: 'write' }, gymLineShown: true })).status).toBe(200);
+    expect(await stored()).toBe('write');
+    expect((await listTools(g.raw)).map((t) => t.name)).toContain('set_pushup_rung');
   });
 });
 

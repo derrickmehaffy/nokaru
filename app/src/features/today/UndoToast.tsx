@@ -32,6 +32,11 @@ export interface Toast {
   message: string;
   /** Null: a notice with nothing to undo (no Undo button, an info icon). */
   onUndo: (() => void) | null;
+  /**
+   * 'top': under the screen's header instead of at the bottom. For a toast about controls that sit
+   * low on the screen, so it never covers them (the water buttons at large text, UX deep dive #6).
+   */
+  place?: 'top' | 'bottom';
 }
 
 interface ActiveToast extends Toast {
@@ -127,9 +132,9 @@ export function useUndoToast() {
   );
 
   const show = useCallback(
-    (message: string, onUndo: (() => void) | null, onExpire?: () => void) => {
+    (message: string, onUndo: (() => void) | null, onExpire?: () => void, opts?: { place?: 'top' | 'bottom' }) => {
       end(true);
-      const next: ActiveToast = { id: nextId.current++, message, onUndo, onExpire };
+      const next: ActiveToast = { id: nextId.current++, message, onUndo, onExpire, place: opts?.place };
       current.current = next;
       setToast(next);
       const shownAt = Date.now();
@@ -174,7 +179,7 @@ export function useUndoToast() {
   return { toast, show, undo };
 }
 
-/** Bottom toast with an Undo action (copy: "Meal deleted · Undo", "Added …"). */
+/** A toast with an Undo action (copy: "Meal deleted · Undo", "Added …"), at the bottom or (`place: 'top'`) the top. */
 export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () => void }) {
   const { t } = useTheme();
   // Above the system navigation / taskbar (edge-to-edge): seen on the inner screen.
@@ -182,7 +187,7 @@ export function UndoToast({ toast, onUndo }: { toast: Toast | null; onUndo: () =
   useAnnounceUnderSheet(toast?.message, toast?.id, toast?.onUndo ? 'Undo' : null);
   if (!toast) return null;
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { bottom: 12 + insets.bottom }]}>
+    <View testID="undo-toast" pointerEvents="box-none" style={[styles.wrap, toast.place === 'top' ? { top: 12 } : { bottom: 12 + insets.bottom }]}>
       <View
         accessibilityLiveRegion="polite"
         style={[styles.toast, { backgroundColor: t.text }]}

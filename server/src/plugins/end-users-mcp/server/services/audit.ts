@@ -135,6 +135,38 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       }
     },
 
+    /**
+     * A connection's access history (mcp-one-connector.md §3): its level changes, newest first, as
+     * `{ at, area, from, to, reason }`, paged by `before` (a row id) like claude-changes, at most 50
+     * a page. A settings row's tool is `area:<area>`, its status `<from>-><to>`, and its scope the
+     * reason (`app`, `migration`, `cutoff`; none on rows from before, which were the app's). Ids and
+     * levels only.
+     */
+    async levelHistory(userId: number, grantId: number, opts: { before?: unknown; limit?: unknown }) {
+      const MAX = 50;
+      const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
+      const asked = typeof opts.limit === 'string' && /^\d{1,6}$/.test(opts.limit) ? Number(opts.limit) : MAX;
+      const limit = Math.min(MAX, Math.max(1, asked));
+      const rows = (await strapi.db.query(AUDIT).findMany({
+        where: { user: { id: userId }, grantId, tool: { $startsWith: 'area:' }, ...(before !== null ? { id: { $lt: before } } : {}) },
+        select: ['id', 'tool', 'status', 'scope', 'createdAt'],
+        orderBy: [{ id: 'desc' }],
+        limit: limit + 1,
+      })) as Array<{ id: number; tool: string; status: string; scope: string | null; createdAt: Date | string }>;
+      const page = rows.slice(0, limit);
+      const LEVEL = /^(none|read|write)->(none|read|write)$/;
+      return {
+        history: page.flatMap((r) => {
+          const levels = LEVEL.exec(r.status);
+          if (!levels) return [];
+          const at = r.createdAt instanceof Date ? r.createdAt.toISOString() : new Date(r.createdAt).toISOString();
+          const reason = r.scope === 'migration' || r.scope === 'cutoff' ? r.scope : 'app';
+          return [{ at, area: r.tool.slice('area:'.length), from: levels[1], to: levels[2], reason }];
+        }),
+        nextBefore: rows.length > limit ? page[page.length - 1].id : null,
+      };
+    },
+
     async record(entry: AuditEntry): Promise<void> {
       try {
         await strapi.db.query(AUDIT).create({

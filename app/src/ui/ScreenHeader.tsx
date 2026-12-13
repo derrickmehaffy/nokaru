@@ -21,7 +21,11 @@ interface Props {
   onBack?: () => void;
 }
 
-/** Cover header: eyebrow over title; optional `right` controls, then the Settings avatar, on the right. */
+/**
+ * Cover header: eyebrow over title; optional `right` controls, then the Settings avatar, on the right.
+ * A pushed screen's Back sits top left, before the title, as Android places it (UX deep dive #7:
+ * it was on the right, where other screens have Settings).
+ */
 export function ScreenHeader({ title, eyebrow, back, right, onBack }: Props) {
   const { t } = useTheme();
   const router = useRouter();
@@ -30,6 +34,17 @@ export function ScreenHeader({ title, eyebrow, back, right, onBack }: Props) {
 
   return (
     <View style={[styles.row, { paddingTop: insets.top + 12 }]}>
+      {back ? (
+        <Pressable
+          testID="screen-back"
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))}
+          style={[styles.avatar, { backgroundColor: t.surfaceHi }]}
+        >
+          <Icon name="arrow_back" color={t.text} />
+        </Pressable>
+      ) : null}
       <View style={styles.titles}>
         {eyebrow ? (
           <Text style={[styles.eyebrow, { color: t.muted }]} maxFontSizeMultiplier={1.3}>
@@ -46,16 +61,7 @@ export function ScreenHeader({ title, eyebrow, back, right, onBack }: Props) {
       </View>
       <View style={styles.actions}>
         {right}
-        {back ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))}
-            style={[styles.avatar, { backgroundColor: t.surfaceHi }]}
-          >
-            <Icon name="arrow_back" color={t.text} />
-          </Pressable>
-        ) : wide ? null : (
+        {back || wide ? null : (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Settings"
@@ -74,14 +80,13 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingBottom: 12,
     gap: 12,
   },
   // The mockup header is Space Grotesk 700 (the headline token is 600).
   title: { ...headline, fontFamily: fonts.numeral700 },
-  titles: { flexShrink: 1 },
+  titles: { flex: 1 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   eyebrow: { ...caption, fontSize: 13, lineHeight: 18 },
   avatar: {
