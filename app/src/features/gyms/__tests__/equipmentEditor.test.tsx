@@ -150,7 +150,7 @@ describe('Equipment editor', () => {
     expect(card('Hotel gym').props.accessibilityState).toMatchObject({ checked: true });
     for (const l of ['Dumbbells', 'Weight bench', 'Bike', 'Treadmill']) expect(ticked(l)).toBe(true);
     for (const l of ['Leg press machine', 'Cable station', 'Elliptical', 'Resistance bands']) expect(ticked(l)).toBe(false);
-    expect(screen.getAllByRole('checkbox')).toHaveLength(14);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(29);
     // The cover screen has no side preview.
     expect(screen.queryByTestId('plan-preview')).toBeNull();
   });
@@ -205,6 +205,31 @@ describe('Equipment editor', () => {
       bench: { adjustable: false },
       bike: {},
       cable: {},
+    });
+  });
+
+  it('the lift library families: each named, and rows under ticked rack, kettlebells and calf raise (1.9)', async () => {
+    const g = addGym('Home', { preset: 'bodyweight', equipment: {} });
+    await openEditor(g);
+    for (const l of ['Barbell', 'Squat or power rack', 'Kettlebells', 'Calf raise machine', 'Pec deck / rear-delt fly']) {
+      await fireEvent.press(box(l));
+    }
+    expect(screen.getAllByTestId(/^attr-/).map((n) => n.props.testID)).toEqual(['attr-calf-raise', 'attr-rack', 'attr-kettlebells']);
+    // Not sure about safeties is No, so barbell squats and presses stay off until someone says so
+    const rack = screen.getByTestId('attr-rack');
+    expect(within(rack).getByRole('radio', { name: 'No' }).props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(within(rack).getByRole('radio', { name: 'Yes' }));
+    expect(within(screen.getByTestId('attr-kettlebells')).getByText('35 lb')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Heavier, Heaviest kettlebell' }));
+    expect(within(screen.getByTestId('attr-calf-raise')).getByRole('radio', { name: 'Both' }).props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(within(screen.getByTestId('attr-calf-raise')).getByRole('radio', { name: 'Standing' }));
+    await fireEvent.press(saveButton());
+    expect(row(g.clientId).equipment).toEqual({
+      barbell: {},
+      rack: { safeties: true },
+      kettlebells: { maxLb: 40 },
+      'calf-raise': { variants: ['standing'] },
+      'pec-deck': {},
     });
   });
 

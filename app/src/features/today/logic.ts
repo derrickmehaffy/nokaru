@@ -138,9 +138,18 @@ export function eatenText(servings: number | null | undefined): string | null {
 }
 
 /** The row's status line (copy deck: meal.status.*). */
-export function statusLine(status: MealStatus, m: Pick<MealRow, 'calories' | 'proteinG'>): string {
+export function statusLine(
+  status: MealStatus,
+  m: Pick<MealRow, 'calories' | 'proteinG'>,
+  opts: { kcal?: boolean } = {},
+): string {
   const kcal = groupThousands(m.calories ?? 0);
   const p = Math.round(m.proteinG ?? 0);
+  // Without the kcal (Today's meal row shows it on the right already: UX deep dive #6)
+  if (opts.kcal === false) {
+    if (status === 'low') return 'Check items';
+    if (status === 'estimated' || status === 'exact') return `${p} g protein`;
+  }
   switch (status) {
     case 'estimating':
       return 'Estimating…';

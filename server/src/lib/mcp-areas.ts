@@ -25,13 +25,13 @@ export const AREAS = {
   meals: 'write',
   weights: 'write',
   days_off: 'write',
-  // profile.md `pushupRung`: `set_pushup_rung`, the one gym write on the main connector. A grant
-  // stored at read stays at read: write needs a fresh consent
+  // profile.md `pushupRung`: `set_pushup_rung`, the one gym write on the main connector. Raised
+  // only from the app, with `gymLineShown` (mcp-one-connector.md §3)
   gym: 'write',
   checkins: 'read',
   steps: 'read',
-  // food-ideas.md, MCP parity: `log_water` (an insert, marked and undoable as a weigh-in). A grant
-  // stored at read stays at read: write needs a fresh consent; legacy grants never hold water
+  // food-ideas.md, MCP parity: `log_water` (an insert, marked and undoable as a weigh-in). Legacy
+  // grants never hold water until the app turns it on
   water: 'write',
   targets: 'read',
   health_connect: 'read',
@@ -60,14 +60,10 @@ export const GYM_CONNECTOR_AREAS = { gym: 'write' } as const satisfies Partial<R
 const CONNECTOR_AREAS: Record<Connector, Partial<Record<Area, Level>>> = { main: AREAS, gym: GYM_CONNECTOR_AREAS };
 /** The connector a grant is for: its stored key, and the main one for anything else (every grant from before). */
 export const connectorOf = (value: unknown): Connector => (value === 'gym' ? 'gym' : 'main');
-/**
- * An area's highest level on a connector, or null when the connector never offers it. Existing
- * grants keep what they stored: a raise above a grant's ceiling still needs fresh consent
- * (planAreaChange).
- */
+/** An area's highest level on a connector, or null when the connector never offers it. */
 export const highestOn = (connector: Connector, area: Area): Level | null => CONNECTOR_AREAS[connector][area] ?? null;
 
-/** Health-sensitive areas: `none` by default, never in a preset, raised one at a time. */
+/** Health-sensitive areas: `none` by default and never in a preset (mcp-one-connector.md §3). */
 export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body'];
 
 /**
@@ -239,29 +235,45 @@ export const GYM_CONSENT_AREAS: Array<{ key: Area; label: string; highest: 'read
 export type AreaChange = { area: Area; from: Level; to: Level };
 export type ChangePlan =
   | { ok: true; next: Areas; changes: AreaChange[]; raises: AreaChange[] }
-  | { ok: false; code: 'invalid_areas' | 'reconsent_required' | 'health_one_at_a_time' | 'disclosure_required' };
+  | { ok: false; code: 'invalid_areas' | 'gym_line_required' };
 
-/** The presets the app offers (mcp-write.md §1). They never touch a health area. */
+/** The presets the app offers (mcp-one-connector.md §3). They never touch a health area. */
 export const PRESETS = ['read_only', 'read_write_all'] as const;
 export type Preset = (typeof PRESETS)[number];
 
 /**
- * What a settings PATCH would change (mcp-write.md §2.2), all or nothing:
- * - `requested` names areas and levels; a `preset` sets every non-health area to `read`
- *   (read_only) or to its highest (read_write_all), and is then overridden by `requested`;
- * - every level must be a known level on a known area, at most the area's highest, else
- *   `invalid_areas`; and at most the grant's ceiling, else `reconsent_required`;
- * - a health area is never set by a preset; at most one health area may be raised per PATCH, and
- *   raising `health_connect` needs the disclosure flag;
- * - `raises` are the changes that go up (they need step-up), the rest go down or stay.
+ * The most `read_write_all` sets an area to on a connector (mcp-one-connector.md §3): none for the
+ * health areas (presets never touch them), `read` for `gym` (its write carries presence, so only
+ * its own toggle turns it on), and the area's highest elsewhere. Null where the connector never
+ * offers the area.
+ */
+export function presetHighestOn(connector: Connector, area: Area): Level | null {
+  const highest = highestOn(connector, area);
+  if (!highest) return null;
+  if (HEALTH_AREAS.includes(area)) return 'none';
+  if (area === 'gym') return 'read';
+  return highest;
+}
+
+/**
+ * What a settings PATCH changes (mcp-one-connector.md §3), all or nothing. Levels are toggles set
+ * only from the signed-in app: there is no consented ceiling and no step-up.
+ * - `requested` is a merge: an area it leaves out keeps its level, and one sent at its current
+ *   level is no change. A `preset` sets every non-health area first (read_only: `read`;
+ *   read_write_all: presetHighestOn), then `requested` overrides it.
+ * - Every level must be a known level on a known area, at most the area's highest on the connector,
+ *   else `invalid_areas`; so is turning on an area the app has no toggle for (offeredOn). A gym
+ *   grant holds only `gym`: other areas sent to it are dropped.
+ * - Raising `gym` (by `requested` or a preset) needs `gymLineShown` (the 1.9 app showed the Gym
+ *   line), else `gym_line_required`. Lowering never needs it.
+ * - `raises` are the changes that go up; `changes` every one.
  */
 export function planAreaChange(input: {
   current: Areas;
-  ceiling: Areas;
   requested: Record<string, unknown>;
   preset?: Preset;
-  disclosureShown?: boolean;
-  /** The grant's connector (mcp-live-gym.md §7): its areas and highest levels. Default: the main one. */
+  gymLineShown?: boolean;
+  /** The grant's connector: its areas and highest levels. Default: the main one. */
   connector?: Connector;
 }): ChangePlan {
   const connector = input.connector ?? 'main';
@@ -269,26 +281,20 @@ export function planAreaChange(input: {
   const target: Areas = { ...input.current };
   if (input.preset) {
     for (const area of Object.keys(table) as Area[]) {
-      if (HEALTH_AREAS.includes(area)) continue;
-      target[area] = input.preset === 'read_only' ? 'read' : (highestOn(connector, area) as Level);
+      if (HEALTH_AREAS.includes(area) || !offeredOn(connector, area)) continue;
+      target[area] = input.preset === 'read_only' ? 'read' : (presetHighestOn(connector, area) as Level);
     }
   }
   for (const [key, value] of Object.entries(input.requested)) {
     if (!isArea(key) || !isLevel(value)) return { ok: false, code: 'invalid_areas' };
     const highest = highestOn(connector, key);
-    // A gym grant holds only `gym`: any other area it is sent is dropped (§7), never stored
+    // A gym grant holds only `gym`: any other area it is sent is dropped (mcp-live-gym.md §7), never stored
     if (!highest && connector !== 'main') continue;
     if (!highest || RANK[value] > RANK[highest]) return { ok: false, code: 'invalid_areas' };
+    // An area the app has no toggle for (`foods`, `body`: no tool reads them yet) can't be turned
+    // on; turning it off is always fine
+    if (!offeredOn(connector, key) && value !== 'none') return { ok: false, code: 'invalid_areas' };
     target[key] = value;
-  }
-  // A preset or a request can't go above what was consented: those areas cap at the ceiling only
-  // when the preset (not the user) asked for more; an explicit request above it needs consent
-  for (const area of Object.keys(target) as Area[]) {
-    const wanted = levelOf(target, area);
-    const ceiling = levelOf(input.ceiling, area);
-    if (RANK[wanted] <= RANK[ceiling]) continue;
-    if (Object.prototype.hasOwnProperty.call(input.requested, area)) return { ok: false, code: 'reconsent_required' };
-    target[area] = ceiling;
   }
   const changes: AreaChange[] = [];
   for (const area of Object.keys(table) as Area[]) {
@@ -297,10 +303,68 @@ export function planAreaChange(input: {
     if (from !== to) changes.push({ area, from, to });
   }
   const raises = changes.filter((c) => RANK[c.to] > RANK[c.from]);
-  const healthRaises = raises.filter((c) => HEALTH_AREAS.includes(c.area));
-  if (healthRaises.length > 1) return { ok: false, code: 'health_one_at_a_time' };
-  if (healthRaises.some((c) => c.area === 'health_connect') && input.disclosureShown !== true) return { ok: false, code: 'disclosure_required' };
+  if (raises.some((c) => c.area === 'gym') && input.gymLineShown !== true) return { ok: false, code: 'gym_line_required' };
   const next: Areas = {};
   for (const area of Object.keys(table) as Area[]) next[area] = levelOf(target, area);
   return { ok: true, next, changes, raises };
+}
+
+/**
+ * The `ceiling` the GET still answers, for 1.8 and older apps (mcp-one-connector.md §3, "The
+ * wire"): they show their toggles only when it is present and cap every choice by it. Each area's
+ * highest on the grant's connector, except `gym` on the main connector: its current level, capped at
+ * `read`, so a 1.8 app never sends a Gym raise (it can't send `gymLineShown`). Never read on a PATCH.
+ */
+export function ceilingForOlderApps(connector: Connector, current: Areas): Areas {
+  if (connector === 'gym') return { ...GYM_CONNECTOR_AREAS };
+  const out: Areas = {};
+  for (const area of Object.keys(AREAS) as Area[]) out[area] = AREAS[area];
+  out.gym = RANK[levelOf(current, 'gym')] >= RANK.read ? 'read' : 'none';
+  return out;
+}
+
+/**
+ * The area table the app draws Settings › Claude access from (mcp-one-connector.md §3), in display
+ * order. The labels and one-line descriptions are the server's, so a new area needs no app release.
+ * `writeLine` is null where the highest level is `read`.
+ */
+export const AREA_TABLE: ReadonlyArray<{ id: Area; label: string; readLine: string; writeLine: string | null; health: boolean }> = [
+  { id: 'meals', label: 'Meals', readLine: 'See your food log and saved meals.', writeLine: 'Log, change and delete meals for you.', health: false },
+  { id: 'weights', label: 'Weight', readLine: 'See your weigh-ins and trend.', writeLine: 'Log a weigh-in for you.', health: false },
+  { id: 'days_off', label: 'Days off', readLine: 'See your days off.', writeLine: 'Mark a day off for you.', health: false },
+  {
+    id: 'gym',
+    label: 'Gym',
+    readLine: 'See your gyms, gym sessions, workouts and push-up surface. Workouts and numbers from Health Connect also need the Health Connect toggle.',
+    // The live tools join it on the main connector in the next PR (mcp-one-connector.md §1), with their line
+    writeLine: 'Change your push-up surface.',
+    health: false,
+  },
+  { id: 'checkins', label: 'Check-ins', readLine: 'See your weekly check-ins.', writeLine: null, health: false },
+  { id: 'steps', label: 'Steps', readLine: 'See your daily steps.', writeLine: null, health: false },
+  { id: 'water', label: 'Water', readLine: 'See your water log and goal.', writeLine: 'Log water for you.', health: false },
+  { id: 'targets', label: 'Targets and settings', readLine: 'See your targets, units and time zone.', writeLine: null, health: false },
+  { id: 'recipes', label: 'Recipes', readLine: 'See your own recipes and the recipe library.', writeLine: 'Create, change and delete your own recipes.', health: false },
+  {
+    id: 'health_connect',
+    label: 'Health Connect',
+    readLine: 'See data from Health Connect: imported workouts and weigh-ins, heart rate, calories and distances.',
+    writeLine: null,
+    health: true,
+  },
+  { id: 'hurt_reports', label: '“Something hurt” notes', readLine: 'See whether something hurt during a workout, where, and your short note.', writeLine: null, health: true },
+];
+
+/** Whether the app has a toggle for an area on a connector: the area table's rows on the main one. */
+export function offeredOn(connector: Connector, area: Area): boolean {
+  if (!highestOn(connector, area)) return false;
+  return connector !== 'main' || AREA_TABLE.some((row) => row.id === area);
+}
+
+/** The area table on a connector, as the GET answers it: each row with its highest and preset levels. */
+export function areaTableOn(connector: Connector) {
+  return AREA_TABLE.filter((row) => highestOn(connector, row.id)).map((row) => {
+    const highest = highestOn(connector, row.id) as Level;
+    return { id: row.id, label: row.label, highest, presetHighest: presetHighestOn(connector, row.id) as Level, health: row.health, readLine: row.readLine, writeLine: highest === 'write' ? row.writeLine : null };
+  });
 }

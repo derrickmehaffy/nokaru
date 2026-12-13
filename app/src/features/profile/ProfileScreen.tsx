@@ -23,7 +23,7 @@ import { body, caption, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
 import { PROFILE_COPY as C } from './copy';
-import { basisChange, heightText, parseGoal, parseHeight, weightText } from './logic';
+import { basisChange, heightText, parseGoal, parseHeight, weightText, joinNote } from './logic';
 
 type Units = Profile['units'];
 type Open = null | 'height' | 'birth' | 'goal';
@@ -60,7 +60,7 @@ export function ProfileScreen() {
     const r = await saveProfileChange(db, patch);
     setBusy(false);
     setOpen(null);
-    setNote(r === 'sent' || r === 'pending' ? [RESULT_NOTE[r], extra].filter(Boolean).join(' ') : RESULT_NOTE[r]);
+    setNote(r === 'sent' || r === 'pending' ? joinNote(RESULT_NOTE[r], extra) : RESULT_NOTE[r]);
   };
   const setBasis = (b: FormulaBasis) => {
     if (b === profile.formulaBasis) return;

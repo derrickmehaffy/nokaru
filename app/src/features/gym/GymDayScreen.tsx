@@ -97,6 +97,7 @@ import {
   addWorkingSet,
   hasSetAfter,
   removeWarmup,
+  turnOffWarmups,
   setWeight,
   tickSet,
   applyToSetsAfter,
@@ -132,13 +133,13 @@ import { PlatesSheet } from './PlatesSheet';
 import {
   formatClock,
   formatWeight,
-  weekLabel,
   spokenUnit,
   spokenWeight,
   stepWeight,
   weightStep,
   weightStepText,
 } from './plan';
+import { sessionTitle } from './sessionTitle';
 import { estimateMinutes, rowWeight, startInputs } from './preview';
 import { firstTimeLine, hintLine, lastLine, lastLineFit } from './progress';
 import { MEASURE_WIDTH } from './lineFit';
@@ -162,7 +163,7 @@ import { useOnePage } from './onePage';
 import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
-import { useWarmupMode } from './warmupSetting';
+import { setWarmupMode, useWarmupMode } from './warmupSetting';
 import { MusicRow } from './MusicRow';
 import { useMusicButtons } from './musicButtons';
 import { setTickHaptic } from './haptics';
@@ -552,6 +553,8 @@ function GymDay({
   // width in dp (752 dp at the default, 564 at "Larger"), and a fixed 600 dp breakpoint then gave
   // the inner screen the cover's single column.
   const { wide, listWidth } = paneLayout(width);
+  // The gym day's title on its own row above End workout and the shield (cover, large text).
+  const titleOwnRow = largeText && !wide;
   const insets = useSafeAreaInsets();
   // The rest bar is docked at the bottom, over the list (QA: a bar above the list pushed every row
   // down under the finger when a rest started, and a tap meant for the next set unticked the last
@@ -964,6 +967,8 @@ function GymDay({
   const setButton = useRef<ComponentRef<typeof View>>(null);
   // The warm-up row's menu (⋯ on its label): which lift's.
   const [warmupMenuFor, setWarmupMenuFor] = useState<SlotId | null>(null);
+  // Its "Turn off warm-up sets" step: the sheet shows the two choices instead (deep dive #2).
+  const [warmupOffAsk, setWarmupOffAsk] = useState(false);
   const warmupMenuButton = useRef<ComponentRef<typeof View>>(null);
 
   // Back without saving a gym (focus returns and nothing was added): the wait is dropped.
@@ -1452,8 +1457,8 @@ function GymDay({
   const headerText =
     repeatHeader(draft, fontScale) ??
     (week === 1
-      ? fmt('gym.header.week1', { n: draft.sequenceNo })
-      : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) }));
+      ? copy['gym.header.week1']
+      : sessionTitle(draft));
 
   // The session's gym: in the scrolling content, so large text never grows the fixed header. Once a
   // set is logged the gym is fixed; from the next visit it's named in the header instead (gym
@@ -1801,21 +1806,52 @@ function GymDay({
   // one action each). Either one fixes the lift's warm-up rows (no row comes back by itself).
   const menuSlot = warmupMenuFor ? draft.exercises[warmupMenuFor] : null;
   const menuWarmups = menuSlot ? menuSlot.sets.flatMap((s, i) => (s.warmup ? [i] : [])) : [];
-  const warmupAction = (slot: SlotId, idx: number, action: 'working' | 'remove') => {
+  const closeWarmupMenu = () => {
     setWarmupMenuFor(null);
+    setWarmupOffAsk(false);
+  };
+  // "Just this session": this draft's untouched warm-ups go and none comes back; "Always" also
+  // turns the setting off (Settings › Gym › Warm-up sets), so later sessions start without them.
+  const warmupsOff = (always: boolean) => {
+    closeWarmupMenu();
+    if (always) setWarmupMode('off');
+    update(turnOffWarmups);
+  };
+  const warmupAction = (slot: SlotId, idx: number, action: 'working' | 'remove') => {
+    closeWarmupMenu();
     patchExercise(slot, (x) => (action === 'working' ? warmupToWorking(x, idx, setWeight(x, idx, platesSetupOf(slot))) : removeWarmup(x, idx)));
   };
   const warmupMenu = (
     <AdaptiveSheet
       open={warmupMenuFor !== null && menuWarmups.length > 0}
-      onClose={() => setWarmupMenuFor(null)}
+      onClose={closeWarmupMenu}
       cover="bottom"
       inner="anchored"
-      title={warmupMenuFor ? fmt('warmups.more.title', { machine: slotName(draft, warmupMenuFor) }) : ''}
+      title={warmupMenuFor ? (warmupOffAsk ? copy['warmups.more.off'] : fmt('warmups.more.title', { machine: slotName(draft, warmupMenuFor) })) : ''}
       testID={`warmup-menu-${warmupMenuFor ?? 'none'}`}
       returnFocusRef={warmupMenuButton}
     >
-      {warmupMenuFor ? (
+      {warmupMenuFor && warmupOffAsk ? (
+        <View style={{ gap: 8 }}>
+          <MenuItem
+            testID="warmups-off-session"
+            icon="event_available"
+            text={copy['warmups.off.session']}
+            hint={copy['warmups.off.session.hint']}
+            showHint
+            onPress={() => warmupsOff(false)}
+          />
+          <MenuItem
+            testID="warmups-off-always"
+            icon="block"
+            text={copy['warmups.off.always']}
+            hint={copy['warmups.off.always.hint']}
+            showHint
+            onPress={() => warmupsOff(true)}
+          />
+          <GymButton testID={`warmup-menu-close-${warmupMenuFor}`} label={copy['lift.more.close']} onPress={closeWarmupMenu} />
+        </View>
+      ) : warmupMenuFor ? (
         <View style={{ gap: 8 }}>
           {menuWarmups.flatMap((idx, k) => {
             const n = k + 1;
@@ -1839,7 +1875,14 @@ function GymDay({
               />,
             ];
           })}
-          <GymButton testID={`warmup-menu-close-${warmupMenuFor}`} label={copy['lift.more.close']} onPress={() => setWarmupMenuFor(null)} />
+          <MenuItem
+            testID="warmups-off"
+            icon="do_not_disturb_on"
+            text={copy['warmups.more.off']}
+            hint={copy['warmups.more.off.hint']}
+            onPress={() => setWarmupOffAsk(true)}
+          />
+          <GymButton testID={`warmup-menu-close-${warmupMenuFor}`} label={copy['lift.more.close']} onPress={closeWarmupMenu} />
         </View>
       ) : null}
     </AdaptiveSheet>
@@ -1896,8 +1939,10 @@ function GymDay({
     if (cardEx) {
       const x = draft.exercises[cardEx.slot];
       const machine = slotName(draft, cardEx.slot);
-      // A warm-up is next only while the lift has a working set left: its warm-ups never hold it.
-      const next = x.sets.find((s) => !s.done && (!s.warmup || workingSetLeft(x.sets)));
+      // A warm-up is next only before the lift's first working set is ticked, and while one is left:
+      // once a working set is done, warm-ups left unticked were skipped (deep dive #2).
+      const begun = x.sets.some((s) => !s.warmup && s.done);
+      const next = x.sets.find((s) => !s.done && (!s.warmup || (!begun && workingSetLeft(x.sets))));
       if (!next) return fmt('gym.now.done', { machine });
       if (next.warmup) return fmt('gym.now.warmupSet', { machine });
       return fmt('gym.now.set', { machine, n: next.setIndex, sets: x.sets.filter((s) => !s.warmup).length });
@@ -1916,21 +1961,28 @@ function GymDay({
             the content). Two panes use the whole width; one column stays centred. */}
         <View
           testID="gym-topbar"
-          style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8, minHeight: GYM_TARGET }, wide ? null : column]}
+          style={[
+            { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8, minHeight: GYM_TARGET },
+            // Large text on the cover: the title has the whole width (beside End workout and the
+            // shield it had ~120 dp, "Session 1 · Wee.." even on two lines); the buttons go under it.
+            titleOwnRow ? { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 0 } : null,
+            wide ? null : column,
+          ]}
         >
           <Text
             accessibilityRole="header"
             accessibilityLabel={headerSpoken}
             testID="gym-header"
-            numberOfLines={1}
+            // Two lines, never cut ("Session 1 · W.." at 2.0, deep dive #6)
+            numberOfLines={2}
             maxFontSizeMultiplier={1.6}
-            style={[title, { color: t.text, flex: 1 }]}
+            style={[title, { color: t.text }, titleOwnRow ? { width: '100%' } : { flex: 1 }]}
           >
             {headerText}
           </Text>
+          <EndWorkoutTop onPress={finish} />
           {/* The day's one screen-reader stop for the stop signs (the strip's link is hidden from
               it), with the calm line as its hint. */}
-          <EndWorkoutTop onPress={finish} />
           <StopSignsIconButton hint={copy['stop.summary']} />
         </View>
         {/* What you're on, one line that never scrolls away: "Goblet squat · Set 1 of 3". Always laid
@@ -3406,7 +3458,8 @@ function MachineCard({
             takes its own line under them. */}
         {titleOwnLine ? <View style={{ flexGrow: 1 }} /> : title}
         {/* Busy, do later (task COVER): a small button beside ⋯, always there (never shown or hidden
-            by a tick, so nothing under it moves when a set is logged). The icon alone at large text. */}
+            by a tick, so nothing under it moves when a set is logged). Its "Busy" label stays at large
+            text too (deep dive #6): there the title has its own line, so the row has room. */}
         {onBusyLater ? (
           <Pressable
             testID={`busy-later-${e.id}`}
@@ -3422,16 +3475,16 @@ function MachineCard({
               alignItems: 'center',
               justifyContent: 'center',
               gap: 4,
-              paddingHorizontal: stacked ? 0 : 10,
+              paddingHorizontal: 10,
               borderRadius: radii.full,
               backgroundColor: t.surface2,
               opacity: pressed ? 0.8 : 1,
             })}
           >
             <Icon name="schedule" size={20} color={t.text} />
-            {stacked ? null : (
-              <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{copy['lift.busyLater.short']}</Text>
-            )}
+            <Text testID={`busy-later-label-${e.id}`} style={[label, { color: t.text, fontFamily: fonts.body600 }]}>
+              {copy['lift.busyLater.short']}
+            </Text>
           </Pressable>
         ) : null}
         <Pressable
