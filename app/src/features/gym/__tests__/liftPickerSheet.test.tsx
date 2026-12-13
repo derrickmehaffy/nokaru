@@ -137,9 +137,10 @@ describe('Add a lift', () => {
 
   it('each row speaks the lift, its area and its equipment', async () => {
     await open();
-    const d = liftInfo('barbell-deadlift')!;
-    expect(screen.getByTestId('picker-lift-barbell-deadlift').props.accessibilityLabel).toBe(
-      fmt('picker.a11y.lift', { lift: d.name, area: copy['picker.area.glutes-hips'], equipment: d.equipment }),
+    // A lift this gym is set up for (the big-box preset can do the dumbbell row)
+    const d = liftInfo('db-row')!;
+    expect(screen.getByTestId('picker-lift-db-row').props.accessibilityLabel).toBe(
+      fmt('picker.a11y.lift', { lift: d.name, area: copy[`picker.area.${d.bodyArea}`], equipment: d.equipment }),
     );
   });
 
