@@ -1368,17 +1368,6 @@ function notifDraftOf(v: unknown): NotifDraft | null {
 }
 
 /**
- * A stored draft as v2, or null when it isn't one (it is then dropped: the screen starts
- * a fresh session). The checks are the ones the screen relies on: a clientId, a
- * sequenceNo shared weekOf accepts (an integer of at least 1: drop, never clamp, a
- * clamped number could mis-number the session), the dates, and every slot's sets.
- *
- * A v1 draft (the phase 1 APK's, mid-workout) resumes as v2 at no gym with big-box
- * equipment, keeping every set, weight, swap and timer: each slot's exercise is its v1
- * swap (when the library has it, for that slot) else the slot's main exercise. A slot a
- * v1 draft lacks starts fresh.
- */
-/**
  * A stored draft's added lifts, each checked on its own: a catalogue id that isn't a plan slot, once,
  * with valid sets and a weight field. One that fails is dropped, never the whole draft (a draft from
  * before the lift library has none).
@@ -1404,6 +1393,17 @@ function addedOf(raw: unknown): AddedLift[] {
   return out;
 }
 
+/**
+ * A stored draft as v2, or null when it isn't one (it is then dropped: the screen starts
+ * a fresh session). The checks are the ones the screen relies on: a clientId, a
+ * sequenceNo shared weekOf accepts (an integer of at least 1: drop, never clamp, a
+ * clamped number could mis-number the session), the dates, and every slot's sets.
+ *
+ * A v1 draft (the phase 1 APK's, mid-workout) resumes as v2 at no gym with big-box
+ * equipment, keeping every set, weight, swap and timer: each slot's exercise is its v1
+ * swap (when the library has it, for that slot) else the slot's main exercise. A slot a
+ * v1 draft lacks starts fresh.
+ */
 export function upgradeDraft(raw: unknown): GymDraft | null {
   if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2)) return null;
   if (typeof raw.clientId !== 'string' || !raw.clientId) return null;
