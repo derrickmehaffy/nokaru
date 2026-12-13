@@ -18,9 +18,16 @@ export interface MuscleMap {
   secondary: readonly MuscleGroup[];
 }
 
-const MAPS = new Map<string, MuscleMap>(EXERCISE_LIBRARY.exercises.flatMap((e) => [e, ...e.swaps]).map((e) => [e.id, e.muscleMap]));
+/**
+ * Every id's map: the lift catalogue first, then the main exercises and swaps, so those win for the
+ * catalogue's by-ref ids (the generator gives a ref the same map anyway).
+ */
+const MAPS = new Map<string, MuscleMap>([
+  ...EXERCISE_LIBRARY.catalog.map((e): [string, MuscleMap] => [e.id, e.muscleMap]),
+  ...EXERCISE_LIBRARY.exercises.flatMap((e) => [e, ...e.swaps]).map((e): [string, MuscleMap] => [e.id, e.muscleMap]),
+]);
 
-/** The muscle map of a library exercise or swap; null for an id the library doesn't have (retired or custom). */
+/** The muscle map of a library exercise, swap or catalogue lift; null for an id the library doesn't have (retired or custom). */
 export function muscleMapFor(id: string): MuscleMap | null {
   return MAPS.get(id) ?? null;
 }

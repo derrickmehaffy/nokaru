@@ -33,6 +33,27 @@ describe('the library’s muscle maps (muscle-map §2)', () => {
     }
   });
 
+  it('catalogue lifts have maps too, and a by-ref id keeps the main exercise’s map', () => {
+    expect(EXERCISE_LIBRARY.catalog).toHaveLength(124);
+    for (const e of EXERCISE_LIBRARY.catalog) {
+      expect(muscleMapFor(e.id)).toEqual(e.muscleMap);
+      const groups = [...e.muscleMap.primary, ...e.muscleMap.secondary];
+      for (const g of groups) expect(MUSCLE_GROUPS).toContain(g);
+      expect(new Set(groups).size).toBe(groups.length);
+    }
+    expect(muscleMapFor('db-lateral-raise')).toEqual({ primary: ['side_shoulders'], secondary: [] });
+    expect(muscleMapFor('standing-calf-raise')).toEqual({ primary: ['calves'], secondary: [] });
+    expect(muscleMapFor('wrist-curl')).toEqual({ primary: ['forearms'], secondary: [] });
+    expect(muscleMapFor('back-extension')).toEqual({ primary: ['lower_back', 'glutes'], secondary: ['hamstrings'] });
+    expect(muscleMapFor('leg-press')).toEqual(EXERCISE_LIBRARY.exercises.find((e) => e.id === 'leg-press')!.muscleMap);
+  });
+
+  it('a logged catalogue lift counts toward its groups, not other', () => {
+    const result = weeklySetsByMuscle([session('2026-01-05', [set('db-lateral-raise')])], '2026-01-05', '2026-01-11');
+    expect(result.other).toBe(0);
+    expect(result.groups.find((g) => g.group === 'side_shoulders')!.sets).toBe(1);
+  });
+
   it.each([
     ['leg-press', ['quads'], ['glutes', 'inner_thighs']],
     ['chest-press', ['chest'], ['front_shoulders', 'triceps']],
