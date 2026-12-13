@@ -2889,11 +2889,6 @@ function CardioRow({
   );
 }
 
-/**
- * The optional core and stretch extra's row (gym-extras.md §1): "Extra: core and stretch · about 8
- * min" over "Optional. Doesn't count as a session.", a chevron, one 56 dp row. Spoken as one label
- * with both lines. A tap opens the extra's own screen; nothing here reads or changes the session.
- */
 /** "Add a lift" (lift library): a full-width row that opens the picker. */
 function AddLiftRow({ onPress }: { onPress: () => void }) {
   const { t } = useTheme();
@@ -2922,6 +2917,11 @@ function AddLiftRow({ onPress }: { onPress: () => void }) {
   );
 }
 
+/**
+ * The optional core and stretch extra's row (gym-extras.md §1): "Extra: core and stretch · about 8
+ * min" over "Optional. Doesn't count as a session.", a chevron, one 56 dp row. Spoken as one label
+ * with both lines. A tap opens the extra's own screen; nothing here reads or changes the session.
+ */
 function ExtraRow({ onPress, stacked = false }: { onPress: () => void; stacked?: boolean }) {
   const { t } = useTheme();
   const large = PixelRatio.getFontScale() > 1.3 || stacked;

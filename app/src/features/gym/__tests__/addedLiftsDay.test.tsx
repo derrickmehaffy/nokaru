@@ -6,9 +6,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { SLOTS } from '@nokaru/shared';
+import { PRESETS, SLOTS, type EquipmentProfileValue } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
+import { createGym, findGym } from '@/features/gyms/data';
+import type { GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from '../copy';
@@ -173,5 +175,70 @@ describe('an added lift on the day', () => {
     const list = screen.getByTestId('gym-day-list');
     expect(within(list).getByTestId(`name-${DEADLIFT}`)).toBeTruthy();
     expect(nowLine()).toBe(fmt('gym.now.warmupSet', { machine: deadliftName }));
+  });
+});
+
+describe('what a pick writes (QA 1 on #775): the gym and this session', () => {
+  type Eq = Record<string, Record<string, unknown> | undefined>;
+  const SQUAT = 'barbell-back-squat';
+  /** A gym, and a plan session at it, saved as the open draft. */
+  const atGym = (equipment: EquipmentProfileValue): GymRow => {
+    const gym = createGym(db, { name: 'Northside', preset: null, equipment });
+    saveDraft(
+      createDraft({ clientId: 'c0000000-0000-4000-8000-0000000000bb', sequenceNo: 4, localDate: '2026-11-29', now: T, gym, lastUsed: NO_LAST_USED, last: {} }),
+    );
+    return gym;
+  };
+  const gymEq = (gym: GymRow) => findGym(db, gym.clientId)!.equipment as Eq;
+  const draftEq = () => loadDraft()!.equipment as Eq;
+  const pickFromPicker = async (query: string, id: string) => {
+    await fireEvent.press(screen.getByTestId('add-lift'));
+    await fireEvent.changeText(screen.getByTestId('picker-search'), query);
+    await fireEvent.press(screen.getByTestId(`picker-lift-${id}`));
+  };
+
+  it('the rack question’s Yes marks the rack in the gym and in this session, and adds the lift', async () => {
+    const gym = atGym({ ...PRESETS['big-box'], barbell: {}, rack: { safeties: false } } as EquipmentProfileValue);
+    await openDay();
+    await pickFromPicker('back squat barbell', SQUAT);
+    await fireEvent.press(screen.getByTestId('picker-safeties-yes'));
+    expect(gymEq(gym).rack?.safeties).toBe(true);
+    expect(draftEq().rack?.safeties).toBe(true);
+    expect(loadDraft()!.added?.map((a) => a.id)).toEqual([SQUAT]);
+  });
+
+  it.each(['no', 'notSure'] as const)('%s adds nothing and changes no equipment', async (answer) => {
+    const gym = atGym({ ...PRESETS['big-box'], barbell: {}, rack: { safeties: false } } as EquipmentProfileValue);
+    const before = JSON.stringify(gymEq(gym));
+    const draftBefore = JSON.stringify(draftEq());
+    await openDay();
+    await pickFromPicker('back squat barbell', SQUAT);
+    await fireEvent.press(screen.getByTestId(`picker-safeties-${answer}`));
+    expect(loadDraft()!.added).toBeUndefined();
+    expect(JSON.stringify(gymEq(gym))).toBe(before);
+    expect(JSON.stringify(draftEq())).toBe(draftBefore);
+  });
+
+  it('Add to {gym} adds the missing family to the gym and this session, and never sets safeties', async () => {
+    const gym = atGym(PRESETS['big-box']);
+    await openDay();
+    await pickFromPicker('deadlift barbell', DEADLIFT);
+    await fireEvent.press(screen.getByTestId('picker-addEquip-yes'));
+    expect(gymEq(gym).barbell).toBeDefined();
+    expect(draftEq().barbell).toBeDefined();
+    expect(gymEq(gym).rack?.safeties).not.toBe(true);
+    expect(draftEq().rack?.safeties).not.toBe(true);
+    expect(loadDraft()!.added?.map((a) => a.id)).toEqual([DEADLIFT]);
+  });
+
+  it('Just pick the lift leaves the gym’s equipment as it was', async () => {
+    const gym = atGym(PRESETS['big-box']);
+    const before = JSON.stringify(gymEq(gym));
+    await openDay();
+    await pickFromPicker('deadlift barbell', DEADLIFT);
+    await fireEvent.press(screen.getByTestId('picker-addEquip-no'));
+    expect(JSON.stringify(gymEq(gym))).toBe(before);
+    expect(draftEq().barbell).toBeUndefined();
+    expect(loadDraft()!.added?.map((a) => a.id)).toEqual([DEADLIFT]);
   });
 });

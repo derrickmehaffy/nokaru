@@ -668,9 +668,9 @@ export const copy = {
   'lift.added.badge': 'Added',
   'lift.added.kept.badge': 'Kept',
   'lift.menu.removeToday': 'Remove from today',
-  // App copy, new for sign-off: the spoken hint
+  // App copy, new for sign-off (the PM signed it off on #773): the spoken hint
   'lift.menu.removeToday.hint': 'Takes this lift out of today’s session. Your next sessions don’t change.',
-  // App copy, new for sign-off: an added lift with a set ticked stays in the session
+  // App copy, new for sign-off (the PM signed it off on #773): an added lift with a set ticked stays in the session
   'lift.menu.removeToday.logged': 'A set is logged, so this lift stays in today’s session.',
   // App copy, new for sign-off: the group names with no gym chosen ("At this gym")
   'picker.gym.none': 'this gym',
