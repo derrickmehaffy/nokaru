@@ -131,6 +131,7 @@ const routes = {
   'settings/about': About,
   'settings/developer': Developer,
   'settings/licences': Licences,
+  'settings/profile': () => <Text>Profile screen</Text>,
   login: () => <Text>Login screen</Text>,
 };
 
@@ -517,6 +518,44 @@ describe('Test connection', () => {
     await openDeveloper();
     await fireEvent.press(screen.getByRole('button', { name: 'Test connection' }));
     await waitFor(() => expect(screen.getByTestId('health-result')).toHaveTextContent(/OK · Strapi 5\.9\.0 · \d+ ms/));
+  });
+});
+
+describe('Settings › name card (UI/UX deep dive #5)', () => {
+  it('is disabled until a profile is on the phone', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    expect(screen.getByTestId('profile-card')).toBeDisabled();
+  });
+
+  it('opens Profile once the profile is loaded', async () => {
+    useProfile.setState({
+      profile: {
+        documentId: 'prof1',
+        updatedAt: NOW,
+        heightCm: 191,
+        birthDate: '2003-11-23',
+        formulaBasis: 'average',
+        activityLevel: 'sedentary',
+        startWeightKg: 72,
+        goalWeightKg: 54,
+        startDate: '2026-11-28',
+        calorieTarget: null,
+        proteinTargetG: null,
+        stepsTarget: null,
+        units: 'metric',
+        timezone: 'UTC',
+        theme: 'dark',
+        favoriteRecipes: [],
+      },
+    });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    const card = screen.getByTestId('profile-card');
+    expect(card).toHaveProp('accessibilityRole', 'button');
+    await waitFor(() => expect(card).toBeEnabled());
+    await fireEvent.press(card);
+    expect(await screen.findByText('Profile screen')).toBeOnTheScreen();
   });
 });
 

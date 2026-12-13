@@ -17,6 +17,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
+import { PROFILE_COPY } from '@/features/profile/copy';
 import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { BodyFigureRow } from '@/features/gym/BodyFigureRow';
@@ -325,7 +326,16 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
       {/* The profile card: on the home, and at the top of Account (whose account it is) */}
       {section && section !== 'account' ? null : (
       <Section>
-        <View style={styles.profile} accessible accessibilityLabel={user ? `Profile, ${user.name ?? ''}, ${user.email}` : 'Profile'}>
+        {/* The name card opens Profile (UI/UX deep dive #5): height, weights, basis and units, editable after setup */}
+        <Pressable
+          testID="profile-card"
+          style={styles.profile}
+          accessibilityRole="button"
+          accessibilityLabel={user ? `Profile, ${user.name ?? ''}, ${user.email}` : 'Profile'}
+          accessibilityHint={PROFILE_COPY.openHint}
+          disabled={!cached}
+          onPress={() => router.push('/settings/profile' as Href)}
+        >
           <View style={[styles.avatar, { backgroundColor: t.surfaceHi }]}>
             <Text style={{ fontFamily: fonts.numeral700, fontSize: 18, color: t.accent }}>{initial}</Text>
           </View>
@@ -337,7 +347,8 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
               {user ? user.email : me === 'offline' ? "Can't load your profile offline" : 'Loading…'}
             </Text>
           </View>
-        </View>
+          {cached ? <Icon name="chevron_right" color={t.muted} /> : null}
+        </Pressable>
       </Section>
       )}
 
