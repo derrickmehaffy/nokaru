@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Stack } from 'expo-router';
 import { Text } from 'react-native';
-import { act, renderRouter, screen, fireEvent, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
 import { lbToKg, localDateOf } from '@nokaru/shared';
 
@@ -20,7 +20,7 @@ import { device, deviceTimeZone, issuesToFieldErrors } from '@/setup/profile';
 import { PROFILE_PATCH_KEY } from '@/state/profilePatch';
 import { setServerUrl } from '@/state/serverUrl';
 import { useSession } from '@/state/session';
-import { useSetupDraft } from '@/state/setupDraft';
+import { missingScrollY, useSetupDraft } from '@/state/setupDraft';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 jest.mock('expo-secure-store', () => {
@@ -422,6 +422,57 @@ describe('setup', () => {
 
 const HELP =
   "Pick what best fits your body right now. If you've been on hormone therapy for about a year or more, the option that matches your current hormones is usually closer. This only sets the starting estimate. From week 4, Nokaru adjusts it to your real results.";
+
+describe('setup step 1: what is still to answer (UI/UX deep dive)', () => {
+  const missing = () => screen.queryByTestId('setup-1-missing');
+
+  it('names what is missing beside the disabled Continue, and goes when all are answered', async () => {
+    await startSetup();
+    expect(await screen.findByText('About you')).toBeOnTheScreen();
+    expect(continueButton()).toBeDisabled();
+    expect(missing()).toHaveTextContent('Still to answer: Height, Birth date, Body basis, Your usual day', { exact: false });
+    // It sits with Continue, in the footer
+    expect(within(screen.getByTestId('setup-footer')).getByTestId('setup-1-missing')).toBeOnTheScreen();
+
+    await fireEvent.changeText(screen.getByLabelText('Height, feet'), '6');
+    await fireEvent.changeText(screen.getByLabelText('Height, inches'), '3');
+    await pickBirthDate('November', '23', '2003');
+    await fireEvent.press(screen.getByRole('radio', { name: 'In between (average)' }));
+    expect(missing()).toHaveTextContent('Still to answer: Your usual day', { exact: false });
+    expect(missing()).toHaveProp('accessibilityLabel', 'Still to answer: Your usual day. Shows it');
+    expect(within(missing()!).getByText('Show')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
+    expect(missing()).toBeNull();
+    expect(continueButton()).toBeEnabled();
+  });
+
+  it('scrolls to the first missing answer, below its block', () => {
+    const ys = { height: 0, birthDate: 0, formulaBasis: 120, activityLevel: 520 };
+    expect(missingScrollY(['height', 'birthDate', 'formulaBasis', 'activityLevel'], 300, ys)).toBe(284);
+    expect(missingScrollY(['activityLevel'], 300, ys)).toBe(804);
+    expect(missingScrollY(['formulaBasis', 'activityLevel'], 300, ys)).toBe(404);
+    expect(missingScrollY(['height'], 0, ys)).toBe(0);
+    expect(missingScrollY([], 300, ys)).toBeNull();
+  });
+
+  it('the line is a button that can be pressed', async () => {
+    await startSetup();
+    expect(await screen.findByText('About you')).toBeOnTheScreen();
+    for (const [id, y] of [['setup-1-answers', 300], ['setup-1-tiles', 0], ['setup-1-basis', 120], ['setup-1-day', 520]] as const) {
+      await fireEvent(screen.getByTestId(id), 'layout', { nativeEvent: { layout: { x: 0, y, width: 320, height: 100 } } });
+    }
+    expect(missing()).toHaveProp('accessibilityRole', 'button');
+    await fireEvent.press(missing()!);
+    expect(continueButton()).toBeDisabled();
+  });
+
+  it('keeps Delete account reachable, at the top and away from Continue', async () => {
+    await startSetup();
+    const link = await screen.findByRole('link', { name: 'Delete account' });
+    expect(within(screen.getByTestId('setup-footer')).queryByRole('link', { name: 'Delete account' })).toBeNull();
+    expect(within(screen.getByTestId('setup-scroll')).getByRole('link', { name: 'Delete account' })).toBe(link);
+  });
+});
 
 describe('formula basis (owner decision)', () => {
   it('has no default; the label, options and helper text are as decided; the UI never says "sex"', async () => {
