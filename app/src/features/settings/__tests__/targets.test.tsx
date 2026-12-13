@@ -13,6 +13,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { computeTargets, type Profile } from '@nokaru/shared';
 
 import SettingsIndex from '@/app/settings/index';
+import SettingsTargets from '@/app/settings/targets';
 import { newerProfile } from '@/features/settings/SettingsHome';
 import { apiFetch, AUTH_TOKEN_KEY } from '@/api/client';
 import { ME_CACHE_KEY, useAuth } from '@/auth/state';
@@ -108,11 +109,14 @@ function Root() {
     </ThemeProvider>
   );
 }
-const routes = { _layout: Root, 'settings/index': SettingsIndex, login: () => <Text>Login</Text> };
+const routes = { _layout: Root, 'settings/index': SettingsIndex,
+  'settings/targets': SettingsTargets, login: () => <Text>Login</Text> };
 
 async function openSettings() {
-  await renderRouter(routes, { initialUrl: '/settings' });
-  await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+  await renderRouter(routes, { initialUrl: '/settings/targets' });
+  // Settings › section has no profile card: wait for its /api/me fetch to answer (UX deep dive #8)
+  await waitFor(() => expect((global.fetch as jest.Mock).mock.calls.some(([u]: [unknown]) => String(u).includes('/api/me'))).toBe(true));
+  await act(async () => undefined);
 }
 async function editCalories(value: string) {
   await fireEvent.press(screen.getByRole('button', { name: /^Calories/ }));
