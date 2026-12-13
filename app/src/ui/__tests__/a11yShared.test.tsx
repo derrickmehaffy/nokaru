@@ -120,7 +120,9 @@ describe('input edges on screens', () => {
 
   it.each([
     ['features/today/LogBox.tsx', 1],
-    ['features/history/HistoryDayScreen.tsx', 2],
+    ['features/history/HistoryDayScreen.tsx', 1],
+    // The weigh-in field, shared by History's day and Today's weight chip (UX deep dive #4)
+    ['features/progress/WeighInSheet.tsx', 1],
     // The number cells, and the "Fix this" text field (meal-finetune §C).
     ['features/meal/MealDetailScreen.tsx', 2],
   ])('%s gives its inputs the inputBorder edge', (file, count) => {
