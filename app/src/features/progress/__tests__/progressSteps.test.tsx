@@ -86,13 +86,21 @@ function Root() {
   );
 }
 
-async function renderProgress() {
+async function renderProgress(tab = 'activity') {
   await renderRouter(
     { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
     { initialUrl: '/' },
   );
   await screen.findByTestId('progress');
+  await openTab(tab);
 }
+
+/** On the cover Progress shows one tab at a time (UX deep dive #10): open the one under test. */
+async function openTab(tab: string) {
+  const chip = screen.queryByTestId(`progress-chip-${tab}`);
+  if (chip) await fireEvent.press(chip);
+}
+
 const addDays = (date: string, n: number) => {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
