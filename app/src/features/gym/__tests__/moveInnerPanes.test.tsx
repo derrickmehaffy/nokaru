@@ -180,7 +180,7 @@ describe('the Move tab', () => {
       expect(isInside(r, sessions)).toBe(true);
       expect(isInside(r, plan)).toBe(false);
     }
-    expect(rows[0]).toHaveTextContent(/Session 2/);
+    expect(rows[0]).toHaveTextContent(/Full body · Week 1 · /);
 
     // The sessions pane is the gym day's list width for the tab's width; the plan takes the rest.
     expect(flat(sessions.props.style).width).toBe(movePaneLayout(width).listWidth);

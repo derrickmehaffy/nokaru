@@ -582,34 +582,34 @@ describe('an open repeat draft (Move, Today, the widget)', () => {
 
 describe('the header and the route', () => {
   it('"Repeat · Session {n} · {date}" from the repeated session; none for a plan draft', () => {
-    expect(repeatHeader(build())).toBe('Repeat · Session 7 · Dec 1');
+    expect(repeatHeader(build())).toBe('Repeat of Dec 1');
     expect(repeatHeader({})).toBeNull();
   });
 
   it('above 1.1× text the header drops the date ("Repeat · Session {n}"); at 1.1× and below it keeps it', () => {
     const d = build();
-    expect(repeatHeader(d, 1)).toBe('Repeat · Session 7 · Dec 1');
-    expect(repeatHeader(d, 1.1)).toBe('Repeat · Session 7 · Dec 1');
-    expect(repeatHeader(d, 1.11)).toBe('Repeat · Session 7');
-    expect(repeatHeader(d, 2)).toBe('Repeat · Session 7');
+    expect(repeatHeader(d, 1)).toBe('Repeat of Dec 1');
+    expect(repeatHeader(d, 1.1)).toBe('Repeat of Dec 1');
+    expect(repeatHeader(d, 1.11)).toBe('Repeat');
+    expect(repeatHeader(d, 2)).toBe('Repeat');
   });
 
   /**
    * One line on the 360 dp cover (measured style, task REPEAT device pass at 6bfde990): the title's box
-   * is 272 dp (360 − 16 left − 8 right − 8 gap − the 56 dp stop-signs button). "Repeat · Session 1 ·
+   * is 272 dp (360 − 16 left − 8 right − 8 gap − the 56 dp stop-signs button). "Repeat ·
    * Dec 2" measured about 220 dp at 1× (Title, 18 sp): 8.5 dp a character. The title's text grows at
    * most 1.6× (maxFontSizeMultiplier).
    */
   it('one line on the cover: at 1× with the date, and at 2× "Session 12" is not cut', () => {
     const BOX_DP = 360 - 16 - 8 - 8 - 56;
-    const DP_PER_CHAR = 220 / 'Repeat · Session 1 · Dec 2'.length;
+    const DP_PER_CHAR = 220 / 'Repeat of Dec 2'.length;
     const width = (text: string, fontScale: number) => text.length * DP_PER_CHAR * Math.min(fontScale, 1.6);
     const longest = build({ source: { ...SOURCE, sequenceNo: 12, localDate: '2026-12-12' } });
     const at1 = repeatHeader(longest, 1)!;
-    expect(at1).toBe('Repeat · Session 12 · Dec 12');
+    expect(at1).toBe('Repeat of Dec 12');
     expect(width(at1, 1)).toBeLessThanOrEqual(BOX_DP);
     const at2 = repeatHeader(longest, 2)!;
-    expect(at2).toBe('Repeat · Session 12');
+    expect(at2).toBe('Repeat');
     expect(width(at2, 2)).toBeLessThanOrEqual(BOX_DP);
   });
 
@@ -637,12 +637,13 @@ describe('a saved repeat\'s title (gym-repeats.md, phase 2)', () => {
     saveSession(db, session(9, [set('leg-press', 1)]));
   });
 
-  it('from its source when on this phone: "Repeat · Session 7 · Dec 1"', () => {
+  it('from its source when on this phone: "Repeat of Dec 1"', () => {
     const row = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(90), localDate: '2026-12-02', repeatOf: UUID(7) }));
     const src = repeatSourceOf(db, row);
     expect(src).toEqual({ sequenceNo: 7, localDate: '2026-12-01' });
-    expect(savedRepeatTitle(row, src)).toBe('Repeat · Session 7 · Dec 1');
-    expect(recentRow(row, src)).toBe('Repeat · Session 7 · Dec 2 · 50 min · 1 set');
+    expect(savedRepeatTitle(row, src)).toBe('Repeat of Dec 1');
+    // Recent workouts name it too (sessionTitle, QA 1 on #750): its source's day, then its own
+    expect(recentRow(row, src)).toBe('Repeat of Dec 1 · Dec 2 · 50 min · 1 set');
   });
 
   it('a source not on this phone, or deleted: just "Repeat", never its own number (gym-repeats.md §3)', () => {
@@ -659,9 +660,10 @@ describe('a saved repeat\'s title (gym-repeats.md, phase 2)', () => {
     const plan = sessionById(db, UUID(9))!;
     expect(repeatSourceOf(db, plan)).toBeNull();
     expect(savedRepeatTitle(plan, null)).toBeNull();
-    expect(recentRow(plan)).toMatch(/^Session 9 · /);
+    expect(recentRow(plan)).toMatch(/^Full body · Week 3 · /);
     const routine = { ...plan, routineId: UUID(300), routineName: 'Legs' };
     expect(savedRepeatTitle(routine, null)).toBeNull();
-    expect(recentRow(routine)).toMatch(/^Session 9 · /);
+    // A routine is named by its saved name (sessionTitle)
+    expect(recentRow(routine)).toMatch(/^Legs · /);
   });
 });

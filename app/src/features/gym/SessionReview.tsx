@@ -33,6 +33,7 @@ import { buildReview, clockLabel, reviewCopy, rfmt, setHrText, totalsLine, type 
 import { PbBadge } from './PbBadge';
 import { useRepeatAction } from './RepeatAction';
 import { repeatSourceOf, savedRepeatTitle } from './repeat';
+import { sessionTitle } from './sessionTitle';
 import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
@@ -101,7 +102,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
       ? rfmt('time.range', { start, end: clockLabel(r.endedAt, tz, h24), min: r.minutes })
       : rfmt('time.open', { start });
   const where = gym?.kind === 'live' ? rfmt('at.gym', { gym: gym.name }) : gym?.kind === 'removed' ? reviewCopy['at.removed'] : null;
-  const eyebrow = [longDay(r.localDate), savedRepeatTitle(row, source) ?? rfmt('eyebrow.session', { n: r.sequenceNo, week: r.week })].join(' · ');
+  const eyebrow = [longDay(r.localDate), savedRepeatTitle(row, source) ?? sessionTitle(row)].join(' · ');
   let n = 0;
 
   // The same screen in its edit state (the row stays live behind it, so Save shows at once here)
