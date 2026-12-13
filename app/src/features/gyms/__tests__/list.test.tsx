@@ -12,6 +12,7 @@ import GymDetailRoute from '@/app/settings/gyms/[clientId]';
 import GymsLayout from '@/app/settings/gyms/_layout';
 import GymsIndex from '@/app/settings/gyms/index';
 import SettingsIndex from '@/app/settings/index';
+import SettingsGym from '@/app/settings/gym';
 import { setClock } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
@@ -73,6 +74,7 @@ function Root() {
 const routes = {
   _layout: Root,
   'settings/index': SettingsIndex,
+  'settings/gym': SettingsGym,
   'settings/gyms/_layout': GymsLayout,
   'settings/gyms/index': GymsIndex,
   'settings/gyms/[clientId]': GymDetailRoute,
@@ -122,7 +124,7 @@ describe('presetSummary', () => {
 
 describe('Settings › My gyms', () => {
   it('Settings shows a Gym section with a My gyms row that opens the list', async () => {
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/gym' });
     expect(await screen.findByRole('header', { name: 'Gym' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: /^My gyms/ }));
     expect(await screen.findByRole('header', { name: 'My gyms' })).toBeOnTheScreen();
