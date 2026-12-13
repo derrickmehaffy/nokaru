@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import type { Recipe } from '@nokaru/shared';
 
@@ -55,20 +55,18 @@ export function useLeftToday(): Left | null {
 
 type Segment = 'recipes' | 'usuals';
 
-/** Scrolled past this, the cover's header folds away; back above `EXPAND_AT_DP`, it returns (no flicker in between). */
-export const COLLAPSE_AT_DP = 48;
-export const EXPAND_AT_DP = 8;
 
 /** The Recipes tab (REC-01): the recipe library, and My usuals beside it. */
 export function RecipesScreen() {
   const { t } = useTheme();
   const router = useRouter();
   const [segment, setSegment] = useState<Segment>('recipes');
-  // The cover (deep dive #9): the title and tabs fold away once the list scrolls, so at large text
-  // the recipes get the screen. Back at the top they return. Unfolded there's room: they stay.
+  // The cover (deep dive #9): the title and tabs are the top of the recipe list, so they scroll away
+  // with it and at large text the recipes get the screen. Nothing is removed or resized on scroll, so
+  // a slow drag can't bounce (QA 2 on #747: folding by offset took the header's height out from under
+  // the drag). Unfolded there's room: they stay fixed above the list.
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
-  const [scrolled, setScrolled] = useState(false);
-  const collapsed = scrolled && !wide && segment === 'recipes';
+  const inline = !wide && segment === 'recipes';
   const mineOn = useMyRecipesOn();
   const importOn = useRecipeImportOn();
   const importPhotoOn = useRecipeImportPhotoOn();
@@ -97,10 +95,10 @@ export function RecipesScreen() {
         )}
       />
     ) : undefined;
-  return (
-    <View testID="recipes" style={{ flex: 1, backgroundColor: t.bg }}>
-      {collapsed ? null : <ScreenHeader title={segment === 'recipes' ? 'Recipes' : 'My usuals'} right={more} />}
-      <View testID="recipes-tabs" accessibilityRole="tablist" style={[styles.segments, { backgroundColor: t.surface2 }, collapsed && styles.hidden]}>
+  const top = (
+    <>
+      <ScreenHeader title={segment === 'recipes' ? 'Recipes' : 'My usuals'} right={more} />
+      <View testID="recipes-tabs" accessibilityRole="tablist" style={[styles.segments, { backgroundColor: t.surface2 }]}>
         {(['recipes', 'usuals'] as const).map((s) => {
           const on = segment === s;
           return (
@@ -117,12 +115,17 @@ export function RecipesScreen() {
           );
         })}
       </View>
-      {segment === 'recipes' ? <RecipeLibrary mineOn={mineOn} onScrolled={setScrolled} /> : <UsualsScreen embedded />}
+    </>
+  );
+  return (
+    <View testID="recipes" style={{ flex: 1, backgroundColor: t.bg }}>
+      {inline ? null : top}
+      {segment === 'recipes' ? <RecipeLibrary mineOn={mineOn} top={inline ? top : null} /> : <UsualsScreen embedded />}
     </View>
   );
 }
 
-function RecipeLibrary({ mineOn, onScrolled }: { mineOn: boolean; onScrolled: (scrolled: boolean) => void }) {
+function RecipeLibrary({ mineOn, top }: { mineOn: boolean; top: ReactNode }) {
   const { t } = useTheme();
   const router = useRouter();
   const { recipes: library, loading, paging, incomplete, failed, fetchedAt } = useRecipes();
@@ -136,17 +139,6 @@ function RecipeLibrary({ mineOn, onScrolled }: { mineOn: boolean; onScrolled: (s
   const { query, filters, sort: chosenSort, setQuery, setFilters, clearFilters, setSort } = useBrowse();
   const [sheetOpen, setSheetOpen] = useState(false);
   const filtersRef = useRef<ComponentRef<typeof View>>(null);
-  const scrolledRef = useRef(false);
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = e.nativeEvent.contentOffset.y;
-    const next = scrolledRef.current ? y > EXPAND_AT_DP : y > COLLAPSE_AT_DP;
-    if (next !== scrolledRef.current) {
-      scrolledRef.current = next;
-      onScrolled(next);
-    }
-  };
-  // Leaving the tab (My usuals) shows the header again
-  useEffect(() => () => onScrolled(false), [onScrolled]);
   useEffect(() => {
     void refreshRecipes();
   }, []);
@@ -207,6 +199,12 @@ function RecipeLibrary({ mineOn, onScrolled }: { mineOn: boolean; onScrolled: (s
 
   const header = (
     <View style={styles.header}>
+      {/* The cover: the title and tabs scroll with the list (edge to edge, out of its padding) */}
+      {top ? (
+        <View testID="recipes-top" style={styles.inlineTop}>
+          {top}
+        </View>
+      ) : null}
       {left ? (
         <Text testID="recipes-left" style={[caption, { color: t.muted }]}>
           {left.calories > 0
@@ -389,8 +387,6 @@ function RecipeLibrary({ mineOn, onScrolled }: { mineOn: boolean; onScrolled: (s
             </View>
           ) : undefined
         }
-        onScroll={onScroll}
-        scrollEventThrottle={32}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
         initialNumToRender={12}
@@ -502,7 +498,7 @@ const styles = StyleSheet.create({
   filtersButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 14, borderRadius: radii.full },
   quickRow: { marginHorizontal: -16 },
   quick: { gap: 8, paddingHorizontal: 16, paddingBottom: 6 },
-  hidden: { display: 'none' },
+  inlineTop: { marginHorizontal: -16, marginTop: -16 },
   // No "·" between count and sort: when the sort wraps under the count, a dot was left hanging
   status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 },
   sortButton: { flexDirection: 'row', alignItems: 'center', minHeight: 48, flexShrink: 1 },

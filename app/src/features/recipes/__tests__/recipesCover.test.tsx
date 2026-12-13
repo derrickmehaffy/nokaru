@@ -1,6 +1,5 @@
 import { Stack } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
-import { StyleSheet } from 'react-native';
+import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 import type { Profile, Recipe } from '@nokaru/shared';
 
 import { listRecipes } from '@/api/recipes';
@@ -134,8 +133,6 @@ const scrollTo = async (y: number) => {
     nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 360, height: 4000 }, layoutMeasurement: { width: 360, height: 840 } },
   });
 };
-const titleShown = () => screen.queryByRole('header', { name: 'Recipes' }) !== null;
-const tabsHidden = () => StyleSheet.flatten(screen.getByTestId('recipes-tabs', { includeHiddenElements: true }).props.style).display === 'none';
 
 describe('Recipes on the cover (deep dive #9)', () => {
   beforeEach(() => setDims({ width: 360, fontScale: 2 }));
@@ -170,45 +167,46 @@ describe('Recipes on the cover (deep dive #9)', () => {
     expect(screen.queryByText('·')).toBeNull();
   });
 
-  it('folds the title and tabs away once the list scrolls, and brings them back at the top', async () => {
+  it('on the cover, the title and tabs are the top of the list, so they scroll away with it', async () => {
     await renderRouter(routes, { initialUrl: '/' });
-    await screen.findByText('Protein oats');
-    expect(titleShown()).toBe(true);
-    expect(tabsHidden()).toBe(false);
-    await scrollTo(30);
-    // A small scroll isn't enough
-    expect(titleShown()).toBe(true);
-    await scrollTo(200);
-    expect(titleShown()).toBe(false);
-    expect(tabsHidden()).toBe(true);
-    // Nearly back up, still folded (no flicker); at the top, back
-    await scrollTo(20);
-    expect(titleShown()).toBe(false);
-    await scrollTo(0);
-    expect(titleShown()).toBe(true);
-    expect(tabsHidden()).toBe(false);
+    const list = await screen.findByTestId('recipes-list');
+    expect(within(list).getByRole('header', { name: 'Recipes' })).toBeOnTheScreen();
+    expect(within(list).getByTestId('recipes-tabs')).toBeOnTheScreen();
+    // Only one copy, and nothing fixed above the list
+    expect(screen.getAllByTestId('recipes-tabs')).toHaveLength(1);
   });
 
-  it('keeps the title and tabs unfolded, where there is room', async () => {
+  it('a slow drag changes nothing above or around the list (QA 2 on #747: no fold and bounce)', async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    const list = await screen.findByTestId('recipes-list');
+    const top = within(list).getByTestId('recipes-top');
+    // Down in 4 dp steps past where the old fold sat, then back up
+    for (const y of [...Array.from({ length: 50 }, (_, i) => i * 4), ...Array.from({ length: 50 }, (_, i) => 196 - i * 4)]) {
+      await scrollTo(y);
+      expect(screen.getByTestId('recipes-top')).toBe(top);
+      expect(within(list).getByRole('header', { name: 'Recipes' })).toBeOnTheScreen();
+    }
+    expect(screen.getAllByTestId('recipes-tabs')).toHaveLength(1);
+  });
+
+  it('unfolded, the title and tabs stay fixed above the list', async () => {
     setDims({ width: 800, fontScale: 1 });
     await renderRouter(routes, { initialUrl: '/' });
-    await screen.findByText('Protein oats');
-    await scrollTo(400);
-    expect(titleShown()).toBe(true);
-    expect(tabsHidden()).toBe(false);
+    const list = await screen.findByTestId('recipes-list');
+    expect(within(list).queryByRole('header', { name: 'Recipes' })).toBeNull();
+    expect(within(list).queryByTestId('recipes-tabs')).toBeNull();
+    expect(screen.getByRole('header', { name: 'Recipes' })).toBeOnTheScreen();
+    expect(screen.getByTestId('recipes-tabs')).toBeOnTheScreen();
   });
 
-  it('shows the header again on the way to My usuals and back', async () => {
+  it('My usuals keeps its own header, and Recipes puts it back in the list', async () => {
     await renderRouter(routes, { initialUrl: '/' });
-    await screen.findByText('Protein oats');
-    await scrollTo(200);
-    expect(titleShown()).toBe(false);
-    // Unfold to reach the tabs, switch, and fold again
-    await act(async () => setDims({ width: 800 }));
+    await screen.findByTestId('recipes-list');
     await fireEvent.press(screen.getByRole('tab', { name: 'My usuals' }));
-    await act(async () => setDims({ width: 360 }));
     expect(await screen.findByRole('header', { name: 'My usuals' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('recipes-list')).toBeNull();
     await fireEvent.press(screen.getByRole('tab', { name: 'Recipes' }));
-    expect(await screen.findByRole('header', { name: 'Recipes' })).toBeOnTheScreen();
+    const list = await screen.findByTestId('recipes-list');
+    expect(within(list).getByRole('header', { name: 'Recipes' })).toBeOnTheScreen();
   });
 });
