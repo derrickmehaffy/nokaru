@@ -279,7 +279,7 @@ export function MoveSummary({
    * bottom. Without it, one column the host scrolls (the cover).
    */
   panes?: { listWidth: number; bottomInset: number } | null;
-  /** In two panes, under the plan's entries (Move's "Start a workout"). The cover's host places it itself. */
+  /** Under the plan's entries, above the history (Move's "Start a workout"), in one column or two panes. */
   planFooter?: ReactNode;
 }) {
   const { t } = useTheme();
@@ -541,6 +541,8 @@ export function MoveSummary({
   return (
     <View style={{ gap: 12 }} testID="move-summary">
       {plan}
+      {/* The cover too: the host's entry (Start a workout) above the history, never under its heading (UX deep dive #6) */}
+      {planFooter}
       {sessions}
       {overlays}
     </View>

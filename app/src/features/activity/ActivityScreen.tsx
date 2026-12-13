@@ -153,7 +153,8 @@ function GpsStart({ type, onBack, onStart }: { type: ActivityType; onBack: () =>
 
   return (
     <View testID="activity-gps-start" style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScreenHeader title={typeName(type)} eyebrow={activityCopy.pick} />
+      {/* Back top left, back to the picker (UX deep dive #7: it was a text Back under Start) */}
+      <ScreenHeader title={typeName(type)} eyebrow={activityCopy.pick} back onBack={onBack} />
       <ScrollView contentContainerStyle={styles.summary}>
         {disclosing ? (
           <View testID="activity-gps-disclosure" style={[styles.card, { backgroundColor: t.surfaceHi }]}>
@@ -216,9 +217,6 @@ function GpsStart({ type, onBack, onStart }: { type: ActivityType; onBack: () =>
             <Pressable testID="activity-gps-go" accessibilityRole="button" onPress={() => onStart(on)} style={[styles.big, { backgroundColor: t.accent }]}>
               <Icon name="play_arrow" size={28} color={t.onAccent} />
               <Text style={[body, { color: t.onAccent, fontFamily: fonts.body600 }]}>{activityCopy.startWorkout(typeName(type))}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={onBack} style={styles.link}>
-              <Text style={[label, { color: t.muted }]}>{activityCopy.back}</Text>
             </Pressable>
           </>
         )}

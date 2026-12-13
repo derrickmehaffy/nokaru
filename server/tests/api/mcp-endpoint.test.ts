@@ -151,7 +151,7 @@ describe('the registry', () => {
     expect(() => registry().registerTool({ ...base, scope: 'nokaru.write' })).toThrow(/scope/);
   });
 
-  it('each tool declares its scope; a grant sees only the tools its scopes cover', async () => {
+  it('each tool declares its scope, but a grant’s scopes no longer hide a tool: its areas do (mcp-one-connector.md §2)', async () => {
     const write = { ...base, name: 'test_write_only', scope: 'nokaru.write', annotations: { readOnlyHint: false, destructiveHint: false } };
     registry().registerTool(write);
     try {
@@ -159,8 +159,8 @@ describe('the registry', () => {
       const list = messageOf(await rpc(raw, { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: META } }, { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/list' }));
       const names = list.result.tools.map((t: { name: string }) => t.name);
       expect(names).toContain('test_weights');
-      // A read-only token never sees a write tool
-      expect(names).not.toContain('test_write_only');
+      // A read-only token isn't limited by its scope: the app's area visibility decides (here, the plugin's default)
+      expect(names).toContain('test_write_only');
       const meta = await request().get('/.well-known/oauth-protected-resource').set('Host', HOST);
       expect(meta.body.scopes_supported).toEqual(['nokaru.read', 'nokaru.write']);
     } finally {

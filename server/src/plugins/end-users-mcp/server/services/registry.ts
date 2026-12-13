@@ -52,8 +52,9 @@ export interface ToolDefinition {
   name: string;
   title: string;
   /**
-   * The resource scope a grant needs for this tool (`nokaru.read`): only such grants see it. A
-   * write tool's is the write scope (config.writeScope).
+   * The resource scope the tool belongs to (`nokaru.read`; a write tool's is the write scope,
+   * config.writeScope). Checked at registration; since mcp-one-connector.md §2 the grant's areas,
+   * not the token's scopes, decide which tools a grant sees.
    */
   scope: string;
   description: string;
@@ -272,10 +273,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const connector = connectorKey(grant.connector);
       const server = new McpServer({ name: resourceNameOf(config, connector), version: '1.0.0' }, { capabilities: { tools: {} } });
       // A grant sees only its own connector's tools (mcp-live-gym.md §7), and of those only the ones
-      // its scopes cover and its areas allow. A hidden tool isn't registered on this server, so
+      // its areas allow. The token's scopes no longer decide per tool: the grant's areas, set only
+      // from the app, do (mcp-one-connector.md §2), so a grant consented read-only reaches a write
+      // tool once the app turns its area to write. A hidden tool isn't registered on this server, so
       // calling it by name is the SDK's "unknown tool" and runs nothing
       const own = (t: ToolDefinition) => (t.connector ?? 'main') === connector;
-      for (const tool of [...tools.values()].filter((t) => own(t) && grant.scope.includes(t.scope) && visibleFor(t, grant))) {
+      for (const tool of [...tools.values()].filter((t) => own(t) && visibleFor(t, grant))) {
         const annotations = tool.annotations.readOnlyHint === false ? writeAnnotations(tool.annotations) : ANNOTATIONS;
         const meta = { title: tool.title, description: tool.description, annotations: { ...annotations, title: tool.title } };
         if (tool.inputSchema) {

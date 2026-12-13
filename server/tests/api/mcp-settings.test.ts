@@ -1,14 +1,15 @@
 /**
- * M7a slice 1c: the app moves a connection's areas within its consented ceiling, with step-up for
- * any raise (docs/contracts/mcp-write.md §2.2; security's conditions and step-up design).
+ * Settings › Claude access (docs/contracts/mcp-one-connector.md §3): the app's toggles set a
+ * connection's levels, up to each area's highest, with no consented ceiling and no step-up. Raising
+ * Gym needs `gymLineShown`; the GET answers the area table, and `ceiling` only for older apps; every
+ * change is in the connection's access history.
  */
 import { randomBytes } from 'node:crypto';
 
-import { internalStepUpSecret, isInternalStepUp, resetStepUps } from '../../src/lib/step-up';
-import { stepUpPasswordByIp, stepUpPasswordByUser } from '../../src/auth/account-security';
+import { stepUpPasswordByIp } from '../../src/auth/account-security';
+import { internalStepUpSecret, isInternalStepUp } from '../../src/lib/step-up';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
-import { totpCode } from '../helpers/totp';
 import { TEST_PASSWORD, as, createUser, shareWithApps } from '../helpers/users';
 
 const GRANT = 'plugin::end-users-mcp.mcp-grant';
@@ -24,19 +25,19 @@ const userOf = async (made: { documentId: string; token: string; email: string }
 };
 const member = async () => userOf(await createUser({ role: 'Member' }));
 
-const grantFor = async (u: User, areas: Record<string, string> | null, ceiling: Record<string, string> | null = areas) =>
-  (await q(GRANT).create({ data: { user: u.id, clientId: CLIENT, clientHost: 'claude.ai', scope: 'nokaru.read', includeHealthConnect: false, areas, ceiling } })) as { id: number; documentId: string };
+const grantFor = async (u: User, areas: Record<string, string> | null, ceiling: Record<string, string> | null = areas, connector: string | null = null) =>
+  (await q(GRANT).create({ data: { user: u.id, clientId: CLIENT, clientHost: 'claude.ai', scope: 'nokaru.read', includeHealthConnect: false, areas, ceiling, connector } })) as { id: number; documentId: string };
 const patch = (u: User, id: string, data: Record<string, unknown>, token = u.token) => request().patch(`/api/me/connected-apps/${id}`).set(as(token)).send({ data });
 const stored = async (id: number) => (await q(GRANT).findOne({ where: { id } })).areas as Record<string, string>;
+const history = (u: User, id: string, query = '') => request().get(`/api/me/connected-apps/${id}/access-history${query}`).set(as(u.token));
 
-/** Makes the user's sessions' last credential check older than the 10-minute window. */
+/** Makes the user's sessions' last credential check older than the old 10-minute window. */
 const ageSessions = async (u: User, minutes = 20) => {
   const at = new Date(Date.now() - minutes * 60_000);
   await getStrapi().db.connection(getStrapi().db.metadata.get(SESSION).tableName).where('user_id', u.documentId).update({ created_at: at });
 };
 
 const READ_ALL = { meals: 'read', weights: 'read', days_off: 'read', gym: 'read', steps: 'read', targets: 'read' };
-const CEILING = { ...READ_ALL, meals: 'write', weights: 'write', health_connect: 'read', hurt_reports: 'read' };
 
 beforeAll(async () => {
   await setupStrapi();
@@ -44,142 +45,199 @@ beforeAll(async () => {
 afterAll(async () => {
   await teardownStrapi();
 });
-beforeEach(() => resetStepUps());
 
 describe('GET /api/me/connected-apps', () => {
-  it('lists each connection’s levels in effect and its ceiling; a legacy grant is the read-only set', async () => {
+  it('answers the area table in display order, with highest and preset levels and the lines', async () => {
     const u = await member();
-    await grantFor(u, { meals: 'read' }, CEILING);
+    const body = (await request().get('/api/me/connected-apps').set(as(u.token))).body;
+    const ids = (body.areaTable as Array<{ id: string }>).map((r) => r.id);
+    expect(ids).toEqual(['meals', 'weights', 'days_off', 'gym', 'checkins', 'steps', 'water', 'targets', 'recipes', 'health_connect', 'hurt_reports']);
+    const row = (id: string) => (body.areaTable as Array<Record<string, unknown>>).find((r) => r.id === id)!;
+    expect(row('meals')).toMatchObject({ label: 'Meals', highest: 'write', presetHighest: 'write', health: false, writeLine: expect.any(String) });
+    expect(row('gym')).toMatchObject({ highest: 'write', presetHighest: 'read' });
+    expect(row('gym').readLine).toContain('Health Connect');
+    expect(row('steps')).toMatchObject({ highest: 'read', presetHighest: 'read', writeLine: null });
+    expect(row('health_connect')).toMatchObject({ health: true, presetHighest: 'none', writeLine: null, readLine: expect.any(String) });
+    expect(row('hurt_reports')).toMatchObject({ health: true, presetHighest: 'none' });
+  });
+
+  it('per connection: its levels, connector, stopsAt, and a ceiling for older apps (gym capped at its current level, at most read)', async () => {
+    const u = await member();
+    await grantFor(u, { meals: 'read', gym: 'none' });
+    await grantFor(u, { meals: 'read', gym: 'write' });
     await grantFor(u, null);
-    const apps = (await request().get('/api/me/connected-apps').set(as(u.token))).body.apps as Array<{ areas: Record<string, string>; ceiling: Record<string, string> }>;
-    const withCeiling = apps.find((a) => a.ceiling.meals === 'write')!;
-    expect(withCeiling.areas).toEqual({ meals: 'read' });
-    const legacy = apps.find((a) => a !== withCeiling)!;
-    expect(legacy.areas).toEqual(legacy.ceiling);
-    expect(JSON.stringify(legacy.ceiling)).not.toContain('write');
+    await grantFor(u, { gym: 'write' }, { gym: 'write' }, 'gym');
+    const apps = (await request().get('/api/me/connected-apps').set(as(u.token))).body.apps as Array<{ areas: Record<string, string>; ceiling: Record<string, string>; connector: string; stopsAt: unknown }>;
+    expect(apps).toHaveLength(4);
+    for (const a of apps) expect(a.stopsAt).toBeNull();
+    const main = apps.filter((a) => a.connector === 'main');
+    const off = main.find((a) => a.areas.gym === 'none')!;
+    const write = main.find((a) => a.areas.gym === 'write')!;
+    const legacy = main.find((a) => a !== off && a !== write)!;
+    // Every other area at its highest; gym at its level capped at read
+    expect(off.ceiling).toMatchObject({ meals: 'write', water: 'write', steps: 'read', health_connect: 'read', gym: 'none' });
+    expect(write.ceiling.gym).toBe('read');
+    expect(legacy.ceiling.gym).toBe('read');
     expect(legacy.areas.water).toBeUndefined();
+    const gym = apps.find((a) => a.connector === 'gym')!;
+    expect(gym.ceiling).toEqual({ gym: 'write' });
+    expect(gym.areas).toEqual({ gym: 'write' });
   });
 });
 
-describe('within the ceiling', () => {
-  it('a lower needs no step-up, even on an old session, and is audited with ids and levels only', async () => {
-    const u = await member();
-    const g = await grantFor(u, READ_ALL, CEILING);
-    await ageSessions(u);
-    const res = await patch(u, g.documentId, { areas: { meals: 'none' } });
-    expect(res.status).toBe(200);
-    expect(res.body.areas.meals).toBe('none');
-    expect((await stored(g.id)).meals).toBe('none');
-    const audit = await q('plugin::end-users-mcp.mcp-audit').findMany({ where: { grantId: g.id } });
-    expect(audit).toEqual([expect.objectContaining({ tool: 'area:meals', status: 'read->none', grantId: g.id })]);
-  });
-
-  it('a raise on a fresh session (signed in just now) needs no step-up; up to write where the ceiling allows', async () => {
-    const u = await member();
-    const g = await grantFor(u, { meals: 'none' }, CEILING);
-    expect((await patch(u, g.documentId, { areas: { meals: 'write' } })).status).toBe(200);
-    expect((await stored(g.id)).meals).toBe('write');
-  });
-
-  it('above the ceiling is 400 reconsent_required and nothing changes, all or nothing', async () => {
+describe('PATCH: toggles, with no ceiling and no step-up', () => {
+  it('a raise above the old ceiling is accepted on an old session, with no step-up and no reconsent_required; a lower is immediate', async () => {
     const u = await member();
     const g = await grantFor(u, READ_ALL, READ_ALL);
-    const res = await patch(u, g.documentId, { areas: { weights: 'none', meals: 'write' } });
-    expect(res.status).toBe(400);
-    expect(res.body.error.details.code).toBe('reconsent_required');
-    expect(await stored(g.id)).toEqual(READ_ALL);
-    // A legacy grant's ceiling has no write
+    await ageSessions(u);
+    const raise = await patch(u, g.documentId, { areas: { meals: 'write', water: 'write' } });
+    expect(raise.status).toBe(200);
+    expect(await stored(g.id)).toMatchObject({ meals: 'write', water: 'write' });
+    expect((await patch(u, g.documentId, { areas: { meals: 'none' } })).status).toBe(200);
+    expect((await stored(g.id)).meals).toBe('none');
+    // A legacy grant (no stored levels) is raised the same way
     const legacy = await grantFor(u, null);
-    expect((await patch(u, legacy.documentId, { areas: { meals: 'write' } })).body.error.details.code).toBe('reconsent_required');
+    expect((await patch(u, legacy.documentId, { areas: { meals: 'write' } })).status).toBe(200);
   });
 
-  it('presets: read_write_all within the ceiling, never touching the health areas', async () => {
+  it('an older app’s stepUp and healthConnectDisclosureShown are ignored, never echoed', async () => {
     const u = await member();
-    const g = await grantFor(u, { meals: 'read' }, CEILING);
-    const res = await patch(u, g.documentId, { preset: 'read_write_all' });
+    const g = await grantFor(u, { meals: 'none' });
+    const res = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: 'marmalade-971' }, healthConnectDisclosureShown: false });
     expect(res.status).toBe(200);
-    expect(res.body.areas).toMatchObject({ meals: 'write', weights: 'write', gym: 'read', health_connect: 'none', hurt_reports: 'none' });
+    expect(JSON.stringify(res.body)).not.toContain('marmalade');
   });
 
-  it('health areas: one at a time, and Health Connect needs its disclosure flag', async () => {
+  it('areas is a merge: an absent area keeps its level, an echoed unchanged one writes no audit row; the answer is the full levels', async () => {
     const u = await member();
-    const g = await grantFor(u, READ_ALL, CEILING);
-    expect((await patch(u, g.documentId, { areas: { health_connect: 'read', hurt_reports: 'read' }, healthConnectDisclosureShown: true })).body.error.details.code).toBe('health_one_at_a_time');
-    expect((await patch(u, g.documentId, { areas: { health_connect: 'read' } })).body.error.details.code).toBe('disclosure_required');
-    expect((await patch(u, g.documentId, { areas: { health_connect: 'read' }, healthConnectDisclosureShown: true })).status).toBe(200);
+    const g = await grantFor(u, { ...READ_ALL, water: 'write' });
+    const res = await patch(u, g.documentId, { areas: { meals: 'read', weights: 'none' } });
+    expect(res.status).toBe(200);
+    expect(res.body.areas).toMatchObject({ meals: 'read', weights: 'none', water: 'write', gym: 'read', checkins: 'none' });
+    const audit = await q('plugin::end-users-mcp.mcp-audit').findMany({ where: { grantId: g.id } });
+    expect(audit).toEqual([expect.objectContaining({ tool: 'area:weights', status: 'read->none', scope: 'app', grantId: g.id })]);
+  });
+
+  it('several areas, health areas included, change in one PATCH; Health Connect needs no disclosure flag', async () => {
+    const u = await member();
+    const g = await grantFor(u, READ_ALL);
+    const res = await patch(u, g.documentId, { areas: { health_connect: 'read', hurt_reports: 'read', meals: 'write' } });
+    expect(res.status).toBe(200);
+    expect(await stored(g.id)).toMatchObject({ health_connect: 'read', hurt_reports: 'read', meals: 'write' });
     expect((await q(GRANT).findOne({ where: { id: g.id } })).includeHealthConnect).toBe(true);
   });
 
-  it('unknown areas or levels are 400 invalid_areas; another user’s grant is 404', async () => {
+  it('presets never touch the health areas, and read_write_all leaves gym at read', async () => {
     const u = await member();
-    const g = await grantFor(u, READ_ALL, CEILING);
-    expect((await patch(u, g.documentId, { areas: { made_up: 'read' } })).body.error.details.code).toBe('invalid_areas');
-    expect((await patch(u, g.documentId, { areas: { steps: 'write' } })).body.error.details.code).toBe('invalid_areas');
+    const g = await grantFor(u, { meals: 'read', gym: 'read', health_connect: 'read' });
+    const res = await patch(u, g.documentId, { preset: 'read_write_all' });
+    expect(res.status).toBe(200);
+    expect(res.body.areas).toMatchObject({ meals: 'write', weights: 'write', water: 'write', recipes: 'write', gym: 'read', steps: 'read', health_connect: 'read', hurt_reports: 'none' });
+    const lower = await patch(u, g.documentId, { preset: 'read_only' });
+    expect(lower.body.areas).toMatchObject({ meals: 'read', gym: 'read', health_connect: 'read' });
+  });
+
+  it('raising gym needs gymLineShown (by areas or a preset); lowering gym needs nothing', async () => {
+    const u = await member();
+    const g = await grantFor(u, { meals: 'read', gym: 'none' });
+    for (const data of [{ areas: { gym: 'read' } }, { preset: 'read_only' }, { preset: 'read_write_all' }, { areas: { meals: 'write', gym: 'write' } }]) {
+      const res = await patch(u, g.documentId, data);
+      expect(res.status).toBe(400);
+      expect(res.body.error.details.code).toBe('gym_line_required');
+    }
+    // All or nothing: meals didn't move either
+    expect(await stored(g.id)).toMatchObject({ meals: 'read', gym: 'none' });
+    expect((await patch(u, g.documentId, { areas: { gym: 'write' }, gymLineShown: true })).status).toBe(200);
+    expect((await patch(u, g.documentId, { areas: { gym: 'read' } })).status).toBe(200);
+    expect((await stored(g.id)).gym).toBe('read');
+  });
+
+  it('a 1.8-style preset on a gym:none grant (gym echoed at none, other areas raised) is accepted', async () => {
+    const u = await member();
+    const g = await grantFor(u, { meals: 'read', gym: 'none' });
+    // 1.8 builds the preset on the phone as min(its highest, ceiling) and PATCHes the whole map
+    const ceiling = (await request().get('/api/me/connected-apps').set(as(u.token))).body.apps[0].ceiling as Record<string, string>;
+    expect(ceiling.gym).toBe('none');
+    const res = await patch(u, g.documentId, { areas: { meals: 'write', weights: 'write', days_off: 'write', gym: ceiling.gym, steps: 'read', targets: 'read' } });
+    expect(res.status).toBe(200);
+    expect(res.body.ceiling.gym).toBe('none');
+  });
+
+  it('unknown areas or levels, or above an area’s highest, are 400 invalid_areas with nothing changed; another user’s grant is 404', async () => {
+    const u = await member();
+    const g = await grantFor(u, READ_ALL);
+    for (const areas of [{ made_up: 'read' }, { steps: 'write' }, { meals: 'admin' }, { meals: 'write', steps: 'write' }]) {
+      expect((await patch(u, g.documentId, { areas })).body.error.details.code).toBe('invalid_areas');
+    }
+    expect(await stored(g.id)).toEqual(READ_ALL);
     const other = await member();
     expect((await patch(other, g.documentId, { areas: { meals: 'none' } })).status).toBe(404);
   });
+
+  it('a gym-connector grant holds only gym: other areas sent are dropped', async () => {
+    const u = await member();
+    const g = await grantFor(u, { gym: 'none' }, { gym: 'write' }, 'gym');
+    const res = await patch(u, g.documentId, { areas: { gym: 'write', meals: 'write' }, gymLineShown: true });
+    expect(res.status).toBe(200);
+    expect(await stored(g.id)).toEqual({ gym: 'write' });
+  });
 });
 
-describe('step-up for a raise (no 2FA: the password)', () => {
-  it('an old session: 401 step_up_required; a wrong password: the fixed 401; the right one applies and stays fresh', async () => {
+describe('access history', () => {
+  it('lists the connection’s changes newest first, paged, with ids and levels only; another user’s is 404', async () => {
     const u = await member();
-    const g = await grantFor(u, { meals: 'none', weights: 'none' }, CEILING);
-    await ageSessions(u);
-    const none = await patch(u, g.documentId, { areas: { meals: 'read' } });
-    expect(none.status).toBe(401);
-    expect(none.body.error.details.code).toBe('step_up_required');
-    const wrong = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: 'not-it-at-all' } });
-    expect(wrong.status).toBe(401);
-    expect(wrong.body.error.details.code).toBe('step_up_failed');
-    expect((await stored(g.id)).meals).toBe('none');
-    expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } })).status).toBe(200);
-    // Fresh now: the next raise needs nothing
-    expect((await patch(u, g.documentId, { areas: { weights: 'read' } })).status).toBe(200);
-  });
-
-  it('a session revoke drops the freshness a step-up gave (security A)', async () => {
-    const u = await member();
-    const g = await grantFor(u, { meals: 'none', weights: 'none' }, CEILING);
-    await ageSessions(u);
-    expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } })).status).toBe(200);
-    // Revoking the user's other sessions (none here) still clears this user's step-ups
-    expect((await request().post('/api/auth/revoke-other-sessions').set(as(u.token)).send({})).status).toBe(200);
-    expect((await patch(u, g.documentId, { areas: { weights: 'read' } })).body.error.details.code).toBe('step_up_required');
-  });
-
-  it('a session refresh (updatedAt and expiry moved) doesn’t count as fresh', async () => {
-    const u = await member();
-    const g = await grantFor(u, { meals: 'none' }, CEILING);
-    await ageSessions(u);
-    await getStrapi().db.connection(getStrapi().db.metadata.get(SESSION).tableName).where('user_id', u.documentId).update({ updated_at: new Date(), expires_at: new Date(Date.now() + 7 * 86_400_000) });
-    expect((await patch(u, g.documentId, { areas: { meals: 'read' } })).body.error.details.code).toBe('step_up_required');
-  });
-
-  it('the password limiter: after 5 wrong, 429 (per user); it resets on success', async () => {
-    await stepUpPasswordByUser.reset('x');
-    const u = await member();
-    const g = await grantFor(u, { meals: 'none' }, CEILING);
-    await ageSessions(u);
-    // At least 8 characters: shorter ones never reach the check (the password policy refuses them first)
-    for (let i = 0; i < 5; i++) expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: `wrong-password-${i}` } })).status).toBe(401);
-    const limited = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } });
-    expect(limited.status).toBe(429);
-    expect(limited.body.error.details.code).toBe('too_many_attempts');
-    await stepUpPasswordByUser.reset(u.documentId);
-  });
-
-  it('a short wrong password is the same fixed 401 and is counted (never the policy hook’s 400)', async () => {
-    const u = await member();
-    const g = await grantFor(u, { meals: 'none' }, CEILING);
-    await ageSessions(u);
-    for (let i = 0; i < 5; i++) {
-      const res = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: `ab${i}` } });
-      expect(res.status).toBe(401);
-      expect(res.body.error.details.code).toBe('step_up_failed');
+    const g = await grantFor(u, READ_ALL);
+    await patch(u, g.documentId, { areas: { meals: 'write' } });
+    await patch(u, g.documentId, { areas: { meals: 'none', weights: 'none' } });
+    const first = await history(u, g.documentId, '?limit=2');
+    expect(first.status).toBe(200);
+    expect(first.body.history).toHaveLength(2);
+    for (const row of first.body.history) {
+      expect(Object.keys(row).sort()).toEqual(['area', 'at', 'from', 'reason', 'to']);
+      expect(row.reason).toBe('app');
     }
-    // Counted: the sixth, with the right password, is limited
-    expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } })).status).toBe(429);
-    await stepUpPasswordByUser.reset(u.documentId);
+    expect(first.body.nextBefore).toEqual(expect.any(Number));
+    const rest = await history(u, g.documentId, `?before=${first.body.nextBefore}`);
+    expect(rest.body.history).toEqual([expect.objectContaining({ area: 'meals', from: 'read', to: 'write' })]);
+    expect(rest.body.nextBefore).toBeNull();
+    const other = await member();
+    expect((await history(other, g.documentId)).status).toBe(404);
+  });
+
+  it('a migration or cutoff row says so; tool calls on the grant are never listed', async () => {
+    const u = await member();
+    const g = await grantFor(u, READ_ALL);
+    const audit = getStrapi().plugin('end-users-mcp').service('audit');
+    await audit.record({ userId: u.id, grantId: g.id, clientId: CLIENT, tool: 'area:gym', status: 'read->none', scope: 'migration' });
+    await audit.record({ userId: u.id, grantId: g.id, clientId: CLIENT, tool: 'get_today', status: 'ok', scope: 'nokaru.read' });
+    const rows = (await history(u, g.documentId)).body.history;
+    expect(rows).toEqual([expect.objectContaining({ area: 'gym', from: 'read', to: 'none', reason: 'migration' })]);
+  });
+});
+
+describe('only an app session, and nothing echoed or logged', () => {
+  it('an MCP access token is refused on the PATCH, the GET, the history and the step-up endpoint', async () => {
+    const u = await member();
+    const g = await grantFor(u, READ_ALL);
+    const raw = randomBytes(32).toString('base64url');
+    await q('plugin::end-users-mcp.mcp-token').create({
+      data: { tokenHash: hashToken(raw), kind: 'access', family: randomBytes(8).toString('hex'), grant: g.id, clientId: CLIENT, resource: 'http://localhost:1337/api/fitness/mcp', scope: 'nokaru.read nokaru.write', expiresAt: new Date(Date.now() + 3600_000) },
+    });
+    expect((await patch(u, g.documentId, { areas: { meals: 'write' } }, raw)).status).toBe(401);
+    expect((await request().get('/api/me/connected-apps').set(as(raw))).status).toBe(401);
+    expect((await request().get(`/api/me/connected-apps/${g.documentId}/access-history`).set(as(raw))).status).toBe(401);
+    expect((await request().post('/api/auth/nokaru/step-up').set('Authorization', `Bearer ${raw}`).send({ secret: TEST_PASSWORD })).status).toBe(404);
+    expect(await stored(g.id)).toEqual(READ_ALL);
+  });
+
+  it('the step-up endpoint stays internal: a direct call is a fixed 404, with or without a session, a guessed header or a spoofed address (QA 1 on #262)', async () => {
+    const u = await member();
+    for (const headers of [{}, { 'x-nokaru-step-up': 'guess' }, { 'x-nokaru-step-up': '0'.repeat(64), 'X-Forwarded-For': '203.0.113.9' }]) {
+      const res = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).set(headers).send({ secret: TEST_PASSWORD });
+      expect(res.status).toBe(404);
+      expect(res.text).toBe('');
+    }
+    expect((await request().post('/api/auth/nokaru/step-up').send({ secret: TEST_PASSWORD })).status).toBe(404);
   });
 
   it('the per-IP limiter counts across users from one address', async () => {
@@ -188,120 +246,6 @@ describe('step-up for a raise (no 2FA: the password)', () => {
     expect(await stepUpPasswordByIp.blocked(ip)).toBe(true);
     await stepUpPasswordByIp.reset(ip);
     expect(await stepUpPasswordByIp.blocked(ip)).toBe(false);
-  });
-});
-
-describe('step-up with two-factor on (the code, through spendCode)', () => {
-  const enrolled = async () => {
-    const made = await createUser({ role: 'Member' });
-    const enable = await request().post('/api/auth/two-factor/enable').set(as(made.token)).send({ password: TEST_PASSWORD });
-    expect(enable.status).toBe(200);
-    const confirm = await request().post('/api/auth/two-factor/verify-totp').set(as(made.token)).send({ code: await totpCode(enable.body.totpURI) });
-    expect(confirm.status).toBe(200);
-    const u = await userOf({ ...made, token: confirm.headers['set-auth-token'] as string });
-    return { ...u, totpURI: enable.body.totpURI as string };
-  };
-
-  it('a password from a 2FA user is the same fixed 401 as a wrong code; a fresh code applies; reusing it is 401', async () => {
-    const u = await enrolled();
-    const g = await grantFor(u, { meals: 'none', weights: 'none' }, CEILING);
-    await ageSessions(u);
-    const byPassword = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: TEST_PASSWORD } });
-    const byWrongCode = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { code: '000000' } });
-    expect(byPassword.status).toBe(401);
-    expect(byPassword.body).toEqual(byWrongCode.body);
-    const code = await totpCode(u.totpURI, 1);
-    expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { code } })).status).toBe(200);
-    // Async since step-ups moved to the shared table (#341): not awaited, the replay could still find
-    // the session fresh on Postgres (#358's run)
-    await resetStepUps();
-    const replay = await patch(u, g.documentId, { areas: { weights: 'read' }, stepUp: { code } });
-    expect(replay.status).toBe(401);
-    expect(replay.body.error.details.code).toBe('step_up_failed');
-  });
-
-  it('the code is `stepUp.code`, the only name: a valid code sent as `totp` is the fixed 401 (App B on #256)', async () => {
-    const u = await enrolled();
-    const g = await grantFor(u, { meals: 'none' }, CEILING);
-    await ageSessions(u);
-    const code = await totpCode(u.totpURI, 1);
-    const asTotp = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { totp: code } });
-    expect(asTotp.status).toBe(401);
-    expect(asTotp.body.error.details.code).toBe('step_up_failed');
-    expect((await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { code } })).status).toBe(200);
-  });
-
-  it('wrong codes count toward the one shared lockout: after 10, step-up is 429 and so is a sign-in code', async () => {
-    const u = await enrolled();
-    const g = await grantFor(u, { meals: 'none' }, CEILING);
-    await ageSessions(u);
-    for (let i = 0; i < 10; i++) await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { code: String(100000 + i) } });
-    const locked = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { code: await totpCode(u.totpURI, 1) } });
-    expect(locked.status).toBe(429);
-    const row = await q('plugin::end-users.two-factor').findOne({ where: { userId: u.documentId } });
-    expect(row.lockedUntil).not.toBeNull();
-  });
-});
-
-describe('only an app session, and nothing echoed or logged', () => {
-  it('an MCP access token is refused on the PATCH and on the step-up endpoint', async () => {
-    const u = await member();
-    const g = await grantFor(u, READ_ALL, CEILING);
-    const raw = randomBytes(32).toString('base64url');
-    await q('plugin::end-users-mcp.mcp-token').create({
-      data: { tokenHash: hashToken(raw), kind: 'access', family: randomBytes(8).toString('hex'), grant: g.id, clientId: CLIENT, resource: 'http://localhost:1337/api/fitness/mcp', scope: 'nokaru.read', expiresAt: new Date(Date.now() + 3600_000) },
-    });
-    expect((await patch(u, g.documentId, { areas: { meals: 'none' } }, raw)).status).toBe(401);
-    expect((await request().post('/api/auth/nokaru/step-up').set('Authorization', `Bearer ${raw}`).send({ secret: TEST_PASSWORD })).status).toBe(404);
-  });
-
-  it('no stepUp value appears in logs, the audit or an error body', async () => {
-    const SECRET = 'marmalade-step-up-971';
-    const log = getStrapi().log as unknown as Record<string, (...a: unknown[]) => unknown>;
-    const spies = ['error', 'warn', 'info', 'http', 'verbose', 'debug'].filter((l) => typeof log[l] === 'function').map((l) => jest.spyOn(log, l as never));
-    try {
-      const u = await member();
-      const g = await grantFor(u, { meals: 'none' }, CEILING);
-      await ageSessions(u);
-      const res = await patch(u, g.documentId, { areas: { meals: 'read' }, stepUp: { password: SECRET } });
-      expect(res.status).toBe(401);
-      expect(JSON.stringify(res.body)).not.toContain(SECRET);
-      expect(JSON.stringify(spies.flatMap((s) => s.mock.calls))).not.toContain(SECRET);
-      expect(JSON.stringify(await q('plugin::end-users-mcp.mcp-audit').findMany({}))).not.toContain(SECRET);
-    } finally {
-      spies.forEach((s) => s.mockRestore());
-    }
-  });
-
-  it('the step-up endpoint is internal: a direct call is a fixed 404, with or without a session, a guessed header or a spoofed address (QA 1 on #262)', async () => {
-    const u = await member();
-    for (const headers of [{}, { 'x-nokaru-step-up': 'guess' }, { 'x-nokaru-step-up': '0'.repeat(64), 'X-Forwarded-For': '203.0.113.9' }]) {
-      const res = await request().post('/api/auth/nokaru/step-up').set(as(u.token)).set(headers).send({ secret: TEST_PASSWORD });
-      expect(res.status).toBe(404);
-      expect(res.text).toBe('');
-    }
-    const anon = await request().post('/api/auth/nokaru/step-up').send({ secret: TEST_PASSWORD });
-    expect(anon.status).toBe(404);
-  });
-
-  it('a forged X-Forwarded-For on the PATCH doesn’t move the per-IP limiter: it counts the address Koa resolved', async () => {
-    // The client forges the leftmost entry; the trusted proxy appends the address it saw
-    const forged = '198.51.100.7';
-    const seen = '203.0.113.5';
-    const u = await member();
-    const g = await grantFor(u, { meals: 'none' }, CEILING);
-    await ageSessions(u);
-    const res = await request()
-      .patch(`/api/me/connected-apps/${g.documentId}`)
-      .set(as(u.token))
-      .set('X-Forwarded-For', `${forged}, ${seen}`)
-      .send({ areas: { meals: 'read' }, stepUp: { password: 'wrong-pass-forged' } });
-    expect(res.status).toBe(401);
-    // Counted, but never under the forged address
-    expect(await stepUpPasswordByIp.count(forged)).toBe(0);
-    expect(await stepUpPasswordByIp.count(seen)).toBe(1);
-    await stepUpPasswordByIp.reset(seen);
-    await stepUpPasswordByUser.reset(u.documentId);
   });
 
   it('the internal secret is compared in constant time and only the exact value passes', () => {

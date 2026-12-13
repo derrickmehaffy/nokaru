@@ -108,7 +108,6 @@ describe('write tools follow the scope and the levels (C1, req. 1 and 4)', () =>
   it.each([
     ['weights at read', { ...WRITE_ALL, weights: 'read' }, BOTH],
     ['weights at none', { ...WRITE_ALL, weights: 'none' }, BOTH],
-    ['a token without the write scope', WRITE_ALL, 'nokaru.read'],
     ['a legacy grant', null, 'nokaru.read'],
   ])('%s: log_weight is hidden, and called by name it changes nothing and isn’t counted', async (_name, areas, scope) => {
     const { raw, grantId } = await issue(alice, areas as Record<string, string> | null, scope);
@@ -118,6 +117,15 @@ describe('write tools follow the scope and the levels (C1, req. 1 and 4)', () =>
     expect(errorText(answer)).toMatch(/not found|unknown|tool/i);
     expect((await liveOf(WEIGHT, alice)).length).toBe(before);
     expect(await writesOf(grantId)).toHaveLength(0);
+  });
+
+  it('the token’s scopes don’t decide (mcp-one-connector.md §2): a read-only token sees and runs log_weight once the app turns weights to write', async () => {
+    const { raw, grantId } = await issue(alice, WRITE_ALL, 'nokaru.read');
+    expect((await listTools(raw)).map((t) => t.name)).toContain('log_weight');
+    const before = (await liveOf(WEIGHT, alice)).length;
+    ok(await call(raw, 'log_weight', { clientId: randomUUID(), kg: 64 }));
+    expect((await liveOf(WEIGHT, alice)).length).toBe(before + 1);
+    expect(await writesOf(grantId)).toHaveLength(1);
   });
 
   it('a downgrade in the app reaches a live token on its next call', async () => {
