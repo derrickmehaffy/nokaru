@@ -47,7 +47,7 @@ export const keptLiftRulesMiddleware =
     const data = context.params.data;
     if (!data) return next();
 
-    let ownerId: number | null = null;
+    let ownerId: number | null;
     let exerciseId: unknown;
     let self: string | undefined;
     if (context.action === 'create') {
