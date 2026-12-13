@@ -169,7 +169,12 @@ describe.each([
     await openDay();
     const header = screen.getByTestId('gym-header');
     expect(header.props.numberOfLines).toBe(2);
+    // At large text the title has the bar's whole width, the buttons under it (on the device, beside
+    // them it was "Session 1 · Wee.." on two lines); at 1× it shares the row
+    expect(flat(header).width).toBe(fontScale > 1.3 ? '100%' : undefined);
+    expect(flat(header).flex).toBe(fontScale > 1.3 ? undefined : 1);
     const bar = screen.getByTestId('gym-topbar');
+    expect(flat(bar).flexWrap).toBe(fontScale > 1.3 ? 'wrap' : undefined);
     expect(isInside(header, bar)).toBe(true);
     expect(isInside(screen.getByTestId('stop-signs-button'), bar)).toBe(true);
     // The only absolutely placed thing in the gym day is the rest dock (at the bottom, not resting

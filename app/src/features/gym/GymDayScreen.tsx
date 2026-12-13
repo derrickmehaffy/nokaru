@@ -552,6 +552,8 @@ function GymDay({
   // width in dp (752 dp at the default, 564 at "Larger"), and a fixed 600 dp breakpoint then gave
   // the inner screen the cover's single column.
   const { wide, listWidth } = paneLayout(width);
+  // The gym day's title on its own row above End workout and the shield (cover, large text).
+  const titleOwnRow = largeText && !wide;
   const insets = useSafeAreaInsets();
   // The rest bar is docked at the bottom, over the list (QA: a bar above the list pushed every row
   // down under the finger when a rest started, and a tap meant for the next set unticked the last
@@ -1916,7 +1918,13 @@ function GymDay({
             the content). Two panes use the whole width; one column stays centred. */}
         <View
           testID="gym-topbar"
-          style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8, minHeight: GYM_TARGET }, wide ? null : column]}
+          style={[
+            { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8, minHeight: GYM_TARGET },
+            // Large text on the cover: the title has the whole width (beside End workout and the
+            // shield it had ~120 dp, "Session 1 · Wee.." even on two lines); the buttons go under it.
+            titleOwnRow ? { flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 0 } : null,
+            wide ? null : column,
+          ]}
         >
           <Text
             accessibilityRole="header"
@@ -1925,7 +1933,7 @@ function GymDay({
             // Two lines, never cut ("Session 1 · W.." at 2.0, deep dive #6)
             numberOfLines={2}
             maxFontSizeMultiplier={1.6}
-            style={[title, { color: t.text, flex: 1 }]}
+            style={[title, { color: t.text }, titleOwnRow ? { width: '100%' } : { flex: 1 }]}
           >
             {headerText}
           </Text>
