@@ -57,23 +57,15 @@ done
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-# @swc/core refuses a group-writable native-binding cache, and a TMPDIR on disk (.scratch/) is
-# group-writable: unless the caller set one, its small cache (~11 MB) goes in a private folder
-# (COMMON §5).
-if [ -z "${SWC_NATIVE_BINDING_CACHE:-}" ]; then
-  SWC_NATIVE_BINDING_CACHE="/tmp/claude-$(id -u)/swc-native"
-  export SWC_NATIVE_BINDING_CACHE
-  (umask 077 && mkdir -p "$SWC_NATIVE_BINDING_CACHE")
-  # /tmp is shared: use the folders only if they're real directories of ours, never a symlink or
-  # something another user made first (SWC loads native code from there).
-  for d in "${SWC_NATIVE_BINDING_CACHE%/*}" "$SWC_NATIVE_BINDING_CACHE"; do
-    if [ -L "$d" ] || [ ! -d "$d" ] || [ "$(stat -c %u "$d")" != "$(id -u)" ]; then
-      echo "ready-for-qa: $d isn't a directory of yours: set SWC_NATIVE_BINDING_CACHE to a private folder" >&2
-      exit 1
-    fi
-    chmod 700 "$d"
-  done
-fi
+# shellcheck source=SCRIPTDIR/lib/machine.sh
+. "$script_dir/lib/machine.sh"
+# One heavy job at a time, machine-wide (COMMON §5): wait for <main checkout>/.scratch/heavy.lock,
+# the lock `flock … heavy.lock <cmd>` takes, then run again under it. Under that flock already, it
+# goes straight on.
+main="$(nokaru_main_checkout "$root")" || { echo "ready-for-qa: can't find the main checkout of $root" >&2; exit 1; }
+nokaru_heavy_lock "${NOKARU_HEAVY_LOCK:-$main/.scratch/heavy.lock}" ready-for-qa "$BASH" "$script_dir/ready-for-qa.sh" "$@"
+# SWC's native cache: a private folder in /tmp unless the caller set one (scripts/lib/machine.sh)
+nokaru_swc_cache ready-for-qa || exit 1
 
 timeout_s="${READY_FOR_QA_TIMEOUT:-900}"
 full_timeout_s="${READY_FOR_QA_FULL_TIMEOUT:-1500}"
