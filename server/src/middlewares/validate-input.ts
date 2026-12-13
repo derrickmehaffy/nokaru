@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window';
 import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
 import { plainText } from '../services/off';
 
 /** The shared contract schema of each per-user type's input. */
@@ -16,6 +16,7 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::day-off.day-off': DayOffInput,
   'api::sleep-night.sleep-night': SleepNightInput,
   'api::body-measurement.body-measurement': BodyMeasurementInput,
+  'api::kept-lift.kept-lift': KeptLiftInput,
   'api::workout-session.workout-session': WorkoutSessionInput,
   'api::gym.gym': GymInput,
   'api::check-in.check-in': CheckInInput,

@@ -93,6 +93,8 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   'api::sleep-night.sleep-night': 'health_connect',
   // body-measurements.md §3: its own area, so a grant without `body` reads no row
   'api::body-measurement.body-measurement': 'body',
+  // gym.md "Kept lifts": the gym area (get_gym lists them, read-only)
+  'api::kept-lift.kept-lift': 'gym',
   // mcp-live-gym.md §2–§3: the gym area, and only on the gym connector's wording (CONSENT_GATED_UIDS)
   [LIVE_SESSION]: 'gym',
   [LIVE_COMMAND]: 'gym',
