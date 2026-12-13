@@ -65,3 +65,8 @@ it('lists primary first, then secondary, each in the shared display order', () =
   expect(musclesSpoken(m)).toBe('Muscles worked: mainly Back, Chest, Quads; also Front shoulders, Rear shoulders, Biceps, Triceps, Glutes, Inner thighs');
   expect(musclesSpoken(sessionMuscles([set('seated-leg-curl')]))).toBe('Muscles worked: mainly Hamstrings');
 });
+
+it('names the four groups added with the lift catalogue', () => {
+  const m = { primary: ['side_shoulders', 'calves'], secondary: ['lower_back', 'forearms'] } as const;
+  expect(musclesLine({ primary: [...m.primary], secondary: [...m.secondary] })).toBe('Side shoulders · Calves · Lower back · Forearms');
+});

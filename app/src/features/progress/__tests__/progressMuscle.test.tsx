@@ -149,7 +149,13 @@ describe("Progress › This week's sets", () => {
     expect(bars()).toEqual(['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps']);
     expect(screen.getByTestId('muscle-bar-back').props.accessibilityLabel).toBe('Back, 8 sets. Shows the exercises');
     await fireEvent.press(screen.getByTestId('muscle-sets-all'));
-    expect(bars()).toEqual(['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'inner_thighs']);
+    // Zeros last, in the shared display order: the four groups added with the lift catalogue
+    expect(bars()).toEqual([
+      'back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'inner_thighs',
+      'lower_back', 'side_shoulders', 'forearms', 'calves',
+    ]);
+    expect(screen.getByTestId('muscle-bar-side_shoulders').props.accessibilityLabel).toBe('Side shoulders, 0 sets. Shows the exercises');
+    expect(screen.getByTestId('muscle-bar-lower_back')).toHaveTextContent('Lower back', { exact: false });
     expect(screen.getByTestId('muscle-bar-glutes').props.accessibilityLabel).toBe('Glutes, 2 sets. Shows the exercises');
   });
 
@@ -158,7 +164,7 @@ describe("Progress › This week's sets", () => {
     setDims({ width: WIDE_BREAKPOINT + 100 });
     await renderProgress();
     expect(screen.getAllByTestId('muscle-sets')).toHaveLength(1);
-    expect(bars()).toHaveLength(10);
+    expect(bars()).toHaveLength(14);
     expect(screen.queryByTestId('muscle-sets-all')).toBeNull();
     expect(screen.getByTestId('muscle-bar-quads').props.accessibilityState).toMatchObject({ disabled: true });
   });

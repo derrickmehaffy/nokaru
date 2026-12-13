@@ -45,15 +45,19 @@ export const muscleCopy = {
 
 export const GROUP_LABEL: Record<MuscleGroup, string> = {
   back: 'Back',
+  lower_back: 'Lower back',
   chest: 'Chest',
   front_shoulders: 'Front shoulders',
+  side_shoulders: 'Side shoulders',
   rear_shoulders: 'Rear shoulders',
   biceps: 'Biceps',
   triceps: 'Triceps',
+  forearms: 'Forearms',
   quads: 'Quads',
   glutes: 'Glutes',
   hamstrings: 'Hamstrings',
   inner_thighs: 'Inner thighs',
+  calves: 'Calves',
   core: 'Core',
 };
 

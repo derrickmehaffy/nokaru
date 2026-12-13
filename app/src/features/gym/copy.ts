@@ -729,15 +729,19 @@ export const copy = {
   // App copy, new for sign-off: spoken, the groups drawn light ("also Biceps, Rear shoulders").
   'muscles.a11y.secondary': 'also {list}',
   'muscle.back': 'Back',
+  'muscle.lower_back': 'Lower back',
   'muscle.chest': 'Chest',
   'muscle.front_shoulders': 'Front shoulders',
+  'muscle.side_shoulders': 'Side shoulders',
   'muscle.rear_shoulders': 'Rear shoulders',
   'muscle.biceps': 'Biceps',
   'muscle.triceps': 'Triceps',
+  'muscle.forearms': 'Forearms',
   'muscle.quads': 'Quads',
   'muscle.glutes': 'Glutes',
   'muscle.hamstrings': 'Hamstrings',
   'muscle.inner_thighs': 'Inner thighs',
+  'muscle.calves': 'Calves',
   // App copy, new for sign-off: Settings › Gym, the figure's body (a display preference, bodyFigureSetting.ts).
   'settings.bodyFigure': 'Body figure',
   // App copy, new for sign-off: under it.
