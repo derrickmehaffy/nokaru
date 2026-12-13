@@ -83,11 +83,14 @@ const nowLine = () => screen.getByTestId('gym-now').props.children as string;
 const deadliftName = liftInfo(DEADLIFT)!.name;
 
 describe('"Add a lift"', () => {
-  it('is there only while the server takes added lifts (the route’s switch)', async () => {
+  it('is not there while the server doesn’t take added lifts (the route’s switch off)', async () => {
     saveDraft(week2());
-    const off = await openDay(false);
+    await openDay(false);
     expect(screen.queryByTestId('add-lift')).toBeNull();
-    off.unmount();
+  });
+
+  it('is there with the switch on', async () => {
+    saveDraft(week2());
     await openDay(true);
     expect(within(screen.getByTestId('add-lift')).getByText(copy['lift.add.row'])).toBeTruthy();
   });
