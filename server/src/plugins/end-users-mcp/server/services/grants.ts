@@ -118,6 +118,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         connector?: McpConnector;
         /** The app's versions for the screen shown (registry.consentWording), else the plugin's. */
         wording?: ConsentWording | null;
+        /** A plain consent's one version (registry.plainConsent, mcp-one-connector.md §2): it wins. */
+        plainWording?: string | null;
       },
       now = new Date()
     ) {
@@ -137,8 +139,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         areas,
         ceiling: areas,
         lastUsedAt: now,
-        consentVersion:
-          connector === 'gym'
+        consentVersion: input.plainWording
+          ? input.plainWording
+          : connector === 'gym'
             ? CONSENT_GYM_WORDING_VERSION
             : !areas
               ? CONSENT_WORDING_VERSION
