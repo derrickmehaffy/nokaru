@@ -153,7 +153,7 @@ async function finishSlot(slot: string) {
 }
 
 describe('H. two panes at 752', () => {
-  it('both panes show: every row on the left, the current exercise and Finish and save on the right', async () => {
+  it('both panes show: every row and End workout on the left, the current exercise on the right', async () => {
     await openDay();
     const list = screen.getByTestId('gym-day-list');
     const pane = screen.getByTestId('gym-pane');
@@ -164,11 +164,17 @@ describe('H. two panes at 752', () => {
       expect(isInside(screen.getByTestId(id), list)).toBe(true);
     }
     expect(screen.getAllByTestId(/^machine-/).map((c) => c.props.testID)).toEqual(SLOT_IDS.map((s) => `machine-${s}`));
-    // Right: the current exercise expanded, then Finish and save.
+    // Right: the current exercise expanded, and nothing under it (owner feedback 2026-12-07: End
+    // workout there read as "finish this machine").
     expect(paneShows()).toBe('leg-press');
     expect(isInside(screen.getByTestId('weight-leg-press'), pane)).toBe(true);
-    expect(isInside(screen.getByTestId('finish-save'), pane)).toBe(true);
-    expect(isInside(screen.getByTestId('discard'), pane)).toBe(true);
+    expect(isInside(screen.getByTestId('finish-save'), pane)).toBe(false);
+    expect(isInside(screen.getByTestId('discard'), pane)).toBe(false);
+    expect(screen.queryByTestId('gym-pane-footer')).toBeNull();
+    // End workout at the end of the left list, after the finisher, then Discard; and in the top bar.
+    const ids = (list.children as El[])[0].children.filter((c): c is El => typeof c === 'object').map((c) => String(c.props.testID));
+    expect(ids.slice(ids.indexOf('finisher-card'))).toEqual(['finisher-card', 'finish-save', 'discard', 'readiness-open']);
+    expect(isInside(screen.getByTestId('end-workout'), screen.getByTestId('gym-topbar'))).toBe(true);
     expect(screen.queryByTestId('weight-chest-press')).toBeNull();
   });
 
@@ -366,5 +372,45 @@ describe('sheets on the cover', () => {
     await fireEvent.press(screen.getByTestId('more-close-leg-press'));
     expect(bg().props.importantForAccessibility).toBe('auto');
     expect(screen.getByTestId('finish-save')).toBeOnTheScreen();
+  });
+});
+
+describe('End workout in the top bar (owner feedback 2026-12-07: "Finish" under the card read as "finish this machine")', () => {
+  it.each([
+    ['cover 360', COVER],
+    ['inner 752', INNER],
+  ] as const)('%s: a 56 dp text button between the title and the stop signs; it asks first, and ends and saves the session', async (_n, size) => {
+    setDims({ ...size, fontScale: 1 });
+    await openDay();
+    const bar = screen.getByTestId('gym-topbar');
+    const button = screen.getByTestId('end-workout');
+    expect(isInside(button, bar)).toBe(true);
+    const order = descendants(bar).map((d) => String(d.props.testID ?? '')).filter((id) => ['gym-header', 'end-workout', 'stop-signs-button'].includes(id));
+    expect(order).toEqual(['gym-header', 'end-workout', 'stop-signs-button']);
+    expect(button.props.accessibilityRole).toBe('button');
+    expect(button.props.accessibilityLabel).toBe('End workout');
+    expect(button).toHaveTextContent('End workout', { exact: true });
+    expect(flat(button)).toMatchObject({ minHeight: 56, minWidth: 56, flexShrink: 0 });
+    // Same action as the list's End workout: sets are left, so it asks in the app's own sheet.
+    await fireEvent.press(button);
+    const panel = screen.getByTestId('finish-confirm-panel');
+    expect(within(panel).getByText(/sets? left\. End workout anyway\?$/)).toBeOnTheScreen();
+    await fireEvent.press(within(panel).getByRole('button', { name: 'Keep going' }));
+    expect(screen.queryByTestId('finish-confirm-panel')).toBeNull();
+    expect(loadDraft()).not.toBeNull();
+    await fireEvent.press(screen.getByTestId('end-workout'));
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: 'End workout' }));
+    await advance(0);
+    expect(loadDraft()).toBeNull();
+    expect(screen.queryByTestId('end-workout')).toBeNull();
+  });
+
+  it('at 200% text on the cover its words stay whole: the title gives way', async () => {
+    setDims({ ...COVER, fontScale: 2 });
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
+    await openDay();
+    expectNoClipping(screen.getByTestId('end-workout'));
+    expect(flat(screen.getByTestId('end-workout')).flexShrink).toBe(0);
+    expect(flat(screen.getByTestId('gym-header')).flex).toBe(1);
   });
 });

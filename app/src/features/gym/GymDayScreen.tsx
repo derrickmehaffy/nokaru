@@ -263,7 +263,7 @@ export interface GymDayScreenProps {
   db: Db;
   /** Called after the summary's Done, or after discarding. */
   onDone?: () => void;
-  /** After Finish saved the session: the host shows its review (SessionReview) instead of the summary. */
+  /** After End workout saved the session: the host shows its review (SessionReview) instead of the summary. */
   onSaved?: (clientId: string) => void;
   /** "Back" from the readiness check or the held screen; defaults to onDone. */
   onExit?: () => void;
@@ -558,9 +558,9 @@ function GymDay({
   // one). The list keeps room for it under its last item at all times, rested or not, so neither
   // the rows nor the scroll's end move when a rest starts or ends. The room only ever grows: the
   // dock's measured height replaces the estimate when it's taller, and is never given back.
-  // At 600 dp and up the dock is the right pane's footer: the rest bar (while resting) over Finish
-  // and save, which is always there (QA: a long card left Finish 11 dp above the gesture bar). Each
-  // layout keeps its own measure, so a fold doesn't carry the footer's room into the one column.
+  // At 600 dp and up the dock is the right pane's footer: the rest bar, while resting (End workout is
+  // in the top bar and at the end of the list, owner feedback 2026-12-07). Each layout keeps its own
+  // measure, so a fold doesn't carry the footer's room into the one column.
   const [dockMeasured, setDockMeasured] = useState({ column: 0, pane: 0 });
   const dockKey = wide ? 'pane' : 'column';
   // Two panes narrower than their full width (a larger Display size): the list's rows take the
@@ -1232,7 +1232,7 @@ function GymDay({
     onSaved?.(d.clientId);
   };
 
-  // Finish polls once for voice commands first (at most a few seconds), so a set said just before
+  // End workout polls once for voice commands first (at most a few seconds), so a set said just before
   // is in the save. Without voice logging it's as before, at once.
   const finishing = useRef(false);
   const finish = () => {
@@ -1547,7 +1547,7 @@ function GymDay({
     />
   );
   // The optional core and stretch extra, collapsed under the finisher: a way into its own screen,
-  // never a step of the day (not in Finish, the sets left, the save, the review or the live snapshot).
+  // never a step of the day (not in End workout, the sets left, the save, the review or the live snapshot).
   const extraRow = onOpenExtra ? <ExtraRow stacked={narrowPanes} onPress={onOpenExtra} /> : null;
   // Out of the list's flow: absolutely placed at the bottom of the frame (which ends above the
   // navigation bar), over the end of the list.
@@ -1560,6 +1560,9 @@ function GymDay({
     paddingBottom: DOCK_PAD,
     backgroundColor: t.gymBg,
   };
+  // End workout (owner feedback 2026-12-07: an always-there "Finish" under the open card, and in the
+  // inner screen's footer, read as "finish this machine"). The full-width button is at the end of the
+  // list, after the last exercise and the finisher; the top bar has a compact one (EndWorkoutTop).
   const finishButton = (
     <GymButton testID="finish-save" primary icon="check_circle" label={copy['lift.finish']} onPress={finish} />
   );
@@ -1580,21 +1583,21 @@ function GymDay({
       </View>
     </View>
   ) : null;
-  // The right pane's footer (600 dp and up): the rest bar while resting, over Finish and save.
-  const paneFooter = (
-    <View testID="gym-pane-footer" onLayout={onDockLayout} style={[dockStyle, { gap: 8 }]}>
-      {!draft.rest ? null : narrowPanes ? (
+  // The right pane's footer (600 dp and up): the rest bar, while resting.
+  const paneFooter = !draft.rest ? null : (
+    <View testID="gym-pane-footer" onLayout={onDockLayout} style={dockStyle}>
+      {narrowPanes ? (
         <CompactRestBar rest={draft.rest} onAdd={addRest} onSkip={endRest} inPane />
       ) : (
         <RestBar rest={draft.rest} onSub={subRest} onAdd={addRest} onSkip={endRest} inPane />
       )}
-      {finishButton}
     </View>
   );
+  // After End workout at the end of the list (at 600 dp and up, of the left pane): Discard and the
+  // readiness link.
   const finishBlock = (
     <>
-      {wide ? null : finishButton}
-      {/* A small text link, lighter than Finish and set apart from it (as Workout done's Discard),
+      {/* A small text link, lighter than End workout and set apart from it (as Workout done's Discard),
           still a 48 dp target; it asks first, in the sheet below. */}
       <Pressable
         ref={discardLink}
@@ -1927,6 +1930,7 @@ function GymDay({
           </Text>
           {/* The day's one screen-reader stop for the stop signs (the strip's link is hidden from
               it), with the calm line as its hint. */}
+          <EndWorkoutTop onPress={finish} />
           <StopSignsIconButton hint={copy['stop.summary']} />
         </View>
         {/* What you're on, one line that never scrolls away: "Goblet squat · Set 1 of 3". Always laid
@@ -1943,8 +1947,8 @@ function GymDay({
           </Text>
         </View>
         {/* Gym density H: at 600 dp and up, two panes. The list of rows on the left (a tap selects
-            one), the selected exercise on the right under the rest bar, then Finish and save. Each
-            pane scrolls on its own. The cover keeps one column. */}
+            one) and End workout at their end, the selected exercise on the right over the rest bar.
+            Each pane scrolls on its own. The cover keeps one column. */}
         {wide ? (
           <View testID="gym-panes" style={{ flex: 1, flexDirection: 'row', gap: PANE_GAP, paddingHorizontal: PANE_PAD }}>
             <ScrollView
@@ -1962,11 +1966,13 @@ function GymDay({
               })}
               {finisherRow}
               {extraRow}
+              {finishButton}
+              {finishBlock}
             </ScrollView>
             <View testID="gym-pane" style={{ flex: 1 }}>
               {/* A new selection starts at the top of the pane (keyed on it). Room for the footer
-                  (the rest bar and Finish and save) under the last item at all times, so a rest
-                  never moves the card and nothing hides under the footer. */}
+                  (the rest bar) under the last item at all times, so a rest never moves the card
+                  and nothing hides under the footer. */}
               <ScrollView
                 key={expanded ?? 'none'}
                 testID="gym-pane-scroll"
@@ -1975,7 +1981,6 @@ function GymDay({
                 contentContainerStyle={{ paddingTop: 8, gap: 12, paddingBottom: dockRoom + PANE_BOTTOM }}
               >
                 {card}
-                {finishBlock}
               </ScrollView>
               {paneFooter}
             </View>
@@ -2010,6 +2015,9 @@ function GymDay({
               })}
               {pageOnly ? null : finisherRow}
               {pageOnly ? null : extraRow}
+              {/* With one exercise at a time the list is only the open card, so its end is right
+                  under it: End workout is left out there (the top bar has it) until every row shows. */}
+              {pageOnly ? null : finishButton}
               {finishBlock}
             </ScrollView>
             {restDock}
@@ -2224,12 +2232,12 @@ const KEYBOARD_SETTLE_IDLE_MS = 120;
  * large text, the words under the time too; then the dock's own padding and the bottom inset.
  * A guess on the high side; the measured height replaces it once it's larger (see GymDay).
  */
-/** The right pane's footer before it has been measured: the rest dock plus Finish and save (64 dp, its words one line). */
+/** The right pane's footer before it has been measured: the rest bar. */
 export function paneFooterEstimate(fontScale: number, bottomInset: number, width = Infinity, music = false): number {
   // Narrower than full width, the pane's rest bar is the one-row bar.
   const compact = paneLayout(width).listWidth < LIST_PANE_DP;
   const bar = compact ? restDockEstimate(fontScale, bottomInset, music) : restBarEstimate(fontScale, bottomInset, music);
-  return bar + 8 + Math.ceil(Math.max(64, 24 * fontScale + 16));
+  return bar;
 }
 
 /** The full rest bar (the inner pane's footer, or the cover's bar opened): the 88 time, the words and buttons. */
@@ -2741,6 +2749,36 @@ function FoldRow({ names, open, largeText, onToggle }: { names: string[]; open: 
         {fmt('lift.fold', { n, names: list })}
       </Text>
       <Icon testID="fold-done-chevron" name={open ? 'expand_less' : 'expand_more'} size={22} color={t.muted} />
+    </Pressable>
+  );
+}
+
+/**
+ * End workout in the gym day's top bar (owner feedback 2026-12-07): a compact text button, a 56 dp
+ * target (gym mode). It never shrinks: at large text the header's one line gives way. The same action as the button at the end of the list:
+ * the voice poll, then the sets-left confirm.
+ */
+function EndWorkoutTop({ onPress }: { onPress: () => void }) {
+  const { t } = useTheme();
+  return (
+    <Pressable
+      testID="end-workout"
+      accessibilityRole="button"
+      accessibilityLabel={copy['lift.finish']}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        minWidth: GYM_TARGET,
+        flexShrink: 0,
+        justifyContent: 'center',
+        paddingHorizontal: 12,
+        borderRadius: radii.md,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <Text maxFontSizeMultiplier={1.6} style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>
+        {copy['lift.finish']}
+      </Text>
     </Pressable>
   );
 }

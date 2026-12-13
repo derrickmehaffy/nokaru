@@ -265,7 +265,7 @@ describe.each([
   it('is scrolled to sit above the keyboard when it opens', async () => {
     jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
     await openDay();
-    if (wide) await layout(dockId, 0, 150); // the footer (Finish and save), under the keyboard
+    // At 752 no footer while not resting (End workout is in the top bar and the left list).
     // The field at 550–606. Android's keyboard height (300) leaves out the navigation bar under it
     // (48), and the list ends above the bar (the frame pads it): the keyboard leaves 0–400 of the
     // list, less 8 dp of room.
@@ -291,7 +291,6 @@ describe.each([
   it("is checked again when Android's own scroll lands after ours, only just after the keyboard opens", async () => {
     jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
     await openDay();
-    if (wide) await layout(dockId, 0, 150);
     await focusWeight(250);
     await keyboardShow(300);
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 214, animated: true });

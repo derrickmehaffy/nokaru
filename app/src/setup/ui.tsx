@@ -3,7 +3,7 @@
  * Setup2-inner). Heights are minimums so 200% font scale grows them; touch
  * targets are ≥48 dp; selection always shows an icon as well as colour.
  */
-import { type ReactNode } from 'react';
+import { type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Units } from '@nokaru/shared';
@@ -45,11 +45,14 @@ export function SetupScreen({
   actions,
   aside,
   testID,
+  scrollRef,
 }: {
   children: ReactNode;
   actions: ReactNode;
   aside?: ReactNode;
   testID?: string;
+  /** The scroll, for a step that brings a field into view (step 1's "Still to answer"). */
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
@@ -63,6 +66,8 @@ export function SetupScreen({
   const column = (
     <View style={{ flex: 1 }}>
       <ScrollView
+        ref={scrollRef}
+        testID="setup-scroll"
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[

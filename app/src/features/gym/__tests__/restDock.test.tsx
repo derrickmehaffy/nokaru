@@ -163,19 +163,20 @@ describe.each([
 ] as const)('%s: a rest never moves the list', (_n, size, wide) => {
   beforeEach(() => setDims({ ...size, fontScale: 1 }));
 
-  // The next set's ✓ (QA's case), the next exercise, the set ticked, and Finish and save. At 600 dp
-  // and up Finish and save is in the pane's footer, anchored at the bottom (checked on its own).
-  const watched = ['toggle-leg-press-1', 'toggle-leg-press-0', 'row-chest-press', ...(wide ? [] : ['finish-save']), 'finisher-card'];
-  // The dock: the rest dock on the cover (only while resting), the pane's footer at 752 (always).
+  // The next set's ✓ (QA's case), the next exercise, the set ticked, and End workout (at the end of
+  // the list; at 600 dp and up, of the left one).
+  const watched = ['toggle-leg-press-1', 'toggle-leg-press-0', 'row-chest-press', 'finish-save', 'finisher-card'];
+  // The dock: the rest dock on the cover, the pane's footer at 752 (each only while resting).
   const dockId = wide ? 'gym-pane-footer' : 'rest-dock';
   // The frame pads the bottom inset (as #534's frames): the dock and its room don't count it.
   const estimateAt = (fs: number) => (wide ? paneFooterEstimate : restDockEstimate)(fs, 0);
-  /** At 752, Finish and save is the footer's last child; the footer is pinned to the pane's bottom. */
+  /** At 752, End workout is in the left list, not the footer; the footer is pinned to the pane's bottom. */
   const expectFinishPinned = () => {
     if (!wide) return;
-    const footer = screen.getByTestId('gym-pane-footer');
-    const kids = (footer.children as El[]).filter((c) => typeof c === 'object');
-    expect(isInside(screen.getByTestId('finish-save'), kids[kids.length - 1])).toBe(true);
+    expect(isInside(screen.getByTestId('finish-save'), screen.getByTestId('gym-day-list'))).toBe(true);
+    const footer = screen.queryByTestId('gym-pane-footer');
+    if (!footer) return;
+    expect(isInside(screen.getByTestId('finish-save'), footer)).toBe(false);
     expect(flat(footer)).toMatchObject({ position: 'absolute', bottom: 0 });
   };
 
@@ -333,34 +334,37 @@ describe('the advance after a rest keeps what is on screen in place (PR 2)', () 
   });
 });
 
-describe('QA: Finish and save stays in view on the inner screen, however long the card', () => {
-  it('at 752 with a long card: the footer holds Finish and save, outside the scrolling content, with constant room under the card', async () => {
+describe('End workout on the inner screen (owner feedback 2026-12-07), however long the card', () => {
+  it('at 752 with a long card: End workout in the top bar and the left list; the footer is the rest bar only, with constant room under the card', async () => {
     setDims({ ...INNER, fontScale: 1 });
     await openDay();
     // A long card: the setup open (first time), a warm-up set, and two optional sets added.
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     expect(screen.getAllByTestId(/^toggle-leg-press-\d+$/).length).toBeGreaterThanOrEqual(3);
-    const footer = screen.getByTestId('gym-pane-footer');
-    expect(flat(footer)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 });
+    expect(screen.queryByTestId('gym-pane-footer')).toBeNull();
     expect(flat(screen.getByTestId('gym-day')).paddingBottom).toBe(BOTTOM_INSET);
-    expect(isInside(screen.getByTestId('finish-save'), footer)).toBe(true);
-    expect(isInside(footer, screen.getByTestId('gym-pane-scroll'))).toBe(false);
-    expect(isInside(footer, screen.getByTestId('gym-pane'))).toBe(true);
-    // Discard and the readiness link stay at the end of the scroll; there's one Finish and save.
-    expect(isInside(screen.getByTestId('discard'), screen.getByTestId('gym-pane-scroll'))).toBe(true);
+    expect(isInside(screen.getByTestId('end-workout'), screen.getByTestId('gym-topbar'))).toBe(true);
+    expect(isInside(screen.getByTestId('finish-save'), screen.getByTestId('gym-day-list'))).toBe(true);
+    // Discard and the readiness link follow it in the left list; one End workout there.
+    expect(isInside(screen.getByTestId('discard'), screen.getByTestId('gym-day-list'))).toBe(true);
     expect(screen.getAllByTestId('finish-save')).toHaveLength(1);
-    // The scroll keeps room for the whole footer (bar and Finish), rested or not.
+    // The pane's scroll keeps room for the rest bar, rested or not.
     const room = listContent(true).paddingBottom;
     expect(room).toBe(paneFooterEstimate(1, 0) + 24);
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    const footer = screen.getByTestId('gym-pane-footer');
+    expect(flat(footer)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 8 });
     expect(isInside(screen.getByTestId('rest-panel'), footer)).toBe(true);
+    expect(isInside(footer, screen.getByTestId('gym-pane-scroll'))).toBe(false);
+    expect(isInside(footer, screen.getByTestId('gym-pane'))).toBe(true);
+    expect(isInside(screen.getByTestId('finish-save'), footer)).toBe(false);
     expect(listContent(true).paddingBottom).toBe(room);
     await fireEvent(screen.getByTestId('rest-skip'), 'longPress');
     expect(listContent(true).paddingBottom).toBe(room);
-    expect(isInside(screen.getByTestId('finish-save'), screen.getByTestId('gym-pane-footer'))).toBe(true);
+    expect(screen.queryByTestId('gym-pane-footer')).toBeNull();
   });
 
-  it('the cover keeps Finish and save at the end of the list', async () => {
+  it('the cover keeps End workout at the end of the list', async () => {
     setDims({ ...COVER, fontScale: 1 });
     await openDay();
     expect(screen.queryByTestId('gym-pane-footer')).toBeNull();

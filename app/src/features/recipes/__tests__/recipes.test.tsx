@@ -107,12 +107,13 @@ afterEach(() => {
 });
 
 describe('Recipes tab', () => {
-  it('lists the recipes with their numbers and whether they fit today', async () => {
+  it('lists the recipes with their numbers, and which go over today', async () => {
     await renderRouter(routes, { initialUrl: '/' });
     expect(await screen.findByText('Protein oats')).toBeOnTheScreen();
     expect(screen.getByText('5 min · 400 kcal · 35 g protein')).toBeOnTheScreen();
     expect(screen.getByText('2,000 kcal and 150 g protein left today')).toBeOnTheScreen();
-    expect(screen.getByText('Fits')).toBeOnTheScreen();
+    // Only the exception shows on a row (deep dive #9)
+    expect(screen.queryByText('Fits')).toBeNull();
     expect(screen.getByText('Over by 500 kcal')).toBeOnTheScreen();
   });
 

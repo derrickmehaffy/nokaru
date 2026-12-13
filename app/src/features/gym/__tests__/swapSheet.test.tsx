@@ -407,7 +407,7 @@ describe('no options left', () => {
     expect(loadDraft()).toMatchObject({ busy: [], exercises: { 'leg-press': { exercise: 'box-squat-bw' } } });
     expect(setsLeft(loadDraft()!)).toBe(before);
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${before} sets left. Finish anyway?`)).toBeOnTheScreen();
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${before} sets left. End workout anyway?`)).toBeOnTheScreen();
   });
 });
 

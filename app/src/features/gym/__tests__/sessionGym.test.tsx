@@ -381,14 +381,11 @@ describe('the Move card', () => {
     session(3, d.clientId);
     deleteGym(db, gone.clientId);
     await openMove();
-    expect(screen.getAllByTestId('move-recent-gym').map((r) => r.props.children)).toEqual([
-      'Downtown',
-      'No gym set',
-      'A gym you removed',
-    ]);
+    // A session with no gym has no gym line (UX deep dive 2026-12-07: no "No gym set")
+    expect(screen.getAllByTestId('move-recent-gym').map((r) => r.props.children)).toEqual(['Downtown', 'A gym you removed']);
   });
 
-  it("a session from another device whose gym isn't pulled yet reads \"No gym set\" until the gyms pull completes", async () => {
+  it("a session from another device whose gym isn't pulled yet has no gym line until the gyms pull completes", async () => {
     db.delete(syncState).run();
     // A pulled session naming a gym documentId this device hasn't seen.
     db.insert(workoutSessions)
@@ -407,7 +404,7 @@ describe('the Move card', () => {
       } as typeof workoutSessions.$inferInsert)
       .run();
     await openMove();
-    expect(screen.getByTestId('move-recent-gym')).toHaveTextContent('No gym set');
+    expect(screen.queryByTestId('move-recent-gym')).toBeNull();
     // The gyms pull completes (it brings the gym): the row names it.
     const { notifySessionsChanged } = jest.requireActual<typeof import('../data')>('../data');
     await act(async () => {
@@ -576,7 +573,7 @@ describe('the logger', () => {
       .reduce((n, e) => n + e.sets.filter((s) => !s.warmup).length, 0);
     expect(expected).toBeGreaterThan(0);
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${expected} sets left. Finish anyway?`)).toBeOnTheScreen();
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${expected} sets left. End workout anyway?`)).toBeOnTheScreen();
   });
 
   it('the review shows the slot not possible here as "Skipped", in words, with no icon or colour', async () => {
@@ -1000,7 +997,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(todayGym()).toHaveTextContent('Downtown');
   });
 
-  it("while a session is open it reads Resume and that session's gym, with no next-session line, and opens Move", async () => {
+  it("while a session is open it reads Resume and that session's gym, with no next-session line, and opens the session (deep dive #1)", async () => {
     addGym('Downtown', { isDefault: true });
     const h = addGym('Hotel', { preset: 'hotel' });
     await openMove();
@@ -1014,7 +1011,10 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(within(card()).queryByTestId('today-next-line')).toBeNull();
     expect(within(card()).queryByTestId('today-gym')).toBeNull();
     await fireEvent.press(card());
-    expect(screen).toHavePathname('/move');
+    // The session itself, not Move's second Resume
+    expect(screen).toHavePathname('/gym/day');
+    expect(await screen.findByTestId('gym-day')).toBeOnTheScreen();
+    expect(screen.queryByTestId('plan-preview')).toBeNull();
   });
 
   it('before the readiness check, or while the plan is held, only the way in: no next-session line, no gym', async () => {
