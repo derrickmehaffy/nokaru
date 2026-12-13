@@ -938,6 +938,10 @@ export const copy = {
   'lift.menu.removeToday.logged': 'A set is logged, so this lift stays in today’s session.',
   // App copy, new for sign-off: the group names with no gym chosen ("At this gym")
   'picker.gym.none': 'this gym',
+  // App copy, new for sign-off: from "Add it?" back to the list, the search kept (QA 1 on #773)
+  'picker.back': 'Back to the list',
+  // App copy, new for sign-off: a "Not set up" row's spoken label ends with this (QA 1 on #773)
+  'picker.a11y.notSetUp': '{label}, not set up at {gym}',
   // App copy, new for sign-off: "{equipment}" joining two families ("a barbell and a rack")
   'picker.addEquip.and': '{a} and {b}',
 } as const;

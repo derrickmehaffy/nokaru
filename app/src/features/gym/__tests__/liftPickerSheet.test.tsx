@@ -84,6 +84,24 @@ describe('Add a lift', () => {
     expect(onAdd).not.toHaveBeenCalled();
   });
 
+  it('Back to the list leaves "Add it?" with the search kept', async () => {
+    await open({ equipment: PRESETS.bodyweight });
+    await fireEvent.changeText(screen.getByTestId('picker-search'), 'deadlift barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
+    await fireEvent.press(screen.getByTestId('picker-addEquip-back'));
+    expect(screen.queryByTestId('picker-addEquip')).toBeNull();
+    expect(screen.getByTestId('picker-search').props.value).toBe('deadlift barbell');
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it('a "Not set up" row says so when spoken', async () => {
+    await open({ equipment: PRESETS.bodyweight });
+    const d = liftInfo('barbell-deadlift')!;
+    const said = fmt('picker.a11y.lift', { lift: d.name, area: copy['picker.area.glutes-hips'], equipment: d.equipment });
+    expect(screen.getByTestId('picker-lift-barbell-deadlift').props.accessibilityLabel).toBe(fmt('picker.a11y.notSetUp', { label: said, gym: 'Northside' }));
+  });
+
   it('with no gym nothing is asked, and the groups say "this gym"', async () => {
     await open({ equipment: PRESETS.bodyweight, gymName: null });
     expect(screen.getByText(fmt('picker.group.notSetUp', { gym: copy['picker.gym.none'] }))).toBeTruthy();

@@ -76,7 +76,10 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, onP
       key={l.id}
       testID={`picker-lift-${l.id}`}
       accessibilityRole="button"
-      accessibilityLabel={fmt('picker.a11y.lift', { lift: l.name, area: copy[areaKey(l.bodyArea)], equipment: l.equipment })}
+      accessibilityLabel={(() => {
+        const said = fmt('picker.a11y.lift', { lift: l.name, area: copy[areaKey(l.bodyArea)], equipment: l.equipment });
+        return setUp ? said : fmt('picker.a11y.notSetUp', { label: said, gym });
+      })()}
       onPress={() => pick(l, setUp)}
       style={({ pressed }) => ({
         minHeight: GYM_TARGET,
@@ -102,6 +105,7 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, onP
           </Text>
           <GymButton testID="picker-addEquip-yes" primary label={fmt('picker.addEquip.yes', { gym })} onPress={() => onPickAddingEquipment(asking.id)} />
           <GymButton testID="picker-addEquip-no" label={copy['picker.addEquip.no']} onPress={() => onPick(asking.id)} />
+          <GymButton testID="picker-addEquip-back" icon="arrow_back" label={copy['picker.back']} onPress={() => setAsking(null)} />
         </View>
       ) : (
         <View style={{ gap: 12 }}>
