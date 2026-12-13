@@ -48,3 +48,12 @@ export function basisChange(profile: Pick<Profile, 'calorieTarget'>, basis: Form
   }
   return { patch: { formulaBasis: basis }, raisedTo: null };
 }
+
+/**
+ * The save note with an optional second sentence: "Saved" gets its full stop when one follows
+ * ("Saved. Your calorie target went up…", QA 2 on #754); a note that already ends in one keeps it.
+ */
+export function joinNote(first: string, extra?: string | null): string {
+  if (!extra) return first;
+  return `${/[.!?]$/.test(first) ? first : `${first}.`} ${extra}`;
+}

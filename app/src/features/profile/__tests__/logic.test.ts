@@ -1,4 +1,4 @@
-import { basisChange, heightText, parseGoal, parseHeight, weightText } from '../logic';
+import { basisChange, heightText, parseGoal, parseHeight, weightText, joinNote } from '../logic';
 
 describe('profile logic', () => {
   it('shows a height in the chosen units', () => {
@@ -43,5 +43,14 @@ describe('profile logic', () => {
     expect(basisChange({ calorieTarget: 1300 }, 'male')).toEqual({ patch: { formulaBasis: 'male', calorieTarget: 1500 }, raisedTo: 1500 });
     expect(basisChange({ calorieTarget: 1300 }, 'average')).toEqual({ patch: { formulaBasis: 'average', calorieTarget: 1350 }, raisedTo: 1350 });
     expect(basisChange({ calorieTarget: 1300 }, 'female')).toEqual({ patch: { formulaBasis: 'female' }, raisedTo: null });
+  });
+});
+
+describe('joinNote', () => {
+  it('puts a full stop after "Saved" when a sentence follows, and never doubles one', () => {
+    expect(joinNote('Saved', 'Your calorie target went up.')).toBe('Saved. Your calorie target went up.');
+    expect(joinNote('Saved on this phone.', 'Your calorie target went up.')).toBe('Saved on this phone. Your calorie target went up.');
+    expect(joinNote('Saved', null)).toBe('Saved');
+    expect(joinNote('Saved')).toBe('Saved');
   });
 });
