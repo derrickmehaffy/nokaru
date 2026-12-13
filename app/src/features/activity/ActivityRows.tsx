@@ -1,9 +1,11 @@
 /**
  * A day's ad-hoc workouts in History (design goal 7), Nokaru's own and imported, one row each under
  * the day's gym sessions: "Run · 9:41 AM · 32 min · 3.10 mi", with "from Zepp" for one that came
- * from Health Connect, or how it felt. Nothing on a day without.
+ * from Health Connect, or how it felt. Nothing on a day without. A tap opens the workout's summary
+ * (ActivitySummary, owner request 2026-12-07), as a gym session's row opens its review.
  */
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
 
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
@@ -37,6 +39,7 @@ export function activityRowNote(r: ActivitySessionRow): string | null {
 
 export function ActivityRows({ db, date, tz }: { db: Db; date: string; tz: string }) {
   const { t } = useTheme();
+  const router = useRouter();
   const units = useProfile((p) => p.profile?.units) ?? 'imperial';
   const rows = useLive(() => activitiesBetween(db, date, date), [db, date], ['activity_sessions']);
   if (rows.length === 0) return null;
@@ -46,19 +49,22 @@ export function ActivityRows({ db, date, tz }: { db: Db; date: string; tz: strin
         const text = activityRowText(r, tz, units);
         const note = activityRowNote(r);
         return (
-          <View
+          <Pressable
             key={r.clientId}
             testID={`history-activity-${r.clientId}`}
-            accessible
+            accessibilityRole="button"
             accessibilityLabel={note ? `${text}, ${note}` : text}
-            style={[styles.row, { backgroundColor: t.surface }]}
+            accessibilityHint={activityCopy.summaryOpenHint}
+            onPress={() => router.push(`/history/activity/${r.clientId}` as Href)}
+            style={({ pressed }) => [styles.row, { backgroundColor: t.surface, opacity: pressed ? 0.8 : 1 }]}
           >
             <Icon name={TYPE_ICON[r.type]} size={20} color={t.accent} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={[body, { color: t.text }]}>{text}</Text>
               {note ? <Text style={[caption, { color: t.muted }]}>{note}</Text> : null}
             </View>
-          </View>
+            <Icon name="chevron_right" size={20} color={t.muted} />
+          </Pressable>
         );
       })}
     </View>
