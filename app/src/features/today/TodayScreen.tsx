@@ -23,6 +23,7 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import { useGymFirst } from '@/features/gym/gymFirst';
 import type { ShownHint } from '@/features/gym/RecoveryLine';
 import { RecoveryInfoSheet } from '@/features/health/recovery/hint';
 import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
@@ -63,6 +64,8 @@ import { usePendingDelete } from './pendingDelete';
 import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
+import { logWeight } from '@/features/progress/logic';
+import { WeighInSheet } from '@/features/progress/WeighInSheet';
 import { WaterCard } from '@/features/water/WaterCard';
 import { recipeMeal } from '@/features/recipes/logic';
 import { RecentMeals } from '@/features/meal/RecentMeals';
@@ -72,6 +75,9 @@ import { useLocalDate, useTodayData } from './useTodayData';
 import { offerDue } from '@/features/targetsUpdate/model';
 import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { errorKind } from '@/features/meal/logSafe';
+
+/** The weight chip's hint: what a tap does (UX deep dive #4). */
+const WEIGH_IN_HINT = "Log today's weight";
 
 export function TodayScreen() {
   const { t } = useTheme();
@@ -196,6 +202,9 @@ export function TodayScreen() {
       value: trendKg != null ? bare(trendKg) : '—',
       spoken: trendKg != null ? formatWeight(trendKg, units) : '—',
       sub: `${unit} trend`,
+      // A tap opens a quick weigh-in (UX deep dive #4: two taps from Today, not three on Progress)
+      onPress: () => setWeighing(true),
+      accessibilityHint: WEIGH_IN_HINT,
     },
     {
       icon: 'flag',
@@ -335,6 +344,15 @@ export function TodayScreen() {
 
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
+  const [weighing, setWeighing] = useState(false);
+  const saveWeighIn = (kg: number) =>
+    logWeight(db, { weightKg: kg, tz, at: now() })
+      .then(() => {
+        setWeighing(false);
+        // A notice (nothing to undo here, as on Progress): the chip's trend updates with it
+        showToast(historyCopy['weighIn.saved'].replace('{day}', 'today'), null);
+      })
+      .catch((e: unknown) => console.warn('today: could not log the weigh-in', errorKind(e)));
   const unreachable = useSyncStatus((s) => s.unreachable);
   const banner = pickBanner({ expired, offline, unreachable, counts });
   const bannerEl = (
@@ -396,14 +414,18 @@ export function TodayScreen() {
   // Water (owner request): its adds and removes use this screen's undo toast
   const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
   // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
-  // its gym button the gym picker; Resume and the readiness check open Move. Its recovery hint's
-  // "Why?" opens the sheet here, at screen level (COMMON §3: never inside a card).
+  // its gym button the gym picker; Resume opens the session (the gym day, deep dive #1) and the
+  // readiness check opens Move. Its recovery hint's "Why?" opens the sheet here, at screen level
+  // (COMMON §3: never inside a card).
   const [recoveryWhy, setRecoveryWhy] = useState<ShownHint | null>(null);
+  const gymFirst = useGymFirst(db, isDayOff, focused);
   const workoutEl = (
     <TodayWorkoutCard
       db={db}
       refreshKey={focused}
       onOpen={() => router.push('/move')}
+      // An open draft only: the gym day resumes it without a Start tap (sessionStart.ts)
+      onResume={() => router.push('/gym/day')}
       onPlan={() => router.push('/gym/plan')}
       onAddGym={() => router.push('/settings/gyms/add')}
       onRecoveryWhy={setRecoveryWhy}
@@ -468,16 +490,18 @@ export function TodayScreen() {
         ) : (
           // The cover: logging comes right after the numbers (QA 2's audit, N3/T3): the meal box's
           // field and hint sit in the first screen at 1.0, first run and with data. Water, the
-          // readiness/workout card and the rows under it follow, in their old order.
+          // readiness/workout card and the rows under it follow, in their old order. On a gym day,
+          // or with a session in progress, the workout card goes above the numbers (deep dive #1).
           <>
             {bannerEl}
             {checkInEl}
+            {gymFirst ? workoutEl : null}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
             {logEl}
             {listEl}
             {waterEl}
-            {workoutEl}
+            {gymFirst ? null : workoutEl}
             <StartWorkoutRow refreshKey={focused} />
             <TodaySessionRow db={db} refreshKey={focused} />
           </>
@@ -485,6 +509,15 @@ export function TodayScreen() {
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
       <FailedOpsSheet db={db} visible={sheet} onClose={() => setSheet(false)} />
+      <WeighInSheet
+        // A fresh sheet (empty field, no error) each time it opens
+        key={weighing ? 'open' : 'closed'}
+        visible={weighing}
+        title={historyCopy['weighIn.title'].replace('{day}', 'today')}
+        units={units}
+        onClose={() => setWeighing(false)}
+        onSave={saveWeighIn}
+      />
       {targetsSheet && targetsUpdate ? (
         <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
       ) : null}

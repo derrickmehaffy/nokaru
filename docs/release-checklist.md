@@ -114,7 +114,7 @@ SMOKE_EMAIL=… SMOKE_PASSWORD=… ADB_EMU_SERIAL=emulator-5554 SMOKE_SERVER=htt
 - [ ] All 9 flows pass on the release commit. Send the PM the pass list. A failure blocks the release until it's understood.
 
 ## 6b. Upgrade and cover smoke (adb only, emulator, local server)
-`app/scripts/smoke-release.sh` runs the release QA's cover-screen pass without Maestro, in about 4 minutes. It needs two qa APKs: one built from the previous release's tag and one from the release commit, both from `build-qa.sh` with the same debug key.
+`app/scripts/smoke-release.sh` runs the release QA's cover-screen pass without Maestro, in about 4 minutes. It needs two qa APKs: one built from the previous release's tag and one from the release commit, both from `build-qa.sh` with the same debug key. The previous tag's build runs that tag's own `build-qa.sh`, which may predate the machine limits (the heavy-job lock, the 8 GB scope, the worker caps): run it under `flock <main checkout>/.scratch/heavy.lock`, and only when the machine is clear (COMMON §5).
 - It folds the emulator, installs the previous APK, and signs in only after the **DEV** pill names a local host. Then it logs water, goes offline and installs the new APK over it with `-r`. It checks the app is still signed in, didn't crash, and still shows the same water.
 - Then, on the cover screen:
   - Recipes: **Fits today**, star a recipe, then **I made this** (today's kcal in History go up).

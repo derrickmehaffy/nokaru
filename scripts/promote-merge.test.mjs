@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync, chmodSync
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { check, gitTools, Refused, WORKFLOW } from './promote-merge.mjs';
+import { check, gitTools, Refused, WORKFLOW, DISPATCH_WAIT_MS, POLL_MS } from './promote-merge.mjs';
 
 // The real production check, from this checkout (.github/scripts), for the end-to-end judge tests
 const REAL = Object.fromEntries(['promotion.mjs', 'qa-gate.mjs'].map((f) =>
@@ -60,7 +60,7 @@ function setup() {
   const commitTree = (t, parents) => g('commit-tree', t, ...parents.flatMap((p) => ['-p', p]), '-m', 'x');
   const rm = (f) => g('rm', '-q', f);
   const push = (...refspecs) => g('push', '-q', 'origin', ...refspecs);
-  return { work, g, commit, tree, commitTree, push, rm };
+  return { origin, work, g, commit, tree, commitTree, push, rm };
 }
 
 describe('promote-merge check', () => {
@@ -159,8 +159,9 @@ describe('promote-merge check', () => {
   });
 
   for (const [what, change, re] of [
-    ['the status is pending', () => { status.state = 'pending'; }, /is pending, not success/],
-    ['the status is missing', () => { status.context = 'qa-gate'; }, /is missing, not success/],
+    ['the status is pending', () => { status.state = 'pending'; }, /^pending: wait for the PR's promotion run \(the promotion status on [0-9a-f]{7} is pending\), then run this again$/],
+    ['the status is missing', () => { status.context = 'qa-gate'; }, /^pending: wait for the PR's promotion run \(the promotion status on [0-9a-f]{7} is missing\), then run this again$/],
+    ['the status is error', () => { status.state = 'error'; }, /is error, not success/],
     ['the status links another host', () => { status.target_url = `https://evil.example/${REPO}/actions/runs/555`; }, /does not link a workflow run/],
     ['the status link has more after the run id', () => { status.target_url += '/../../../x'; }, /does not link a workflow run/],
     ['the status links another repo\'s run', () => { status.target_url = 'https://github.com/someone/fork/actions/runs/555'; }, /does not link a workflow run/],
@@ -258,11 +259,16 @@ describe('promote-merge with production\'s real promotion check', () => {
 });
 
 describe('promote-merge.sh end to end (fake gh)', () => {
-  // Fake gh: `api <path>` prints $FAKE_API/<path with / ? = & as _>.json; `pr merge` is logged
+  // Fake gh: every call's arguments go to calls.log, one per line, tab-separated. `api <path>` prints
+  // $FAKE_API/<path with / ? = & as _>.json; `api -X POST <path> …` prints $FAKE_API/post.json;
+  // `pr merge` is logged to merge.log
   const FAKE_GH = `#!/usr/bin/env bash
+(IFS=$'\\t'; printf '%s\\n' "$*") >> "$FAKE_API/calls.log"
+if [ "$1" = api ] && [ "$2" = -X ]; then cat "$FAKE_API/post.json" 2>/dev/null; exit 0; fi
 if [ "$1" = api ]; then f="$FAKE_API/$(printf '%s' "$2" | tr '/?=&' '____').json"; [ -f "$f" ] && cat "$f" && exit 0; echo "fake gh: no $2" >&2; exit 1; fi
 printf '%s\\n' "$@" > "$FAKE_API/merge.log"
 `;
+  const calls = () => readFileSync(join(fake, 'calls.log'), 'utf8').trim().split('\n').map((l) => l.split('\t'));
   let t, c0, c2, fake, bin;
   const put = (path, body) => writeFileSync(join(fake, `${path.replace(/[/?=&]/g, '_')}.json`), JSON.stringify(body));
   const runSh = (args, env = {}) => spawnSync('bash', [SH, ...args], {
@@ -319,6 +325,46 @@ printf '%s\\n' "$@" > "$FAKE_API/merge.log"
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, /^REFUSED: the promotion status came from a pull_request_target run/);
     assert.equal(existsSync(join(fake, 'merge.log')), false, 'no dispatch and no merge');
+  });
+
+  it('dispatches production\'s promotion.yml with the right arguments, reads the job log, then merges', () => {
+    // QA 3's #700 nit: main()'s own gh calls, not check() with fakes passed in
+    put(`repos/${REPO}/actions/runs/555`, {
+      path: WORKFLOW, event: 'pull_request_target', head_branch: 'promote/x', head_sha: c2, conclusion: 'success',
+      repository: { full_name: REPO }, head_repository: { full_name: REPO },
+    });
+    writeFileSync(join(fake, 'post.json'), JSON.stringify({ workflow_run_id: 900 }));
+    put('user', { login: 'owner' });
+    put(`repos/${REPO}/actions/runs/900`, {
+      id: 900, path: WORKFLOW, event: 'workflow_dispatch', head_branch: 'production', head_sha: c0,
+      status: 'completed', conclusion: 'success', created_at: new Date().toISOString(), actor: { login: 'owner' },
+      html_url: `https://github.com/${REPO}/actions/runs/900`, repository: { full_name: REPO }, head_repository: { full_name: REPO },
+    });
+    put(`repos/${REPO}/actions/runs/900/jobs`, { jobs: [{ id: 31, name: 'promotion-evaluate' }] });
+    writeFileSync(join(fake, `${`repos/${REPO}/actions/jobs/31/logs`.replace(/[/?=&]/g, '_')}.json`),
+      '2026-12-05T08:22:48.5597467Z ##[group]Run x\n2026-12-05T08:22:48.5629653Z   PR: 9\n');
+    const r = runSh(['9']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /dispatching production's promotion\.yml for #9/);
+    const c = calls();
+    assert.deepEqual(c.filter((a) => a[1] === '-X'), [[
+      'api', '-X', 'POST', `repos/${REPO}/actions/workflows/promotion.yml/dispatches`,
+      '-f', 'ref=production', '-f', 'inputs[pr]=9', '-F', 'return_run_details=true',
+    ]], 'exactly one dispatch, for production and this PR, asking for the run id');
+    assert.deepEqual(c.filter((a) => a[1]?.endsWith('/logs')), [['api', `repos/${REPO}/actions/jobs/31/logs`]]);
+    const at = (pred) => c.findIndex(pred);
+    assert.ok(at((a) => a[1] === '-X') < at((a) => a[1]?.endsWith('/logs')), 'the log is read after the dispatch');
+    assert.ok(at((a) => a[1]?.endsWith('/logs')) < at((a) => a[0] === 'pr'), 'and the merge comes last');
+    assert.deepEqual(readFileSync(join(fake, 'merge.log'), 'utf8').trim().split('\n'),
+      ['pr', 'merge', '9', '--repo', REPO, '--merge', '--match-head-commit', c2]);
+  });
+
+  it('a status not posted yet says to wait, without the ask-CI line, and never merges', () => {
+    put(`repos/${REPO}/commits/${c2}/status`, { statuses: [] });
+    const r = runSh(['9']);
+    assert.equal(r.status, 2);
+    assert.equal(r.stderr.trim(), `REFUSED: pending: wait for the PR's promotion run (the promotion status on ${c2.slice(0, 7)} is missing), then run this again.`);
+    assert.equal(existsSync(join(fake, 'merge.log')), false);
   });
 
   it('DRY_RUN=1 checks without merging', () => {
@@ -407,7 +453,11 @@ describe('promote-merge dispatches production\'s check when the status came from
 
   it('gives up after 5 minutes with the run URL, and never merges', async () => {
     routes.set(`repos/${REPO}/actions/runs/900`, DISPATCH_RUN({ status: 'queued', conclusion: null }));
+    const start = clock;
     await refused(/did not finish within 5 minutes: https:\/\/github\.com\/owner\/nokaru\/actions\/runs\/900/);
+    // The cap itself: not before 5 minutes, and not more than one poll past them (QA 3's #700 nit)
+    assert.ok(clock - start >= DISPATCH_WAIT_MS, `gave up after ${clock - start} ms`);
+    assert.ok(clock - start <= DISPATCH_WAIT_MS + POLL_MS, `waited ${clock - start} ms`);
   });
 
   for (const [what, over, re] of [
@@ -450,11 +500,14 @@ describe('promote-merge dispatches production\'s check when the status came from
   });
 
   it('refuses when production moved while waiting', async () => {
+    // Production moves on the remote only (as another session's merge would): the clone sees it
+    // only through check()'s second fetch, after the dispatched run (QA 3's #700 nit)
+    t.g('checkout', '-q', '--detach', c0);
+    const p = t.commit('moved', { 'c.txt': 'c\n' });
+    t.push(`${p}:refs/heads/elsewhere`);
     const moved = async (ms) => {
       clock += ms;
-      t.g('checkout', '-q', '--detach', c0);
-      const p = t.commit('moved', { 'c.txt': 'c\n' });
-      t.push(`+${p}:refs/heads/production`);
+      execFileSync('git', ['--git-dir', t.origin, 'update-ref', 'refs/heads/production', p]);
     };
     routes.set(`repos/${REPO}/actions/runs/900`, DISPATCH_RUN({ status: 'queued', conclusion: null }));
     let n = 0;
