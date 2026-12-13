@@ -59,9 +59,16 @@ export function ProgressScreen() {
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
   // Tabs on the cover (UX deep dive #10): one section at a time, not ~8 screens of scroll
   const scrollRef = useRef<ScrollViewInstance | null>(null);
-  const [tab, setTab] = useState<SectionId>('weight');
+  // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
+  const router = useRouter();
+  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
+  const [pickedTab, setPickedTab] = useState<SectionId>('weight');
+  // While the link's focus=weight is in the URL, Weight shows, whichever tab was open (QA 2 on #761:
+  // it landed on Lifts). Picking a tab clears it, so the link's next arrival is a change again.
+  const tab: SectionId = shortcutFocus ? 'weight' : pickedTab;
   const pick = (id: SectionId) => {
-    setTab(id);
+    setPickedTab(id);
+    if (shortcutFocus) router.setParams({ focus: undefined });
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
   // A tab with nothing in it yet (Lifts with no workouts, say) lays out 0 tall: it says so
@@ -71,26 +78,13 @@ export function ProgressScreen() {
   const units = profile?.units ?? 'imperial';
   const unit = unitWord(units);
   const today = useLocalDate(tz);
-  // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
-  const router = useRouter();
-  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
-  // A fresh open focuses at mount (autoFocus). Progress already open, on any tab, when the link
-  // arrives (QA 2 on #761: it landed on Lifts): back to Weight, then focus the field, then clear the
-  // param so the next arrival is a change again.
+  // A fresh open focuses at mount (autoFocus); an arrival while Progress is open focuses here, once
+  // Weight shows (it does while the param is set)
   const [focusAtMount] = useState(shortcutFocus);
   const weightField = useRef<ComponentRef<typeof TextInput> | null>(null);
-  const [focusPending, setFocusPending] = useState(false);
   useEffect(() => {
-    if (!shortcutFocus) return;
-    setTab('weight');
-    setFocusPending(true);
-    router.setParams({ focus: undefined });
-  }, [shortcutFocus, router]);
-  useEffect(() => {
-    if (!focusPending || (!wide && tab !== 'weight')) return;
-    weightField.current?.focus();
-    setFocusPending(false);
-  }, [focusPending, tab, wide]);
+    if (shortcutFocus) weightField.current?.focus();
+  }, [shortcutFocus]);
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
   const weights = useLive(() => weighInWindow(db, today), [db, today], ['weight_entries']);
