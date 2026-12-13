@@ -388,6 +388,16 @@ describe('Settings › Claude access, one connector', () => {
     expect(await screen.findByTestId('claude-history-row-0')).toHaveTextContent('Meals: Read → Write', { exact: false });
   });
 
+  it('every toggle sits under its name, so a long name keeps the full width at large text', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    for (const id of ['hurt_reports', 'steps', 'meals']) {
+      const row = (await screen.findByTestId(`claude-area-${id}`)).children[0] as unknown as { props: { style: unknown } };
+      const style = [row.props.style].flat(3).reduce((acc: Record<string, unknown>, x: unknown) => ({ ...acc, ...(x as object) }), {});
+      expect(style.flexDirection ?? 'column').toBe('column');
+    }
+  });
+
   it('every control has a 48 dp target and is spoken with its area and level', async () => {
     server.apps = [app('g1', START)];
     await renderIt();

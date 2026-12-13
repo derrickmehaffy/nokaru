@@ -206,7 +206,7 @@ function AreaToggle({ row, level, disabled, onPick }: { row: AreaRow; level: Lev
   return (
     <View testID={`claude-area-${row.id}`} style={{ gap: 4 }}>
       <View style={styles.areaRow}>
-        <Text style={[body, { color: t.text, flex: 1, minWidth: 120, fontFamily: fonts.body500 }]}>{row.label}</Text>
+        <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{row.label}</Text>
         <View accessibilityRole="radiogroup" accessibilityLabel={row.label} style={styles.segments}>
           {choicesFor(row).map((c) => {
             const on = c === level;
@@ -258,7 +258,9 @@ function DialogButton({ text, onPress, primary, disabled, testID }: { text: stri
 const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { minHeight: 48, paddingHorizontal: 14, borderRadius: radii.full, justifyContent: 'center' },
-  areaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  // The toggle always goes under the name: beside it, a two-option row squeezed a long name until it
+  // broke mid-word at large text on the cover ("Somethi / ng hurt"), and rows lined up differently
+  areaRow: { gap: 8, alignItems: 'flex-start' },
   segments: { flexDirection: 'row', gap: 4 },
   segment: { minHeight: 48, minWidth: 56, paddingHorizontal: 10, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' },
   scrim: { backgroundColor: 'rgba(0,0,0,0.6)' },
