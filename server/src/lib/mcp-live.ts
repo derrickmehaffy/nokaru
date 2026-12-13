@@ -4,7 +4,7 @@ import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import { accessAllowed, type AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { EXERCISE_LIBRARY } from '../shared/gym/library';
 import { LIVE_STALE_MS, LiveCommand, LiveSnapshot, implausibleSet, projectLive, type LiveSetRef } from '../shared/gym/live';
-import { CONSENT_GATED_UIDS, LIVE_COMMAND, LIVE_SESSION, allows, connectorOf, effectiveAreas, type Level } from './mcp-areas';
+import { LIVE_COMMAND, LIVE_SESSION, allows, connectorOf, effectiveAreas, levelNeededFor, type Level } from './mcp-areas';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 
 /**
@@ -159,19 +159,19 @@ export const sessionOf = async (strapi: Core.Strapi, userId: number): Promise<Se
 export const isFresh = (row: Pick<SessionRow, 'receivedAt'>, now: Date): boolean => now.getTime() - ms(row.receivedAt) < LIVE_STALE_MS;
 
 /**
- * The user's live grants that may append commands: on the gym connector, not revoked, with `gym`
- * at `write` in effect, on the gym wording, and the user's sharing on and in good standing (the
+ * The user's live grants that may append commands: not revoked, with `gym` at `write` in effect
+ * on their own connector (the main one or, until its cutoff, the gym one: mcp-one-connector.md §1,
+ * §7), and the user's sharing on and in good standing (the
  * token check's own rule, `accessAllowed`; Security on #547). A command of any other grant is never
  * returned or applied (§3), so once sharing is off or the user is banned or demoted, none is.
  */
 export async function liveWriteGrantIds(strapi: Core.Strapi, userId: number): Promise<number[]> {
   const grants = (await strapi.db.query(GRANT).findMany({
     where: { user: { id: userId }, revokedAt: null },
-    select: ['id', 'areas', 'includeHealthConnect', 'connector', 'consentVersion'],
-  })) as Array<{ id: number; areas: unknown; includeHealthConnect: boolean | null; connector: string | null; consentVersion: string | null }>;
-  const wording = CONSENT_GATED_UIDS[LIVE_COMMAND] ?? [];
+    select: ['id', 'areas', 'includeHealthConnect', 'connector'],
+  })) as Array<{ id: number; areas: unknown; includeHealthConnect: boolean | null; connector: string | null }>;
   const ids = grants
-    .filter((g) => connectorOf(g.connector) === 'gym' && wording.includes(String(g.consentVersion)) && allows(effectiveAreas(g.areas, Boolean(g.includeHealthConnect), 'gym'), 'gym', 'write'))
+    .filter((g) => allows(effectiveAreas(g.areas, Boolean(g.includeHealthConnect), connectorOf(g.connector)), 'gym', 'write'))
     .map((g) => g.id);
   if (ids.length === 0) return ids;
   const user = (await strapi.db.query(USER).findOne({ where: { id: userId }, select: ['documentId'] })) as { documentId: string } | null;
@@ -375,12 +375,16 @@ export async function withLiveLock<T>(strapi: Core.Strapi, userId: number, body:
 const TAKEN = 'That clientId was already used. Send a new one; nothing was saved.';
 const notAllowed = () => new ToolError('Not allowed: this connection can’t log sets. The user can allow it in the app, under Settings › Claude access.', 'not_allowed');
 
-/** The grant may use the live types at `need`: the gym connector, `gym` at that level, and the gym wording (§7). */
-function mustAllow(grant: Pick<AccessGrant, 'areas' | 'includeHealthConnect' | 'connector' | 'consentVersion'>, need: Exclude<Level, 'none'>) {
-  const areas = effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector));
-  if (!allows(areas, 'gym', need)) throw notAllowed();
-  const wording = CONSENT_GATED_UIDS[need === 'write' ? LIVE_COMMAND : LIVE_SESSION] ?? [];
-  if (!(typeof grant.consentVersion === 'string' && wording.includes(grant.consentVersion))) throw notAllowed();
+/**
+ * The grant may use the live types at `need`, on its own connector: `gym` at that level. On the main
+ * connector even reading what's open needs `write` (presence, mcp-one-connector.md §1); the gym
+ * connector keeps `read` for it until the cutoff. No consent wording is checked (§3).
+ */
+function mustAllow(grant: Pick<AccessGrant, 'areas' | 'includeHealthConnect' | 'connector'>, need: Exclude<Level, 'none'>) {
+  const connector = connectorOf(grant.connector);
+  const areas = effectiveAreas(grant.areas, grant.includeHealthConnect, connector);
+  const level = need === 'write' ? 'write' : levelNeededFor(LIVE_SESSION, connector);
+  if (!allows(areas, 'gym', level)) throw notAllowed();
 }
 
 type NewCommand = { kind: 'set_done' | 'do_later' | 'undo'; expectedSet?: LiveSetRef | null; reps?: number | null; weight?: number | null; unit?: 'lb' | 'kg' | null; undoes?: string | null };

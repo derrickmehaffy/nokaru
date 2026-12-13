@@ -175,7 +175,14 @@ export function AccessControls({
       </View>
 
       <Modal visible={pending !== null} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => (busy ? undefined : setPending(null))}>
-        <Pressable accessibilityLabel={accessCopy.cancel} style={[StyleSheet.absoluteFill, styles.scrim]} onPress={() => (busy ? undefined : setPending(null))} />
+        {/* A tap outside cancels, but TalkBack hears only the dialog's own Cancel (QA 2 on #762: the backdrop was a second one) */}
+        <Pressable
+          testID="claude-raise-backdrop"
+          accessible={false}
+          importantForAccessibility="no"
+          style={[StyleSheet.absoluteFill, styles.scrim]}
+          onPress={() => (busy ? undefined : setPending(null))}
+        />
         <View style={styles.center} pointerEvents="box-none">
           {pending ? (
             <View testID="claude-raise-confirm" accessibilityViewIsModal style={[styles.dialog, { backgroundColor: t.surface }]}>

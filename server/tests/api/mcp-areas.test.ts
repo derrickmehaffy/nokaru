@@ -4,9 +4,9 @@
  */
 import { randomBytes } from 'node:crypto';
 
-import { AREAS, HEALTH_AREAS, UID_AREA, effectiveAreas, legacyAreas, unmappedUids, NOT_IN_LEGACY } from '../../src/lib/mcp-areas';
+import { AREAS, HEALTH_AREAS, ONE_CONNECTOR_WORDING, UID_AREA, effectiveAreas, legacyAreas, startingLevels, unmappedUids } from '../../src/lib/mcp-areas';
 import { AreaDenied, listOwned } from '../../src/lib/owned';
-import { TOOL_AREAS } from '../../src/lib/mcp-tool-areas';
+import { TOOL_AREAS, offRead, offWrite } from '../../src/lib/mcp-tool-areas';
 import { nokaruTools } from '../../src/mcp-tools';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -65,6 +65,13 @@ const rpc = async (token: string, method: string, params: Record<string, unknown
 };
 const listTools = async (token: string) => ((await rpc(token, 'tools/list')).result.tools as Array<{ name: string }>).map((t) => t.name).sort();
 const callTool = (token: string, name: string, args: Record<string, unknown> = {}) => rpc(token, 'tools/call', { name, arguments: args }, name);
+/** The fixed answer of an off area (mcp-one-connector.md §4): no data, the same for every user. */
+const offOf = async (token: string, name: string, args: Record<string, unknown> = {}) => {
+  const res = await callTool(token, name, args);
+  expect(res.result?.isError).toBe(true);
+  return res.result.structuredContent as { say: string; status: string; area: string };
+};
+const readOff = (area: Parameters<typeof offRead>[0]) => ({ say: offRead(area), status: 'area_off', area });
 
 beforeAll(async () => {
   await setupStrapi();
@@ -75,15 +82,8 @@ afterAll(async () => {
   await teardownStrapi();
 });
 
-
-/** Every read tool (a write tool needs the write scope and a `write` level, M7b). */
-// The main connector's read tools: workout_status is the gym connector's (mcp-live-gym.md §7)
-const READ_TOOLS = Object.entries(TOOL_AREAS)
-  .filter(([name, needs]) => !needs.write && name !== 'workout_status')
-  .map(([name]) => name)
-  .sort();
-/** The read tools a legacy grant sees: none whose areas are all outside its screen (NOT_IN_LEGACY, e.g. recipes). */
-const LEGACY_READ_TOOLS = READ_TOOLS.filter((name) => !(TOOL_AREAS[name].all ?? []).some((area) => NOT_IN_LEGACY.includes(area)));
+/** Every tool is listed on the main connector, whatever the levels (mcp-one-connector.md §4). */
+const ALL_TOOLS = Object.keys(TOOL_AREAS).sort();
 
 describe('the area table', () => {
   it('every per-user type is mapped to an area (req. 5)', () => {
@@ -124,15 +124,20 @@ describe('the area table', () => {
 });
 
 describe('tools follow the levels (req. 1 and 4)', () => {
-  it('a legacy grant (null areas) sees every tool its screen named, as before; nothing added since (recipes)', async () => {
+  it('a legacy grant (null areas) runs every read tool its screen named, as before; nothing added since (recipes, water) and no write', async () => {
     const { raw } = await issue(user, null);
-    expect(await listTools(raw)).toEqual(LEGACY_READ_TOOLS);
-    expect(LEGACY_READ_TOOLS).not.toContain('find_recipes');
+    expect(await listTools(raw)).toEqual(ALL_TOOLS);
+    expect((await callTool(raw, 'get_weights', { from: today(), to: today() })).result.isError).toBeFalsy();
+    expect(await offOf(raw, 'find_recipes')).toEqual(readOff('recipes'));
+    expect(await offOf(raw, 'list_water', { from: today(), to: today() })).toEqual(readOff('water'));
+    expect(await offOf(raw, 'log_weight', { clientId: cid(), kg: 64 })).toEqual({ say: offWrite('weights'), status: 'area_off', area: 'weights' });
   });
 
   it('meals only: the meal tools, and get_today without the other areas’ parts (absent, never empty)', async () => {
     const { raw } = await issue(user, { meals: 'read' });
-    expect(await listTools(raw)).toEqual(['get_days', 'get_today', 'list_meals']);
+    expect(await listTools(raw)).toEqual(ALL_TOOLS);
+    expect((await callTool(raw, 'list_meals', { from: today(), to: today() })).result.isError).toBeFalsy();
+    expect(await offOf(raw, 'get_targets')).toEqual(readOff('targets'));
     const out = (await callTool(raw, 'get_today')).result.structuredContent;
     expect(Object.keys(out).sort()).toEqual(['date', 'eaten', 'meals']);
     const days = (await callTool(raw, 'get_days', { from: today(), to: today() })).result.structuredContent;
@@ -143,7 +148,7 @@ describe('tools follow the levels (req. 1 and 4)', () => {
   it('steps only: get_today has the actual steps and no target (the target is the targets area’s)', async () => {
     await q('api::daily-step.daily-step').create({ data: { owner: user.id, clientId: cid(), localDate: today(), steps: 3210, source: 'manual' } });
     const { raw } = await issue(user, { steps: 'read' });
-    expect(await listTools(raw)).toEqual(['get_days', 'get_today']);
+    expect(await offOf(raw, 'list_meals', { from: today(), to: today() })).toEqual(readOff('meals'));
     const out = (await callTool(raw, 'get_today')).result.structuredContent;
     expect(out).toEqual({ date: today(), steps: { actual: 3210 } });
     const withTargets = (await callTool((await issue(user, { steps: 'read', targets: 'read' })).raw, 'get_today')).result.structuredContent;
@@ -161,17 +166,18 @@ describe('tools follow the levels (req. 1 and 4)', () => {
     expect(b.weight).toBeNull();
   });
 
-  it('a hidden tool called by name runs nothing and returns no data', async () => {
+  it('a tool whose area is off runs nothing and returns no data: only the fixed area_off answer', async () => {
     const { raw } = await issue(user, { meals: 'read' });
     const res = await callTool(raw, 'get_weights', { from: today(), to: today() });
     const text = JSON.stringify(res);
-    expect(res.result?.structuredContent).toBeUndefined();
+    expect(res.result.structuredContent).toEqual(readOff('weights'));
+    expect(res.result.content).toEqual([{ type: 'text', text: offRead('weights') }]);
     expect(text).not.toMatch(/64\.4|weightKg/);
   });
 
-  it('targets none: get_targets hidden; tools still work out dates from the time zone', async () => {
+  it('targets none: get_targets is area_off; tools still work out dates from the time zone', async () => {
     const { raw } = await issue(user, { meals: 'read', gym: 'read' });
-    expect(await listTools(raw)).not.toContain('get_targets');
+    expect(await offOf(raw, 'get_targets')).toEqual(readOff('targets'));
     expect((await callTool(raw, 'list_meals', { from: today(), to: today() })).result.isError).toBeFalsy();
     expect((await callTool(raw, 'get_next_session')).result.isError).toBeFalsy();
   });
@@ -184,7 +190,7 @@ describe('Health Connect composes with the type’s own area (req. 7)', () => {
     expect(await weights({ weights: 'read' })).toEqual(['manual']);
     expect(await weights({ weights: 'read', health_connect: 'read' })).toEqual(['health_connect', 'manual']);
     // health_connect alone grants no weights
-    expect(await listTools((await issue(user, { health_connect: 'read' })).raw)).not.toContain('get_weights');
+    expect(await offOf((await issue(user, { health_connect: 'read' })).raw, 'get_weights', { from: today(), to: today() })).toEqual(readOff('weights'));
   });
 });
 
@@ -204,11 +210,9 @@ describe('an edited Health Connect weigh-in is still Health Connect data (SEC-06
 describe('levels are read on every call (req. 1)', () => {
   it('a downgrade in the database reaches a live token on its next call', async () => {
     const { raw, grantId } = await issue(user, { meals: 'read', weights: 'read' });
-    expect(await listTools(raw)).toContain('get_weights');
+    expect((await callTool(raw, 'get_weights', { from: today(), to: today() })).result.isError).toBeFalsy();
     await q(GRANT).update({ where: { id: grantId }, data: { areas: { meals: 'read' } } });
-    expect(await listTools(raw)).not.toContain('get_weights');
-    const res = await callTool(raw, 'get_weights', { from: today(), to: today() });
-    expect(res.result?.structuredContent).toBeUndefined();
+    expect(await offOf(raw, 'get_weights', { from: today(), to: today() })).toEqual(readOff('weights'));
   });
 
   it('a malformed stored areas value (a string, an array) reads as none, never as the legacy set', async () => {
@@ -218,10 +222,13 @@ describe('levels are read on every call (req. 1)', () => {
     for (const bad of ['meals', ['meals'], 42]) {
       const { raw, grantId } = await issue(user, null);
       await getStrapi().db.connection(tableName).where('id', grantId).update({ areas: JSON.stringify(bad) });
-      expect(await listTools(raw)).toEqual([]);
+      expect(await offOf(raw, 'list_meals', { from: today(), to: today() })).toEqual(readOff('meals'));
+      expect(await offOf(raw, 'get_weights', { from: today(), to: today() })).toEqual(readOff('weights'));
+      // Every area off: even the combining tool is area_off, naming its first area
+      expect(await offOf(raw, 'get_today')).toEqual(readOff('meals'));
     }
     // A stored null is still the legacy grant
-    expect(await listTools((await issue(user, null)).raw)).toEqual(LEGACY_READ_TOOLS);
+    expect((await callTool((await issue(user, null)).raw, 'get_weights', { from: today(), to: today() })).result.isError).toBeFalsy();
   });
 
   it('a revoked grant keeps no areas or ceiling, and its token is dead (SEC-054)', async () => {
@@ -234,11 +241,16 @@ describe('levels are read on every call (req. 1)', () => {
     expect(res.status).toBe(401);
   });
 
-  it('a consent resets the levels to what that screen grants (here: the legacy read-only set)', async () => {
+  it('a re-consent resets the levels to the starting levels (the plain screen, mcp-one-connector.md §2): nothing from before is kept', async () => {
     const fresh = await seed('Consent Sample');
-    const { grantId } = await issue(fresh, { meals: 'write', weights: 'write' });
-    await getStrapi().plugin('end-users-mcp').service('grants').upsert({ userId: fresh.id, clientId: CLIENT, clientHost: 'claude.ai', scope: 'nokaru.read', includeHealthConnect: false });
+    const { grantId } = await issue(fresh, { meals: 'write', weights: 'write', health_connect: 'read' });
+    const plain = getStrapi().plugin('end-users-mcp').service('registry').plainConsent('main') as { areas: Record<string, string>; wording: string; healthConnect: boolean };
+    expect(plain.areas).toEqual(startingLevels());
+    await getStrapi()
+      .plugin('end-users-mcp')
+      .service('grants')
+      .upsert({ userId: fresh.id, clientId: CLIENT, clientHost: 'claude.ai', scope: 'nokaru.read nokaru.write', includeHealthConnect: plain.healthConnect, areas: plain.areas, plainWording: plain.wording });
     const row = await q(GRANT).findOne({ where: { id: grantId } });
-    expect(row).toMatchObject({ areas: null, ceiling: null });
+    expect(row).toMatchObject({ areas: startingLevels(), includeHealthConnect: false, consentVersion: ONE_CONNECTOR_WORDING });
   });
 });

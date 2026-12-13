@@ -5,7 +5,7 @@
  */
 import { randomBytes } from 'node:crypto';
 
-import { ACTIVITY_CONSENT_VERSIONS, CONSENT_GATED_UIDS, CONSENT_AREAS, effectiveAreas, mainConsentWording } from '../../src/lib/mcp-areas';
+import { AREA_TABLE, effectiveAreas } from '../../src/lib/mcp-areas';
 import { ownedReaders } from '../../src/lib/owned';
 import { PUSHUP_CONSENT_WORDING } from '../../src/lib/pushup-rung';
 import { defaultConfig } from '../../src/plugins/end-users-mcp/server/config';
@@ -101,10 +101,9 @@ describe('always on (no flag)', () => {
     expect(body).toMatchObject({ mcpWater: true, mcpRecipes: true, mcpRecipesArea: true });
   });
 
-  it('gym can be write on the main connector, with its consent line and the draft-F wording', () => {
+  it('gym can be write on the main connector, and its write line names the push-up surface', () => {
     expect(effectiveAreas(GYM_WRITE, false, 'main').gym).toBe('write');
-    expect(CONSENT_AREAS.find((a) => a.key === 'gym')).toMatchObject({ highest: 'write', writeLine: 'Change your push-up surface' });
-    expect(mainConsentWording()).toEqual({ areas: 'draft-F-areas-2026-12-05', write: 'draft-F-areas-write-2026-12-05' });
+    expect(AREA_TABLE.find((a) => a.id === 'gym')?.writeLine).toMatch(/push-up surface/);
   });
 
   it('the old variable does nothing: set to off, both tools are still listed and app-config still announces it', async () => {
@@ -135,18 +134,26 @@ describe('get_pushup_rung (gym: read)', () => {
     expect(tool?.annotations).toMatchObject({ readOnlyHint: true });
   });
 
-  it('is hidden without gym: read, and the field is refused to a meals or targets grant', async () => {
+  it('is listed without gym: read, but a call is area_off and answers no data; the field is refused to a meals or targets grant', async () => {
     const u = await seedUser('rung-hidden');
+    await patch(u, { pushupRung: 'counter' });
     const noGym = { ...WRITE_ALL, gym: 'none' };
     const g = await issueGrant(u, noGym);
+    // mcp-one-connector.md §4: every tool is listed; the levels decide each call
     const names = (await listTools(g.raw)).map((t) => t.name);
-    expect(names).not.toContain('get_pushup_rung');
-    expect(names).not.toContain('set_pushup_rung');
-    errorOf(await callTool(g.raw, 'get_pushup_rung', {}));
+    expect(names).toContain('get_pushup_rung');
+    expect(names).toContain('set_pushup_rung');
+    const off = await callTool(g.raw, 'get_pushup_rung', {});
+    expect(errorOf(off)).toBe('Gym is off for Claude. Turn it on in Nokaru › Settings › Claude access.');
+    expect(off.result.structuredContent).toEqual({ say: 'Gym is off for Claude. Turn it on in Nokaru › Settings › Claude access.', status: 'area_off', area: 'gym' });
+    expect(JSON.stringify(off.result)).not.toContain('counter');
+    const write = await set(g.raw, 'floor');
+    expect(write.result.structuredContent).toMatchObject({ status: 'area_off', area: 'gym', say: 'Gym changes are off. Turn them on in Nokaru › Settings › Claude access.' });
+    expect((await me(u)).pushupRung).toBe('counter');
     const readers = (areas: Record<string, string>) => ownedReaders(getStrapi())({ userId: u.id, userDocumentId: u.documentId, includeHealthConnect: false, areas });
     await expect(readers({ meals: 'write', targets: 'read' }).profile(['pushupRung'])).rejects.toThrow();
     await expect(readers({ targets: 'read' }).profile(['timezone', 'pushupRung'])).rejects.toThrow();
-    await expect(readers({ gym: 'read' }).profile(['pushupRung'])).resolves.toMatchObject({ pushupRung: null });
+    await expect(readers({ gym: 'read' }).profile(['pushupRung'])).resolves.toMatchObject({ pushupRung: 'counter' });
     // The gym area reads the rung only, never targets
     await expect(readers({ gym: 'read' }).profile(['pushupRung', 'calorieTarget'])).rejects.toThrow();
     // The marker is never a connector field
@@ -183,19 +190,10 @@ describe('the gym voice connector', () => {
 });
 
 describe('consent and existing grants', () => {
-  it('draft-F is pinned to its draft-E base: a change to the base screen needs a new F', () => {
-    // mainConsentWording logs draft-F over the plugin's pair, so a later base
-    // (a draft-G) would still be logged as F. Bump PUSHUP_CONSENT_WORDING with any change here.
+  it('draft-F stays pinned: the one-connector migration keeps gym on for its grants (mcp-one-connector.md §7)', () => {
     expect(CONSENT_AREAS_WORDING_VERSION).toBe('draft-E-areas-2026-12-05');
     expect(CONSENT_WRITE_WORDING_VERSION).toBe('draft-E-areas-write-2026-12-05');
     expect(PUSHUP_CONSENT_WORDING).toEqual({ areas: 'draft-F-areas-2026-12-05', write: 'draft-F-areas-write-2026-12-05' });
-  });
-
-  it('the draft-F pair is in ACTIVITY_CONSENT_VERSIONS, so its grants still read activity sessions', () => {
-    for (const v of [PUSHUP_CONSENT_WORDING.areas, PUSHUP_CONSENT_WORDING.write]) {
-      expect(ACTIVITY_CONSENT_VERSIONS).toContain(v);
-      expect(CONSENT_GATED_UIDS['api::activity-session.activity-session']).toContain(v);
-    }
   });
 
   it('an existing gym: read grant isn’t widened by a preset; the app’s Gym toggle (with its line) turns write on (mcp-one-connector.md §3)', async () => {
@@ -205,13 +203,15 @@ describe('consent and existing grants', () => {
     expect((await settings({ preset: 'read_write_all' })).status).toBe(200);
     const stored = async () => (await q('plugin::end-users-mcp.mcp-grant').findOne({ where: { id: g.grantId } })).areas.gym;
     expect(await stored()).toBe('read');
-    expect((await listTools(g.raw)).map((t) => t.name)).not.toContain('set_pushup_rung');
+    // Listed, but refused at gym: read, and nothing written
+    expect((await set(g.raw, 'desk')).result.structuredContent).toMatchObject({ status: 'area_off', area: 'gym' });
+    expect((await me(u)).pushupRung).toBeNull();
     const asked = await settings({ areas: { gym: 'write' } });
     expect(asked.status).toBe(400);
     expect(asked.body.error.details.code).toBe('gym_line_required');
     expect((await settings({ areas: { gym: 'write' }, gymLineShown: true })).status).toBe(200);
     expect(await stored()).toBe('write');
-    expect((await listTools(g.raw)).map((t) => t.name)).toContain('set_pushup_rung');
+    expect(okOf(await set(g.raw, 'desk'))).toMatchObject({ rung: 'desk', status: 'updated' });
   });
 });
 
@@ -236,7 +236,7 @@ describe('set_pushup_rung (gym: write)', () => {
   it('is refused below gym: write, and a bad id or null writes nothing', async () => {
     const u = await seedUser('rung-refused');
     const read = await issueGrant(u, WRITE_ALL);
-    errorOf(await set(read.raw, 'desk'));
+    expect((await set(read.raw, 'desk')).result.structuredContent).toMatchObject({ status: 'area_off', area: 'gym' });
     const g = await issueGrant(u, GYM_WRITE);
     for (const bad of ['chair', null, '', 'WALL', 4]) errorOf(await set(g.raw, bad));
     expect(await me(u)).toMatchObject({ pushupRung: null, pushupRungBy: null });

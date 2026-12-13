@@ -232,7 +232,16 @@ describe('Settings › Claude access, one connector', () => {
     expect(within(confirm).getByText('Allow claude.ai to:')).toBeOnTheScreen();
     expect(screen.getByTestId('claude-raise-meals')).toHaveTextContent('Meals: Write', { exact: false });
     expect(screen.getByTestId('claude-raise-meals')).toHaveTextContent('Log meals, and change or delete them.', { exact: false });
+    // One Cancel for TalkBack: the backdrop is hidden from it (QA 2 on #762), though a tap on it still cancels
+    const backdrop = screen.getByTestId('claude-raise-backdrop', { includeHiddenElements: true });
+    expect(backdrop.props).toMatchObject({ accessible: false, importantForAccessibility: 'no' });
+    expect(backdrop.props.accessibilityLabel).toBeUndefined();
+    expect(within(confirm).getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
     await fireEvent.press(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(patches()).toEqual([]);
+    await fireEvent.press(screen.getByTestId('claude-area-meals-write'));
+    await fireEvent.press(await screen.findByTestId('claude-raise-backdrop', { includeHiddenElements: true }));
+    await waitFor(() => expect(screen.queryByTestId('claude-raise-confirm')).toBeNull());
     expect(patches()).toEqual([]);
     await fireEvent.press(screen.getByTestId('claude-area-meals-write'));
     await fireEvent.press(await screen.findByTestId('claude-raise-allow'));
@@ -311,7 +320,13 @@ describe('Settings › Claude access, one connector', () => {
     expect(screen.getByTestId('claude-gym-grant-gym2')).toHaveTextContent('This is the old gym connection.', { exact: false });
     expect(screen.queryByTestId('claude-areas-gym1')).toBeNull();
     expect(screen.queryByTestId('claude-history-gym1')).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Disconnect claude.ai' })).toHaveLength(2);
+    // Each card says which it is (QA 2 on #762), on screen and to TalkBack
+    expect(screen.getAllByText('claude.\u200bai · gym connector (closing)')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Disconnect claude.ai · gym connector (closing)' })).toHaveLength(2);
+    expect(screen.getAllByLabelText(/^claude\.ai · gym connector \(closing\)\. Connected/)).toHaveLength(2);
+    // ...and the confirm names it too
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Disconnect claude.ai · gym connector (closing)' })[0]);
+    expect(await screen.findByText('Disconnect claude.ai · gym connector (closing)?')).toBeOnTheScreen();
   });
 
   it('a server from before the one connector: the levels, with no controls, and a line saying why', async () => {

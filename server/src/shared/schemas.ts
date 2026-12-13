@@ -470,6 +470,7 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
 
+
 /** No sleep night is dated before this (sleep.md §1). */
 export const SLEEP_EARLIEST = '2010-01-01';
 const SleepMinutes = z.int().min(0).max(1_440);
@@ -834,6 +835,26 @@ export const MAX_CARDIO = 4;
 
 /** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
 export const ExerciseId = z.string().trim().min(1).max(64);
+
+/** At most this many live kept lifts per user (gym.md "Kept lifts"). */
+export const MAX_KEPT_LIFTS = 20;
+/** How far ahead of the server's clock a kept lift's `addedAt` may be (a phone clock a little fast). */
+export const KEPT_LIFT_FUTURE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A kept lift (gym.md "Kept lifts", 1.9): a catalogue lift the user chose to keep for later
+ * sessions. `exerciseId` and `addedAt` are fixed at create (an update ignores them). No sets or
+ * weights: the plan's week decides those. Messages name the field, never the value.
+ */
+export const KeptLiftInput = z.object({
+  clientId: ClientId,
+  exerciseId: ExerciseId.refine((id) => isCatalogLift(id), 'A lift from the library'),
+  addedAt: IsoDateTime.refine((at) => Date.parse(at) <= Date.now() + KEPT_LIFT_FUTURE_MS, 'Not in the future'),
+});
+export type KeptLiftInput = z.infer<typeof KeptLiftInput>;
+
+export const KeptLift = KeptLiftInput.extend(Synced);
+export type KeptLift = z.infer<typeof KeptLift>;
 
 /**
  * A set's heart-rate summary (v1.4.0, activity.md §2): numbers the phone worked out from Health
