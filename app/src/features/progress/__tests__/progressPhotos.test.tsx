@@ -122,6 +122,9 @@ function Root() {
 
 async function render(url = '/') {
   await renderRouter({ _layout: Root, index: ProgressScreen, 'body-photos': BodyPhotosRoute, 'body-capture': BodyCaptureRoute }, { initialUrl: url });
+  // Photos live on the Body tab on the cover (UX deep dive #10)
+  const chip = url === '/' ? screen.queryByTestId('progress-chip-body') : null;
+  if (chip) await fireEvent.press(chip);
 }
 
 beforeEach(() => {
