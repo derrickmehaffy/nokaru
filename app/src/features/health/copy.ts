@@ -112,6 +112,8 @@ export const healthCopy = {
   'steps.chip.of': 'of {n}',
   // deck
   'steps.chip.sub': 'steps',
+  // Not connected: said on the chip too, not only to screen readers (UX deep dive #6); a tap connects
+  'steps.chip.notConnected': 'Not connected',
   // Spoken only (screen readers), never a bare "—". deck (kept)
   'steps.spoken.notConnected': 'not connected',
   // deck (kept)

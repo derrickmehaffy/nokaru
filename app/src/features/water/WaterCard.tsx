@@ -96,7 +96,9 @@ export function WaterCard({
         style={styles.head}
       >
         <Icon name="water_drop" size={20} color={t.steps} />
-        <Text style={[label, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>{waterCopy.title}</Text>
+        {/* The title never shrinks: at large text the amount moves to its own line instead of breaking
+            "Water" mid-word (UX deep dive #6) */}
+        <Text style={[label, { color: t.text, fontFamily: fonts.body600, flexGrow: 1, flexShrink: 0 }]}>{waterCopy.title}</Text>
         <Text style={[label, { color: t.text, fontFamily: fonts.numeral600 }]}>
           {wfmt(waterCopy.of, { done: amountNumber(done, unit), goal: amountNumber(settings.goalMl, unit), unit })}
         </Text>
