@@ -115,14 +115,35 @@ const LIFTS = new Map([
   ...(source.accessory ?? []).flatMap((a) => (a.core ?? []).map((m) => [m.id, m])),
 ]);
 
-/** A path like `tiers.caution` inside `readiness`. */
-const inReadiness = (key) => key.split('.').reduce((o, k) => (o && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined), source.readiness) !== undefined;
+/**
+ * A path like `tierNotes.barbell-compound` inside `readiness` (two parts at least) that ends at a note:
+ * a string, or one note per tier (an object of strings). A whole section (`tiers`) isn't a note.
+ */
+const inReadiness = (key) => {
+  const parts = key.split('.');
+  if (parts.length < 2) return false;
+  const value = parts.reduce((o, k) => (o && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined), source.readiness);
+  if (typeof value === 'string') return value.trim().length > 0;
+  return !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).length > 0 && Object.values(value).every((v) => typeof v === 'string');
+};
+
+/** The keys a catalogue entry may carry (a ref: `ref` plus additions): the main-exercise fields and the optional ones. */
+const CATALOG_INPUT_KEYS = new Set([...CATALOG_FIELDS, 'repRange', 'startingLoad', 'tierNote']);
+/** A new lift's id: lowercase words joined by hyphens, never `user` (the user-exercise sentinel, Security on #744). */
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** The families an exercise needs, in requirement order, each once. */
 const familiesOf = (id) => [...new Set(requirements[id].map(([family]) => family))];
 
 const catalogEntry = (raw, i) => {
   const where = `catalog[${i}]`;
+  // `load`, `muscleMap` and `equipmentFamily` are derived, never written (QA 3 on #744); any key
+  // outside the allow-list is a typo (`tierNotes`) or a field the contract doesn't offer
+  for (const k of Object.keys(raw)) {
+    if (k === 'ref') continue;
+    if (k === 'load' || k === 'muscleMap' || k === 'equipmentFamily') throw new Error(`${where}: ${k} is derived by the generator, never written`);
+    if (!CATALOG_INPUT_KEYS.has(k)) throw new Error(`${where}: unknown field ${k}`);
+  }
   let entry;
   if ('ref' in raw) {
     const def = LIFTS.get(raw.ref);
@@ -133,10 +154,13 @@ const catalogEntry = (raw, i) => {
     const { cue: _cue, dose: _dose, ...base } = def;
     entry = { ...base, ...adds };
   } else {
+    if (typeof raw.id !== 'string' || !SLUG.test(raw.id) || raw.id === 'user') throw new Error(`${where}: id must be lowercase words joined by hyphens (and never user)`);
     if (seen.has(raw.id)) throw new Error(`${where}: ${raw.id} is already defined`);
     entry = raw;
   }
   for (const f of CATALOG_FIELDS) if (!Object.hasOwn(entry, f)) throw new Error(`${where} (${entry.id}): missing ${f}`);
+  if (typeof entry.name !== 'string' || !entry.name.trim()) throw new Error(`${where} (${entry.id}): name is empty`);
+  if (!Array.isArray(entry.cues) || entry.cues.length === 0 || entry.cues.some((c) => typeof c !== 'string' || !c.trim())) throw new Error(`${where} (${entry.id}): cues must be one or more lines`);
   if (!BODY_AREAS.includes(entry.bodyArea)) throw new Error(`${where} (${entry.id}): bodyArea must be one of ${BODY_AREAS.join(', ')}`);
   if (entry.tierNote !== undefined && !(typeof entry.tierNote === 'string' && inReadiness(entry.tierNote))) throw new Error(`${where} (${entry.id}): tierNote isn't a path in readiness`);
   for (const s of entry.stopSigns) if (!Object.hasOwn(source.stopSigns, s)) throw new Error(`${where} (${entry.id}): unknown stop sign ${s}`);

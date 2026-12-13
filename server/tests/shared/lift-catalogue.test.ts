@@ -33,10 +33,11 @@ const swapAdds = { category: 'strength', pattern: 'row', muscles: ['upper back']
 const coreAdds = { ...swapAdds, equipment: 'floor', pattern: 'brace', cues: ['A cue.'], commonMistake: 'A mistake.' };
 
 /** Runs the generator on the fixtures plus `catalog`, with extra requirements and maps; returns the library or the error. */
-function generate(catalog: Json[], extra: { requirements?: Json; maps?: Json } = {}): { library?: Json; error?: string } {
+function generate(catalog: Json[], extra: { requirements?: Json; maps?: Json; tierNotes?: Json } = {}): { library?: Json; error?: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nokaru-catalog-'));
   try {
-    const lib = { ...read('exercise-library.json'), catalog };
+    const base = read('exercise-library.json');
+    const lib = { ...base, readiness: { ...base.readiness, ...(extra.tierNotes ? { tierNotes: extra.tierNotes } : {}) }, catalog };
     const eq = read('gym-equipment.json');
     eq.requirements = { ...eq.requirements, ...extra.requirements };
     const mm = read('muscle-map.json');
@@ -113,6 +114,13 @@ describe('the lift catalogue (generator)', () => {
     expect((library!.catalog as Json[]).map((e) => e.load)).toEqual(['bodyweight', 'bodyweight', 'external']);
   });
 
+  it('a tierNote may name one note per tier (an object of strings), as Research’s barbell note does', () => {
+    const tierNotes = { 'test-compound': { caution: 'Start with the empty bar.', refer: 'Check with a doctor first.' } };
+    expect(generate([newLift({ tierNote: 'tierNotes.test-compound' })], { ...NEW, tierNotes }).error).toBeUndefined();
+    // A group of groups isn't a note
+    expect(generate([newLift({ tierNote: 'tierNotes' })], { ...NEW, tierNotes }).error).toMatch(/tierNote/);
+  });
+
   it('an empty primary is allowed (a muscle with no group is left out, never mapped elsewhere)', () => {
     const { error } = generate([newLift()], { ...NEW, maps: { 'test-hinge-lift': { primary: [], secondary: [] } } });
     expect(error).toBeUndefined();
@@ -132,6 +140,16 @@ describe('the lift catalogue (generator)', () => {
     ['a tierNote not in readiness', [newLift({ tierNote: 'tier.nope' })], NEW, /tierNote/],
     ['an unknown stop sign', [newLift({ stopSigns: ['stop.nope'] })], NEW, /stop sign/],
     ['a bad repRange', [newLift({ repRange: [10, 6] })], NEW, /repRange/],
+    ['a hand-written equipmentFamily on a new lift (QA 3 on #744)', [newLift({ equipmentFamily: ['bogus'] })], NEW, /equipmentFamily is derived/],
+    ['a hand-written equipmentFamily on a ref', [{ ref: 'leg-press', bodyArea: 'legs', equipmentFamily: ['bogus'] }], {}, /equipmentFamily is derived/],
+    ['a hand-written load', [newLift({ load: 'bodyweight' })], NEW, /load is derived/],
+    ['a hand-written muscleMap on a ref', [{ ref: 'leg-press', bodyArea: 'legs', muscleMap: { primary: [], secondary: [] } }], {}, /muscleMap is derived/],
+    ['an unknown field (a typo)', [{ ref: 'leg-press', bodyArea: 'legs', tierNotes: 'tierNotes.x' }], {}, /unknown field tierNotes/],
+    ['a tierNote that names a group, not a note', [newLift({ tierNote: 'tiers' })], NEW, /tierNote/],
+    ['a new lift with id user (Security on #744)', [newLift({ id: 'user', imageId: 'user' })], { requirements: { user: [['dumbbells', {}]] }, maps: { user: { primary: ['back'], secondary: [] } } }, /never user/],
+    ['a new lift whose id isn’t a slug', [newLift({ id: 'Test_Lift' })], NEW, /lowercase words/],
+    ['an empty name', [newLift({ name: '  ' })], NEW, /name is empty/],
+    ['no cues', [newLift({ cues: [] })], NEW, /cues must be/],
     ['no requirements', [newLift()], { maps: NEW.maps }, /no requirements/],
     ['no muscle map', [newLift()], { requirements: NEW.requirements }, /no map/],
     ['a muscle group the map doesn’t have', [newLift()], { ...NEW, maps: { 'test-hinge-lift': { primary: ['calves'], secondary: [] } } }, /unknown group/],
