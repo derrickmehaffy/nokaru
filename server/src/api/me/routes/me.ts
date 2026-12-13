@@ -68,6 +68,13 @@ export default {
           { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
         ],
       } },
+    // mcp-one-connector.md §3: a connection's level changes, for the app's access history
+    { method: 'GET', path: '/me/connected-apps/:id/access-history', handler: 'connected-apps.history', config: {
+        policies: [
+          'plugin::end-users.is-authenticated',
+          { name: 'plugin::end-users.has-role', config: { roles: ['Member'] } },
+        ],
+      } },
     { method: 'PATCH', path: '/me/connected-apps/:id', handler: 'connected-apps.setAreas', config: {
         policies: [
           'plugin::end-users.is-authenticated',

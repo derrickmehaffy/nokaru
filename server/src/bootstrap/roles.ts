@@ -80,6 +80,7 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::me.connected-apps.revoke'),
   route('api::me.connected-apps.setAreas'),
   route('api::me.connected-apps.revokeAll'),
+  route('api::me.connected-apps.history'),
   route('api::me.claude-changes.list'),
   route('api::me.claude-changes.undo'),
   // Live gym logging (mcp-live-gym.md §2–§3): the snapshot and the commands, the caller's own only
