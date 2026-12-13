@@ -660,9 +660,10 @@ describe('a saved repeat\'s title (gym-repeats.md, phase 2)', () => {
     const plan = sessionById(db, UUID(9))!;
     expect(repeatSourceOf(db, plan)).toBeNull();
     expect(savedRepeatTitle(plan, null)).toBeNull();
-    expect(recentRow(plan)).toMatch(/^Session 9 · /);
+    expect(recentRow(plan)).toMatch(/^Full body · Week 3 · /);
     const routine = { ...plan, routineId: UUID(300), routineName: 'Legs' };
     expect(savedRepeatTitle(routine, null)).toBeNull();
-    expect(recentRow(routine)).toMatch(/^Session 9 · /);
+    // A routine is named by its saved name (sessionTitle)
+    expect(recentRow(routine)).toMatch(/^Legs · /);
   });
 });
