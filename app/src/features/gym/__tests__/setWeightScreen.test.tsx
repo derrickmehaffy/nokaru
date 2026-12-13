@@ -271,6 +271,66 @@ describe('warm-up rows', () => {
   });
 });
 
+describe('⋯ › Turn off warm-up sets (UI/UX deep dive #2)', () => {
+  const warmupsLeft = () => Object.values(loadDraft()!.exercises).flatMap((x) => x.sets.filter((st) => st.warmup));
+  const openOff = async () => {
+    await fireEvent.press(screen.getByTestId('warmup-more-leg-press'));
+    const menu = screen.getByTestId('warmup-menu-leg-press-panel');
+    expect(within(menu).getByRole('button', { name: copy['warmups.more.off'] })).toBeOnTheScreen();
+    await fireEvent.press(within(menu).getByTestId('warmups-off'));
+    // The same sheet, now the two choices
+    const ask = screen.getByTestId('warmup-menu-leg-press-panel');
+    expect(within(ask).getByRole('button', { name: copy['warmups.off.session'] })).toBeOnTheScreen();
+    expect(within(ask).getByRole('button', { name: copy['warmups.off.always'] })).toBeOnTheScreen();
+    return ask;
+  };
+
+  it('Just this session: every warm-up row goes, none comes back, and the setting stays Auto', async () => {
+    await openDay();
+    await typeWeight('100');
+    expect(warmupsLeft().length).toBeGreaterThan(0);
+    const ask = await openOff();
+    await fireEvent.press(within(ask).getByTestId('warmups-off-session'));
+    expect(screen.queryByTestId('warmup-menu-leg-press-panel')).toBeNull();
+    expect(warmupsLeft()).toHaveLength(0);
+    expect(screen.queryByTestId('warmup-more-leg-press')).toBeNull();
+    await typeWeight('120');
+    expect(warmupsLeft()).toHaveLength(0);
+    expect(Storage.getItemSync(WARMUP_SETS_KEY)).toBeNull();
+  });
+
+  it('Always: the rows go and Settings › Gym › Warm-up sets turns off', async () => {
+    await openDay();
+    await typeWeight('100');
+    const ask = await openOff();
+    await fireEvent.press(within(ask).getByTestId('warmups-off-always'));
+    expect(warmupsLeft()).toHaveLength(0);
+    expect(Storage.getItemSync(WARMUP_SETS_KEY)).toBe('off');
+  });
+
+  it('a warm-up already ticked is a logged set and stays', async () => {
+    await openDay();
+    await typeWeight('100');
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    expect(legs().sets[0]).toMatchObject({ warmup: true, done: true });
+    const ask = await openOff();
+    await fireEvent.press(within(ask).getByTestId('warmups-off-session'));
+    expect(warmupsLeft()).toEqual([expect.objectContaining({ warmup: true, done: true })]);
+  });
+
+  it('Close leaves everything as it was', async () => {
+    await openDay();
+    await typeWeight('100');
+    const before = warmupsLeft().length;
+    const ask = await openOff();
+    await fireEvent.press(within(ask).getByTestId('warmup-menu-close-leg-press'));
+    expect(warmupsLeft()).toHaveLength(before);
+    // Reopened, the menu starts at its first step again
+    await fireEvent.press(screen.getByTestId('warmup-more-leg-press'));
+    expect(within(screen.getByTestId('warmup-menu-leg-press-panel')).getByTestId('warmups-off')).toBeOnTheScreen();
+  });
+});
+
 describe('the warm-up label at large text', () => {
   it('its slop makes the line a 48 dp target, measured (the 2.0 line is about 30 dp on the device)', async () => {
     expect(labelSlop(30)).toEqual({ top: 10, bottom: 10 });

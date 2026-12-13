@@ -180,6 +180,21 @@ export function warmupToWorking(x: SlotDraft, index: number, weight: number): Sl
   return { ...x, warmupsFixed: true, sets: renumber([...warm, made, ...others.filter((o) => !o.warmup)]) };
 }
 
+/**
+ * ⋯ › "Turn off warm-up sets" (UI/UX deep dive #2): every warm-up row not yet ticked goes, on every
+ * lift, and none comes back this session (`warmupsFixed`, as for one removed warm-up). A warm-up
+ * already ticked is a logged set and stays. Working sets keep their setIndex (warm-ups are 0).
+ * "Always" also turns the setting off (warmupSetting.ts); this does the current session.
+ */
+export function turnOffWarmups(d: GymDraft): GymDraft {
+  const exercises = { ...d.exercises };
+  for (const slot of Object.keys(exercises) as SlotId[]) {
+    const x = exercises[slot];
+    exercises[slot] = { ...x, warmupsFixed: true, sets: x.sets.filter((s) => !s.warmup || s.done) };
+  }
+  return { ...d, exercises };
+}
+
 /** ⋯ › "Remove this warm-up": warm-up row `index` goes, and no warm-up row comes back for the lift. */
 export function removeWarmup(x: SlotDraft, index: number): SlotDraft {
   if (!x.sets[index]?.warmup) return x;
