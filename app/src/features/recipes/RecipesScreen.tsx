@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import type { Recipe } from '@nokaru/shared';
 
@@ -21,6 +21,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { fitOf, fitText, type Left } from './logic';
@@ -54,11 +55,18 @@ export function useLeftToday(): Left | null {
 
 type Segment = 'recipes' | 'usuals';
 
+
 /** The Recipes tab (REC-01): the recipe library, and My usuals beside it. */
 export function RecipesScreen() {
   const { t } = useTheme();
   const router = useRouter();
   const [segment, setSegment] = useState<Segment>('recipes');
+  // The cover (deep dive #9): the title and tabs are the top of the recipe list, so they scroll away
+  // with it and at large text the recipes get the screen. Nothing is removed or resized on scroll, so
+  // a slow drag can't bounce (QA 2 on #747: folding by offset took the header's height out from under
+  // the drag). Unfolded there's room: they stay fixed above the list.
+  const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
+  const inline = !wide && segment === 'recipes';
   const mineOn = useMyRecipesOn();
   const importOn = useRecipeImportOn();
   const importPhotoOn = useRecipeImportPhotoOn();
@@ -87,10 +95,10 @@ export function RecipesScreen() {
         )}
       />
     ) : undefined;
-  return (
-    <View testID="recipes" style={{ flex: 1, backgroundColor: t.bg }}>
+  const top = (
+    <>
       <ScreenHeader title={segment === 'recipes' ? 'Recipes' : 'My usuals'} right={more} />
-      <View accessibilityRole="tablist" style={[styles.segments, { backgroundColor: t.surface2 }]}>
+      <View testID="recipes-tabs" accessibilityRole="tablist" style={[styles.segments, { backgroundColor: t.surface2 }]}>
         {(['recipes', 'usuals'] as const).map((s) => {
           const on = segment === s;
           return (
@@ -107,12 +115,17 @@ export function RecipesScreen() {
           );
         })}
       </View>
-      {segment === 'recipes' ? <RecipeLibrary mineOn={mineOn} /> : <UsualsScreen embedded />}
+    </>
+  );
+  return (
+    <View testID="recipes" style={{ flex: 1, backgroundColor: t.bg }}>
+      {inline ? null : top}
+      {segment === 'recipes' ? <RecipeLibrary mineOn={mineOn} top={inline ? top : null} /> : <UsualsScreen embedded />}
     </View>
   );
 }
 
-function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
+function RecipeLibrary({ mineOn, top }: { mineOn: boolean; top: ReactNode }) {
   const { t } = useTheme();
   const router = useRouter();
   const { recipes: library, loading, paging, incomplete, failed, fetchedAt } = useRecipes();
@@ -186,6 +199,12 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
 
   const header = (
     <View style={styles.header}>
+      {/* The cover: the title and tabs scroll with the list (edge to edge, out of its padding) */}
+      {top ? (
+        <View testID="recipes-top" style={styles.inlineTop}>
+          {top}
+        </View>
+      ) : null}
       {left ? (
         <Text testID="recipes-left" style={[caption, { color: t.muted }]}>
           {left.calories > 0
@@ -232,8 +251,10 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
         </Pressable>
       </View>
 
-      {/* One row that scrolls sideways, at any text size (R2) */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quick} testID="recipes-quick">
+      {/* One row that scrolls sideways, at any text size (R2). Favourites first (deep dive #9); the row
+          runs to the screen's edges, so a chip cut at the edge and the scrollbar show there's more */}
+      <ScrollView horizontal showsHorizontalScrollIndicator persistentScrollbar style={styles.quickRow} contentContainerStyle={styles.quick} testID="recipes-quick">
+        <Chip label="Favourites" on={has(filters.mine, 'favourites')} onPress={() => toggle('mine', flip(filters.mine, 'favourites'))} />
         {left ? <Chip label="Fits today" on={filters.fitsToday} onPress={() => toggle('fitsToday', !filters.fitsToday)} /> : null}
         <Chip label="High protein" on={filters.highProtein} onPress={() => toggle('highProtein', !filters.highProtein)} />
         <Chip label={timeLabel(30)} on={filters.time === 30} onPress={() => toggle('time', filters.time === 30 ? null : 30)} />
@@ -256,7 +277,6 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
             />
           )}
         />
-        <Chip label="Favourites" on={has(filters.mine, 'favourites')} onPress={() => toggle('mine', flip(filters.mine, 'favourites'))} />
         <Chip label="Made before" on={has(filters.mine, 'madeBefore')} onPress={() => toggle('mine', flip(filters.mine, 'madeBefore'))} />
         <Chip label="Meal prep" on={has(filters.goodFor, 'meal-prep')} onPress={() => toggle('goodFor', flip(filters.goodFor, 'meal-prep'))} />
       </ScrollView>
@@ -265,9 +285,6 @@ function RecipeLibrary({ mineOn }: { mineOn: boolean }) {
         <View style={styles.status}>
           <Text testID="recipes-count" accessibilityLiveRegion="polite" style={[label, { color: t.text, fontFamily: fonts.body600 }]}>
             {BROWSE_COPY.count(shown.length)}
-          </Text>
-          <Text style={[label, { color: t.muted }]} importantForAccessibility="no" accessibilityElementsHidden>
-            ·
           </Text>
           <PopMenu
             testID="recipes-sort-menu"
@@ -394,7 +411,9 @@ function RecipeRow({ recipe: r, left, favorite: fav, made, suit }: { recipe: Rec
   const router = useRouter();
   const own = isMine(r) ? r.mine : null;
   const known = !own || own.numbers;
-  const fit = left && known ? fitText(fitOf(r, left)) : null;
+  // Only the exception (deep dive #9): "Fits" on every row said nothing
+  const fitted = left && known ? fitOf(r, left) : null;
+  const fit = fitted && !fitted.fits ? fitText(fitted) : null;
   const numbers = known
     ? `${r.prepMinutes} min · ${groupThousands(r.caloriesPerServing)} kcal · ${Math.round(r.proteinPerServing)} g protein`
     : `${r.prepMinutes} min · ${own?.synced ? 'Add calories' : 'Calories when online'}`;
@@ -477,8 +496,11 @@ const styles = StyleSheet.create({
   searchInput: { ...body, flex: 1, minHeight: 48, paddingVertical: 0 },
   clearButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   filtersButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, paddingHorizontal: 14, borderRadius: radii.full },
-  quick: { gap: 8, paddingRight: 16 },
-  status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6 },
+  quickRow: { marginHorizontal: -16 },
+  quick: { gap: 8, paddingHorizontal: 16, paddingBottom: 6 },
+  inlineTop: { marginHorizontal: -16, marginTop: -16 },
+  // No "·" between count and sort: when the sort wraps under the count, a dot was left hanging
+  status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 },
   sortButton: { flexDirection: 'row', alignItems: 'center', minHeight: 48, flexShrink: 1 },
   applied: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingHorizontal: 14, borderRadius: radii.full },
