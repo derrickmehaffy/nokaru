@@ -194,6 +194,30 @@ export function aboutYouComplete(d: SetupDraft): boolean {
   return d.heightCm != null && d.birthDate != null && d.formulaBasis != null && d.activityLevel != null;
 }
 
+/** Step 1's answers in screen order. */
+export const ABOUT_YOU_FIELDS = ['height', 'birthDate', 'formulaBasis', 'activityLevel'] as const;
+export type AboutYouField = (typeof ABOUT_YOU_FIELDS)[number];
+
+/** What step 1 still needs, in screen order (empty when {@link aboutYouComplete}). */
+export function aboutYouMissing(d: SetupDraft): AboutYouField[] {
+  const set: Record<AboutYouField, boolean> = {
+    height: d.heightCm != null,
+    birthDate: d.birthDate != null,
+    formulaBasis: d.formulaBasis != null,
+    activityLevel: d.activityLevel != null,
+  };
+  return ABOUT_YOU_FIELDS.filter((f) => !set[f]);
+}
+
+/**
+ * Where to scroll step 1 to show the first missing answer: its block's offset plus the field's
+ * offset in it, with a little room above. Null when nothing is missing.
+ */
+export function missingScrollY(missing: readonly AboutYouField[], blockY: number, fieldY: Readonly<Record<AboutYouField, number>>, room = 16): number | null {
+  const first = missing[0];
+  return first ? Math.max(0, blockY + fieldY[first] - room) : null;
+}
+
 /** Step 2's weights are set and valid. */
 export function weightsComplete(d: SetupDraft): boolean {
   return d.startWeightKg != null && d.goalWeightKg != null;
