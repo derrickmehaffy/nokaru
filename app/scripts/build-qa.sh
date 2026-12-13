@@ -69,7 +69,8 @@ nokaru_swc_cache build-qa || exit 1
 
 # One heavy job at a time, machine-wide: wait for the lock (or go on, when a caller holds it), then
 # run this script again under it. The re-run below the memory scope finds its caller holding it.
-nokaru_heavy_lock "${NOKARU_HEAVY_LOCK:-$scratch/heavy.lock}" build-qa "$BASH" "$here/build-qa.sh" "$@"
+heavy_lock="$(nokaru_heavy_lock_path "$main" build-qa)" || exit 1
+nokaru_heavy_lock "$heavy_lock" build-qa "$BASH" "$here/build-qa.sh" "$@"
 
 # The hard cap: run the whole build in its own transient scope with a memory limit, so an
 # out-of-memory kill takes the build, not everything else in the caller's cgroup. Without a user
