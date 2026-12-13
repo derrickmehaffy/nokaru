@@ -6,6 +6,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { ownedWriters, writerMethods, zonedNoon, writeDate } from '../../src/lib/mcp-write';
+import { offWrite } from '../../src/lib/mcp-tool-areas';
 import { localDateOf } from '../../src/shared/dates';
 import { defaultConfig } from '../../src/plugins/end-users-mcp/server/config';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
@@ -109,14 +110,19 @@ describe('write tools follow the scope and the levels (C1, req. 1 and 4)', () =>
     ['weights at read', { ...WRITE_ALL, weights: 'read' }, BOTH],
     ['weights at none', { ...WRITE_ALL, weights: 'none' }, BOTH],
     ['a legacy grant', null, 'nokaru.read'],
-  ])('%s: log_weight is hidden, and called by name it changes nothing and isn’t counted', async (_name, areas, scope) => {
+  ])('%s: log_weight is listed, and called it is area_off, changes nothing, and counts (audited area_off)', async (_name, areas, scope) => {
     const { raw, grantId } = await issue(alice, areas as Record<string, string> | null, scope);
-    expect((await listTools(raw)).map((t) => t.name)).not.toContain('log_weight');
+    expect((await listTools(raw)).map((t) => t.name)).toContain('log_weight');
     const before = (await liveOf(WEIGHT, alice)).length;
     const answer = await call(raw, 'log_weight', { clientId: randomUUID(), kg: 64 });
-    expect(errorText(answer)).toMatch(/not found|unknown|tool/i);
+    expect(answer.result.isError).toBe(true);
+    expect(answer.result.structuredContent).toEqual({ say: offWrite('weights'), status: 'area_off', area: 'weights' });
+    expect(errorText(answer)).toBe(offWrite('weights'));
     expect((await liveOf(WEIGHT, alice)).length).toBe(before);
-    expect(await writesOf(grantId)).toHaveLength(0);
+    // mcp-one-connector.md §4: an off write counts against the caps like an allowed one; its row holds ids only
+    const rows = await writesOf(grantId);
+    expect(rows.map((r) => r.status)).toEqual(['area_off']);
+    expect(rows[0].entryDocumentId).toBeNull();
   });
 
   it('the token’s scopes don’t decide (mcp-one-connector.md §2): a read-only token sees and runs log_weight once the app turns weights to write', async () => {
@@ -130,10 +136,11 @@ describe('write tools follow the scope and the levels (C1, req. 1 and 4)', () =>
 
   it('a downgrade in the app reaches a live token on its next call', async () => {
     const { raw, grantId } = await issue(alice, WRITE_ALL);
-    expect((await listTools(raw)).map((t) => t.name)).toContain('mark_day_off');
+    const before = (await liveOf(DAY_OFF, alice)).length;
     await q(GRANT).update({ where: { id: grantId }, data: { areas: { ...WRITE_ALL, days_off: 'read' } } });
-    expect((await listTools(raw)).map((t) => t.name)).not.toContain('mark_day_off');
-    errorText(await call(raw, 'mark_day_off', { clientId: randomUUID(), localDate: localDateOf(new Date(), 'UTC') }));
+    expect((await listTools(raw)).map((t) => t.name)).toContain('mark_day_off');
+    expect(errorText(await call(raw, 'mark_day_off', { clientId: randomUUID(), localDate: localDateOf(new Date(), 'UTC') }))).toBe(offWrite('days_off'));
+    expect((await liveOf(DAY_OFF, alice)).length).toBe(before);
   });
 
   it('a revoke kills a write token', async () => {
