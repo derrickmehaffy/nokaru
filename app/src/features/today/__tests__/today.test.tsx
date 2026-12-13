@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { AppState, DeviceEventEmitter, StyleSheet } from 'react-native';
+import { AppState, DeviceEventEmitter, Keyboard, StyleSheet } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { and, eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
@@ -26,6 +26,7 @@ import { clearProfile, PROFILE_KEY, setProfile, useProfile } from '@/state/profi
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
+import * as keyboardScroll from '@/ui/useKeyboardAwareScroll';
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -739,7 +740,9 @@ describe('Today', () => {
       await syncAll(db, server.api);
     });
     // The create response carries the server's estimate (the fake server estimates 480 / 32 g).
-    expect(await screen.findByText('~480 kcal · 32 g protein')).toBeOnTheScreen();
+    // The kcal shows once, on the right; the line under the name keeps the protein
+    expect(await screen.findByText('~480')).toBeOnTheScreen();
+    expect(screen.getByText('32 g protein')).toBeOnTheScreen();
     expect(screen.queryByText('Estimating…')).toBeNull();
     const [row] = server.rows('meal-entries');
     expect(row).toMatchObject({ description: 'turkey sandwich', estimateStatus: 'done' });
@@ -753,7 +756,7 @@ describe('Today', () => {
     await act(async () => {
       await syncAll(db, server.api);
     });
-    expect(await screen.findByText('~620 kcal · 32 g protein')).toBeOnTheScreen();
+    expect(await screen.findByText('~620')).toBeOnTheScreen();
     expect(screen.getByLabelText('940 kcal left')).toBeOnTheScreen();
   });
 
@@ -767,7 +770,8 @@ describe('Today', () => {
     await renderToday();
     expect(screen.getByText("Couldn't estimate · add numbers")).toBeOnTheScreen();
     expect(screen.getByText('Daily estimates used up · add numbers')).toBeOnTheScreen();
-    expect(screen.getByText('~780 kcal · check items')).toBeOnTheScreen();
+    expect(screen.getByText('~780')).toBeOnTheScreen();
+    expect(screen.getByText('Check items')).toBeOnTheScreen();
   });
 
   it('a meal row opens its detail; adding numbers to a failed estimate updates the total', async () => {
@@ -817,6 +821,8 @@ describe('Today', () => {
   it('stat chips: steps "—", trend from weigh-ins, next milestone', async () => {
     await renderToday();
     expect(screen.getByLabelText('Steps: not connected')).toBeOnTheScreen();
+    // Said on the chip too, not only to screen readers (UX deep dive #6)
+    expect(screen.getByTestId('chip-sub-Steps')).toHaveTextContent('Not connected');
     expect(screen.getByLabelText('Trend weight: —')).toBeOnTheScreen();
     // No weigh-in yet: no milestone either (QA nit: never "158.7 · 0.0 to go").
     expect(screen.getByLabelText('Next milestone: —')).toBeOnTheScreen();
@@ -864,5 +870,59 @@ describe('profile cache', () => {
     clearProfile();
     expect(useProfile.getState().profile).toBeNull();
     expect(Storage.getItemSync(PROFILE_KEY)).toBeNull();
+  });
+});
+
+describe('large text and small items on Today (UX deep dive #6)', () => {
+  it("the water toast shows at the top, never over the water buttons", async () => {
+    await renderToday();
+    const add = screen.getAllByTestId(/^water-add-/)[0];
+    await fireEvent.press(add);
+    const toast = await screen.findByTestId('undo-toast');
+    const style = StyleSheet.flatten(toast.props.style);
+    expect(style.top).toBe(12);
+    expect(style.bottom).toBeUndefined();
+  });
+
+  it('a meal toast stays at the bottom', async () => {
+    await seedMeal({ calories: 300, description: 'Soup' });
+    await renderToday();
+    await fireEvent(screen.getByRole('button', { name: /^Soup/ }), 'longPress');
+    const toast = await screen.findByTestId('undo-toast');
+    expect(StyleSheet.flatten(toast.props.style).top).toBeUndefined();
+  });
+
+  it('the Water title never shrinks: at large text the amount wraps instead of breaking the word', async () => {
+    setDims({ fontScale: 2 });
+    await renderToday();
+    const title = within(screen.getByTestId('water-total')).getByText('Water');
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ flexShrink: 0 });
+  });
+
+  it('the meal field names its whole box (field, photo, Send) to come clear of the keyboard', async () => {
+    const reveal = jest.spyOn(keyboardScroll, 'revealWithField');
+    await renderToday();
+    const [field, target] = reveal.mock.calls.at(-1)!;
+    type Host = { props: { testID?: string; accessibilityLabel?: string } };
+    expect((field as unknown as Host).props.accessibilityLabel).toBe('What did you eat?');
+    expect((target.current as unknown as Host).props.testID).toBe('log-box');
+  });
+
+  it('Send closes the keyboard', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    expect(dismiss).toHaveBeenCalled();
+  });
+
+  it("a meal row's kcal shows once, on the right; the spoken label still has it", async () => {
+    await seedMeal({ calories: 460, proteinG: 50, description: 'Chili' });
+    await renderToday();
+    const row = screen.getByRole('button', { name: /^Chili/ });
+    expect(within(row).getByText('460')).toBeOnTheScreen();
+    expect(within(row).getByText('50 g protein')).toBeOnTheScreen();
+    expect(within(row).queryByText(/460 kcal/)).toBeNull();
+    expect(row.props.accessibilityLabel).toMatch(/460 kcal · 50 g protein/);
   });
 });

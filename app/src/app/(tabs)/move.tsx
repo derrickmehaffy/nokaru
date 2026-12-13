@@ -69,10 +69,7 @@ export default function Move() {
         summary({ listWidth, bottomInset: insets.bottom }, <StartWorkoutRow refreshKey={focused} />)
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 12, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
-          {summary(null)}
-          <View style={{ marginTop: 12 }}>
-            <StartWorkoutRow refreshKey={focused} />
-          </View>
+          {summary(null, <StartWorkoutRow refreshKey={focused} />)}
         </ScrollView>
       )}
     </View>
