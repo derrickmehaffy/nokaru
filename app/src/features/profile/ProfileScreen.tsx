@@ -117,7 +117,7 @@ export function ProfileScreen() {
               </Pressable>
             );
           })}
-          <Text style={[caption, { color: t.muted }]}>{FORMULA_BASIS_COPY.help}</Text>
+          <Text style={[caption, styles.note, { color: t.muted }]}>{FORMULA_BASIS_COPY.help}</Text>
         </View>
       </Section>
 
@@ -133,7 +133,7 @@ export function ProfileScreen() {
               onPress={() => (profile.activityLevel === a.value || busy ? undefined : void save({ activityLevel: a.value }))}
             />
           ))}
-          <Text style={[caption, { color: t.muted }]}>{C.usualDayNote}</Text>
+          <Text style={[caption, styles.note, { color: t.muted }]}>{C.usualDayNote}</Text>
         </View>
       </Section>
 
@@ -205,7 +205,9 @@ function GoalSheet({ units, kg, busy, onSave, onDismiss }: { units: Units; kg: n
 
 const styles = StyleSheet.create({
   pad: { paddingHorizontal: 16, paddingVertical: 8 },
-  group: { gap: 8, paddingHorizontal: 4 },
+  // Inside the card, away from its rounded corners: the notes' first letters were clipped
+  group: { gap: 8, padding: 8 },
+  note: { paddingHorizontal: 8, paddingBottom: 4 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: radii.md, paddingHorizontal: 14 },
   pair: { flexDirection: 'row', gap: 12 },
 });
