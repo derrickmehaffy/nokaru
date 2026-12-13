@@ -13,7 +13,7 @@ import { useMemo } from 'react';
 
 import type { Db } from '@/data/db';
 import { useReminderPrefs } from '@/features/reminders/prefs';
-import { nextSequenceNo } from './data';
+import { nextSequenceNo, useSessionsVersion } from './data';
 import { isOpenDraft, loadDraft } from './draft';
 import { useProfileToday } from './profileDate';
 import { isCleared, useReadiness } from './readiness';
@@ -34,6 +34,8 @@ export function useGymFirst(db: Db, dayOff: boolean, refreshKey?: unknown): bool
   const today = useProfileToday();
   const readiness = useReadiness();
   const days = useReminderPrefs((s) => s.prefs.gym.days);
+  // A session saved or pulled while Today is open moves the card back down
+  const version = useSessionsVersion();
   return useMemo(() => {
     let open = false;
     try {
@@ -48,6 +50,6 @@ export function useGymFirst(db: Db, dayOff: boolean, refreshKey?: unknown): bool
       dayOff,
       doneToday: !open && workingSetDoneOn(db, today),
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshKey re-reads the draft on focus
-  }, [db, today, readiness, days, dayOff, refreshKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshKey/version re-read the draft and sessions
+  }, [db, today, readiness, days, dayOff, refreshKey, version]);
 }
