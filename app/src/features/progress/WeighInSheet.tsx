@@ -4,7 +4,7 @@
  * host saves; the sheet checks the number with Progress's rules (parseWeight) and keeps it typeable
  * (weightInput).
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button } from '@/auth/ui/kit';
@@ -26,18 +26,26 @@ export function WeighInSheet({
   title: string;
   units: 'imperial' | 'metric';
   onClose: () => void;
-  onSave: (kg: number) => void;
+  /** Saves the weight; a promise keeps Save from saving again until it settles. */
+  onSave: (kg: number) => Promise<unknown> | void;
 }) {
   const { t } = useTheme();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // One save at a time (QA 2 on #739: a quick double tap on Save logged two weigh-ins 24 ms apart).
+  // Freed when the save settles, so a failed save can be tried again.
+  const saving = useRef(false);
   const save = () => {
+    if (saving.current) return;
     const kg = parseWeight(text, units);
     if (kg == null) {
       setError(hfmt('weighIn.invalid', { example: units === 'imperial' ? '214.6' : '97.3' }));
       return;
     }
-    onSave(kg);
+    saving.current = true;
+    void Promise.resolve(onSave(kg)).finally(() => {
+      saving.current = false;
+    });
   };
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>

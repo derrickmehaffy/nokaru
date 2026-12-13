@@ -26,6 +26,7 @@ import { clearProfile, PROFILE_KEY, setProfile, useProfile } from '@/state/profi
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
+import * as progressLogic from '@/features/progress/logic';
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -901,6 +902,39 @@ describe("a weigh-in from Today's weight chip (UX deep dive #4)", () => {
     await fireEvent.press(within(sheet).getByRole('button', { name: 'Save' }));
     expect(within(sheet).getByText('Enter a weight like 214.6.')).toBeOnTheScreen();
     expect(weighIns()).toEqual([]);
+  });
+
+  it('two presses of Save in one frame log one weigh-in (QA 2 on #739)', async () => {
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: /^Trend weight: / }));
+    const sheet = screen.getByTestId('weigh-in-sheet');
+    await fireEvent.changeText(within(sheet).getByLabelText('Weight in pounds'), '157.4');
+    const button = within(sheet).getByRole('button', { name: 'Save' });
+    // Both through the button's own click handler, inside one act (as the double-Send test)
+    const click = () => button.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
+    await act(async () => {
+      click();
+      click();
+    });
+    await waitFor(() => expect(screen.queryByTestId('weigh-in-sheet')).toBeNull());
+    expect(weighIns()).toHaveLength(1);
+  });
+
+  it('a save that fails can be tried again', async () => {
+    const real = progressLogic.logWeight;
+    const log = jest.spyOn(progressLogic, 'logWeight').mockRejectedValueOnce(new Error('disk full')).mockImplementation(real);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: /^Trend weight: / }));
+    const sheet = screen.getByTestId('weigh-in-sheet');
+    await fireEvent.changeText(within(sheet).getByLabelText('Weight in pounds'), '157.4');
+    await fireEvent.press(within(sheet).getByRole('button', { name: 'Save' }));
+    // Still open after the failure, and Save works again
+    expect(screen.getByTestId('weigh-in-sheet')).toBeOnTheScreen();
+    await fireEvent.press(within(screen.getByTestId('weigh-in-sheet')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByTestId('weigh-in-sheet')).toBeNull());
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(weighIns()).toHaveLength(1);
   });
 
   it('closing the sheet saves nothing, and it opens empty again', async () => {
