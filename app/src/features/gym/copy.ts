@@ -678,8 +678,10 @@ export const copy = {
   'picker.safeties.why': 'Needs a rack with safeties for training alone.',
   // App copy, new for sign-off
   'picker.safeties.instead': 'Instead, for the same movement:',
-  // App copy, new for sign-off: "{equipment}" joining two families ("a barbell and a rack")
-  'picker.addEquip.and': '{a} and {b}',
+  // App copy, new for sign-off (the PM signed it off on #773): two or more families, "barbell or rack" in the negative
+  'picker.addEquip.or': '{a} or {b}',
+  // App copy, new for sign-off (the PM signed it off on #773): the ask for two or more families ("Add them?")
+  'picker.addEquip.ask.many': "{gym} doesn't have {equipment} in its list. Add them?",
 
   // Weight per set (spec 2026-12-02-per-set-weight-and-edit-design.md).
   // App copy, new for sign-off: a set's weight on its row, "90 lb".

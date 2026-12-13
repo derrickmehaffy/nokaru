@@ -12,7 +12,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from '../copy';
 import { liftInfo } from '../library';
-import { equipmentWords, LiftPickerSheet } from '../LiftPickerSheet';
+import { addEquipAsk, equipmentWords, LiftPickerSheet } from '../LiftPickerSheet';
 
 const mockDims = { value: { width: 360, height: 840, scale: 2, fontScale: 1 } };
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -67,7 +67,7 @@ describe('Add a lift', () => {
     await fireEvent.changeText(screen.getByTestId('picker-search'), 'deadlift barbell');
     await fireEvent.press(within(screen.getByTestId('picker-notSetUp')).getByTestId('picker-lift-barbell-deadlift'));
     expect(onPick).not.toHaveBeenCalled();
-    expect(within(screen.getByTestId('picker-addEquip')).getByText(fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentWords(['barbell']) }))).toBeTruthy();
+    expect(within(screen.getByTestId('picker-addEquip')).getByText(addEquipAsk('Northside', ['barbell']))).toBeTruthy();
     await fireEvent.press(screen.getByTestId('picker-addEquip-yes'));
     expect(onPick).toHaveBeenCalledWith('barbell-deadlift', { addEquipment: true, rackSafeties: false });
   });
@@ -178,7 +178,7 @@ describe('the safeties gate (Security and the PM on #773)', () => {
     await pickSquat(PRESETS.bodyweight);
     await fireEvent.press(screen.getByTestId('picker-safeties-yes'));
     expect(onPick).not.toHaveBeenCalled();
-    expect(within(screen.getByTestId('picker-addEquip')).getByText(fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentWords(['barbell']) }))).toBeTruthy();
+    expect(within(screen.getByTestId('picker-addEquip')).getByText(addEquipAsk('Northside', ['barbell']))).toBeTruthy();
     await fireEvent.press(screen.getByTestId('picker-addEquip-yes'));
     expect(onPick).toHaveBeenCalledWith('barbell-back-squat', { addEquipment: true, rackSafeties: true });
   });
@@ -202,9 +202,15 @@ describe('the safeties gate (Security and the PM on #773)', () => {
   });
 });
 
-describe('equipmentWords', () => {
-  it('one family, or two joined with "and"', () => {
-    expect(equipmentWords(['barbell'])).not.toBe('');
-    expect(equipmentWords(['barbell', 'rack'])).toContain(' and ');
+describe('the equipment ask (PM on #773)', () => {
+  it('one family: "Add it?"; two: "{a} or {b}" and "Add them?", from their own keys', () => {
+    expect(addEquipAsk('Northside', ['barbell'])).toBe(fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentWords(['barbell']) }));
+    expect(addEquipAsk('Northside', ['barbell'])).toMatch(/Add it\?$/);
+    const two = addEquipAsk('Northside', ['barbell', 'rack']);
+    expect(two).toBe(fmt('picker.addEquip.ask.many', { gym: 'Northside', equipment: equipmentWords(['barbell', 'rack']) }));
+    expect(equipmentWords(['barbell', 'rack'])).toContain(' or ');
+    expect(two).toMatch(/Add them\?$/);
+    // Never a word about safeties: that's its own question
+    expect(two.toLowerCase()).not.toContain('safet');
   });
 });

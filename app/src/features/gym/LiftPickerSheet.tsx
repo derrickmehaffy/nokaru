@@ -52,11 +52,16 @@ const areaKey = (a: BodyArea | 'all') => `picker.area.${a}` as CopyKey;
 const familyName = (f: string) => FAMILY_LABELS[f as EquipmentFamily] ?? f;
 const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** "a barbell" / "a barbell and a rack": the families a lift needs, in words. */
+/** "barbell" / "barbell or rack": the families a lift needs, in words (the negative sentence's "or"). */
 export function equipmentWords(families: readonly string[]): string {
   const words = families.map((f) => inSentence(familyName(f)));
   if (words.length <= 1) return words[0] ?? '';
-  return fmt('picker.addEquip.and', { a: words.slice(0, -1).join(', '), b: words[words.length - 1] });
+  return fmt('picker.addEquip.or', { a: words.slice(0, -1).join(', '), b: words[words.length - 1] });
+}
+
+/** "Add it?" for one family, "Add them?" for more (PM on #773): separate keys, never string surgery. */
+export function addEquipAsk(gym: string, families: readonly string[]): string {
+  return fmt(families.length > 1 ? 'picker.addEquip.ask.many' : 'picker.addEquip.ask', { gym, equipment: equipmentWords(families) });
 }
 
 export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, returnFocusRef }: LiftPickerSheetProps) {
@@ -149,10 +154,7 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
       ) : asking ? (
         <View testID="picker-addEquip" style={{ gap: 12 }}>
           <Text style={[body, { color: t.text }]}>
-            {fmt('picker.addEquip.ask', {
-              gym,
-              equipment: equipmentWords(missingFamilies(asking.rackSafeties ? withRackSafeties(equipment, null) : equipment, asking.lift.id)),
-            })}
+            {addEquipAsk(gym, missingFamilies(asking.rackSafeties ? withRackSafeties(equipment, null) : equipment, asking.lift.id))}
           </Text>
           <GymButton
             testID="picker-addEquip-yes"
