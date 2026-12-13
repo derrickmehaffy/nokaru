@@ -1922,15 +1922,16 @@ function GymDay({
             accessibilityRole="header"
             accessibilityLabel={headerSpoken}
             testID="gym-header"
-            numberOfLines={1}
+            // Two lines, never cut ("Session 1 · W.." at 2.0, deep dive #6)
+            numberOfLines={2}
             maxFontSizeMultiplier={1.6}
             style={[title, { color: t.text, flex: 1 }]}
           >
             {headerText}
           </Text>
+          <EndWorkoutTop onPress={finish} />
           {/* The day's one screen-reader stop for the stop signs (the strip's link is hidden from
               it), with the calm line as its hint. */}
-          <EndWorkoutTop onPress={finish} />
           <StopSignsIconButton hint={copy['stop.summary']} />
         </View>
         {/* What you're on, one line that never scrolls away: "Goblet squat · Set 1 of 3". Always laid
@@ -3406,7 +3407,8 @@ function MachineCard({
             takes its own line under them. */}
         {titleOwnLine ? <View style={{ flexGrow: 1 }} /> : title}
         {/* Busy, do later (task COVER): a small button beside ⋯, always there (never shown or hidden
-            by a tick, so nothing under it moves when a set is logged). The icon alone at large text. */}
+            by a tick, so nothing under it moves when a set is logged). Its "Busy" label stays at large
+            text too (deep dive #6): there the title has its own line, so the row has room. */}
         {onBusyLater ? (
           <Pressable
             testID={`busy-later-${e.id}`}
@@ -3422,16 +3424,16 @@ function MachineCard({
               alignItems: 'center',
               justifyContent: 'center',
               gap: 4,
-              paddingHorizontal: stacked ? 0 : 10,
+              paddingHorizontal: 10,
               borderRadius: radii.full,
               backgroundColor: t.surface2,
               opacity: pressed ? 0.8 : 1,
             })}
           >
             <Icon name="schedule" size={20} color={t.text} />
-            {stacked ? null : (
-              <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{copy['lift.busyLater.short']}</Text>
-            )}
+            <Text testID={`busy-later-label-${e.id}`} style={[label, { color: t.text, fontFamily: fonts.body600 }]}>
+              {copy['lift.busyLater.short']}
+            </Text>
           </Pressable>
         ) : null}
         <Pressable

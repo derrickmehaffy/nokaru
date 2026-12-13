@@ -11,7 +11,7 @@
  * emulator (task-COVER report).
  */
 import { PixelRatio, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -165,10 +165,10 @@ describe.each([
 ] as const)('cover 360 at %s', (_n, fontScale) => {
   beforeEach(() => setDims({ ...COVER, fontScale }));
 
-  it('a slim top bar: one line, the stop-signs button inside it, nothing floating over the list', async () => {
+  it('a slim top bar: the title on at most two lines, never cut on one (deep dive #6), the stop-signs button inside it, nothing floating over the list', async () => {
     await openDay();
     const header = screen.getByTestId('gym-header');
-    expect(header.props.numberOfLines).toBe(1);
+    expect(header.props.numberOfLines).toBe(2);
     const bar = screen.getByTestId('gym-topbar');
     expect(isInside(header, bar)).toBe(true);
     expect(isInside(screen.getByTestId('stop-signs-button'), bar)).toBe(true);
@@ -370,6 +370,8 @@ describe.each([
     expect(isInside(busy, screen.getByTestId('card-head-leg-press'))).toBe(true);
     expect(flat(busy).minHeight).toBeGreaterThanOrEqual(48);
     expect(busy.props.accessibilityLabel).toBe('Leg press is busy, do it later');
+    // Its "Busy" label stays at every text size: not a bare clock icon at 2× (deep dive #6)
+    expect(within(busy).getByText(copy['lift.busyLater.short'])).toBeOnTheScreen();
     await fireEvent.press(busy);
     expect(screen.queryByTestId('weight-leg-press')).toBeNull();
     expect(screen.getByTestId('weight-chest-press')).toBeOnTheScreen();

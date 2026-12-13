@@ -114,9 +114,9 @@ const isInside = (el: El, ancestor: El) => {
  * header, the rest bar's next name, the warm-up and finisher words and the gym's
  * inline text at normal sizes. Each is named in full elsewhere or spoken whole.
  */
-const ONE_LINE = /^(gym-header|gym-now|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
+const ONE_LINE = /^(gym-now|rest-next|(warmup|finisher)-card-text|gym-chip-text)$/;
 /** The card's name: up to two lines, cut only past that (QA/PM). */
-const TWO_LINES = /^name-.+$/;
+const TWO_LINES = /^(name-.+|gym-header)$/;
 
 function expectNoClipping(el: El) {
   const pictures = new Set(screen.queryAllByTestId(/^(image|more)-/, hidden).flatMap((p) => [p, ...descendants(p)]));
