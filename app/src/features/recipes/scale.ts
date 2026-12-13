@@ -165,7 +165,9 @@ export function scaleQty(qty: string, factor: number): string {
   const small = smallerSpoon(p.value * factor, p.rest);
   if (small === 'pinch') return 'a pinch';
   const { value, rest } = small;
-  return `${formatQty(value, p.fraction || rest !== p.rest)}${scaleBracket(agreeUnit(rest, value), factor)}`;
+  // Spoons read as fractions, however the amount was written: "1 tsp" at ¼ is "¼ tsp", not "0.3 tsp"
+  const spoon = /^\s*(tbsp|tsp)(?![A-Za-z])/i.test(rest);
+  return `${formatQty(value, p.fraction || spoon)}${scaleBracket(agreeUnit(rest, value), factor)}`;
 }
 
 /** Spoons per cup and per tablespoon. */
