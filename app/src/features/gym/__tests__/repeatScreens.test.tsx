@@ -286,7 +286,7 @@ describe.each([
     // Program order here (leg press before chest press), so the first lift is open right under them
     expect(ids.slice(0, 3)).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press']);
     const header = screen.getByTestId('gym-header');
-    expect(header.props.numberOfLines).toBe(1);
+    expect(header.props.numberOfLines).toBe(2);
     // The date only up to 1.1× text; the spoken label keeps it at any size
     expect(header).toHaveTextContent(fontScale > 1.1 ? 'Repeat' : 'Repeat of Nov 12', { exact: true });
     expect(header.props.accessibilityLabel).toBe('Repeat of Nov 12');

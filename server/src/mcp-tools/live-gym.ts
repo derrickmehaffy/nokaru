@@ -40,9 +40,9 @@ const need = <T>(op: T | undefined): T => {
 };
 
 /**
- * The gym connector's tools ("Nokaru gym", docs/contracts/mcp-live-gym.md §6): voice logging into
- * the workout open on the phone. Served only by the gym connector (`connector: 'gym'`), never the
- * main one. There's no session id and no exercise argument: a command goes only to the open
+ * The live gym tools (docs/contracts/mcp-live-gym.md §6): voice logging into the workout open on the
+ * phone. The main connector serves them at `gym: write` (mcp-one-connector.md §1); `connector: 'gym'`
+ * keeps them on the gym connector too, until its cutoff (§7). There's no session id and no exercise argument: a command goes only to the open
  * session's projected set. The phone applies each command when it can, through the same code as a
  * tap; the tools never wait for it. Caps: the live ones (`caps: 'live'`, §8), every attempt counted.
  */

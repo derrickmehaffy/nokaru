@@ -146,7 +146,7 @@ describe('Settings › Profile', () => {
     expect(screen.getByTestId('profile-targets-note')).toHaveTextContent(/set by hand/);
     await fireEvent.press(screen.getByRole('radio', { name: 'Male-typical' }));
     await waitFor(() => expect(pending()).toEqual({ formulaBasis: 'male', calorieTarget: 1500 }));
-    expect(await screen.findByText(/Your calorie target went up to 1,500 kcal/)).toBeOnTheScreen();
+    expect(await screen.findByText(/^Saved on this phone\. It syncs when you’re online\. Your calorie target went up to 1,500 kcal/)).toBeOnTheScreen();
   });
 
   it('saves nothing for the choice already set', async () => {

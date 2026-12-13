@@ -9,7 +9,7 @@ import { PushupRungSchema } from '@nokaru/shared';
 import { ApiError, apiFetch } from '@/api/client';
 
 import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasPushupRung } from '@/features/appConfig/appConfig';
-import { parseLevels, type Levels, type Preset } from './areas';
+import { parseAreaTable, parseLevels, type AreaRow, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
 const demo: typeof import('./devDemo') | null = __DEV__
@@ -26,19 +26,27 @@ const ConnectedAppSchema = z.object({
   includeHealthConnect: z.boolean(),
   connectedAt: z.string(),
   lastUsedAt: z.string().nullable(),
-  // M7 (docs/contracts/mcp-write.md): the levels in effect and the consented ceiling. Optional, so
-  // a server from before M7 still lists its apps (they read as read-only, with no controls).
+  // The levels in effect (M7). Optional, so a server from before M7 still lists its apps.
   areas: z.unknown().optional(),
-  ceiling: z.unknown().optional(),
+  // One connector (mcp-one-connector.md §3): which connector the grant is for, and a gym grant's
+  // cutoff. `ceiling` is still answered for 1.8 apps; this app never reads it.
+  connector: z.enum(['main', 'gym']).optional().catch(undefined),
+  stopsAt: z.string().max(40).nullable().optional().catch(null),
 });
 type ConnectedAppWire = z.infer<typeof ConnectedAppSchema>;
-export type ConnectedApp = Omit<ConnectedAppWire, 'areas' | 'ceiling'> & { areas: Levels | null; ceiling: Levels | null };
+export type ConnectedApp = Omit<ConnectedAppWire, 'areas' | 'connector' | 'stopsAt'> & {
+  areas: Levels | null;
+  connector: 'main' | 'gym';
+  stopsAt: string | null;
+};
 
-const ListSchema = z.object({ sharing: z.boolean(), apps: z.array(z.unknown()) });
+const ListSchema = z.object({ sharing: z.boolean(), apps: z.array(z.unknown()), areaTable: z.unknown().optional() });
 
 export interface ConnectedApps {
   sharing: boolean;
   apps: ConnectedApp[];
+  /** The server's area table (§3 "The wire"), or null on a server from before the one connector: no controls then. */
+  areaTable: AreaRow[] | null;
 }
 
 /** GET /api/me/connected-apps: live grants, most recently used first. A malformed app is dropped. */
@@ -49,11 +57,11 @@ export async function fetchConnectedApps(): Promise<ConnectedApps> {
   for (const a of body.apps) {
     const r = ConnectedAppSchema.safeParse(a);
     if (r.success) {
-      const { areas, ceiling, ...rest } = r.data;
-      apps.push({ ...rest, areas: areas === undefined ? null : parseLevels(areas), ceiling: ceiling === undefined ? null : parseLevels(ceiling) });
+      const { areas, connector, stopsAt, ...rest } = r.data;
+      apps.push({ ...rest, areas: areas === undefined ? null : parseLevels(areas), connector: connector ?? 'main', stopsAt: stopsAt ?? null });
     }
   }
-  return { sharing: body.sharing, apps };
+  return { sharing: body.sharing, apps, areaTable: parseAreaTable(body.areaTable) };
 }
 
 /** PUT /api/me/mcp-sharing. Off revokes every grant and token at once (contract). */
@@ -81,28 +89,20 @@ export async function disconnectAll(): Promise<{ revoked: number }> {
   });
 }
 
-/** Proof of a recent sign-in for a raise (spec §2): never logged, stored or shown back. */
-/** As the server reads it (#262, connected-apps.ts): the 2FA code under `code`, or the password. */
-export type StepUp = { code: string } | { password: string };
-
 export type AccessResult =
   | { ok: true; areas: Levels }
-  /** A raise and the session is older than 10 minutes: ask for the code or password, then send again. */
-  | { ok: false; reason: 'step_up_required' }
-  /** The step-up was wrong (one fixed answer: it never says which part). */
-  | { ok: false; reason: 'step_up_failed' }
-  /** Above the consented ceiling: reconnect in Claude. */
-  | { ok: false; reason: 'reconsent_required' }
+  /** A Gym raise without the Gym line shown (the app always shows it, so this means a bug or an old copy). */
+  | { ok: false; reason: 'gym_line_required' }
+  /** An area or level the server doesn't take: nothing changed. */
+  | { ok: false; reason: 'invalid_areas' }
   | { ok: false; reason: 'too_many_tries' };
 
 /**
- * PATCH /api/me/connected-apps/:id { areas, preset?, stepUp?, healthConnectDisclosureShown? }:
- * all of its areas or none. A lower never needs step-up; a raise within the ceiling may.
+ * PATCH /api/me/connected-apps/:id { areas?, preset?, gymLineShown? } (mcp-one-connector.md §3):
+ * `areas` is a merge, so only the areas that change are sent; all of them apply or none. Any Gym
+ * raise carries `gymLineShown: true`, sent only after the screen has shown Gym's line. No step-up.
  */
-export async function setAccess(
-  id: string,
-  body: { areas: Levels; preset?: Preset; stepUp?: StepUp; healthConnectDisclosureShown?: boolean },
-): Promise<AccessResult> {
+export async function setAccess(id: string, body: { areas?: Levels; preset?: Preset; gymLineShown?: true }): Promise<AccessResult> {
   if (demo && inDemo()) return demo.demoSetAccess(id, body);
   try {
     const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}`, {
@@ -113,15 +113,40 @@ export async function setAccess(
     return { ok: true, areas: parseLevels(res.areas) };
   } catch (e) {
     if (e instanceof ApiError) {
-      if (e.code === 'step_up_required') return { ok: false, reason: body.stepUp ? 'step_up_failed' : 'step_up_required' };
-      if (e.code === 'step_up_failed') return { ok: false, reason: 'step_up_failed' };
-      if (e.code === 'reconsent_required') return { ok: false, reason: 'reconsent_required' };
+      if (e.code === 'gym_line_required') return { ok: false, reason: 'gym_line_required' };
+      if (e.code === 'invalid_areas') return { ok: false, reason: 'invalid_areas' };
       if (e.status === 429) return { ok: false, reason: 'too_many_tries' };
-      // A wrong step-up is one fixed 401 without a code
-      if (e.status === 401 && body.stepUp) return { ok: false, reason: 'step_up_failed' };
     }
     throw e;
   }
+}
+
+// --- Access history (mcp-one-connector.md §3) ----------------------------------------------------
+
+const HistorySchema = z.object({
+  at: z.string(),
+  area: z.string().min(1).max(64),
+  from: z.enum(['none', 'read', 'write']),
+  to: z.enum(['none', 'read', 'write']),
+  // 'app', 'migration' or 'cutoff'; anything newer reads as a plain change
+  reason: z.string().max(32),
+});
+export type AccessChange = z.infer<typeof HistorySchema>;
+const HistoryPage = z.object({ history: z.array(z.unknown()), nextBefore: z.union([z.string(), z.number()]).transform(String).nullable() });
+/** The server's page size. */
+export const HISTORY_PAGE = 50;
+
+/** GET /api/me/connected-apps/:id/access-history?before=: newest first, ids and levels only. A malformed row is dropped. */
+export async function fetchAccessHistory(id: string, before?: string): Promise<{ history: AccessChange[]; nextBefore: string | null }> {
+  if (demo && inDemo()) return demo.demoHistory(id, before);
+  const q = new URLSearchParams({ limit: String(HISTORY_PAGE), ...(before ? { before } : {}) });
+  const body = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}/access-history?${q.toString()}`, { schema: HistoryPage });
+  const history: AccessChange[] = [];
+  for (const h of body.history) {
+    const r = HistorySchema.safeParse(h);
+    if (r.success) history.push(r.data);
+  }
+  return { history, nextBefore: body.nextBefore };
 }
 
 // --- Changes by Claude (spec §6 requirements 20 and 22) ------------------------------------------

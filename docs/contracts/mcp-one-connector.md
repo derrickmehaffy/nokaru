@@ -1,7 +1,9 @@
 # One connector, with access set in the app
 
 Status: **agreed (the owner's decision, 2026-12-07, "keep it simple and let the user control the
-options in the app"), not built.** It replaces the separate "Nokaru gym" connector
+options in the app"). Server: built in two PRs (#755, the toggles; the second, everything else
+here). The cutoff date is `GYM_CONNECTOR_STOPS_AT` in `server/src/lib/mcp-one-connector.ts`, null
+until the PM sets it.** It replaces the separate "Nokaru gym" connector
 ([`mcp-live-gym.md`](mcp-live-gym.md) §7) and M7's consented ceiling and step-up
 ([`mcp-write.md`](mcp-write.md) §2). M7's other rules still apply: the areas, caps, undo, confirm
 tokens and audit.
@@ -136,6 +138,10 @@ More voice control (§8) is a follow-up contract.
 - **Each row:** `{ at, area, from, to, reason }`, where `reason` is `app`, `migration` or `cutoff`.
 - Ids and levels only.
 - Another user's connection is 404.
+- Stored as the existing `mcp-audit` rows: tool `area:<area>`, status `<from>-><to>`, and the
+  reason in the row's `scope` (rows from before have none and read as `app`).
+- Only areas the app has a toggle for can be turned on: `foods` and `body` stay `none` until a tool
+  reads them (400 `invalid_areas`), and presets skip them.
   - There's no separate disclosure sheet and nothing recorded per area.
   - `healthConnectDisclosureShown` is no longer required: the Health Connect toggle's line carries
     the disclosure.
@@ -199,7 +205,10 @@ More voice control (§8) is a follow-up contract.
 - **Older apps (1.8 and before):**
   - they PATCH within their own area table, and a raise is accepted without step-up;
   - their step-up prompt never appears, because the server never answers `step_up_required`;
-  - they don't show areas they don't know, which stay at their level.
+  - they don't show areas they don't know, which stay at their level;
+  - **a 1.8 preset quietly lowers Gym write to read** (QA 3 on #734): 1.8 builds a preset as
+    min(its own highest, `ceiling`), and its own Gym highest is `read`. The access history shows
+    the change, and the 1.9 app turns Gym write back on.
 
 ## 7. Migration and the cutoff
 

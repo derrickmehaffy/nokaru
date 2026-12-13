@@ -370,6 +370,12 @@ A fixture without `catalog` gives the same `library.ts` as today, apart from an 
 it. So a catalogue change is always promoted to production before the app release that uses it, as
 the release checklist already requires for server changes.
 
+**Catalogue ids are never removed** (QA 3 on #756). A stored added slot is checked again whenever an
+app re-sends that session's `slots` (a 1.9 edit of an old session), so removing an id would turn
+that edit into a 400. To retire a lift, the generator keeps its id and entry, and the app's picker
+leaves it out (a later field). Research and review keep to this rule. `get_gym` still leaves out a
+kept lift whose id isn't in the catalogue, as a guard.
+
 ### Equipment families
 
 `EquipmentProfile` gains the families the catalogue needs. Research's final list comes with their
