@@ -175,6 +175,12 @@ describe('nokaru_heavy_lock_path', () => {
     assert.equal(r.out, `${onDisk}\n`, r.err);
   });
 
+  it('takes the default in a checkout that is itself in memory (a test repo in /tmp on CI)', () => {
+    const r = sh('nokaru_heavy_lock_path /tmp/some-test-repo t', { env: { NOKARU_HEAVY_LOCK: '' } });
+    assert.equal(r.status, 0, r.err);
+    assert.equal(r.out, '/tmp/some-test-repo/.scratch/heavy.lock\n');
+  });
+
   it('refuses an override in memory, where another user could hold it (Security, #740)', () => {
     for (const p of ['/tmp/heavy.lock', '/dev/shm/x/heavy.lock']) {
       const r = path({ NOKARU_HEAVY_LOCK: p });

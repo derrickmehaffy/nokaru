@@ -47,11 +47,12 @@ nokaru_holds_file() {
 }
 
 # nokaru_heavy_lock_path <main checkout> <who>: prints the lock to use, NOKARU_HEAVY_LOCK or
-# <main>/.scratch/heavy.lock. Refuses one in memory (/tmp, /dev/shm, a tmpfs): there another user
-# could create or hold it and hold up every build.
+# <main>/.scratch/heavy.lock. Refuses an override in memory (/tmp, /dev/shm, a tmpfs): there another
+# user could create or hold it and hold up every build. The default lives in the checkout, wherever
+# that is (a test repo in /tmp on CI, say): it's as private as the checkout itself.
 nokaru_heavy_lock_path() {
   local lock="${NOKARU_HEAVY_LOCK:-$1/.scratch/heavy.lock}"
-  if nokaru_in_ram "$lock"; then
+  if [ -n "${NOKARU_HEAVY_LOCK:-}" ] && nokaru_in_ram "$lock"; then
     echo "$2: the heavy-job lock $lock is in memory (/tmp, /dev/shm or a tmpfs), where anyone can hold it: unset NOKARU_HEAVY_LOCK, or point it at a folder on disk" >&2
     return 1
   fi
