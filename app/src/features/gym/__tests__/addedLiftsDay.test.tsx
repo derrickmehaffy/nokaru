@@ -99,13 +99,13 @@ describe('"Add a lift"', () => {
     saveDraft(week2());
     await openDay();
     await fireEvent.press(screen.getByTestId('add-lift'));
-    expect(screen.getByTestId('lift-picker')).toBeTruthy();
+    expect(screen.getByTestId('picker-search')).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId('picker-search'), 'dumbbell row');
     await fireEvent.press(screen.getByTestId('picker-lift-db-row'));
-    expect(screen.queryByTestId('lift-picker')).toBeNull();
+    expect(screen.queryByTestId('picker-search')).toBeNull();
     expect(loadDraft()!.added?.map((a) => a.id)).toEqual(['db-row']);
     expect(screen.getByTestId('name-db-row')).toBeTruthy();
-    expect(within(screen.getByTestId('badge-db-row')).getByText(copy['lift.added.badge'])).toBeTruthy();
+    expect(screen.getByTestId('badge-db-row')).toHaveTextContent(copy['lift.added.badge']);
   });
 });
 
@@ -113,7 +113,7 @@ describe('an added lift on the day', () => {
   it('shows as a row after the plan’s lifts, with its badge in words; a tap opens its card', async () => {
     saveDraft(addLift(week2(), DEADLIFT));
     await openDay();
-    expect(within(screen.getByTestId(`row-badge-${DEADLIFT}`)).getByText(copy['lift.added.badge'])).toBeTruthy();
+    expect(screen.getByTestId(`row-badge-${DEADLIFT}`)).toHaveTextContent(copy['lift.added.badge']);
     expect(screen.getByTestId(`row-${DEADLIFT}`).props.accessibilityLabel).toContain(copy['lift.added.badge']);
     await fireEvent.press(screen.getByTestId(`row-${DEADLIFT}`));
     expect(screen.getByTestId(`name-${DEADLIFT}`)).toHaveTextContent(deadliftName);
@@ -146,7 +146,7 @@ describe('an added lift on the day', () => {
     const working = loadDraft()!.added![0].sets.findIndex((s) => !s.warmup);
     await fireEvent.press(screen.getByTestId(`toggle-${DEADLIFT}-${working}`));
     await fireEvent.press(screen.getByTestId(`more-${DEADLIFT}`));
-    expect(within(screen.getByTestId('added-more-logged')).getByText(copy['lift.menu.removeToday.logged'])).toBeTruthy();
+    expect(screen.getByTestId('added-more-logged')).toHaveTextContent(copy['lift.menu.removeToday.logged']);
     expect(screen.queryByTestId(`added-remove-${DEADLIFT}`)).toBeNull();
   });
 
