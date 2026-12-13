@@ -185,8 +185,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /**
-     * Sets a grant's levels in effect (the app's settings, within the ceiling the app checked).
-     * Never the ceiling: only a consent sets that. Live tokens see it on their next call.
+     * Sets a grant's levels in effect (the app's toggles, mcp-one-connector.md §3). The stored
+     * ceiling is no longer read. Live tokens see it on their next call.
      */
     async setAreas(grantId: number, areas: Record<string, string>, includeHealthConnect: boolean) {
       await strapi.db.query(GRANT).update({ where: { id: grantId }, data: { areas: { ...areas }, includeHealthConnect } });
