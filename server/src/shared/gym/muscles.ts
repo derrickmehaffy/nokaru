@@ -78,7 +78,13 @@ export function weeklySetsByMuscle(sessions: readonly SetsSession[], from: strin
         other += 1;
         continue;
       }
-      if ([...map.primary, ...map.secondary].every((g) => g === 'core')) {
+      const groups = [...map.primary, ...map.secondary];
+      // An empty map trains nothing we know of: it stays in `other` (Research on #769)
+      if (groups.length === 0) {
+        other += 1;
+        continue;
+      }
+      if (groups.every((g) => g === 'core')) {
         coreOnly += 1;
         continue;
       }
