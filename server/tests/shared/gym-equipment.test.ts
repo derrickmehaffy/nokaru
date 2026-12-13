@@ -29,7 +29,7 @@ const v = fixture.vectors as {
   cardio: Vec<{ preset: keyof typeof PRESETS; kind: 'warmup' | 'finisher' | 'incline-walk' }>[];
 };
 
-describe('the research data (gym-equipment.json v1.1)', () => {
+describe('the research data (gym-equipment.json v1.2)', () => {
   it('the shared data equals the fixture', () => {
     const { families, implicit, requirements, cardioPreference, labels, presets, slotCandidates } = fixture;
     expect(JSON.parse(JSON.stringify(EQUIPMENT_DATA))).toEqual({ families, implicit, requirements, cardioPreference, labels, presets, slotCandidates });
@@ -37,7 +37,7 @@ describe('the research data (gym-equipment.json v1.1)', () => {
 
   it('the labels are exported typed: the walk-or-march fallback', () => {
     expect(EQUIPMENT_LABELS['brisk-walk-or-march']).toEqual({ copyKey: 'cardio.fallback', text: 'Brisk walk, marching or seated marching' });
-    expect(fixture.version).toBe('1.1');
+    expect(fixture.version).toBe('1.2');
   });
 
   it('has 29 families (14, plus 15 for the lift library), 5 presets and the 6 lift slots of the program', () => {
