@@ -198,7 +198,7 @@ describe('Move offers the bonus walk', () => {
     });
     await render(wrap(<MoveSummary db={db} onStart={jest.fn()} onWalk={jest.fn()} />));
     expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/^Bonus walk · Dec 15 · 25 min/);
-    expect(screen.getByTestId('move-next')).toHaveTextContent('Next: Session 13 · Week 5 · Full body');
+    expect(screen.getByTestId('move-next')).toHaveTextContent('Next: Full body · Week 5');
   });
 });
 

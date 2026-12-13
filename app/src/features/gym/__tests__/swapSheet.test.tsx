@@ -375,10 +375,10 @@ describe('no options left', () => {
     await openDay();
     // The estimate is the plan preview's (estimateMinutes): a skipped lift takes its minutes off.
     const before = estimateMinutes(loadDraft()!);
-    expect(screen.getByText(`Full body · ~${before} min · 3 lifts`)).toBeOnTheScreen();
+    expect(screen.getByText(`~${before} min · 3 lifts`)).toBeOnTheScreen();
     const s = await openSwap('leg-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));
-    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 2 lifts`)).toBeOnTheScreen();
+    expect(screen.getByText(`~${estimateMinutes(loadDraft()!)} min · 2 lifts`)).toBeOnTheScreen();
     expect(estimateMinutes(loadDraft()!)).toBeLessThanOrEqual(before);
     expect(screen.getByTestId('skipped-leg-press')).toBeOnTheScreen();
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ skippedForSession: true, sets: [] });

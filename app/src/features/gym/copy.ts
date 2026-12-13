@@ -45,10 +45,11 @@ export const copy = {
   'ready.redo': 'Quick readiness check',
 
   // Gym day header
-  'gym.header': 'Session {n} · Week {w}',
+  // UI/UX deep dive #3: the session's name, never its number (sessionTitle.ts).
+  'gym.header': 'Full body · Week {w}',
   // Phase 2 brief §3.4: counts the lifts possible at this gym ({liftWord} from liftWord()).
-  'gym.header.sub': 'Full body · ~{min} min · {n} {liftWord}',
-  'gym.header.week1': 'Session {n} · Week 1 · Easy start',
+  'gym.header.sub': '~{min} min · {n} {liftWord}',
+  'gym.header.week1': 'Full body · Week 1 · Easy start',
 
   // Warm-up
   'warmup.title': 'Warm-up',
@@ -425,10 +426,10 @@ export const copy = {
     "The gym plan is on hold until you've checked with a doctor. Everyday movement still counts.",
   'move.sessions.empty': 'Your sessions and other activity show up here.',
   // added
-  'move.next.card': 'Next: Session {n} · Week {w} · Full body',
+  'move.next.card': 'Next: Full body · Week {w}',
   'move.start': 'Start',
   'move.held.cleared': "I've checked with my doctor, start the plan",
-  'move.resume': 'Resume session {n}',
+  'move.resume': 'Resume workout',
   // App copy, PM-approved: (4a) the plan preview. Move's secondary button beside Start
   // (not while a session is open, nor before the readiness check is cleared).
   'move.seePlan': 'See the plan',
@@ -574,13 +575,11 @@ export const copy = {
   // App copy, PM-approved: instead of the button while another gym session is open
   'repeat.blocked': 'Finish or discard your current session first.',
   // App copy, PM-approved: the gym day's header for a repeat ({date} as "Dec 1")
-  'gym.header.repeat': 'Repeat · Session {n} · {date}',
+  'gym.header.repeat': 'Repeat of {date}',
   // App copy, PM-approved: the same above 1.3× text, without the date (one line on the cover)
-  'gym.header.repeat.short': 'Repeat · Session {n}',
+  'gym.header.repeat.short': 'Repeat',
   // New (P14 phase 2), for sign-off: a saved repeat whose session isn't on this phone (gym-repeats.md §3)
   'gym.saved.repeat.unknown': 'Repeat',
-  // App copy, PM-approved: Move's Resume while a repeat is open
-  'move.resume.repeat': 'Resume repeat of session {n}',
 
   // Warm-up (ramp) sets (warmup.ts). Plain words, no claims about injury (PM).
   // App copy, PM-approved: one warm-up's weight and reps on its target, "45 × 8".

@@ -260,7 +260,7 @@ export function MoveSummary({
   const { t } = useTheme();
   const readiness = useReadiness();
   const today = useProfileToday();
-  const { next, draft, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
+  const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
   const recent = useMemo(
     () => listSessions(db, 3).map((s) => ({ s, gym: gymLabelText(gymRefLabel(db, s.gymId, s.gymClientId)), source: repeatSourceOf(db, s) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
@@ -356,7 +356,7 @@ export function MoveSummary({
     main = (
       <>
         <Text testID="move-next" style={[title, { color: t.text }]}>
-          {fmt('move.next.card', { n: next, w: weekLabel(next) })}
+          {fmt('move.next.card', { w: weekLabel(next) })}
         </Text>
         <GymChip
           text={chipText}
@@ -369,11 +369,8 @@ export function MoveSummary({
           testID="move-start"
           primary
           label={
-            resuming
-              ? draft?.repeat
-                ? fmt('move.resume.repeat', { n: draft.repeat.sequenceNo })
-                : fmt('move.resume', { n: next })
-              : copy['move.start']
+            // "Resume workout", a repeat too (deep dive #3: the number meant nothing)
+            resuming ? copy['move.resume'] : copy['move.start']
           }
           onPress={onStart}
         />
