@@ -261,7 +261,7 @@ describe.each([
   it('the warm-up while it runs', async () => {
     await openDay();
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
-    expect(textOf(screen.getByTestId('gym-now'))).toBe('Warm-up · 5 min');
+    expect(textOf(screen.getByTestId('gym-now'))).toBe('Warm-up cardio · 5 min');
   });
 
   it('the rest bar is one row of 48 dp targets; a tap shows the full bar over the list and another the row again', async () => {

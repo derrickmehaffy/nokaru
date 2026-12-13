@@ -11,6 +11,8 @@ import { setDbChangeSource } from '@/data/live';
 import { enqueue } from '@/data/outbox';
 import { resetSyncRuntime } from '@/data/sync';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { setReadiness } from '@/features/gym/readiness';
+import { useReminderPrefs } from '@/features/reminders/prefs';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
@@ -197,6 +199,8 @@ beforeEach(() => {
   // "Start a workout" shows (the server announces activities), so its place is checked too
   useAppConfig.setState({ activities: true });
   setDims({ width: 360, height: 800, fontScale: 1 });
+  // TODAY is a Saturday, not a default gym day (Mon / Wed / Fri): the card keeps its old place
+  setReadiness(null);
 });
 
 afterEach(() => {
@@ -236,6 +240,44 @@ describe('Today on the cover: the meal box right after the numbers (QA 2 audit N
     expect(hint).toBeLessThanOrEqual(FIRST_SCREEN_BOTTOM);
     // Room to spare for one banner over the hero (a check-in or the targets offer, ~64 dp)
     expect(hint + 64).toBeLessThanOrEqual(FIRST_SCREEN_BOTTOM);
+  });
+});
+
+describe('gym first on the cover (UI/UX deep dive #1)', () => {
+  const CLEARED = { tier: 'start', date: TODAY, cleared: true, notes: { disease: false, joint: false } } as const;
+  const gymDays = (days: number[]) =>
+    useReminderPrefs.setState((s) => ({ prefs: { ...s.prefs, gym: { ...s.prefs.gym, days } } }));
+  // 2026-11-28 is a Saturday (6)
+  afterEach(() => gymDays([1, 3, 5]));
+
+  it.each([1, 2])('at %s, on a gym day with the readiness check cleared: the workout card goes above the numbers', async (fontScale) => {
+    setDims({ fontScale });
+    setReadiness(CLEARED);
+    gymDays([6]);
+    await seedData();
+    await renderToday();
+    expect(blockOrder()).toEqual(['today-workout', 'hero', 'stat-chips', 'log-box', 'meal-list', 'water-card', 'start-workout']);
+  });
+
+  it('not on a gym day: the old order', async () => {
+    setReadiness(CLEARED);
+    await renderToday();
+    expect(blockOrder()).toEqual(COVER_ORDER);
+  });
+
+  it('a gym day before the readiness check: the old order (the check is Move\'s way in)', async () => {
+    gymDays([6]);
+    await renderToday();
+    expect(blockOrder()).toEqual(COVER_ORDER);
+  });
+
+  it('unfolded on a gym day: unchanged, top right', async () => {
+    setReadiness(CLEARED);
+    gymDays([6]);
+    setDims({ width: 752 });
+    await seedData();
+    await renderToday();
+    expect(blockOrder()).toEqual(['hero', 'stat-chips', 'water-card', 'today-workout', 'start-workout', 'log-box', 'meal-list']);
   });
 });
 

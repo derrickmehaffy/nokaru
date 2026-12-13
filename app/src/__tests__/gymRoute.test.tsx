@@ -104,6 +104,6 @@ describe('Move tab → gym day route', () => {
     await fireEvent.press(screen.getByTestId('move-start'));
     await act(async () => router.back());
     expect(screen).toHavePathname('/move');
-    expect(screen.getByText('Resume session 1')).toBeOnTheScreen();
+    expect(screen.getByText('Resume workout')).toBeOnTheScreen();
   });
 });
