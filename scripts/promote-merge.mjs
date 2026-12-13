@@ -42,7 +42,7 @@ export const WORKFLOW = '.github/workflows/promotion.yml';
 const EVENTS = new Set(['pull_request_target', 'push', 'workflow_dispatch']);
 const SHA = /^[0-9a-f]{40}$/;
 export const DISPATCH_WAIT_MS = 5 * 60 * 1000;
-const POLL_MS = 10 * 1000;
+export const POLL_MS = 10 * 1000;
 /** Clock skew allowed between this machine and GitHub when matching a dispatched run by time. */
 const SKEW_MS = 30 * 1000;
 const JOB = 'promotion-evaluate';
@@ -164,7 +164,12 @@ export async function check({ api, git, repo, pr, dispatch, jobLog, sleep, now }
   // The LATEST promotion status (the combined status keeps one per context, the newest)
   const statuses = api(`repos/${repo}/commits/${head}/status`)?.statuses ?? [];
   const status = statuses.find((s) => s?.context === 'promotion');
-  if (status?.state !== 'success') refuse(`the promotion status on ${head.slice(0, 7)} is ${status?.state ?? 'missing'}, not success`);
+  // Not posted yet (the PR's pull_request_target run is still queued or running): say to wait, not
+  // that something failed. Still a refusal: nothing merges without the status.
+  if (!status || status.state === 'pending') {
+    refuse(`pending: wait for the PR's promotion run (the promotion status on ${head.slice(0, 7)} is ${status ? 'pending' : 'missing'}), then run this again`);
+  }
+  if (status.state !== 'success') refuse(`the promotion status on ${head.slice(0, 7)} is ${status.state ?? 'unknown'}, not success`);
   const m = new RegExp(`^https://github\\.com/${esc(repo)}/actions/runs/(\\d+)$`).exec(String(status.target_url ?? ''));
   if (!m) refuse('the promotion status does not link a workflow run in this repository');
   const run = api(`repos/${repo}/actions/runs/${m[1]}`);
@@ -230,7 +235,8 @@ async function main(argv) {
     head = await check({ api, git: gitTools(process.cwd()), repo, pr, dispatch: dry ? undefined : dispatch, jobLog, sleep, now: Date.now });
   } catch (e) {
     if (e instanceof Refused) {
-      console.error(`REFUSED: ${e.message}. Ask CI before merging by hand.`);
+      // A status that hasn't posted yet isn't a problem to ask about: just run it again later
+      console.error(`REFUSED: ${e.message}.${e.message.startsWith('pending:') ? '' : ' Ask CI before merging by hand.'}`);
       process.exit(2);
     }
     throw e;

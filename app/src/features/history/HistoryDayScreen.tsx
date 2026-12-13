@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { formatWeight, type Slot } from '@nokaru/shared';
 
@@ -15,7 +15,8 @@ import { DayOffLine } from '@/features/dayoff/DayOffLine';
 import { ActivityRows } from '@/features/activity/ActivityRows';
 import { SessionRows } from '@/features/gym/SessionRows';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
-import { logWeight, parseWeight, unitWord, weightInput } from '@/features/progress/logic';
+import { logWeight } from '@/features/progress/logic';
+import { WeighInSheet } from '@/features/progress/WeighInSheet';
 import { dailyTargets, deleteMeal, groupThousands, heroState, logTextMeal, nextSlot, SLOT_LABEL, totals } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
@@ -247,7 +248,7 @@ export function HistoryDayScreen({
         // A fresh sheet (empty field, no error) each time it opens
         key={weighing ? 'open' : 'closed'}
         visible={weighing}
-        day={day}
+        title={hfmt('weighIn.title', { day })}
         units={units}
         onClose={() => setWeighing(false)}
         onSave={(kg) =>
@@ -384,69 +385,6 @@ function PastLogBox({ day, onSend }: { day: string; onSend: (text: string, slot:
   );
 }
 
-/** A small sheet to type a weigh-in for the day (stamped 07:00 that day). */
-function WeighInSheet({
-  visible,
-  day,
-  units,
-  onClose,
-  onSave,
-}: {
-  visible: boolean;
-  day: string;
-  units: 'imperial' | 'metric';
-  onClose: () => void;
-  onSave: (kg: number) => void;
-}) {
-  const { t } = useTheme();
-  const [text, setText] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const save = () => {
-    const kg = parseWeight(text, units);
-    if (kg == null) {
-      setError(hfmt('weighIn.invalid', { example: units === 'imperial' ? '214.6' : '97.3' }));
-      return;
-    }
-    onSave(kg);
-  };
-  return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close"
-        style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]}
-        onPress={onClose}
-      />
-      <View testID="weigh-in-sheet" style={[styles.sheet, { backgroundColor: t.surfaceHi }]}>
-        <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
-          {hfmt('weighIn.title', { day })}
-        </Text>
-        <View style={styles.inputRow}>
-          <TextInput
-            accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
-            value={text}
-            onChangeText={(v) => {
-              setError(null);
-              setText(weightInput(v));
-            }}
-            onSubmitEditing={save}
-            keyboardType="decimal-pad"
-            autoFocus
-            style={[body, styles.input, { color: t.text, backgroundColor: t.surface2, borderColor: t.inputBorder }]}
-          />
-          <Text style={[body, { color: t.muted }]}>{unitWord(units)}</Text>
-        </View>
-        {error ? (
-          <Text accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
-            {error}
-          </Text>
-        ) : null}
-        <Button title={historyCopy['weighIn.save']} onPress={save} />
-      </View>
-    </Modal>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
   card: { borderRadius: radii.lg, padding: 18, gap: 14 },
@@ -469,5 +407,4 @@ const styles = StyleSheet.create({
     borderRadius: radii.full,
     borderWidth: 1.5,
   },
-  sheet: { position: 'absolute', left: 16, right: 16, top: '30%', borderRadius: radii.lg, padding: 20, gap: 14 },
 });
