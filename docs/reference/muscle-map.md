@@ -32,10 +32,10 @@ A training display, not advice.
 
 ## 2. The mapping (all 24 exercises in `EXERCISE_LIBRARY`)
 
-**Muscle groups.** Eleven groups, chosen to read on a small screen:
-- Chest; Front shoulders; Rear shoulders; Back (lats and mid-back);
-- Biceps; Triceps;
-- Quads; Glutes; Hamstrings; Inner thighs;
+**Muscle groups.** Eleven groups, chosen to read on a small screen. Four more were added on 2026-12-13 for the lift library's catalogue, shown in *italics*; no exercise in this table maps to them:
+- Back (lats and mid-back); *Lower back*; Chest; Front shoulders; *Side shoulders*; Rear shoulders;
+- Biceps; Triceps; *Forearms*;
+- Quads; Glutes; Hamstrings; Inner thighs; *Calves*;
 - Core (not counted in v1: the core finisher is optional, and plank doses are in seconds).
 
 **The basis:** the library already lists plain-language muscles for the six main exercises (internal). The swaps have none, so this table fills them from standard anatomy for each movement pattern (inference). Weighting choices worth review are marked †.

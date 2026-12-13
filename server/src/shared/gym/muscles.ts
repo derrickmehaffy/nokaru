@@ -5,8 +5,8 @@
 import type { WorkoutSet } from '../schemas';
 import { EXERCISE_LIBRARY } from './library';
 
-/** The eleven groups, in display order for ties. Ids only: the app owns the labels. */
-export const MUSCLE_GROUPS = ['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'glutes', 'hamstrings', 'inner_thighs', 'core'] as const;
+/** The fifteen groups, in display order for ties (four added for the lift library, 2026-12-13). Ids only: the app owns the labels. */
+export const MUSCLE_GROUPS = ['back', 'lower_back', 'chest', 'front_shoulders', 'side_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'forearms', 'quads', 'glutes', 'hamstrings', 'inner_thighs', 'calves', 'core'] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
 /** The groups weekly sets count. `core` is drawn on the outline but never counted (muscle-map §2). */

@@ -12,9 +12,9 @@ const week = (sessions: SetsSession[]) => weeklySetsByMuscle(sessions, MON, SUN)
 const setsOf = (result: ReturnType<typeof week>) => Object.fromEntries(result.groups.map((g) => [g.group, g.sets]));
 
 describe('the groups', () => {
-  it('eleven ids in display order; core is a group but never counted', () => {
-    expect(MUSCLE_GROUPS).toEqual(['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'glutes', 'hamstrings', 'inner_thighs', 'core']);
-    expect(COUNTED_MUSCLE_GROUPS).toEqual(MUSCLE_GROUPS.slice(0, 10));
+  it('fifteen ids in display order; core is a group but never counted', () => {
+    expect(MUSCLE_GROUPS).toEqual(['back', 'lower_back', 'chest', 'front_shoulders', 'side_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'forearms', 'quads', 'glutes', 'hamstrings', 'inner_thighs', 'calves', 'core']);
+    expect(COUNTED_MUSCLE_GROUPS).toEqual(MUSCLE_GROUPS.slice(0, 14));
   });
 });
 
