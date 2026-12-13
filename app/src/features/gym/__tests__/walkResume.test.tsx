@@ -403,7 +403,7 @@ describe('Move: the walk in progress', () => {
     saveDraft(createDraft({ clientId: 'e0000000-0000-4000-8000-000000000001', sequenceNo: 13, localDate: localToday(T0), now: T0 - 30 * MIN, gym: null, lastUsed: {} as Record<SlotId, string | null>, last: {} }));
     saveWalkDraft(walkAt(T0 - 7 * MIN));
     await renderMove();
-    expect(screen.getByTestId('move-start')).toHaveTextContent('Resume session 13');
+    expect(screen.getByTestId('move-start')).toHaveTextContent('Resume workout');
     expect(label('move-walk-resume')).toBe('Resume walk · 18 min left');
     // Nothing scheduled for the walk.
     expect(notif.scheduleNotificationAsync).not.toHaveBeenCalled();
@@ -425,7 +425,7 @@ describe('Today: the workout card mirrors the walk, read-only', () => {
     const onOpen = jest.fn();
     await render(wrap(<TodayWorkoutCard db={db} onOpen={onOpen} />));
     const card = screen.getByTestId('today-workout');
-    expect(card).toHaveTextContent(/Resume session 13/);
+    expect(card).toHaveTextContent(/Resume workout/);
     expect(screen.getByTestId('today-walk')).toHaveTextContent('Resume walk · 18 min left');
     expect(screen.getByTestId('today-walk').props.accessibilityRole).toBeUndefined();
     expect(card.props.accessibilityLabel).toMatch(/Resume walk · 18 min left/);

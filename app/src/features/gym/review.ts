@@ -28,7 +28,6 @@ export const reviewCopy = {
   'hr.a11y.max': '{n} highest',
   'hr.a11y.drop': 'fell {n} in the minute after',
   'title.walk': 'Incline walk',
-  'eyebrow.session': 'Session {n} · Week {week}',
   'at.gym': 'At {gym}',
   'at.removed': 'At a removed gym',
   'time.range': '{start} – {end} · {min} min',

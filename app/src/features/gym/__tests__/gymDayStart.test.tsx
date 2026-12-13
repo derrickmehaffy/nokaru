@@ -151,7 +151,7 @@ describe('no auto-start: the gym day route without a Start tap', () => {
     await renderRouter(routes, { initialUrl: `/gym/day?repeat=${id}&fill=same` });
     await flush();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
-    expect(screen.getByTestId('plan-header')).toHaveTextContent(/Session 2/);
+    expect(screen.getByTestId('plan-header')).toHaveTextContent(/^Full body · Week 1/);
     await fireEvent.press(screen.getByTestId('plan-start'));
     await flush();
     const d = loadDraft()!;
