@@ -203,12 +203,13 @@ describe('the safeties gate (Security and the PM on #773)', () => {
 });
 
 describe('the equipment ask (PM on #773)', () => {
-  it('one family: "Add it?"; two: "{a} or {b}" and "Add them?", from their own keys', () => {
+  it('one family: the deck’s sentence and "Add it?"; two: a list and "Add them?", from their own key', () => {
     expect(addEquipAsk('Northside', ['barbell'])).toBe(fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentWords(['barbell']) }));
     expect(addEquipAsk('Northside', ['barbell'])).toMatch(/Add it\?$/);
     const two = addEquipAsk('Northside', ['barbell', 'rack']);
     expect(two).toBe(fmt('picker.addEquip.ask.many', { gym: 'Northside', equipment: equipmentWords(['barbell', 'rack']) }));
-    expect(equipmentWords(['barbell', 'rack'])).toContain(' or ');
+    expect(equipmentWords(['barbell', 'rack'])).toBe(`${equipmentWords(['barbell'])}, ${equipmentWords(['rack'])}`);
+    expect(two).toMatch(/^Not in Northside's list: /);
     expect(two).toMatch(/Add them\?$/);
     // Never a word about safeties: that's its own question
     expect(two.toLowerCase()).not.toContain('safet');

@@ -52,11 +52,9 @@ const areaKey = (a: BodyArea | 'all') => `picker.area.${a}` as CopyKey;
 const familyName = (f: string) => FAMILY_LABELS[f as EquipmentFamily] ?? f;
 const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** "barbell" / "barbell or rack": the families a lift needs, in words (the negative sentence's "or"). */
+/** "barbell" / "barbell, rack": the families a lift needs, in words (a list for two or more: PM on #773). */
 export function equipmentWords(families: readonly string[]): string {
-  const words = families.map((f) => inSentence(familyName(f)));
-  if (words.length <= 1) return words[0] ?? '';
-  return fmt('picker.addEquip.or', { a: words.slice(0, -1).join(', '), b: words[words.length - 1] });
+  return families.map((f) => inSentence(familyName(f))).join(', ');
 }
 
 /** "Add it?" for one family, "Add them?" for more (PM on #773): separate keys, never string surgery. */
