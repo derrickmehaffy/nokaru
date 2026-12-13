@@ -86,7 +86,7 @@ export function ClaudeAccessScreen() {
     <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
       <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
         {confirm.kind === 'one'
-          ? cfmt('confirm.one.title', { name: confirm.app.clientHost })
+          ? cfmt('confirm.one.title', { name: appName(confirm.app) })
           : claudeCopy[confirm.kind === 'all' ? 'confirm.all.title' : 'confirm.off.title']}
       </Text>
       <Text style={[body, { color: t.muted }]}>
@@ -245,18 +245,20 @@ function AppRow({
   if (app.includeHealthConnect) extras.push(claudeCopy['app.health']);
   const { areas } = app;
   const gymGrant = app.connector === 'gym';
+  // The old gym connection gets its own title, so two Claude cards can be told apart at a glance and by TalkBack
+  const name = appName(app);
   return (
     <View style={[!last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
       {/* Large text on the narrow cover: Disconnect goes under the text, so the host and dates keep the whole width */}
       <View testID={`claude-app-${app.id}`} style={[styles.app, stacked && styles.appStacked]}>
-        <View style={stacked ? { gap: 2 } : { flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
-          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{breakableHost(app.clientHost)}</Text>
+        <View style={stacked ? { gap: 2 } : { flex: 1, gap: 2 }} accessible accessibilityLabel={[name, ...lines, ...extras].join('. ')}>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{gymGrant ? cfmt('gym.title', { host: breakableHost(app.clientHost) }) : breakableHost(app.clientHost)}</Text>
           <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
           {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={cfmt('app.disconnect.spoken', { name: app.clientHost })}
+          accessibilityLabel={cfmt('app.disconnect.spoken', { name })}
           disabled={disabled}
           onPress={onDisconnect}
           style={[styles.disconnect, stacked && { alignSelf: 'flex-start', paddingHorizontal: 0 }]}
@@ -285,6 +287,10 @@ function AppRow({
     </View>
   );
 }
+
+/** A connection's name on screen and to TalkBack: the old gym connector says so (QA 2 on #762). */
+export const appName = (app: Pick<ConnectedApp, 'clientHost' | 'connector'>): string =>
+  app.connector === 'gym' ? cfmt('gym.title', { host: app.clientHost }) : app.clientHost;
 
 const LEVEL_WORD: Record<Level, string> = { none: claudeCopy['level.none'], read: claudeCopy['level.read'], write: claudeCopy['level.write'] };
 
