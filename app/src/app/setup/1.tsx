@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import type { ActivityLevel } from '@nokaru/shared';
 
 import { Button, TextLink } from '@/auth/ui/kit';
+import { ACTIVITY } from '@/setup/activity';
 import { BirthDateSheet, formatBirthDate } from '@/setup/BirthDateSheet';
 import { FORMULA_BASES, FORMULA_BASIS_COPY } from '@/setup/formulaBasis';
 import {
@@ -24,16 +24,6 @@ import { radii } from '@/theme/tokens';
 import { fonts, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
-/**
- * "Your usual day" (owner decision): stored as activityLevel for context only. The
- * starting target is ×1.2 whatever the answer (spec §10); week 4 adapts it. "Active"
- * keeps the earlier conservative mapping to 'moderate'.
- */
-const ACTIVITY: { value: ActivityLevel; icon: string; title: string; sub: string }[] = [
-  { value: 'sedentary', icon: 'chair', title: 'Mostly sitting', sub: 'At a desk, at home or driving' },
-  { value: 'light', icon: 'directions_walk', title: 'On your feet some of the day', sub: 'Retail, teaching, walking meetings' },
-  { value: 'moderate', icon: 'construction', title: 'Active', sub: 'Lifting or moving most of the day' },
-];
 
 const imperialRange = () => {
   const toFtIn = (cm: number) => {

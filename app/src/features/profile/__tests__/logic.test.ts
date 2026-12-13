@@ -1,0 +1,47 @@
+import { basisChange, heightText, parseGoal, parseHeight, weightText } from '../logic';
+
+describe('profile logic', () => {
+  it('shows a height in the chosen units', () => {
+    expect(heightText(191, 'metric')).toBe('191 cm');
+    expect(heightText(172.5, 'metric')).toBe('172.5 cm');
+    expect(heightText(191, 'imperial')).toBe('6′ 3″');
+    expect(heightText(152, 'imperial')).toBe('5′ 0″');
+  });
+
+  it('reads a typed height as setup does, in range only', () => {
+    expect(parseHeight('metric', { cm: '172.5', ft: '', inches: '' })).toBe(172.5);
+    expect(parseHeight('metric', { cm: '99', ft: '', inches: '' })).toBeNull();
+    expect(parseHeight('metric', { cm: '251', ft: '', inches: '' })).toBeNull();
+    expect(parseHeight('metric', { cm: 'tall', ft: '', inches: '' })).toBeNull();
+    expect(parseHeight('imperial', { cm: '', ft: '6', inches: '3' })).toBe(191);
+    expect(parseHeight('imperial', { cm: '', ft: '6', inches: '' })).toBe(183);
+    expect(parseHeight('imperial', { cm: '', ft: '6', inches: '12' })).toBeNull();
+    // The metric text is ignored in imperial, and the other way round
+    expect(parseHeight('imperial', { cm: '191', ft: '', inches: '' })).toBeNull();
+  });
+
+  it('reads a goal weight in the chosen units, in range only', () => {
+    expect(parseGoal('54', 'metric')).toBe(54);
+    expect(parseGoal('119', 'imperial')).toBeCloseTo(53.977, 3);
+    expect(parseGoal('15', 'metric')).toBeNull();
+    expect(parseGoal('401', 'metric')).toBeNull();
+    expect(parseGoal('', 'metric')).toBeNull();
+    expect(weightText(54, 'metric')).toBe('54 kg');
+    expect(weightText(54, 'imperial')).toBe('119 lb');
+  });
+
+  it('changes the basis alone when the calorie target is computed', () => {
+    expect(basisChange({ calorieTarget: null }, 'male')).toEqual({ patch: { formulaBasis: 'male' }, raisedTo: null });
+  });
+
+  it('keeps a hand-set target at or above the new floor', () => {
+    expect(basisChange({ calorieTarget: 1500 }, 'male')).toEqual({ patch: { formulaBasis: 'male' }, raisedTo: null });
+    expect(basisChange({ calorieTarget: 2200 }, 'female')).toEqual({ patch: { formulaBasis: 'female' }, raisedTo: null });
+  });
+
+  it('raises a hand-set target under the new floor to it, in the same patch', () => {
+    expect(basisChange({ calorieTarget: 1300 }, 'male')).toEqual({ patch: { formulaBasis: 'male', calorieTarget: 1500 }, raisedTo: 1500 });
+    expect(basisChange({ calorieTarget: 1300 }, 'average')).toEqual({ patch: { formulaBasis: 'average', calorieTarget: 1350 }, raisedTo: 1350 });
+    expect(basisChange({ calorieTarget: 1300 }, 'female')).toEqual({ patch: { formulaBasis: 'female' }, raisedTo: null });
+  });
+});
