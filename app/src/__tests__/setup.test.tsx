@@ -440,6 +440,7 @@ describe('setup step 1: what is still to answer (UI/UX deep dive)', () => {
     await fireEvent.press(screen.getByRole('radio', { name: 'In between (average)' }));
     expect(missing()).toHaveTextContent('Still to answer: Your usual day', { exact: false });
     expect(missing()).toHaveProp('accessibilityLabel', 'Still to answer: Your usual day. Shows it');
+    expect(within(missing()!).getByText('Show')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
     expect(missing()).toBeNull();
     expect(continueButton()).toBeEnabled();

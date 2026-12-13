@@ -36,9 +36,10 @@ const ACTIVITY: { value: ActivityLevel; icon: string; title: string; sub: string
 ];
 
 /** "Still to answer: …" beside a disabled Continue. */
-const MISSING_COPY: Record<AboutYouField, string> & { lead: string; go: string } = {
+const MISSING_COPY: Record<AboutYouField, string> & { lead: string; go: string; show: string } = {
   lead: 'Still to answer:',
   go: 'Shows it',
+  show: 'Show',
   height: 'Height',
   birthDate: 'Birth date',
   formulaBasis: 'Body basis',
@@ -99,7 +100,8 @@ export default function SetupAboutYou() {
               <Text style={[caption, { color: t.text, flex: 1 }]}>
                 {`${MISSING_COPY.lead} ${missing.map((f) => MISSING_COPY[f]).join(', ')}`}
               </Text>
-              <Icon name="arrow_upward" size={18} color={t.accent} />
+              {/* A word, not an arrow: the missing answer may be above or below */}
+              <Text style={[caption, { color: t.accent, fontFamily: fonts.body600 }]}>{MISSING_COPY.show}</Text>
             </Pressable>
           ) : null}
           <Button title="Continue" disabled={!complete} onPress={() => router.push('/setup/2')} />
