@@ -848,8 +848,12 @@ export const KEPT_LIFT_FUTURE_MS = 24 * 60 * 60 * 1000;
  */
 export const KeptLiftInput = z.object({
   clientId: ClientId,
+<<<<<<< HEAD
   // A library lift, never one of the plan's own (as for added slots; Security on #766): the plan has those already
   exerciseId: ExerciseId.refine((id) => isCatalogLift(id) && !(SLOTS as readonly string[]).includes(id), 'A lift from the library, not one of the plan’s'),
+=======
+  exerciseId: ExerciseId.refine((id) => isCatalogLift(id), 'A lift from the library'),
+>>>>>>> origin/main
   addedAt: IsoDateTime.refine((at) => Date.parse(at) <= Date.now() + KEPT_LIFT_FUTURE_MS, 'Not in the future'),
 });
 export type KeptLiftInput = z.infer<typeof KeptLiftInput>;
