@@ -49,9 +49,7 @@ import {
   BodyMeasurementInput,
   bodyIssues,
   sessionRepeatIssues,
-  ClientId,
-  IsoDateTime,
-  isCatalogLift,
+  KeptLiftInput,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -161,18 +159,15 @@ const GymCreate = GymFields.superRefine(costNeedsCurrency);
 const GymUpdate = updateOf(GymFields).superRefine(costNeedsCurrency);
 
 /**
- * Kept lifts (gym.md "Kept lifts"): a catalogue id and when it was kept, at most 24 hours ahead of
- * the clock, as the server checks. Both fixed at create, so an update carries nothing; a removal is
- * the outbox's delete op. Local until the server's shared `KeptLiftInput` lands.
+ * Kept lifts (gym.md "Kept lifts"): the shared KeptLiftInput (a catalogue id, `addedAt` at most 24
+ * hours ahead), strict, with the 24 hours checked against the app's clock too. Both fields are fixed
+ * at create, so an update carries nothing; a removal is the outbox's delete op.
  */
 const KEPT_AHEAD_MS = 24 * 60 * 60 * 1000;
-const KeptLiftCreate = z
-  .object({
-    clientId: ClientId,
-    exerciseId: z.string().min(1).max(64).refine(isCatalogLift, { message: 'Not a catalogue lift' }),
-    addedAt: IsoDateTime.refine((v) => Date.parse(v) <= now() + KEPT_AHEAD_MS, { message: 'More than 24 hours ahead' }),
-  })
-  .strict();
+const KeptLiftCreate = KeptLiftInput.strict().refine((v) => Date.parse(v.addedAt) <= now() + KEPT_AHEAD_MS, {
+  message: 'Not in the future',
+  path: ['addedAt'],
+});
 const KeptLiftUpdate = z.object({}).strict();
 
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {

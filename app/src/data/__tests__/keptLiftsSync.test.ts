@@ -15,10 +15,6 @@ import { outbox } from '../schema';
 import { entityOff, resetSyncRuntime, syncAll } from '../sync';
 import { createFakeServer, type FakeServer } from './fakeServer';
 
-jest.mock('@nokaru/shared', () =>
-  jest.requireActual<typeof import('../../features/gym/__tests__/keptLiftsTestCatalog')>('../../features/gym/__tests__/keptLiftsTestCatalog').mockCatalog(),
-);
-
 const AT = '2026-12-13T15:00:00.000Z';
 let db: Db;
 let server: FakeServer;
@@ -38,7 +34,7 @@ const queued = () => db.select().from(outbox).all().filter((o) => o.entity === '
 
 it('without liftLibrary: no request, and a queued keep stays pending, untouched', async () => {
   expect(entityOff('kept_lifts')).toBe(true);
-  keepLift(db, 'cat-hip-thrust');
+  keepLift(db, 'glute-bridge');
   const before = queued();
   await syncAll(db, server.api);
   expect(keptRequests()).toEqual([]);
@@ -47,11 +43,11 @@ it('without liftLibrary: no request, and a queued keep stays pending, untouched'
 
 it('with liftLibrary: pushed and pulled, and a removal reaches the server as a tombstone', async () => {
   useAppConfig.setState({ liftLibrary: true });
-  const row = keepLift(db, 'cat-hip-thrust');
+  const row = keepLift(db, 'glute-bridge');
   await syncAll(db, server.api);
   expect(keptRequests().some((r) => r.method === 'POST')).toBe(true);
   expect(queued()).toHaveLength(0);
-  expect(server.liveRows('kept-lifts').map((r) => r.exerciseId)).toEqual(['cat-hip-thrust']);
+  expect(server.liveRows('kept-lifts').map((r) => r.exerciseId)).toEqual(['glute-bridge']);
   stopKeeping(db, row.clientId);
   await syncAll(db, server.api);
   expect(server.liveRows('kept-lifts')).toEqual([]);
@@ -60,18 +56,18 @@ it('with liftLibrary: pushed and pulled, and a removal reaches the server as a t
 
 it('a lift kept on another phone is pulled in', async () => {
   useAppConfig.setState({ liftLibrary: true });
-  server.seed('kept-lifts', { clientId: 'c0000000-0000-4000-8000-00000000000a', exerciseId: 'cat-face-pull', addedAt: AT });
+  server.seed('kept-lifts', { clientId: 'c0000000-0000-4000-8000-00000000000a', exerciseId: 'shoulder-press', addedAt: AT });
   await syncAll(db, server.api);
-  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['cat-face-pull']);
+  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['shoulder-press']);
 });
 
 it('409 already_exists on exerciseId: the server row is adopted, one live row, nothing failed', async () => {
   useAppConfig.setState({ liftLibrary: true });
   server.enforceNaturalKeys = true;
   const cid = 'c0000000-0000-4000-8000-00000000000b';
-  const srv = server.seed('kept-lifts', { clientId: cid, exerciseId: 'cat-hip-thrust', addedAt: AT });
+  const srv = server.seed('kept-lifts', { clientId: cid, exerciseId: 'glute-bridge', addedAt: AT });
   // Kept on this phone before it had pulled the other phone's row
-  keepLift(db, 'cat-hip-thrust');
+  keepLift(db, 'glute-bridge');
   await syncAll(db, server.api);
   expect(failedCount(db)).toBe(0);
   const live = db.select().from(keptLifts).all().filter((r) => !r.deletedAt);

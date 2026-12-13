@@ -13,8 +13,8 @@ import { sql } from 'drizzle-orm';
 import { isKept, keepLift, keptRowsAll, liveKeptLifts, MAX_KEPT_LIFTS, restoreKept, stopKeeping, TooManyKeptLifts } from '../keptLifts';
 import { keptLifts } from '../keptLiftsSchema';
 
-jest.mock('@nokaru/shared', () => jest.requireActual<typeof import('./keptLiftsTestCatalog')>('./keptLiftsTestCatalog').mockCatalog());
-
+/** Real catalogue lifts beyond the three named ones, for the 20-row cap. */
+const EXTRA = ['goblet-squat', 'box-squat-bw', 'chest-press', 'db-bench', 'incline-pushup', 'seated-row', 'db-row', 'cable-row', 'band-row', 'lat-pulldown', 'assisted-pullup', 'cable-pulldown-1arm', 'db-pullover', 'band-pulldown', 'seated-leg-curl', 'lying-leg-curl', 'db-rdl', 'db-shoulder-press', 'high-incline-db-press', 'standing-db-press', 'band-overhead-press', 'dead-bug', 'bird-dog'];
 const AT = '2026-12-13T15:00:00.000Z';
 let db: Db;
 beforeEach(() => {
@@ -26,19 +26,19 @@ afterEach(() => setClock(null));
 const ops = () => db.select().from(outbox).all().filter((o) => o.entity === 'kept_lifts');
 
 it('keeping a lift writes one row and one create op; keeping it again writes nothing', () => {
-  const row = keepLift(db, 'cat-hip-thrust');
-  expect(row).toMatchObject({ exerciseId: 'cat-hip-thrust', addedAt: AT, deletedAt: null });
-  expect(ops().map((o) => [o.op, o.payload])).toEqual([['create', { clientId: row.clientId, exerciseId: 'cat-hip-thrust', addedAt: AT }]]);
-  expect(keepLift(db, 'cat-hip-thrust').clientId).toBe(row.clientId);
+  const row = keepLift(db, 'glute-bridge');
+  expect(row).toMatchObject({ exerciseId: 'glute-bridge', addedAt: AT, deletedAt: null });
+  expect(ops().map((o) => [o.op, o.payload])).toEqual([['create', { clientId: row.clientId, exerciseId: 'glute-bridge', addedAt: AT }]]);
+  expect(keepLift(db, 'glute-bridge').clientId).toBe(row.clientId);
   expect(ops()).toHaveLength(1);
-  expect(isKept(db, 'cat-hip-thrust')).toBe(true);
+  expect(isKept(db, 'glute-bridge')).toBe(true);
 });
 
 it('lists live lifts oldest kept first', () => {
-  keepLift(db, 'cat-face-pull', '2026-12-10T10:00:00.000Z');
-  keepLift(db, 'cat-hip-thrust', '2026-12-01T10:00:00.000Z');
-  keepLift(db, 'cat-calf-raise', '2026-12-12T10:00:00.000Z');
-  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['cat-hip-thrust', 'cat-face-pull', 'cat-calf-raise']);
+  keepLift(db, 'shoulder-press', '2026-12-10T10:00:00.000Z');
+  keepLift(db, 'glute-bridge', '2026-12-01T10:00:00.000Z');
+  keepLift(db, 'leg-press', '2026-12-12T10:00:00.000Z');
+  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['glute-bridge', 'shoulder-press', 'leg-press']);
 });
 
 it('a lift outside the catalogue is refused and writes nothing', () => {
@@ -48,36 +48,36 @@ it('a lift outside the catalogue is refused and writes nothing', () => {
 });
 
 it(`at ${MAX_KEPT_LIFTS} live lifts the next keep is refused (too_many_kept_lifts); removing one makes room`, () => {
-  for (let i = 0; i < MAX_KEPT_LIFTS; i++) keepLift(db, `cat-extra-${i}`);
-  expect(() => keepLift(db, 'cat-hip-thrust')).toThrow(TooManyKeptLifts);
+  for (let i = 0; i < MAX_KEPT_LIFTS; i++) keepLift(db, EXTRA[i]);
+  expect(() => keepLift(db, 'glute-bridge')).toThrow(TooManyKeptLifts);
   expect(keptRowsAll(db)).toHaveLength(MAX_KEPT_LIFTS);
   // Already kept is still fine at the cap
-  expect(keepLift(db, 'cat-extra-3').exerciseId).toBe('cat-extra-3');
+  expect(keepLift(db, EXTRA[3]).exerciseId).toBe(EXTRA[3]);
   stopKeeping(db, liveKeptLifts(db)[0].clientId);
-  expect(keepLift(db, 'cat-hip-thrust').exerciseId).toBe('cat-hip-thrust');
+  expect(keepLift(db, 'glute-bridge').exerciseId).toBe('glute-bridge');
 });
 
 it('"Stop adding this" tombstones the row; Undo keeps it again in its old place', async () => {
-  keepLift(db, 'cat-hip-thrust', '2026-12-01T10:00:00.000Z');
-  const face = keepLift(db, 'cat-face-pull', '2026-12-05T10:00:00.000Z');
-  keepLift(db, 'cat-calf-raise', '2026-12-09T10:00:00.000Z');
+  keepLift(db, 'glute-bridge', '2026-12-01T10:00:00.000Z');
+  const face = keepLift(db, 'shoulder-press', '2026-12-05T10:00:00.000Z');
+  keepLift(db, 'leg-press', '2026-12-09T10:00:00.000Z');
   const removed = stopKeeping(db, face.clientId)!;
-  expect(removed.exerciseId).toBe('cat-face-pull');
-  expect(isKept(db, 'cat-face-pull')).toBe(false);
+  expect(removed.exerciseId).toBe('shoulder-press');
+  expect(isKept(db, 'shoulder-press')).toBe(false);
   expect(db.select().from(keptLifts).all().find((r) => r.clientId === face.clientId)?.deletedAt).not.toBeNull();
   expect(stopKeeping(db, face.clientId)).toBeNull();
   restoreKept(db, removed);
-  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['cat-hip-thrust', 'cat-face-pull', 'cat-calf-raise']);
+  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['glute-bridge', 'shoulder-press', 'leg-press']);
 });
 
 it('a keep never sent, then removed, leaves no op behind', () => {
-  const row = keepLift(db, 'cat-hip-thrust');
+  const row = keepLift(db, 'glute-bridge');
   stopKeeping(db, row.clientId);
   expect(ops()).toEqual([]);
 });
 
 it('the outbox validator takes catalogue ids only, at most 24 hours ahead', () => {
-  const ok = { clientId: 'c0000000-0000-4000-8000-00000000000c', exerciseId: 'cat-hip-thrust', addedAt: AT };
+  const ok = { clientId: 'c0000000-0000-4000-8000-00000000000c', exerciseId: 'glute-bridge', addedAt: AT };
   expect(validateInput('kept_lifts', ok, 'create')).toBeNull();
   expect(validateInput('kept_lifts', { ...ok, exerciseId: 'not-in-catalogue' }, 'create')).not.toBeNull();
   expect(validateInput('kept_lifts', { ...ok, addedAt: '2026-12-14T16:00:00.000Z' }, 'create')).not.toBeNull();
@@ -85,11 +85,11 @@ it('the outbox validator takes catalogue ids only, at most 24 hours ahead', () =
 });
 
 it('an id the catalogue no longer has: skipped for sessions, still listed for Settings, still counted', () => {
-  keepLift(db, 'cat-hip-thrust', '2026-12-01T10:00:00.000Z');
-  keepLift(db, 'cat-face-pull', '2026-12-02T10:00:00.000Z');
-  db.run(sql`update kept_lifts set exerciseId = 'retired-lift' where exerciseId = 'cat-face-pull'`);
-  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['cat-hip-thrust']);
-  expect(keptRowsAll(db).map((r) => r.exerciseId)).toEqual(['cat-hip-thrust', 'retired-lift']);
-  for (let i = 0; i < 18; i++) keepLift(db, `cat-extra-${i}`);
-  expect(() => keepLift(db, 'cat-calf-raise')).toThrow(TooManyKeptLifts);
+  keepLift(db, 'glute-bridge', '2026-12-01T10:00:00.000Z');
+  keepLift(db, 'shoulder-press', '2026-12-02T10:00:00.000Z');
+  db.run(sql`update kept_lifts set exerciseId = 'retired-lift' where exerciseId = 'shoulder-press'`);
+  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['glute-bridge']);
+  expect(keptRowsAll(db).map((r) => r.exerciseId)).toEqual(['glute-bridge', 'retired-lift']);
+  for (let i = 0; i < 18; i++) keepLift(db, EXTRA[i]);
+  expect(() => keepLift(db, 'leg-press')).toThrow(TooManyKeptLifts);
 });

@@ -32,5 +32,5 @@ module.exports = {
   // per run with `npm test -- --maxWorkers=N` (scripts/jest-workers.test.mjs keeps this default).
   maxWorkers: 4,
   // Test helpers that live next to the tests but are not suites themselves.
-  testPathIgnorePatterns: ['/node_modules/', '/__tests__/fakeServer\\.ts$', '/__tests__/migrationHarness\\.ts$', '/__tests__/fakeAuthServer\\.ts$', '/__tests__/keptLiftsTestCatalog\\.ts$'],
+  testPathIgnorePatterns: ['/node_modules/', '/__tests__/fakeServer\\.ts$', '/__tests__/migrationHarness\\.ts$', '/__tests__/fakeAuthServer\\.ts$'],
 };

@@ -11,7 +11,7 @@
  *   tombstoned row; the contract allows a new row).
  */
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { isCatalogLift } from '@nokaru/shared';
+import { isCatalogLift, MAX_KEPT_LIFTS } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import { nowIso } from '@/data/clock';
@@ -24,8 +24,8 @@ import { keptLifts, type KeptLiftRow } from './keptLiftsSchema';
 
 export type { KeptLiftRow } from './keptLiftsSchema';
 
-/** The server's cap on live kept lifts per user (gym.md `MAX_KEPT_LIFTS`). */
-export const MAX_KEPT_LIFTS = 20;
+/** The server's cap on live kept lifts per user (gym.md `MAX_KEPT_LIFTS`), from the shared schema. */
+export { MAX_KEPT_LIFTS };
 
 /** Thrown by keepLift at MAX_KEPT_LIFTS live rows (the server's 400 `too_many_kept_lifts`). */
 export class TooManyKeptLifts extends Error {
