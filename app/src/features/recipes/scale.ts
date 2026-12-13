@@ -96,6 +96,15 @@ export const factorText = (factor: number) => `× ${formatQty(factor, true)}`;
 const UNIT_PLURALS: Record<string, string> = {
   cup: 'cups',
   can: 'cans',
+  jar: 'jars',
+  tin: 'tins',
+  pack: 'packs',
+  packet: 'packets',
+  bag: 'bags',
+  box: 'boxes',
+  bottle: 'bottles',
+  carton: 'cartons',
+  tub: 'tubs',
   slice: 'slices',
   clove: 'cloves',
   scoop: 'scoops',
@@ -120,16 +129,21 @@ function agreeUnit(rest: string, value: number): string {
 
 /** Units a bracketed amount can be scaled in: weights and volumes, not sizes ("10-inch"). */
 const MEASURE = /^\s*(g|kg|oz|lbs?|ml|l|fl oz|cups?|tbsp|tsp)(?![A-Za-z])/i;
+/** A row's unit is a measure: its bracket is the same amount another way ("1 cup (226 g)"), so it scales. */
+const ROW_MEASURE = new Set(['cup', 'cups', 'tbsp', 'tsp', 'g', 'kg', 'ml', 'l', 'oz', 'lb', 'lbs']);
 
 /**
- * A note in brackets on a scaled row. An amount in it ("(226 g)", "(about 150 g cooked)") is scaled
- * too; one per item ("each") or with no number stays as written; a number it can't scale (a size,
- * "10-inch") is dropped rather than shown wrong.
+ * A note in brackets on a scaled row. Only after a measure ("1 cup (226 g)", "55 g dry (about 150 g
+ * cooked)") is it the same amount another way, so it scales; a number there it can't scale is
+ * dropped rather than shown wrong. After a container ("2 cans (15 oz)") it's the size of one, and
+ * anywhere else ("1 large (10-inch)"), it stays as written; so does one per item or with no number.
  */
 function scaleBracket(rest: string, factor: number): string {
   const m = rest.match(/^([^(]*?)(\s*)\(([^)]*)\)(.*)$/);
   if (!m) return rest;
   const [, before, gap, inner, after] = m;
+  const unit = /^\s*([A-Za-z]+)/.exec(before)?.[1].toLowerCase();
+  if (!unit || !ROW_MEASURE.has(unit)) return rest;
   if (!/\d/.test(inner) || /\beach\b/i.test(inner)) return rest;
   const lead = /^(about\s+|~\s*)/i.exec(inner)?.[0] ?? '';
   const p = parseQty(inner.slice(lead.length));

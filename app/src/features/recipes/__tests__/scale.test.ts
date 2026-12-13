@@ -141,25 +141,48 @@ describe('scaleQty', () => {
     expect(scaleQty('1 cupcake', 2)).toBe('2 cupcake');
   });
 
-  it('scales an amount in brackets too', () => {
+  it('scales a bracket after a measure: the same amount another way', () => {
     expect(scaleQty('1 cup (226 g)', 2)).toBe('2 cups (452 g)');
     expect(scaleQty('55 g dry (about 150 g cooked)', 2)).toBe('110 g dry (about 300 g cooked)');
-    expect(scaleQty('1 can (14 oz)', 2)).toBe('2 cans (28 oz)');
-    expect(scaleQty('1 can (14.5 oz)', 2)).toBe('2 cans (29 oz)');
-    expect(scaleQty('2 cans (15 oz)', 0.5)).toBe('1 can (7.5 oz)');
     expect(scaleQty('1 cup (1/2 lb)', 2)).toBe('2 cups (1 lb)');
     expect(scaleQty('1/2 cup (4 tbsp)', 3)).toBe('1½ cups (12 tbsp)');
     expect(scaleQty('1 cup (226 g), packed', 2)).toBe('2 cups (452 g), packed');
-    expect(scaleQty('1 can (1 cup)', 2)).toBe('2 cans (2 cups)');
-    expect(scaleQty('2 cans (2 cups)', 0.5)).toBe('1 can (1 cup)');
+    expect(scaleQty('1 cup (8 tbsp)', 0.5)).toBe('0.5 cup (4 tbsp)');
+    expect(scaleQty('1 lb (2 cups)', 2)).toBe('2 lb (4 cups)');
+    expect(scaleQty('1 Cup (226 g)', 2)).toBe('2 Cup (452 g)');
+    expect(scaleQty('2 lb (4 cups)', 0.5)).toBe('1 lb (2 cups)');
   });
 
-  it('keeps a bracket per item or without a number, and drops one it cannot scale', () => {
-    expect(scaleQty('2 blocks (14 oz each)', 0.5)).toBe('1 block (14 oz each)');
+  it('keeps a bracket after a container as written: the size of one', () => {
+    expect(scaleQty('1 can (14 oz)', 2)).toBe('2 cans (14 oz)');
+    expect(scaleQty('1 can (14.5 oz)', 2)).toBe('2 cans (14.5 oz)');
+    expect(scaleQty('2 cans (15 oz)', 0.5)).toBe('1 can (15 oz)');
+    expect(scaleQty('1 can (5 oz)', 2)).toBe('2 cans (5 oz)');
+    expect(scaleQty('1 jar (24 oz)', 2)).toBe('2 jars (24 oz)');
+    expect(scaleQty('1 tin (400 g)', 2)).toBe('2 tins (400 g)');
+    expect(scaleQty('2 packs (8 oz)', 0.5)).toBe('1 pack (8 oz)');
+    expect(scaleQty('1 packet (30 g)', 2)).toBe('2 packets (30 g)');
+    expect(scaleQty('1 bag (12 oz)', 2)).toBe('2 bags (12 oz)');
+    expect(scaleQty('1 box (16 oz)', 2)).toBe('2 boxes (16 oz)');
+    expect(scaleQty('1 bottle (500 ml)', 2)).toBe('2 bottles (500 ml)');
+    expect(scaleQty('1 carton (1 l)', 2)).toBe('2 cartons (1 l)');
+    expect(scaleQty('1 tub (16 oz)', 2)).toBe('2 tubs (16 oz)');
+    expect(scaleQty('1 block (14 oz)', 2)).toBe('2 blocks (14 oz)');
+    expect(scaleQty('1 can (1 cup)', 2)).toBe('2 cans (1 cup)');
+  });
+
+  it('keeps any other bracket as written', () => {
+    expect(scaleQty('1 large (10-inch)', 2)).toBe('2 large (10-inch)');
+    expect(scaleQty('1 (10-inch) tortilla', 2)).toBe('2 (10-inch) tortilla');
+    expect(scaleQty('1 slice (30 g)', 2)).toBe('2 slices (30 g)');
+    expect(scaleQty('1 bag (2-3 servings)', 2)).toBe('2 bags (2-3 servings)');
+  });
+
+  it('after a measure, keeps a bracket per item or without a number, and drops one it cannot scale', () => {
+    expect(scaleQty('2 oz (14 g each)', 0.5)).toBe('1 oz (14 g each)');
     expect(scaleQty('5 oz (drained)', 2)).toBe('10 oz (drained)');
-    expect(scaleQty('1 large (10-inch)', 2)).toBe('2 large');
-    expect(scaleQty('1 (10-inch) tortilla', 2)).toBe('2 tortilla');
-    expect(scaleQty('1 bag (2-3 servings)', 2)).toBe('2 bag');
+    expect(scaleQty('1 cup (2-3 servings)', 2)).toBe('2 cups');
+    expect(scaleQty('1 cup (10-inch pan)', 2)).toBe('2 cups');
     // At 1 nothing changes, brackets included
     expect(scaleQty('1 large (10-inch)', 1)).toBe('1 large (10-inch)');
     // A row it can't read keeps its brackets, with the multiplier after
