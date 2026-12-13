@@ -4,6 +4,8 @@
 #
 #   nokaru_main_checkout <dir>      the main checkout that <dir>'s git worktree belongs to
 #   nokaru_in_ram <path>            true when <path> is in memory: /tmp, /dev/shm, or any tmpfs/ramfs
+#   nokaru_heavy_lock_path <main checkout> <who>
+#                                   the heavy-job lock: NOKARU_HEAVY_LOCK, or <main>/.scratch/heavy.lock
 #   nokaru_heavy_lock <lock> <who> <command…>
 #                                   one heavy job at a time, machine-wide (see below)
 #   nokaru_swc_cache <who> [base]   a private default for SWC_NATIVE_BINDING_CACHE
@@ -25,11 +27,36 @@ nokaru_in_ram() {
   return 1
 }
 
-# The pids that hold a flock on <file> (from /proc/locks, matched by inode).
+# The pids /proc/locks names for a flock on a file with <file>'s inode number. Only candidates: the
+# same number can belong to a file on another filesystem, and /proc/locks's device can differ from
+# stat's (btrfs subvolumes), so callers confirm with nokaru_holds_file.
 nokaru_lock_holders() {
   local ino
   ino="$(stat -L -c %i "$1")" || return 0
   awk -v ino="$ino" '$2 == "FLOCK" { n = split($6, f, ":"); if (f[n] == ino) print $5 }' /proc/locks 2>/dev/null
+}
+
+# True when process <pid> has <file> open (same device and inode, by the same stat).
+nokaru_holds_file() {
+  local want fd
+  want="$(stat -L -c %d:%i "$2" 2>/dev/null)" || return 1
+  for fd in "/proc/$1/fd/"*; do
+    [ "$(stat -L -c %d:%i "$fd" 2>/dev/null)" = "$want" ] && return 0
+  done
+  return 1
+}
+
+# nokaru_heavy_lock_path <main checkout> <who>: prints the lock to use, NOKARU_HEAVY_LOCK or
+# <main>/.scratch/heavy.lock. Refuses an override in memory (/tmp, /dev/shm, a tmpfs): there another
+# user could create or hold it and hold up every build. The default lives in the checkout, wherever
+# that is (a test repo in /tmp on CI, say): it's as private as the checkout itself.
+nokaru_heavy_lock_path() {
+  local lock="${NOKARU_HEAVY_LOCK:-$1/.scratch/heavy.lock}"
+  if [ -n "${NOKARU_HEAVY_LOCK:-}" ] && nokaru_in_ram "$lock"; then
+    echo "$2: the heavy-job lock $lock is in memory (/tmp, /dev/shm or a tmpfs), where anyone can hold it: unset NOKARU_HEAVY_LOCK, or point it at a folder on disk" >&2
+    return 1
+  fi
+  printf '%s\n' "$lock"
 }
 
 # True when <pid> is this shell or one of its ancestors.
@@ -55,7 +82,7 @@ nokaru_is_ancestor() {
 #   daemon) can't keep holding the lock.
 # NOKARU_HEAVY_LOCK_WAIT: give up after that many seconds (exit 75); unset waits as long as it takes.
 nokaru_heavy_lock() {
-  local lock=$1 who=$2 h held=() rc=0
+  local lock=$1 who=$2 h held=() gone=() rc=0
   shift 2
   if ! command -v flock >/dev/null 2>&1; then
     echo "$who: flock not found: running without the heavy-job lock" >&2
@@ -63,18 +90,33 @@ nokaru_heavy_lock() {
   fi
   mkdir -p "$(dirname "$lock")"
   [ -e "$lock" ] || : >>"$lock"
+  if [ "$(stat -L -c %u "$lock")" != "$(id -u)" ]; then
+    echo "$who: the heavy-job lock $lock isn't yours: remove it, or set NOKARU_HEAVY_LOCK" >&2
+    exit 1
+  fi
   for h in $(nokaru_lock_holders "$lock"); do
-    nokaru_is_ancestor "$h" && return 0
-    held+=("$h: $(ps -o args= -p "$h" 2>/dev/null | cut -c1-120)")
+    if [ ! -d "/proc/$h" ]; then
+      gone+=("$h")
+    elif nokaru_holds_file "$h" "$lock"; then
+      nokaru_is_ancestor "$h" && return 0
+      held+=("$h: $(ps -o args= -p "$h" 2>/dev/null | cut -c1-120)")
+    fi
   done
-  if [ "${#held[@]}" -gt 0 ] || ! flock -n "$lock" true; then
+  if ! flock -n "$lock" true; then
     echo "$who: another heavy job holds $lock: waiting for it (one at a time, COMMON §5)" >&2
     for h in "${held[@]+"${held[@]}"}"; do echo "$who:   held by pid $h" >&2; done
+    if [ "${#held[@]}" -eq 0 ]; then
+      for h in "${gone[@]+"${gone[@]}"}"; do
+        echo "$who:   held through pid $h, which has exited: a descriptor it left open holds the lock, maybe in your own shell (exec N>lock; flock N), and then this waits on its own caller" >&2
+      done
+    fi
   fi
   local wait=()
   [ -z "${NOKARU_HEAVY_LOCK_WAIT:-}" ] || wait=(-w "$NOKARU_HEAVY_LOCK_WAIT")
   flock -o -E 75 "${wait[@]+"${wait[@]}"}" "$lock" "$@" || rc=$?
-  [ "$rc" -ne 75 ] || echo "$who: gave up after ${NOKARU_HEAVY_LOCK_WAIT:-?}s waiting for $lock" >&2
+  if [ "$rc" -eq 75 ] && [ -n "${NOKARU_HEAVY_LOCK_WAIT:-}" ]; then
+    echo "$who: gave up after ${NOKARU_HEAVY_LOCK_WAIT}s waiting for $lock (or the command itself exited 75)" >&2
+  fi
   exit "$rc"
 }
 

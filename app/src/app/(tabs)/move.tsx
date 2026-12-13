@@ -59,6 +59,8 @@ export default function Move() {
       onAddGym={() => router.push('/settings/gyms/add')}
       // Recent workouts: a gym session opens its review (as from History); See all opens History
       onOpenSession={(clientId) => router.push(`/history/session/${clientId}` as Href)}
+      // An ad-hoc workout's row opens its summary (#737); wired after both PRs landed (PM)
+      onOpenActivity={(clientId) => router.push(`/history/activity/${clientId}` as Href)}
       onSeeAll={() => router.push('/history' as Href)}
       panes={panes}
       planFooter={planFooter}

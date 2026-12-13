@@ -211,7 +211,9 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
     execFileSync('mkdir', ['-p', scripts]);
     writeFileSync(path.join(scripts, 'write-build-info.mjs'), readFileSync(SCRIPT));
     writeFileSync(path.join(scripts, 'source-fingerprint.mjs'), readFileSync(FINGERPRINT_SCRIPT));
-    const out = execFileSync(process.execPath, [path.join(scripts, 'write-build-info.mjs')], { cwd: appDir, env: { PATH: '', HOME: process.env.HOME ?? '' } }).toString();
+    // The ceiling keeps the walk inside appDir, as `run` does: a TMPDIR inside a checkout (COMMON §5's
+    // .scratch) would otherwise be read as that checkout
+    const out = execFileSync(process.execPath, [path.join(scripts, 'write-build-info.mjs')], { cwd: appDir, env: { PATH: '', HOME: process.env.HOME ?? '', GIT_CEILING_DIRECTORIES: path.dirname(appDir) } }).toString();
     return { out, info: JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { commit: string } };
   };
 
@@ -340,6 +342,23 @@ describe('scripts/write-build-info.mjs never breaks the build', () => {
       expect(log).toContain('(git)');
     } finally {
       rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('the .git walk stops at GIT_CEILING_DIRECTORIES, as git does: a copy inside another checkout isn’t read as it', () => {
+    const outer = mkdtempSync(path.join(tmpdir(), 'nokaru-outer-'));
+    try {
+      const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
+      execFileSync('mkdir', ['-p', path.join(outer, '.git'), path.join(outer, 'app')]);
+      writeFileSync(path.join(outer, '.git', 'HEAD'), `${SHA}\n`);
+      const appDir = path.join(outer, 'app');
+      // runFilesOnly's ceiling is appDir's parent: the outer checkout is out of reach
+      expect(runFilesOnly(appDir).info.commit).toBe('unknown');
+      // Without the ceiling the walk finds it
+      execFileSync(process.execPath, [path.join(appDir, 'scripts', 'write-build-info.mjs')], { cwd: appDir, env: { PATH: '', HOME: process.env.HOME ?? '', GIT_CEILING_DIRECTORIES: path.dirname(outer) } });
+      expect((JSON.parse(readFileSync(path.join(appDir, 'build-info.json'), 'utf8')) as { commit: string }).commit).toBe(SHA.slice(0, 7));
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
     }
   });
 

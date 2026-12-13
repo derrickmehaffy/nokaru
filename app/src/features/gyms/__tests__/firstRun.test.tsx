@@ -96,11 +96,11 @@ describe('first-run "Where do you train?"', () => {
     expect(go).toHaveTextContent('Continue');
     const s = StyleSheet.flatten(skip.props.style);
     const c = StyleSheet.flatten(go.props.style);
-    // Same size, side by side (or stacked alike): neither is a small link.
+    // Same size, both full width: neither is a small link.
     expect(s.minHeight).toBe(c.minHeight);
     expect(s.minHeight).toBeGreaterThanOrEqual(56);
-    expect(s.flexGrow).toBe(c.flexGrow);
-    expect(s.flexBasis).toBe(c.flexBasis);
+    expect(s.alignSelf).toBe('stretch');
+    expect(c.alignSelf).toBe('stretch');
     expect(s.borderWidth).toBeGreaterThan(0);
 
     await fireEvent.press(skip);
@@ -240,8 +240,11 @@ describe('first-run "Where do you train?"', () => {
       expect(style.height).toBeUndefined();
       expect(style.minHeight).toBeGreaterThanOrEqual(56);
     }
-    // The buttons wrap onto their own rows instead of squeezing their words.
-    expect(StyleSheet.flatten(screen.getByTestId('first-gym-actions').props.style).flexWrap).toBe('wrap');
+    // Each button has its own full-width row, Continue above Skip (UI/UX deep dive)
+    const actions = screen.getByTestId('first-gym-actions');
+    expect(StyleSheet.flatten(actions.props.style).flexDirection).toBe('column');
+    const order = within(actions).getAllByRole('button').map((b) => b.props.testID);
+    expect(order).toEqual(['first-gym-continue', 'first-gym-skip']);
     await act(async () => undefined);
   });
 });
