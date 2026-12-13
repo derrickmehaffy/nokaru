@@ -381,14 +381,11 @@ describe('the Move card', () => {
     session(3, d.clientId);
     deleteGym(db, gone.clientId);
     await openMove();
-    expect(screen.getAllByTestId('move-recent-gym').map((r) => r.props.children)).toEqual([
-      'Downtown',
-      'No gym set',
-      'A gym you removed',
-    ]);
+    // A session with no gym has no gym line (UX deep dive 2026-12-07: no "No gym set")
+    expect(screen.getAllByTestId('move-recent-gym').map((r) => r.props.children)).toEqual(['Downtown', 'A gym you removed']);
   });
 
-  it("a session from another device whose gym isn't pulled yet reads \"No gym set\" until the gyms pull completes", async () => {
+  it("a session from another device whose gym isn't pulled yet has no gym line until the gyms pull completes", async () => {
     db.delete(syncState).run();
     // A pulled session naming a gym documentId this device hasn't seen.
     db.insert(workoutSessions)
@@ -407,7 +404,7 @@ describe('the Move card', () => {
       } as typeof workoutSessions.$inferInsert)
       .run();
     await openMove();
-    expect(screen.getByTestId('move-recent-gym')).toHaveTextContent('No gym set');
+    expect(screen.queryByTestId('move-recent-gym')).toBeNull();
     // The gyms pull completes (it brings the gym): the row names it.
     const { notifySessionsChanged } = jest.requireActual<typeof import('../data')>('../data');
     await act(async () => {

@@ -439,7 +439,8 @@ describe('MoveSummary', () => {
     seed(db, 4);
     await render(wrap(<MoveSummary db={db} onStart={onStart} />));
     expect(screen.getByTestId('move-next').props.children).toBe('Next: Full body · Week 2');
-    expect(screen.getAllByTestId('move-recent-row')).toHaveLength(3);
+    // Recent workouts: every saved session (up to 7), newest first
+    expect(screen.getAllByTestId('move-recent-row')).toHaveLength(4);
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(onStart).toHaveBeenCalled();
   });
