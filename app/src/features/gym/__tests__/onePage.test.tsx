@@ -338,7 +338,7 @@ describe('on by default, at 360 dp (the cover)', () => {
     expect(screen.getByText(copy['lift.discard.confirm'])).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('discard-keep'));
     expect(screen.getByTestId('readiness-open')).toBeOnTheScreen();
-    expect(screen.getByTestId('stop-signs-button')).toBeOnTheScreen();
+    expect(screen.getByTestId('stop-signs-row-open')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('more-leg-press'));
     expect(screen.getByTestId('swap-open-leg-press')).toBeOnTheScreen();
   });

@@ -379,14 +379,15 @@ describe('End workout in the top bar (owner feedback 2026-12-07: "Finish" under 
   it.each([
     ['cover 360', COVER],
     ['inner 752', INNER],
-  ] as const)('%s: a 56 dp text button between the title and the stop signs; it asks first, and ends and saves the session', async (_n, size) => {
+  ] as const)('%s: a 56 dp text button after the title; it asks first, and ends and saves the session', async (_n, size) => {
     setDims({ ...size, fontScale: 1 });
     await openDay();
     const bar = screen.getByTestId('gym-topbar');
     const button = screen.getByTestId('end-workout');
     expect(isInside(button, bar)).toBe(true);
     const order = descendants(bar).map((d) => String(d.props.testID ?? '')).filter((id) => ['gym-header', 'end-workout', 'stop-signs-button'].includes(id));
-    expect(order).toEqual(['gym-header', 'end-workout', 'stop-signs-button']);
+    // The stop signs are the strip's labelled link now (deep dive), not a second button up here
+    expect(order).toEqual(['gym-header', 'end-workout']);
     expect(button.props.accessibilityRole).toBe('button');
     expect(button.props.accessibilityLabel).toBe('End workout');
     expect(button).toHaveTextContent('End workout', { exact: true });

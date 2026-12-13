@@ -299,7 +299,7 @@ describe('the gym day records it', () => {
 
     clockMs = T0 + 45_000;
     const repsBefore = set0().reps;
-    await fireEvent.press(screen.getAllByLabelText(/reps up$/)[0]);
+    await fireEvent.press(screen.getAllByLabelText(/More reps$/)[0]);
     expect(set0().reps).toBe(repsBefore + 1);
     expect(set0().doneAt).toBe(T0 + 30_000);
 

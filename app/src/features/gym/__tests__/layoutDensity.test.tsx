@@ -270,8 +270,10 @@ describe('C. one compact row per set, and the weight in one row', () => {
       // The done button sits in the set's row itself, beside the reps stepper (no column between).
       expect(toggle.parent).toBe(row);
       const setName = fmt('lift.set', { n: i });
-      for (const dir of ['down', 'up']) {
-        const btn = within(row).getByLabelText(`${setName} reps ${dir}`);
+      for (const dir of ['down', 'up'] as const) {
+        // The lift, the set and its count (deep dive, small gym items)
+        const reps = Number(within(row).getByTestId(`reps-leg-press-${i}`).props.children);
+        const btn = within(row).getByLabelText(fmt(dir === 'down' ? 'lift.reps.down.a11y' : 'lift.reps.up.a11y', { machine: 'Leg press', set: setName, reps }));
         expectTarget(btn);
         for (const v of between(btn, row)) expect(flat(v).flexDirection).toBe('row');
       }
@@ -477,7 +479,7 @@ describe('G. the gym folds into the session line once a set is logged', () => {
     expect(screen.getByTestId('gym-locked-hint')).toHaveTextContent(copy['session.gym.locked']);
     expect(screen.queryByTestId('gym-picker-panel')).toBeNull();
     // The stop-signs line stays, word for word, as the top bar button's spoken hint (task COVER).
-    expect(screen.getByTestId('stop-signs-button').props.accessibilityHint).toBe(copy['stop.summary']);
+    expect(screen.getByTestId('stop-signs-row-open').props.accessibilityHint).toBe(copy['stop.summary']);
     // Unticking the only set unlocks the gym again: the chip comes back.
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));

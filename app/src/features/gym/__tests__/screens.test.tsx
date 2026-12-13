@@ -301,12 +301,13 @@ describe('GymDayScreen', () => {
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('');
   });
 
-  it('stop signs are one tap away: header icon and the compact row open the sheet', async () => {
+  it('stop signs are one tap away: the strip\'s labelled link opens the sheet', async () => {
     const db = createDb('memory');
     seed(db, 1);
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    await fireEvent.press(screen.getByTestId('stop-signs-button'));
+    expect(screen.queryByTestId('stop-signs-button')).toBeNull();
+    await fireEvent.press(screen.getByTestId('stop-signs-row-open'));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('stop-signs-close'));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();

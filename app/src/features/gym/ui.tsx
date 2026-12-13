@@ -369,11 +369,14 @@ export function StopSignsRow({ compact = false }: { compact?: boolean } = {}) {
   if (compact) {
     return (
       <View testID="stop-signs-row" style={{ flexShrink: 0 }}>
-        <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        {/* The gym day's one stop-signs entry, labelled on screen and spoken with the calm line as
+            its hint (deep dive: it was three, one an unlabelled shield). */}
+        <View>
           <Pressable
             testID="stop-signs-row-open"
             accessibilityRole="button"
             accessibilityLabel={copy['stop.open']}
+            accessibilityHint={copy['stop.summary']}
             onPress={() => setOpen(true)}
             style={{ minHeight: MIN_TARGET, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}
           >

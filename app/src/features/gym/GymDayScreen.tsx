@@ -1928,10 +1928,9 @@ function GymDay({
           >
             {headerText}
           </Text>
-          {/* The day's one screen-reader stop for the stop signs (the strip's link is hidden from
-              it), with the calm line as its hint. */}
+          {/* The stop signs are one labelled entry, the strip's "Stop signs" (deep dive, small gym
+              items): no second, unlabelled shield up here. */}
           <EndWorkoutTop onPress={finish} />
-          <StopSignsIconButton hint={copy['stop.summary']} />
         </View>
         {/* What you're on, one line that never scrolls away: "Goblet squat · Set 1 of 3". Always laid
             out (empty when the day is done), so its text changing never moves the list. */}
@@ -3692,8 +3691,9 @@ function MachineCard({
             )}
             <Stepper
               compact
-              minusLabel={`${baseName} reps down`}
-              plusLabel={`${baseName} reps up`}
+              // The lift and the count, so each button says itself (deep dive, small gym items)
+              minusLabel={fmt('lift.reps.down.a11y', { machine: name, set: baseName, reps: s.reps })}
+              plusLabel={fmt('lift.reps.up.a11y', { machine: name, set: baseName, reps: s.reps })}
               onMinus={() => onStepReps(i, -1)}
               onPlus={() => onStepReps(i, 1)}
             >
