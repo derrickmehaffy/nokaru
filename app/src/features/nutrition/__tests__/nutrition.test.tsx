@@ -225,6 +225,9 @@ describe('Nutrition details', () => {
 
   it('Progress links to it (the week)', async () => {
     await renderRouter(routes, { initialUrl: '/progress' });
+    // On the cover the link is in Progress › Food (UX deep dive #10)
+    const food = await screen.findByTestId('progress-chip-food').catch(() => null);
+    if (food) await fireEvent.press(food);
     await fireEvent.press(await screen.findByTestId('progress-nutrition'));
     expect(await screen.findByTestId('nutrition-period')).toHaveTextContent('Nov 23 – Nov 29');
   });
