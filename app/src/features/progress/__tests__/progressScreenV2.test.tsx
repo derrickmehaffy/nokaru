@@ -2,9 +2,9 @@
  * Progress v2 on screen (phase 3 PR 3): the chart and its ranges, the staircase, the week change,
  * the goal date and the History preview, on the cover and the inner screen.
  */
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, TextInput } from 'react-native';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -306,6 +306,20 @@ describe('section tabs', () => {
     await fireEvent.press(screen.getByRole('tab', { name: 'Weight' }));
     expect(screen.getByTestId('weight-chart')).toBeOnTheScreen();
     expect(screen.queryByTestId('history-preview')).toBeNull();
+  });
+
+  it('"Log weight" with Progress already open on another tab: back to Weight, the field focused, every time (QA 2 on #761)', async () => {
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock }).focus;
+    await renderProgress('lifts');
+    for (let i = 0; i < 2; i++) {
+      await fireEvent.press(screen.getByRole('tab', { name: 'Lifts' }));
+      expect(screen.queryByLabelText('Weight in pounds')).toBeNull();
+      focus.mockClear();
+      await act(async () => router.navigate('/?focus=weight'));
+      expect(screen.getByRole('tab', { name: 'Weight' })).toHaveProp('accessibilityState', { selected: true });
+      expect(screen.getByLabelText('Weight in pounds')).toBeOnTheScreen();
+      expect(focus).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('a tab with nothing in it yet says so (Lifts before any gym session)', async () => {

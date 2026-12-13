@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
 import { emaTrend } from '@nokaru/shared';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
@@ -74,6 +74,23 @@ export function ProgressScreen() {
   // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
   const router = useRouter();
   const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
+  // A fresh open focuses at mount (autoFocus). Progress already open, on any tab, when the link
+  // arrives (QA 2 on #761: it landed on Lifts): back to Weight, then focus the field, then clear the
+  // param so the next arrival is a change again.
+  const [focusAtMount] = useState(shortcutFocus);
+  const weightField = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const [focusPending, setFocusPending] = useState(false);
+  useEffect(() => {
+    if (!shortcutFocus) return;
+    setTab('weight');
+    setFocusPending(true);
+    router.setParams({ focus: undefined });
+  }, [shortcutFocus, router]);
+  useEffect(() => {
+    if (!focusPending || (!wide && tab !== 'weight')) return;
+    weightField.current?.focus();
+    setFocusPending(false);
+  }, [focusPending, tab, wide]);
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
   const weights = useLive(() => weighInWindow(db, today), [db, today], ['weight_entries']);
@@ -187,7 +204,8 @@ export function ProgressScreen() {
       <View style={styles.logRow}>
         <View style={[styles.field, { backgroundColor: t.surface2 }]}>
           <TextInput
-            autoFocus={shortcutFocus}
+            ref={weightField}
+            autoFocus={focusAtMount}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
             // TalkBack reads the error with the field (RN has no aria-describedby on Android)
             accessibilityHint={error ?? undefined}
