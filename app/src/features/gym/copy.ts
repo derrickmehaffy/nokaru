@@ -641,6 +641,53 @@ export const copy = {
   // App copy, new for sign-off
   'warmups.off.always.hint': 'Also turns off Settings › Gym › Warm-up sets',
 
+  // Add a lift (lift library), docs/reference/lift-library.md §4
+  'lift.add.row': 'Add a lift',
+  'picker.title': 'Add a lift',
+  'picker.search': 'Search lifts',
+  'picker.area.all': 'All',
+  'picker.area.legs': 'Legs',
+  'picker.area.glutes-hips': 'Glutes and hips',
+  'picker.area.chest': 'Chest',
+  'picker.area.back': 'Back',
+  'picker.area.shoulders': 'Shoulders',
+  'picker.area.arms': 'Arms',
+  'picker.area.core': 'Core',
+  'picker.equip': 'Equipment',
+  'picker.equip.any': 'Any equipment',
+  'picker.group.here': 'At {gym}',
+  'picker.group.notSetUp': 'Not set up at {gym}',
+  'picker.group.notSetUp.sub': 'You can still pick these.',
+  'picker.addEquip.ask': "{gym} doesn't have {equipment} in its list. Add it?",
+  'picker.addEquip.yes': 'Add to {gym}',
+  'picker.addEquip.no': 'Just pick the lift',
+  'picker.empty': 'No lift matches "{query}".',
+  'picker.empty.sub': 'Try another word, or clear the filters.',
+  'picker.empty.clear': 'Clear filters',
+  'picker.a11y.lift': '{lift}, {area}, {equipment}',
+  'lift.added.badge': 'Added',
+  'lift.added.kept.badge': 'Kept',
+  'lift.menu.removeToday': 'Remove from today',
+  // App copy, new for sign-off: the spoken hint
+  'lift.menu.removeToday.hint': 'Takes this lift out of today’s session. Your next sessions don’t change.',
+  // App copy, new for sign-off: an added lift with a set ticked stays in the session
+  'lift.menu.removeToday.logged': 'A set is logged, so this lift stays in today’s session.',
+  // App copy, new for sign-off: the group names with no gym chosen ("At this gym")
+  'picker.gym.none': 'this gym',
+  // App copy, new for sign-off: from "Add it?" back to the list, the search kept (QA 1 on #773)
+  'picker.back': 'Back to the list',
+  // App copy, new for sign-off: a "Not set up" row's spoken label ends with this (QA 1 on #773)
+  'picker.a11y.notSetUp': '{label}, not set up at {gym}',
+  // App copy, new for sign-off: the safeties gate (Security and the PM on #773); the question itself
+  // and its answers are the equipment editor's (equip.rack.label, Yes / No / Not sure)
+  'picker.safeties.ask': '{lift} needs a rack whose safeties catch the bar.',
+  // The PM's words (#773)
+  'picker.safeties.why': 'Needs a rack with safeties for training alone.',
+  // App copy, new for sign-off
+  'picker.safeties.instead': 'Instead, for the same movement:',
+  // App copy, new for sign-off: "{equipment}" joining two families ("a barbell and a rack")
+  'picker.addEquip.and': '{a} and {b}',
+
   // Weight per set (spec 2026-12-02-per-set-weight-and-edit-design.md).
   // App copy, new for sign-off: a set's weight on its row, "90 lb".
   'setWeight.value': '{weight} {unit}',
@@ -905,45 +952,6 @@ export const copy = {
   'break.end.title': 'Break done',
   'break.end.back': 'Back to Move',
 
-  // Add a lift (lift library), docs/reference/lift-library.md §4
-  'lift.add.row': 'Add a lift',
-  'picker.title': 'Add a lift',
-  'picker.search': 'Search lifts',
-  'picker.area.all': 'All',
-  'picker.area.legs': 'Legs',
-  'picker.area.glutes-hips': 'Glutes and hips',
-  'picker.area.chest': 'Chest',
-  'picker.area.back': 'Back',
-  'picker.area.shoulders': 'Shoulders',
-  'picker.area.arms': 'Arms',
-  'picker.area.core': 'Core',
-  'picker.equip': 'Equipment',
-  'picker.equip.any': 'Any equipment',
-  'picker.group.here': 'At {gym}',
-  'picker.group.notSetUp': 'Not set up at {gym}',
-  'picker.group.notSetUp.sub': 'You can still pick these.',
-  'picker.addEquip.ask': "{gym} doesn't have {equipment} in its list. Add it?",
-  'picker.addEquip.yes': 'Add to {gym}',
-  'picker.addEquip.no': 'Just pick the lift',
-  'picker.empty': 'No lift matches "{query}".',
-  'picker.empty.sub': 'Try another word, or clear the filters.',
-  'picker.empty.clear': 'Clear filters',
-  'picker.a11y.lift': '{lift}, {area}, {equipment}',
-  'lift.added.badge': 'Added',
-  'lift.added.kept.badge': 'Kept',
-  'lift.menu.removeToday': 'Remove from today',
-  // App copy, new for sign-off: the spoken hint
-  'lift.menu.removeToday.hint': 'Takes this lift out of today’s session. Your next sessions don’t change.',
-  // App copy, new for sign-off: an added lift with a set ticked stays in the session
-  'lift.menu.removeToday.logged': 'A set is logged, so this lift stays in today’s session.',
-  // App copy, new for sign-off: the group names with no gym chosen ("At this gym")
-  'picker.gym.none': 'this gym',
-  // App copy, new for sign-off: from "Add it?" back to the list, the search kept (QA 1 on #773)
-  'picker.back': 'Back to the list',
-  // App copy, new for sign-off: a "Not set up" row's spoken label ends with this (QA 1 on #773)
-  'picker.a11y.notSetUp': '{label}, not set up at {gym}',
-  // App copy, new for sign-off: "{equipment}" joining two families ("a barbell and a rack")
-  'picker.addEquip.and': '{a} and {b}',
 } as const;
 
 export type CopyKey = keyof typeof copy;

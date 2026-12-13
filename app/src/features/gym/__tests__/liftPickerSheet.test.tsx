@@ -7,6 +7,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react-native
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PRESETS, type EquipmentProfileValue } from '@nokaru/shared';
 
+import { gymsCopy } from '@/features/gyms/copy';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from '../copy';
@@ -21,7 +22,6 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 const METRICS = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 
 const onPick = jest.fn();
-const onAdd = jest.fn();
 const onClose = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
@@ -39,7 +39,6 @@ const open = (over: { equipment?: EquipmentProfileValue; gymName?: string | null
             gymName={over.gymName === undefined ? 'Northside' : over.gymName}
             onClose={onClose}
             onPick={onPick}
-            onPickAddingEquipment={onAdd}
           />
         </SheetRoot>
       </ThemeProvider>
@@ -68,11 +67,9 @@ describe('Add a lift', () => {
     await fireEvent.changeText(screen.getByTestId('picker-search'), 'deadlift barbell');
     await fireEvent.press(within(screen.getByTestId('picker-notSetUp')).getByTestId('picker-lift-barbell-deadlift'));
     expect(onPick).not.toHaveBeenCalled();
-    expect(screen.getByTestId('picker-addEquip')).toHaveTextContent(
-      fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentWords(['barbell']) }),
-    );
+    expect(within(screen.getByTestId('picker-addEquip')).getByText(fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentWords(['barbell']) }))).toBeTruthy();
     await fireEvent.press(screen.getByTestId('picker-addEquip-yes'));
-    expect(onAdd).toHaveBeenCalledWith('barbell-deadlift');
+    expect(onPick).toHaveBeenCalledWith('barbell-deadlift', { addEquipment: true, rackSafeties: false });
   });
 
   it('Just pick the lift adds it without the equipment', async () => {
@@ -80,19 +77,17 @@ describe('Add a lift', () => {
     await fireEvent.changeText(screen.getByTestId('picker-search'), 'deadlift barbell');
     await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
     await fireEvent.press(screen.getByTestId('picker-addEquip-no'));
-    expect(onPick).toHaveBeenCalledWith('barbell-deadlift');
-    expect(onAdd).not.toHaveBeenCalled();
+    expect(onPick).toHaveBeenCalledWith('barbell-deadlift', undefined);
   });
 
   it('Back to the list leaves "Add it?" with the search kept', async () => {
     await open({ equipment: PRESETS.bodyweight });
     await fireEvent.changeText(screen.getByTestId('picker-search'), 'deadlift barbell');
     await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
-    await fireEvent.press(screen.getByTestId('picker-addEquip-back'));
+    await fireEvent.press(screen.getByTestId('picker-back'));
     expect(screen.queryByTestId('picker-addEquip')).toBeNull();
     expect(screen.getByTestId('picker-search').props.value).toBe('deadlift barbell');
     expect(onPick).not.toHaveBeenCalled();
-    expect(onAdd).not.toHaveBeenCalled();
   });
 
   it('a "Not set up" row says so when spoken', async () => {
@@ -133,7 +128,7 @@ describe('Add a lift', () => {
     await open();
     await fireEvent.press(screen.getByTestId('picker-area-core'));
     await fireEvent.changeText(screen.getByTestId('picker-search'), 'zzzz');
-    expect(screen.getByTestId('picker-empty')).toHaveTextContent(fmt('picker.empty', { query: 'zzzz' }));
+    expect(within(screen.getByTestId('picker-empty')).getByText(fmt('picker.empty', { query: 'zzzz' }))).toBeTruthy();
     await fireEvent.press(screen.getByTestId('picker-clear'));
     expect(screen.queryByTestId('picker-empty')).toBeNull();
     expect(screen.getByTestId('picker-search').props.value).toBe('');
@@ -156,6 +151,54 @@ describe('Add a lift', () => {
       const flat = Array.isArray(style) ? Object.assign({}, ...style) : style;
       expect(flat.minHeight).toBeGreaterThanOrEqual(56);
     }
+  });
+});
+
+describe('the safeties gate (Security and the PM on #773)', () => {
+  const RACK_NO_SAFETIES = { ...PRESETS['big-box'], barbell: {}, rack: { safeties: false } } as EquipmentProfileValue;
+  const pickSquat = async (equipment: EquipmentProfileValue) => {
+    await open({ equipment });
+    await fireEvent.changeText(screen.getByTestId('picker-search'), 'back squat barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-back-squat'));
+  };
+
+  it('a gated lift asks the editor’s rack question first, never adding it on the tap', async () => {
+    await pickSquat(RACK_NO_SAFETIES);
+    expect(within(screen.getByTestId('picker-safeties')).getByText(gymsCopy['equip.rack.label'])).toBeTruthy();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('Yes adds it and marks the rack', async () => {
+    await pickSquat(RACK_NO_SAFETIES);
+    await fireEvent.press(screen.getByTestId('picker-safeties-yes'));
+    expect(onPick).toHaveBeenCalledWith('barbell-back-squat', { rackSafeties: true });
+  });
+
+  it('Yes at a gym missing the barbell too asks about that next, carrying the Yes', async () => {
+    await pickSquat(PRESETS.bodyweight);
+    await fireEvent.press(screen.getByTestId('picker-safeties-yes'));
+    expect(onPick).not.toHaveBeenCalled();
+    expect(within(screen.getByTestId('picker-addEquip')).getByText(fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentWords(['barbell']) }))).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('picker-addEquip-yes'));
+    expect(onPick).toHaveBeenCalledWith('barbell-back-squat', { addEquipment: true, rackSafeties: true });
+  });
+
+  it.each(['no', 'notSure'] as const)('%s adds nothing, says why, and offers the plan’s lifts for the movement', async (answer) => {
+    await pickSquat(RACK_NO_SAFETIES);
+    await fireEvent.press(screen.getByTestId(`picker-safeties-${answer}`));
+    expect(onPick).not.toHaveBeenCalled();
+    expect(within(screen.getByTestId('picker-safeties-why')).getByText(copy['picker.safeties.why'])).toBeTruthy();
+    const instead = within(screen.getByTestId('picker-safeties-instead'));
+    // leg-press is in the session (hidden); the goblet squat is the gym's alternative
+    expect(instead.queryByTestId('picker-lift-leg-press')).toBeNull();
+    await fireEvent.press(instead.getByTestId('picker-lift-goblet-squat'));
+    expect(onPick).toHaveBeenCalledWith('goblet-squat');
+  });
+
+  it('a rack already known to catch the bar asks nothing', async () => {
+    await pickSquat({ ...PRESETS['big-box'], barbell: {}, rack: { safeties: true } } as EquipmentProfileValue);
+    expect(screen.queryByTestId('picker-safeties')).toBeNull();
+    expect(onPick).toHaveBeenCalledWith('barbell-back-squat');
   });
 });
 

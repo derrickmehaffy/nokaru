@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -139,7 +139,7 @@ import { exerciseInfo, liftAsExercise, rirFor, SLOT_EXERCISES, type ExerciseInfo
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
-import { withEquipmentFor } from './liftPicker';
+import { withEquipmentFor, withRackSafeties } from './liftPicker';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
 import {
@@ -1860,20 +1860,24 @@ function GymDay({
   // "Add a lift": after the plan's lifts and the added ones, before the finisher (design goal 2)
   const addLiftRow =
     canAddLift && (draft.added?.length ?? 0) < MAX_ADDED_LIFTS ? <AddLiftRow key="add-lift" onPress={() => setLiftPickerOpen(true)} /> : null;
-  const addPicked = (id: string, withEquipment: boolean) => {
+  // A pick from the picker. `addEquipment`: Add to {gym}. `rackSafeties`: the user's Yes to the rack
+  // question (Security and the PM on #773), the only way the rack is marked as catching the bar.
+  const addPicked = (id: string, opts: { addEquipment?: boolean; rackSafeties?: boolean } = {}) => {
     setLiftPickerOpen(false);
-    if (withEquipment) {
+    if (opts.addEquipment || opts.rackSafeties) {
+      const gear = (eq: EquipmentProfileValue, from: PresetId | null) =>
+        opts.addEquipment ? withEquipmentFor(eq, id, from, { rackSafeties: opts.rackSafeties }) : withRackSafeties(eq, from);
       const live = findGym(db, draftRef.current.gymClientId);
       if (live) {
         try {
-          updateGym(db, live.clientId, { equipment: withEquipmentFor(live.equipment, id, live.preset ?? null) });
+          updateGym(db, live.clientId, { equipment: gear(live.equipment, live.preset ?? null) });
           bumpGymEdits((n) => n + 1);
         } catch {
           useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
         }
       }
       // This session takes it too (its equipment is a copy frozen at start)
-      update((d) => ({ ...d, equipment: withEquipmentFor(d.equipment, id, null) }));
+      update((d) => ({ ...d, equipment: gear(d.equipment, null) }));
     }
     update((d) => addLift(d, id, { last }));
     setPick(null);
@@ -2251,8 +2255,7 @@ function GymDay({
           hide={inSessionIds(draft)}
           gymName={gym?.name ?? null}
           onClose={() => setLiftPickerOpen(false)}
-          onPick={(id) => addPicked(id, false)}
-          onPickAddingEquipment={(id) => addPicked(id, true)}
+          onPick={(id, opts) => addPicked(id, opts)}
         />
       ) : null}
       <AdaptiveSheet

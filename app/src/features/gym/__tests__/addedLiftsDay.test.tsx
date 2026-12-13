@@ -16,7 +16,7 @@ import { addLift, createDraft, DRAFT_KEY, loadDraft, saveDraft, type GymDraft } 
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { GymDayScreen } from '../GymDayScreen';
 import { liftInfo, type SlotId } from '../library';
-import { ONE_PAGE_KEY } from '../onePage';
+import { ONE_PAGE_KEY, resetOnePageCache } from '../onePage';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 
 jest.mock('expo-keep-awake', () => ({
@@ -55,6 +55,8 @@ beforeEach(() => {
   Storage.setItemSync(EXACT_ASK_KEY, 'declined');
   // Every row shows (the one-page cover is its own test below)
   Storage.setItemSync(ONE_PAGE_KEY, '0');
+  // The setting is read once at start-up: re-read it for this test
+  resetOnePageCache();
   resetReadinessCache();
   setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
 });
@@ -64,6 +66,7 @@ afterEach(() => {
   Storage.removeItemSync(DRAFT_KEY);
   Storage.removeItemSync(EXACT_ASK_KEY);
   Storage.removeItemSync(ONE_PAGE_KEY);
+  resetOnePageCache();
 });
 
 const openDay = async (canAddLift = true) =>
@@ -86,7 +89,7 @@ describe('"Add a lift"', () => {
     expect(screen.queryByTestId('add-lift')).toBeNull();
     off.unmount();
     await openDay(true);
-    expect(screen.getByTestId('add-lift')).toHaveTextContent(copy['lift.add.row']);
+    expect(within(screen.getByTestId('add-lift')).getByText(copy['lift.add.row'])).toBeTruthy();
   });
 
   it('opens the picker, and a pick adds the lift after the plan’s and opens its card', async () => {
@@ -99,7 +102,7 @@ describe('"Add a lift"', () => {
     expect(screen.queryByTestId('lift-picker')).toBeNull();
     expect(loadDraft()!.added?.map((a) => a.id)).toEqual(['db-row']);
     expect(screen.getByTestId('name-db-row')).toBeTruthy();
-    expect(screen.getByTestId('badge-db-row')).toHaveTextContent(copy['lift.added.badge']);
+    expect(within(screen.getByTestId('badge-db-row')).getByText(copy['lift.added.badge'])).toBeTruthy();
   });
 });
 
@@ -107,7 +110,7 @@ describe('an added lift on the day', () => {
   it('shows as a row after the plan’s lifts, with its badge in words; a tap opens its card', async () => {
     saveDraft(addLift(week2(), DEADLIFT));
     await openDay();
-    expect(screen.getByTestId(`row-badge-${DEADLIFT}`)).toHaveTextContent(copy['lift.added.badge']);
+    expect(within(screen.getByTestId(`row-badge-${DEADLIFT}`)).getByText(copy['lift.added.badge'])).toBeTruthy();
     expect(screen.getByTestId(`row-${DEADLIFT}`).props.accessibilityLabel).toContain(copy['lift.added.badge']);
     await fireEvent.press(screen.getByTestId(`row-${DEADLIFT}`));
     expect(screen.getByTestId(`name-${DEADLIFT}`)).toHaveTextContent(deadliftName);
@@ -140,7 +143,7 @@ describe('an added lift on the day', () => {
     const working = loadDraft()!.added![0].sets.findIndex((s) => !s.warmup);
     await fireEvent.press(screen.getByTestId(`toggle-${DEADLIFT}-${working}`));
     await fireEvent.press(screen.getByTestId(`more-${DEADLIFT}`));
-    expect(screen.getByTestId('added-more-logged')).toHaveTextContent(copy['lift.menu.removeToday.logged']);
+    expect(within(screen.getByTestId('added-more-logged')).getByText(copy['lift.menu.removeToday.logged'])).toBeTruthy();
     expect(screen.queryByTestId(`added-remove-${DEADLIFT}`)).toBeNull();
   });
 
@@ -155,6 +158,7 @@ describe('an added lift on the day', () => {
 
   it('on the one-page cover the added card is the page, with Up next naming a plan lift still left', async () => {
     Storage.setItemSync(ONE_PAGE_KEY, '1');
+    resetOnePageCache();
     const d = addLift(week2(), DEADLIFT);
     saveDraft(d);
     await openDay();

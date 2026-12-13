@@ -6,11 +6,11 @@
  * gym's equipment can do ("At {gym}") and the rest ("Not set up at {gym}", still pickable). A
  * search matches the name or the equipment; the body-area and equipment chips narrow it further.
  */
-import { EQUIPMENT_DATA, canDo, hasFamily, type BodyArea, type EquipmentFamily, type EquipmentProfileValue, type PresetId } from '@nokaru/shared';
+import { EQUIPMENT_DATA, SLOTS, canDo, hasFamily, type BodyArea, type EquipmentFamily, type EquipmentProfileValue, type PresetId } from '@nokaru/shared';
 
 import { toggleFamily } from '@/features/gyms/equipment';
 
-import { ALL_LIFTS, type LiftInfo } from './library';
+import { ALL_LIFTS, liftInfo, type LiftInfo } from './library';
 
 type Need = readonly [string, Record<string, unknown>];
 const REQUIREMENTS = EQUIPMENT_DATA.requirements as unknown as Record<string, readonly Need[] | undefined>;
@@ -63,20 +63,40 @@ export function missingFamilies(equipment: EquipmentProfileValue, id: string): s
   return (REQUIREMENTS[id] ?? []).filter(([family, need]) => !hasFamily(equipment, family, need)).map(([family]) => family);
 }
 
+/** Whether `id` needs a rack whose safeties catch the bar (the barbell back squat and bench press). */
+export function needsRackSafeties(id: string): boolean {
+  return (REQUIREMENTS[id] ?? []).some(([family, need]) => family === 'rack' && need.safeties === true);
+}
+
+/**
+ * A lift behind the safeties gate (#753, #763; Security and the PM on #773): it needs a rack with
+ * safeties and this gym's rack isn't known to have them (no rack, `safeties: false`, or "Not sure",
+ * which is stored as false). Picking one asks the rack question first; only an explicit Yes adds it.
+ */
+export function safetiesGated(equipment: EquipmentProfileValue, id: string): boolean {
+  return needsRackSafeties(id) && !hasFamily(equipment, 'rack', { safeties: true });
+}
+
 /**
  * "Add to {gym}": the gym's equipment with what `id` needs added (picker.addEquip.yes). A missing
  * family is ticked as the equipment editor would (toggleFamily: the preset's attributes, else the
- * "not sure" fallback); then each requirement's own attribute (safeties, adjustable, a variant) is
- * set, so the lift is possible afterwards. Families already there keep their values, except for the
- * attribute the lift needs.
+ * "not sure" fallback), then an adjustable bench or a variant the lift needs is set.
+ *
+ * **Safeties are never set here** (Security on #773): a rack is added with the editor's fallback
+ * (`safeties: false`) and an existing rack keeps its value. Only `rackSafeties: true`, the user's
+ * explicit Yes to the rack question, marks the rack as catching the bar (adding the rack if needed).
  */
-export function withEquipmentFor(equipment: EquipmentProfileValue, id: string, from: PresetId | null): EquipmentProfileValue {
+export function withEquipmentFor(
+  equipment: EquipmentProfileValue,
+  id: string,
+  from: PresetId | null,
+  opts: { rackSafeties?: boolean } = {},
+): EquipmentProfileValue {
   let eq = equipment;
   for (const [family, need] of REQUIREMENTS[id] ?? []) {
     if (hasFamily(eq, family, need)) continue;
     eq = toggleFamily(eq, family as EquipmentFamily, true, from);
     const attrs = { ...((eq as Record<string, Record<string, unknown>>)[family] ?? {}) };
-    if (need.safeties === true) attrs.safeties = true;
     if (need.adjustable === true) attrs.adjustable = true;
     if (typeof need.variant === 'string') {
       const variants = Array.isArray(attrs.variants) ? (attrs.variants as string[]) : [];
@@ -84,5 +104,32 @@ export function withEquipmentFor(equipment: EquipmentProfileValue, id: string, f
     }
     eq = { ...eq, [family]: attrs } as EquipmentProfileValue;
   }
-  return eq;
+  return opts.rackSafeties === true ? withRackSafeties(eq, from) : eq;
+}
+
+/** The rack marked as catching the bar (the user's Yes): ticked first when the gym has none. */
+export function withRackSafeties(equipment: EquipmentProfileValue, from: PresetId | null): EquipmentProfileValue {
+  if (hasFamily(equipment, 'rack', { safeties: true })) return equipment;
+  const eq = toggleFamily(equipment, 'rack' as EquipmentFamily, true, from);
+  const rack = { ...((eq as Record<string, Record<string, unknown>>).rack ?? {}), safeties: true };
+  return { ...eq, rack } as EquipmentProfileValue;
+}
+
+const patternBase = (p: string | null) => (p ?? '').split(' (')[0].trim();
+
+/**
+ * What to do instead of a gated lift (No or Not sure to the rack question; PM on #773): the plan's
+ * own lifts for the same movement (the slot whose main lift shares its pattern, then its swaps), that
+ * this gym can do and that aren't in today's session.
+ */
+export function alternativesFor(equipment: EquipmentProfileValue, id: string, hide: ReadonlySet<string>): LiftInfo[] {
+  const base = patternBase(liftInfo(id)?.pattern ?? null);
+  if (!base) return [];
+  const slot = SLOTS.find((s) => patternBase(liftInfo(s)?.pattern ?? null) === base);
+  if (!slot) return [];
+  const candidates = (EQUIPMENT_DATA.slotCandidates as Record<string, readonly string[]>)[slot] ?? [];
+  return candidates
+    .filter((c) => c !== id && !hide.has(c) && canDo(equipment, c))
+    .map((c) => liftInfo(c))
+    .filter((l): l is LiftInfo => l !== null);
 }
