@@ -371,7 +371,7 @@ describe('F. warm-up and finisher as rows', () => {
     const warm = screen.getByTestId('warmup-card');
     expectNoClipping(warm);
     const toggle = within(warm).getByTestId('warmup-card-toggle');
-    expect(toggle).toHaveTextContent(/Warm-up · 5 min easy bike/);
+    expect(toggle).toHaveTextContent(/Warm-up cardio · 5 min easy bike/);
     expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
     expect(screen.queryByTestId('warmup-card-lines')).toBeNull();
     for (const id of ['warmup-card-start', 'warmup-card-done']) expect(flat(within(warm).getByTestId(id)).minHeight).toBeGreaterThanOrEqual(56);
@@ -382,7 +382,7 @@ describe('F. warm-up and finisher as rows', () => {
     expect(screen.getByTestId('finisher-card-toggle')).toHaveTextContent(/Finisher · 10 min easy bike/);
   });
 
-  it('running shows the countdown and Stop; done reads "Warm-up · done 5 min" with a check', async () => {
+  it('running shows the countdown and Stop; done reads "Warm-up cardio · done 5 min" with a check', async () => {
     await openDay();
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
     expect(screen.getByTestId('warmup-card-remaining').props.children).toBe('5:00');

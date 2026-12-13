@@ -130,15 +130,18 @@ describe('warm-ups never hold a lift: the gym day', () => {
     expect(rows('leg-press').filter((r) => r.warmup && !r.done).length).toBe(warmIdx.length);
   });
 
-  it('a lift underway with its warm-up unticked stays current, warm-up first', async () => {
+  it('a lift underway with its warm-up unticked stays current, and the header moves on to the next working set (deep dive #2)', async () => {
     saveDraft(week2());
     await openDay();
+    // Before any set: the warm-up is next
+    expect(nowLine()).toBe(fmt('gym.now.warmupSet', { machine: 'Leg press' }));
     const first = rows('leg-press').find((r) => !r.warmup)!;
     await fireEvent.press(screen.getByTestId(`toggle-leg-press-${first.i}`));
     expect(screen.getByTestId('rest-panel')).toHaveTextContent(new RegExp(fmt('rest.bar.next', { exercise: 'Leg press' })));
     await skipRest();
     expect(screen.queryByTestId('weight-leg-press')).not.toBeNull();
-    expect(nowLine()).toBe(fmt('gym.now.warmupSet', { machine: 'Leg press' }));
+    // Set 1 ticked with the warm-up skipped: "Set 2 of 2", never "Warm-up set" again
+    expect(nowLine()).toBe(fmt('gym.now.set', { machine: 'Leg press', n: 2, sets: 2 }));
   });
 });
 

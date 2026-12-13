@@ -1,0 +1,33 @@
+/** Settings › Profile words. New user-facing copy: listed in the PR body for the PM. */
+export const PROFILE_COPY = {
+  title: 'Profile',
+  /** The Settings name card's spoken hint. */
+  openHint: 'Opens your profile',
+  units: 'Units',
+  aboutYou: 'About you',
+  height: 'Height',
+  heightTitle: 'Your height',
+  birthDate: 'Birth date',
+  usualDay: 'Your usual day',
+  usualDayNote: 'This doesn’t change your calorie target.',
+  weight: 'Weight',
+  current: 'Current weight',
+  currentSub: 'Log a weigh-in on Progress',
+  currentNone: 'No weigh-ins yet',
+  goal: 'Goal weight',
+  goalTitle: 'Your goal weight',
+  start: 'Starting weight',
+  startSub: 'From setup. Progress counts from here.',
+  save: 'Save',
+  cancel: 'Cancel',
+  /** Under the fields the calorie target is computed from. */
+  autoNote: 'Your daily targets follow these.',
+  manualNote: 'Your calorie target is set by hand in Daily targets. Protein follows your goal weight unless it’s set by hand too.',
+  heightError: (range: string) => `Enter a height between ${range}.`,
+  goalError: 'Enter a weight between 20 and 400 kg (44 and 881 lb).',
+  saved: 'Saved',
+  pending: 'Saved on this phone. It syncs when you’re online.',
+  invalid: "Couldn't save that. Check it and try again.",
+  failed: "Couldn't save that. Try again.",
+  raised: (kcal: string) => `Your calorie target went up to ${kcal} kcal, the lowest for this basis.`,
+} as const;

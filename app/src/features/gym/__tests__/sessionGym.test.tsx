@@ -998,7 +998,7 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(todayGym()).toHaveTextContent('Downtown');
   });
 
-  it("while a session is open it reads Resume and that session's gym, with no next-session line, and opens Move", async () => {
+  it("while a session is open it reads Resume and that session's gym, with no next-session line, and opens the session (deep dive #1)", async () => {
     addGym('Downtown', { isDefault: true });
     const h = addGym('Hotel', { preset: 'hotel' });
     await openMove();
@@ -1012,7 +1012,10 @@ describe('the Today card: the next session (4b) and Resume', () => {
     expect(within(card()).queryByTestId('today-next-line')).toBeNull();
     expect(within(card()).queryByTestId('today-gym')).toBeNull();
     await fireEvent.press(card());
-    expect(screen).toHavePathname('/move');
+    // The session itself, not Move's second Resume
+    expect(screen).toHavePathname('/gym/day');
+    expect(await screen.findByTestId('gym-day')).toBeOnTheScreen();
+    expect(screen.queryByTestId('plan-preview')).toBeNull();
   });
 
   it('before the readiness check, or while the plan is held, only the way in: no next-session line, no gym', async () => {

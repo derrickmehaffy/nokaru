@@ -391,7 +391,7 @@ describe('the preview screen', () => {
     await openPreview();
     expect(screen.getByTestId('plan-header')).toHaveTextContent('Full body · Week 2');
     expect(screen.getByTestId('plan-header-sub')).toHaveTextContent('~50 min · 6 lifts');
-    expect(screen.getByTestId('plan-warmup')).toHaveTextContent(/^Warm-up · 5 min/);
+    expect(screen.getByTestId('plan-warmup')).toHaveTextContent(/^Warm-up cardio · 5 min/);
     expect(screen.getByTestId('plan-title-leg-press')).toHaveTextContent('Leg press · 2 × 10–12');
     expect(screen.getByTestId('plan-why-leg-press')).toHaveTextContent('105 lb · Up 5 lb from last time: 12 on every set');
     expect(screen.getByTestId('plan-finisher')).toHaveTextContent(/^Finisher · 10 min/);

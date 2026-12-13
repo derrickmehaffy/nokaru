@@ -14,8 +14,9 @@
  * The whole card opens the preview (`onPlan`), the chevron centred. It speaks as one label, and
  * the gym button as its own.
  *
- * Otherwise it opens Move, as before: Resume (with that session's gym, read-only), or before the
- * readiness check / while the plan is held, the Move card's way in. A bonus walk in progress adds
+ * Resume (with that session's gym, read-only) opens the session itself (`onResume`, the gym day),
+ * not Move: Move only had a second Resume (UI/UX deep dive #1). Before the readiness check / while
+ * the plan is held, it opens Move, the Move card's way in. A bonus walk in progress adds
  * Move's walk line (`move.walk.*`, walkResumeLine) in every state.
  *
  * The recovery hint (P11) adds one line and its text buttons under line 3 when a plan session is
@@ -157,14 +158,17 @@ export function fitLine(n: NextLine, roomDp: number | null, fontScale = 1, measu
 export function TodayWorkoutCard({
   db,
   onOpen,
+  onResume,
   onPlan,
   onAddGym,
   onRecoveryWhy,
   refreshKey,
 }: {
   db: Db;
-  /** Opens Move (Resume, the readiness check, a held plan). */
+  /** Opens Move (the readiness check, a held plan; Resume too without `onResume`). */
   onOpen: () => void;
+  /** Resume: opens the session in progress (the gym day). */
+  onResume?: () => void;
   /** Opens the plan preview (`/gym/plan`). Without it the next-session card opens Move too. */
   onPlan?: () => void;
   /** "+ Add a gym" in the picker. */
@@ -375,12 +379,12 @@ export function TodayWorkoutCard({
       testID="today-workout"
       accessibilityRole="button"
       accessibilityLabel={[line, cleared ? chipText : null, walk].filter(Boolean).join(', ')}
-      onPress={onOpen}
+      onPress={cleared && resuming ? (onResume ?? onOpen) : onOpen}
       style={({ pressed }) => card(pressed)}
     >
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={[body, { color: t.text, fontFamily: cleared ? fonts.body600 : fonts.body400 }]}>{line}</Text>
-        {/* Resume: the open session's gym, read-only (the card opens Move). */}
+        {/* Resume: the open session's gym, read-only (the card opens the session). */}
         {cleared ? (
           <Text testID="today-gym-chip-text" style={[label, { color: t.muted }]}>
             {chipText}

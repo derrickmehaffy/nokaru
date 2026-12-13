@@ -204,6 +204,17 @@ describe('scaleQty', () => {
     expect(scaleQty('1/4 tsp', 0.5)).toBe('⅛ tsp');
   });
 
+  it('reads spoon amounts as fractions, however they were written', () => {
+    expect(scaleQty('1 tsp', 0.25)).toBe('¼ tsp');
+    expect(scaleQty('1 tbsp', 1.5)).toBe('1½ tbsp');
+    expect(scaleQty('2 tsp', 1 / 3)).toBe('⅔ tsp');
+    expect(scaleQty('3 Tbsp', 0.5)).toBe('1½ Tbsp');
+    // Off the grid, one decimal as before
+    expect(scaleQty('1 tsp', 0.3)).toBe('0.3 tsp');
+    // Not a spoon: a whole number stays a decimal
+    expect(scaleQty('1 oz', 0.25)).toBe('0.3 oz');
+  });
+
   it('shows what it cannot read unchanged, with the multiplier after it', () => {
     expect(scaleQty('a pinch', 2)).toBe('a pinch × 2');
     expect(scaleQty('to taste', 2)).toBe('to taste × 2');

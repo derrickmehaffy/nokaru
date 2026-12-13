@@ -52,7 +52,8 @@ export const copy = {
   'gym.header.week1': 'Full body · Week 1 · Easy start',
 
   // Warm-up
-  'warmup.title': 'Warm-up',
+  // UI/UX deep dive #2: "Warm-up cardio", so it isn't confused with the warm-up sets.
+  'warmup.title': 'Warm-up cardio',
   // Phase 2 brief §3.5: {machine} is the session's cardio machine (cardio.machine.*, see cardio.ts).
   'warmup.body': '5 min easy {machine}. Easy means you could chat in full sentences, or breathe comfortably.',
   // added (I1): the same line at a gym with no cardio machine; {move} is cardio.fallback, lower-cased.
@@ -206,7 +207,7 @@ export const copy = {
   'gym.now.set': '{machine} · Set {n} of {sets}',
   'gym.now.warmupSet': '{machine} · Warm-up set',
   'gym.now.done': '{machine} · Done',
-  'gym.now.warmup': 'Warm-up · {min} min',
+  'gym.now.warmup': 'Warm-up cardio · {min} min',
   'gym.now.finisher': 'Finisher · {min} min',
   // App copy, PM-approved: the cover's one-row rest bar. {time} is the live countdown.
   'rest.compact': 'Rest {time} · Next: {machine}',
@@ -322,12 +323,12 @@ export const copy = {
   'cardio.doneLabel': 'Done · {min} min',
   // Copy deck "Compact gym-day layout": the collapsed warm-up and finisher rows. {machine} is
   // the session's cardio machine (the deck's example: bike); {min} the minutes done.
-  'warmup.row': 'Warm-up · 5 min easy {machine}',
-  'warmup.row.done': 'Warm-up · done {min} min',
+  'warmup.row': 'Warm-up cardio · 5 min easy {machine}',
+  'warmup.row.done': 'Warm-up cardio · done {min} min',
   'cardio.finisher.row': 'Finisher · {min} min easy {machine}',
   'cardio.finisher.row.done': 'Finisher · done {min} min',
   // added (not in the deck): the same rows at a gym with no cardio machine ({move} is cardio.fallback, lower-cased).
-  'warmup.row.move': 'Warm-up · 5 min {move}',
+  'warmup.row.move': 'Warm-up cardio · 5 min {move}',
   'cardio.finisher.row.move': 'Finisher · {min} min {move}',
   // Phase 2 brief §4.4: the bonus incline walk
   'cardio.incline.unavailable': 'No treadmill here. Do the finisher instead; your walk picks up next time.',
@@ -627,6 +628,18 @@ export const copy = {
   'warmups.more.remove.n': 'Remove warm-up {n}',
   // App copy, new for sign-off
   'warmups.more.remove.hint': "It won't be saved with the session",
+  // App copy, new for sign-off (UI/UX deep dive #2): the warm-up menu's way to switch them off.
+  'warmups.more.off': 'Turn off warm-up sets',
+  // App copy, new for sign-off
+  'warmups.more.off.hint': 'For this workout, or always',
+  // App copy, new for sign-off: the two choices, in the same sheet.
+  'warmups.off.session': 'Just this session',
+  // App copy, new for sign-off
+  'warmups.off.session.hint': 'No more warm-up sets in this workout',
+  // App copy, new for sign-off
+  'warmups.off.always': 'Always',
+  // App copy, new for sign-off
+  'warmups.off.always.hint': 'Also turns off Settings › Gym › Warm-up sets',
 
   // Weight per set (spec 2026-12-02-per-set-weight-and-edit-design.md).
   // App copy, new for sign-off: a set's weight on its row, "90 lb".
