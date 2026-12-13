@@ -5,7 +5,8 @@
  * sets; copy with no targets.
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -157,6 +158,26 @@ describe("Progress › This week's sets", () => {
     expect(screen.getByTestId('muscle-bar-side_shoulders').props.accessibilityLabel).toBe('Side shoulders, 0 sets. Shows the exercises');
     expect(screen.getByTestId('muscle-bar-lower_back')).toHaveTextContent('Lower back', { exact: false });
     expect(screen.getByTestId('muscle-bar-glutes').props.accessibilityLabel).toBe('Glutes, 2 sets. Shows the exercises');
+  });
+
+  it('at 2.0 on the cover, a long new name and its count wrap instead of being cut', async () => {
+    gymDay('2026-11-23', PLAN);
+    setDims({ width: 360, fontScale: 2 });
+    await renderProgress();
+    await fireEvent.press(screen.getByTestId('muscle-sets-all'));
+    type Node = { props: { style?: unknown; numberOfLines?: number; testID?: string }; parent: Node | null };
+    for (const [id, name] of [['side_shoulders', 'Side shoulders'], ['lower_back', 'Lower back'], ['inner_thighs', 'Inner thighs']] as const) {
+      const row = within(screen.getByTestId(`muscle-bar-${id}`));
+      // The name and its count, and every box between them and the row: nothing cut or held to a height
+      for (const text of [row.getByText(name), row.getByText(/^\d+(\.\d)? sets?$/)] as unknown as Node[]) {
+        expect(text.props.numberOfLines).toBeUndefined();
+        for (let n: Node | null = text; n && n.props.testID !== `muscle-bar-${id}`; n = n.parent) {
+          const st = (StyleSheet.flatten(n.props.style as never) ?? {}) as { height?: unknown; maxHeight?: unknown; overflow?: unknown };
+          expect({ height: st.height, maxHeight: st.maxHeight, overflow: st.overflow }).toEqual({ height: undefined, maxHeight: undefined, overflow: undefined });
+        }
+      }
+    }
+    expect(screen.getByTestId('muscle-bar-side_shoulders')).toHaveTextContent('Side shoulders', { exact: false });
   });
 
   it('unfolded: once, every group', async () => {

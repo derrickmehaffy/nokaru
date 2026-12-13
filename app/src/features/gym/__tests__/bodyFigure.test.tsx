@@ -83,6 +83,8 @@ describe('group → slug and view', () => {
       { slug: 'lower-back', intensity: SECONDARY },
     ]);
     expect(figureData('front', ['lower_back'], [])).toEqual([]);
+    // A side-shoulder primary with a rear-shoulder secondary: primary wins on the back view too
+    expect(figureData('back', ['side_shoulders'], ['rear_shoulders'])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);
     // A front-shoulder primary with a side-shoulder secondary: the shared deltoid stays primary
     expect(figureData('front', ['front_shoulders'], ['side_shoulders'])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);
     expect(figureData('back', ['rear_shoulders'], [])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);

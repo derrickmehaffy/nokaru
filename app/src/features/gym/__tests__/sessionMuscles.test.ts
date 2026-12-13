@@ -66,6 +66,12 @@ it('lists primary first, then secondary, each in the shared display order', () =
   expect(musclesSpoken(sessionMuscles([set('seated-leg-curl')]))).toBe('Muscles worked: mainly Hamstrings');
 });
 
+it('a catalogue lift counts under its own map, with the new groups named and spoken', () => {
+  const m = sessionMuscles([set('db-lateral-raise'), set('wrist-curl'), set('back-extension')]);
+  expect(m).toEqual({ primary: ['lower_back', 'side_shoulders', 'forearms', 'glutes'], secondary: ['hamstrings'] });
+  expect(musclesSpoken(m)).toBe('Muscles worked: mainly Lower back, Side shoulders, Forearms, Glutes; also Hamstrings');
+});
+
 it('names the four groups added with the lift catalogue', () => {
   const m = { primary: ['side_shoulders', 'calves'], secondary: ['lower_back', 'forearms'] } as const;
   expect(musclesLine({ primary: [...m.primary], secondary: [...m.secondary] })).toBe('Side shoulders · Calves · Lower back · Forearms');
