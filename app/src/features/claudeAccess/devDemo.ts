@@ -49,8 +49,8 @@ function sampleApps(now: number): ConnectedApp[] {
     },
     {
       id: 'demo-gym',
-      // Its own host, so the two rows are easy to tell apart in the demo
-      clientHost: 'mcp-inspector.example',
+      // Same host as the main one: the card's own title tells them apart
+      clientHost: 'claude.ai',
       verified: true,
       scopes: ['gym'],
       includeHealthConnect: false,

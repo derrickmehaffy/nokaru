@@ -6,8 +6,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { CONFIRM_ERRORS } from '../../src/lib/mcp-confirm';
-import { AREAS, ACTIVITY_CONSENT_VERSIONS } from '../../src/lib/mcp-areas';
-import { CONSENT_WRITE_WORDING_VERSION, COPY } from '../../src/plugins/end-users-mcp/server/lib/copy';
+import { AREAS } from '../../src/lib/mcp-areas';
+import { COPY } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import type { EstimateInput, EstimateResult, Estimator } from '../../src/services/estimator';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
@@ -71,16 +71,15 @@ const confirmed = async (tool: string, args: Record<string, unknown>, t = token)
 };
 
 describe('the area and the tools', () => {
-  it('recipes goes to write; the write tools need it at write; the write wording names recipes', async () => {
+  it('recipes goes to write; the write tools are always listed and need it at write (mcp-one-connector.md §4)', async () => {
     expect(AREAS.recipes).toBe('write');
     const names = async (areas: Record<string, string>) => (await listTools((await issueGrant(alice, areas)).raw)).map((t) => t.name);
     expect(await names(WRITE)).toEqual(expect.arrayContaining(['create_recipe', 'update_recipe', 'delete_recipe', 'find_recipes']));
-    const readOnly = await names({ ...WRITE_ALL, recipes: 'read' });
-    expect(readOnly).toContain('find_recipes');
-    expect(readOnly).not.toEqual(expect.arrayContaining(['create_recipe']));
-    expect(readOnly.filter((n) => n.endsWith('_recipe') && n !== 'get_recipe')).toEqual([]);
+    const readOnly = await issueGrant(alice, { ...WRITE_ALL, recipes: 'read' });
+    expect((await listTools(readOnly.raw)).map((t) => t.name)).toEqual(expect.arrayContaining(['find_recipes', 'create_recipe']));
+    const off = await callTool(readOnly.raw, 'create_recipe', { name: 'x' });
+    expect(off.result?.structuredContent).toEqual({ say: 'Recipes changes are off. Turn them on in Nokaru › Settings › Claude access.', status: 'area_off', area: 'recipes' });
     expect(COPY['consent.write']).toMatch(/add recipes/);
-    expect(ACTIVITY_CONSENT_VERSIONS).toContain(CONSENT_WRITE_WORDING_VERSION);
   });
 
   it('update and delete are destructive and ask for confirmation; create is not', async () => {

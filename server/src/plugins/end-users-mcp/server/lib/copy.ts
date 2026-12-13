@@ -18,6 +18,11 @@ export const COPY = {
   'consent.healthConnect.label': 'Include Health Connect data',
   'consent.healthConnect.disclosure': 'Steps and workouts that {resource} reads from Health Connect will also be available to Claude in your Claude account. Off unless you tick it.',
   'consent.allow': 'Allow',
+  // mcp-one-connector.md §2: the plain connect, wording draft-G-one-connector-2026-12-07
+  'consent.plain.title': 'Connect Claude to {resource}',
+  'consent.plain.settings': 'What Claude can see and change is set in the {resource} app, at Settings › Claude access. You can change it any time, with no reconnect.',
+  'consent.plain.starts': 'Claude starts able to read your meals, weights, days off, gym (gyms, gym sessions, workouts and your push-up surface), check-ins, steps, water, targets and recipes, and to change nothing.',
+  'consent.plain.healthConnect': 'Steps and workouts can come from Health Connect, but Health Connect numbers (heart rate, calories, distances, and workouts imported from it) stay off until you turn on the Health Connect toggle in the app.',
   // Per-area consent (M7a): the "Read only" preset and Advanced
   'consent.areasLead': 'Read only shares: {areas}. It can’t change anything.',
   'consent.allowReadOnly': 'Allow (read only)',

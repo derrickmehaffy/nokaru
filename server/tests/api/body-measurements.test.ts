@@ -4,7 +4,7 @@
  * TYPES, which lists body-measurement; this file covers its own fields and rules, one row per date,
  * the `body` connector area and the flag.
  */
-import { AREAS, AREA_TABLE, CONSENT_AREAS, HEALTH_AREAS, legacyAreas, planAreaChange, type Areas } from '../../src/lib/mcp-areas';
+import { AREAS, AREA_TABLE, HEALTH_AREAS, legacyAreas, planAreaChange, startingLevels, type Areas } from '../../src/lib/mcp-areas';
 import { getOwned } from '../../src/lib/owned';
 import { BodyMeasurement } from '../../src/shared/schemas';
 import { TYPES, uuid } from '../helpers/fixtures';
@@ -128,7 +128,7 @@ describe('the body area on the connector (body-measurements.md §3)', () => {
     expect(AREAS.body).toBe('read');
     expect(HEALTH_AREAS).toContain('body');
     expect(legacyAreas(true)).not.toHaveProperty('body');
-    expect(CONSENT_AREAS.map((a) => a.key)).not.toContain('body');
+    expect(startingLevels().body).toBe('none');
     expect(AREA_TABLE.map((a) => a.id)).not.toContain('body');
   });
 
@@ -137,9 +137,9 @@ describe('the body area on the connector (body-measurements.md §3)', () => {
     const made = await createUser({ role: 'Member' });
     await shareWithApps(made.documentId);
     const user = (await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: made.documentId }, select: ['id'] })) as { id: number };
-    // The widest ceiling a consent can set: every area the consent screen offers, at its highest
-    const ceiling = Object.fromEntries(CONSENT_AREAS.map((a) => [a.key, a.highest]));
-    const areas = Object.fromEntries(CONSENT_AREAS.map((a) => [a.key, 'none']));
+    // An old wide ceiling (never read now), and every toggle off
+    const ceiling = Object.fromEntries(AREA_TABLE.map((a) => [a.id, AREAS[a.id]]));
+    const areas = Object.fromEntries(AREA_TABLE.map((a) => [a.id, 'none']));
     const grant = (await getStrapi().db.query(GRANT).create({
       data: { user: user.id, clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', clientHost: 'claude.ai', scope: 'nokaru.read', includeHealthConnect: false, areas, ceiling },
     })) as { id: number; documentId: string };

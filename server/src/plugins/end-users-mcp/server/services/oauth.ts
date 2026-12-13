@@ -4,6 +4,7 @@ import type { Core } from '@strapi/strapi';
 
 import { verifyPkce } from '../lib/oauth-params';
 import { inGoodStanding } from '../lib/standing';
+import { connectorKey } from '../config';
 import { pluginConfig } from '../routes';
 import { hashToken } from './tokens';
 
@@ -35,14 +36,14 @@ const OFFLINE = 'offline_access';
 /** How long a parallel refresh waits for the one that won the rotation to finish. */
 const INFLIGHT_WAIT_MS = 3000;
 
-type GrantRef = { id: number; revokedAt: string | Date | null; user?: { documentId: string } | null } | null;
+type GrantRef = { id: number; revokedAt: string | Date | null; connector?: string | null; areas?: unknown; user?: { id?: number; documentId: string } | null } | null;
 type CodeRow = { id: number; clientId: string; redirectUri: string; codeChallenge: string; resource: string; scope: string; family: string | null; expiresAt: string | Date; usedAt: string | Date | null; grant: GrantRef };
 type TokenRow = { id: number; kind: string; family: string; clientId: string; resource: string; scope: string; expiresAt: string | Date; rotatedAt: string | Date | null; revokedAt: string | Date | null; grant: GrantRef };
 
 /** This server's resources a token may be issued for (each connector's; mcp-live-gym.md §7). */
 const resources = (expected: string | string[]): string[] => (Array.isArray(expected) ? expected : [expected]);
 
-const GRANT_POPULATE = { grant: { select: ['id', 'revokedAt'], populate: { user: { select: ['documentId'] } } } };
+const GRANT_POPULATE = { grant: { select: ['id', 'revokedAt', 'connector', 'areas'], populate: { user: { select: ['id', 'documentId'] } } } };
 
 /**
  * Authorization codes and tokens. Everything is stored as SHA-256 only. Codes are single use and
@@ -105,6 +106,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       }
       throw new GrantError('invalid_grant', 'access is no longer allowed for this account');
     }
+  };
+
+  /** mcp-one-connector.md §7: past its connector's cutoff, the grant is ended and nothing more is issued for it. */
+  const pastCutoff = async (grant: GrantRef, clientId: string, now: Date) => {
+    if (!grant?.user?.id) return;
+    const ended = await strapi.plugin('end-users-mcp').service('registry').pastCutoff(connectorKey(grant.connector), { id: grant.id, userId: grant.user.id, clientId, areas: grant.areas }, now);
+    if (ended) throw new GrantError('invalid_grant', 'this connection has ended');
   };
 
   /** A new access token (and refresh token, when offline access was granted) in `family`. */
@@ -176,6 +184,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (!resources(expectedResource).includes(row.resource)) throw new GrantError('invalid_target', 'resource does not match');
       if (!row.grant || row.grant.revokedAt) throw new GrantError('invalid_grant', 'access was revoked');
       await standing(row.grant, now);
+      await pastCutoff(row.grant, row.clientId, now);
       const parts = row.scope.split(' ');
       const offline = parts.includes(OFFLINE);
       const scope = parts.filter((p) => p !== OFFLINE).join(' ');
@@ -198,6 +207,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if (!resources(expectedResource).includes(row.resource)) throw new GrantError('invalid_target', 'resource does not match');
       if (!row.grant || row.grant.revokedAt) throw new GrantError('invalid_grant', 'access was revoked');
       await standing(row.grant, now);
+      await pastCutoff(row.grant, row.clientId, now);
       const granted = row.scope.split(' ');
       if (askedScope !== undefined && (typeof askedScope !== 'string' || askedScope.split(' ').filter(Boolean).some((s) => !granted.includes(s)))) {
         throw new GrantError('invalid_scope', 'scope exceeds the grant');
