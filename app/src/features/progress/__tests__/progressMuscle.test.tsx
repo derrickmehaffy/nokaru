@@ -180,6 +180,22 @@ describe("Progress › This week's sets", () => {
     expect(screen.getByTestId('muscle-bar-side_shoulders')).toHaveTextContent('Side shoulders', { exact: false });
   });
 
+  it('a week of only core moves still shows the card, counted as "Core and other" (no bar for core)', async () => {
+    gymDay('2026-11-23', ['dead-bug', 'crunch']);
+    await renderProgress();
+    expect(screen.getByTestId('muscle-sets')).toBeOnTheScreen();
+    expect(screen.getByTestId('muscle-sets-rest')).toHaveTextContent('Core and other: 4 sets');
+    expect(screen.queryByTestId('muscle-bar-core')).toBeNull();
+  });
+
+  it('only truly unmapped sets keep "no muscle map yet"; mixed with core, the row says "Core and other"', async () => {
+    gymDay('2026-11-23', ['my-own-lift']);
+    await renderProgress();
+    expect(screen.getByTestId('muscle-sets-rest')).toHaveTextContent('Other exercises: 2 sets (no muscle map yet)');
+    gymDay('2026-11-24', ['dead-bug']);
+    expect(await screen.findByText('Core and other: 4 sets')).toBeOnTheScreen();
+  });
+
   it('unfolded: once, every group', async () => {
     gymDay('2026-11-23', ['chest-press']);
     setDims({ width: WIDE_BREAKPOINT + 100 });

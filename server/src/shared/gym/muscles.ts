@@ -44,18 +44,26 @@ export interface WeeklyMuscleSets {
   groups: { group: Exclude<MuscleGroup, 'core'>; sets: number; exercises: { id: string; sets: number }[] }[];
   /** Done working sets of ids with no muscle map. */
   other: number;
+  /**
+   * Done working sets of ids whose map trains only `core` (dead bug, crunches…). Core is never a
+   * counted group, but logged work never silently drops out of Progress (the PM on #769): the app
+   * shows these with `other` as "Core and other".
+   */
+  coreOnly: number;
 }
 
 /**
  * Weekly sets per muscle group between `from` and `to` (inclusive `YYYY-MM-DD`). A set counts when
  * it's done and not a warm-up, under `swapId ?? exerciseId`: 1 for each primary group and ½ for each
  * secondary one. Deleted sessions and sessions outside the range are skipped; a running session's
- * done sets count. Sets of an id with no map go to `other`. Each group lists the exercises behind it
+ * done sets count. Sets of an id with no map go to `other`; sets of an id that trains only core go
+ * to `coreOnly`. Each group lists the exercises behind it
  * with their contribution, largest first (ties by id).
  */
 export function weeklySetsByMuscle(sessions: readonly SetsSession[], from: string, to: string): WeeklyMuscleSets {
   const totals = new Map<MuscleGroup, Map<string, number>>(COUNTED_MUSCLE_GROUPS.map((g) => [g, new Map()]));
   let other = 0;
+  let coreOnly = 0;
   const add = (group: MuscleGroup, id: string, amount: number) => {
     const byId = totals.get(group);
     if (byId) byId.set(id, (byId.get(id) ?? 0) + amount);
@@ -70,6 +78,10 @@ export function weeklySetsByMuscle(sessions: readonly SetsSession[], from: strin
         other += 1;
         continue;
       }
+      if ([...map.primary, ...map.secondary].every((g) => g === 'core')) {
+        coreOnly += 1;
+        continue;
+      }
       for (const group of map.primary) add(group, id, 1);
       for (const group of map.secondary) add(group, id, 0.5);
     }
@@ -80,5 +92,6 @@ export function weeklySetsByMuscle(sessions: readonly SetsSession[], from: strin
       return { group, sets: exercises.reduce((sum, e) => sum + e.sets, 0), exercises };
     }),
     other,
+    coreOnly,
   };
 }

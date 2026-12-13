@@ -82,6 +82,18 @@ describe('weeklySetsByMuscle', () => {
     expect(empty.groups.map((g) => g.group)).toEqual(COUNTED_MUSCLE_GROUPS);
     expect(empty.groups.every((g) => g.sets === 0 && g.exercises.length === 0)).toBe(true);
     expect(empty.other).toBe(0);
+    expect(empty.coreOnly).toBe(0);
+  });
+
+  it('a lift that trains only core counts in coreOnly, never in a group or in other', () => {
+    const r = week([session(MON, [set('dead-bug'), set('crunch'), set('crunch', { warmup: true }), set('my-custom-curl')])]);
+    expect(r.coreOnly).toBe(2);
+    expect(r.other).toBe(1);
+    expect(r.groups.every((g) => g.sets === 0)).toBe(true);
+    // A lift with core and a counted group (bird dog: core; glutes, lower back) counts in those groups, not in coreOnly
+    const mixed = week([session(MON, [set('bird-dog')])]);
+    expect(mixed.coreOnly).toBe(0);
+    expect(setsOf(mixed)).toMatchObject({ glutes: 0.5, lower_back: 0.5 });
   });
 
   it('warm-ups and sets not done are out', () => {
