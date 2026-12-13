@@ -166,7 +166,8 @@ describe('the switch and the first-use ask (§4)', () => {
     await renderIt();
     await fireEvent.press(screen.getByTestId('activity-type-ride'));
     expect(screen.getByRole('switch', { name: 'Track distance with GPS' }).props.accessibilityState).toMatchObject({ checked: true });
-    await fireEvent.press(screen.getByText('Back'));
+    // Back is top left now, in the header (UX deep dive #7); it returns to the picker
+    await fireEvent.press(screen.getByTestId('screen-back'));
     await fireEvent.press(screen.getByTestId('activity-type-hike'));
     expect(screen.getByRole('switch', { name: 'Track distance with GPS' }).props.accessibilityState).toMatchObject({ checked: false });
   });
