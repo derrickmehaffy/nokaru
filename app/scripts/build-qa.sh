@@ -64,6 +64,14 @@ in_ram "$TMPDIR" && fail "TMPDIR $TMPDIR is under /tmp or /dev/shm (RAM): unset 
 mkdir -p "$TMPDIR"
 # Java ignores TMPDIR: give the Gradle client its temp folder here, and the daemon below.
 export GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Djava.io.tmpdir=$TMPDIR"
+# @swc/core refuses a group-writable native-binding cache, and a TMPDIR on disk (.scratch/) is
+# group-writable: unless the caller set one, its small cache (~11 MB) goes in a private folder
+# (COMMON §5).
+if [ -z "${SWC_NATIVE_BINDING_CACHE:-}" ]; then
+  SWC_NATIVE_BINDING_CACHE="/tmp/claude-$(id -u)/swc-native"
+  export SWC_NATIVE_BINDING_CACHE
+  (umask 077 && mkdir -p "$SWC_NATIVE_BINDING_CACHE") && chmod 700 "$SWC_NATIVE_BINDING_CACHE"
+fi
 [ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
 
 # The hard cap: run the whole build in its own transient scope with a memory limit, so an

@@ -57,6 +57,15 @@ done
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+# @swc/core refuses a group-writable native-binding cache, and a TMPDIR on disk (.scratch/) is
+# group-writable: unless the caller set one, its small cache (~11 MB) goes in a private folder
+# (COMMON §5).
+if [ -z "${SWC_NATIVE_BINDING_CACHE:-}" ]; then
+  SWC_NATIVE_BINDING_CACHE="/tmp/claude-$(id -u)/swc-native"
+  export SWC_NATIVE_BINDING_CACHE
+  (umask 077 && mkdir -p "$SWC_NATIVE_BINDING_CACHE") && chmod 700 "$SWC_NATIVE_BINDING_CACHE"
+fi
+
 timeout_s="${READY_FOR_QA_TIMEOUT:-900}"
 full_timeout_s="${READY_FOR_QA_FULL_TIMEOUT:-1500}"
 lock_dir="${READY_FOR_QA_LOCK_DIR:-/tmp/claude-$(id -u)}"
