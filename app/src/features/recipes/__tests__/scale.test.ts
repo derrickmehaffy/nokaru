@@ -36,6 +36,7 @@ describe('parseQty', () => {
     expect(parseQty('⅓ cup')?.value).toBeCloseTo(1 / 3);
     expect(parseQty('⅔ cup')?.value).toBeCloseTo(2 / 3);
     expect(parseQty('⅔ cup')?.fraction).toBe(true);
+    expect(parseQty('⅛ tsp')).toEqual({ value: 0.125, fraction: true, rest: ' tsp' });
   });
 
   it('reads slash fractions and mixed numbers', () => {
@@ -77,6 +78,8 @@ describe('formatQty', () => {
     expect(formatQty(2 / 3, true)).toBe('⅔');
     expect(formatQty(1.5, true)).toBe('1½');
     expect(formatQty(2.25, true)).toBe('2¼');
+    expect(formatQty(0.125, true)).toBe('⅛');
+    expect(formatQty(1.125, true)).toBe('1⅛');
     expect(formatQty(3, true)).toBe('3');
     expect(formatQty(1, true)).toBe('1');
   });
@@ -109,10 +112,10 @@ describe('scaleQty', () => {
 
   it('scales the leading amount and keeps the unit text as written', () => {
     expect(scaleQty('7 oz', 2)).toBe('14 oz');
-    expect(scaleQty('1 cup', 2)).toBe('2 cup');
+    expect(scaleQty('1 cup', 2)).toBe('2 cups');
     expect(scaleQty('6.5 oz', 2)).toBe('13 oz');
     expect(scaleQty('1.25 lb', 2)).toBe('2.5 lb');
-    expect(scaleQty('1 can (14 oz)', 2)).toBe('2 can (14 oz)');
+    expect(scaleQty('1 tbsp', 2)).toBe('2 tbsp');
     expect(scaleQty('150 g', 0.5)).toBe('75 g');
     expect(scaleQty('1 egg', 0.5)).toBe('0.5 egg');
   });
@@ -120,11 +123,62 @@ describe('scaleQty', () => {
   it('keeps fractions as fractions', () => {
     expect(scaleQty('1/2 cup', 2)).toBe('1 cup');
     expect(scaleQty('1/4 cup', 2)).toBe('½ cup');
-    expect(scaleQty('¾ cup', 2)).toBe('1½ cup');
+    expect(scaleQty('¾ cup', 2)).toBe('1½ cups');
     expect(scaleQty('1 1/2 cups', 2)).toBe('3 cups');
-    expect(scaleQty('1 1/2 cups', 0.5)).toBe('¾ cups');
+    expect(scaleQty('1 1/2 cups', 0.5)).toBe('¾ cup');
     expect(scaleQty('⅓ cup', 2)).toBe('⅔ cup');
     expect(scaleQty('1½ cups', 3)).toBe('4½ cups');
+  });
+
+  it('makes a unit written out agree with the new amount', () => {
+    expect(scaleQty('1 scoop', 2)).toBe('2 scoops');
+    expect(scaleQty('2 cups', 0.25)).toBe('0.5 cup');
+    expect(scaleQty('2 cups', 0.5)).toBe('1 cup');
+    expect(scaleQty('3 cloves', 2)).toBe('6 cloves');
+    expect(scaleQty('1 slice', 1.5)).toBe('1.5 slices');
+    // Not a unit: the name stays as written
+    expect(scaleQty('1 egg', 2)).toBe('2 egg');
+    expect(scaleQty('1 cupcake', 2)).toBe('2 cupcake');
+  });
+
+  it('scales an amount in brackets too', () => {
+    expect(scaleQty('1 cup (226 g)', 2)).toBe('2 cups (452 g)');
+    expect(scaleQty('55 g dry (about 150 g cooked)', 2)).toBe('110 g dry (about 300 g cooked)');
+    expect(scaleQty('1 can (14 oz)', 2)).toBe('2 cans (28 oz)');
+    expect(scaleQty('1 can (14.5 oz)', 2)).toBe('2 cans (29 oz)');
+    expect(scaleQty('2 cans (15 oz)', 0.5)).toBe('1 can (7.5 oz)');
+    expect(scaleQty('1 cup (1/2 lb)', 2)).toBe('2 cups (1 lb)');
+    expect(scaleQty('1/2 cup (4 tbsp)', 3)).toBe('1½ cups (12 tbsp)');
+    expect(scaleQty('1 cup (226 g), packed', 2)).toBe('2 cups (452 g), packed');
+    expect(scaleQty('1 can (1 cup)', 2)).toBe('2 cans (2 cups)');
+    expect(scaleQty('2 cans (2 cups)', 0.5)).toBe('1 can (1 cup)');
+  });
+
+  it('keeps a bracket per item or without a number, and drops one it cannot scale', () => {
+    expect(scaleQty('2 blocks (14 oz each)', 0.5)).toBe('1 block (14 oz each)');
+    expect(scaleQty('5 oz (drained)', 2)).toBe('10 oz (drained)');
+    expect(scaleQty('1 large (10-inch)', 2)).toBe('2 large');
+    expect(scaleQty('1 (10-inch) tortilla', 2)).toBe('2 tortilla');
+    expect(scaleQty('1 bag (2-3 servings)', 2)).toBe('2 bag');
+    // At 1 nothing changes, brackets included
+    expect(scaleQty('1 large (10-inch)', 1)).toBe('1 large (10-inch)');
+    // A row it can't read keeps its brackets, with the multiplier after
+    expect(scaleQty('a pinch (about 1 g)', 2)).toBe('a pinch (about 1 g) × 2');
+  });
+
+  it('turns a small cup or tablespoon amount into spoons, and a tiny one into a pinch', () => {
+    expect(scaleQty('1/4 cup', 0.5)).toBe('2 tbsp');
+    expect(scaleQty('1/4 cup', 0.25)).toBe('1 tbsp');
+    expect(scaleQty('1 cup', 0.04)).toBe('1.9 tsp');
+    expect(scaleQty('1 tbsp', 0.5)).toBe('1½ tsp');
+    expect(scaleQty('1 tbsp', 0.25)).toBe('¾ tsp');
+    expect(scaleQty('1 cup (226 g)', 0.125)).toBe('2 tbsp (28.3 g)');
+    expect(scaleQty('1/4 tsp', 0.25)).toBe('a pinch');
+    expect(scaleQty('1 tbsp', 0.02)).toBe('a pinch');
+    // A quarter cup and up stays in cups, a whole tablespoon stays a tablespoon
+    expect(scaleQty('1/2 cup', 0.5)).toBe('¼ cup');
+    expect(scaleQty('2 tbsp', 0.5)).toBe('1 tbsp');
+    expect(scaleQty('1/4 tsp', 0.5)).toBe('⅛ tsp');
   });
 
   it('shows what it cannot read unchanged, with the multiplier after it', () => {

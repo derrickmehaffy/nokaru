@@ -18,9 +18,10 @@ export function cookFactor(cookFor: CookFor, servings: number, recipeServings: n
   return (servings * cookFor) / base;
 }
 
-const GLYPHS: Record<string, number> = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3 };
-/** Fractions printed as a glyph when the written amount used fractions. */
+const GLYPHS: Record<string, number> = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8 };
+/** Fractions printed as a glyph when the written amount used fractions (eighths only for ⅛, the smallest spoon). */
 const PRINTED: readonly [number, string][] = [
+  [1 / 8, '⅛'],
   [1 / 4, '¼'],
   [1 / 3, '⅓'],
   [1 / 2, '½'],
@@ -40,7 +41,7 @@ export interface ParsedQty {
 
 /**
  * The leading amount of a written quantity: whole numbers, decimals, "1,000", "½ ¼ ¾ ⅓ ⅔", "1/2",
- * "1 1/2" and "1½". Null when there is none ("a pinch", "to taste", ""), or for a range ("2-3"),
+ * "1 1/2" and "1½" (and ⅛). Null when there is none ("a pinch", "to taste", ""), or for a range ("2-3"),
  * which can't be scaled as one number.
  */
 export function parseQty(qty: string): ParsedQty | null {
@@ -51,9 +52,9 @@ export function parseQty(qty: string): ParsedQty | null {
   if ((m = s.match(/^(\d+)\s+(\d+)\/(\d+)/))) {
     if (Number(m[3]) === 0) return null;
     value = Number(m[1]) + Number(m[2]) / Number(m[3]);
-  } else if ((m = s.match(/^(\d+)\s?([½¼¾⅓⅔])/))) {
+  } else if ((m = s.match(/^(\d+)\s?([½¼¾⅓⅔⅛])/))) {
     value = Number(m[1]) + GLYPHS[m[2]];
-  } else if ((m = s.match(/^([½¼¾⅓⅔])/))) {
+  } else if ((m = s.match(/^([½¼¾⅓⅔⅛])/))) {
     value = GLYPHS[m[1]];
   } else if ((m = s.match(/^(\d+)\/(\d+)/))) {
     if (Number(m[2]) === 0) return null;
@@ -71,7 +72,7 @@ export function parseQty(qty: string): ParsedQty | null {
 }
 
 /**
- * An amount printed for reading: halves, thirds and quarters as a glyph ("1½") when `fraction`,
+ * An amount printed for reading: halves, thirds, quarters and ⅛ as a glyph ("1½") when `fraction`,
  * otherwise at most one decimal ("0.5", "2", "1.3"). A small amount that would round to 0 keeps a
  * second decimal.
  */
@@ -91,16 +92,95 @@ export function formatQty(n: number, fraction: boolean): string {
 /** "× 2", "× ½", "× 1.5": the multiplier, for an amount that can't be scaled. */
 export const factorText = (factor: number) => `× ${formatQty(factor, true)}`;
 
+/** Unit words written out in full, singular → plural. Abbreviations (tbsp, oz, g) never change. */
+const UNIT_PLURALS: Record<string, string> = {
+  cup: 'cups',
+  can: 'cans',
+  slice: 'slices',
+  clove: 'cloves',
+  scoop: 'scoops',
+  block: 'blocks',
+  stalk: 'stalks',
+  piece: 'pieces',
+  handful: 'handfuls',
+  sprig: 'sprigs',
+};
+const UNIT_SINGULARS: Record<string, string> = Object.fromEntries(Object.entries(UNIT_PLURALS).map(([one, many]) => [many, one]));
+
+/** `rest` with its first word, when it's a unit written out, plural above 1 and singular at or below it. */
+function agreeUnit(rest: string, value: number): string {
+  const m = rest.match(/^(\s+)([A-Za-z]+)/);
+  if (!m) return rest;
+  const word = m[2];
+  const one = UNIT_SINGULARS[word] ?? (UNIT_PLURALS[word] ? word : null);
+  if (!one) return rest;
+  const wanted = value > 1 + EPS ? UNIT_PLURALS[one] : one;
+  return `${m[1]}${wanted}${rest.slice(m[0].length)}`;
+}
+
+/** Units a bracketed amount can be scaled in: weights and volumes, not sizes ("10-inch"). */
+const MEASURE = /^\s*(g|kg|oz|lbs?|ml|l|fl oz|cups?|tbsp|tsp)(?![A-Za-z])/i;
+
 /**
- * A written quantity at `factor`: its leading amount scaled and the rest kept as written
- * ("1/2 cup" × 2 → "1 cup"; "7 oz" × 2 → "14 oz"). One that can't be scaled shows unchanged with
- * the multiplier after it ("a pinch × 2"). At 1 it is returned as written.
+ * A note in brackets on a scaled row. An amount in it ("(226 g)", "(about 150 g cooked)") is scaled
+ * too; one per item ("each") or with no number stays as written; a number it can't scale (a size,
+ * "10-inch") is dropped rather than shown wrong.
+ */
+function scaleBracket(rest: string, factor: number): string {
+  const m = rest.match(/^([^(]*?)(\s*)\(([^)]*)\)(.*)$/);
+  if (!m) return rest;
+  const [, before, gap, inner, after] = m;
+  if (!/\d/.test(inner) || /\beach\b/i.test(inner)) return rest;
+  const lead = /^(about\s+|~\s*)/i.exec(inner)?.[0] ?? '';
+  const p = parseQty(inner.slice(lead.length));
+  if (!p || !MEASURE.test(p.rest)) return `${before}${after}`;
+  const value = p.value * factor;
+  return `${before}${gap}(${lead}${formatQty(value, p.fraction)}${agreeUnit(p.rest, value)})${after}`;
+}
+
+/**
+ * A written quantity at `factor`: its leading amount scaled, a unit written out made to agree, an
+ * amount in brackets scaled too, and the rest kept as written ("1/2 cup" × 2 → "1 cup";
+ * "1 cup (226 g)" × 2 → "2 cups (452 g)"). One that can't be scaled shows unchanged with the
+ * multiplier after it ("a pinch × 2"). At 1 it is returned as written.
  */
 export function scaleQty(qty: string, factor: number): string {
   if (Math.abs(factor - 1) < EPS) return qty;
   const p = parseQty(qty);
   if (!p) return qty.trim() ? `${qty.trim()} ${factorText(factor)}` : factorText(factor);
-  return `${formatQty(p.value * factor, p.fraction)}${p.rest}`;
+  const small = smallerSpoon(p.value * factor, p.rest);
+  if (small === 'pinch') return 'a pinch';
+  const { value, rest } = small;
+  return `${formatQty(value, p.fraction || rest !== p.rest)}${scaleBracket(agreeUnit(rest, value), factor)}`;
+}
+
+/** Spoons per cup and per tablespoon. */
+const TBSP_PER_CUP = 16;
+const TSP_PER_TBSP = 3;
+/** Below an eighth of a teaspoon it's a pinch. */
+const PINCH_TSP = 1 / 8;
+
+/**
+ * A cup amount under a quarter cup becomes tablespoons, and a tablespoon amount under one becomes
+ * teaspoons, so a small amount reads as a spoon ("1 tbsp", not "0.06 cup"); under ⅛ tsp, a pinch.
+ * Anything else comes back as it was.
+ */
+function smallerSpoon(value: number, rest: string): { value: number; rest: string } | 'pinch' {
+  const m = rest.match(/^(\s+)(cups?|tbsp|tsp)(?![A-Za-z])/i);
+  if (!m) return { value, rest };
+  let unit = m[2].toLowerCase();
+  let n = value;
+  if ((unit === 'cup' || unit === 'cups') && n < 1 / 4 - EPS) {
+    n *= TBSP_PER_CUP;
+    unit = 'tbsp';
+  }
+  if (unit === 'tbsp' && n < 1 - EPS) {
+    n *= TSP_PER_TBSP;
+    unit = 'tsp';
+  }
+  if (unit === 'tsp' && n < PINCH_TSP - EPS) return 'pinch';
+  if (unit === m[2].toLowerCase() || (unit.startsWith('cup') && m[2].toLowerCase().startsWith('cup'))) return { value: n, rest };
+  return { value: n, rest: `${m[1]}${unit}${rest.slice(m[0].length)}` };
 }
 
 /** The ingredients card's header. */

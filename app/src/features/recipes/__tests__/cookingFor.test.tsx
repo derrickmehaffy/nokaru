@@ -146,7 +146,7 @@ describe('Cooking for 1 · 2', () => {
     setSync.mockRestore();
     expect(screen.getByText('Ingredients · for 2 people, 1 serving each')).toBeOnTheScreen();
     expect(qtyOf('Rolled oats')).toHaveTextContent('1 cup');
-    expect(qtyOf('Whey')).toHaveTextContent('2 scoop');
+    expect(qtyOf('Whey')).toHaveTextContent('2 scoops');
     expect(qtyOf('Cinnamon')).toHaveTextContent('a pinch × 2');
 
     await fireEvent.press(screen.getByRole('button', { name: 'Log this, choose the meal' }));
@@ -157,7 +157,7 @@ describe('Cooking for 1 · 2', () => {
     await waitFor(() => expect(screen.getByTestId('recipe-cooking-for-line')).toHaveTextContent('Cooking for 2 · you log 1.5 servings'));
     expect(screen.getByTestId('recipe-total')).toHaveTextContent('= 600 kcal · 52.5 g protein · Fits');
     expect(screen.getByText('Ingredients · for 2 people, 1.5 servings each')).toBeOnTheScreen();
-    expect(qtyOf('Rolled oats')).toHaveTextContent('1½ cup');
+    expect(qtyOf('Rolled oats')).toHaveTextContent('1½ cups');
     expect(qtyOf('Cinnamon')).toHaveTextContent('a pinch × 3');
 
     await fireEvent.press(screen.getByRole('button', { name: 'I made this' }));
@@ -191,7 +191,7 @@ describe('Cooking for 1 · 2', () => {
     await fireEvent.press(radio('2 people'));
     // 1 serving each for 2 of 8: a quarter
     expect(qtyOf('Beef')).toHaveTextContent('0.3 lb');
-    expect(qtyOf('Tomato sauce')).toHaveTextContent('0.5 cups');
+    expect(qtyOf('Tomato sauce')).toHaveTextContent('0.5 cup');
   });
 
   it('is never remembered: the page opens on 1 again', async () => {
