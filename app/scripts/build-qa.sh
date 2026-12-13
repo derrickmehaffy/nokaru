@@ -22,15 +22,17 @@
 #                   prebuild lists, for a phone).
 #   QA_BUILD_MEMORY_MAX  the hard memory cap for the whole build (default 8G), in its own systemd
 #                   scope: if Gradle runs away, only the build is killed, not the app it runs in.
-#   NOKARU_ANDROID_BUILD_LOCK  the machine-wide lock (default <main checkout>/.scratch/android-build.lock;
-#                   every worktree shares the main checkout, so every build shares the lock).
+#   NOKARU_HEAVY_LOCK  the machine-wide heavy-job lock (default <main checkout>/.scratch/heavy.lock;
+#                   every worktree shares the main checkout, so every session shares the lock).
 #   TMPDIR          temp files for Gradle, Java, Metro and the native build (default
 #                   <main checkout>/.scratch/build-tmp).
 #
-# Nothing of the build lives in RAM: it refuses a checkout, Gradle user home, lock or TMPDIR under
-# /tmp or /dev/shm (both are memory on this machine; 46 GB of builds there helped run it out once).
+# Nothing of the build lives in RAM: it refuses a checkout, Gradle user home or TMPDIR under /tmp,
+# /dev/shm or any other tmpfs (46 GB of builds in /tmp helped run this machine out of memory once).
 #
-# One Android build at a time on this machine: a second build waits for the lock, and says so.
+# One heavy job at a time on this machine (COMMON §5): the build takes the same lock as
+# `flock <main checkout>/.scratch/heavy.lock <cmd>`, and waits for it, saying so. Run it under that
+# flock yourself and it goes straight on (scripts/lib/machine.sh).
 # Gradle keeps the prebuild's -Xmx2048m, runs at most 4 workers and compiles Kotlin inside its own
 # JVM (no separate Kotlin daemon); Metro bundles with 4 workers and CMake compiles 2 files at a
 # time, not one per core.
@@ -46,42 +48,28 @@ fail() {
   exit 1
 }
 
+# shellcheck source=SCRIPTDIR/../../scripts/lib/machine.sh
+. "$app/../scripts/lib/machine.sh"
+
 [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] || fail "qa builds are local only, never in CI"
-in_ram() {
-  local p
-  p="$(realpath -m "$1")"
-  case "$p/" in /tmp/* | /dev/shm/*) return 0 ;; *) return 1 ;; esac
-}
-in_ram "$app" && fail "the checkout $app is under /tmp or /dev/shm (RAM): build from a worktree under .claude/worktrees/"
-in_ram "$gradle_home" && fail "QA_GRADLE_HOME $gradle_home is under /tmp or /dev/shm (RAM)"
+nokaru_in_ram "$app" && fail "the checkout $app is in memory (/tmp, /dev/shm or a tmpfs): build from a worktree under .claude/worktrees/"
+nokaru_in_ram "$gradle_home" && fail "QA_GRADLE_HOME $gradle_home is in memory (/tmp, /dev/shm or a tmpfs)"
 
 # The main checkout (the one every worktree belongs to) holds .scratch/, which is on disk.
-common="$(git -C "$app" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
-  || fail "$app isn't in a git checkout: can't find the main checkout's .scratch/"
-scratch="$(dirname "$common")/.scratch"
+main="$(nokaru_main_checkout "$app")" || fail "$app isn't in a git checkout: can't find the main checkout's .scratch/"
+scratch="$main/.scratch"
 export TMPDIR="${TMPDIR:-$scratch/build-tmp}"
-in_ram "$TMPDIR" && fail "TMPDIR $TMPDIR is under /tmp or /dev/shm (RAM): unset it, or point it at a folder on disk"
+nokaru_in_ram "$TMPDIR" && fail "TMPDIR $TMPDIR is in memory (/tmp, /dev/shm or a tmpfs): unset it, or point it at a folder on disk"
 mkdir -p "$TMPDIR"
 # Java ignores TMPDIR: give the Gradle client its temp folder here, and the daemon below.
 export GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Djava.io.tmpdir=$TMPDIR"
-# @swc/core refuses a group-writable native-binding cache, and a TMPDIR on disk (.scratch/) is
-# group-writable: unless the caller set one, its small cache (~11 MB) goes in a private folder
-# (COMMON §5).
-if [ -z "${SWC_NATIVE_BINDING_CACHE:-}" ]; then
-  SWC_NATIVE_BINDING_CACHE="/tmp/claude-$(id -u)/swc-native"
-  export SWC_NATIVE_BINDING_CACHE
-  (umask 077 && mkdir -p "$SWC_NATIVE_BINDING_CACHE")
-  # /tmp is shared: use the folders only if they're real directories of ours, never a symlink or
-  # something another user made first (SWC loads native code from there).
-  for d in "${SWC_NATIVE_BINDING_CACHE%/*}" "$SWC_NATIVE_BINDING_CACHE"; do
-    if [ -L "$d" ] || [ ! -d "$d" ] || [ "$(stat -c %u "$d")" != "$(id -u)" ]; then
-      echo "build-qa: $d isn't a directory of yours: set SWC_NATIVE_BINDING_CACHE to a private folder" >&2
-      exit 1
-    fi
-    chmod 700 "$d"
-  done
-fi
+# SWC's native cache: a private folder in /tmp unless the caller set one (scripts/lib/machine.sh)
+nokaru_swc_cache build-qa || exit 1
 [ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
+
+# One heavy job at a time, machine-wide: wait for the lock (or go on, when a caller holds it), then
+# run this script again under it. The re-run below the memory scope finds its caller holding it.
+nokaru_heavy_lock "${NOKARU_HEAVY_LOCK:-$scratch/heavy.lock}" build-qa "$BASH" "$here/build-qa.sh" "$@"
 
 # The hard cap: run the whole build in its own transient scope with a memory limit, so an
 # out-of-memory kill takes the build, not everything else in the caller's cgroup. Without a user
@@ -93,17 +81,6 @@ if [ -z "${NOKARU_BUILD_SCOPE:-}" ] && command -v systemd-run >/dev/null 2>&1 \
     env NOKARU_BUILD_SCOPE=1 "$0" "$@"
 fi
 [ -n "${NOKARU_BUILD_SCOPE:-}" ] || echo "build-qa: no user systemd scope: building without the $memory_max hard cap" >&2
-
-# One Android build at a time, machine-wide. The lock is held until this script exits.
-lock="${NOKARU_ANDROID_BUILD_LOCK:-$scratch/android-build.lock}"
-in_ram "$lock" && fail "the build lock $lock is under /tmp or /dev/shm: every build must share one lock outside RAM"
-mkdir -p "$(dirname "$lock")"
-exec 9>"$lock"
-if ! flock -n 9; then
-  echo "build-qa: another Android build holds $lock: waiting for it to finish"
-  flock 9
-  echo "build-qa: got the build lock"
-fi
 
 # A Gradle user home without the upload key: no gradle.properties that names it
 mkdir -p "$gradle_home"
