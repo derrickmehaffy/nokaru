@@ -3,7 +3,7 @@
  * most 20, read-only on the connector. The lifts come from the bundled catalogue, so these tests need
  * its content (Research's catalogue PR) on main.
  */
-import { EXERCISE_LIBRARY } from '../../src/shared/gym';
+import { EXERCISE_LIBRARY, SLOTS } from '../../src/shared/gym';
 import { MAX_KEPT_LIFTS } from '../../src/shared/schemas';
 import { BOTH, callTool, issueGrant, okOf, seedUser } from '../helpers/mcp';
 import { uuid } from '../helpers/fixtures';
@@ -12,8 +12,8 @@ import { TEST_PASSWORD, as, createUser } from '../helpers/users';
 
 const PATH = '/api/kept-lifts';
 const KEPT = 'api::kept-lift.kept-lift';
-/** Catalogue ids, enough for the cap and one over. */
-const LIFTS = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string; name: string }>).map((e) => e.id);
+/** Catalogue ids that aren't the plan's own, enough for the cap and one over. */
+const LIFTS = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string; name: string }>).map((e) => e.id).filter((id) => !(SLOTS as readonly string[]).includes(id));
 
 type User = { token: string; documentId: string };
 let A: User;
@@ -74,6 +74,7 @@ describe('stored, pulled and tombstoned', () => {
 describe('refused (400), naming the field only', () => {
   it.each<[string, (lift: string) => Record<string, unknown>, string]>([
     ['an id outside the catalogue', () => input('not-a-library-lift'), 'exerciseId'],
+    ['one of the plan’s own lifts (Security on #766)', () => input(SLOTS[0]), 'exerciseId'],
     ['an addedAt more than 24 hours ahead', (lift) => input(lift, { addedAt: new Date(Date.now() + 26 * 3600_000).toISOString() }), 'addedAt'],
     ['no addedAt', (lift) => ({ clientId: uuid(), exerciseId: lift }), 'addedAt'],
   ])('%s', async (_label, data, field) => {
@@ -138,6 +139,15 @@ describe(`at most ${MAX_KEPT_LIFTS} live rows`, () => {
     const revive = await put(u, old.body.data.documentId, { deletedAt: null });
     expect(revive.status).toBe(400);
     expect(revive.body.error.details.code).toBe('too_many_kept_lifts');
+  });
+});
+
+describe('the owner (Security on #766)', () => {
+  it('a create that adds a live row with no owner is refused, never let through unchecked', async () => {
+    const docs = getStrapi().documents(KEPT as never);
+    await expect(docs.create({ data: { clientId: uuid(), exerciseId: LIFTS[13], addedAt: new Date().toISOString() } } as never)).rejects.toThrow();
+    await expect(docs.create({ data: { clientId: uuid(), exerciseId: LIFTS[13], addedAt: new Date().toISOString(), owner: 'no-such-user' } } as never)).rejects.toThrow();
+    expect(await getStrapi().db.query(KEPT).count({ where: { exerciseId: LIFTS[13] } })).toBe(0);
   });
 });
 

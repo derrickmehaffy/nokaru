@@ -13,6 +13,21 @@ type JoinTable = { name: string; joinColumn: { name: string }; inverseJoinColumn
 const present = (v: unknown) => v !== undefined && v !== null && v !== '';
 
 /**
+ * The owner's user id from a create's `owner`, in every shape the Document Service takes: the
+ * request's `{ set: [{ documentId }] }` (document/owner.ts), `{ connect: … }`, a documentId, or an
+ * id. Null when there is none, or it names no user.
+ */
+async function ownerIdOf(strapi: Core.Strapi, owner: unknown): Promise<number | null> {
+  const ref = (v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v) ? ((v as { documentId?: unknown; id?: unknown }).documentId ?? (v as { id?: unknown }).id) : v);
+  const list = owner && typeof owner === 'object' && !Array.isArray(owner) ? ((owner as { set?: unknown[]; connect?: unknown[] }).set ?? (owner as { connect?: unknown[] }).connect) : undefined;
+  const one = Array.isArray(list) ? ref(list[0]) : ref(owner);
+  const where = typeof one === 'string' && one ? { documentId: one } : typeof one === 'number' && Number.isInteger(one) ? { id: one } : null;
+  if (!where) return null;
+  const user = (await strapi.db.query('plugin::end-users.user').findOne({ where, select: ['id'] })) as { id: number } | null;
+  return user?.id ?? null;
+}
+
+/**
  * Document Service middleware for kept lifts (gym.md "Kept lifts", 1.9). A create, or an update that
  * brings a tombstoned row back (`deletedAt: null`), adds a live row, and is refused:
  * - **409** `{ code: 'already_exists', field: 'exerciseId', documentId, clientId }` while the owner has
@@ -38,11 +53,7 @@ export const keptLiftRulesMiddleware =
     if (context.action === 'create') {
       if (present(data.deletedAt)) return next();
       exerciseId = data.exerciseId;
-      const set = (data.owner as { set?: Array<{ documentId?: string }> } | undefined)?.set?.[0]?.documentId;
-      if (set) {
-        const user = (await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId: set }, select: ['id'] })) as { id: number } | null;
-        ownerId = user?.id ?? null;
-      }
+      ownerId = await ownerIdOf(strapi, data.owner);
     } else {
       // Only a revive (a tombstoned row sent `deletedAt: null`) adds a live row; the lift is fixed at create
       self = context.params.documentId;
@@ -56,7 +67,10 @@ export const keptLiftRulesMiddleware =
       exerciseId = row.exerciseId;
       ownerId = row.owner?.id ?? null;
     }
-    if (ownerId === null || !present(exerciseId)) return next();
+    // Fail closed (Security on #766): a row that adds a live kept lift is always checked against its
+    // owner's rows, so one with no owner we can find is refused rather than let through unchecked
+    if (ownerId === null) throw new errors.ValidationError('A kept lift needs its owner', { code: 'owner_required' });
+    if (!present(exerciseId)) return next();
 
     const owner = ownerId;
     const release = await acquireLocalLock(`${KEPT}:${owner}`);
