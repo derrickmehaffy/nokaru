@@ -40,8 +40,11 @@ export async function recordLevelChange(
  */
 export async function cutOffGymGrant(strapi: Core.Strapi, grant: { id: number; userId: number; clientId: string; areas: unknown }): Promise<void> {
   const from = levelOf(effectiveAreas(grant.areas, false, 'gym'), 'gym');
+  // Only the first of racing calls (two token checks at the cutoff, or one and the sweep) claims the
+  // grant, so its history row is written once (QA 3 on #765); every call still ends its tokens
+  const claimed = (await strapi.db.query(GRANT).updateMany({ where: { id: grant.id, revokedAt: null }, data: { revokedAt: new Date() } })) as { count: number };
   await strapi.plugin('end-users-mcp').service('oauth').revokeGrant(grant.id);
-  await recordLevelChange(strapi, { userId: grant.userId, clientId: grant.clientId, grantId: grant.id, area: 'gym', from, to: 'none', reason: 'cutoff' });
+  if (claimed.count === 1) await recordLevelChange(strapi, { userId: grant.userId, clientId: grant.clientId, grantId: grant.id, area: 'gym', from, to: 'none', reason: 'cutoff' });
   await refuseDeadGrantCommands(strapi, grant.userId);
 }
 
@@ -76,7 +79,9 @@ const doneStore = (strapi: Core.Strapi) => strapi.store({ type: 'core', name: 'n
  * Each change is a `migration` row in the access history. A legacy grant (no stored levels) gets its
  * levels in effect stored, with that change. Gym-connector grants are untouched until the cutoff.
  * Runs once (a marker in the core store), under a lock every instance shares, so a second run changes nothing,
- * even after a user turned Gym back on.
+ * even after a user turned Gym back on. It assumes no instance on the old code is still serving once
+ * the marker is set (one instance at deploy today): such an instance could still create a draft-F
+ * grant at gym write that no later run sees (QA 3 on #765).
  */
 export async function migrateToOneConnector(strapi: Core.Strapi): Promise<number> {
   return withSharedLock(strapi, 'mcp:one-connector-migration', async () => {
