@@ -904,6 +904,35 @@ export const copy = {
   // App copy, new for sign-off: the end.
   'break.end.title': 'Break done',
   'break.end.back': 'Back to Move',
+
+  // Add a lift (lift library), docs/reference/lift-library.md §4
+  'lift.add.row': 'Add a lift',
+  'picker.title': 'Add a lift',
+  'picker.search': 'Search lifts',
+  'picker.area.all': 'All',
+  'picker.area.legs': 'Legs',
+  'picker.area.glutes-hips': 'Glutes and hips',
+  'picker.area.chest': 'Chest',
+  'picker.area.back': 'Back',
+  'picker.area.shoulders': 'Shoulders',
+  'picker.area.arms': 'Arms',
+  'picker.area.core': 'Core',
+  'picker.equip': 'Equipment',
+  'picker.equip.any': 'Any equipment',
+  'picker.group.here': 'At {gym}',
+  'picker.group.notSetUp': 'Not set up at {gym}',
+  'picker.group.notSetUp.sub': 'You can still pick these.',
+  'picker.addEquip.ask': "{gym} doesn't have {equipment} in its list. Add it?",
+  'picker.addEquip.yes': 'Add to {gym}',
+  'picker.addEquip.no': 'Just pick the lift',
+  'picker.empty': 'No lift matches "{query}".',
+  'picker.empty.sub': 'Try another word, or clear the filters.',
+  'picker.empty.clear': 'Clear filters',
+  'picker.a11y.lift': '{lift}, {area}, {equipment}',
+  // App copy, new for sign-off: the group names with no gym chosen ("At this gym")
+  'picker.gym.none': 'this gym',
+  // App copy, new for sign-off: "{equipment}" joining two families ("a barbell and a rack")
+  'picker.addEquip.and': '{a} and {b}',
 } as const;
 
 export type CopyKey = keyof typeof copy;
