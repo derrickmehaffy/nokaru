@@ -2,9 +2,9 @@
  * Progress v2 on screen (phase 3 PR 3): the chart and its ranges, the staircase, the week change,
  * the goal date and the History preview, on the cover and the inner screen.
  */
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, TextInput } from 'react-native';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -89,13 +89,21 @@ function Root() {
   );
 }
 
-async function renderProgress() {
+async function renderProgress(tab = 'weight') {
   await renderRouter(
     { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
     { initialUrl: '/' },
   );
   await screen.findByTestId('progress');
+  await openTab(tab);
 }
+
+/** On the cover Progress shows one tab at a time (UX deep dive #10): open the one under test. */
+async function openTab(tab: string) {
+  const chip = screen.queryByTestId(`progress-chip-${tab}`);
+  if (chip) await fireEvent.press(chip);
+}
+
 const weighIn = (lb: number, date: string) => logWeight(db, { weightKg: lbToKg(lb), tz: TZ, at: at('07:00', date) });
 const addDays = (date: string, n: number) => {
   const [y, m, d] = date.split('-').map(Number);
@@ -186,7 +194,7 @@ describe('Progress v2', () => {
   });
 
   it('the History preview shows the last 3 days and See all opens History', async () => {
-    await renderProgress();
+    await renderProgress('history');
     expect(screen.getByLabelText('Sat, Nov 28. Nothing logged.')).toBeOnTheScreen();
     expect(screen.getByLabelText('Thu, Nov 26. Nothing logged.')).toBeOnTheScreen();
     expect(screen.queryByLabelText('Wed, Nov 25. Nothing logged.')).toBeNull();
@@ -262,39 +270,64 @@ describe('Progress v2', () => {
   });
 });
 
-// UX audit: Progress is ~8 cover screens long. One row of chips jumps to each section (cover only).
-describe('section chips', () => {
-  const scrollTo = (ScrollView.prototype as unknown as { scrollTo: jest.Mock }).scrollTo;
-
-  it('on the cover: Weight, Body, Activity, Lifts, History, each a 48 dp button that jumps to its section', async () => {
+// UX deep dive #10: Progress was ~8 cover screens long. On the cover it is tabs, one section at a time.
+describe('section tabs', () => {
+  it('on the cover: Weight, Body, Food, Activity, Lifts, History tabs, 48 dp; Weight first and selected', async () => {
     await renderProgress();
-    const chips = screen.getAllByRole('button').filter((b) => /^progress-chip-/.test(b.props.testID ?? ''));
-    expect(chips.map((c) => c.props.accessibilityLabel)).toEqual(['Weight', 'Body', 'Activity', 'Lifts', 'History']);
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((c) => c.props.accessibilityLabel)).toEqual(['Weight', 'Body', 'Food', 'Activity', 'Lifts', 'History']);
+    expect(screen.getByTestId('progress-sections').props.accessibilityRole).toBe('tablist');
+    expect(screen.getByRole('tab', { name: 'Weight' })).toHaveProp('accessibilityState', { selected: true });
     expect(StyleSheet.flatten(screen.getByTestId('progress-chip-body').props.style).minHeight).toBe(48);
     // The row never shrinks below its chips (QA 2 on #641: clipped pills under 48 dp)
     expect(StyleSheet.flatten(screen.getByTestId('progress-sections').props.style)).toMatchObject({ flexGrow: 0, flexShrink: 0 });
     expect(StyleSheet.flatten(screen.getByTestId('progress-chip-body').props.style).flexShrink).toBe(0);
-    const ys = { weight: 0, body: 900, activity: 2600, lifts: 3900, history: 5200 };
-    for (const [id, y] of Object.entries(ys)) {
-      await fireEvent(screen.getByTestId(`progress-section-${id}`), 'layout', { nativeEvent: { layout: { x: 0, y, width: 328, height: 400 } } });
-    }
-    scrollTo.mockClear();
-    await fireEvent.press(screen.getByTestId('progress-chip-lifts'));
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 3892, animated: true });
-    await fireEvent.press(screen.getByTestId('progress-chip-weight'));
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: true });
-    await fireEvent.press(screen.getByTestId('progress-chip-history'));
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 5192, animated: true });
+    // Weight: the hero, chart, staircase and weigh-ins; nothing from the other tabs
+    expect(screen.getByTestId('weight-chart')).toBeOnTheScreen();
+    expect(screen.getByTestId('weight-hero')).toBeOnTheScreen();
+    expect(screen.queryByTestId('history-preview')).toBeNull();
   });
 
-  it('a section with nothing in it (Lifts with no workouts) has no chip, so none lands on the next section', async () => {
+  it('the 30d / 90d / All range chips are 48 dp tap targets themselves (UX deep dive A1)', async () => {
     await renderProgress();
-    await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 3900, width: 328, height: 0 } } });
-    expect(screen.queryByTestId('progress-chip-lifts')).toBeNull();
-    expect(screen.getByTestId('progress-chip-history')).toBeOnTheScreen();
-    // Once it has something, the chip is back
-    await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 3900, width: 328, height: 300 } } });
-    expect(screen.getByTestId('progress-chip-lifts')).toBeOnTheScreen();
+    for (const name of ['Last 30 days', 'Last 90 days', 'All time']) {
+      const r = screen.getByRole('radio', { name });
+      expect(StyleSheet.flatten(r.props.style)).toMatchObject({ minHeight: 48, minWidth: 48 });
+    }
+  });
+
+  it('a tab shows its section only, selected; going back shows Weight again', async () => {
+    await renderProgress();
+    await fireEvent.press(screen.getByRole('tab', { name: 'History' }));
+    expect(screen.getByRole('tab', { name: 'History' })).toHaveProp('accessibilityState', { selected: true });
+    expect(screen.getByRole('tab', { name: 'Weight' })).toHaveProp('accessibilityState', { selected: false });
+    expect(screen.getByTestId('history-preview')).toBeOnTheScreen();
+    expect(screen.queryByTestId('weight-chart')).toBeNull();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Weight' }));
+    expect(screen.getByTestId('weight-chart')).toBeOnTheScreen();
+    expect(screen.queryByTestId('history-preview')).toBeNull();
+  });
+
+  it('"Log weight" with Progress already open on another tab: back to Weight, the field focused, every time (QA 2 on #761)', async () => {
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock }).focus;
+    await renderProgress('lifts');
+    for (let i = 0; i < 2; i++) {
+      await fireEvent.press(screen.getByRole('tab', { name: 'Lifts' }));
+      expect(screen.queryByLabelText('Weight in pounds')).toBeNull();
+      focus.mockClear();
+      await act(async () => router.navigate('/?focus=weight'));
+      expect(screen.getByRole('tab', { name: 'Weight' })).toHaveProp('accessibilityState', { selected: true });
+      expect(screen.getByLabelText('Weight in pounds')).toBeOnTheScreen();
+      expect(focus).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a tab with nothing in it yet says so (Lifts before any gym session)', async () => {
+    await renderProgress('lifts');
+    await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 328, height: 0 } } });
+    expect(screen.getByTestId('progress-tab-empty')).toHaveTextContent('Lifts show here after your first gym session.');
+    await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 328, height: 300 } } });
+    expect(screen.queryByTestId('progress-tab-empty')).toBeNull();
   });
 
   it('the inner screen (two columns) has no chips', async () => {
