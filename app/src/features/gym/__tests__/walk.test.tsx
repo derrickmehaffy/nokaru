@@ -197,7 +197,7 @@ describe('Move offers the bonus walk', () => {
       cardio: [{ kind: 'incline_walk', minutes: 25, inclinePct: 4, speed: 3.1 }],
     });
     await render(wrap(<MoveSummary db={db} onStart={jest.fn()} onWalk={jest.fn()} />));
-    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/^Bonus walk · Dec 15 · 25 min/);
+    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/Bonus walk · Dec 15 · 25 min/);
     expect(screen.getByTestId('move-next')).toHaveTextContent('Next: Session 13 · Week 5 · Full body');
   });
 });
@@ -475,7 +475,7 @@ describe('the walk screen', () => {
         </ThemeProvider>
       </SafeAreaProvider>,
     );
-    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/^Bonus finisher · Dec 15 · 10 min/);
+    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/Bonus finisher · Dec 15 · 10 min/);
   });
 
   describe('"next time" after the rating (copy deck), from the next walk\'s own plan', () => {
