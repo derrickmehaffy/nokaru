@@ -10,6 +10,11 @@ import { sql } from 'drizzle-orm';
 import About from '@/app/settings/about';
 import Developer from '@/app/settings/developer';
 import SettingsIndex from '@/app/settings/index';
+import SettingsTargets from '@/app/settings/targets';
+import SettingsGym from '@/app/settings/gym';
+import SettingsAccount from '@/app/settings/account';
+import SettingsReminders from '@/app/settings/reminders';
+import SettingsFood from '@/app/settings/food';
 import Licences from '@/app/settings/licences';
 import { AUTH_TOKEN_KEY } from '@/api/client';
 import { START_SEEDED_KEY, USER_ID_KEY } from '@/auth/accountGuard';
@@ -119,11 +124,21 @@ function Root() {
 const routes = {
   _layout: Root,
   'settings/index': SettingsIndex,
+  // Settings in sections (UX deep dive #8)
+  'settings/targets': SettingsTargets,
+  'settings/gym': SettingsGym,
+  'settings/account': SettingsAccount,
   'settings/about': About,
   'settings/developer': Developer,
   'settings/licences': Licences,
   'settings/profile': () => <Text>Profile screen</Text>,
   login: () => <Text>Login screen</Text>,
+};
+
+/** The screen's /api/me fetch has answered (Settings › Targets has no profile card to wait for). */
+const settle = async () => {
+  await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/me'))).toBe(true));
+  await act(async () => undefined);
 };
 
 async function openDeveloper() {
@@ -547,10 +562,49 @@ describe('Settings › name card (UI/UX deep dive #5)', () => {
 
 describe('Settings › Gym rows (QA 1 on #604)', () => {
   it('shows the body figure choice, the music buttons switch and the set-tick vibrate switch (on)', async () => {
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/gym' });
     await waitFor(() => expect(screen.getByTestId('body-figure-row')).toBeOnTheScreen());
     expect(screen.getByTestId('music-buttons-row')).toBeOnTheScreen();
     expect(screen.getByTestId('tick-vibrate-row').props.accessibilityState).toMatchObject({ checked: true });
+  });
+});
+
+describe('Settings in sections (UX deep dive #8)', () => {
+  it('the home: the profile, one row per section, the connections, Appearance and About; no "Saved meals · Coming soon"', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    const rows = screen.getAllByTestId(/^settings-section-/).map((r) => r.props.testID);
+    expect(rows).toEqual(['settings-section-targets', 'settings-section-food', 'settings-section-gym', 'settings-section-reminders', 'settings-section-account']);
+    for (const name of [/^Targets/, /^Food/, /^Gym/, /^Reminders/, /^Account/]) expect(screen.getByRole('button', { name })).toBeEnabled();
+    expect(screen.getByTestId('claude-access-row')).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'About' })).toBeOnTheScreen();
+    expect(screen.queryByText('Saved meals')).toBeNull();
+    // None of the sections' own rows: they're one tap away
+    expect(screen.queryByText('Calories')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('a section row opens its screen: Targets has the daily targets, Back top left', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await fireEvent.press(await screen.findByTestId('settings-section-targets'));
+    expect(screen).toHavePathname('/settings/targets');
+    expect(await screen.findByText('1,560')).toBeOnTheScreen();
+    expect(screen.getByText('95 g')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Targets' })).toBeOnTheScreen();
+  });
+
+  it('Settings › Food has the water row and no "Saved meals · Coming soon" until it ships', async () => {
+    await renderRouter({ ...routes, 'settings/food': SettingsFood }, { initialUrl: '/settings/food' });
+    expect(screen.getByRole('button', { name: /^Water/ })).toBeOnTheScreen();
+    expect(screen.queryByText('Saved meals')).toBeNull();
+    expect(screen.queryByText('Coming soon')).toBeNull();
+  });
+
+  it('Settings › Reminders has the reminders, both off by default', async () => {
+    await renderRouter({ ...routes, 'settings/reminders': SettingsReminders }, { initialUrl: '/settings/reminders' });
+    expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
+    expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
   });
 });
 
@@ -558,17 +612,12 @@ describe('sign out', () => {
   it('sign-out clears the token and keeps the outbox', async () => {
     enqueueOne(mockDb);
     Storage.setItemSync(USER_ID_KEY, 'sam1');
-    await renderRouter(routes, { initialUrl: '/settings' });
+    // Settings › Account (UX deep dive #8): whose account, Security, Sign out, Delete account
+    await renderRouter(routes, { initialUrl: '/settings/account' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
-    expect(screen.getByText('1,560')).toBeOnTheScreen();
-    expect(screen.getByText('95 g')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Saved meals, Coming soon' })).toBeDisabled();
     // Security is real now (phase 4): a row into Settings › Security
     expect(screen.getByRole('button', { name: 'Security' })).toBeEnabled();
-    // Reminders are real now (phase 3): both off by default
-    expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
-    expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
@@ -589,7 +638,7 @@ describe('sign-out with progress photos on this phone (P10 S5)', () => {
   it('the sheet says how many photos are deleted, and signing out deletes them', async () => {
     mockPhotoNames.push(`${'a'.repeat(32)}.jpg`, `${'b'.repeat(32)}.jpg`);
     for (const f of mockPhotoNames) mockDb.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${f})`);
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/account' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByText('Signing out deletes your 2 progress photos from this phone.')).toBeOnTheScreen();
@@ -603,7 +652,7 @@ describe('sign-out with progress photos on this phone (P10 S5)', () => {
   });
 
   it('no photos: no photo line', async () => {
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/account' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
@@ -628,15 +677,16 @@ describe('Android Back with the sign-out sheet open (QA 1 on #183)', () => {
       });
     try {
       await renderRouter(routes, { initialUrl: '/settings/about' });
-      await act(async () => router.push('/settings'));
-      await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+      // Sign out is in Settings › Account (UX deep dive #8)
+      await act(async () => router.push('/settings/account'));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Sign out' })).toBeOnTheScreen());
       await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
       expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
 
       await pressBack();
       expect(screen.queryByRole('header', { name: 'Sign out?' })).toBeNull();
-      expect(screen).toHavePathname('/settings');
-      expect(screen.getByText('sam@example.com')).toBeOnTheScreen();
+      expect(screen).toHavePathname('/settings/account');
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeOnTheScreen();
       expect(useAuth.getState().status).not.toBe('signedOut');
 
       // No sheet open: Back navigates as before.
@@ -669,8 +719,8 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
   it('Daily targets show the new value at once, with the pending note only on the row that changed (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ calorieTarget: 1700 });
-    await renderRouter(routes, { initialUrl: '/settings' });
-    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await renderRouter(routes, { initialUrl: '/settings/targets' });
+    await settle();
     // The server's copy (computed 1,560) is not shown over the change
     expect(screen.getByText('1,700')).toBeOnTheScreen();
     expect(screen.queryByText('1,560')).toBeNull();
@@ -682,8 +732,8 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
   it('a pending protein target notes the Protein row only (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ proteinTargetG: 160 });
-    await renderRouter(routes, { initialUrl: '/settings' });
-    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await renderRouter(routes, { initialUrl: '/settings/targets' });
+    await settle();
     expect(screen.getByText('160 g')).toBeOnTheScreen();
     expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
@@ -693,7 +743,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     setProfile(CACHED);
     queueProfilePatch({ calorieTarget: 1700 });
     Storage.setItemSync(USER_ID_KEY, 'sam1');
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/account' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
@@ -708,8 +758,8 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
   it('a pending change to neither target (steps) adds no note (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ stepsTarget: 9000 });
-    await renderRouter(routes, { initialUrl: '/settings' });
-    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await renderRouter(routes, { initialUrl: '/settings/targets' });
+    await settle();
     expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
     expect(screen.getByText('80 g counts as a protein day')).toBeOnTheScreen();
@@ -722,8 +772,8 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
       throw new TypeError('Network request failed');
     });
     try {
-      await renderRouter(routes, { initialUrl: '/settings' });
-      await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
+      await renderRouter(routes, { initialUrl: '/settings/targets' });
+      await settle();
       expect(screen.getByText('1,560')).toBeOnTheScreen();
       expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     } finally {

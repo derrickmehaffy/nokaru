@@ -50,7 +50,7 @@ import { FoodProfileRow, useFoodProfileRowShown } from '@/features/foodProfile/F
 import { FoodIdeasRow, useFoodIdeasRowShown } from '@/features/foods/FoodIdeasRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
-import { ComingSoonRow, Row, Section, SettingsScreen, Sheet } from './ui';
+import { Row, Section, SettingsScreen, Sheet } from './ui';
 
 const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: 'dark_mode' },
@@ -91,6 +91,22 @@ export function AppearancePicker() {
 
 type Me = MeResponse | 'offline' | null;
 
+const SECTIONS = ['targets', 'food', 'gym', 'reminders', 'account'] as const;
+const SECTION_ICON: Record<(typeof SECTIONS)[number], string> = {
+  targets: 'local_fire_department',
+  food: 'restaurant',
+  gym: 'fitness_center',
+  reminders: 'notifications',
+  account: 'manage_accounts',
+};
+const SECTION_SUB: Record<(typeof SECTIONS)[number], string> = {
+  targets: 'Calories, protein and steps',
+  food: 'Recipes, food profile and water',
+  gym: 'Gyms, rest alerts and warm-ups',
+  reminders: 'What we remind you of, and when',
+  account: 'Security, sign out, delete account',
+};
+
 /**
  * With nothing pending, the newer of the /api/me copy and the cached profile (by the server's
  * `updatedAt`; the /api/me copy on a tie). A background flush caches the server's saved answer
@@ -106,7 +122,22 @@ export function newerProfile(fetched: unknown, cached: Profile | null): unknown 
   return Number.isFinite(fetchedAt) && !(cachedAt > fetchedAt) ? fetched : Number.isFinite(cachedAt) ? cached : fetched;
 }
 
-export function SettingsHome() {
+/**
+ * Settings in sections (UX deep dive #8): the home is the profile card, one row per section, the
+ * connections, Appearance and About; each section is its own screen (`section`). One component, so
+ * the targets' saving and the sign-out ask live in one place whichever screen shows them.
+ */
+export type SettingsSection = 'targets' | 'food' | 'gym' | 'reminders' | 'account';
+
+const SECTION_TITLE: Record<SettingsSection, string> = {
+  targets: 'Targets',
+  food: 'Food',
+  gym: 'Gym',
+  reminders: 'Reminders',
+  account: 'Account',
+};
+
+export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
   const { t } = useTheme();
   const router = useRouter();
   const db = useOptionalDb();
@@ -269,7 +300,7 @@ export function SettingsHome() {
 
   return (
     <SettingsScreen
-      title="Settings"
+      title={section ? SECTION_TITLE[section] : 'Settings'}
       overlay={
         sheet ??
         caloriesSheet ??
@@ -293,6 +324,8 @@ export function SettingsHome() {
         ) : null)
       }
     >
+      {/* The profile card: on the home, and at the top of Account (whose account it is) */}
+      {section && section !== 'account' ? null : (
       <Section>
         {/* The name card opens Profile (UI/UX deep dive #5): height, weights, basis and units, editable after setup */}
         <Pressable
@@ -318,7 +351,25 @@ export function SettingsHome() {
           {cached ? <Icon name="chevron_right" color={t.muted} /> : null}
         </Pressable>
       </Section>
+      )}
 
+      {section ? null : (
+        <Section>
+          {SECTIONS.map((k, i) => (
+            <Row
+              key={k}
+              testID={`settings-section-${k}`}
+              icon={SECTION_ICON[k]}
+              title={SECTION_TITLE[k]}
+              sub={SECTION_SUB[k]}
+              onPress={() => router.push(`/settings/${k}` as Href)}
+              last={i === SECTIONS.length - 1}
+            />
+          ))}
+        </Section>
+      )}
+
+      {section === 'account' ? (
       <Section>
         <Row
           testID="security-row"
@@ -328,7 +379,10 @@ export function SettingsHome() {
           last
         />
       </Section>
+      ) : null}
 
+      {section === 'targets' ? (
+      <>
       <Section title="Daily targets">
         <Row
           icon="local_fire_department"
@@ -376,16 +430,22 @@ export function SettingsHome() {
       {medicationRowShown(me && me !== 'offline' ? me.profile : null) ? (
         <MedicationRow db={db} profile={source as Record<string, unknown> | null} />
       ) : null}
+      </>
+      ) : null}
 
-      <Section title="Food">
-        <ComingSoonRow icon="bookmark" title="Saved meals" />
+      {section === 'food' ? (
+      // "Saved meals · Coming soon" is hidden until it ships (UX deep dive #8)
+      // The screen's title names it: no second "Food" over the rows
+      <Section>
         <HiddenRecipesRow />
         {foodProfileRowShown ? <FoodProfileRow /> : null}
         {foodIdeasRowShown ? <FoodIdeasRow db={db} /> : null}
         <Row icon="water_drop" title="Water" sub="Daily goal and your containers" onPress={() => router.push('/settings/water' as Href)} last />
       </Section>
+      ) : null}
 
-      <Section title="Gym">
+      {section === 'gym' ? (
+      <Section>
         <Row
           icon="fitness_center"
           title={gymsCopy['gyms.title']}
@@ -399,23 +459,23 @@ export function SettingsHome() {
         <BodyFigureRow />
         <MusicButtonsRow />
         <TickVibrateRow />
+        {/* How you check in at the gym ("Check in: key fob" on Move): a gym display choice, not a notification */}
         <CheckInReminderRow />
       </Section>
+      ) : null}
 
+      {section ? null : (
       <View style={{ gap: 8 }}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
           APPEARANCE
         </Text>
         <AppearancePicker />
       </View>
+      )}
 
-      <View style={{ gap: 8 }}>
-        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
-          REMINDERS
-        </Text>
-        <RemindersRows />
-      </View>
+      {section === 'reminders' ? <RemindersRows /> : null}
 
+      {section ? null : (
       <Section title="Connections">
         <HealthConnectRow />
         <Row
@@ -427,19 +487,24 @@ export function SettingsHome() {
           last
         />
       </Section>
+      )}
 
+      {section ? null : (
       <Section>
         <Row icon="info" title="About" onPress={() => router.push('/settings/about')} last={!devUnlocked} />
         {devUnlocked ? (
           <Row icon="code" title="Developer options" onPress={() => router.push('/settings/developer')} last />
         ) : null}
       </Section>
+      )}
 
+      {section === 'account' ? (
+      <>
       <Button variant="secondary" icon="logout" title="Sign out" onPress={askSignOut} />
 
       {/* Separated from the rest, in the usual colours: a calm, deliberate action. */}
       <View style={styles.danger}>
-        <Section title="Account">
+        <Section>
           <Row
             icon="person_remove"
             title="Delete account"
@@ -449,6 +514,8 @@ export function SettingsHome() {
           />
         </Section>
       </View>
+      </>
+      ) : null}
     </SettingsScreen>
   );
 }
