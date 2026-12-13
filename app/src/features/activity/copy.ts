@@ -39,6 +39,16 @@ export const activityCopy = {
   readsWhy: 'Nokaru can add heart rate, calories and distance from Health Connect to your workouts.',
   notifWhy: 'Your workout timer can show on your lock screen while you move.',
   moving: 'Moving time',
+  // A saved workout's summary (owner request 2026-12-07, new for sign-off): from Move's Recent
+  // workouts and History's day, like a gym session's review
+  summaryMoving: (min: number) => `${min} min moving`,
+  summaryPaused: (min: number) => `paused ${min} min`,
+  summaryNote: 'Note',
+  summaryMissing: "This workout isn't on this phone.",
+  summaryOpenHint: "Open this workout's summary",
+  feltEasy: 'Felt easy',
+  feltOk: 'Felt OK',
+  feltHard: 'Felt hard',
   summary: 'Workout done',
   feel: 'How did it feel?',
   feelEasy: 'Easy',

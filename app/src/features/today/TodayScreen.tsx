@@ -63,6 +63,8 @@ import { usePendingDelete } from './pendingDelete';
 import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
+import { logWeight } from '@/features/progress/logic';
+import { WeighInSheet } from '@/features/progress/WeighInSheet';
 import { WaterCard } from '@/features/water/WaterCard';
 import { recipeMeal } from '@/features/recipes/logic';
 import { RecentMeals } from '@/features/meal/RecentMeals';
@@ -72,6 +74,9 @@ import { useLocalDate, useTodayData } from './useTodayData';
 import { offerDue } from '@/features/targetsUpdate/model';
 import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { errorKind } from '@/features/meal/logSafe';
+
+/** The weight chip's hint: what a tap does (UX deep dive #4). */
+const WEIGH_IN_HINT = "Log today's weight";
 
 export function TodayScreen() {
   const { t } = useTheme();
@@ -196,6 +201,9 @@ export function TodayScreen() {
       value: trendKg != null ? bare(trendKg) : '—',
       spoken: trendKg != null ? formatWeight(trendKg, units) : '—',
       sub: `${unit} trend`,
+      // A tap opens a quick weigh-in (UX deep dive #4: two taps from Today, not three on Progress)
+      onPress: () => setWeighing(true),
+      accessibilityHint: WEIGH_IN_HINT,
     },
     {
       icon: 'flag',
@@ -335,6 +343,15 @@ export function TodayScreen() {
 
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
+  const [weighing, setWeighing] = useState(false);
+  const saveWeighIn = (kg: number) =>
+    logWeight(db, { weightKg: kg, tz, at: now() })
+      .then(() => {
+        setWeighing(false);
+        // A notice (nothing to undo here, as on Progress): the chip's trend updates with it
+        showToast(historyCopy['weighIn.saved'].replace('{day}', 'today'), null);
+      })
+      .catch((e: unknown) => console.warn('today: could not log the weigh-in', errorKind(e)));
   const unreachable = useSyncStatus((s) => s.unreachable);
   const banner = pickBanner({ expired, offline, unreachable, counts });
   const bannerEl = (
@@ -485,6 +502,15 @@ export function TodayScreen() {
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
       <FailedOpsSheet db={db} visible={sheet} onClose={() => setSheet(false)} />
+      <WeighInSheet
+        // A fresh sheet (empty field, no error) each time it opens
+        key={weighing ? 'open' : 'closed'}
+        visible={weighing}
+        title={historyCopy['weighIn.title'].replace('{day}', 'today')}
+        units={units}
+        onClose={() => setWeighing(false)}
+        onSave={saveWeighIn}
+      />
       {targetsSheet && targetsUpdate ? (
         <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
       ) : null}
