@@ -92,14 +92,14 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
 export const REPEAT_HEADER_SHORT_ABOVE = 1.1;
 
 /**
- * The gym day's header for a repeat: "Repeat · Session 12 · Dec 1", or "Repeat · Session 12" above
+ * The gym day's header for a repeat: "Repeat of Dec 1", or "Repeat" above
  * 1.1× text (`fontScale`), as other cover titles shed extras at large text. Null for a plan draft.
  */
 export function repeatHeader(d: Pick<GymDraft, 'repeat'>, fontScale = 1): string | null {
   if (!d.repeat) return null;
   return fontScale > REPEAT_HEADER_SHORT_ABOVE
-    ? fmt('gym.header.repeat.short', { n: d.repeat.sequenceNo })
-    : fmt('gym.header.repeat', { n: d.repeat.sequenceNo, date: shortDate(d.repeat.localDate) });
+    ? copy['gym.header.repeat.short']
+    : fmt('gym.header.repeat', { date: shortDate(d.repeat.localDate) });
 }
 
 /** A saved repeat's source as this phone knows it: its number and day. */
@@ -123,5 +123,5 @@ export function repeatSourceOf(db: Db, row: Pick<WorkoutSessionRow, 'repeatOf' |
  */
 export function savedRepeatTitle(row: Pick<WorkoutSessionRow, 'repeatOf' | 'routineId'>, source: RepeatSourceRef | null): string | null {
   if (sessionKind(row) !== 'repeat') return null;
-  return source ? fmt('gym.header.repeat', { n: source.sequenceNo, date: shortDate(source.localDate) }) : copy['gym.saved.repeat.unknown'];
+  return source ? fmt('gym.header.repeat', { date: shortDate(source.localDate) }) : copy['gym.saved.repeat.unknown'];
 }

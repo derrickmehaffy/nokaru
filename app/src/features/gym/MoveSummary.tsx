@@ -55,6 +55,7 @@ import { copy, fmt, plural } from './copy';
 import { EXTRA_MINUTES } from './extra';
 import { nextSequenceNo, useSessionsVersion } from './data';
 import { isOpenDraft, loadDraft } from './draft';
+import { sessionTitle } from './sessionTitle';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { PANE_GAP, PANE_PAD, paneLayout } from './paneLayout';
@@ -78,10 +79,10 @@ const walkMinutes = (s: WorkoutSessionRow): number | null =>
   s.sets.length === 0 && s.cardio.length > 0 ? s.cardio.reduce((a, c) => a + c.minutes, 0) : null;
 
 /**
- * The Recent workouts row for a gym session or a bonus walk: "Session 7 · Dec 2 · 42 min · 12 sets",
- * its minutes from start to end (none while it isn't finished). A repeat (gym-repeats.md) reads
- * "Repeat · Session 7 · Dec 2 · …": its source's number and its own day; "Repeat · Dec 2 · …" when
- * the source isn't on this phone (§3: no number).
+ * The Recent workouts row for a gym session or a bonus walk: "Full body · Week 3 · Dec 2 · 42 min ·
+ * 12 sets" (sessionTitle), its minutes from start to end (none while it isn't finished). A repeat
+ * (gym-repeats.md) reads "Repeat of Nov 28 · Dec 2 · …": its source's day and its own; "Repeat ·
+ * Dec 2 · …" when the source isn't on this phone (§3).
  */
 export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null = null): string {
   const min = walkMinutes(s);
@@ -89,12 +90,8 @@ export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null =
     const walk = s.cardio.some((c) => c.kind === 'incline_walk');
     return fmt(walk ? 'move.recent.walk' : 'move.recent.finisher', { date: shortDate(s.localDate), min });
   }
-  const title =
-    sessionKind(s) !== 'repeat'
-      ? fmt('move.recent.session', { n: s.sequenceNo })
-      : source
-        ? fmt('move.recent.repeatOf', { n: source.sequenceNo })
-        : copy['move.recent.repeatUnknown'];
+  // Its name, never its number (deep dive #3, QA 1 on #750): "Full body · Week 3", "Repeat of Dec 1"
+  const title = sessionTitle(s, { source });
   const parts = [title, shortDate(s.localDate)];
   const minutes = sessionMinutes(s.startedAt, s.endedAt);
   if (minutes !== null) parts.push(fmt('move.recent.min', { min: minutes }));
@@ -288,7 +285,7 @@ export function MoveSummary({
   const { t } = useTheme();
   const readiness = useReadiness();
   const today = useProfileToday();
-  const { next, draft, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
+  const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
   const units = useProfile((p) => p.profile?.units) ?? 'imperial';
   // Recent workouts: gym sessions with their gym and a repeat's source, and ad-hoc workouts
   const recent = useMemo(
@@ -391,7 +388,7 @@ export function MoveSummary({
     main = (
       <>
         <Text testID="move-next" style={[title, { color: t.text }]}>
-          {fmt('move.next.card', { n: next, w: weekLabel(next) })}
+          {fmt('move.next.card', { w: weekLabel(next) })}
         </Text>
         <GymChip
           text={chipText}
@@ -404,11 +401,8 @@ export function MoveSummary({
           testID="move-start"
           primary
           label={
-            resuming
-              ? draft?.repeat
-                ? fmt('move.resume.repeat', { n: draft.repeat.sequenceNo })
-                : fmt('move.resume', { n: next })
-              : copy['move.start']
+            // "Resume workout", a repeat too (deep dive #3: the number meant nothing)
+            resuming ? copy['move.resume'] : copy['move.start']
           }
           onPress={onStart}
         />

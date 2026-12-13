@@ -133,13 +133,13 @@ import { PlatesSheet } from './PlatesSheet';
 import {
   formatClock,
   formatWeight,
-  weekLabel,
   spokenUnit,
   spokenWeight,
   stepWeight,
   weightStep,
   weightStepText,
 } from './plan';
+import { sessionTitle } from './sessionTitle';
 import { estimateMinutes, rowWeight, startInputs } from './preview';
 import { firstTimeLine, hintLine, lastLine, lastLineFit } from './progress';
 import { MEASURE_WIDTH } from './lineFit';
@@ -1455,8 +1455,8 @@ function GymDay({
   const headerText =
     repeatHeader(draft, fontScale) ??
     (week === 1
-      ? fmt('gym.header.week1', { n: draft.sequenceNo })
-      : fmt('gym.header', { n: draft.sequenceNo, w: weekLabel(draft.sequenceNo) }));
+      ? copy['gym.header.week1']
+      : sessionTitle(draft));
 
   // The session's gym: in the scrolling content, so large text never grows the fixed header. Once a
   // set is logged the gym is fixed; from the next visit it's named in the header instead (gym
