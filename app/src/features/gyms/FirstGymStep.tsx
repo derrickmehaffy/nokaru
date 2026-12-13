@@ -9,7 +9,7 @@
  * way (a restart) keeps it pending, and it shows again (firstRun.ts).
  *
  * No mockup: built to brief §1.1 and §2.1 with the Setup4 layout. It scrolls at large font
- * sizes, and the two buttons wrap onto their own rows rather than squeeze their words.
+ * sizes. Continue sits above Skip for now, each on its own full-width row.
  */
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -27,8 +27,8 @@ import { markFirstGymAsked } from './firstRun';
 import { PresetCards } from './PresetCards';
 import { PRESET_LABELS } from './summary';
 
-/** Both actions: the same height and share of the row, so Skip is as prominent as Continue. */
-const ACTION = { minHeight: 64, flexGrow: 1, flexBasis: 160, borderWidth: 1 } as const;
+/** Both actions: the same height and full width, so Skip is as prominent as Continue. */
+const ACTION = { minHeight: 64, alignSelf: 'stretch', borderWidth: 1 } as const;
 
 export function FirstGymStep({ db, onDone }: { db: Db; onDone: () => void }) {
   const { t } = useTheme();
@@ -60,19 +60,20 @@ export function FirstGymStep({ db, onDone }: { db: Db; onDone: () => void }) {
         </Text>
         <Text style={[body, { color: t.muted }]}>{gymsCopy['gyms.firstRun.body']}</Text>
         <PresetCards value={preset} onChange={setPreset} />
+        {/* Continue first, Skip under it (UI/UX deep dive): the next step reads first at any size */}
         <View testID="first-gym-actions" style={styles.actions}>
-          <GymButton
-            testID="first-gym-skip"
-            label={gymsCopy['gyms.firstRun.skip']}
-            onPress={skip}
-            style={{ ...ACTION, borderColor: t.border }}
-          />
           <GymButton
             testID="first-gym-continue"
             primary
             label={copy['ready.continue']}
             onPress={save}
             style={{ ...ACTION, borderColor: t.accent }}
+          />
+          <GymButton
+            testID="first-gym-skip"
+            label={gymsCopy['gyms.firstRun.skip']}
+            onPress={skip}
+            style={{ ...ACTION, borderColor: t.border }}
           />
         </View>
       </ScrollView>
@@ -82,5 +83,5 @@ export function FirstGymStep({ db, onDone }: { db: Db; onDone: () => void }) {
 
 const styles = StyleSheet.create({
   content: { padding: 20, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 },
+  actions: { flexDirection: 'column', gap: 12, marginTop: 8 },
 });

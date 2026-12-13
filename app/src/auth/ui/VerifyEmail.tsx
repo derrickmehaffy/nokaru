@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { EmailChangeLink } from '../../features/security/EmailChangeLink';
-import { emailLinkInfo } from '../../features/security/emailLink';
+import { decodeEmailLinkPayload, emailLinkInfo } from '../../features/security/emailLink';
 import { AuthError, resendVerification, verifyEmail, type AuthErrorKind } from '../client';
 import { looksLikeEmail } from '../password';
 import { useAuth } from '../state';
@@ -14,7 +14,8 @@ import { AuthScreen, Banner, BrandMark, Button, Field, TextLink, Title } from '.
  * The verification link target. Works signed out (the gate lets these routes
  * through). Nothing is called until "Verify email" is tapped (SEC-019).
  * 200 → remember "email verified" and let the gate route (sign-in when signed out); verifying never signs anyone in, and the app holds no
- * password to sign in with. 401 INVALID_TOKEN → expired copy with a resend.
+ * password to sign in with. Signed out, sign-in opens with the link's address already typed (UI/UX
+ * deep dive): read from the token for display only, like the rest of this screen (SEC-019). 401 INVALID_TOKEN → expired copy with a resend.
  */
 export default function VerifyEmail() {
   const { token } = useLocalSearchParams<{ token?: string }>();
@@ -46,7 +47,9 @@ function SignUpVerifyEmail({ token }: { token?: string }) {
       () => {
         if (!live) return;
         useAuth.setState({ notice: 'emailVerified' });
-        router.replace('/');
+        const email = verifiedEmailOf(token);
+        if (email && useAuth.getState().status === 'signedOut') router.replace({ pathname: '/login', params: { email } });
+        else router.replace('/');
       },
       (e: unknown) => {
         if (live) setError(e instanceof AuthError ? e.kind : 'server');
@@ -108,4 +111,10 @@ function SignUpVerifyEmail({ token }: { token?: string }) {
       ) : null}
     </AuthScreen>
   );
+}
+
+/** The address a sign-up link was sent to, for prefilling sign-in only; null when it isn't one. */
+export function verifiedEmailOf(token: string | null | undefined): string | null {
+  const email = decodeEmailLinkPayload(token)?.email;
+  return typeof email === 'string' && looksLikeEmail(email) ? email.trim() : null;
 }
