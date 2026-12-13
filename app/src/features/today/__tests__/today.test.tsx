@@ -900,7 +900,7 @@ describe("a weigh-in from Today's weight chip (UX deep dive #4)", () => {
     const sheet = screen.getByTestId('weigh-in-sheet');
     await fireEvent.changeText(within(sheet).getByLabelText('Weight in pounds'), '9');
     await fireEvent.press(within(sheet).getByRole('button', { name: 'Save' }));
-    expect(within(sheet).getByText('Enter a weight like 214.6.')).toBeOnTheScreen();
+    expect(within(sheet).getByText('Enter a weight like 150.2.')).toBeOnTheScreen();
     expect(weighIns()).toEqual([]);
   });
 

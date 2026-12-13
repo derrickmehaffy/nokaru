@@ -39,13 +39,23 @@ export function WeighInSheet({
     if (saving.current) return;
     const kg = parseWeight(text, units);
     if (kg == null) {
-      setError(hfmt('weighIn.invalid', { example: units === 'imperial' ? '214.6' : '97.3' }));
+      setError(hfmt('weighIn.invalid', { example: units === 'imperial' ? '150.2' : '68.1' }));
       return;
     }
     saving.current = true;
-    void Promise.resolve(onSave(kg)).finally(() => {
-      saving.current = false;
-    });
+    // Freed however the save ends: a promise that settles, a host that throws at once, or a
+    // rejection the host didn't catch (which would otherwise go unhandled)
+    let done: Promise<unknown>;
+    try {
+      done = Promise.resolve(onSave(kg));
+    } catch {
+      done = Promise.resolve();
+    }
+    void done
+      .catch(() => undefined)
+      .finally(() => {
+        saving.current = false;
+      });
   };
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
