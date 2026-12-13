@@ -282,6 +282,9 @@ describe('⋯ › Turn off warm-up sets (UI/UX deep dive #2)', () => {
     const ask = screen.getByTestId('warmup-menu-leg-press-panel');
     expect(within(ask).getByRole('button', { name: copy['warmups.off.session'] })).toBeOnTheScreen();
     expect(within(ask).getByRole('button', { name: copy['warmups.off.always'] })).toBeOnTheScreen();
+    // What each choice does is shown, not only spoken: Always changes a Settings switch (QA 1)
+    expect(within(ask).getByText(copy['warmups.off.always.hint'])).toBeOnTheScreen();
+    expect(within(ask).getByText(copy['warmups.off.session.hint'])).toBeOnTheScreen();
     return ask;
   };
 

@@ -29,8 +29,25 @@ export function labelSlop(height: number | null): { top: number; bottom: number 
   return { top: half, bottom: half };
 }
 
-/** One ⋯ menu row: icon and words, a 56 dp target. */
-export function MenuItem({ testID, icon, text, hint, onPress }: { testID: string; icon: string; text: string; hint: string; onPress: () => void }) {
+/**
+ * One ⋯ menu row: icon and words, a 56 dp target. `showHint` also shows the hint under the words, for
+ * a choice whose effect must be seen, not only heard ("Always" turns a Settings switch off: QA 1).
+ */
+export function MenuItem({
+  testID,
+  icon,
+  text,
+  hint,
+  onPress,
+  showHint = false,
+}: {
+  testID: string;
+  icon: string;
+  text: string;
+  hint: string;
+  onPress: () => void;
+  showHint?: boolean;
+}) {
   const { t } = useTheme();
   return (
     <Pressable
@@ -53,7 +70,16 @@ export function MenuItem({ testID, icon, text, hint, onPress }: { testID: string
       })}
     >
       <Icon name={icon} size={22} color={t.text} />
-      <Text style={[title, { color: t.text, flexShrink: 1 }]}>{text}</Text>
+      {showHint ? (
+        <View style={{ flexShrink: 1, gap: 2 }}>
+          <Text style={[title, { color: t.text }]}>{text}</Text>
+          <Text testID={`${testID}-hint`} style={[label, { color: t.muted }]}>
+            {hint}
+          </Text>
+        </View>
+      ) : (
+        <Text style={[title, { color: t.text, flexShrink: 1 }]}>{text}</Text>
+      )}
     </Pressable>
   );
 }

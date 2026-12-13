@@ -1836,6 +1836,7 @@ function GymDay({
             icon="event_available"
             text={copy['warmups.off.session']}
             hint={copy['warmups.off.session.hint']}
+            showHint
             onPress={() => warmupsOff(false)}
           />
           <MenuItem
@@ -1843,6 +1844,7 @@ function GymDay({
             icon="block"
             text={copy['warmups.off.always']}
             hint={copy['warmups.off.always.hint']}
+            showHint
             onPress={() => warmupsOff(true)}
           />
           <GymButton testID={`warmup-menu-close-${warmupMenuFor}`} label={copy['lift.more.close']} onPress={closeWarmupMenu} />
