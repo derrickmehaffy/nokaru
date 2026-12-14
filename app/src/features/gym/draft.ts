@@ -434,6 +434,12 @@ export interface RepeatPlan {
    * ('same' gives each working set its own). Absent in drafts from before per-set weights.
    */
   setWeights?: Record<string, { weights: number[]; unit: WeightUnit }>;
+  /**
+   * The lifts added to that session (lift library) with a done working set, in the order saved, each
+   * with its working-set count: a repeat adds them again (PM call 1). Read only as the repeat is
+   * built; absent before the lift library and with none.
+   */
+  added?: { id: string; sets: number }[];
 }
 
 export interface StartNow {
@@ -864,7 +870,17 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
   const sets: Partial<Record<SlotId, number>> = {};
   const byVariant = new Map<string, WorkoutSet[]>();
   const order: SlotId[] = [];
+  const added: { id: string; sets: number }[] = [];
   for (const set of source.sets ?? []) {
+    // An added lift (a catalogue id that isn't a slot; never a swap), with a done working set
+    if (!(SLOTS as readonly string[]).includes(set.exerciseId) && isCatalogLift(set.exerciseId)) {
+      if (!(source.sets ?? []).some((x) => x.exerciseId === set.exerciseId && x.done && !x.warmup)) continue;
+      let a = added.find((x) => x.id === set.exerciseId);
+      if (!a) added.push((a = { id: set.exerciseId, sets: 0 }));
+      if (!set.warmup) a.sets += 1;
+      byVariant.set(set.exerciseId, [...(byVariant.get(set.exerciseId) ?? []), set]);
+      continue;
+    }
     const slot = set.exerciseId as SlotId;
     if (!done.has(slot)) continue;
     if (!order.includes(slot)) order.push(slot);
@@ -888,7 +904,10 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     setWeights[key] = { weights: working.map((x) => (x.unit === top.unit ? x.weight : top.weight)), unit: top.unit };
   }
   for (const slot of SLOTS as readonly SlotId[]) if (!order.includes(slot)) order.push(slot);
-  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights }, order };
+  return {
+    plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights, ...(added.length > 0 ? { added } : {}) },
+    order,
+  };
 }
 
 /**
@@ -910,6 +929,12 @@ export function createRepeatDraft(args: {
   gym: GymRow | null;
   last: Record<string, LastWeight>;
   holdIncrease?: boolean;
+  /**
+   * Lift library, only while the server takes added lifts: the repeated session's added lifts come
+   * again (`withAdded`), then the user's kept lifts not already there (`kept`). Absent: neither.
+   */
+  withAdded?: boolean;
+  kept?: readonly string[];
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
   const hold = args.holdIncrease === true;
@@ -929,7 +954,7 @@ export function createRepeatDraft(args: {
   // session; a skipped slot then keeps its program place).
   const done = order.filter((s) => plan.picks[s] !== undefined);
   const inProgramOrder = done.every((s, i) => i === 0 || SLOTS.indexOf(done[i - 1]) < SLOTS.indexOf(s));
-  return {
+  const draft: GymDraft = {
     v: 2,
     clientId: args.clientId,
     sequenceNo: args.sequenceNo,
@@ -948,6 +973,25 @@ export function createRepeatDraft(args: {
     repeatOf: args.source.clientId,
     repeat: plan,
   };
+  if (!args.withAdded) return draft;
+  // Its added lifts again: that session's working-set count, the weight by the fill (repeatWeight);
+  // one this gym can't do is "Not set up" (skipped unless set up or done anyway)
+  let out = draft;
+  for (const a of plan.added ?? []) {
+    out = addLift(out, a.id, { notSetUp: !canDo(equipment, a.id), last: args.last });
+    const info = liftInfo(a.id);
+    const w = repeatWeight(plan, args.last, a.id, hold);
+    out = updateAdded(out, a.id, (x) => ({
+      ...x,
+      weightText: w.weightText,
+      unit: w.unit ?? x.unit,
+      sets: [
+        ...x.sets.filter((s) => s.warmup),
+        ...Array.from({ length: Math.max(1, a.sets) }, (_, i) => ({ setIndex: i + 1, warmup: false, reps: info ? defaultReps(info) : 10, done: false })),
+      ],
+    }));
+  }
+  return withKept(out, args.kept ?? [], args.last);
 }
 
 /** Whether a slot has a set ticked done: it then never changes exercise, loses sets or re-picks. */

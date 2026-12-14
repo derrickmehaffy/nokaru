@@ -9,6 +9,8 @@
  * (buildRepeatDraft) once the readiness gate has passed, exactly where a plan session's draft is
  * built (initDraft), so the readiness check, its hold and the stop signs run as for a plan session.
  */
+import { serverHasLiftLibrary } from '@/features/appConfig/appConfig';
+import { liveKeptLifts } from './keptLifts';
 import { router } from 'expo-router';
 import { sessionKind } from '@nokaru/shared';
 
@@ -84,7 +86,17 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
   const { lastAt: _byGym, lastUsed: _lastUsed, sequenceNo: next, ...inputs } = startInputs(db, now);
   const sequenceNo = next - 1;
   if (sequenceNo < 1) return null;
-  return createRepeatDraft({ source: source!, fill: req.fill, clientId: newId(), sequenceNo, ...inputs });
+  // Lift library: added and kept lifts only while the server takes them (`slots` never reach one without)
+  const library = serverHasLiftLibrary();
+  return createRepeatDraft({
+    source: source!,
+    fill: req.fill,
+    clientId: newId(),
+    sequenceNo,
+    ...inputs,
+    withAdded: library,
+    kept: library ? liveKeptLifts(db).map((r) => r.exerciseId) : [],
+  });
 }
 
 /** Above this font scale the repeat header drops its date, so it stays one line on the cover (PM). 1.1, not
