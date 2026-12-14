@@ -713,18 +713,34 @@ function voiceSkipped(view: View): Set<string> {
 }
 
 /**
- * The working sets left (§4): the projected queue's, warm-ups aside, plus every undone working set
- * of a lift a voice skip took out, so "skip each lift, then end" still has sets left.
+ * The working sets left (§4), warm-ups aside: the projected queue's, plus every undone working set
+ * the snapshot's `exercises` lists. That covers a lift the phone holds out of `queue` (an added
+ * barbell lift waiting on its tier note, App 1 on #790) and a lift a voice skip took out, so "skip
+ * each lift, then end" still has sets left. Left out: a lift the phone skipped or can't set up
+ * (`skipped`, `notSetUp`), a set a pending `set_done` ticks, and an added lift whose latest add has
+ * an undo, while none of its sets is done.
  */
 function workingSetsLeft(view: View): number {
-  const queued = view.queue.filter((r) => !detailOf(view.snapshot, r).warmup);
-  const skipped = voiceSkipped(view);
-  let left = queued.length;
+  const key = (exerciseId: string, setIndex: number) => `${exerciseId}#${setIndex}`;
+  const left = new Set(view.queue.filter((r) => !detailOf(view.snapshot, r).warmup).map((r) => key(r.exerciseId, r.setIndex)));
+  const undone = undoneIn(view.rows);
+  const ticked = new Set(view.pending.filter((r) => r.kind === 'set_done' && r.exerciseId && r.setIndex !== null).map((r) => key(r.exerciseId as string, Number(r.setIndex))));
+  // An added lift stops counting only when its latest add has an undo (a later add puts it back,
+  // Security on #793) and nothing of it is ticked: the phone refuses that undo once any set, warm-ups
+  // included, is done (App 1 on #793)
+  const latestAdd = new Map<string, CommandRow>();
+  for (const r of view.rows) if (r.kind === 'add_lift' && r.addExercise && r.status !== 'refused') latestAdd.set(r.addExercise, r);
+  const unadded = new Set([...latestAdd].filter(([, r]) => undone.has(r.clientId)).map(([id]) => id));
+  const voiceSkips = voiceSkipped(view);
   for (const ex of view.snapshot.exercises) {
-    if (!skipped.has(ex.exerciseId)) continue;
-    for (const set of ex.sets) if (!set.warmup && !set.done && !queued.some((q) => q.exerciseId === ex.exerciseId && q.setIndex === set.setIndex)) left++;
+    if (unadded.has(ex.exerciseId) && !ex.sets.some((x) => x.done)) continue;
+    if ((ex.skipped || ex.notSetUp) && !voiceSkips.has(ex.exerciseId)) continue;
+    for (const set of ex.sets) {
+      const k = key(ex.exerciseId, set.setIndex);
+      if (!set.warmup && !set.done && !ticked.has(k)) left.add(k);
+    }
   }
-  return left;
+  return left.size;
 }
 
 /** `end_workout` (§4): refused while working sets are left; with none left, asked first, then `finish`. */

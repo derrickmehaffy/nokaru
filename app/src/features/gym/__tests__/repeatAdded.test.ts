@@ -5,7 +5,8 @@
  */
 import { PRESETS, SLOTS } from '@nokaru/shared';
 
-import { addLift, createDraft, createRepeatDraft, doAddedAnyway, repeatPlanOf, toSessionInput, updateAdded, type GymDraft } from '../draft';
+import { addLift, createDraft, createRepeatDraft, doAddedAnyway, repeatPlanOf, skipAddedLift, toSessionInput, updateAdded, type GymDraft } from '../draft';
+import { estimateMinutes, MIN_PER_LIFT, MIN_PER_SET, MIN_PER_WARMUP_SET } from '../preview';
 import type { SlotId } from '../library';
 import type { WorkoutSessionRow } from '../schema';
 
@@ -79,5 +80,20 @@ describe('createRepeatDraft with added lifts', () => {
     const d = doAddedAnyway(repeat(), DEADLIFT);
     const ticked = updateAdded(d, DEADLIFT, (a) => ({ ...a, sets: a.sets.map((s) => (s.warmup ? s : { ...s, done: true, doneAt: T + 5 })) }));
     expect(toSessionInput(ticked, T + 3600_000).slots).toEqual([{ exerciseId: DEADLIFT, added: true, outcome: 'done', order: 1 }]);
+  });
+});
+
+describe('the time estimate counts added lifts (QA 1 on #794)', () => {
+  it('an added lift adds its sets and a changeover; a skipped one adds nothing', () => {
+    const base = createDraft({ clientId: 'c0000000-0000-4000-8000-0000000000f1', sequenceNo: 4, localDate: '2026-11-29', now: T, gym: null, lastUsed: NO_LAST_USED, last: {} });
+    const plus = addLift(base, 'db-row');
+    const working = plus.added![0].sets.filter((s) => !s.warmup).length;
+    const warm = plus.added![0].sets.length - working;
+    // Unrounded, the difference is exactly the added lift's time; rounded to 5 it never goes down
+    expect(estimateMinutes(plus)).toBeGreaterThanOrEqual(estimateMinutes(base));
+    const exact = working * MIN_PER_SET + warm * MIN_PER_WARMUP_SET + MIN_PER_LIFT;
+    expect(exact).toBeGreaterThanOrEqual(5);
+    expect(estimateMinutes(plus)).toBeGreaterThan(estimateMinutes(base));
+    expect(estimateMinutes(skipAddedLift(plus, 'db-row', true))).toBe(estimateMinutes(base));
   });
 });

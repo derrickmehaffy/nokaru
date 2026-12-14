@@ -1732,3 +1732,12 @@ export function markTierNoted(d: GymDraft, id: string): GymDraft {
   if (d.tierNoted?.includes(id)) return d;
   return { ...d, tierNoted: [...(d.tierNoted ?? []), id] };
 }
+
+/**
+ * A plan lift the repeated session didn't do (not in the repeat's picks): "Do this again" means what
+ * you did (the PM, after QA 1 on #791), so the gym day leaves it out entirely, no row. A lift that was
+ * done but isn't possible at today's gym is still shown ("not possible here · Change equipment").
+ */
+export function leftOutOfRepeat(d: Pick<GymDraft, 'repeat'>, slot: SlotId): boolean {
+  return d.repeat !== undefined && d.repeat.picks[slot] === undefined;
+}

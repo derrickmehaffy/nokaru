@@ -20,6 +20,7 @@ import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setIdSource } from '@/data/ids';
 import { setDbChangeSource } from '@/data/live';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { resetSyncRuntime } from '@/data/sync';
 import { useGymChoice } from '@/state/gymChoice';
 import { useNetwork } from '@/state/network';
@@ -216,6 +217,34 @@ describe('the review’s Do this again', () => {
     expect(d.exercises['chest-press' as SlotId].exercise).toBe('db-bench');
     expect(d.exercises['leg-press' as SlotId].sets.filter((s) => !s.warmup)).toHaveLength(2);
     expect(nextSequenceNo(db)).toBe(before);
+  });
+
+  it('the plan lifts that session didn’t do are left out, no row at all; the header counts what’s in it (the PM, after QA 1 on #791)', async () => {
+    await openReview(UUID(2));
+    await fireEvent.press(screen.getByTestId('repeat-open'));
+    await fireEvent.press(screen.getByTestId('repeat-fill-next'));
+    await screen.findByTestId('gym-day');
+    for (const slot of ['seated-row', 'lat-pulldown', 'shoulder-press', 'seated-leg-curl']) {
+      expect(screen.queryByTestId(`skipped-${slot}`)).toBeNull();
+      expect(screen.queryByTestId(`row-${slot}`)).toBeNull();
+    }
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent('2 lifts', { exact: false });
+  });
+
+  it('a session of added lifts only repeats as just those lifts: no plan rows, the header counts them (QA 1 on #791)', async () => {
+    useAppConfig.setState({ liftLibrary: true });
+    try {
+      saveSession(db, session(5, [set('db-row', 1), set('db-row', 2)], { slots: [{ exerciseId: 'db-row', added: true, outcome: 'done', order: 1 }] }));
+      const d = buildRepeatDraft(db, { clientId: UUID(5), fill: 'next' }, NOW)!;
+      expect(d.added?.map((a) => a.id)).toEqual(['db-row']);
+      saveDraft(d);
+      await renderRouter(routes, { initialUrl: '/gym/day' });
+      await screen.findByTestId('gym-day');
+      expect(screen.queryAllByTestId(/^skipped-/)).toHaveLength(0);
+      expect(screen.getByTestId('gym-header-sub')).toHaveTextContent('1 lift', { exact: false });
+    } finally {
+      useAppConfig.setState({ liftLibrary: false });
+    }
   });
 
   it('Same as last time pre-fills that session’s weights', async () => {

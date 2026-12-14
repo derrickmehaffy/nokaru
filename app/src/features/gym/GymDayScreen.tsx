@@ -78,6 +78,7 @@ import {
   lighterChanges,
   setLighter,
   onDraftGymRekeyed,
+  leftOutOfRepeat,
   possibleSlots,
   requiredSetLeft,
   requiredWorkingLeft,
@@ -973,7 +974,8 @@ function GymDay({
     : draft.gymClientId
       ? gymLabelText(gymRefLabel(db, draft.gymClientId))
       : gymsCopy['gyms.none.label'];
-  const lifts = possibleSlots(draft).length;
+  // Every lift in today's session: the plan's done here and the added ones (a repeat's included)
+  const lifts = possibleSlots(draft).length + liveAdded(draft).length;
   // The warm-up and finisher follow this session's snapshot (brief §3.5).
   const cardio = cardioFor(draft);
   const warmupSets = warmupSetsLine(draft);
@@ -1335,7 +1337,8 @@ function GymDay({
       minutes: Math.max(1, Math.round((n - Date.parse(d.startedAt)) / 60_000)),
       sets: doneSetCount(d),
       warmups: doneWarmupCount(d),
-      skipped: SLOT_EXERCISES.length - possibleSlots(d).length,
+      // A repeat's left-out lifts weren't skipped today: they were never in it
+      skipped: SLOT_EXERCISES.filter((e) => !possibleSlots(d).includes(e.slot) && !leftOutOfRepeat(d, e.slot)).length,
       clientId: d.clientId,
     });
     // Last, after all of the save's cleanup: the host may leave for the session's review
@@ -1540,7 +1543,8 @@ function GymDay({
   }
 
   // Gym density A: the user's pick while it's still done this session, else the current exercise.
-  const order = slotOrder(draft);
+  // The day's order, without a repeat's plan lifts it didn't do (leftOutOfRepeat: no row at all)
+  const order = slotOrder(draft).filter((s) => !leftOutOfRepeat(draft, s));
   const open = possibleSlots(draft);
   const current = activeSlot(draft);
   // Added lifts (lift library): the one the user opened, else, once no plan lift is left, the first
