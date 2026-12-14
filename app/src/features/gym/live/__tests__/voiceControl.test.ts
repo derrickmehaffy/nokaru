@@ -71,6 +71,25 @@ describe('skip_lift (§5)', () => {
     expect(out.draft.exercises['leg-press']).toEqual(warm.exercises['leg-press']);
   });
 
+  it('an added lift with a done set (a warm-up too) is never skipped: its done sets would be lost (QA 1 on #792)', () => {
+    const d = addedUp('db-row');
+    const a = d.added![0];
+    const ticked: GymDraft = { ...d, added: [{ ...a, sets: toggleSetDone(a.sets, 0, T0 + 60_000) }] };
+    expect(currentLift(ticked)).toBe('db-row');
+    const out = applyLiveCommands(ticked, [skipCmd(1, 'db-row')], ctx);
+    expect(resultOf(out, 1)).toEqual(refused('changed'));
+    expect(out.draft.added).toEqual(ticked.added);
+  });
+
+  it('an undo is refused once the skipped slot has sets again (QA 1 on #792)', () => {
+    const out = applyLiveCommands(liveDraft(), [skipCmd(1, 'leg-press')], ctx);
+    const x = out.draft.exercises['leg-press'];
+    const refilled: GymDraft = { ...out.draft, exercises: { ...out.draft.exercises, 'leg-press': { ...x, sets: [{ setIndex: 1, warmup: false, reps: 10, done: false }] } } };
+    const back = applyLiveCommands(refilled, [undoCmd(2, uuid(1))], ctx);
+    expect(resultOf(back, 2)).toEqual(refused('changed'));
+    expect(back.draft.exercises['leg-press']).toEqual(refilled.exercises['leg-press']);
+  });
+
   it('skips an added lift (skipAddedLift on), and its undo un-skips it', () => {
     const d = addedUp('db-row');
     expect(currentLift(d)).toBe('db-row');
