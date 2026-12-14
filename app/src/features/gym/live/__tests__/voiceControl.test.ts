@@ -211,6 +211,14 @@ describe('add_lift (§7)', () => {
     expect(resultOf(applyLiveCommands(liveDraft(), [addLiftCmd(1, 'not-a-lift')], ctx), 1)).toEqual(refused('invalid'));
   });
 
+  it('a second undo of an add already undone leaves a lift added again since (QA 3 on #792)', () => {
+    const first = applyLiveCommands(liveDraft(), [addLiftCmd(1, 'db-row'), undoCmd(2, uuid(1)), addLiftCmd(3, 'db-row')], ctx);
+    expect(first.draft.added?.map((a) => a.id)).toEqual(['db-row']);
+    const again = applyLiveCommands(first.draft, [undoCmd(4, uuid(1))], ctx);
+    expect(resultOf(again, 4)).toEqual(applied);
+    expect(again.draft.added).toEqual(first.draft.added);
+  });
+
   it('its undo removes the lift before any set is ticked; after a tick it is refused; add, undo, add again', () => {
     const out = applyLiveCommands(liveDraft(), [addLiftCmd(1, 'db-row')], ctx);
     const undone = applyLiveCommands(out.draft, [undoCmd(2, uuid(1))], ctx);
