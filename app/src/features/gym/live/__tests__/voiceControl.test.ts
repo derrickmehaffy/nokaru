@@ -265,6 +265,22 @@ describe('finish (§4)', () => {
     expect(applyLiveCommands(allDone(back), [finishCmd(4)], ctx).finished).toBe(true);
   });
 
+  it('a voice-skipped slot brought back another way (a swap re-pick) counts as usual: done, the workout ends (Security on #792)', () => {
+    const d0 = allDone(liveDraft());
+    const sp = liveDraft().exercises['shoulder-press'];
+    const d = stampLiveKeys({ ...d0, exercises: { ...d0.exercises, 'shoulder-press': sp } });
+    const skipped = applyLiveCommands(d, [skipCmd(1, 'shoulder-press')], ctx).draft;
+    // Back on the phone as a swap with fresh sets (a re-pick that rebuilds the slot), not by undo: the skip stays applied
+    const back: GymDraft = stampLiveKeys({ ...skipped, exercises: { ...skipped.exercises, 'shoulder-press': { ...sp, exercise: 'db-shoulder-press', status: 'swap' } } });
+    expect(back.exercises['shoulder-press'].sets.some((x) => !x.done && !x.warmup)).toBe(true);
+    expect(back.exercises['shoulder-press'].skippedForSession).toBeUndefined();
+    expect(back.live?.skips?.[uuid(1)]?.undone).toBeUndefined();
+    // Not done yet: refused by its own sets (setsLeft)
+    expect(resultOf(applyLiveCommands(back, [finishCmd(2)], ctx), 2)).toEqual(refused('changed'));
+    // Done: it ends
+    expect(applyLiveCommands(allDone(back), [finishCmd(3)], ctx).finished).toBe(true);
+  });
+
   it('the same with an added lift skipped by voice', () => {
     const d = addedUp('db-row');
     const skipped = applyLiveCommands(d, [skipCmd(1, 'db-row')], ctx);
