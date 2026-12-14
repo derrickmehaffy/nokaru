@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, fonts, label, sectionLabel, title } from '@/theme/type';
+import { body, caption, fonts, label, sectionLabel, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt, stopSignKeys, type CopyKey } from './copy';
 
@@ -312,15 +312,22 @@ export function StopSignsIconButton({ hint }: { hint?: string } = {}) {
         accessibilityHint={hint}
         onPress={() => setOpen(true)}
         style={{
-          width: GYM_TARGET,
-          height: GYM_TARGET,
-          borderRadius: radii.full,
+          minWidth: GYM_TARGET,
+          minHeight: GYM_TARGET,
+          paddingHorizontal: 6,
+          paddingVertical: 4,
+          borderRadius: radii.md,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: t.surface2,
         }}
       >
-        <Icon name="health_and_safety" color={t.text} />
+        <Icon name="health_and_safety" size={20} color={t.text} />
+        {/* Labelled, not a bare shield (deep dive, small gym items): the gym day's one fixed stop-signs
+            entry, so it never scrolls away mid-set. Capped so it stays beside End workout. */}
+        <Text testID="stop-signs-button-label" maxFontSizeMultiplier={1.3} style={[caption, { color: t.text, textAlign: 'center' }]}>
+          {copy['stop.open']}
+        </Text>
       </Pressable>
       <StopSignsSheet open={open} onClose={() => setOpen(false)} />
     </>

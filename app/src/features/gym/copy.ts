@@ -90,6 +90,11 @@ export const copy = {
   'lift.warmupSet': 'Warm-up set',
   'lift.weight': 'Weight · {unit}',
   'lift.reps': 'Reps',
+  // App copy, new for sign-off (deep dive, small gym items): the reps − / + buttons, spoken with the
+  // lift and the count ("Leg press, Set 2, 10 reps. Fewer reps").
+  'lift.reps.down.a11y': '{machine}, {set}, {reps} reps. Fewer reps',
+  // App copy, new for sign-off
+  'lift.reps.up.a11y': '{machine}, {set}, {reps} reps. More reps',
   'lift.done': 'Done',
   'lift.notDone': 'Not done',
   'lift.finish': 'End workout',

@@ -153,7 +153,6 @@ import {
   Muted,
   Stepper,
   StopSignsIconButton,
-  StopSignsRow,
   StopSignsSheet,
 } from './ui';
 import { useProfileToday } from './profileDate';
@@ -1466,11 +1465,12 @@ function GymDay({
   //
   // Task COVER: one compact strip at the top of the list instead of the header's second line, the
   // gym pill and the three-line stop-signs row: the session line and the gym (small inline text) on
-  // the left, the stop-signs link on the right (the full list one tap away, unchanged).
+  // the left. The stop signs are the top bar's labelled button, which never scrolls away (the
+  // strip's link went in the deep dive: one fixed entry).
   const gymSection = (
     <View testID="gym-strip" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 }}>
       {/* At large text it takes the whole line (a width, not a basis: on the device a 100% basis
-          shrank beside the link instead of wrapping) and the link goes under it. */}
+          shrank instead of wrapping). */}
       <View style={largeText || narrowPanes ? { width: '100%' } : { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }}>
         {locked && !chipInList && !largeText ? (
           gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
@@ -1495,7 +1495,6 @@ function GymDay({
           </Text>
         ) : null}
       </View>
-      <StopSignsRow compact />
     </View>
   );
 
@@ -1981,8 +1980,8 @@ function GymDay({
             {headerText}
           </Text>
           <EndWorkoutTop onPress={finish} />
-          {/* The day's one screen-reader stop for the stop signs (the strip's link is hidden from
-              it), with the calm line as its hint. */}
+          {/* The day's one stop-signs entry, fixed so it never scrolls away mid-set, now labelled
+              (deep dive, small gym items; PM, Security and QA 1), with the calm line as its hint. */}
           <StopSignsIconButton hint={copy['stop.summary']} />
         </View>
         {/* What you're on, one line that never scrolls away: "Goblet squat · Set 1 of 3". Always laid
@@ -3745,8 +3744,9 @@ function MachineCard({
             )}
             <Stepper
               compact
-              minusLabel={`${baseName} reps down`}
-              plusLabel={`${baseName} reps up`}
+              // The lift and the count, so each button says itself (deep dive, small gym items)
+              minusLabel={fmt('lift.reps.down.a11y', { machine: name, set: baseName, reps: s.reps })}
+              plusLabel={fmt('lift.reps.up.a11y', { machine: name, set: baseName, reps: s.reps })}
               onMinus={() => onStepReps(i, -1)}
               onPlus={() => onStepReps(i, 1)}
             >
