@@ -182,10 +182,10 @@ The proposal adds one note for lifts with that `tierNote`:
 | Tier | Behaviour |
 |---|---|
 | none | The lift is offered like any other. Its info view shows the cues and the common mistake. |
-| caution (bone or joint issue) | The first time the lift is added, a one-screen note shows before it's added: start with the empty bar, skip it if it hurts, and machines work just as well. The user taps **Add it** or **Pick another**. |
+| caution (bone or joint issue) | Every time the lift is added on a caution day, whatever its history (the tier is about today: the PM, after Security on #790), a one-screen note shows before it's added: start with the empty bar, skip it if it hurts, and machines work just as well. The user taps **Add it** or **Pick another**. A first time is titled `tierNote.barbell.title`; a lift done before, `tierNote.kept.title`. |
 | refer (known condition or medication) | The same note, plus this line: heavy barbell lifts raise blood pressure more than most machine lifts, so check with your doctor or exercise professional first. **Pick another** is first in focus order. |
 
-**A lift that comes in at Start** (a kept lift, or one from a repeated session) isn't picked, so the note can't come before an add. On every caution or refer day, whatever the lift's history (the tier is about today: the PM, after Security on #789), the same note shows the first time its card opens that day. Its buttons are **Keep it today** and **Skip it today**; on a refer day **Skip it today** is first. The answer holds for the session.
+**A lift that comes in at Start** (a kept lift, or one from a repeated session) isn't picked, so the note can't come before an add. On every caution or refer day, whatever the lift's history (the PM, after Security on #789), the same note shows the first time its card opens that day. Its buttons are **Keep it today** and **Skip it today**; on a refer day **Skip it today** is first. The answer holds for the session.
 
 - **No hard block** (inference). The refer tier already lets the plan run, and these lifts aren't more dangerous than the plan's machines at the same effort. The breath-hold and the pinned bar are what differ, and the cues and safeties address them.
 - **If Security prefers it,** a stricter option is to hide the six barbell compounds in the refer tier.

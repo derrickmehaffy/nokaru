@@ -667,3 +667,40 @@ describe('a saved repeat\'s title (gym-repeats.md, phase 2)', () => {
     expect(recentRow(routine)).toMatch(/^Legs · /);
   });
 });
+
+describe('Do this again and the lift library switch (QA 1 on #790)', () => {
+  let db: Db;
+  afterEach(() => resetAppConfig());
+  beforeEach(() => {
+    db = createDb('memory');
+    let n = 2000;
+    setIdSource(() => UUID(++n));
+    saveSession(db, session(1, [set('leg-press', 1)]));
+    // Session 2 with an added lift done
+    saveSession(db, session(2, [...SOURCE_SETS, set('db-row', 1), set('db-row', 2)], { slots: [{ exerciseId: 'db-row', added: true, outcome: 'done', order: 1 }] }));
+  });
+
+  it('brings the added lift back while the server takes added lifts', () => {
+    useAppConfig.setState({ liftLibrary: true });
+    expect(buildRepeatDraft(db, { clientId: UUID(2), fill: 'next' }, NOW)!.added?.map((a) => a.id)).toEqual(['db-row']);
+  });
+
+  it('brings no added or kept lift without it (`slots` never reach a server without them)', () => {
+    useAppConfig.setState({ liftLibrary: false });
+    expect(buildRepeatDraft(db, { clientId: UUID(2), fill: 'next' }, NOW)!.added).toBeUndefined();
+  });
+
+  it('a session of added lifts only can be repeated, with the switch on only', () => {
+    saveSession(db, session(3, [set('db-row', 1), set('db-row', 2)], { slots: [{ exerciseId: 'db-row', added: true, outcome: 'done', order: 1 }] }));
+    const row = sessionById(db, UUID(3));
+    useAppConfig.setState({ liftLibrary: true });
+    expect(canRepeat(row)).toBe(true);
+    expect(buildRepeatDraft(db, { clientId: UUID(3), fill: 'next' }, NOW)!.added?.map((a) => a.id)).toEqual(['db-row']);
+    useAppConfig.setState({ liftLibrary: false });
+    expect(canRepeat(row)).toBe(false);
+    // Warm-ups alone never count
+    saveSession(db, session(4, [set('db-row', 0, { warmup: true })]));
+    useAppConfig.setState({ liftLibrary: true });
+    expect(canRepeat(sessionById(db, UUID(4)))).toBe(false);
+  });
+});
