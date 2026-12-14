@@ -685,6 +685,8 @@ export const copy = {
   'lift.notSetUp.sub': 'Skipped today unless you add the equipment or do it anyway.',
   // App copy, new for sign-off: the same row for a lift behind the safeties question, which has no "Do it anyway" (QA 1 on #787).
   'lift.notSetUp.sub.gated': 'Skipped today unless you add the equipment.',
+  // App copy, new for sign-off: the plan preview's line for a kept lift that isn't set up, with no gym (PM: the preview shows what Start gives).
+  'lift.notSetUp.here': 'Not set up here',
   'lift.notSetUp.addEquip': 'Add equipment',
   'lift.notSetUp.anyway': 'Do it anyway',
   'lift.firstTime.start': 'First time? Start with the empty bar.',
