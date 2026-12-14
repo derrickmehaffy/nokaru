@@ -12,7 +12,7 @@ import type { Db } from '@/data/db';
 import type { GymRow } from '@/features/gyms/schema';
 import { copy, fmt, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, type LastWeight, type LastWeightAt } from './data';
-import { createDraft, isOpenDraft, loadDraft, parseWeight, possibleSlots, slotOrder, type GymDraft, type SlotDraft } from './draft';
+import { createDraft, isOpenDraft, liveAdded, loadDraft, parseWeight, possibleSlots, slotOrder, type GymDraft, type SlotDraft } from './draft';
 import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
 import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
@@ -94,6 +94,11 @@ export function estimateMinutes(d: GymDraft): number {
     const working = sets.filter((s) => !s.warmup).length;
     const warm = sets.length - working;
     min += working * MIN_PER_SET + warm * MIN_PER_WARMUP_SET + MIN_PER_LIFT;
+  }
+  // Added lifts (lift library) take their time too
+  for (const a of liveAdded(d)) {
+    const working = a.sets.filter((s) => !s.warmup).length;
+    min += working * MIN_PER_SET + (a.sets.length - working) * MIN_PER_WARMUP_SET + MIN_PER_LIFT;
   }
   return Math.round(min / 5) * 5;
 }

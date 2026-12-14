@@ -29,7 +29,7 @@ import { body, fonts, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { cardioFor, cardioRow, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
-import { PLANNED_MINUTES, possibleSlots } from './draft';
+import { liveAdded, PLANNED_MINUTES, possibleSlots } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { pickForNextSession, type GymPick } from './gymToday';
@@ -100,7 +100,7 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
     planWeek === 1
       ? copy['gym.header.week1']
       : sessionTitle(draft);
-  const n = possibleSlots(draft).length;
+  const n = possibleSlots(draft).length + liveAdded(draft).length;
   const sub = fmt('gym.header.sub', { min: estimateMinutes(draft), n, liftWord: liftWord(n) });
 
   // The gym day's slim top bar (#253): one line, so it never grows at large text.
