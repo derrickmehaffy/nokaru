@@ -68,6 +68,19 @@ const snap = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** Every set of the default two lifts done. */
+const ALL_DONE = snap().exercises.map((e) => ({ ...e, sets: e.sets.map((x) => ({ ...x, done: true })) }));
+const undoneLift = (exerciseId: string, flags: Record<string, true> = {}) => ({
+  exerciseId,
+  ...flags,
+  sets: [
+    { setIndex: 0, warmup: true, reps: 5, weight: 45, done: false },
+    { setIndex: 1, warmup: false, reps: 5, weight: 95, done: false },
+    { setIndex: 2, warmup: false, reps: 5, weight: 95, done: false },
+    { setIndex: 3, warmup: false, reps: 5, weight: 95, done: false },
+  ],
+});
+
 const put = (u: McpUser, body: unknown) => request().put('/api/me/live-session').set(as(u.token)).send(body as object);
 const commandsOf = (u: McpUser) => q(LIVE_COMMAND).findMany({ where: { ownerId: u.id }, orderBy: { id: 'asc' } });
 const pendingOf = async (u: McpUser, session: string) => (await request().get(`/api/me/live-commands?session=${session}&status=pending`).set(as(u.token))).body.commands as Array<Record<string, unknown>>;
@@ -116,8 +129,41 @@ describe('end_workout (§4)', () => {
     expect((await commandsOf(u)).map((c) => c.kind)).toEqual(['skip_lift', 'skip_lift']);
   });
 
+  it('a lift the phone holds out of the queue still counts (App 1 on #790): an added lift with undone working sets', async () => {
+    const { u, g } = await inWorkout('Hal Heldlift', { queue: [], current: null, next: null, exercises: [...ALL_DONE, undoneLift(ADDABLE[0], { added: true })], added: 1 });
+    const end = await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true });
+    expect(end.status).toBe('sets_left');
+    expect(end.setsLeft).toBe(3);
+    expect(await commandsOf(u)).toHaveLength(0);
+  });
+
+  it('a lift the phone skipped or can’t set up doesn’t count', async () => {
+    const { g } = await inWorkout('Sal Skipped', { queue: [], current: null, next: null, exercises: [...ALL_DONE, undoneLift(ADDABLE[0], { skipped: true }), undoneLift(ADDABLE[1], { notSetUp: true })] });
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
+  });
+
+  it('a set a pending log_set ticks isn’t counted twice; its undo counts it again', async () => {
+    const { g } = await inWorkout('Tia Ticked');
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 })).status).toBe('saved');
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true })).setsLeft).toBe(3);
+    expect((await said(g.raw, 'undo_last', { clientId: randomUUID() })).status).toBe('saved');
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true })).setsLeft).toBe(4);
+  });
+
+  it('an added lift whose add has an undo doesn’t count', async () => {
+    const { u, g, s } = await inWorkout('Una Unadd', { queue: [], current: null, next: null, exercises: ALL_DONE });
+    expect((await said(g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: ADDABLE[7] })).status).toBe('saved');
+    const [add] = await commandsOf(u);
+    expect((await mark(u, add.clientId, { status: 'applied' })).status).toBe(200);
+    // The phone applied it and holds the lift out of the queue
+    expect((await put(u, { ...s, version: 1, exercises: [...ALL_DONE, undoneLift(ADDABLE[7], { added: true })], added: 1 })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).setsLeft).toBe(3);
+    expect((await said(g.raw, 'undo_last', { clientId: randomUUID() })).undid).toBe(add.clientId);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
+  });
+
   it('with no working set left: asked first, then finish; every later tool answers ended', async () => {
-    const { u, g, s } = await inWorkout('Fin Finished', { queue: [], current: null, next: null });
+    const { u, g, s } = await inWorkout('Fin Finished', { queue: [], current: null, next: null, exercises: ALL_DONE });
     const ask = await said(g.raw, 'end_workout', { clientId: randomUUID() });
     expect(ask.status).toBe('needs_confirmation');
     expect(await commandsOf(u)).toHaveLength(0);

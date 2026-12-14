@@ -713,18 +713,28 @@ function voiceSkipped(view: View): Set<string> {
 }
 
 /**
- * The working sets left (§4): the projected queue's, warm-ups aside, plus every undone working set
- * of a lift a voice skip took out, so "skip each lift, then end" still has sets left.
+ * The working sets left (§4), warm-ups aside: the projected queue's, plus every undone working set
+ * the snapshot's `exercises` lists. That covers a lift the phone holds out of `queue` (an added
+ * barbell lift waiting on its tier note, App 1 on #790) and a lift a voice skip took out, so "skip
+ * each lift, then end" still has sets left. Left out: a lift the phone skipped or can't set up
+ * (`skipped`, `notSetUp`), a set a pending `set_done` ticks, and an added lift whose add has an undo.
  */
 function workingSetsLeft(view: View): number {
-  const queued = view.queue.filter((r) => !detailOf(view.snapshot, r).warmup);
-  const skipped = voiceSkipped(view);
-  let left = queued.length;
+  const key = (exerciseId: string, setIndex: number) => `${exerciseId}#${setIndex}`;
+  const left = new Set(view.queue.filter((r) => !detailOf(view.snapshot, r).warmup).map((r) => key(r.exerciseId, r.setIndex)));
+  const undone = undoneIn(view.rows);
+  const ticked = new Set(view.pending.filter((r) => r.kind === 'set_done' && r.exerciseId && r.setIndex !== null).map((r) => key(r.exerciseId as string, Number(r.setIndex))));
+  const unadded = new Set(view.rows.filter((r) => r.kind === 'add_lift' && r.addExercise && undone.has(r.clientId)).map((r) => r.addExercise as string));
+  const voiceSkips = voiceSkipped(view);
   for (const ex of view.snapshot.exercises) {
-    if (!skipped.has(ex.exerciseId)) continue;
-    for (const set of ex.sets) if (!set.warmup && !set.done && !queued.some((q) => q.exerciseId === ex.exerciseId && q.setIndex === set.setIndex)) left++;
+    if (unadded.has(ex.exerciseId)) continue;
+    if ((ex.skipped || ex.notSetUp) && !voiceSkips.has(ex.exerciseId)) continue;
+    for (const set of ex.sets) {
+      const k = key(ex.exerciseId, set.setIndex);
+      if (!set.warmup && !set.done && !ticked.has(k)) left.add(k);
+    }
   }
-  return left;
+  return left.size;
 }
 
 /** `end_workout` (§4): refused while working sets are left; with none left, asked first, then `finish`. */
