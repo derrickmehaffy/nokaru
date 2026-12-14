@@ -168,7 +168,8 @@ The server has no push channel, and there's no open session to send a command to
   - an id not in the catalogue;
   - a ninth added lift (`MAX_ADDED_LIFTS` is 8);
   - "Add a lift" off on this phone (`canAddLift`, or app-config `liftLibrary` not true). A kept lift that this gym's equipment can't do is added with `notSetUp`, as on the phone.
-- **Undoable** (App 1). `undo_last` also reverts this grant's last `add_lift`, under the same rules as a set. The phone removes the lift (`removeAddedLift`) only before any set of it is ticked, the same rule as its ⋯ menu; otherwise it refuses with `changed`. - **In the projection** (QA 3): an undo of an add takes every queued set of that lift out, so once the phone has published the added lift, the undo drops it at once. Before that, there's nothing to take out.
+- **Undoable** (App 1). `undo_last` also reverts this grant's last `add_lift`, under the same rules as a set. The phone removes the lift (`removeAddedLift`) only before any set of it is ticked, the same rule as its ⋯ menu; otherwise it refuses with `changed`.
+- **In the projection** (QA 3): an undo of an add takes every queued set of that lift out, so once the phone has published the added lift, the undo drops it at once. Before that, there's nothing to take out.
 - **Add, undo, add again** (QA 3): an `add_lift` that has an undo (pending or applied) no longer counts as "already pending", so the lift can be added again.
 - **Projection:** an added lift isn't queued until the phone publishes. The answer says: "Added lat pulldown. It's at the end of today's workout once your phone catches up."
 
