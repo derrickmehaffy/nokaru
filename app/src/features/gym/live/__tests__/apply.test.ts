@@ -14,7 +14,8 @@ import { doLaterCmd, liveDraft, OTHER_SESSION, SESSION, setDone, T0, undoCmd, uu
 const NOW = T0 + 30 * 60_000;
 const ctx = { now: NOW };
 const LEG_SET1 = { exerciseId: 'leg-press', setIndex: LIVE_WORKING_BASE };
-const rowOf = (d: GymDraft, ref: { exerciseId: string; setIndex: number }) => findLiveSet(d, ref)!;
+/** The plan slot a ref names (these tests tick plan lifts only). */
+const rowOf = (d: GymDraft, ref: { exerciseId: string; setIndex: number }) => findLiveSet(d, ref)! as { slot: SlotId; row: number };
 const setAt = (d: GymDraft, ref: { exerciseId: string; setIndex: number }) => {
   const { slot, row } = rowOf(d, ref);
   return d.exercises[slot].sets[row];

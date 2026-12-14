@@ -234,7 +234,8 @@ function LiftRow({ row }: { row: LiftPreviewRow }) {
       accessibilityLabel={row.label}
       style={{ backgroundColor: t.surface, borderRadius: radii.md, paddingHorizontal: 16, paddingVertical: 12, gap: 2 }}
     >
-      <Text testID={`plan-title-${row.slot}`} numberOfLines={2} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+      {/* No line limit: a long name at large text wraps, and its reps are never cut off (QA 1 on #797) */}
+      <Text testID={`plan-title-${row.slot}`} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
         {row.title}
       </Text>
       {row.badge ? <Muted testID={`plan-badge-${row.slot}`}>{row.badge}</Muted> : null}

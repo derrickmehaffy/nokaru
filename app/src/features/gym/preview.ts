@@ -240,11 +240,12 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const n = setsFor({ planWeek, exercise: x.exercise, lighterWeek: draft.lighter === true }).requiredSets;
     return lift(slot, x, x.exercise, main.name, n, null);
   });
-  // The kept lifts Start appends, as its gym day shows them: a lift this gym can't do is its "Not set
-  // up at {gym}" row (muted, as a skip), the others a lift row with their badge
-  const added = (draft.added ?? []).flatMap((a): PreviewRow[] => {
-    const info = liftInfo(a.id);
-    if (!info || a.skipped) return [];
+  // The kept lifts Start appends, in the gym day's order (QA 1 on #797): the lifts done today first,
+  // each a lift row with its badge, then those this gym can't do, each its "Not set up at {gym}" row
+  // (muted, as a skip)
+  const shown = (draft.added ?? []).filter((a) => !a.skipped && liftInfo(a.id));
+  const added = [...shown.filter((a) => !a.notSetUp), ...shown.filter((a) => a.notSetUp)].flatMap((a): PreviewRow[] => {
+    const info = liftInfo(a.id)!;
     if (a.notSetUp) {
       // No gym: "Not set up at this gym", the picker's own words (picker.gym.none, PM)
       const where = fmt('lift.notSetUp', { gym: inputs.gym?.name ?? copy['picker.gym.none'] });
