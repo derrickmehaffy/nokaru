@@ -450,7 +450,7 @@ Shared schemas: `KeptLiftInput`, `KeptLift`.
 | Field | Type | Rules |
 |---|---|---|
 | `clientId` | uuid v4 | fixed at create |
-| `exerciseId` | string 1–64 | a **catalogue** id. Anything else is 400. Fixed at create (ignored on update) |
+| `exerciseId` | string 1–64 | a **catalogue** id, and **not one of the six plan slot ids** (`SLOTS`), as for added slots: the plan has those already (Security on #766). Anything else is 400. Fixed at create (ignored on update) |
 | `addedAt` | ISO datetime with offset | when the user kept it. Required, and at most 24 hours after the server's clock (400 otherwise). Fixed at create (ignored on update) |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 

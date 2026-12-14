@@ -9,7 +9,7 @@
  */
 import { exerciseLoad, kgToLb, lbToKg, topWorkingWeight, type WeightUnit } from '@nokaru/shared';
 
-import { exerciseInfo } from '@/features/gym/library';
+import { liftName } from '@/features/gym/library';
 import type { WorkoutSessionRow } from '@/features/gym/schema';
 
 export interface LiftPoint {
@@ -88,7 +88,7 @@ export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSer
     const unit: WeightUnit = units.size === 1 ? pts[0].unit : preferred;
     out.push({
       exerciseId: id,
-      name: exerciseInfo(id)?.name ?? id,
+      name: liftName(id),
       unit,
       converted: units.size > 1,
       points: pts.map(({ best, ...p }) => ({ ...p, value: convert(p.weight, p.unit, unit), e1rm: best ? round1(convert(best.value, best.unit, unit)) : null })),
