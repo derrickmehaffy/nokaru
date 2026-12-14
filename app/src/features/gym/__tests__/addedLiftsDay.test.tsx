@@ -106,6 +106,8 @@ describe('"Add a lift"', () => {
     await fireEvent.press(screen.getByTestId('picker-lift-db-row'));
     expect(screen.queryByTestId('picker-search')).toBeNull();
     expect(loadDraft()!.added?.map((a) => a.id)).toEqual(['db-row']);
+    // Keep it for later? (keepLift.test.tsx): Just today, then the card is there
+    await fireEvent.press(screen.getByTestId('keep-today'));
     expect(screen.getByTestId('name-db-row')).toBeTruthy();
     expect(screen.getByTestId('badge-db-row')).toHaveTextContent(copy['lift.added.badge']);
   });
