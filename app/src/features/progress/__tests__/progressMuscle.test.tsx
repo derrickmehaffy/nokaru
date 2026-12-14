@@ -126,10 +126,10 @@ afterEach(() => {
 
 const set = (exerciseId: string, i = 0) => ({ exerciseId, swapId: null, setIndex: i, warmup: false, weight: 50, unit: 'kg', reps: 10, done: true, doneAt: null, hr: null });
 let s = 0;
-/** A finished gym session on `localDate` with 2 done sets of each exercise. */
-function gymDay(localDate: string, ids: string[]) {
+/** A finished gym session on `localDate` with `perLift` (2 by default) done sets of each exercise. */
+function gymDay(localDate: string, ids: string[], perLift = 2) {
   db.insert(workoutSessions)
-    .values({ clientId: `c0000000-0000-4000-8000-${String(++s).padStart(12, '0')}`, updatedAt: 'x', localDate, startedAt: `${localDate}T17:00:00.000Z`, endedAt: `${localDate}T18:00:00.000Z`, sequenceNo: s, planWeek: 2, sets: ids.flatMap((id) => [set(id), set(id, 1)]), cardio: [] } as never)
+    .values({ clientId: `c0000000-0000-4000-8000-${String(++s).padStart(12, '0')}`, updatedAt: 'x', localDate, startedAt: `${localDate}T17:00:00.000Z`, endedAt: `${localDate}T18:00:00.000Z`, sequenceNo: s, planWeek: 2, sets: ids.flatMap((id) => Array.from({ length: perLift }, (_, i) => set(id, i))), cardio: [] } as never)
     .run();
 }
 const PLAN = ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press'];
@@ -194,6 +194,25 @@ describe("Progress › This week's sets", () => {
     expect(screen.getByTestId('muscle-sets-rest')).toHaveTextContent('Other exercises: 2 sets (no muscle map yet)');
     gymDay('2026-11-24', ['dead-bug']);
     expect(await screen.findByText('Core and other: 4 sets')).toBeOnTheScreen();
+  });
+
+  // QA 2 on #769: one set read "1 sets"
+  it('one set reads "1 set" on the bar, its spoken label and the bottom row; half sets stay plural', async () => {
+    gymDay('2026-11-23', ['chest-press', 'my-own-lift'], 1);
+    await renderProgress();
+    const chest = screen.getByTestId('muscle-bar-chest');
+    expect(within(chest).getByText('1 set')).toBeOnTheScreen();
+    expect(chest.props.accessibilityLabel).toBe('Chest, 1 set. Shows the exercises');
+    expect(screen.getByTestId('muscle-bar-triceps').props.accessibilityLabel).toBe('Triceps, 0.5 sets. Shows the exercises');
+    expect(screen.getByTestId('muscle-sets-rest')).toHaveTextContent('Other exercises: 1 set (no muscle map yet)');
+    gymDay('2026-11-24', ['my-own-lift'], 1);
+    expect(await screen.findByText('Other exercises: 2 sets (no muscle map yet)')).toBeOnTheScreen();
+  });
+
+  it('a single core set reads "Core and other: 1 set"', async () => {
+    gymDay('2026-11-23', ['dead-bug'], 1);
+    await renderProgress();
+    expect(screen.getByTestId('muscle-sets-rest')).toHaveTextContent('Core and other: 1 set');
   });
 
   it('unfolded: once, every group', async () => {

@@ -96,6 +96,26 @@ describe('weeklySetsByMuscle', () => {
     expect(setsOf(mixed)).toMatchObject({ glutes: 0.5, lower_back: 0.5 });
   });
 
+  // QA 3's surviving mutant on #769: an empty map trains nothing, so it is other, not core-only
+  // ([].every(...) is true, so without the guard it would land in coreOnly)
+  it('a lift whose map is empty (no primary, no secondary) counts in other, never in coreOnly', () => {
+    let weekly: typeof weeklySetsByMuscle = weeklySetsByMuscle;
+    jest.isolateModules(() => {
+      jest.doMock('../../src/shared/gym/library', () => {
+        const actual = jest.requireActual<typeof import('../../src/shared/gym/library')>('../../src/shared/gym/library');
+        const lib = actual.EXERCISE_LIBRARY;
+        const blank = { ...lib.catalog[0], id: 'empty-map-lift', muscleMap: { primary: [], secondary: [] } };
+        return { ...actual, EXERCISE_LIBRARY: { ...lib, catalog: [...lib.catalog, blank] } };
+      });
+      ({ weeklySetsByMuscle: weekly } = jest.requireActual<typeof import('../../src/shared/gym/muscles')>('../../src/shared/gym/muscles'));
+    });
+    jest.dontMock('../../src/shared/gym/library');
+    const r = weekly([session(MON, [set('empty-map-lift')])], MON, SUN);
+    expect(r.other).toBe(1);
+    expect(r.coreOnly).toBe(0);
+    expect(r.groups.every((g) => g.sets === 0)).toBe(true);
+  });
+
   it('warm-ups and sets not done are out', () => {
     const r = week([session(MON, [set('leg-press', { warmup: true }), set('leg-press', { done: false }), set('leg-press')])]);
     expect(setsOf(r).quads).toBe(1);
