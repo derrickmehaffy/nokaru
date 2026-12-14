@@ -10,7 +10,7 @@ import { createAttemptLimiter } from '../../src/lib/attempt-limiter';
 import { AUTH_LOCK_WAIT_MS, MAX_SESSION_LOCKS, sharedLockInTransaction, withSharedLock } from '../../src/lib/owner-lock';
 import { attemptsKey, consumeCounter, consumeRate, createSharedLimiter, keyHashOf, purgeAttempts, resetAttemptsKey } from '../../src/lib/shared-attempts';
 import { FRESH_MS, clearStepUpsOf, isFresh, recordStepUp } from '../../src/lib/step-up';
-import { EXERCISE_LIBRARY } from '../../src/shared/gym';
+import { EXERCISE_LIBRARY, SLOTS } from '../../src/shared/gym';
 import { MAX_ACTIVITY_SESSIONS_PER_DAY, MAX_KEPT_LIFTS, MAX_WATER_ENTRIES_PER_DAY } from '../../src/shared/schemas';
 import { TYPES, uuid } from '../helpers/fixtures';
 import { inProcessLocks } from '../helpers/locks';
@@ -23,7 +23,7 @@ const water = TYPES.find((t) => t.name === 'water-entry')!;
 const WATER = 'api::water-entry.water-entry';
 const KEPT = 'api::kept-lift.kept-lift';
 /** Catalogue ids for the kept-lift races (gym.md "Kept lifts"); the catalogue's content must be on main. */
-const LIFTS = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id);
+const LIFTS = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id).filter((id) => !(SLOTS as readonly string[]).includes(id));
 const keep = (token: string, exerciseId: string) => request().post('/api/kept-lifts').set(as(token)).send({ data: { clientId: uuid(), exerciseId, addedAt: new Date().toISOString() } });
 const postgres = () => String((getStrapi().db as unknown as { dialect: { client: string } }).dialect.client) === 'postgres';
 const onPostgres = (name: string, fn: () => Promise<void>, timeout?: number) =>
