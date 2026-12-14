@@ -19,6 +19,7 @@ import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { focusUntilKeyboard } from '@/ui/focusUntilKeyboard';
 import { LiftChart } from './LiftChart';
 import { rangeStart, weekChangeKg, type ChartRange } from './chart';
 import { goalDateRange } from './goalDate';
@@ -62,13 +63,20 @@ export function ProgressScreen() {
   // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
   const router = useRouter();
   const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
-  const [pickedTab, setPickedTab] = useState<SectionId>('weight');
-  // While the link's focus=weight is in the URL, Weight shows, whichever tab was open (QA 2 on #761:
-  // it landed on Lifts). Picking a tab clears it, so the link's next arrival is a change again.
-  const tab: SectionId = shortcutFocus ? 'weight' : pickedTab;
+  const [tab, setTab] = useState<SectionId>('weight');
+  // The link's arrival picks Weight, whichever tab was open (QA 2 on #761: it landed on Lifts). Set
+  // while rendering, as React does for state that follows a prop: no state set inside an effect.
+  const [seenFocus, setSeenFocus] = useState(shortcutFocus);
+  if (shortcutFocus !== seenFocus) {
+    setSeenFocus(shortcutFocus);
+    if (shortcutFocus) setTab('weight');
+  }
   const pick = (id: SectionId) => {
-    setPickedTab(id);
-    if (shortcutFocus) router.setParams({ focus: undefined });
+    // Leaving Weight ends the link's focus retries, so none lands after the user moved on (QA 2 on
+    // #782: a tap on Body during the retries once left the keyboard up over Body)
+    stopFocusing.current?.();
+    stopFocusing.current = null;
+    setTab(id);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
   // A tab with nothing in it yet (Lifts with no workouts, say) lays out 0 tall: it says so
@@ -78,13 +86,22 @@ export function ProgressScreen() {
   const units = profile?.units ?? 'imperial';
   const unit = unitWord(units);
   const today = useLocalDate(tz);
-  // A fresh open focuses at mount (autoFocus); an arrival while Progress is open focuses here, once
-  // Weight shows (it does while the param is set)
-  const [focusAtMount] = useState(shortcutFocus);
+  // The link's arrival focuses the field until the keyboard is up: on a cold launch Android drops a
+  // focus that comes before the window has input focus (QA 2 on #779: 0–2 in 5), so it retries
+  // (focusUntilKeyboard). autoFocus is the first try and is spent once the field has had focus, so a
+  // return to Weight doesn't open the keyboard again (QA 2 on #774). Then the param is cleared, so the
+  // next arrival is a change again however Progress was left (QA 2 on #761); clearing it doesn't stop
+  // the retries, unmounting does.
+  const [autoFocusOnce, setAutoFocusOnce] = useState(shortcutFocus);
   const weightField = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const stopFocusing = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (shortcutFocus) weightField.current?.focus();
-  }, [shortcutFocus]);
+    if (!shortcutFocus) return;
+    stopFocusing.current?.();
+    stopFocusing.current = focusUntilKeyboard(weightField);
+    router.setParams({ focus: undefined });
+  }, [shortcutFocus, router]);
+  useEffect(() => () => stopFocusing.current?.(), []);
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
   const weights = useLive(() => weighInWindow(db, today), [db, today], ['weight_entries']);
@@ -199,7 +216,8 @@ export function ProgressScreen() {
         <View style={[styles.field, { backgroundColor: t.surface2 }]}>
           <TextInput
             ref={weightField}
-            autoFocus={focusAtMount}
+            autoFocus={autoFocusOnce}
+            onFocus={() => setAutoFocusOnce(false)}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
             // TalkBack reads the error with the field (RN has no aria-describedby on Android)
             accessibilityHint={error ?? undefined}
@@ -413,8 +431,17 @@ export type SectionId = (typeof SECTIONS)[number]['id'];
  */
 function SectionTabs({ selected, onPick }: { selected: SectionId; onPick: (id: SectionId) => void }) {
   const { t } = useTheme();
+  // The selected tab stays in view: at large text the row scrolls, and a tab picked by the "Log
+  // weight" link could sit off-screen (QA 2 on #761: Weight selected, row still at Lifts)
+  const rowRef = useRef<ScrollViewInstance | null>(null);
+  const xs = useRef<Partial<Record<SectionId, number>>>({});
+  useEffect(() => {
+    const x = xs.current[selected];
+    if (x !== undefined) rowRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: true });
+  }, [selected]);
   return (
     <ScrollView
+      ref={rowRef}
       testID="progress-sections"
       horizontal
       showsHorizontalScrollIndicator={false}
@@ -434,6 +461,9 @@ function SectionTabs({ selected, onPick }: { selected: SectionId; onPick: (id: S
             accessibilityRole="tab"
             accessibilityLabel={s.label}
             accessibilityState={{ selected: on }}
+            onLayout={(e) => {
+              xs.current[s.id] = e.nativeEvent.layout.x;
+            }}
             onPress={() => onPick(s.id)}
             style={({ pressed }) => [
               styles.chip,

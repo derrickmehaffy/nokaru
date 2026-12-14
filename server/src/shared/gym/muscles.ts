@@ -5,8 +5,8 @@
 import type { WorkoutSet } from '../schemas';
 import { EXERCISE_LIBRARY } from './library';
 
-/** The eleven groups, in display order for ties. Ids only: the app owns the labels. */
-export const MUSCLE_GROUPS = ['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'glutes', 'hamstrings', 'inner_thighs', 'core'] as const;
+/** The fifteen groups, in display order for ties (four added for the lift library, 2026-12-13). Ids only: the app owns the labels. */
+export const MUSCLE_GROUPS = ['back', 'lower_back', 'chest', 'front_shoulders', 'side_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'forearms', 'quads', 'glutes', 'hamstrings', 'inner_thighs', 'calves', 'core'] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
 /** The groups weekly sets count. `core` is drawn on the outline but never counted (muscle-map §2). */
@@ -18,9 +18,16 @@ export interface MuscleMap {
   secondary: readonly MuscleGroup[];
 }
 
-const MAPS = new Map<string, MuscleMap>(EXERCISE_LIBRARY.exercises.flatMap((e) => [e, ...e.swaps]).map((e) => [e.id, e.muscleMap]));
+/**
+ * Every id's map: the lift catalogue first, then the main exercises and swaps, so those win for the
+ * catalogue's by-ref ids (the generator gives a ref the same map anyway).
+ */
+const MAPS = new Map<string, MuscleMap>([
+  ...EXERCISE_LIBRARY.catalog.map((e): [string, MuscleMap] => [e.id, e.muscleMap]),
+  ...EXERCISE_LIBRARY.exercises.flatMap((e) => [e, ...e.swaps]).map((e): [string, MuscleMap] => [e.id, e.muscleMap]),
+]);
 
-/** The muscle map of a library exercise or swap; null for an id the library doesn't have (retired or custom). */
+/** The muscle map of a library exercise, swap or catalogue lift; null for an id the library doesn't have (retired or custom). */
 export function muscleMapFor(id: string): MuscleMap | null {
   return MAPS.get(id) ?? null;
 }
@@ -37,18 +44,26 @@ export interface WeeklyMuscleSets {
   groups: { group: Exclude<MuscleGroup, 'core'>; sets: number; exercises: { id: string; sets: number }[] }[];
   /** Done working sets of ids with no muscle map. */
   other: number;
+  /**
+   * Done working sets of ids whose map trains only `core` (dead bug, crunches…). Core is never a
+   * counted group, but logged work never silently drops out of Progress (the PM on #769): the app
+   * shows these with `other` as "Core and other".
+   */
+  coreOnly: number;
 }
 
 /**
  * Weekly sets per muscle group between `from` and `to` (inclusive `YYYY-MM-DD`). A set counts when
  * it's done and not a warm-up, under `swapId ?? exerciseId`: 1 for each primary group and ½ for each
  * secondary one. Deleted sessions and sessions outside the range are skipped; a running session's
- * done sets count. Sets of an id with no map go to `other`. Each group lists the exercises behind it
+ * done sets count. Sets of an id with no map go to `other`; sets of an id that trains only core go
+ * to `coreOnly`. Each group lists the exercises behind it
  * with their contribution, largest first (ties by id).
  */
 export function weeklySetsByMuscle(sessions: readonly SetsSession[], from: string, to: string): WeeklyMuscleSets {
   const totals = new Map<MuscleGroup, Map<string, number>>(COUNTED_MUSCLE_GROUPS.map((g) => [g, new Map()]));
   let other = 0;
+  let coreOnly = 0;
   const add = (group: MuscleGroup, id: string, amount: number) => {
     const byId = totals.get(group);
     if (byId) byId.set(id, (byId.get(id) ?? 0) + amount);
@@ -63,6 +78,16 @@ export function weeklySetsByMuscle(sessions: readonly SetsSession[], from: strin
         other += 1;
         continue;
       }
+      const groups = [...map.primary, ...map.secondary];
+      // An empty map trains nothing we know of: it stays in `other` (Research on #769)
+      if (groups.length === 0) {
+        other += 1;
+        continue;
+      }
+      if (groups.every((g) => g === 'core')) {
+        coreOnly += 1;
+        continue;
+      }
       for (const group of map.primary) add(group, id, 1);
       for (const group of map.secondary) add(group, id, 0.5);
     }
@@ -73,5 +98,6 @@ export function weeklySetsByMuscle(sessions: readonly SetsSession[], from: strin
       return { group, sets: exercises.reduce((sum, e) => sum + e.sets, 0), exercises };
     }),
     other,
+    coreOnly,
   };
 }

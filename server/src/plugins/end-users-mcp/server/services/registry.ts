@@ -358,7 +358,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         }
       }
       // The area check comes before the arguments are checked (§4): a call to an off tool skips the
-      // SDK's argument validation, so its answer is the same whatever it sent, and runs nothing
+      // SDK's argument validation, so its answer is the same whatever it sent, and runs nothing.
+      // `validateToolInput` is a private method of the SDK's McpServer (@modelcontextprotocol/server
+      // 2.3.1), patched by name: on an SDK bump, check it still exists and is still called before the
+      // tool runs. mcp-one-connector.test.ts ("whatever the arguments") fails if it isn't (QA 3 and
+      // Security on #765)
       const sdk = server as unknown as { validateToolInput(tool: unknown, args: unknown, name: string): Promise<unknown> };
       const validate = sdk.validateToolInput.bind(server);
       // (a confirm tool's token still decides whether the call counts against the caps, as when allowed)

@@ -140,11 +140,14 @@ else
 fi
 
 # jest_exec <app|server> <timeout> <jest args…>: one Jest run with the resource limits. The server
-# goes through `npm test`, whose `pretest` builds the plugins first.
+# goes through `npm test`, whose `pretest` builds the plugins first. Its Strapi loads ENV_PATH
+# (default server/.env) when the tests import it, before the test env is applied: a device run's
+# .env would turn the auth rate limit back on (#769's 429s). ENV_PATH=/dev/null is an empty file,
+# as on CI, which has no .env. The .env itself is never read or changed.
 jest_exec() {
   local dir=$1 limit=$2; shift 2
   if [ "$dir" = server ]; then
-    (cd server && NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npm test --silent -- "$@")
+    (cd server && ENV_PATH=/dev/null NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npm test --silent -- "$@")
   else
     (cd "$dir" && NODE_OPTIONS=--max-old-space-size=2048 timeout "$limit" npx jest "$@")
   fi

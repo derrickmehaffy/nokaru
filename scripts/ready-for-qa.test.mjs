@@ -5,7 +5,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -207,3 +207,30 @@ describe('ready-for-qa migration-number step', () => {
   });
 });
 
+
+describe('ready-for-qa server Jest env', () => {
+  it("runs the server's Jest with ENV_PATH=/dev/null, so a device run's server/.env isn't loaded (#769)", () => {
+    const work = fixture({ branch: { 'server/src/a.ts': 'export const a = 1;\n' } });
+    // Untracked, as in a real worktree: deps, and a .env from a device run with the rate limit on
+    mkdirSync(join(work, 'server/node_modules'));
+    const dotenv = 'AUTH_RATE_LIMIT_ENABLED=true\n';
+    writeFileSync(join(work, 'server/.env'), dotenv);
+    const bin = mkdtempSync(join(base, 'npmwrap-'));
+    const log = join(bin, 'calls.log');
+    // npm: typecheck and lint pass; `npm test` records ENV_PATH and what that file holds
+    writeFileSync(
+      join(bin, 'npm'),
+      `#!/usr/bin/env bash\nif [ "$1" = test ]; then printf 'test ENV_PATH=%s size=%s\\n' "\${ENV_PATH-unset}" "$(wc -c < "\${ENV_PATH:-/nonexistent}" 2>/dev/null || echo none)" >> ${JSON.stringify(log)}; fi\nexit 0\n`
+    );
+    // npx jest --listTests: one suite, so the full-suite path runs
+    writeFileSync(join(bin, 'npx'), `#!/usr/bin/env bash\necho ${JSON.stringify(join(work, 'server/tests/a.test.ts'))}\n`);
+    chmodSync(join(bin, 'npm'), 0o755);
+    chmodSync(join(bin, 'npx'), 0o755);
+    const lockDir = mkdtempSync(join(base, 'locks-'));
+    const r = run(work, { PATH: `${bin}:${fakeBin}:${process.env.PATH}`, READY_FOR_QA_LOCK_DIR: lockDir, ENV_PATH: join(work, 'server/.env') });
+    assert.match(r.out, /server: ok \(full suite: 1 suites\)/, r.out);
+    // Even with ENV_PATH set by the caller to the .env, the run gets the empty one
+    assert.equal(readFileSync(log, 'utf8'), 'test ENV_PATH=/dev/null size=0\n');
+    assert.equal(readFileSync(join(work, 'server/.env'), 'utf8'), dotenv);
+  });
+});

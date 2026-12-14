@@ -18,7 +18,7 @@ import { emaTrend, type Units } from '@nokaru/shared';
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { weighInsSince } from '@/data/queries';
-import { exerciseInfo } from '@/features/gym/library';
+import { liftName } from '@/features/gym/library';
 import { personalBests } from '@/features/gym/personalBest';
 import { workoutSessions } from '@/features/gym/schema';
 import { monthMarks } from '@/features/history/queries';
@@ -85,7 +85,7 @@ export function monthReviewOf(db: Db, month: string, today: string, startDate: s
 }
 
 const TABLES = ['workout_sessions', 'activity_sessions', 'weight_entries'] as const;
-const nameOf = (id: string) => exerciseInfo(id)?.name ?? id;
+const nameOf = liftName;
 
 export function useMonthReview(db: Db, month: string, today: string, startDate: string | null): MonthReview {
   return useLive(() => monthReviewOf(db, month, today, startDate), [db, month, today, startDate], TABLES);

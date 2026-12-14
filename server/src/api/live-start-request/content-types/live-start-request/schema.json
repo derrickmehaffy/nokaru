@@ -1,0 +1,69 @@
+{
+  "kind": "collectionType",
+  "collectionName": "live_start_requests",
+  "info": {
+    "singularName": "live-start-request",
+    "pluralName": "live-start-requests",
+    "displayName": "Live start request",
+    "description": "A voice request to start a workout (mcp-voice-control.md §3): ids and times only, at most one per owner, gone once used, dismissed or 30 minutes old. The phone offers Start; nothing starts without a tap. Transient, owner-only, no Content API routes, not exported. Private."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "ownerId": {
+      "type": "integer",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "min": 1
+    },
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 36
+    },
+    "grantId": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": ["planned", "repeat"],
+      "required": true
+    },
+    "at": {
+      "type": "datetime",
+      "required": true
+    },
+    "expiresAt": {
+      "type": "datetime",
+      "required": true
+    }
+  },
+  "indexes": [
+    {
+      "name": "live_start_requests_expires_idx",
+      "columns": ["expires_at"]
+    }
+  ]
+}

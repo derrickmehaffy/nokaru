@@ -29,7 +29,7 @@ import { body, fonts, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { cardioFor, cardioRow, warmupSetsLine } from './cardio';
 import { copy, fmt, liftWord, plural } from './copy';
-import { PLANNED_MINUTES, possibleSlots } from './draft';
+import { liveAdded, PLANNED_MINUTES, possibleSlots } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { pickForNextSession, type GymPick } from './gymToday';
@@ -100,7 +100,7 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
     planWeek === 1
       ? copy['gym.header.week1']
       : sessionTitle(draft);
-  const n = possibleSlots(draft).length;
+  const n = possibleSlots(draft).length + liveAdded(draft).length;
   const sub = fmt('gym.header.sub', { min: estimateMinutes(draft), n, liftWord: liftWord(n) });
 
   // The gym day's slim top bar (#253): one line, so it never grows at large text.
@@ -234,9 +234,11 @@ function LiftRow({ row }: { row: LiftPreviewRow }) {
       accessibilityLabel={row.label}
       style={{ backgroundColor: t.surface, borderRadius: radii.md, paddingHorizontal: 16, paddingVertical: 12, gap: 2 }}
     >
-      <Text testID={`plan-title-${row.slot}`} numberOfLines={2} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+      {/* No line limit: a long name at large text wraps, and its reps are never cut off (QA 1 on #797) */}
+      <Text testID={`plan-title-${row.slot}`} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
         {row.title}
       </Text>
+      {row.badge ? <Muted testID={`plan-badge-${row.slot}`}>{row.badge}</Muted> : null}
       <Text testID={`plan-why-${row.slot}`} style={[label, { color: t.text }]}>
         {row.weight && !row.whyNamesWeight ? `${row.weight} · ${row.why}` : row.why}
       </Text>
@@ -274,6 +276,7 @@ function LiftRowCompact({ row, selected, onPress }: { row: LiftPreviewRow; selec
         <Text numberOfLines={2} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
           {row.name}
         </Text>
+        {row.badge ? <Muted testID={`plan-badge-${row.slot}`}>{row.badge}</Muted> : null}
         <Muted>{line}</Muted>
       </View>
       {selected ? <Icon name="chevron_right" size={22} color={t.accent} /> : null}

@@ -77,6 +77,31 @@ describe('the lift catalogue (generator)', () => {
     expect(libraryName('leg-press')).toBe('Leg press');
   });
 
+  // Pinned from the committed fixtures (#763 mutation note): a fixture slip that loads a bodyweight lift,
+  // or drops a tier note, regenerates cleanly, so the lists are spelled out here.
+  const BODYWEIGHT = [
+    'box-squat-bw', 'incline-pushup', 'glute-bridge', 'dead-bug', 'bird-dog', 'reverse-lunge-bw', 'bw-calf-raise',
+    'single-leg-glute-bridge', 'pushup', 'knee-pushup', 'chest-dip', 'pullup', 'chinup', 'pike-pushup', 'bench-dip',
+    'close-grip-pushup', 'hanging-knee-raise', 'captains-chair-knee-raise', 'reverse-crunch', 'crunch', 'lying-leg-raise',
+  ];
+  it.each(BODYWEIGHT)('%s is a bodyweight lift', (id) => {
+    expect(catalogEntry(id)).toMatchObject({ load: 'bodyweight' });
+  });
+  it('the bodyweight lifts are exactly that list', () => {
+    const ids = EXERCISE_LIBRARY.catalog.filter((e) => e.load === 'bodyweight').map((e) => e.id);
+    expect([...ids].sort()).toEqual([...BODYWEIGHT].sort());
+  });
+
+  const BARBELL_COMPOUND = ['barbell-back-squat', 'barbell-deadlift', 'barbell-bench-press', 'barbell-overhead-press', 'barbell-row', 'barbell-rdl'];
+  it.each(BARBELL_COMPOUND)('%s carries the barbell-compound tier note', (id) => {
+    expect(catalogEntry(id)).toMatchObject({ tierNote: 'tierNotes.barbell-compound' });
+  });
+  it('only those lifts carry a tier note, and it resolves in readiness.tierNotes', () => {
+    const noted = EXERCISE_LIBRARY.catalog.filter((e) => 'tierNote' in e && e.tierNote).map((e) => e.id);
+    expect([...noted].sort()).toEqual([...BARBELL_COMPOUND].sort());
+    expect(read('exercise-library.json').readiness.tierNotes['barbell-compound']).toBeDefined();
+  });
+
   it('resolves refs (a main, a swap, a core move) and adds load, muscleMap and equipmentFamily to every entry', () => {
     const { library, error } = generate(
       [
@@ -155,7 +180,7 @@ describe('the lift catalogue (generator)', () => {
     ['no cues', [newLift({ cues: [] })], NEW, /cues must be/],
     ['no requirements', [newLift()], { maps: NEW.maps }, /no requirements/],
     ['no muscle map', [newLift()], { requirements: NEW.requirements }, /no map/],
-    ['a muscle group the map doesn’t have', [newLift()], { ...NEW, maps: { 'test-hinge-lift': { primary: ['calves'], secondary: [] } } }, /unknown group/],
+    ['a muscle group the map doesn’t have', [newLift()], { ...NEW, maps: { 'test-hinge-lift': { primary: ['neck'], secondary: [] } } }, /unknown group/],
   ])('stops the run on %s', (_, catalog, extra, message) => {
     const { library, error } = generate(catalog, extra);
     expect(library).toBeUndefined();

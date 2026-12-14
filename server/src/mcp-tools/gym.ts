@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { EquipmentProfile } from '../shared/gym';
+import { EquipmentProfile, catalogEntry } from '../shared/gym';
+import { MAX_KEPT_LIFTS } from '../shared/schemas';
 import { WeeklyHours } from '../shared/schemas';
 import { PUSHUP_RUNGS } from '../shared/schemas';
 import { READ_SCOPE, TEXT_NOTE, ToolError, WRITE_SCOPE, num, userText, type Ctx } from './common';
@@ -12,6 +13,7 @@ const parsed = (schema: z.ZodType, value: unknown) => {
 };
 
 const GYM = 'api::gym.gym';
+const KEPT = 'api::kept-lift.kept-lift';
 
 /** The rung tools' answer (profile.md `pushupRung`): the surface, or null when not chosen (step 1). */
 const RungAnswer = z.object({ rung: z.enum(PUSHUP_RUNGS).nullable(), step: z.number().int().min(1).max(PUSHUP_RUNGS.length), of: z.literal(PUSHUP_RUNGS.length) });
@@ -25,7 +27,7 @@ export const gymTools = () => [
   {
     name: 'get_gym',
     title: 'Default gym',
-    description: `The user’s default gym only: its name, opening hours, check-in method and equipment. Set \`includeDetails\` to true only when the user asks about their membership or where the gym is: it adds the location, plan, cost and renewal date. ${TEXT_NOTE}`,
+    description: `The user’s default gym only: its name, opening hours, check-in method and equipment, and the lifts the user keeps adding to their sessions (\`keptLifts\`, read-only). Set \`includeDetails\` to true only when the user asks about their membership or where the gym is: it adds the location, plan, cost and renewal date. ${TEXT_NOTE}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ includeDetails: z.boolean().optional() }),
@@ -43,12 +45,21 @@ export const gymTools = () => [
             .optional(),
         })
         .nullable(),
+      /** gym.md "Kept lifts": live rows, oldest first, named from the library; never user text. */
+      keptLifts: z.array(z.object({ exerciseId: z.string(), name: z.string() })),
     }),
     handler: async (args: { includeDetails?: boolean }, ctx: Ctx) => {
+      // gym.md "Kept lifts": read-only here; an id no longer in the catalogue is left out
+      const kept = await ctx.read.list(KEPT, { fields: ['exerciseId', 'addedAt'], orderBy: 'addedAt', limit: MAX_KEPT_LIFTS });
+      const keptLifts = kept.rows.flatMap((r) => {
+        // A plain shape: the generated type is `never` while the catalogue is empty
+        const entry = (typeof r.exerciseId === 'string' ? catalogEntry(r.exerciseId) : null) as { id: string; name: string } | null;
+        return entry ? [{ exerciseId: entry.id, name: entry.name }] : [];
+      });
       const fields = ['name', 'hours', 'checkIn', 'equipment', 'notes', 'holidayNotes', ...(args.includeDetails ? ['location', 'planName', 'monthlyCost', 'currency', 'renewalDate'] : [])];
       const page = await ctx.read.list(GYM, { fields, where: { isDefault: true }, limit: 1 });
       const g = page.rows[0];
-      if (!g) return { gym: null };
+      if (!g) return { gym: null, keptLifts };
       return {
         gym: {
           gymName: userText(g.name, 100),
@@ -62,6 +73,7 @@ export const gymTools = () => [
             ? { details: { location: userText(g.location, 200), planName: userText(g.planName, 100), monthlyCost: num(g.monthlyCost), currency: (g.currency as string) ?? null, renewalDate: (g.renewalDate as string) ?? null } }
             : {}),
         },
+        keptLifts,
       };
     },
   },

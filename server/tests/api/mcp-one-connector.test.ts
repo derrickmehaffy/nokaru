@@ -7,10 +7,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
-import { startingLevels } from '../../src/lib/mcp-areas';
-import { migrateToOneConnector, sweepGymCutoff } from '../../src/lib/mcp-one-connector';
-import { TOOL_AREAS } from '../../src/lib/mcp-tool-areas';
-import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
+import { LIVE_UIDS, levelNeededFor, startingLevels } from '../../src/lib/mcp-areas';
+import { cutOffGymGrant, migrateToOneConnector, sweepGymCutoff } from '../../src/lib/mcp-one-connector';
+import { TOOL_AREAS, toolAreaOff } from '../../src/lib/mcp-tool-areas';
+import { liveReader } from '../../src/lib/mcp-live';
+import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { DIST_DIR } from '../helpers/env';
 import { uuid } from '../helpers/fixtures';
 import { BOTH, CLIENT, HOST, MCP, WRITE_ALL, callTool, issueGrant, listTools, okOf, q, rpc, seedUser, type McpUser } from '../helpers/mcp';
@@ -242,12 +243,44 @@ describe('tools: always listed, refused when off (§4)', () => {
     }
   });
 
+  it('a tool missing from TOOL_AREAS is refused with the fixed sentence, at every level, and never runs (fail closed)', async () => {
+    const registry = getStrapi().plugin('end-users-mcp').service('registry');
+    let ran = 0;
+    registry.registerTool({ name: 'test_unlisted_probe', title: 'Test: unlisted', scope: 'nokaru.read', description: 'Test tool.', annotations: { readOnlyHint: true }, handler: async () => { ran += 1; return { ok: true }; } });
+    try {
+      const g = await issueGrant(u, WRITE_ALL);
+      const result = (await callTool(g.raw, 'test_unlisted_probe', {})).result;
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({ say: 'This is off for Claude.', status: 'area_off' });
+      expect(ran).toBe(0);
+    } finally {
+      registry.unregisterTool('test_unlisted_probe');
+    }
+    expect(toolAreaOff({ name: 'test_unlisted_probe' }, { includeHealthConnect: true, areas: WRITE_ALL })).toEqual({ area: 'none', say: 'This is off for Claude.' });
+  });
+
   it('an area a grant doesn’t list is none, and the GET still lists its toggle', async () => {
     const g = await issueGrant(u, { meals: 'read' });
     const list = await request().get('/api/me/connected-apps').set(as(u.token));
     const app = list.body.apps.find((a: { id: string }) => a.id === g.documentId);
     expect(app.areas.recipes ?? 'none').toBe('none');
     expect(list.body.areaTable.map((r: { id: string }) => r.id)).toContain('recipes');
+  });
+});
+
+describe('the live types need gym write on the main connector (§1)', () => {
+  it('presence: a main grant at gym read can’t read what’s open; gym write can; the gym connector keeps read', async () => {
+    const u = await seedUser('Rita Read');
+    const grant = (areas: Record<string, string>, connector: 'main' | 'gym') =>
+      ({ userId: u.id, userDocumentId: 'doc', grantId: 0, clientId: 'c', clientHost: 'claude.ai', scope: [], includeHealthConnect: false, areas, connector }) as unknown as AccessGrant;
+    for (const uid of LIVE_UIDS) {
+      expect(levelNeededFor(uid, 'main')).toBe('write');
+      expect(levelNeededFor(uid, 'gym')).toBe('read');
+    }
+    expect(levelNeededFor('api::workout-session.workout-session', 'main')).toBe('read');
+    await expect(liveReader(getStrapi(), grant({ gym: 'read' }, 'main'))()).rejects.toMatchObject({ status: 'not_allowed' });
+    await expect(liveReader(getStrapi(), grant({ gym: 'write' }, 'main'))()).resolves.toBeDefined();
+    await expect(liveReader(getStrapi(), grant({ gym: 'read' }, 'gym'))()).resolves.toBeDefined();
   });
 });
 
@@ -336,6 +369,16 @@ describe('the cutoff (§7)', () => {
     expect(rows).toEqual([expect.objectContaining({ status: 'write->none', scope: 'cutoff' })]);
     // The main grant is untouched
     expect((await listTools(main.raw)).length).toBeGreaterThan(0);
+  });
+
+  it('two cutoffs racing on one grant write one history row (QA 3 on #765)', async () => {
+    const u = await seedUser('Rae Race');
+    const g = await issueGym(u);
+    const grant = { id: g.grantId, userId: u.id, clientId: CLIENT, areas: { gym: 'write' } };
+    await Promise.all([cutOffGymGrant(getStrapi(), grant), cutOffGymGrant(getStrapi(), grant)]);
+    expect((await q(GRANT).findOne({ where: { id: g.grantId } })).revokedAt).not.toBeNull();
+    expect(await q(AUDIT).findMany({ where: { grantId: g.grantId, tool: 'area:gym' } })).toEqual([expect.objectContaining({ status: 'write->none', scope: 'cutoff' })]);
+    expect((await gymList(g.raw)).status).toBe(401);
   });
 
   it('the daily sweep ends every live gym grant once the date has passed', async () => {

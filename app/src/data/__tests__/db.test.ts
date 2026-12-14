@@ -42,6 +42,7 @@ describe('local database', () => {
         'day_offs',
         'gyms',
         'incline_feedback',
+        'kept_lifts',
         'meal_entries',
         'my_foods',
         'outbox',

@@ -49,6 +49,7 @@ import {
   BodyMeasurementInput,
   bodyIssues,
   sessionRepeatIssues,
+  KeptLiftInput,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -157,6 +158,18 @@ const GymCreate = GymFields.superRefine(costNeedsCurrency);
 /** An update carrying a cost carries its currency too (it can't see the row's current one). */
 const GymUpdate = updateOf(GymFields).superRefine(costNeedsCurrency);
 
+/**
+ * Kept lifts (gym.md "Kept lifts"): the shared KeptLiftInput (a catalogue id, `addedAt` at most 24
+ * hours ahead), strict, with the 24 hours checked against the app's clock too. Both fields are fixed
+ * at create, so an update carries nothing; a removal is the outbox's delete op.
+ */
+const KEPT_AHEAD_MS = 24 * 60 * 60 * 1000;
+const KeptLiftCreate = KeptLiftInput.strict().refine((v) => Date.parse(v.addedAt) <= now() + KEPT_AHEAD_MS, {
+  message: 'Not in the future',
+  path: ['addedAt'],
+});
+const KeptLiftUpdate = z.object({}).strict();
+
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
   meal_entries: { create: MealCreate, update: updateOf(MealCreate).extend({ correction: Correction.nullable().optional() }).strict() },
   weight_entries: { create: WeightCreate, update: updateOf(WeightCreate) },
@@ -172,6 +185,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   user_recipes: { create: UserRecipeCreate, update: UserRecipeUpdate },
   sleep_nights: { create: SleepNightCreate, update: SleepNightUpdate },
   body_measurements: { create: BodyCreate, update: BodyUpdate },
+  kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

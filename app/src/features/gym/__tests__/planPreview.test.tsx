@@ -11,13 +11,16 @@ import { exerciseLoad, type WeightUnit } from '@nokaru/shared';
 import { createDb, type Db } from '@/data/db';
 import { outbox, syncState } from '@/data/schema';
 import { createGym } from '@/features/gyms/data';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { keepLift } from '../keptLifts';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
-import { copy } from '../copy';
+import { copy, fmt } from '../copy';
 import { saveSession } from '../data';
 import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
 import { initDraft } from '../GymDayScreen';
 import { MoveSummary } from '../MoveSummary';
+import type { SlotId } from '../library';
 import { PlanPreview } from '../PlanPreview';
 import { estimateMinutes, previewPlan, previewRows, type PreviewRow } from '../preview';
 import { firstTimeLine } from '../progress';
@@ -173,7 +176,7 @@ describe('the preview is the draft Start creates', () => {
     const rows = previewRows(p);
     expect(rows.some((r) => r.kind === 'skip' || (r.kind === 'lift' && r.swap !== null))).toBe(true);
     for (const r of lifts(rows)) {
-      const x = started.exercises[r.slot];
+      const x = started.exercises[r.slot as SlotId];
       expect(r.variantId).toBe(x.exercise);
       if (r.weight !== null) expect(r.weight).toBe(`${x.weightText} ${x.unit}`);
     }
@@ -301,6 +304,54 @@ describe('the preview is the draft Start creates', () => {
     const rows = previewRows(previewPlan(db));
     expect(lift(rows, 'leg-press')).toMatchObject({ weight: '42.5 kg', why: 'Up to 42.5 kg: 12 on every set' });
     expect(lift(rows, 'leg-press').label).toContain('42.5 kilograms. Up to 42.5 kilograms: 12 on every set.');
+  });
+});
+
+describe('kept lifts: the preview shows what Start will give (PM, after QA 1 on #794)', () => {
+  afterEach(() => useAppConfig.setState({ liftLibrary: false }));
+
+  it('appended after the plan’s lifts, as Start appends them: Kept, and "Not set up" where this gym can’t do one', () => {
+    useAppConfig.setState({ liftLibrary: true });
+    createGym(db, { name: 'Northside', preset: 'big-box', isDefault: true });
+    // The deadlift kept first: the gym day still lists the lifts done today before the not-set-up ones (QA 1 on #797)
+    keepLift(db, 'barbell-deadlift', '2026-11-01T10:00:00.000Z');
+    keepLift(db, 'db-row', '2026-11-02T10:00:00.000Z');
+    const p = previewPlan(db);
+    const started = initDraft(db);
+    expect(p.draft.added?.map((a) => [a.id, a.kept, a.notSetUp])).toEqual(started.added?.map((a) => [a.id, a.kept, a.notSetUp]));
+    const rows = previewRows(p);
+    const tail = rows.slice(-2);
+    expect(tail[0]).toMatchObject({ kind: 'lift', slot: 'db-row', badge: copy['lift.added.kept.badge'] });
+    expect(tail[1]).toMatchObject({ kind: 'skip', slot: 'barbell-deadlift' });
+    expect((tail[1] as { text: string }).text).toContain(fmt('lift.notSetUp', { gym: 'Northside' }));
+  });
+
+  it('with no gym: "Not set up at this gym", the picker’s words', () => {
+    useAppConfig.setState({ liftLibrary: true });
+    keepLift(db, 'barbell-deadlift');
+    const row = previewRows(previewPlan(db)).find((r) => r.slot === 'barbell-deadlift') as { kind: string; text: string };
+    expect(row.kind).toBe('skip');
+    expect(row.text).toContain(fmt('lift.notSetUp', { gym: copy['picker.gym.none'] }));
+    expect(row.text).toContain('Not set up at this gym');
+  });
+
+  it('none while the server doesn’t take added lifts', () => {
+    keepLift(db, 'db-row');
+    useAppConfig.setState({ liftLibrary: false });
+    expect(previewPlan(db).draft.added).toBeUndefined();
+    expect(previewRows(previewPlan(db)).every((r) => r.slot !== 'db-row')).toBe(true);
+  });
+
+  it('on screen: the kept lift’s row with its badge, and the header counts it', async () => {
+    useAppConfig.setState({ liftLibrary: true });
+    keepLift(db, 'db-row');
+    setDims({ ...COVER, fontScale: 1 });
+    await openPreview();
+    expect(screen.getByTestId('plan-badge-db-row')).toHaveTextContent(copy['lift.added.kept.badge']);
+    expect(screen.getByTestId('plan-header-sub')).toHaveTextContent(/· 7 lifts/);
+    // No line limit on a row's title: a long name wraps and its reps stay visible at large text (QA 1 on #797)
+    expect(screen.getByTestId('plan-title-db-row').props.numberOfLines).toBeUndefined();
+    expect(screen.getByTestId('plan-title-leg-press').props.numberOfLines).toBeUndefined();
   });
 });
 

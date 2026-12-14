@@ -3,7 +3,9 @@ import { PER_USER_UIDS, type PerUserUid } from './per-user';
 /** The live gym types (mcp-live-gym.md §2–§3): owned, transient, not per-user (no sync, no Content API). */
 export const LIVE_SESSION = 'api::live-session.live-session';
 export const LIVE_COMMAND = 'api::live-command.live-command';
-export const LIVE_UIDS = [LIVE_SESSION, LIVE_COMMAND] as const;
+/** A voice request to start a workout (mcp-voice-control.md §3). */
+export const LIVE_START = 'api::live-start-request.live-start-request';
+export const LIVE_UIDS = [LIVE_SESSION, LIVE_COMMAND, LIVE_START] as const;
 export type LiveUid = (typeof LIVE_UIDS)[number];
 /** Every type a grant's area is checked for. */
 export type GatedUid = PerUserUid | LiveUid;
@@ -88,9 +90,12 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   'api::sleep-night.sleep-night': 'health_connect',
   // body-measurements.md §3: its own area, so a grant without `body` reads no row
   'api::body-measurement.body-measurement': 'body',
-  // mcp-live-gym.md §2–§3: the gym area, at write on the main connector (liveNeedOn)
+  // gym.md "Kept lifts": the gym area (get_gym lists them, read-only)
+  'api::kept-lift.kept-lift': 'gym',
+  // mcp-live-gym.md §2–§3: the gym area, at write on the main connector (levelNeededFor)
   [LIVE_SESSION]: 'gym',
   [LIVE_COMMAND]: 'gym',
+  [LIVE_START]: 'gym',
 };
 
 export type Areas = Partial<Record<Area, Level>>;

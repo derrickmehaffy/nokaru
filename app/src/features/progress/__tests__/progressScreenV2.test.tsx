@@ -25,6 +25,15 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 /** The drawing's parts are hidden from TalkBack (ChartFrame): one image, its summary as the label. */
 const HIDDEN = { includeHiddenElements: true } as const;
 
+// The retrying focus has its own tests (ui/__tests__/focusUntilKeyboard.test.ts); here it focuses once
+const mockStopFocusing = jest.fn();
+jest.mock('@/ui/focusUntilKeyboard', () => ({
+  focusUntilKeyboard: jest.fn((f: { current: { focus: () => void } | null }) => {
+    f.current?.focus();
+    return mockStopFocusing;
+  }),
+}));
+
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
@@ -319,7 +328,70 @@ describe('section tabs', () => {
       expect(screen.getByRole('tab', { name: 'Weight' })).toHaveProp('accessibilityState', { selected: true });
       expect(screen.getByLabelText('Weight in pounds')).toBeOnTheScreen();
       expect(focus).toHaveBeenCalledTimes(1);
+      // Through the retrying focus, so a cold launch's dropped request is tried again (QA 2 on #779)
+      expect(jest.requireMock<{ focusUntilKeyboard: jest.Mock }>('@/ui/focusUntilKeyboard').focusUntilKeyboard).toHaveBeenCalled();
     }
+  });
+
+  it('"Log weight" twice without picking a tab in between: focused both times, and the param is cleared (QA 2 on #761)', async () => {
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock }).focus;
+    await renderProgress('lifts');
+    for (let i = 0; i < 2; i++) {
+      focus.mockClear();
+      await act(async () => router.navigate('/?focus=weight'));
+      expect(screen.getByRole('tab', { name: 'Weight' })).toHaveProp('accessibilityState', { selected: true });
+      expect(focus).toHaveBeenCalledTimes(1);
+      // Cleared once used, so leaving Progress any way leaves nothing behind for the next arrival
+      expect(screen).toHaveSearchParams({});
+      // Still on Weight after the param goes
+      expect(screen.getByLabelText('Weight in pounds')).toBeOnTheScreen();
+    }
+  });
+
+  it('the tab row scrolls to keep the selected tab in view, also when the link picks Weight (QA 2 on #761, large text)', async () => {
+    const scrollTo = (ScrollView.prototype as unknown as { scrollTo: jest.Mock }).scrollTo;
+    await renderProgress();
+    const xs = { weight: 16, body: 140, food: 260, activity: 380, lifts: 520, history: 650 };
+    for (const [id, x] of Object.entries(xs)) {
+      await fireEvent(screen.getByTestId(`progress-chip-${id}`), 'layout', { nativeEvent: { layout: { x, y: 0, width: 110, height: 48 } } });
+    }
+    scrollTo.mockClear();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Lifts' }));
+    expect(scrollTo).toHaveBeenCalledWith({ x: 504, animated: true });
+    scrollTo.mockClear();
+    await act(async () => router.navigate('/?focus=weight'));
+    expect(scrollTo).toHaveBeenCalledWith({ x: 0, animated: true });
+  });
+
+  it('after a shortcut launch, coming back to Weight does not open the keyboard again (QA 2 on #774)', async () => {
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock }).focus;
+    await renderRouter(
+      { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
+      { initialUrl: '/?focus=weight' },
+    );
+    await screen.findByTestId('progress');
+    // The launch focuses by autoFocus (QA 2 on #779: focus() at mount is too early on Android)
+    expect(screen.getByLabelText('Weight in pounds')).toHaveProp('autoFocus', true);
+    // Android focuses it; from then on autoFocus is spent
+    await fireEvent(screen.getByLabelText('Weight in pounds'), 'focus');
+    focus.mockClear();
+    for (let i = 0; i < 2; i++) {
+      await fireEvent.press(screen.getByRole('tab', { name: 'Lifts' }));
+      await fireEvent.press(screen.getByRole('tab', { name: 'Weight' }));
+      expect(screen.getByLabelText('Weight in pounds').props.autoFocus).toBeFalsy();
+    }
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('picking a tab stops the link\'s focus retries (QA 2 on #782: the keyboard once stayed up over Body)', async () => {
+    await renderProgress();
+    await act(async () => router.navigate('/?focus=weight'));
+    mockStopFocusing.mockClear();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Body' }));
+    expect(mockStopFocusing).toHaveBeenCalledTimes(1);
+    // Nothing left to stop on the next pick
+    await fireEvent.press(screen.getByRole('tab', { name: 'Weight' }));
+    expect(mockStopFocusing).toHaveBeenCalledTimes(1);
   });
 
   it('a tab with nothing in it yet says so (Lifts before any gym session)', async () => {
