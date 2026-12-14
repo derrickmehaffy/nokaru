@@ -177,6 +177,19 @@ describe('voice control part 2 on the gym day', () => {
     await waitFor(() => expect(puts()[puts().length - 1].queue).toContainEqual(expect.objectContaining({ exerciseId: 'leg-press' })));
   });
 
+  it('a lift skipped by voice reads "Skipped today" with Undo on its row, never "not possible here" (the PM on #792)', async () => {
+    server.add(skipCmd(1, 'leg-press'));
+    await open();
+    await waitFor(() => expect(server.statusOf(uuid(1))?.status).toBe('applied'));
+    const row = screen.getByTestId('skipped-leg-press');
+    expect(row).toHaveTextContent(fmt('lift.skip.today', { machine: 'Leg press' }), { exact: false });
+    expect(row).not.toHaveTextContent(copy['lift.skip.change'], { exact: false });
+    expect(screen.queryByTestId('skip-change-leg-press')).toBeNull();
+    await fireEvent.press(screen.getByTestId('skip-undo-leg-press'));
+    expect(stored().exercises['leg-press'].skippedForSession).toBeUndefined();
+    expect(screen.queryByTestId('skipped-leg-press')).toBeNull();
+  });
+
   it('"Changed by Claude" under the weight after a voice set_weight, until the next tick', async () => {
     server.add(setWeightCmd(1, 'leg-press', 120));
     await open();
@@ -184,6 +197,8 @@ describe('voice control part 2 on the gym day', () => {
     expect(screen.getByTestId('weight-by-voice-leg-press')).toHaveTextContent(copy['live.changedWeight']);
     const row = stored().exercises['leg-press'].sets.findIndex((s) => !s.warmup);
     expect(stored().exercises['leg-press'].sets[row].weight).toBe(120);
+    // The card's Weight field says the same (QA 1 and the PM on #792)
+    expect(screen.getByTestId('weight-leg-press').props.value).toBe('120');
     await fireEvent.press(screen.getByTestId(`toggle-leg-press-${row}`));
     expect(screen.queryByTestId('weight-by-voice-leg-press')).toBeNull();
   });

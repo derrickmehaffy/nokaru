@@ -33,6 +33,7 @@ import {
   skipAddedLift,
   slotOrder,
   tickSet,
+  updateAdded,
   withSetWeight,
   type DraftSet,
   type GymDraft,
@@ -46,7 +47,7 @@ import {
 import type { LastWeight } from '../data';
 import { liftInfo } from '../library';
 import { gateEquipment, safetiesGated } from '../liftPicker';
-import { MAX_WEIGHT, weightStep } from '../plan';
+import { formatWeight, MAX_WEIGHT, weightStep } from '../plan';
 import { platesPerSide } from '../plates';
 import { skipForSession } from '../swap';
 import { newRest } from '../timer';
@@ -272,11 +273,19 @@ function applySetWeight(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   if (!Number.isFinite(raw) || raw < 0 || raw > MAX_WEIGHT) return { draft: d, result: refused('invalid') };
   const weight = snapToLift(raw, x.unit, platesFor(ctx, key));
   if (!Number.isFinite(weight) || weight < 0 || weight > MAX_WEIGHT) return { draft: d, result: refused('invalid') };
+  // The lift's Weight moves too, as typing it on the card would, so the card and its sets agree (QA 1
+  // and the PM on #792). Each warm-up keeps the weight it showed (pinned as its own: its suggestion
+  // follows the lift's weight otherwise), and done sets never change.
+  const plates = platesFor(ctx, key);
   let sets = x.sets;
   x.sets.forEach((s, i) => {
-    if (!s.done && !s.warmup) sets = withSetWeight(sets, i, weight);
+    if (s.done) return;
+    sets = withSetWeight(sets, i, s.warmup ? setWeight(x, i, plates) : weight);
   });
-  const next = withLiftSets(d, key, sets);
+  const moved = { weightText: formatWeight(weight), sets };
+  const next = isSlotKey(key)
+    ? { ...d, exercises: { ...d.exercises, [key]: { ...d.exercises[key], ...moved } } }
+    : updateAdded(d, key, (a) => ({ ...a, ...moved }));
   const done = x.sets.filter((s) => s.done).length;
   return { draft: withLive(next, { ...next.live, weights: { ...next.live?.weights, [key]: { clientId: c.clientId, done } } }), result: applied };
 }
@@ -337,12 +346,16 @@ function applyUndo(d: GymDraft, c: LiveCommand): Step {
  * sets are the ones it had then (`before`); a skipped added lift keeps its own. setsLeft counts
  * neither (a skipped lift isn't done today), so a voice finish counts them here: "skip everything,
  * then end" is the early end the phone keeps for itself. A skip made on the phone isn't in
- * `live.skips`, and ends as today.
+ * `live.skips`, and ends as today; a slot that is back in the session another way counts as usual.
  */
 export function voiceSkippedLeft(d: GymDraft): number {
   let n = 0;
   for (const k of Object.values(d.live?.skips ?? {})) {
     if (k.undone) continue;
+    // A slot brought back on the phone another way (a swap re-pick, a gym change) isn't skipped any
+    // more: its sets now count in setsLeft, so its old ones stop counting here (Security on #792; the
+    // server does the same, #799). A skipped added lift stays skipped until undone.
+    if (isSlotKey(k.slot) && !d.exercises[k.slot].skippedForSession) continue;
     const sets = isSlotKey(k.slot) ? (k.before?.sets ?? []) : (d.added?.find((a) => a.id === k.slot)?.sets ?? []);
     n += sets.filter((s) => !s.done && !s.warmup).length;
   }

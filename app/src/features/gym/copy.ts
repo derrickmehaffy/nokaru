@@ -758,6 +758,8 @@ export const copy = {
   'live.skipped.many': '{n} lifts skipped by voice',
   // App copy, new for sign-off: next to a lift's weight after a voice set_weight, until its next set is ticked (§6).
   'live.changedWeight': 'Changed by Claude',
+  // App copy (the PM on #792): a plan lift skipped by voice, its row with Undo, matching "Skip it today".
+  'lift.skip.today': '{machine} · Skipped today',
   // App copy, new for sign-off: the Move tab's card after "start my workout" by voice (§3). Nothing starts without its button.
   'live.start.ask': 'Claude asked to start your workout. Start?',
   // App copy, new for sign-off: the same card when the ask was to repeat the last workout.
