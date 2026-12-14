@@ -10,6 +10,7 @@ import { EQUIPMENT_DATA, SLOTS, canDo, hasFamily, type BodyArea, type EquipmentF
 
 import { toggleFamily } from '@/features/gyms/equipment';
 
+import { doAddedAnyway, type GymDraft } from './draft';
 import { ALL_LIFTS, liftInfo, type LiftInfo } from './library';
 
 type Need = readonly [string, Record<string, unknown>];
@@ -95,6 +96,18 @@ export function withSafetyDowngrade(session: EquipmentProfileValue, live: Equipm
 }
 
 /**
+ * The equipment every safeties gate on the gym day reads (the picker, a kept lift's "Not set up"
+ * row): withSafetyDowngrade against the session's gym as it is now. A session whose gym row is gone
+ * fails closed and reads as no rack (the PM, after Security on #785), so a later change to the
+ * delete "in use" check can't reopen the gate. A session with no gym keeps its own copy: that's where
+ * the rack question's Yes is kept, so it can't fail closed without asking forever.
+ */
+export function gateEquipment(session: EquipmentProfileValue, gymClientId: string | null, live: EquipmentProfileValue | null): EquipmentProfileValue {
+  if (gymClientId === null) return session;
+  return withSafetyDowngrade(session, live ?? {});
+}
+
+/**
  * "Add to {gym}": the gym's equipment with what `id` needs added (picker.addEquip.yes). A missing
  * family is ticked as the equipment editor would (toggleFamily: the preset's attributes, else the
  * "not sure" fallback), then an adjustable bench or a variant the lift needs is set.
@@ -149,4 +162,16 @@ export function alternativesFor(equipment: EquipmentProfileValue, id: string, hi
     .filter((c) => c !== id && !hide.has(c) && canDo(equipment, c))
     .map((c) => liftInfo(c))
     .filter((l): l is LiftInfo => l !== null);
+}
+
+/**
+ * A kept lift's "Not set up" row, Add equipment: this session's copy gets what `id` needs (as the
+ * gym does: withEquipmentFor, safeties only with `rackSafeties`), and the lift comes into today only
+ * if this session can now do it. If it still can't, it stays "not set up": for example a lift that
+ * needs safeties, added without them.
+ */
+export function withNotSetUpEquipment(d: GymDraft, id: string, rackSafeties: boolean): GymDraft {
+  const equipment = withEquipmentFor(d.equipment, id, null, { rackSafeties });
+  const next = { ...d, equipment };
+  return canDo(equipment, id) ? doAddedAnyway(next, id) : next;
 }

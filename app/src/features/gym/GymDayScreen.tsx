@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { canDo, exerciseLoad, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -136,11 +136,11 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { exerciseInfo, liftAsExercise, rirFor, SLOT_EXERCISES, type ExerciseInfo, type SlotId } from './library';
+import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type ExerciseInfo, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
-import { safetiesGated, withEquipmentFor, withRackSafeties, withSafetyDowngrade } from './liftPicker';
+import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
 import { keepLift, keptRowFor, liveKeptLifts, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
@@ -950,6 +950,8 @@ function GymDay({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion/pickerOpen/focused/gymEdits/liftPickerOpen are refresh keys
     [db, draft.gymClientId, sessionsVersion, pickerOpen, focused, gymEdits, liftPickerOpen],
   );
+  // What every safeties gate reads: the session's copy, with a downgrade on its gym since Start (a gone gym: no rack)
+  const gateEquip = gateEquipment(draft.equipment, draft.gymClientId, gym?.equipment ?? null);
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
   const gymPlatesOn = useAppConfig((s) => s.gymPlates);
@@ -1018,6 +1020,8 @@ function GymDay({
   const [addedMoreFor, setAddedMoreFor] = useState<string | null>(null);
   // "Keep {lift} in your next sessions?" after a pick from the picker (never for a kept lift at start)
   const [keepAsk, setKeepAsk] = useState<string | null>(null);
+  // The barbell tier note before a first-ever add on a caution or refer day (lift-library.md §3.3)
+  const [tierNoteFor, setTierNoteFor] = useState<{ id: string; opts: { addEquipment?: boolean; rackSafeties?: boolean } } | null>(null);
   // The "Stop adding this" toast's Undo: the kept row it removed, while that toast is the one up
   const stopKeepToastFor = useRef<{ seq: number; row: KeptLiftRow; id: string } | null>(null);
   // Task QW: the cover's row of finished lifts, folded (the default) or showing them.
@@ -1885,7 +1889,7 @@ function GymDay({
       id={a.id}
       name={liftAsExercise(a.id)?.name ?? a.id}
       gymName={gym?.name ?? copy['picker.gym.none']}
-      gated={safetiesGated(draft.equipment, a.id)}
+      gated={safetiesGated(gateEquip, a.id)}
       onAddEquipment={(rackSafeties) => addEquipmentFor(a.id, rackSafeties)}
       onAnyway={() => update((d) => doAddedAnyway(d, a.id))}
     />
@@ -1918,6 +1922,18 @@ function GymDay({
     // A lift already kept comes back every session anyway: no question
     if (draftRef.current.added?.some((a) => a.id === id) && !keptRowFor(db, id)) setKeepAsk(id);
     else if (keptRowFor(db, id)) update((d) => updateAdded(d, id, (a) => ({ ...a, kept: true as const })));
+  };
+  // A lift with a tier note (the barbell compounds), never done before, on a caution or refer day:
+  // its note first, with Add it or Pick another (lift-library.md §3.3). Tier none, a lift done
+  // before, or no note: added at once.
+  const pickWithNote = (id: string, opts: { addEquipment?: boolean; rackSafeties?: boolean }) => {
+    const tier = readiness?.tier;
+    if (liftInfo(id)?.tierNote && (tier === 'caution' || tier === 'refer') && !last[id]) {
+      setLiftPickerOpen(false);
+      setTierNoteFor({ id, opts });
+      return;
+    }
+    addPicked(id, opts);
   };
   // "Keep it": the lift is kept for later sessions (App 2's store), and today's card says Kept
   const keepPicked = (id: string) => {
@@ -1956,11 +1972,7 @@ function GymDay({
         useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
       }
     }
-    update((d) => {
-      const equipment = gear(d.equipment, null);
-      const next = { ...d, equipment };
-      return canDo(equipment, id) ? doAddedAnyway(next, id) : next;
-    });
+    update((d) => withNotSetUpEquipment(d, id, rackSafeties));
   };
 
   // The warm-up sheet: one warm-up's weight and reps, that set only (never the lift's weight).
@@ -2333,13 +2345,62 @@ function GymDay({
       {liftPickerOpen ? (
         <LiftPickerSheet
           // A safeties downgrade on the gym since Start applies at once; an upgrade waits for the next session
-          equipment={withSafetyDowngrade(draft.equipment, gym?.equipment ?? null)}
+          equipment={gateEquip}
           hide={inSessionIds(draft)}
           gymName={gym?.name ?? null}
           onClose={() => setLiftPickerOpen(false)}
-          onPick={(id, opts) => addPicked(id, opts)}
+          onPick={(id, opts) => pickWithNote(id, opts ?? {})}
         />
       ) : null}
+      <AdaptiveSheet
+        open={tierNoteFor !== null}
+        onClose={() => setTierNoteFor(null)}
+        cover="bottom"
+        inner="side"
+        title={tierNoteFor ? fmt('tierNote.barbell.title', { lift: liftAsExercise(tierNoteFor.id)?.name ?? tierNoteFor.id }) : ''}
+        testID="tier-note"
+      >
+        {tierNoteFor ? (
+          <View testID="tier-note-body" style={{ gap: 12 }}>
+            <Text style={[body, { color: t.text }]}>{copy['tierNote.barbell.body']}</Text>
+            {readiness?.tier === 'refer' ? (
+              <Text testID="tier-note-refer" style={[body, { color: t.text }]}>
+                {copy['tierNote.barbell.refer']}
+              </Text>
+            ) : null}
+            <Text style={[body, { color: t.text }]}>{copy['tierNote.barbell.breath']}</Text>
+            {(() => {
+              const add = (
+                <GymButton
+                  key="add"
+                  testID="tier-note-add"
+                  primary={readiness?.tier !== 'refer'}
+                  label={copy['tierNote.barbell.add']}
+                  onPress={() => {
+                    const p = tierNoteFor;
+                    setTierNoteFor(null);
+                    addPicked(p.id, p.opts);
+                  }}
+                />
+              );
+              const other = (
+                <GymButton
+                  key="other"
+                  testID="tier-note-other"
+                  primary={readiness?.tier === 'refer'}
+                  label={copy['tierNote.barbell.other']}
+                  onPress={() => {
+                    setTierNoteFor(null);
+                    setLiftPickerOpen(true);
+                  }}
+                />
+              );
+              // Refer: Pick another first in focus order (§3.3)
+              return readiness?.tier === 'refer' ? [other, add] : [add, other];
+            })()}
+          </View>
+        ) : null}
+      </AdaptiveSheet>
       <AdaptiveSheet
         open={keepAsk !== null}
         onClose={() => setKeepAsk(null)}
@@ -3025,7 +3086,7 @@ function NotSetUpRow({
       <Text style={[label, { color: t.text }]}>{fmt('lift.notSetUp', { gym: gymName })}</Text>
       {step === 'row' ? (
         <>
-          <Muted>{copy['lift.notSetUp.sub']}</Muted>
+          <Muted>{copy[gated ? 'lift.notSetUp.sub.gated' : 'lift.notSetUp.sub']}</Muted>
           <GymButton testID={`notsetup-add-${id}`} label={copy['lift.notSetUp.addEquip']} onPress={() => (gated ? setStep('rack') : onAddEquipment(false))} />
           {gated ? null : <GymButton testID={`notsetup-anyway-${id}`} label={copy['lift.notSetUp.anyway']} onPress={onAnyway} />}
         </>
@@ -3933,6 +3994,10 @@ function MachineCard({
           {firstTimeLine(variantId, (swap ?? e).repRange)}
         </Muted>
       )}
+      {/* A barbell lift never done before: start with the empty bar (lift library §3.2, copy deck) */}
+      {!last && liftInfo(variantId)?.equipmentFamily.includes('barbell') ? (
+        <Muted testID={`first-bar-${e.id}`}>{copy['lift.firstTime.start']}</Muted>
+      ) : null}
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true, lastForm)}>
           {lastLine(last, variantId, atGym, false, lastForm)}
