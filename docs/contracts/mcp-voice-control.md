@@ -1,0 +1,224 @@
+# More voice control through the connector (one connector, part 2)
+
+**Status: draft for review** by App 1, Security and QA 3. Nothing is built yet.
+
+This is the follow-up promised in [`mcp-one-connector.md`](mcp-one-connector.md) §8. Today, by voice, the user can:
+- log a set;
+- move a lift to later;
+- undo the last set.
+
+This contract adds five tools:
+- start a workout;
+- end it;
+- skip a lift;
+- change the next weight;
+- add a lift from the library.
+
+It also adds one read tool, which finds a library lift by name.
+
+Every rule of [`mcp-live-gym.md`](mcp-live-gym.md) still applies unless a section here says otherwise:
+- the phone is the only writer;
+- commands are untrusted input;
+- the projection;
+- idempotent `clientId`;
+- the caps, the audit and "Recent changes by Claude".
+
+The same holds for [`mcp-write.md`](mcp-write.md) (M7). The tools are on the main connector under `gym: write`, like the four live tools since 1.9.
+
+## 1. What changes, in one table
+
+| Tool | What it appends | Confirmed first? | What the phone does |
+|---|---|---|---|
+| `start_workout` | a **start request** (§3), not a command | no | offers Start the next time it's opened |
+| `end_workout` | `finish` | **yes**, always | what Finish does after its ask (§4) |
+| `skip_lift` | `skip_lift` | **yes**, always | what Skip does for the current lift (§5) |
+| `set_next_weight` | `set_weight` | only when implausible | sets the weight of the current lift's undone working sets (§6) |
+| `add_lift` | `add_lift` | no | what "Add a lift" does with that id (§7) |
+| `find_lift` | nothing (read) | — | — (§7) |
+
+Each new command kind needs an app that applies it, so the snapshot says which kinds it takes (§2).
+An app that can't apply a kind never gets one: the tool answers "Update Nokaru to do that by voice",
+and writes nothing.
+
+## 2. The snapshot: three additions
+
+`LiveSnapshot` (shared) gains three optional fields. An older app omits them, and the server reads that as "none".
+
+| Field | Type | Rules |
+|---|---|---|
+| `accepts` | array of command kinds | the kinds this app applies, beyond the three every app applies (`set_done`, `do_later`, `undo`). The enum is `finish`, `skip_lift`, `set_weight` and `add_lift`. Unknown values are 400. Missing means `[]` |
+| `added` | integer 0–8 | how many lifts were added this session (the app's `MAX_ADDED_LIFTS` is 8), so `add_lift` can refuse at the cap before queueing |
+| `exercises[].added` | boolean, optional | true on an added lift's entry |
+
+Two existing bounds change, and both changes are backward compatible:
+- **`LiveExerciseId` takes catalogue ids too.** Today it takes a plan exercise or a swap; anything else is `"user"`. So a lift added from the library reads as "this exercise" today. With this change, it reads by its library name. An older app keeps sending `"user"` for those lifts, and that stays valid.
+- **`LIVE_MAX_EXERCISES` goes from 12 to 14.** That's 6 plan slots plus 8 added lifts. An older app still cuts at 12, which stays valid.
+
+App 1: today the snapshot lists only the plan slots. With `accepts` set, it should list added lifts too, in `exercises` and `queue`.
+
+## 3. `start_workout`: a start request
+
+The server has no push channel, and there's no open session to send a command to. So "start" is a request the phone picks up the next time it's opened. A start by voice must never skip the readiness check, the stop signs or the gym choice.
+
+- **The tool:**
+  - Input: `{ clientId, repeat? }`. `repeat: true` asks for "repeat last workout". Without it, the request is for the planned session.
+  - With a fresh snapshot open, it answers `already_in_workout` and writes nothing.
+  - Otherwise it stores the request and answers: "Open Nokaru and tap Start. It'll be ready for you."
+- **A new owner-scoped type, `live-start-request`,** in the `gym` area. There's at most one per user (unique on the owner).
+
+  | Field | Type |
+  |---|---|
+  | `clientId` | uuid |
+  | `grantId` | integer |
+  | `kind` | `planned` or `repeat` |
+  | `at` | ISO datetime, server time |
+  | `expiresAt` | `at` + 30 minutes |
+
+  A new request replaces the old one. That's one conditional upsert, so two racing calls leave exactly one.
+- **The app's endpoints** (an app session only; an MCP token gets 401):
+  - `GET /api/me/live-start-request`: the live request, or 404 when there's none or it has expired;
+  - `DELETE /api/me/live-start-request`: called when the user acts on it, either way.
+- **The app** asks for it when it comes to the foreground with no session open, and only with `voiceControl: true` (§9). If there's one, the gym tab shows a card: "Claude asked to start your workout. Start?" One button, then the normal Start flow, readiness check included. Dismissing the card deletes the request. Nothing ever starts without that tap.
+- **What the agent hears after.** The request isn't a command, so it isn't applied or refused. Once a snapshot opens, the next `workout_status` reports the open workout as usual.
+- **Kept:** the row is gone once it's used, dismissed or expired. The daily cron deletes expired rows.
+
+## 4. `end_workout`
+
+- **Input:** `{ clientId, confirm? }`.
+- **Without `confirm: true`,** it always answers `needs_confirmation` and writes nothing. The answer reads back what's left: "You have 4 sets left: leg press and chest press. End the workout?" (Or "You've done every set. End the workout?")
+- **With `confirm: true`,** it appends `finish`.
+- **The phone applies `finish`** the way Finish works after the user has answered its "sets left" ask with End:
+  - it applies every command pending before the `finish` first;
+  - it saves the session, leaving the remaining sets not done;
+  - then it `DELETE`s the snapshot.
+
+  Any command after `finish` is refused `session_closed`. The summary shows the next time the app is opened.
+- **Projection:** once `finish` is pending, the projection reads as closed. Every later tool answers "You've ended the workout. Your phone will save it when you open Nokaru." `start_workout` still works.
+- **`undo_last` can't undo a `finish`.** Its window covers only `set_done` (unchanged). A finished session is edited in the app.
+
+App 1: is there anything Finish asks besides "sets left" that a voice finish would skip? An example would be the cardio timer or an open rest. Each one needs a rule here.
+
+## 5. `skip_lift`
+
+- **Input:** `{ clientId, confirm? }`. It always acts on the projection's current lift; there's no exercise argument. "Not this exercise" stays on the phone.
+- **Without `confirm: true`,** it always answers `needs_confirmation`: "Skip leg press for today? It counts as skipped in your plan." A skip feeds the review and the next plan, so it's never a single word.
+- **With it,** it appends `skip_lift` with `expectedExercise`, the current lift's `exerciseId`.
+- **The phone** does what Skip does for that lift:
+  - a plan slot gets `skipForSession`;
+  - an added lift gets `skipAddedLift(on)`.
+
+  If the lift isn't the current one any more, or already has a done working set, the command is `changed`. (App 1: what does Skip on the phone do once a working set is done? Whatever that is, voice does the same, or it's refused.)
+- **Projection:** every queued set of that lift is taken out.
+
+## 6. `set_next_weight`
+
+- **Input:** `{ clientId, weight, unit?, confirm? }`.
+- **It changes the current lift's remaining undone working sets** to that weight, like editing the weight on the lift's card. Warm-ups keep their own.
+- **The plausibility check** is `log_set`'s, measured against the current planned weight: 25% or more away, or a tenfold slip. When it fails, the answer is `needs_confirmation` with a read-back ("90 pounds, not 9?"). `confirm: true` goes through.
+- **The command:** `set_weight`, carrying `expectedExercise`, `weight` and `unit`.
+- **The phone** converts and snaps the weight as for `set_done`. It refuses with `changed` if the current lift isn't `expectedExercise`, and `invalid` outside the bounds.
+- **Projection:** a pending `set_weight` overrides the planned weight of that lift's undone working sets. So `workout_status` and a following `log_set` with no weight use the new one. `projectLive` gains this as a weight map. The queue order is unchanged.
+
+## 7. `add_lift` and `find_lift`
+
+- **`find_lift { query }`** is read-only, at `gym: read`.
+  - It searches the **library catalogue only** by name, case-insensitively.
+  - It returns at most 5 `{ exerciseId, name }`.
+  - It never returns user data; it doesn't even say whether the lift is a kept lift.
+  - The query is at most 60 characters. It isn't stored or logged, and it isn't put into `say`.
+
+  This gives the agent a closed id for `add_lift`, so no free text reaches the phone.
+- **`add_lift { clientId, exerciseId }`** needs `gym: write`. It refuses, writing nothing:
+  - an id outside the catalogue (`unknown_lift`);
+  - one of the six plan slot ids;
+  - a lift already in the session;
+  - a lift already pending in an `add_lift`;
+  - an add with `added` at 8.
+
+  Each refusal answers "That's already in today's workout" or "That's the most lifts you can add".
+- **The phone** does what "Add a lift" does with that id: `addLift(d, id, { last })`. It refuses with `changed` when its own checks refuse. A kept lift that this gym's equipment can't do is added with `notSetUp`, as on the phone.
+- **Projection:** an added lift isn't queued until the phone publishes. The answer says: "Added lat pulldown. It's at the end of today's workout once your phone catches up."
+
+## 8. Shared, caps, audit
+
+- **`LiveCommand`:**
+  - `kind` gains `finish`, `skip_lift`, `set_weight` and `add_lift`;
+  - it gains two nullable fields: `expectedExercise` (`LiveExerciseId`, for `skip_lift` and `set_weight`) and `addExercise` (a catalogue id, for `add_lift`);
+  - `weight` and `unit` are now also allowed on `set_weight`.
+
+  The superRefine keeps each kind to its own fields. An older app parsing a new kind fails the shape check and refuses it with `invalid` (§4 of mcp-live-gym), but §1 already keeps new kinds away from it.
+- **`LiveRefusal`** is unchanged.
+- **Caps:** the live caps (150 a day per grant, 300 per user, 20 a minute, 50 pending) cover every new tool except `find_lift`, which uses M7's read rate. `start_workout` counts even with no open session. "No open session" still refuses the others.
+- **Audit and "Recent changes":**
+  - one `mcp-audit` row and one `mcp-change` row (`type: "gym"`) per command, as today;
+  - the new `tool` values are `end_workout`, `skip_lift`, `set_next_weight` and `add_lift`;
+  - a `start_workout` writes an audit row and a change row with `live: { sessionClientId: null, status: null }`;
+  - no numbers, no exercise and no query in any row.
+- **`say`** is built from server templates, with library names only, as in mcp-live-gym §6.
+
+## 9. Compatibility
+
+- **The flag:** app-config gains `voiceControl: true` (a literal), so the app knows the server takes `accepts` and serves start requests. Older servers don't send it, and the app doesn't send `accepts` to them. That's fine either way: the field is optional, and an older server's strict snapshot schema would 400 it. So the app sends `accepts` only with the flag.
+- **Older apps** don't send `accepts`, so the new tools answer "Update Nokaru to do that by voice". `start_workout` needs the flag-aware app too: the server answers that way unless the user's last snapshot (closed or not) carried `accepts` with `finish`. App 1: or should the app send a once-a-day "capabilities" PUT instead? Your call.
+- **Export and account:**
+  - `live-start-request` is in `OWNED_UIDS`, so it's removed with the account;
+  - it's not in the export, because it's transient, like the live types.
+- **Privacy page:** the existing line ("can log sets in an open workout and see whether you're working out") becomes "can follow and change an open workout (log sets, change weights, skip or add a lift, end it) and ask the app to start one". Site makes the change before the release.
+
+## 10. Tests (server PR)
+
+- **Shared:**
+  - the new kinds' shapes, field by field;
+  - `accepts`, `added`, and the widened `LiveExerciseId` and exercise cap;
+  - `projectLive` with `skip_lift` (removes the lift's queued sets), `set_weight` (overrides undone working weights; warm-ups unchanged) and `finish` (closed).
+- **Each tool:**
+  - refused without `accepts` ("Update Nokaru"), with nothing stored;
+  - `end_workout` and `skip_lift` without `confirm` always `needs_confirmation`, with nothing stored;
+  - `set_next_weight`'s plausibility edges;
+  - `add_lift` refusing each case in §7;
+  - `find_lift` returning only catalogue ids and names, at most 5, with no user data and a 60-character cap;
+  - `start_workout`:
+    - `already_in_workout`;
+    - one request per user under two racing calls;
+    - the 30-minute expiry;
+    - the app endpoints app-only, and owner-scoped (404 for another user);
+  - a command after a pending `finish` answers closed;
+  - the caps, the audit (no values) and the change rows for every new tool;
+  - account deletion removes start requests;
+  - the flag.
+- **App (App 1):**
+  - each new kind applied through the same draft functions as a tap, refused when it doesn't fit, never crashing;
+  - `finish` after the pending commands;
+  - the Start card starts nothing without a tap.
+
+## 11. Order
+
+1. This contract, with App 1, Security and QA 3.
+2. **Shared:** the shapes, `accepts`, `projectLive`.
+3. **Server:** the start request type and endpoints, the tools, the flag.
+4. **The app** (App 1): `accepts`, added lifts in the snapshot, applying the new kinds, the Start card.
+5. **The privacy line** (Site), live before the release.
+
+## 12. Design review
+
+1. **What the server can't tell apart:** nothing new. The phone applies or refuses each command against its own draft.
+2. **Older apps:** they never get a kind they can't apply, so their behaviour is unchanged.
+3. **Offline:** as today. Commands wait, and the agent answers from the projection.
+4. **Abuse:**
+   - nothing starts without a tap;
+   - ending and skipping always need a confirmed second call;
+   - weights pass the plausibility check;
+   - adds take closed ids only;
+   - the same caps, audit and change list apply.
+
+   A stolen token could end someone's workout early. The session is still saved, and it's editable in the app.
+5. **Privacy:**
+   - a start request is ids and times only;
+   - `find_lift` reads the public library only;
+   - no query or value is logged.
+
+## Open questions
+
+1. **App 1:** Finish's other asks (§4), Skip after a done working set (§5), and capabilities by snapshot or by a separate PUT (§9).
+2. **Security:** should `end_workout` with sets left be refused outright, so ending early stays a phone action, rather than confirmed? This draft confirms it.
+3. **QA 3:** the race to test, beyond the start-request upsert, is the order of `finish` and the commands still pending, as the phone applies them.
