@@ -470,7 +470,6 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
 
-
 /** No sleep night is dated before this (sleep.md §1). */
 export const SLEEP_EARLIEST = '2010-01-01';
 const SleepMinutes = z.int().min(0).max(1_440);
