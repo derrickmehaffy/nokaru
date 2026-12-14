@@ -246,7 +246,8 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const info = liftInfo(a.id);
     if (!info || a.skipped) return [];
     if (a.notSetUp) {
-      const where = inputs.gym ? fmt('lift.notSetUp', { gym: inputs.gym.name }) : copy['lift.notSetUp.here'];
+      // No gym: "Not set up at this gym", the picker's own words (picker.gym.none, PM)
+      const where = fmt('lift.notSetUp', { gym: inputs.gym?.name ?? copy['picker.gym.none'] });
       return [{ kind: 'skip', slot: a.id, text: `${info.name} · ${where}` }];
     }
     const badge = copy[a.kept ? 'lift.added.kept.badge' : 'lift.added.badge'];

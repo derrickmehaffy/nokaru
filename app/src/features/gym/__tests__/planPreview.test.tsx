@@ -326,6 +326,15 @@ describe('kept lifts: the preview shows what Start will give (PM, after QA 1 on 
     expect((tail[1] as { text: string }).text).toContain(fmt('lift.notSetUp', { gym: 'Northside' }));
   });
 
+  it('with no gym: "Not set up at this gym", the picker’s words', () => {
+    useAppConfig.setState({ liftLibrary: true });
+    keepLift(db, 'barbell-deadlift');
+    const row = previewRows(previewPlan(db)).find((r) => r.slot === 'barbell-deadlift') as { kind: string; text: string };
+    expect(row.kind).toBe('skip');
+    expect(row.text).toContain(fmt('lift.notSetUp', { gym: copy['picker.gym.none'] }));
+    expect(row.text).toContain('Not set up at this gym');
+  });
+
   it('none while the server doesn’t take added lifts', () => {
     keepLift(db, 'db-row');
     useAppConfig.setState({ liftLibrary: false });
