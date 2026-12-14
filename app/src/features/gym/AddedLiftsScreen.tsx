@@ -1,4 +1,4 @@
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { catalogEntry, type BodyArea } from '@nokaru/shared';
 
 import { useDb } from '@/data/DbProvider';
@@ -45,6 +45,9 @@ export function AddedLiftsScreen() {
   const db = useDb();
   const kept = useKeptLifts(db);
   const { toast, show: showToast, undo } = useUndoToast();
+  // At large text the button goes under the name, so a long name is never cut (QA 2 on #771: 2.0 on
+  // the cover showed "Lateral raise (du…")
+  const stacked = useWindowDimensions().fontScale >= LARGE_TEXT;
 
   const stop = (row: KeptLiftRow) => {
     const removed = stopKeeping(db, row.clientId);
@@ -74,9 +77,9 @@ export function AddedLiftsScreen() {
           {kept.map((row) => {
             const { name, area } = keptLiftLabel(row.exerciseId);
             return (
-              <View key={row.clientId} testID="added-lift-row" style={styles.row}>
-                <View accessible accessibilityLabel={area ? `${name}, ${area}` : name} style={{ flex: 1, gap: 2 }}>
-                  <Text numberOfLines={2} style={[body, { color: t.text }]}>
+              <View key={row.clientId} testID="added-lift-row" style={[styles.row, stacked && styles.rowStacked]}>
+                <View accessible accessibilityLabel={area ? `${name}, ${area}` : name} style={stacked ? styles.namesStacked : styles.names}>
+                  <Text style={[body, { color: t.text }]}>
                     {name}
                   </Text>
                   {area ? <Text style={[caption, { color: t.muted }]}>{area}</Text> : null}
@@ -100,9 +103,15 @@ export function AddedLiftsScreen() {
   );
 }
 
+/** From this font scale the row stacks: the name on its own lines, the button under it. */
+export const LARGE_TEXT = 1.5;
+
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 12, paddingBottom: 32 },
   card: { borderRadius: radii.lg, padding: 16, gap: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, flexWrap: 'wrap' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingVertical: 4 },
+  rowStacked: { flexDirection: 'column', alignItems: 'flex-start' },
+  names: { flex: 1, gap: 2 },
+  namesStacked: { alignSelf: 'stretch', gap: 2 },
   stop: { minHeight: 48, paddingHorizontal: 16, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
 });

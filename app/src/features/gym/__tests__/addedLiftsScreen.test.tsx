@@ -5,6 +5,7 @@
  */
 import { Stack } from 'expo-router';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { sql } from 'drizzle-orm';
 
@@ -19,6 +20,30 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 
 import { AddedLiftsRow } from '../AddedLiftsRow';
 import { keepLift, liveKeptLifts } from '../keptLifts';
+
+const mockDims = {
+  value: { width: 360, height: 800, scale: 2, fontScale: 1 },
+  listeners: new Set<() => void>(),
+};
+function setDims(patch: Partial<typeof mockDims.value>) {
+  mockDims.value = { ...mockDims.value, ...patch };
+  mockDims.listeners.forEach((l) => l());
+}
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+  return {
+    __esModule: true,
+    default: function useWindowDimensions() {
+      return useSyncExternalStore(
+        (l: () => void) => {
+          mockDims.listeners.add(l);
+          return () => mockDims.listeners.delete(l);
+        },
+        () => mockDims.value,
+      );
+    },
+  };
+});
 
 const AT = '2026-12-13T15:00:00.000Z';
 let db: Db;
@@ -93,4 +118,24 @@ it('the Settings › Gym row: hidden without liftLibrary; with it, counts and op
   expect(screen.getByText('1 added to every session')).toBeOnTheScreen();
   await fireEvent.press(screen.getByTestId('added-lifts-row'));
   expect(screen).toHavePathname('/settings/added-lifts');
+});
+
+describe('large text (QA 2 on #771: names cut at 2.0)', () => {
+  afterEach(() => setDims({ fontScale: 1 }));
+
+  it('a name is never cut to a line count', async () => {
+    keepLift(db, 'glute-bridge');
+    await renderRouter(routes, { initialUrl: '/settings/added-lifts' });
+    expect(screen.getByText('Glute bridge').props.numberOfLines).toBeUndefined();
+  });
+
+  it('at 2.0 the button goes under the name; at 1.0 it sits beside it', async () => {
+    keepLift(db, 'glute-bridge');
+    setDims({ fontScale: 2 });
+    await renderRouter(routes, { initialUrl: '/settings/added-lifts' });
+    expect(StyleSheet.flatten(screen.getByTestId('added-lift-row').props.style).flexDirection).toBe('column');
+    setDims({ fontScale: 1 });
+    await renderRouter(routes, { initialUrl: '/settings/added-lifts' });
+    expect(StyleSheet.flatten(screen.getByTestId('added-lift-row').props.style).flexDirection).toBe('row');
+  });
 });
