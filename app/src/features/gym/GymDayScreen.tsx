@@ -140,7 +140,7 @@ import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type Ex
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
-import { safetiesGated, withEquipmentFor, withRackSafeties } from './liftPicker';
+import { safetiesGated, withEquipmentFor, withRackSafeties, withSafetyDowngrade } from './liftPicker';
 import { keepLift, keptRowFor, liveKeptLifts, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
@@ -942,10 +942,13 @@ function GymDay({
   const chipInList = !locked || chipStays;
   // gymEdits: a Remove in the swap sheet edits the gym mid-visit, so the row is re-read.
   const [gymEdits, bumpGymEdits] = useState(0);
+  // "Add a lift"'s picker (lift library): open or not. A refresh key of the gym row below.
+  const [liftPickerOpen, setLiftPickerOpen] = useState(false);
   const gym = useMemo(
     () => findGym(db, draft.gymClientId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion/pickerOpen/focused/gymEdits are refresh keys
-    [db, draft.gymClientId, sessionsVersion, pickerOpen, focused, gymEdits],
+    // liftPickerOpen: the picker reads the gym as it is now, for a safeties downgrade since Start
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion/pickerOpen/focused/gymEdits/liftPickerOpen are refresh keys
+    [db, draft.gymClientId, sessionsVersion, pickerOpen, focused, gymEdits, liftPickerOpen],
   );
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
@@ -1012,7 +1015,6 @@ function GymDay({
   const [pick, setPick] = useState<SlotId | null>(null);
   // Added lifts (lift library): the one the user opened (its id), the picker, and the ⋯ menu's lift
   const [addedPick, setAddedPick] = useState<string | null>(null);
-  const [liftPickerOpen, setLiftPickerOpen] = useState(false);
   const [addedMoreFor, setAddedMoreFor] = useState<string | null>(null);
   // "Keep {lift} in your next sessions?" after a pick from the picker (never for a kept lift at start)
   const [keepAsk, setKeepAsk] = useState<string | null>(null);
@@ -2344,7 +2346,8 @@ function GymDay({
 
       {liftPickerOpen ? (
         <LiftPickerSheet
-          equipment={draft.equipment}
+          // A safeties downgrade on the gym since Start applies at once; an upgrade waits for the next session
+          equipment={withSafetyDowngrade(draft.equipment, gym?.equipment ?? null)}
           hide={inSessionIds(draft)}
           gymName={gym?.name ?? null}
           onClose={() => setLiftPickerOpen(false)}
