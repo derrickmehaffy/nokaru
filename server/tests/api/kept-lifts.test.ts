@@ -145,9 +145,11 @@ describe(`at most ${MAX_KEPT_LIFTS} live rows`, () => {
 describe('the owner (Security on #766)', () => {
   it('a create that adds a live row with no owner is refused, never let through unchecked', async () => {
     const docs = getStrapi().documents(KEPT as never);
+    // Other tests keep this lift for their own users, so compare the whole table before and after.
+    const before = await getStrapi().db.query(KEPT).count({});
     await expect(docs.create({ data: { clientId: uuid(), exerciseId: LIFTS[13], addedAt: new Date().toISOString() } } as never)).rejects.toThrow();
     await expect(docs.create({ data: { clientId: uuid(), exerciseId: LIFTS[13], addedAt: new Date().toISOString(), owner: 'no-such-user' } } as never)).rejects.toThrow();
-    expect(await getStrapi().db.query(KEPT).count({ where: { exerciseId: LIFTS[13] } })).toBe(0);
+    expect(await getStrapi().db.query(KEPT).count({})).toBe(before);
   });
 });
 
