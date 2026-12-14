@@ -9,7 +9,7 @@ import { LiveSnapshot, PRESETS, SLOTS } from '@nokaru/shared';
 import { addLift, creditRunningCardio, setWeight, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
 import type { SlotId } from '../../library';
 import { safetiesGated } from '../../liftPicker';
-import { applyLiveCommands, changedByVoice, currentLift, undoVoiceSkips } from '../apply';
+import { applyLiveCommands, changedByVoice, currentLift, undoVoiceSkips, voiceSkippedLeft } from '../apply';
 import { buildSnapshot, liftOf, liveQueue, stampLiveKeys } from '../snapshot';
 import { addLiftCmd, doLaterCmd, finishCmd, liveDraft, setDone, setWeightCmd, skipCmd, T0, undoCmd, uuid } from '../testing';
 
@@ -284,6 +284,18 @@ describe('finish (§4)', () => {
     expect(resultOf(applyLiveCommands(back, [finishCmd(2)], ctx), 2)).toEqual(refused('changed'));
     // Done: it ends
     expect(applyLiveCommands(allDone(back), [finishCmd(3)], ctx).finished).toBe(true);
+  });
+
+  it("a voice skip's undone warm-ups alone never block a voice finish (QA 3 on #792)", () => {
+    const d0 = allDone(liveDraft());
+    const sp = d0.exercises['leg-press'];
+    // The leg press skipped by voice, its sets then only warm-ups to do (working ones done)
+    const before = { ...sp, sets: sp.sets.map((x) => (x.warmup ? { ...x, done: false, doneAt: undefined } : x)) };
+    expect(before.sets.some((x) => x.warmup && !x.done)).toBe(true);
+    const skippedSlot = { ...sp, exercise: null, status: 'allBusy' as const, sets: [], skippedForSession: true };
+    const d: GymDraft = { ...d0, exercises: { ...d0.exercises, 'leg-press': skippedSlot }, live: { ...d0.live, skips: { [uuid(9)]: { slot: 'leg-press', before } } } };
+    expect(voiceSkippedLeft(d)).toBe(0);
+    expect(applyLiveCommands(d, [finishCmd(1)], ctx).finished).toBe(true);
   });
 
   it('the same with an added lift skipped by voice', () => {
