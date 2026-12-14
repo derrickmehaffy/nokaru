@@ -942,8 +942,8 @@ function GymDay({
   const [liftPickerOpen, setLiftPickerOpen] = useState(false);
   const gym = useMemo(
     () => findGym(db, draft.gymClientId),
+    // liftPickerOpen: the picker reads the gym as it is now, for a safeties downgrade since Start
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion/pickerOpen/focused/gymEdits/liftPickerOpen are refresh keys
-    // (liftPickerOpen: the picker reads the gym as it is now, for a safeties downgrade since Start)
     [db, draft.gymClientId, sessionsVersion, pickerOpen, focused, gymEdits, liftPickerOpen],
   );
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
