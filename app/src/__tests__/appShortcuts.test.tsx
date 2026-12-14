@@ -28,6 +28,14 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { SHORTCUTS } = require('../../plugins/withAppShortcuts');
 
+// The retrying focus has its own tests (ui/__tests__/focusUntilKeyboard.test.ts); here it focuses once
+jest.mock('@/ui/focusUntilKeyboard', () => ({
+  focusUntilKeyboard: jest.fn((f: { current: { focus: () => void } | null }) => {
+    f.current?.focus();
+    return () => undefined;
+  }),
+}));
+
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),

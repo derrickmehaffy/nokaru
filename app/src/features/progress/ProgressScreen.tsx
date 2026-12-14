@@ -19,6 +19,7 @@ import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { focusUntilKeyboard } from '@/ui/focusUntilKeyboard';
 import { LiftChart } from './LiftChart';
 import { rangeStart, weekChangeKg, type ChartRange } from './chart';
 import { goalDateRange } from './goalDate';
@@ -81,18 +82,22 @@ export function ProgressScreen() {
   const units = profile?.units ?? 'imperial';
   const unit = unitWord(units);
   const today = useLocalDate(tz);
-  // A cold launch from the link focuses by autoFocus: focus() in a mount effect runs too early on
-  // Android and the keyboard never opens (QA 2 on #779). autoFocus is spent once the field has had
-  // focus, so a return to Weight doesn't open the keyboard again (QA 2 on #774). An arrival while
-  // Progress is open focuses in the effect; then the param is cleared, so the next arrival is a change
-  // again however Progress was left (QA 2 on #761).
+  // The link's arrival focuses the field until the keyboard is up: on a cold launch Android drops a
+  // focus that comes before the window has input focus (QA 2 on #779: 0–2 in 5), so it retries
+  // (focusUntilKeyboard). autoFocus is the first try and is spent once the field has had focus, so a
+  // return to Weight doesn't open the keyboard again (QA 2 on #774). Then the param is cleared, so the
+  // next arrival is a change again however Progress was left (QA 2 on #761); clearing it doesn't stop
+  // the retries, unmounting does.
   const [autoFocusOnce, setAutoFocusOnce] = useState(shortcutFocus);
   const weightField = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const stopFocusing = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!shortcutFocus) return;
-    weightField.current?.focus();
+    stopFocusing.current?.();
+    stopFocusing.current = focusUntilKeyboard(weightField);
     router.setParams({ focus: undefined });
   }, [shortcutFocus, router]);
+  useEffect(() => () => stopFocusing.current?.(), []);
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
   const weights = useLive(() => weighInWindow(db, today), [db, today], ['weight_entries']);
