@@ -670,6 +670,13 @@ export const copy = {
   'picker.empty.sub': 'Try another word, or clear the filters.',
   'picker.empty.clear': 'Clear filters',
   'picker.a11y.lift': '{lift}, {area}, {equipment}',
+  'lift.added.badge': 'Added',
+  'lift.added.kept.badge': 'Kept',
+  'lift.menu.removeToday': 'Remove from today',
+  // App copy, new for sign-off (the PM signed it off on #773): the spoken hint
+  'lift.menu.removeToday.hint': 'Takes this lift out of today’s session. Your next sessions don’t change.',
+  // App copy, new for sign-off (the PM signed it off on #773): an added lift with a set ticked stays in the session
+  'lift.menu.removeToday.logged': 'A set is logged, so this lift stays in today’s session.',
   // App copy, new for sign-off: the group names with no gym chosen ("At this gym")
   'picker.gym.none': 'this gym',
   // App copy, new for sign-off: from "Add it?" back to the list, the search kept (QA 1 on #773)
