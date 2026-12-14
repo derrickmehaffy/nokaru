@@ -4043,10 +4043,6 @@ function MachineCard({
           {firstTimeLine(variantId, (swap ?? e).repRange)}
         </Muted>
       )}
-      {/* A barbell lift never done before: start with the empty bar (lift library §3.2, copy deck) */}
-      {!last && liftInfo(variantId)?.equipmentFamily.includes('barbell') ? (
-        <Muted testID={`first-bar-${e.id}`}>{copy['lift.firstTime.start']}</Muted>
-      ) : null}
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true, lastForm)}>
           {lastLine(last, variantId, atGym, false, lastForm)}
