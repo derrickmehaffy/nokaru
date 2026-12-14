@@ -284,8 +284,9 @@ export const AREA_TABLE: ReadonlyArray<{ id: Area; label: string; readLine: stri
     id: 'gym',
     label: 'Gym',
     readLine: 'See your gyms, gym sessions, workouts and push-up surface. Workouts and numbers from Health Connect also need the Health Connect toggle.',
-    // mcp-one-connector.md §1, §3: the live tools (and presence) and the push-up surface
-    writeLine: 'Log sets in your open workout, see whether you’re working out right now, and change your push-up surface.',
+    // mcp-one-connector.md §1, §3 and mcp-voice-control.md: the live and voice tools (and presence)
+    // and the push-up surface. Display text only: no consent version or grant follows it
+    writeLine: 'In your open workout, log sets, skip or add a lift, change the next weight, and end it once every set is done. Ask to start a workout, see whether you’re working out right now, and change your push-up surface.',
     health: false,
   },
   { id: 'checkins', label: 'Check-ins', readLine: 'See your weekly check-ins.', writeLine: null, health: false },
