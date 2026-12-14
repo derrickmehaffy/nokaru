@@ -12,6 +12,7 @@ import TabsLayout from '@/app/(tabs)/_layout';
 import Move from '@/app/(tabs)/move';
 import GymDayRoute from '@/app/gym/day';
 import { createDb } from '@/data/db';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { DbProvider } from '@/data/DbProvider';
 import { KEEP_AWAKE_TAG } from '@/features/gym/GymDayScreen';
 import { DRAFT_KEY } from '@/features/gym/draft';
@@ -105,5 +106,17 @@ describe('Move tab → gym day route', () => {
     await act(async () => router.back());
     expect(screen).toHavePathname('/move');
     expect(screen.getByText('Resume workout')).toBeOnTheScreen();
+  });
+
+  it('"Add a lift" shows only while the server takes added lifts (app-config liftLibrary)', async () => {
+    useAppConfig.setState({ liftLibrary: false });
+    await renderRouter(routes, { initialUrl: '/move' });
+    await fireEvent.press(screen.getByTestId('move-start'));
+    expect(screen).toHavePathname('/gym/day');
+    expect(screen.queryByTestId('add-lift')).toBeNull();
+
+    await act(async () => useAppConfig.setState({ liftLibrary: true }));
+    expect(screen.getByTestId('add-lift')).toBeOnTheScreen();
+    await act(async () => useAppConfig.setState({ liftLibrary: false }));
   });
 });
