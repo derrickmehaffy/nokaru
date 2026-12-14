@@ -5,6 +5,7 @@
  */
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
+import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SLOTS } from '@nokaru/shared';
 
@@ -150,6 +151,39 @@ describe('first time with a bar', () => {
     await fireEvent.press(screen.getByTestId('row-db-row'));
     expect(screen.queryByTestId('first-bar-db-row')).toBeNull();
     expect(fmt('tierNote.barbell.title', { lift: deadliftName })).toContain(deadliftName);
+  });
+});
+
+describe('QA 1 on #789: the two gaps', () => {
+  const tall = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)?.minHeight;
+
+  it('the empty-bar line goes once the lift has a history', async () => {
+    let past = addLift(draftAt(3, 'c0000000-0000-4000-8000-0000000000d5'), DEADLIFT);
+    past = updateAdded(past, DEADLIFT, (a) => ({ ...a, weightText: '65', sets: a.sets.map((s) => (s.warmup ? s : { ...s, done: true, doneAt: T - 86_400_000 })) }));
+    saveSession(db, toSessionInput(past, T - 86_000_000));
+    saveDraft(addLift(draftAt(4, 'c0000000-0000-4000-8000-0000000000c7'), DEADLIFT));
+    await openDay();
+    await fireEvent.press(screen.getByTestId(`row-${DEADLIFT}`));
+    expect(screen.getByTestId(`name-${DEADLIFT}`)).toHaveTextContent(deadliftName);
+    expect(screen.queryByTestId(`first-bar-${DEADLIFT}`)).toBeNull();
+  });
+
+  it('refer: Pick another is the primary button and Add it is not; caution: the other way round', async () => {
+    withTier('refer');
+    saveDraft(draftAt(4, 'c0000000-0000-4000-8000-0000000000c8'));
+    await openDay();
+    await pickDeadlift();
+    expect(tall('tier-note-other')).toBe(64);
+    expect(tall('tier-note-add')).not.toBe(64);
+  });
+
+  it('caution: Add it is the primary button', async () => {
+    withTier('caution');
+    saveDraft(draftAt(4, 'c0000000-0000-4000-8000-0000000000c9'));
+    await openDay();
+    await pickDeadlift();
+    expect(tall('tier-note-add')).toBe(64);
+    expect(tall('tier-note-other')).not.toBe(64);
   });
 });
 
