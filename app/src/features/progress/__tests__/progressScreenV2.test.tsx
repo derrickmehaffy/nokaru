@@ -26,10 +26,11 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 const HIDDEN = { includeHiddenElements: true } as const;
 
 // The retrying focus has its own tests (ui/__tests__/focusUntilKeyboard.test.ts); here it focuses once
+const mockStopFocusing = jest.fn();
 jest.mock('@/ui/focusUntilKeyboard', () => ({
   focusUntilKeyboard: jest.fn((f: { current: { focus: () => void } | null }) => {
     f.current?.focus();
-    return () => undefined;
+    return mockStopFocusing;
   }),
 }));
 
@@ -380,6 +381,17 @@ describe('section tabs', () => {
       expect(screen.getByLabelText('Weight in pounds').props.autoFocus).toBeFalsy();
     }
     expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('picking a tab stops the link\'s focus retries (QA 2 on #782: the keyboard once stayed up over Body)', async () => {
+    await renderProgress();
+    await act(async () => router.navigate('/?focus=weight'));
+    mockStopFocusing.mockClear();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Body' }));
+    expect(mockStopFocusing).toHaveBeenCalledTimes(1);
+    // Nothing left to stop on the next pick
+    await fireEvent.press(screen.getByRole('tab', { name: 'Weight' }));
+    expect(mockStopFocusing).toHaveBeenCalledTimes(1);
   });
 
   it('a tab with nothing in it yet says so (Lifts before any gym session)', async () => {
