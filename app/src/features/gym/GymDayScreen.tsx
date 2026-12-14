@@ -1937,12 +1937,12 @@ function GymDay({
     if (draftRef.current.added?.some((a) => a.id === id) && !keptRowFor(db, id)) setKeepAsk(id);
     else if (keptRowFor(db, id)) update((d) => updateAdded(d, id, (a) => ({ ...a, kept: true as const })));
   };
-  // A lift with a tier note (the barbell compounds), never done before, on a caution or refer day:
-  // its note first, with Add it or Pick another (lift-library.md §3.3). Tier none, a lift done
-  // before, or no note: added at once.
+  // A lift with a tier note (the barbell compounds) on a caution or refer day: its note first, with
+  // Add it or Pick another (lift-library.md §3.3). Tier none, or no note: added at once.
   const pickWithNote = (id: string, opts: { addEquipment?: boolean; rackSafeties?: boolean }) => {
     const tier = readiness?.tier;
-    if (liftInfo(id)?.tierNote && (tier === 'caution' || tier === 'refer') && !last[id]) {
+    // Every caution or refer day, whatever the lift's history: the tier is about today (the PM, after Security on #790)
+    if (liftInfo(id)?.tierNote && (tier === 'caution' || tier === 'refer')) {
       setLiftPickerOpen(false);
       setTierNoteFor({ id, opts });
       return;
@@ -2371,7 +2371,8 @@ function GymDay({
         onClose={() => setTierNoteFor(null)}
         cover="bottom"
         inner="side"
-        title={tierNoteFor ? fmt('tierNote.barbell.title', { lift: liftAsExercise(tierNoteFor.id)?.name ?? tierNoteFor.id }) : ''}
+        // "Before your first {lift}" only for a first time; a lift done before: "Before your {lift} today"
+        title={tierNoteFor ? fmt(last[tierNoteFor.id] ? 'tierNote.kept.title' : 'tierNote.barbell.title', { lift: liftAsExercise(tierNoteFor.id)?.name ?? tierNoteFor.id }) : ''}
         testID="tier-note"
       >
         {tierNoteFor ? (

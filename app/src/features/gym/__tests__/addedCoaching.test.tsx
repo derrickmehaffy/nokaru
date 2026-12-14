@@ -116,7 +116,7 @@ describe('the barbell tier note (§3.3)', () => {
     expect(loadDraft()!.added?.map((a) => a.id)).toEqual([DEADLIFT]);
   });
 
-  it('a lift done before: no note, even on a caution day', async () => {
+  it('a lift done before: the note every caution or refer day too, titled for today (the PM, after Security on #790)', async () => {
     // Session 3 with the deadlift done, saved
     let past = addLift(draftAt(3, 'c0000000-0000-4000-8000-0000000000d3'), DEADLIFT);
     past = updateAdded(past, DEADLIFT, (a) => ({ ...a, weightText: '65', sets: a.sets.map((s) => (s.warmup ? s : { ...s, done: true, doneAt: T - 86_400_000 })) }));
@@ -125,8 +125,20 @@ describe('the barbell tier note (§3.3)', () => {
     saveDraft(draftAt(4, 'c0000000-0000-4000-8000-0000000000c4'));
     await openDay();
     await pickDeadlift();
-    expect(screen.queryByTestId('tier-note-body')).toBeNull();
+    expect(loadDraft()!.added).toBeUndefined();
+    expect(screen.getByTestId('tier-note-body')).toBeTruthy();
+    expect(screen.getByText(fmt('tierNote.kept.title', { lift: deadliftName }))).toBeTruthy();
+    expect(screen.queryByText(fmt('tierNote.barbell.title', { lift: deadliftName }))).toBeNull();
+    await fireEvent.press(screen.getByTestId('tier-note-add'));
     expect(loadDraft()!.added?.map((a) => a.id)).toEqual([DEADLIFT]);
+  });
+
+  it('a first time is titled "Before your first {lift}"', async () => {
+    withTier('caution');
+    saveDraft(draftAt(4, 'c0000000-0000-4000-8000-0000000000ca'));
+    await openDay();
+    await pickDeadlift();
+    expect(screen.getByText(fmt('tierNote.barbell.title', { lift: deadliftName }))).toBeTruthy();
   });
 
   it('a lift without a tier note never shows one', async () => {
