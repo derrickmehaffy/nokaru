@@ -72,6 +72,10 @@ export function ProgressScreen() {
     if (shortcutFocus) setTab('weight');
   }
   const pick = (id: SectionId) => {
+    // Leaving Weight ends the link's focus retries, so none lands after the user moved on (QA 2 on
+    // #782: a tap on Body during the retries once left the keyboard up over Body)
+    stopFocusing.current?.();
+    stopFocusing.current = null;
     setTab(id);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
