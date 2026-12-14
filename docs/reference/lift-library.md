@@ -185,6 +185,8 @@ The proposal adds one note for lifts with that `tierNote`:
 | caution (bone or joint issue) | The first time the lift is added, a one-screen note shows before it's added: start with the empty bar, skip it if it hurts, and machines work just as well. The user taps **Add it** or **Pick another**. |
 | refer (known condition or medication) | The same note, plus this line: heavy barbell lifts raise blood pressure more than most machine lifts, so check with your doctor or exercise professional first. **Pick another** is first in focus order. |
 
+**A lift that comes in at Start** (a kept lift, or one from a repeated session) isn't picked, so the note can't come before an add. On every caution or refer day, whatever the lift's history (the tier is about today: the PM, after Security on #789), the same note shows the first time its card opens that day. Its buttons are **Keep it today** and **Skip it today**; on a refer day **Skip it today** is first. The answer holds for the session.
+
 - **No hard block** (inference). The refer tier already lets the plan run, and these lifts aren't more dangerous than the plan's machines at the same effort. The breath-hold and the pinned bar are what differ, and the cues and safeties address them.
 - **If Security prefers it,** a stricter option is to hide the six barbell compounds in the refer tier.
 
@@ -249,11 +251,12 @@ These follow the gym deck's tone rules: calm, short enough to read mid-set, no h
 | `lift.menu.stopAdding.done` | {lift} won't be added to your next sessions. |
 | `lift.notSetUp` | Not set up at {gym} |
 | `lift.notSetUp.sub` | Skipped today unless you add the equipment or do it anyway. |
+| `lift.notSetUp.sub.gated` | Skipped today unless you add the equipment. |
 | `lift.notSetUp.addEquip` | Add equipment |
 | `lift.notSetUp.anyway` | Do it anyway |
 | `lift.firstTime.start` | First time? Start with the empty bar. |
 
-`lift.firstTime.start` shows only on the starting-weight sheet for barbell entries.
+`lift.firstTime.start` shows only for barbell entries with no history, in the lift card's first-time block (the app's starting-weight guidance, shown until the lift has a weight), before the line on how to pick a weight. `lift.notSetUp.sub.gated` is the row's line for a lift behind the safeties question, which offers no **Do it anyway**.
 
 ### Tier note (§3.3)
 
@@ -265,6 +268,9 @@ These follow the gym deck's tone rules: calm, short enough to read mid-set, no h
 | `tierNote.barbell.breath` | Breathe out as you push or pull. |
 | `tierNote.barbell.add` | Add it |
 | `tierNote.barbell.other` | Pick another |
+| `tierNote.kept.title` | Before your {lift} today |
+| `tierNote.kept.keep` | Keep it today |
+| `tierNote.kept.skip` | Skip it today |
 
 ### Settings › Gym › Added lifts
 
