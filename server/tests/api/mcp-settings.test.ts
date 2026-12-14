@@ -57,6 +57,8 @@ describe('GET /api/me/connected-apps', () => {
     expect(row('gym')).toMatchObject({ highest: 'write', presetHighest: 'read' });
     expect(row('gym').readLine).toContain('Health Connect');
     expect(row('steps')).toMatchObject({ highest: 'read', presetHighest: 'read', writeLine: null });
+    // What Gym: write lets voice do (Security on #801; the site's copy matches it, #757)
+    expect(row('gym').writeLine).toBe('In your open workout, log sets, skip or add a lift, change the next weight, and end it once every set is done. Ask to start a workout, see whether you’re working out right now, and change your push-up surface.');
     expect(row('health_connect')).toMatchObject({ health: true, presetHighest: 'none', writeLine: null, readLine: expect.any(String) });
     expect(row('hurt_reports')).toMatchObject({ health: true, presetHighest: 'none' });
   });

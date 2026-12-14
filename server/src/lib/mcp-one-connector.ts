@@ -8,11 +8,11 @@ import { PUSHUP_CONSENT_WORDING } from './pushup-rung';
 const GRANT = 'plugin::end-users-mcp.mcp-grant';
 
 /**
- * The gym connector's cutoff (mcp-one-connector.md §7): 30 days after the 1.9 app release. The PM
- * sets it here once the release is out; until then it's null and nothing is cut off. Tests set
- * `nokaru.gymConnectorStopsAt` in the server's config to move it.
+ * The gym connector's cutoff (mcp-one-connector.md §7): 30 days after the 1.9 app release
+ * (2026-12-15, the PM's cut). Tests pin `nokaru.gymConnectorStopsAt` to null in the server's config
+ * (tests/helpers/strapi.ts) and set it to move it, so no test depends on today's date.
  */
-export const GYM_CONNECTOR_STOPS_AT: string | null = null;
+export const GYM_CONNECTOR_STOPS_AT: string | null = '2027-01-14T00:00:00Z';
 
 /** The cutoff in effect, as an ISO date, or null. */
 export const gymStopsAt = (strapi: Core.Strapi): string | null => {
