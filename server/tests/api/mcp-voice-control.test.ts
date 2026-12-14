@@ -311,6 +311,38 @@ describe('end_workout (§4)', () => {
     expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
   });
 
+  it('QA 1’s device pass: nine lifts skipped by voice, the six plan slots unlisted once applied, then end: 18 sets left (#792)', async () => {
+    const plan = ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press'];
+    const kept = [ADDABLE[13], ADDABLE[14], ADDABLE[15]];
+    const lift = (exerciseId: string, warmup: boolean) => ({
+      exerciseId,
+      sets: [...(warmup ? [{ setIndex: 0, warmup: true, reps: 10, weight: 45, done: false }] : []), ...[10, 11].map((setIndex) => ({ setIndex, warmup: false, reps: 8, weight: 90, done: false }))],
+    });
+    const exercises = [...plan.map((id) => lift(id, true)), ...kept.map((id) => lift(id, false))];
+    const queue = exercises.flatMap((e) => e.sets.map((x) => ref(e.exerciseId, x.setIndex)));
+    const { u, g, s } = await inWorkout('Dev Devicepass', { current: { exerciseId: 'leg-press', setIndex: 0, warmup: true, setNo: 1, setsInExercise: 1, reps: 10, weight: 45 }, next: null, queue, exercises });
+    for (let i = 0; i < 9; i++) expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const skips = await commandsOf(u);
+    expect(skips.map((c) => c.expectedExercise)).toEqual([...plan, ...kept]);
+    for (const c of skips) expect((await mark(u, c.clientId, { status: 'applied' })).status).toBe(200);
+    // The phone unlists the skipped plan slots and keeps the kept lifts, flagged
+    expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: kept.map((id) => ({ ...lift(id, false), skipped: true })) })).status).toBe(200);
+    const end = await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true });
+    expect(end.status).toBe('sets_left');
+    expect(end.setsLeft).toBe(18);
+    // And nothing claims every set is done (QA 1's (4))
+    const more = await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true });
+    expect(more.status).toBe('all_done');
+    expect(more.say).toBe('There’s nothing left for me to log, but 18 sets are still open in the app (skipped or waiting there). Finish them or end the workout on your phone.');
+    expect((await said(g.raw, 'workout_status')).say).toContain('18 sets are still open');
+  });
+
+  it('all_done says every set is done only when none is left', async () => {
+    const { g } = await inWorkout('Al Alldone', { queue: [], current: null, next: null, exercises: ALL_DONE });
+    expect((await said(g.raw, 'workout_status')).say).toBe('Every set is done. Finish the workout in the app.');
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 })).say).toBe('Every set is done. Finish the workout in the app.');
+  });
+
   it('with no working set left: asked first, then finish; every later tool answers ended', async () => {
     const { u, g, s } = await inWorkout('Fin Finished', { queue: [], current: null, next: null, exercises: ALL_DONE });
     const ask = await said(g.raw, 'end_workout', { clientId: randomUUID() });
@@ -334,6 +366,27 @@ describe('end_workout (§4)', () => {
 });
 
 describe('skip_lift (§5)', () => {
+  it('“next” names the next lift’s working sets, never its warm-up (QA 1 on #792)', async () => {
+    const chest = {
+      exerciseId: 'chest-press',
+      sets: [
+        { setIndex: 3, warmup: true, reps: 12, weight: 15, done: false },
+        { setIndex: 4, warmup: false, reps: 10, weight: 25, done: false },
+        { setIndex: 5, warmup: false, reps: 10, weight: 25, done: false },
+      ],
+    };
+    const { g } = await inWorkout('Nel Nextworking', { queue: [ref('leg-press', 1), ref('leg-press', 2), ref('chest-press', 3), ref('chest-press', 4), ref('chest-press', 5)], exercises: [snap().exercises[0], chest] });
+    const skip = await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true });
+    expect(skip.status).toBe('saved');
+    expect(skip.say).toContain('2 sets of 10 at 25');
+    expect(skip.say).not.toContain('15');
+    // do_later names it the same way
+    const { g: h } = await inWorkout('Dee Dolaternext', { queue: [ref('leg-press', 1), ref('leg-press', 2), ref('chest-press', 3), ref('chest-press', 4), ref('chest-press', 5)], exercises: [snap().exercises[0], chest] });
+    const later = await said(h.raw, 'do_later', { clientId: randomUUID() });
+    expect(later.say).toContain('2 sets of 10 at 25');
+    expect(later.say).not.toContain('15');
+  });
+
   it('always asks first, then skips the current lift; undo_last brings it back', async () => {
     const { u, g, s } = await inWorkout('Skye Skipper');
     const ask = await said(g.raw, 'skip_lift', { clientId: randomUUID() });

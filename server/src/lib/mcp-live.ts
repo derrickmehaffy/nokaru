@@ -134,6 +134,8 @@ export const SAY = {
   noSession: 'You’re not in a workout. Start it in the app first.',
   limit: 'That’s the limit for now. Log the rest in the app.',
   allDone: 'Every set is done. Finish the workout in the app.',
+  /** Nothing queued, but working sets are still open on the phone: skipped or held there (QA 1 on #792). */
+  nothingQueued: (left: number) => `There’s nothing left for me to log, but ${left} ${left === 1 ? 'set is' : 'sets are'} still open in the app (skipped or waiting there). Finish ${left === 1 ? 'it' : 'them'} or end the workout on your phone.`,
   nothingToUndo: 'There’s no set I logged in the last 10 minutes to undo. You can untick it in the app.',
   phoneBehind: 'your phone will show it when you open Nokaru',
   ended: 'You’ve ended the workout. Your phone will save it when you open Nokaru.',
@@ -429,7 +431,7 @@ async function status(strapi: Core.Strapi, grant: AccessGrant, now: Date): Promi
   const view = await viewOf(strapi, grant.userId, now);
   if (!view) return answer(null, 'no_session', join(news, SAY.noSession));
   if (view.closed) return answer(view, 'ended', join(news, SAY.ended));
-  if (!view.current) return answer(view, 'all_done', join(news, SAY.allDone));
+  if (!view.current) return answer(view, 'all_done', join(news, allDoneSay(view)));
   const rest = view.pending.length === 0 && view.snapshot.restEndsAt ? Math.round((ms(view.snapshot.restEndsAt) - now.getTime()) / 1000) : 0;
   const tail = view.pending.length > 0 ? 'Your phone hasn’t caught up yet; it will when you open Nokaru.' : rest > 0 ? `Rest ${rest} seconds.` : null;
   return answer(view, 'in_workout', join(news, currentSentence(view.current), tail));
@@ -583,9 +585,18 @@ function afterSentence(view: View, before: LiveCurrent): string {
   const next = nextOf(view.snapshot, [before, ...view.queue]) ?? toNext(view, c);
   return `That was the last set of ${object(before.exerciseId)}. Next: ${exercisePhrase(next)}.`;
 }
+/**
+ * The lift `c` heads, as "next": its working sets' count, and the first working set's reps and weight
+ * (with any set_next_weight), never its warm-up (QA 1 on #792). Only a lift with no working set left
+ * falls back to `c`.
+ */
 const toNext = (view: View, c: LiveCurrent): LiveNext => {
-  const sets = view.queue.filter((r) => sameGroup(view.snapshot, r, c)).map((r) => detailOf(view.snapshot, r)).filter((d) => !d.warmup).length;
-  return { exerciseId: c.exerciseId, exercise: c.exercise, sets: Math.max(1, sets), reps: c.reps, weight: c.weight, unit: c.unit };
+  const working = view.queue
+    .filter((r) => sameGroup(view.snapshot, r, c))
+    .map((r) => detailOf(view.snapshot, r, view.weights))
+    .filter((d) => !d.warmup);
+  const head = working[0] ?? c;
+  return { exerciseId: c.exerciseId, exercise: c.exercise, sets: Math.max(1, working.length), reps: head.reps, weight: head.weight, unit: c.unit };
 };
 
 export interface LogSetInput {
@@ -628,7 +639,7 @@ async function command(
 async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInput, now: () => Date): Promise<LiveAnswer> {
   return command(strapi, grant, input.clientId, now, async (view, at) => {
     const current = view.current;
-    if (!current) return answer(view, 'all_done', SAY.allDone);
+    if (!current) return answer(view, 'all_done', allDoneSay(view));
     const planUnit = view.snapshot.units;
     const unit = input.weight === undefined ? planUnit : (input.unit ?? planUnit);
     const weight = input.weight === undefined ? (current.weight ?? 0) : input.weight;
@@ -663,7 +674,7 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
 async function doLater(strapi: Core.Strapi, grant: AccessGrant, input: { clientId: string }, now: () => Date): Promise<LiveAnswer> {
   return command(strapi, grant, input.clientId, now, async (view, at) => {
     const current = view.current;
-    if (!current) return answer(view, 'all_done', SAY.allDone);
+    if (!current) return answer(view, 'all_done', allDoneSay(view));
     await append(strapi, grant, view, input.clientId, { kind: 'do_later' }, at);
     const after = (await viewOf(strapi, grant.userId, at)) as View;
     const c = after.current;
@@ -723,6 +734,12 @@ const SLOT_OF: ReadonlyMap<string, string> = new Map(
   (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [[e.id, e.id] as const, ...(e.swaps ?? []).map((w) => [w.id, e.id] as const)])
 );
 const slotOf = (exerciseId: string): string => SLOT_OF.get(exerciseId) ?? exerciseId;
+
+/** What `all_done` says: "every set is done" only when no working set is left (§4, QA 1 on #792). */
+function allDoneSay(view: View): string {
+  const left = workingSetsLeft(view);
+  return left > 0 ? SAY.nothingQueued(left) : SAY.allDone;
+}
 
 /**
  * A skip row's kept set indexes (§4): each a valid live set key (the shared SetIndex, 0 to MAX_SETS - 1;
@@ -806,7 +823,7 @@ async function skipLift(strapi: Core.Strapi, grant: AccessGrant, input: { client
   return command(strapi, grant, input.clientId, now, async (view, at) => {
     if (!takes(view, 'skip_lift')) return answer(view, 'update_app', SAY.updateApp);
     const current = view.current;
-    if (!current) return answer(view, 'all_done', SAY.allDone);
+    if (!current) return answer(view, 'all_done', allDoneSay(view));
     // A lift outside the library has no closed id to name it by: skipped on the phone
     if (current.exerciseId === 'user') return answer(view, 'on_phone', 'Skip this exercise on your phone.');
     if (workingSetLogged(view, current.exerciseId)) {
@@ -837,7 +854,7 @@ async function setNextWeight(strapi: Core.Strapi, grant: AccessGrant, input: Set
   return command(strapi, grant, input.clientId, now, async (view, at) => {
     if (!takes(view, 'set_weight')) return answer(view, 'update_app', SAY.updateApp);
     const current = view.current;
-    if (!current) return answer(view, 'all_done', SAY.allDone);
+    if (!current) return answer(view, 'all_done', allDoneSay(view));
     if (current.exerciseId === 'user') return answer(view, 'on_phone', 'Change this exercise’s weight on your phone.');
     const planUnit = view.snapshot.units;
     const unit = input.unit ?? planUnit;
