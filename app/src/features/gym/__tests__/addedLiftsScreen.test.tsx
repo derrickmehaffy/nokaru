@@ -79,31 +79,31 @@ it('empty: says where kept lifts come from', async () => {
 });
 
 it('lists each kept lift by its catalogue name and body area, oldest kept first', async () => {
-  keepLift(db, 'shoulder-press', '2026-12-10T10:00:00.000Z');
+  keepLift(db, 'db-shoulder-press', '2026-12-10T10:00:00.000Z');
   keepLift(db, 'glute-bridge', '2026-12-01T10:00:00.000Z');
   await renderRouter(routes, { initialUrl: '/settings/added-lifts' });
   expect(screen.getAllByTestId('added-lift-row').map((r) => r.props.children[0].props.accessibilityLabel)).toEqual([
     'Glute bridge, Glutes and hips',
-    'Shoulder press, Shoulders',
+    'Seated dumbbell shoulder press, Shoulders',
   ]);
   expect(screen.queryByTestId('added-lifts-empty')).toBeNull();
 });
 
 it('"Stop adding this" removes it at once, and Undo brings it back in its place', async () => {
   keepLift(db, 'glute-bridge', '2026-12-01T10:00:00.000Z');
-  keepLift(db, 'shoulder-press', '2026-12-10T10:00:00.000Z');
+  keepLift(db, 'db-shoulder-press', '2026-12-10T10:00:00.000Z');
   await renderRouter(routes, { initialUrl: '/settings/added-lifts' });
   await fireEvent.press(screen.getByRole('button', { name: 'Stop adding this: Glute bridge' }));
-  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['shoulder-press']);
+  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['db-shoulder-press']);
   expect(await screen.findByText("Glute bridge won't be added to your sessions")).toBeOnTheScreen();
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop adding this: Glute bridge' })).toBeNull());
   await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
-  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['glute-bridge', 'shoulder-press']);
+  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['glute-bridge', 'db-shoulder-press']);
   expect(await screen.findByRole('button', { name: 'Stop adding this: Glute bridge' })).toBeOnTheScreen();
 });
 
 it('a kept id no longer in the catalogue is still listed, so it can be removed', async () => {
-  keepLift(db, 'leg-press');
+  keepLift(db, 'goblet-squat');
   db.run(sql`update kept_lifts set exerciseId = 'retired-lift'`);
   await renderRouter(routes, { initialUrl: '/settings/added-lifts' });
   expect(screen.getByRole('button', { name: 'Stop adding this: A lift no longer in the library' })).toBeOnTheScreen();

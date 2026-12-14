@@ -56,9 +56,9 @@ it('with liftLibrary: pushed and pulled, and a removal reaches the server as a t
 
 it('a lift kept on another phone is pulled in', async () => {
   useAppConfig.setState({ liftLibrary: true });
-  server.seed('kept-lifts', { clientId: 'c0000000-0000-4000-8000-00000000000a', exerciseId: 'shoulder-press', addedAt: AT });
+  server.seed('kept-lifts', { clientId: 'c0000000-0000-4000-8000-00000000000a', exerciseId: 'db-shoulder-press', addedAt: AT });
   await syncAll(db, server.api);
-  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['shoulder-press']);
+  expect(liveKeptLifts(db).map((r) => r.exerciseId)).toEqual(['db-shoulder-press']);
 });
 
 it('409 already_exists on exerciseId: the server row is adopted, one live row, nothing failed', async () => {
