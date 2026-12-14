@@ -6,7 +6,7 @@
  */
 import { LiveSnapshot, PRESETS, SLOTS } from '@nokaru/shared';
 
-import { addLift, creditRunningCardio, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
+import { addLift, creditRunningCardio, setWeight, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
 import type { SlotId } from '../../library';
 import { safetiesGated } from '../../liftPicker';
 import { applyLiveCommands, changedByVoice, currentLift, undoVoiceSkips } from '../apply';
@@ -127,11 +127,16 @@ describe('set_weight (§6)', () => {
     const ticked = { ...d, exercises: { ...d.exercises, 'leg-press': { ...x, sets: toggleSetDone(x.sets, first, T0) } } };
     const out = applyLiveCommands(ticked, [setWeightCmd(1, 'leg-press', 121)], ctx);
     expect(resultOf(out, 1)).toEqual(applied);
-    const sets = out.draft.exercises['leg-press'].sets;
-    sets.forEach((s, i) => {
-      if (s.warmup || i === first) expect(s).toEqual(ticked.exercises['leg-press'].sets[i]);
+    const after = out.draft.exercises['leg-press'];
+    const before = ticked.exercises['leg-press'];
+    after.sets.forEach((s, i) => {
+      // A warm-up shows the weight it showed before; a done set never changes; the rest take 120
+      if (s.warmup) expect(setWeight(after, i)).toBe(setWeight(before, i));
+      else if (i === first) expect(s).toEqual(before.sets[i]);
       else expect(s.weight).toBe(120);
     });
+    // The card's Weight moves with them (QA 1 and the PM on #792)
+    expect(after.weightText).toBe('120');
   });
 
   it('converts from the other unit and snaps to the lift grid', () => {

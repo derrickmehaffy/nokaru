@@ -190,7 +190,7 @@ import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
 import { closeLiveSession, discardLiveSession } from './live/session';
-import { changedByVoice } from './live/apply';
+import { changedByVoice, undoVoiceSkips } from './live/apply';
 import { useLiveVoice } from './live/useLiveVoice';
 import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
@@ -1754,6 +1754,13 @@ function GymDay({
   const skippedRow = (exIdx: number) => {
     const e = SLOT_EXERCISES[exIdx];
     if (open.includes(e.slot)) return null;
+    // Skipped by voice (and not brought back): "Skipped today" with Undo, never "not possible here"
+    const voiceSkip = Object.entries(draft.live?.skips ?? {}).find(([, k]) => k.slot === e.slot && !k.undone);
+    if (voiceSkip && draft.exercises[e.slot].skippedForSession) {
+      const [id, k] = voiceSkip;
+      const name = (k.before?.exercise ? exerciseInfo(k.before.exercise)?.name : undefined) ?? e.name;
+      return <SkippedSlotRow key={e.id} slot={e.slot} machine={name} onUndo={() => update((d) => undoVoiceSkips(d, [id]))} />;
+    }
     return (
       <SkippedSlotRow
         key={e.id}
