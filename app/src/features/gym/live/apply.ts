@@ -331,6 +331,24 @@ function applyUndo(d: GymDraft, c: LiveCommand): Step {
   return { draft: withLive(next, { ...live, ticks: { ...live.ticks, [id]: { ...t, undone: true } } }), result: applied };
 }
 
+/**
+ * The undone working sets of the lifts a voice skip took out and nothing has brought back: every
+ * applied, not-undone skip in `live.skips`. A plan slot's skip empties it (skipForSession), so its
+ * sets are the ones it had then (`before`); a skipped added lift keeps its own. setsLeft counts
+ * neither (a skipped lift isn't done today), so a voice finish counts them here: "skip everything,
+ * then end" is the early end the phone keeps for itself. A skip made on the phone isn't in
+ * `live.skips`, and ends as today.
+ */
+export function voiceSkippedLeft(d: GymDraft): number {
+  let n = 0;
+  for (const k of Object.values(d.live?.skips ?? {})) {
+    if (k.undone) continue;
+    const sets = isSlotKey(k.slot) ? (k.before?.sets ?? []) : (d.added?.find((a) => a.id === k.slot)?.sets ?? []);
+    n += sets.filter((s) => !s.done && !s.warmup).length;
+  }
+  return n;
+}
+
 /** One command: its result, and the draft after it. Never throws. */
 function applyOne(d: GymDraft, raw: unknown, ctx: ApplyContext): Step {
   try {
@@ -352,8 +370,9 @@ function applyOne(d: GymDraft, raw: unknown, ctx: ApplyContext): Step {
       case 'add_lift':
         return applyAddLift(d, c, ctx);
       case 'finish':
-        // Ending early stays on the phone (Security and the PM on #778): never with a set left
-        if (setsLeft(d) > 0) return { draft: d, result: refused('changed') };
+        // Ending early stays on the phone (Security and the PM on #778): never with a set left, a
+        // lift voice skipped included (QA 3 and Security on #792: skip each lift, then end)
+        if (setsLeft(d) > 0 || voiceSkippedLeft(d) > 0) return { draft: d, result: refused('changed') };
         return { draft: d, result: applied, finished: true };
       case 'do_later': {
         // What the gym day's Do later does, for the lift that's current now (a plan slot: an added

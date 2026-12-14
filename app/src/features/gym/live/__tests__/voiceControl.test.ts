@@ -245,6 +245,40 @@ describe('finish (§4)', () => {
     expect(out.finished).toBe(false);
   });
 
+  it('skip every lift left by voice, wait for the phone, then end: refused (QA 3 and Security on #792)', () => {
+    // Everything done but the shoulder press, a plan slot: voice skips it and the phone applies the skip
+    const d0 = allDone(liveDraft());
+    const sp = liveDraft().exercises['shoulder-press'];
+    const d = stampLiveKeys({ ...d0, exercises: { ...d0.exercises, 'shoulder-press': sp } });
+    expect(currentLift(d)).toBe('shoulder-press');
+    const skipped = applyLiveCommands(d, [skipCmd(1, 'shoulder-press')], ctx);
+    expect(resultOf(skipped, 1)).toEqual(applied);
+    // The slot is empty now, so its sets aren't "left" the plain way...
+    expect(setsLeft(skipped.draft)).toBe(0);
+    // ...but a voice finish is still refused, and the snapshot republished meanwhile changes nothing
+    expect(buildSnapshot(skipped.draft, { version: 1, units: 'lb', now: NOW, voiceControl: true })).not.toBeNull();
+    const out = applyLiveCommands(skipped.draft, [finishCmd(2)], ctx);
+    expect(resultOf(out, 2)).toEqual(refused('changed'));
+    expect(out.finished).toBe(false);
+    // Undo the skip and do its sets: then it ends
+    const back = applyLiveCommands(skipped.draft, [undoCmd(3, uuid(1))], ctx).draft;
+    expect(applyLiveCommands(allDone(back), [finishCmd(4)], ctx).finished).toBe(true);
+  });
+
+  it('the same with an added lift skipped by voice', () => {
+    const d = addedUp('db-row');
+    const skipped = applyLiveCommands(d, [skipCmd(1, 'db-row')], ctx);
+    expect(skipped.draft.added![0].skipped).toBe(true);
+    expect(setsLeft(skipped.draft)).toBe(0);
+    expect(resultOf(applyLiveCommands(skipped.draft, [finishCmd(2)], ctx), 2)).toEqual(refused('changed'));
+  });
+
+  it('a lift skipped on the phone itself still lets the workout end, as today', () => {
+    const d0 = allDone(liveDraft());
+    const d: GymDraft = { ...d0, exercises: { ...d0.exercises, 'shoulder-press': { ...d0.exercises['shoulder-press'], exercise: null, status: 'allBusy', sets: [], skippedForSession: true } } };
+    expect(applyLiveCommands(d, [finishCmd(1)], ctx).finished).toBe(true);
+  });
+
   it('applied after the commands before it; any command after it is refused session_closed', () => {
     const d = allDone(liveDraft());
     const out = applyLiveCommands(d, [setWeightCmd(1, 'leg-press', 120), finishCmd(2), doLaterCmd(3), addLiftCmd(4, 'db-row')], ctx);
