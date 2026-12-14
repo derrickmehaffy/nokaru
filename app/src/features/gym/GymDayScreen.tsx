@@ -63,6 +63,7 @@ import {
   changeGym,
   clearDraft,
   cardioDone,
+  creditRunningCardio,
   createDraft,
   doLater,
   dropStaleStartNow,
@@ -189,6 +190,7 @@ import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
 import { closeLiveSession, discardLiveSession } from './live/session';
+import { changedByVoice } from './live/apply';
 import { useLiveVoice } from './live/useLiveVoice';
 import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
@@ -1093,7 +1095,22 @@ function GymDay({
   // Live gym logging by voice (mcp-live-gym.md §4): publishes the snapshot, polls for commands and
   // applies them, with app-config `liveCommands` only. A voice set's rest is reported as a tap's.
   const toastShown = useGymsNotice((s) => s.toast !== null);
-  const liveVoice = useLiveVoice({ draft, draftRef, update, open: !saved, platesOf: platesSetupOf, onRest: restStarted, onRestEnded: restEnded });
+  // A voice finish (mcp-voice-control.md §4) ends it as End workout does once its sheet is answered.
+  const voiceFinish = useRef<() => void>(() => undefined);
+  const liveVoice = useLiveVoice({
+    draft,
+    draftRef,
+    update,
+    open: !saved,
+    platesOf: platesSetupOf,
+    onRest: restStarted,
+    onRestEnded: restEnded,
+    canAddLift,
+    last,
+    onFinish: () => voiceFinish.current(),
+    tier: readiness?.tier ?? null,
+    liveEquipment: gym?.equipment ?? null,
+  });
 
   // The toast's Undo: the notification's sets or the voice's, whichever toast is showing (each
   // checks the toast is still its own).
@@ -1297,8 +1314,10 @@ function GymDay({
 
   // --- finish --------------------------------------------------------------
   const doSave = () => {
-    const d = draftRef.current;
     const n = Date.now();
+    // A warm-up or finisher countdown still running is stopped and credited, as its own Stop does
+    // (mcp-voice-control.md §4: End workout used to drop it).
+    const d = creditRunningCardio(draftRef.current, n);
     try {
       saveSession(db, toSessionInput(d, n, platesSetupOf));
     } catch {
@@ -1346,6 +1365,14 @@ function GymDay({
     setFinishAsk(true);
   };
   const [finishAsk, setFinishAsk] = useState(false);
+  // Ended by voice: the commands before it are applied, any open rest ends (doSave), and it saves
+  // leaving the sets not done, as End workout after its sheet's End. The sheet closes if it's open.
+  useEffect(() => {
+    voiceFinish.current = () => {
+      setFinishAsk(false);
+      doSave();
+    };
+  });
   // Kept after closing, so the title doesn't change while the sheet slides away
   const [finishLeft, setFinishLeft] = useState(0);
 
@@ -1777,6 +1804,7 @@ function GymDay({
         required={draftRequired(draft, cardEx.slot)}
         maxSets={slotSets(draft, cardEx.slot).maxSets}
         draft={draft.exercises[cardEx.slot]}
+        changedByVoice={changedByVoice(draft, cardEx.slot)}
         setupSeen={seenSetup.has(cardVariant)}
         current={cardEx.slot === current}
         titleRef={cardTitle}
@@ -1861,6 +1889,7 @@ function GymDay({
         required={addedRequired(draft, openAdded.id)}
         maxSets={setsFor({ planWeek: week, exercise: openAdded.id, lighterWeek: draft.lighter === true }).maxSets}
         draft={asSlot(openAdded)}
+        changedByVoice={changedByVoice(draft, openAdded.id)}
         setupSeen={seenSetup.has(openAdded.id)}
         current={currentAdded(draft)?.id === openAdded.id}
         titleRef={cardTitle}
@@ -3794,7 +3823,10 @@ function MachineCard({
   warmupMoreRef,
   lift,
   badge,
+  changedByVoice = false,
 }: {
+  /** A voice set_weight changed the weight: "Changed by Claude" under it until the next tick (mcp-voice-control.md §6). */
+  changedByVoice?: boolean;
   /** An added lift (lift library): the catalogue lift this card shows instead of the slot at `index`. */
   lift?: ExerciseInfo;
   /** "Added" or "Kept", in words under the name (an added lift). */
@@ -4196,6 +4228,7 @@ function MachineCard({
           </Pressable>
         </Stepper>
       </View>
+      {changedByVoice ? <Muted testID={`weight-by-voice-${e.id}`}>{copy['live.changedWeight']}</Muted> : null}
       {capNote ? (
         <Muted
           testID={`weight-cap-${e.id}`}
