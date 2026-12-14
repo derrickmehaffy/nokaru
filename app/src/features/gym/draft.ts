@@ -19,6 +19,7 @@ import {
   type Selection,
   type SlotOutcome,
   type WeightUnit,
+  canDo,
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
@@ -795,6 +796,12 @@ export function createDraft(args: {
   holdIncrease?: boolean;
   /** Go lighter today (the recovery hint): the plan week's lighter version (setsFor's lighterWeek). */
   lighter?: boolean;
+  /**
+   * The user's kept lifts (lift library), oldest kept first: each is appended after the plan's lifts
+   * (addLift: never a slot, never twice, at most MAX_ADDED_LIFTS), marked `kept`, and `notSetUp`
+   * where this gym's equipment can't do it. Absent: none.
+   */
+  kept?: readonly string[];
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
   const hold = args.holdIncrease === true;
@@ -806,7 +813,7 @@ export function createDraft(args: {
     const sel = selectExercise({ equipment, slot, busy, lastUsed: args.lastUsed[slot] ?? null });
     ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, undefined, lighter);
   }
-  return {
+  const draft: GymDraft = {
     v: 2,
     clientId: args.clientId,
     sequenceNo: args.sequenceNo,
@@ -823,6 +830,14 @@ export function createDraft(args: {
     ...(hold ? { holdIncrease: true as const } : {}),
     ...(lighter ? { lighter: true as const } : {}),
   };
+  return withKept(draft, args.kept ?? [], args.last);
+}
+
+/** A new session with the kept lifts appended (createDraft, createRepeatDraft). */
+export function withKept(d: GymDraft, kept: readonly string[], last: Record<string, LastWeight>): GymDraft {
+  let out = d;
+  for (const id of kept) out = addLift(out, id, { kept: true, notSetUp: !canDo(out.equipment, id), last });
+  return out;
 }
 
 /** The parts of a saved session a repeat is built from. */

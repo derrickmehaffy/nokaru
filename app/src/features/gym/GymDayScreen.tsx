@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
+import { canDo, exerciseLoad, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -51,7 +51,7 @@ import { GymsToastView } from '@/features/gyms/GymsList';
 import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
-import { useAppConfig } from '@/features/appConfig/appConfig';
+import { useAppConfig, serverHasLiftLibrary } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
@@ -119,6 +119,7 @@ import {
   removeAddedLift,
   updateAdded,
   type AddedLift,
+  doAddedAnyway,
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
@@ -139,7 +140,8 @@ import { exerciseInfo, liftAsExercise, rirFor, SLOT_EXERCISES, type ExerciseInfo
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
-import { withEquipmentFor, withRackSafeties } from './liftPicker';
+import { safetiesGated, withEquipmentFor, withRackSafeties } from './liftPicker';
+import { keepLift, keptRowFor, liveKeptLifts, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
 import {
@@ -213,7 +215,9 @@ export function initDraft(db: Db, repeat: RepeatRequest | null = null): GymDraft
   }
   // The same inputs the plan preview reads (startInputs), so Start opens what it showed.
   const { lastAt: _byGym, ...inputs } = startInputs(db, clockNow());
-  const draft = createDraft({ clientId: newId(), ...inputs });
+  // Kept lifts (lift library) only while the server takes added lifts: `slots` never reach one without
+  const kept = serverHasLiftLibrary() ? liveKeptLifts(db).map((r) => r.exerciseId) : [];
+  const draft = createDraft({ clientId: newId(), ...inputs, kept });
   saveDraft(draft);
   return draft;
 }
@@ -1011,6 +1015,10 @@ function GymDay({
   const [addedPick, setAddedPick] = useState<string | null>(null);
   const [liftPickerOpen, setLiftPickerOpen] = useState(false);
   const [addedMoreFor, setAddedMoreFor] = useState<string | null>(null);
+  // "Keep {lift} in your next sessions?" after a pick from the picker (never for a kept lift at start)
+  const [keepAsk, setKeepAsk] = useState<string | null>(null);
+  // The "Stop adding this" toast's Undo: the kept row it removed, while that toast is the one up
+  const stopKeepToastFor = useRef<{ seq: number; row: KeptLiftRow; id: string } | null>(null);
   // Task QW: the cover's row of finished lifts, folded (the default) or showing them.
   const [foldOpen, setFoldOpen] = useState(false);
   // Task ONEPAGE: "One exercise at a time" (a device setting), and this visit's "Show all".
@@ -1079,6 +1087,17 @@ function GymDay({
   // The toast's Undo: the notification's sets or the voice's, whichever toast is showing (each
   // checks the toast is still its own).
   const undoToast = () => {
+    const k = stopKeepToastFor.current;
+    stopKeepToastFor.current = null;
+    if (k && k.seq === useGymsNotice.getState().seq) {
+      try {
+        restoreKept(db, k.row);
+        update((d) => updateAdded(d, k.id, (a) => ({ ...a, kept: true as const })));
+      } catch {
+        useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
+      }
+      return;
+    }
     const t = notifToastFor.current;
     notifToastFor.current = null;
     if (t && t.seq === useGymsNotice.getState().seq) {
@@ -1484,6 +1503,8 @@ function GymDay({
   // Added lifts (lift library): the one the user opened, else, once no plan lift is left, the first
   // with a set to do. While one is open, no plan lift's card is.
   const addedList = (draft.added ?? []).filter((a) => !a.notSetUp && !a.skipped);
+  // Kept lifts this gym isn't set up for: their own row, skipped unless set up or done anyway
+  const notSetUpList = (draft.added ?? []).filter((a) => a.notSetUp && !a.skipped);
   const slotPicked = pick !== null && open.includes(pick);
   const pickedAdded = addedPick !== null && addedList.some((a) => a.id === addedPick) ? addedPick : null;
   const openAddedId = pickedAdded ?? (!slotPicked && current === null ? (currentAdded(draft)?.id ?? null) : null);
@@ -1857,6 +1878,17 @@ function GymDay({
       }}
     />
   );
+  const notSetUpRow = (a: AddedLift) => (
+    <NotSetUpRow
+      key={a.id}
+      id={a.id}
+      name={liftAsExercise(a.id)?.name ?? a.id}
+      gymName={gym?.name ?? copy['picker.gym.none']}
+      gated={safetiesGated(draft.equipment, a.id)}
+      onAddEquipment={(rackSafeties) => addEquipmentFor(a.id, rackSafeties)}
+      onAnyway={() => update((d) => doAddedAnyway(d, a.id))}
+    />
+  );
   // "Add a lift": after the plan's lifts and the added ones, before the finisher (design goal 2)
   const addLiftRow =
     canAddLift && (draft.added?.length ?? 0) < MAX_ADDED_LIFTS ? <AddLiftRow key="add-lift" onPress={() => setLiftPickerOpen(true)} /> : null;
@@ -1882,6 +1914,52 @@ function GymDay({
     update((d) => addLift(d, id, { last }));
     setPick(null);
     setAddedPick(id);
+    // A lift already kept comes back every session anyway: no question
+    if (draftRef.current.added?.some((a) => a.id === id) && !keptRowFor(db, id)) setKeepAsk(id);
+    else if (keptRowFor(db, id)) update((d) => updateAdded(d, id, (a) => ({ ...a, kept: true as const })));
+  };
+  // "Keep it": the lift is kept for later sessions (App 2's store), and today's card says Kept
+  const keepPicked = (id: string) => {
+    setKeepAsk(null);
+    try {
+      keepLift(db, id);
+    } catch (e) {
+      useGymsNotice.getState().show({ message: e instanceof TooManyKeptLifts ? copy['keep.full'] : gymsCopy['gyms.saveFailed'] });
+      return;
+    }
+    update((d) => updateAdded(d, id, (a) => ({ ...a, kept: true as const })));
+    useGymsNotice.getState().show({ message: `${fmt('keep.kept', { lift: liftAsExercise(id)?.name ?? id })} ${copy['keep.kept.where']}` });
+  };
+  // ⋯ › "Stop adding this": not in next sessions (today's stays), with Undo
+  const stopAdding = (id: string) => {
+    setAddedMoreFor(null);
+    const row = keptRowFor(db, id);
+    if (!row) return;
+    const removed = stopKeeping(db, row.clientId);
+    if (!removed) return;
+    update((d) => updateAdded(d, id, ({ kept: _k, ...a }) => a));
+    useGymsNotice.getState().show({ message: fmt('lift.menu.stopAdding.done', { lift: liftAsExercise(id)?.name ?? id }), change: { label: copy['rest.action.undo'] } });
+    stopKeepToastFor.current = { seq: useGymsNotice.getState().seq, row: removed, id };
+  };
+  // "Not set up at {gym}" › Add equipment: the gym and this session get what the lift needs. Safeties
+  // only from the rack question's Yes (Security and the PM on #773); the lift is then done here if
+  // the equipment allows it, else the row stays.
+  const addEquipmentFor = (id: string, rackSafeties: boolean) => {
+    const gear = (eq: EquipmentProfileValue, from: PresetId | null) => withEquipmentFor(eq, id, from, { rackSafeties });
+    const live = findGym(db, draftRef.current.gymClientId);
+    if (live) {
+      try {
+        updateGym(db, live.clientId, { equipment: gear(live.equipment, live.preset ?? null) });
+        bumpGymEdits((n) => n + 1);
+      } catch {
+        useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
+      }
+    }
+    update((d) => {
+      const equipment = gear(d.equipment, null);
+      const next = { ...d, equipment };
+      return canDo(equipment, id) ? doAddedAnyway(next, id) : next;
+    });
   };
 
   // The warm-up sheet: one warm-up's weight and reps, that set only (never the lift's weight).
@@ -2184,6 +2262,7 @@ function GymDay({
                 return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
               })}
               {addedList.map((a) => addedRow(a, a.id === openAddedId))}
+              {notSetUpList.map((a) => notSetUpRow(a))}
               {addLiftRow}
               {finisherRow}
               {extraRow}
@@ -2236,6 +2315,7 @@ function GymDay({
               })}
               {/* Added lifts (lift library), in the order added, then "Add a lift" */}
               {addedList.flatMap((a) => (a.id === openAddedId ? [addedCard, ...(upNext ? [upNext] : [])] : pageOnly ? [] : [addedRow(a)]))}
+              {pageOnly ? null : notSetUpList.map((a) => notSetUpRow(a))}
               {pageOnly ? null : addLiftRow}
               {pageOnly ? null : finisherRow}
               {pageOnly ? null : extraRow}
@@ -2258,6 +2338,22 @@ function GymDay({
           onPick={(id, opts) => addPicked(id, opts)}
         />
       ) : null}
+      <AdaptiveSheet
+        open={keepAsk !== null}
+        onClose={() => setKeepAsk(null)}
+        cover="bottom"
+        inner="side"
+        title={keepAsk ? fmt('keep.ask', { lift: liftAsExercise(keepAsk)?.name ?? keepAsk }) : ''}
+        testID="keep-ask"
+      >
+        {keepAsk ? (
+          <View style={{ gap: 8 }}>
+            {/* Just today is the default and first in focus order (design, copy deck) */}
+            <GymButton testID="keep-today" primary label={copy['keep.today']} onPress={() => setKeepAsk(null)} />
+            <GymButton testID="keep-keep" label={copy['keep.keep']} onPress={() => keepPicked(keepAsk)} />
+          </View>
+        ) : null}
+      </AdaptiveSheet>
       <AdaptiveSheet
         open={addedMoreFor !== null}
         onClose={() => setAddedMoreFor(null)}
@@ -2285,6 +2381,15 @@ function GymDay({
                 }}
               />
             )}
+            {draft.added?.find((a) => a.id === addedMoreFor)?.kept ? (
+              <MenuItem
+                testID={`added-stop-${addedMoreFor}`}
+                icon="event_busy"
+                text={copy['lift.menu.stopAdding']}
+                hint={copy['lift.menu.stopAdding.hint']}
+                onPress={() => stopAdding(addedMoreFor)}
+              />
+            ) : null}
             <GymButton testID="added-more-close" label={copy['stop.close']} onPress={() => setAddedMoreFor(null)} />
           </View>
         ) : null}
@@ -2885,6 +2990,55 @@ function CardioRow({
           {machine ? <ImageSearchLink machine={machine} name={text} testID={`${testID}-look`} /> : null}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * A kept lift this gym isn't set up for (lift library design, PM call 5): "Not set up at {gym}",
+ * skipped today unless the equipment is added or it's done anyway. A lift behind the safeties gate
+ * (the barbell back squat and bench press) asks the equipment editor's rack question instead of
+ * offering "Do it anyway": only Yes marks the rack (Security and the PM on #773).
+ */
+function NotSetUpRow({
+  id,
+  name,
+  gymName,
+  gated,
+  onAddEquipment,
+  onAnyway,
+}: {
+  id: string;
+  name: string;
+  gymName: string;
+  gated: boolean;
+  onAddEquipment: (rackSafeties: boolean) => void;
+  onAnyway: () => void;
+}) {
+  const { t } = useTheme();
+  const [step, setStep] = useState<'row' | 'rack' | 'no'>('row');
+  return (
+    <View testID={`notsetup-${id}`} style={{ gap: 8, padding: 16, borderRadius: radii.lg, backgroundColor: t.surface }}>
+      <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{name}</Text>
+      <Text style={[label, { color: t.text }]}>{fmt('lift.notSetUp', { gym: gymName })}</Text>
+      {step === 'row' ? (
+        <>
+          <Muted>{copy['lift.notSetUp.sub']}</Muted>
+          <GymButton testID={`notsetup-add-${id}`} label={copy['lift.notSetUp.addEquip']} onPress={() => (gated ? setStep('rack') : onAddEquipment(false))} />
+          {gated ? null : <GymButton testID={`notsetup-anyway-${id}`} label={copy['lift.notSetUp.anyway']} onPress={onAnyway} />}
+        </>
+      ) : step === 'rack' ? (
+        <>
+          <Text accessibilityRole="header" style={[body, { color: t.text }]}>
+            {gymsCopy['equip.rack.label']}
+          </Text>
+          <GymButton testID={`notsetup-rack-yes-${id}`} label={gymsCopy['equip.rack.yes']} onPress={() => onAddEquipment(true)} />
+          <GymButton testID={`notsetup-rack-no-${id}`} label={gymsCopy['equip.rack.no']} onPress={() => setStep('no')} />
+          <GymButton testID={`notsetup-rack-notSure-${id}`} label={gymsCopy['equip.attr.notSure']} onPress={() => setStep('no')} />
+        </>
+      ) : (
+        <Muted testID={`notsetup-why-${id}`}>{copy['picker.safeties.why']}</Muted>
+      )}
     </View>
   );
 }
