@@ -72,10 +72,12 @@ Server builds the generator, schema and storage side. App builds the screens.
 **What's derived or kept elsewhere** (the contract in [gym.md](../contracts/gym.md), "Lift library"):
 - **`equipmentFamily` and `load`** are derived by the generator from each lift's requirements in `gym-equipment.json`. This PR adds requirements for the 100 lifts that had none: the 98 new lifts and the two core moves, which need nothing.
 - **`muscleMap`** comes from `muscle-map.json`, which gains 100 maps.
-  - A muscle with no group on the body map is left out, never mapped to a muscle the lift doesn't work. This covers calves, forearms and the lower back.
-  - So the four calf raises, the wrist curl and the reverse curl have an empty `primary`.
-  - Side shoulders count as `front_shoulders` for now, since both are the deltoid.
-  - New groups are a later change.
+  - A lift is never mapped to a muscle it doesn't work.
+  - Four groups were added after #763 (2026-12-13): `side_shoulders`, `forearms`, `lower_back` and `calves`.
+    - The calf raises map to calves, the wrist and reverse curls to forearms, and the lateral raises to side shoulders.
+    - The back extension maps to lower back and glutes. The barbell deadlift, RDL and back squat, and the bird dog, add lower back as secondary.
+    - Hammer curl adds forearms, and Arnold press adds side shoulders, both as secondary.
+  - The plan's 24 main exercises and swaps keep their reviewed maps ([muscle-map.md](muscle-map.md) §2).
 
 **References:**
 - A reference is `{ "ref": "<id>", "bodyArea": "…" }`.
@@ -169,7 +171,7 @@ The first-time starting-weight sheet stays as it is. The barbell entries' `start
 
 The plan's 10% big-jump rule then handles the jumps naturally: the smallest jump on a bar is two of the smallest plates.
 
-### 3.3 Proposed tier note (`readiness.tierNotes.barbell-compound`) for Security
+### 3.3 Tier note (`readiness.tierNotes.barbell-compound`), agreed with Security on #763
 
 The readiness tiers stay as they are:
 - **hold:** there's no gym plan, so there's no Add a lift.
@@ -177,7 +179,7 @@ The readiness tiers stay as they are:
 
 The proposal adds one note for lifts with that `tierNote`:
 
-| Tier | Behaviour (proposed) |
+| Tier | Behaviour |
 |---|---|
 | none | The lift is offered like any other. Its info view shows the cues and the common mistake. |
 | caution (bone or joint issue) | The first time the lift is added, a one-screen note shows before it's added: start with the empty bar, skip it if it hurts, and machines work just as well. The user taps **Add it** or **Pick another**. |

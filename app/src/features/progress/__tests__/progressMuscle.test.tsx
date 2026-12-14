@@ -5,7 +5,8 @@
  * sets; copy with no targets.
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -149,8 +150,50 @@ describe("Progress › This week's sets", () => {
     expect(bars()).toEqual(['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps']);
     expect(screen.getByTestId('muscle-bar-back').props.accessibilityLabel).toBe('Back, 8 sets. Shows the exercises');
     await fireEvent.press(screen.getByTestId('muscle-sets-all'));
-    expect(bars()).toEqual(['back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'inner_thighs']);
+    // Zeros last, in the shared display order: the four groups added with the lift catalogue
+    expect(bars()).toEqual([
+      'back', 'chest', 'front_shoulders', 'rear_shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'inner_thighs',
+      'lower_back', 'side_shoulders', 'forearms', 'calves',
+    ]);
+    expect(screen.getByTestId('muscle-bar-side_shoulders').props.accessibilityLabel).toBe('Side shoulders, 0 sets. Shows the exercises');
+    expect(screen.getByTestId('muscle-bar-lower_back')).toHaveTextContent('Lower back', { exact: false });
     expect(screen.getByTestId('muscle-bar-glutes').props.accessibilityLabel).toBe('Glutes, 2 sets. Shows the exercises');
+  });
+
+  it('at 2.0 on the cover, a long new name and its count wrap instead of being cut', async () => {
+    gymDay('2026-11-23', PLAN);
+    setDims({ width: 360, fontScale: 2 });
+    await renderProgress();
+    await fireEvent.press(screen.getByTestId('muscle-sets-all'));
+    type Node = { props: { style?: unknown; numberOfLines?: number; testID?: string }; parent: Node | null };
+    for (const [id, name] of [['side_shoulders', 'Side shoulders'], ['lower_back', 'Lower back'], ['inner_thighs', 'Inner thighs']] as const) {
+      const row = within(screen.getByTestId(`muscle-bar-${id}`));
+      // The name and its count, and every box between them and the row: nothing cut or held to a height
+      for (const text of [row.getByText(name), row.getByText(/^\d+(\.\d)? sets?$/)] as unknown as Node[]) {
+        expect(text.props.numberOfLines).toBeUndefined();
+        for (let n: Node | null = text; n && n.props.testID !== `muscle-bar-${id}`; n = n.parent) {
+          const st = (StyleSheet.flatten(n.props.style as never) ?? {}) as { height?: unknown; maxHeight?: unknown; overflow?: unknown };
+          expect({ height: st.height, maxHeight: st.maxHeight, overflow: st.overflow }).toEqual({ height: undefined, maxHeight: undefined, overflow: undefined });
+        }
+      }
+    }
+    expect(screen.getByTestId('muscle-bar-side_shoulders')).toHaveTextContent('Side shoulders', { exact: false });
+  });
+
+  it('a week of only core moves still shows the card, counted as "Core and other" (no bar for core)', async () => {
+    gymDay('2026-11-23', ['dead-bug', 'crunch']);
+    await renderProgress();
+    expect(screen.getByTestId('muscle-sets')).toBeOnTheScreen();
+    expect(screen.getByTestId('muscle-sets-rest')).toHaveTextContent('Core and other: 4 sets');
+    expect(screen.queryByTestId('muscle-bar-core')).toBeNull();
+  });
+
+  it('only truly unmapped sets keep "no muscle map yet"; mixed with core, the row says "Core and other"', async () => {
+    gymDay('2026-11-23', ['my-own-lift']);
+    await renderProgress();
+    expect(screen.getByTestId('muscle-sets-rest')).toHaveTextContent('Other exercises: 2 sets (no muscle map yet)');
+    gymDay('2026-11-24', ['dead-bug']);
+    expect(await screen.findByText('Core and other: 4 sets')).toBeOnTheScreen();
   });
 
   it('unfolded: once, every group', async () => {
@@ -158,7 +201,7 @@ describe("Progress › This week's sets", () => {
     setDims({ width: WIDE_BREAKPOINT + 100 });
     await renderProgress();
     expect(screen.getAllByTestId('muscle-sets')).toHaveLength(1);
-    expect(bars()).toHaveLength(10);
+    expect(bars()).toHaveLength(14);
     expect(screen.queryByTestId('muscle-sets-all')).toBeNull();
     expect(screen.getByTestId('muscle-bar-quads').props.accessibilityState).toMatchObject({ disabled: true });
   });
