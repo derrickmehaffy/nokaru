@@ -16,13 +16,15 @@ type Field = ComponentRef<typeof TextInput>;
 export function focusUntilKeyboard(field: RefObject<Field | null>, tries = FOCUS_TRIES): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  // Declared before stop() can read it (Security on #782)
+  let frame: number | null = null;
   const shown = Keyboard.addListener('keyboardDidShow', () => stop());
   function stop() {
     if (stopped) return;
     stopped = true;
     if (timer) clearTimeout(timer);
     shown.remove();
-    cancelAnimationFrame(frame);
+    if (frame !== null) cancelAnimationFrame(frame);
   }
   let n = 0;
   const attempt = () => {
@@ -39,6 +41,6 @@ export function focusUntilKeyboard(field: RefObject<Field | null>, tries = FOCUS
     timer = setTimeout(attempt, FOCUS_RETRY_MS);
   };
   // The first try after the next frame, once the screen is laid out
-  const frame = requestAnimationFrame(attempt);
+  frame = requestAnimationFrame(attempt);
   return stop;
 }
