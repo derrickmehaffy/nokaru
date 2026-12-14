@@ -101,9 +101,8 @@ describe('app shortcut links', () => {
     focus.mockClear();
     await renderRouter(routes, { initialUrl: routeOf(SHORTCUTS[1].url) });
     await screen.findByTestId('progress');
-    // Focused once by the link (not autoFocus, which refocused on every return to Weight: QA 2 on #774)
-    expect(focus).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText('Weight in pounds').props.autoFocus).toBeFalsy();
+    // A cold launch focuses by autoFocus: a mount effect's focus() is too early on Android (QA 2 on #779)
+    expect(screen.getByLabelText('Weight in pounds')).toHaveProp('autoFocus', true);
     expect(db.select().from(outbox).all()).toEqual([]);
   });
 

@@ -359,7 +359,10 @@ describe('section tabs', () => {
       { initialUrl: '/?focus=weight' },
     );
     await screen.findByTestId('progress');
-    expect(focus).toHaveBeenCalled();
+    // The launch focuses by autoFocus (QA 2 on #779: focus() at mount is too early on Android)
+    expect(screen.getByLabelText('Weight in pounds')).toHaveProp('autoFocus', true);
+    // Android focuses it; from then on autoFocus is spent
+    await fireEvent(screen.getByLabelText('Weight in pounds'), 'focus');
     focus.mockClear();
     for (let i = 0; i < 2; i++) {
       await fireEvent.press(screen.getByRole('tab', { name: 'Lifts' }));
