@@ -313,8 +313,9 @@ describe('kept lifts: the preview shows what Start will give (PM, after QA 1 on 
   it('appended after the plan’s lifts, as Start appends them: Kept, and "Not set up" where this gym can’t do one', () => {
     useAppConfig.setState({ liftLibrary: true });
     createGym(db, { name: 'Northside', preset: 'big-box', isDefault: true });
-    keepLift(db, 'db-row');
-    keepLift(db, 'barbell-deadlift');
+    // Kept in this order (a tie would leave it to the store)
+    keepLift(db, 'db-row', '2026-11-01T10:00:00.000Z');
+    keepLift(db, 'barbell-deadlift', '2026-11-02T10:00:00.000Z');
     const p = previewPlan(db);
     const started = initDraft(db);
     expect(p.draft.added?.map((a) => [a.id, a.kept, a.notSetUp])).toEqual(started.added?.map((a) => [a.id, a.kept, a.notSetUp]));
