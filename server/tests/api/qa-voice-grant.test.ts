@@ -5,9 +5,11 @@
 import { randomUUID } from 'node:crypto';
 
 import { QA_CLIENT_HOST, issueQaGrant, revokeQaGrants } from '../../scripts/qa-voice-grant';
+import { loadedDatabase } from '../../scripts/qa-voice-guards';
 import { LIVE_START } from '../../src/lib/mcp-areas';
 import { HOST, callTool, okOf, q, seedUser } from '../helpers/mcp';
-import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { APP_DIR } from '../helpers/env';
+import { getStrapi, request, setupStrapi, teardownStrapi, testDatabaseClient } from '../helpers/strapi';
 import { createUser } from '../helpers/users';
 
 const GRANT = 'plugin::end-users-mcp.mcp-grant';
@@ -21,6 +23,13 @@ afterAll(async () => {
 });
 
 const emailOf = async (id: number) => ((await q('plugin::end-users.user').findOne({ where: { id }, select: ['email'] })) as { email: string }).email;
+
+describe('the loaded-database check (Security on #795)', () => {
+  it('reads the shape Strapi actually loads: this suite’s SQLite file in .tmp passes, Postgres is refused', () => {
+    const verdict = loadedDatabase(getStrapi().config.get('database.connection'), getStrapi().config.get('environment'), APP_DIR);
+    expect(verdict.ok).toBe(testDatabaseClient() === 'sqlite');
+  });
+});
 
 describe('issueQaGrant', () => {
   it('a Gym: write grant on the main connector whose token runs the voice tools through the endpoint', async () => {

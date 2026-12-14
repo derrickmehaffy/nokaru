@@ -1,7 +1,10 @@
 /** scripts/qa-voice.ts's guards (docs/qa/voice-commands.md): local servers and QA accounts only. */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { QA_VOICE_TOOLS, localOrigin, localServer, qaEmail, toolCall } from '../../scripts/qa-voice-guards';
+import { QA_VOICE_TOOLS, envFileOf, loadedDatabase, localOrigin, localServer, qaEmail, toolCall } from '../../scripts/qa-voice-guards';
 
 const APP = path.join(path.sep, 'work', 'nokaru', 'server');
 const LOCAL = { NODE_ENV: 'development', DATABASE_CLIENT: 'sqlite', DATABASE_FILENAME: '.tmp/data.db', HOST: '127.0.0.1', PORT: '1337', PUBLIC_URL: '', NOKARU_PUBLIC_URL: '' };
@@ -27,6 +30,32 @@ describe('localServer', () => {
     ['a bad port', { PORT: 'x' }],
   ])('refuses %s', (_name, over) => {
     expect(localServer({ ...LOCAL, ...over }, APP)).toMatchObject({ ok: false });
+  });
+});
+
+describe('envFileOf (QA 3 on #795)', () => {
+  it('the guard reads the file Strapi will load: ENV_PATH when set, else the app’s .env, never the current directory’s', () => {
+    expect(envFileOf({}, APP)).toBe(path.join(APP, '.env'));
+    expect(envFileOf({ ENV_PATH: '/srv/other/prod.env' }, APP)).toBe(path.resolve('/srv/other/prod.env'));
+    expect(envFileOf({ ENV_PATH: '' }, APP)).toBe(path.join(APP, '.env'));
+  });
+});
+
+describe('loadedDatabase (Security on #795)', () => {
+  const sqlite = (filename: string) => ({ client: 'sqlite', connection: { filename }, useNullAsDefault: true });
+  it('passes only the SQLite file inside .tmp that Strapi actually loaded, outside production', () => {
+    expect(loadedDatabase(sqlite(path.join(APP, '.tmp', 'data.db')), 'development', APP)).toEqual({ ok: true });
+    for (const [conn, env] of [
+      [sqlite(path.join(APP, '.tmp', 'data.db')), 'production'],
+      [{ client: 'postgres', connection: { connectionString: 'postgres://db.example.com/nokaru' } }, 'development'],
+      [sqlite(path.join(APP, 'data.db')), 'development'],
+      [sqlite(path.join(APP, '.tmp', '..', 'prod.db')), 'development'],
+      [sqlite(''), 'development'],
+      [{ client: 'sqlite' }, 'development'],
+      [null, 'development'],
+    ] as const) {
+      expect(loadedDatabase(conn, env, APP)).toMatchObject({ ok: false });
+    }
   });
 });
 
@@ -59,6 +88,33 @@ describe('toolCall', () => {
       ['log_set', '{oops'],
     ] as const) {
       expect(toolCall(tool, json)).toMatchObject({ ok: false });
+    }
+  });
+});
+
+describe('the script with an ENV_PATH file (QA 3 on #795)', () => {
+  const SERVER = path.resolve(__dirname, '..', '..');
+  const run = (envFile: string) =>
+    spawnSync(process.execPath, [path.join(SERVER, 'node_modules/ts-node/dist/bin.js'), '--transpile-only', 'scripts/qa-voice.ts', 'grant', 'qa@example.test'], {
+      cwd: SERVER,
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', ENV_PATH: envFile },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+
+  it.each([
+    ['Postgres', 'DATABASE_CLIENT=postgres\nDATABASE_URL=postgres://db.example.com/nokaru\n', /DATABASE_CLIENT=postgres/],
+    ['production', 'NODE_ENV=production\n', /NODE_ENV=production/],
+  ])('refuses before booting when ENV_PATH names a %s server', (_name, body, said) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'qa-voice-'));
+    try {
+      const file = path.join(dir, 'other.env');
+      writeFileSync(file, body);
+      const res = run(file);
+      expect(res.status).toBe(2);
+      expect(res.stderr).toMatch(said);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

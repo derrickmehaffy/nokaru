@@ -20,15 +20,18 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import 'dotenv/config';
+import dotenv from 'dotenv';
 
 import { QA_CLIENT_HOST, issueQaGrant, revokeQaGrants } from './qa-voice-grant';
-import { localOrigin, localServer, qaEmail, toolCall } from './qa-voice-guards';
+import { envFileOf, loadedDatabase, localOrigin, localServer, qaEmail, toolCall } from './qa-voice-guards';
 
 const APP_DIR = path.resolve(__dirname, '..');
 const TOKEN_DIR = path.join(APP_DIR, '.tmp', 'qa-voice');
 const MCP_PATH = '/api/fitness/mcp';
 const PROTOCOL = '2026-07-28';
+
+// The same file Strapi loads: ENV_PATH, else server/.env (never the current directory's)
+dotenv.config({ path: envFileOf(process.env, APP_DIR), quiet: true });
 
 type Saved = { origin: string; token: string; grantDocumentId: string; expiresAt: string };
 
@@ -43,6 +46,11 @@ async function withStrapi<T>(body: (strapi: import('@strapi/strapi').Core.Strapi
   const { distDir } = await compileStrapi({ appDir: APP_DIR });
   const strapi = await createStrapi({ appDir: APP_DIR, distDir: distDir ?? path.join(APP_DIR, 'dist'), autoReload: false, serveAdminPanel: false }).load();
   try {
+    // What Strapi actually loaded, before any write (Security on #795)
+    const loaded = loadedDatabase(strapi.config.get('database.connection'), strapi.config.get('environment'), APP_DIR);
+    if (!loaded.ok) return die(loaded.message);
+    const env = localServer(process.env, APP_DIR);
+    if (!env.ok) return die(env.message);
     return await body(strapi);
   } finally {
     await strapi.destroy();

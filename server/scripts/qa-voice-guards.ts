@@ -69,3 +69,24 @@ export function toolCall(tool: string | undefined, json: string | undefined): Ok
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return { ok: false, message: 'the arguments must be a JSON object' };
   return { ok: true, tool, args: args as Record<string, unknown> };
 }
+
+/**
+ * The database Strapi actually loaded (`strapi.config.get('database.connection')`), re-checked after
+ * boot and before any write (Security on #795): the guard above reads the environment, but Strapi
+ * may have loaded another env file (ENV_PATH). Only the SQLite file inside the app's `.tmp/`, and
+ * never in production.
+ */
+export function loadedDatabase(connection: unknown, environment: unknown, appDir: string): Ok<object> | Refusal {
+  const no = (message: string): Refusal => ({ ok: false, message: `refusing the loaded server: ${message}` });
+  if (environment === 'production') return no('it runs in production');
+  const conn = connection as { client?: unknown; connection?: { filename?: unknown } } | null;
+  if (!conn || conn.client !== 'sqlite') return no(`its database is ${String(conn?.client ?? 'unknown')}, not the local SQLite file`);
+  const filename = conn.connection?.filename;
+  if (typeof filename !== 'string' || filename === '') return no('its SQLite file is unknown');
+  const tmp = path.resolve(appDir, '.tmp') + path.sep;
+  if (!path.resolve(filename).startsWith(tmp)) return no(`its database ${path.resolve(filename)} isn’t inside ${tmp}`);
+  return { ok: true };
+}
+
+/** The env file Strapi loads (ENV_PATH, else the app's .env), loaded before the guard (QA 3 on #795). */
+export const envFileOf = (env: NodeJS.ProcessEnv, appDir: string): string => (env.ENV_PATH ? path.resolve(env.ENV_PATH) : path.join(path.resolve(appDir), '.env'));
