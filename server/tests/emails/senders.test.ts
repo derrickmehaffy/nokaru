@@ -122,7 +122,10 @@ describe('"You’re in", once, when an account is approved', () => {
 
   it('never twice: back to Pending and approved again sends nothing more', async () => {
     const user = await createUser({ role: 'Pending' });
+    const start = emailCount(user.email);
     await approveUser(getStrapi(), user.email, 'Member');
+    // Wait for the first approval's email before counting, or a late one reads as a second send
+    expect(await subjects(user.email, start, 1)).toEqual(["You're in: your Nokaru account is ready"]);
     await approveUser(getStrapi(), user.email, 'Pending');
     const before = emailCount(user.email);
     await approveUser(getStrapi(), user.email, 'Member');
