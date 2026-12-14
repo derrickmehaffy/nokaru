@@ -313,9 +313,9 @@ describe('kept lifts: the preview shows what Start will give (PM, after QA 1 on 
   it('appended after the plan’s lifts, as Start appends them: Kept, and "Not set up" where this gym can’t do one', () => {
     useAppConfig.setState({ liftLibrary: true });
     createGym(db, { name: 'Northside', preset: 'big-box', isDefault: true });
-    // Kept in this order (a tie would leave it to the store)
-    keepLift(db, 'db-row', '2026-11-01T10:00:00.000Z');
-    keepLift(db, 'barbell-deadlift', '2026-11-02T10:00:00.000Z');
+    // The deadlift kept first: the gym day still lists the lifts done today before the not-set-up ones (QA 1 on #797)
+    keepLift(db, 'barbell-deadlift', '2026-11-01T10:00:00.000Z');
+    keepLift(db, 'db-row', '2026-11-02T10:00:00.000Z');
     const p = previewPlan(db);
     const started = initDraft(db);
     expect(p.draft.added?.map((a) => [a.id, a.kept, a.notSetUp])).toEqual(started.added?.map((a) => [a.id, a.kept, a.notSetUp]));
@@ -349,6 +349,9 @@ describe('kept lifts: the preview shows what Start will give (PM, after QA 1 on 
     await openPreview();
     expect(screen.getByTestId('plan-badge-db-row')).toHaveTextContent(copy['lift.added.kept.badge']);
     expect(screen.getByTestId('plan-header-sub')).toHaveTextContent(/· 7 lifts/);
+    // No line limit on a row's title: a long name wraps and its reps stay visible at large text (QA 1 on #797)
+    expect(screen.getByTestId('plan-title-db-row').props.numberOfLines).toBeUndefined();
+    expect(screen.getByTestId('plan-title-leg-press').props.numberOfLines).toBeUndefined();
   });
 });
 
