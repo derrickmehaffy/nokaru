@@ -5,13 +5,17 @@
  * the flag. The races are in mcp-voice-control-races.test.ts.
  */
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 
 import { OWNED_UIDS, deleteAccountData } from '../../src/lib/account-data';
 import { LIVE_COMMAND, LIVE_START } from '../../src/lib/mcp-areas';
+import { purgeLive } from '../../src/lib/mcp-live';
 import { SLOTS } from '../../src/shared/gym/equipment';
-import { EXERCISE_LIBRARY } from '../../src/shared/gym/library';
+import { EQUIPMENT_DATA } from '../../src/shared/gym/equipment-data';
+import { EXERCISE_LIBRARY, catalogEntry } from '../../src/shared/gym/library';
 import { voiceAddGated } from '../../src/shared/gym/live';
 import { BOTH, callTool, errorOf, issueGrant, okOf, q, seedUser, type McpUser } from '../helpers/mcp';
+import { DIST_DIR } from '../helpers/env';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
 
@@ -300,6 +304,47 @@ describe('add_lift and find_lift (§7)', () => {
     expect(back.undid).toBe(set.clientId);
   });
 
+  it('a plan slot that is also a catalogue lift is already in the workout (QA 3 on #780)', async () => {
+    // Leg press isn't in this session, so only the plan-slot rule can refuse it
+    const chest = snap().exercises[1];
+    const { u, g } = await inWorkout('Lex Legslot', { current: { exerciseId: 'chest-press', setIndex: 4, warmup: false, setNo: 1, setsInExercise: 2, reps: 10, weight: 25 }, next: null, queue: [ref('chest-press', 4), ref('chest-press', 5)], exercises: [chest] });
+    expect((SLOTS as readonly string[]).includes('leg-press')).toBe(true);
+    expect(voiceAddGated('leg-press')).toBe(false);
+    expect((await said(g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: 'leg-press' })).status).toBe('already_added');
+    expect(await commandsOf(u)).toHaveLength(0);
+  });
+
+  it.each([
+    ['skip_lift', { confirm: true }],
+    ['add_lift', {}],
+  ])('undo_last never undoes a %s once the app stops listing that kind (QA 3 on #780)', async (tool, args) => {
+    const { u, g, s } = await inWorkout(`Nia Noaccept ${tool}`);
+    const extra = tool === 'add_lift' ? { exerciseId: ADDABLE[9] } : {};
+    expect((await said(g.raw, tool, { clientId: randomUUID(), ...args, ...extra })).status).toBe('saved');
+    expect((await put(u, { ...s, version: 1, accepts: ALL.filter((k) => k !== tool) })).status).toBe(200);
+    expect((await said(g.raw, 'undo_last', { clientId: randomUUID() })).status).toBe('nothing_to_undo');
+    expect((await commandsOf(u)).map((c) => c.kind)).toEqual([tool]);
+  });
+
+  it('a lift that needs rack safeties is added on the phone, even with no tier note (a fixture entry)', async () => {
+    // Every safeties lift has a tier note today, so this pins the safeties half on its own
+    const id = ADDABLE[10];
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the served (dist) copy, which add_lift reads
+    const served = require(path.join(DIST_DIR, 'src/shared/gym/equipment-data')) as { EQUIPMENT_DATA: { requirements: Record<string, unknown> } };
+    const copies = [served.EQUIPMENT_DATA.requirements, EQUIPMENT_DATA.requirements as unknown as Record<string, unknown>];
+    const before = copies.map((r) => r[id]);
+    for (const r of copies) r[id] = [['rack', { safeties: true }]];
+    try {
+      expect(catalogEntry(id)).not.toHaveProperty('tierNote');
+      expect(voiceAddGated(id)).toBe(true);
+      const { u, g } = await inWorkout('Ray Racksafe');
+      expect((await said(g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: id })).status).toBe('add_on_phone');
+      expect(await commandsOf(u)).toHaveLength(0);
+    } finally {
+      copies.forEach((r, i) => (before[i] === undefined ? delete r[id] : (r[id] = before[i])));
+    }
+  });
+
   it('the phone reads add_lift with its lift only', async () => {
     const { u, g, s } = await inWorkout('Pat Phoneread');
     await said(g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: ADDABLE[6] });
@@ -378,6 +423,26 @@ describe('start_workout and the start request (§3)', () => {
     expect((await getReq(u)).status).toBe(200);
     await q(LIVE_START).updateMany({ where: { ownerId: u.id }, data: { expiresAt: new Date(Date.now() - 1) } });
     expect((await getReq(u)).status).toBe(404);
+  });
+
+  it('another grant’s clientId is a conflict, for the same user or another (QA 3 on #780)', async () => {
+    const u = await seedUser('Cid Clientid');
+    const g = await issueGrant(u, { gym: 'write' }, BOTH);
+    const id = randomUUID();
+    expect((await said(g.raw, 'start_workout', { clientId: id })).status).toBe('requested');
+    const mine = await issueGrant(u, { gym: 'write' }, BOTH);
+    const other = await issueGrant(await seedUser('Oli Otherclient'), { gym: 'write' }, BOTH);
+    for (const h of [mine, other]) expect(errorOf(await callTool(h.raw, 'start_workout', { clientId: id }))).toMatch(/already used/);
+    expect(await q(LIVE_START).count({ where: { clientId: id } })).toBe(1);
+  });
+
+  it('purgeLive deletes expired start requests and keeps live ones (QA 3 on #780)', async () => {
+    const [a, b] = [await seedUser('Pia Purged'), await seedUser('Kit Kept')];
+    for (const who of [a, b]) await said((await issueGrant(who, { gym: 'write' }, BOTH)).raw, 'start_workout', { clientId: randomUUID() });
+    await q(LIVE_START).updateMany({ where: { ownerId: a.id }, data: { expiresAt: new Date(Date.now() - 1) } });
+    await purgeLive(getStrapi());
+    expect(await q(LIVE_START).count({ where: { ownerId: a.id } })).toBe(0);
+    expect(await q(LIVE_START).count({ where: { ownerId: b.id } })).toBe(1);
   });
 
   it('the endpoints are app-only and owner-scoped', async () => {
