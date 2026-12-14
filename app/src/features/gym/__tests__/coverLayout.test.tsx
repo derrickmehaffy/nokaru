@@ -165,7 +165,7 @@ describe.each([
 ] as const)('cover 360 at %s', (_n, fontScale) => {
   beforeEach(() => setDims({ ...COVER, fontScale }));
 
-  it('a slim top bar: the title on at most two lines, never cut on one (deep dive #6), the stop-signs button inside it, nothing floating over the list', async () => {
+  it('a slim top bar: the title on at most two lines, never cut on one (deep dive #6), the labelled stop-signs button inside it (the one fixed entry), nothing floating over the list', async () => {
     await openDay();
     const header = screen.getByTestId('gym-header');
     expect(header.props.numberOfLines).toBe(2);
@@ -177,6 +177,9 @@ describe.each([
     expect(flat(bar).flexWrap).toBe(fontScale > 1.3 ? 'wrap' : undefined);
     expect(isInside(header, bar)).toBe(true);
     expect(isInside(screen.getByTestId('stop-signs-button'), bar)).toBe(true);
+    // Labelled on screen, not a bare shield (deep dive), and no second entry in the strip
+    expect(within(screen.getByTestId('stop-signs-button')).getByText(copy['stop.open'])).toBeOnTheScreen();
+    expect(screen.queryByTestId('stop-signs-row-open', { includeHiddenElements: true })).toBeNull();
     // The only absolutely placed thing in the gym day is the rest dock (at the bottom, not resting
     // now: none at all).
     const absolute = descendants(screen.getByTestId('gym-day')).filter((el) => flat(el).position === 'absolute');
@@ -220,15 +223,15 @@ describe.each([
     expect(tips.indexOf('setup-leg-press')).toBeGreaterThan(tips.indexOf('card-links-leg-press'));
   });
 
-  it('the stop signs: one short link that opens the same full list, and one screen-reader stop', async () => {
+  it('the stop signs: one fixed, labelled entry that opens the full list, and one screen-reader stop (deep dive)', async () => {
     await openDay();
-    const open = screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true });
+    const open = screen.getByTestId('stop-signs-button');
     expect(screen.queryByText(copy['stop.summary'])).toBeNull();
-    // QA: the top bar's button and the strip's link were two "Stop signs" stops in a row. The link
-    // is hidden from screen readers; the button is the one stop, and says the line as its hint.
+    // The deep dive: three entries, one an unlabelled shield. Now the top bar's button is the one
+    // entry (it never scrolls away mid-set), labelled on screen and spoken with the calm line as its hint.
+    expect(within(open).getByText(copy['stop.open'])).toBeOnTheScreen();
     expect(screen.getAllByLabelText(copy['stop.open'])).toHaveLength(1);
-    expect(screen.getByLabelText(copy['stop.open']).props.testID).toBe('stop-signs-button');
-    expect(screen.getByTestId('stop-signs-button').props.accessibilityHint).toBe(copy['stop.summary']);
+    expect(open.props.accessibilityHint).toBe(copy['stop.summary']);
     await fireEvent.press(open);
     expect(screen.getByTestId('stop-signs-panel')).toBeOnTheScreen();
   });
