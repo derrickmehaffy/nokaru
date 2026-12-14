@@ -5,6 +5,7 @@ import { accessAllowed, type AccessGrant } from '../plugins/end-users-mcp/server
 import { EXERCISE_LIBRARY } from '../shared/gym/library';
 import { SLOTS } from '../shared/gym/equipment';
 import { isCatalogLift } from '../shared/gym/library';
+import { MAX_SETS } from '../shared/schemas';
 import { LIVE_MAX_ADDED, LIVE_MAX_SETS_PER_EXERCISE, LIVE_STALE_MS, LiveCommand, LiveSnapshot, implausibleSet, projectLive, voiceAddGated, type LiveAccept, type LiveSetRef, type ProjectedCommand } from '../shared/gym/live';
 import { LIVE_COMMAND, LIVE_SESSION, LIVE_START, allows, connectorOf, effectiveAreas, levelNeededFor, type Level } from './mcp-areas';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
@@ -717,10 +718,20 @@ function voiceSkipped(view: View): Set<string> {
   return new Set(view.rows.filter((r) => r.kind === 'skip_lift' && r.expectedExercise && !undone.has(r.clientId)).map((r) => r.expectedExercise as string));
 }
 
-/** A skip row's kept set indexes: bounded whole numbers only, at most one lift's worth (§4). */
+/** The plan slot a lift fills: a library exercise and each of its swaps share one (§4). */
+const SLOT_OF: ReadonlyMap<string, string> = new Map(
+  (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [[e.id, e.id] as const, ...(e.swaps ?? []).map((w) => [w.id, e.id] as const)])
+);
+const slotOf = (exerciseId: string): string => SLOT_OF.get(exerciseId) ?? exerciseId;
+
+/**
+ * A skip row's kept set indexes (§4): each a valid live set key (the shared SetIndex, 0 to MAX_SETS - 1;
+ * the phone's working-set keys start at 10 and move up when reassigned, Security and QA 3 on #799),
+ * and at most one lift's worth of them.
+ */
 function keptSets(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
-  return value.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < LIVE_MAX_SETS_PER_EXERCISE).slice(0, LIVE_MAX_SETS_PER_EXERCISE);
+  return value.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < MAX_SETS).slice(0, LIVE_MAX_SETS_PER_EXERCISE);
 }
 
 /**
@@ -749,8 +760,11 @@ function workingSetsLeft(view: View): number {
   // Undo on the phone's skip toast never reaches the server). Merged by lift and set index, so a lift
   // that's back is counted once
   const doneNow = new Set(view.snapshot.exercises.flatMap((e) => e.sets.filter((x) => x.done).map((x) => key(e.exerciseId, x.setIndex))));
+  // Only while its slot is still skipped or absent: a slot listed again with any lift (a swap re-pick,
+  // a gym change, a toast Undo) counts from the snapshot instead (the PM and App 1 on #799)
+  const listedSlots = new Set(view.snapshot.exercises.filter((e) => !e.skipped).map((e) => slotOf(e.exerciseId)));
   for (const r of view.rows) {
-    if (r.kind !== 'skip_lift' || !r.expectedExercise || undone.has(r.clientId)) continue;
+    if (r.kind !== 'skip_lift' || !r.expectedExercise || undone.has(r.clientId) || listedSlots.has(slotOf(r.expectedExercise))) continue;
     for (const i of keptSets(r.skippedSets)) {
       const k = key(r.expectedExercise, i);
       if (!doneNow.has(k) && !ticked.has(k)) left.add(k);

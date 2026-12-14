@@ -255,12 +255,54 @@ describe('end_workout (§4)', () => {
     expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
   });
 
+  it.each([
+    ['re-picked as a swap, done', 'goblet-squat', true, 'needs_confirmation', undefined],
+    ['re-picked as a swap, not done', 'goblet-squat', false, 'sets_left', 2],
+    ['back as itself, done', 'leg-press', true, 'needs_confirmation', undefined],
+  ])('a skipped slot listed again (%s) counts from the snapshot, not its kept sets (the PM and App 1 on #799)', async (_name, lift, done, status, left) => {
+    const { u, g, s } = await inWorkout(`Sy Swapback ${lift} ${done}`, { queue: [ref('leg-press', 1), ref('leg-press', 2)], next: null, exercises: [snap().exercises[0], ALL_DONE[1]] });
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [skip] = await commandsOf(u);
+    expect((await mark(u, skip.clientId, { status: 'applied' })).status).toBe(200);
+    const back = { exerciseId: lift, sets: [5, 6].map((setIndex) => ({ setIndex, warmup: false, reps: 10, weight: 20, done })) };
+    expect((await put(u, { ...s, version: 1, current: null, next: null, queue: done ? [] : [ref(lift, 5), ref(lift, 6)], exercises: [back, ALL_DONE[1]] })).status).toBe(200);
+    const end = await said(g.raw, 'end_workout', { clientId: randomUUID() });
+    expect(end.status).toBe(status);
+    expect(end.setsLeft).toBe(left);
+  });
+
+  it('a slot still listed as skipped keeps its kept sets counted', async () => {
+    const { u, g, s } = await inWorkout('Kai Keptskip', { queue: [ref('leg-press', 1), ref('leg-press', 2)], next: null, exercises: [snap().exercises[0], ALL_DONE[1]] });
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [skip] = await commandsOf(u);
+    expect((await mark(u, skip.clientId, { status: 'applied' })).status).toBe(200);
+    // Listed as skipped with its sets cleared (skipForSession): only the kept sets can count
+    const flagged = { exerciseId: 'leg-press', skipped: true as const, sets: [] };
+    expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: [flagged, ALL_DONE[1]] })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).setsLeft).toBe(2);
+  });
+
+  it('kept sets keep any live set key up to 59, and at most 20 of them (Security and QA 3 on #799)', async () => {
+    const keys = [10, 20, 25, 59];
+    const lift = { exerciseId: 'leg-press', sets: keys.map((setIndex) => ({ setIndex, warmup: false, reps: 8, weight: 60, done: false })) };
+    const { u, g, s } = await inWorkout('Lee Livekeys', { current: { exerciseId: 'leg-press', setIndex: 10, warmup: false, setNo: 1, setsInExercise: 4, reps: 8, weight: 60 }, next: null, queue: keys.map((k) => ref('leg-press', k)), exercises: [lift, ALL_DONE[1]] });
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [skip] = await commandsOf(u);
+    expect(skip.skippedSets).toEqual(keys);
+    expect((await mark(u, skip.clientId, { status: 'applied' })).status).toBe(200);
+    expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: [ALL_DONE[1]] })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).setsLeft).toBe(4);
+    // A row holding more than one lift's worth counts 20 at most
+    await q(LIVE_COMMAND).update({ where: { id: skip.id }, data: { skippedSets: Array.from({ length: 30 }, (_, i) => 10 + i) } });
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).setsLeft).toBe(20);
+  });
+
   it('kept sets are bounded whole set indexes; anything else on the row is ignored', async () => {
     const { u, g, s } = await inWorkout('Bo Bounded', { queue: [ref('leg-press', 1), ref('leg-press', 2)], next: null, exercises: [snap().exercises[0], ALL_DONE[1]] });
     expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
     const [skip] = await commandsOf(u);
     expect(skip.skippedSets).toEqual([1, 2]);
-    await q(LIVE_COMMAND).update({ where: { id: skip.id }, data: { skippedSets: ['1', -1, 20, 1.5, null, { x: 1 }, 2] } });
+    await q(LIVE_COMMAND).update({ where: { id: skip.id }, data: { skippedSets: ['1', -1, 60, 1.5, null, { x: 1 }, 2] } });
     expect((await mark(u, skip.clientId, { status: 'applied' })).status).toBe(200);
     expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: [ALL_DONE[1]] })).status).toBe(200);
     // Only set 2 is a valid kept index
