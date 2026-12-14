@@ -30,12 +30,14 @@ export const muscleCopy = {
   showAll: 'Show all',
   showFewer: 'Show fewer',
   typical: "What's typical?",
-  other: 'Other exercises: {n} sets (no muscle map yet)',
+  other: 'Other exercises: {sets} (no muscle map yet)',
   // With core-only sets in it (core is never a bar; the PM on #769): logged work never drops out
-  coreAndOther: 'Core and other: {n} sets',
+  coreAndOther: 'Core and other: {sets}',
   sets: '{n} sets',
+  // App copy, new for sign-off: exactly one set (QA 2 on #769); halves like 0.5 stay plural
+  set: '{n} set',
   half: '{name} {n} (½ per set)',
-  bar: '{group}, {n} sets. Shows the exercises',
+  bar: '{group}, {sets}. Shows the exercises',
   sheet: [
     'Muscle growth tends to rise with the number of hard sets a muscle gets each week, with smaller gains from each extra set.',
     'A 2026 overview of the research links 10 or more sets a week per muscle with more growth.',
@@ -66,6 +68,8 @@ export const GROUP_LABEL: Record<MuscleGroup, string> = {
 const fmt = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
 /** "4.5", "12". */
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+/** "1 set", "0.5 sets", "4 sets". */
+export const setCount = (n: number) => fmt(n === 1 ? muscleCopy.set : muscleCopy.sets, { n: num(n) });
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** This Monday–Sunday week's sets per muscle, from the live gym sessions. */
@@ -125,7 +129,7 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
             <Pressable
               testID={`muscle-bar-${g.group}`}
               accessibilityRole="button"
-              accessibilityLabel={fmt(muscleCopy.bar, { group: GROUP_LABEL[g.group], n: num(g.sets) })}
+              accessibilityLabel={fmt(muscleCopy.bar, { group: GROUP_LABEL[g.group], sets: setCount(g.sets) })}
               accessibilityState={{ expanded, disabled: g.sets === 0 }}
               disabled={g.sets === 0}
               onPress={() => setOpen(expanded ? null : g.group)}
@@ -133,7 +137,7 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
             >
               <View style={styles.labels}>
                 <Text style={[body, { color: t.text, flexShrink: 1 }]}>{GROUP_LABEL[g.group]}</Text>
-                <Text style={[label, { color: t.muted }]}>{fmt(muscleCopy.sets, { n: num(g.sets) })}</Text>
+                <Text style={[label, { color: t.muted }]}>{setCount(g.sets)}</Text>
               </View>
               <View style={[styles.track, { backgroundColor: t.surface2 }]}>
                 {g.sets > 0 ? <View style={[styles.bar, { width: `${(g.sets / max) * 100}%`, backgroundColor: t.accent }]} /> : null}
@@ -160,7 +164,7 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
       ) : null}
       {rest > 0 ? (
         <Text testID="muscle-sets-rest" style={[caption, { color: t.muted }]}>
-          {fmt(week.coreOnly > 0 ? muscleCopy.coreAndOther : muscleCopy.other, { n: num(rest) })}
+          {fmt(week.coreOnly > 0 ? muscleCopy.coreAndOther : muscleCopy.other, { sets: setCount(rest) })}
         </Text>
       ) : null}
     </View>
