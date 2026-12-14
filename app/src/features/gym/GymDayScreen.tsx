@@ -1841,7 +1841,7 @@ function GymDay({
     update((d) => markTierNoted(skip ? skipAddedLift(d, id, true) : d, id));
     if (!skip) return;
     setAddedPick(null);
-    useGymsNotice.getState().show({ message: fmt('tierNote.kept.skipped', { lift: liftAsExercise(id)?.name ?? id }), change: { label: copy['rest.action.undo'] } });
+    useGymsNotice.getState().show({ message: copy['tierNote.kept.skipped'], change: { label: copy['rest.action.undo'] } });
     skipTodayToastFor.current = { seq: useGymsNotice.getState().seq, id };
   };
   const openAddedEx = openAdded ? liftAsExercise(openAdded.id) : null;

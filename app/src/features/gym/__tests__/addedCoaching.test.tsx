@@ -234,7 +234,7 @@ describe('a kept or repeated barbell lift on a caution or refer day (the PM, aft
     expect(loadDraft()!.added![0].skipped).toBe(true);
     expect(loadDraft()!.tierNoted).toEqual([DEADLIFT]);
     // Its toast's Undo brings it back for today, and the note stays answered (QA 1 on #790)
-    expect(screen.getByTestId('toast')).toHaveTextContent(fmt('tierNote.kept.skipped', { lift: deadliftName }), { exact: false });
+    expect(screen.getByTestId('toast')).toHaveTextContent(copy['tierNote.kept.skipped'], { exact: false });
     await fireEvent.press(screen.getByLabelText(copy['rest.action.undo']));
     expect(loadDraft()!.added![0].skipped).toBeUndefined();
     await openItsCard();
