@@ -110,7 +110,7 @@ The server has no push channel, and there's no open session to send a command to
 
   Any command after `finish` is refused `session_closed`. The summary shows the next time the app is opened.
 - **Projection:** once `finish` is pending, the projection reads as closed. Every later tool answers "You've ended the workout. Your phone will save it when you open Nokaru." `start_workout` still works.
-- **`undo_last` can't undo a `finish`.** Its window covers `set_done` and `skip_lift` (§5). Once `finish` is pending it answers "You've ended the workout", not `nothing_to_undo` (QA 3). A finished session is edited in the app.
+- **`undo_last` can't undo a `finish`.** Its window covers `set_done`, `skip_lift` and `add_lift` (§5, §7). Once `finish` is pending it answers "You've ended the workout", not `nothing_to_undo` (QA 3). A finished session is edited in the app.
 
 ## 5. `skip_lift`
 
@@ -123,7 +123,7 @@ The server has no push channel, and there's no open session to send a command to
 - **Not after a working set** (App 1: once a set is logged, the phone offers only Wait and Do later). If the projection shows a done working set for the current lift, the tool answers `already_logged` and writes nothing: "You've logged a set of leg press, so it stays in today's workout. I can move it to later." Warm-ups don't count. Before any working set, skip is fine.
 - **On the phone,** a `skip_lift` whose lift isn't the current one any more, or now has a done working set, is refused `changed`. The sets not done stay unticked, and End workout counts them as left.
 - **Projection:** every queued set of that lift is taken out.
-- **Undoable** (Security on #778). `undo_last` reverts this grant's last `set_done` **or** `skip_lift`, whichever is newer. The rules for a set apply unchanged: same grant, under 10 minutes, open session, one level, and never one the phone refused. The phone un-skips the lift (`skipAddedLift(off)`, or the slot's skip cleared), only if no set of it was ticked since; otherwise `changed`. In the projection, the undo puts the skipped lift's sets back at the front, in their old order, leaving out any already queued. `projectLive` keeps what each skip removed, as it does for ticked sets.
+- **Undoable** (Security on #778). `undo_last` reverts this grant's newest `set_done`, `skip_lift` or `add_lift` (§7). The rules for a set apply unchanged: same grant, under 10 minutes, open session, one level, and never one the phone refused. The phone un-skips the lift (`skipAddedLift(off)`, or the slot's skip cleared), only if no set of it was ticked since; otherwise `changed`. In the projection, the undo puts the skipped lift's sets back at the front, in their old order, leaving out any already queued. `projectLive` keeps what each skip removed, as it does for ticked sets.
 
 ## 6. `set_next_weight`
 
@@ -131,7 +131,7 @@ The server has no push channel, and there's no open session to send a command to
 - **It changes the current lift's remaining undone working sets** to that weight, like editing the weight on the lift's card. Warm-ups keep their own.
 - **The plausibility check** is `log_set`'s, measured against the current planned weight: 25% or more away, or a tenfold slip. When it fails, the answer is `needs_confirmation` with a read-back ("90 pounds, not 9?"). `confirm: true` goes through.
 - **The command:** `set_weight`, carrying `expectedExercise`, `weight` and `unit`.
-- **The phone** converts and snaps the weight as the lift's card does, to **the lift's own bounds and steps**, not just the schema's (Security). It refuses with `changed` if the current lift isn't `expectedExercise`, and `invalid` outside the bounds.
+- **The phone** converts and snaps the weight as the lift's card does, to **the lift's own bounds and steps**, not just the schema's (Security): the unit's step, `MAX_WEIGHT`, and plates when the lift has a plate setup. Added lifts have no plate setup today, so for them it's the unit's step only (App 1). It refuses with `changed` if the current lift isn't `expectedExercise`, and `invalid` outside the bounds.
 - **Visible** (Security). The lift's card shows "Changed by Claude" next to the weight until its next set is ticked, so a jump nobody asked for is easy to spot before lifting.
 - **A `log_set` that took its weight from it** (QA 3). When a `log_set` with no spoken weight uses a pending `set_weight`'s weight, its `set_done` carries `weightOf`, the `set_weight`'s `clientId`. If the phone refuses that `set_weight`, it refuses the `set_done` too (`changed`). So the phone never logs a weight that was never on the card. A spoken weight carries no `weightOf`.
 - **Projection:** a pending `set_weight` overrides the planned weight of that lift's undone working sets. So `workout_status` and a following `log_set` with no weight use the new one. `projectLive` gains this as a weight map. The queue order is unchanged.
@@ -161,7 +161,13 @@ The server has no push channel, and there's no open session to send a command to
   These are checked **under the live lock, in the same step as the append** (QA 3). So two parallel adds of one id give one command and one refusal, and at `added: 7` only one of two different adds queues.
 
   Each refusal answers "That's already in today's workout" or "That's the most lifts you can add".
-- **The phone** does what "Add a lift" does with that id: `addLift(d, id, { last })`. It refuses with `changed` when its own checks refuse. A kept lift that this gym's equipment can't do is added with `notSetUp`, as on the phone.
+- **The phone** does what "Add a lift" does with that id: `addLift(d, id, { last })`. It refuses with `changed` when its own checks refuse (App 1):
+  - a plan slot id;
+  - a lift already in the session (`inSessionIds`);
+  - an id not in the catalogue;
+  - a ninth added lift (`MAX_ADDED_LIFTS` is 8);
+  - "Add a lift" off on this phone (`canAddLift`, or app-config `liftLibrary` not true). A kept lift that this gym's equipment can't do is added with `notSetUp`, as on the phone.
+- **Undoable** (App 1). `undo_last` also reverts this grant's last `add_lift`, under the same rules as a set. The phone removes the lift (`removeAddedLift`) only before any set of it is ticked, the same rule as its ⋯ menu; otherwise it refuses with `changed`. The projection doesn't change, because an add isn't queued until the phone publishes.
 - **Projection:** an added lift isn't queued until the phone publishes. The answer says: "Added lat pulldown. It's at the end of today's workout once your phone catches up."
 
 ## 8. Shared, caps, audit
@@ -169,7 +175,7 @@ The server has no push channel, and there's no open session to send a command to
 - **`LiveCommand`:**
   - `kind` gains `finish`, `skip_lift`, `set_weight` and `add_lift`;
   - it gains three nullable fields: `expectedExercise` (`LiveExerciseId`, for `skip_lift` and `set_weight`), `addExercise` (a catalogue id, for `add_lift`), and `weightOf` (a `clientId`, on a `set_done` only, §6);
-  - `undoes` may name a `skip_lift` as well as a `set_done`;
+  - `undoes` may name a `set_done`, a `skip_lift` or an `add_lift`;
   - `weight` and `unit` are now also allowed on `set_weight`.
 
   The superRefine keeps each kind to its own fields. An older app parsing a new kind fails the shape check and refuses it with `invalid` (§4 of mcp-live-gym), but §1 already keeps new kinds away from it.
@@ -227,6 +233,8 @@ The server has no push channel, and there's no open session to send a command to
   - `add_lift` refused for a safeties-gated or tier-note lift;
   - a `set_done` refused when the `set_weight` it took its weight from was refused;
   - an undone skip, and its refusal after a tick;
+  - an undone add, and its refusal after a tick;
+  - `add_lift` refused for each of the phone's own checks in §7;
   - "Changed by Claude" on the card until the next tick;
   - the Start card starts nothing without a tap.
 
