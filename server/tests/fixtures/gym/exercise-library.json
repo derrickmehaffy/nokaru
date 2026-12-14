@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.1",
-  "updated": "2026-12-07",
+  "updated": "2026-12-13",
   "source": "Nokaru research library (docs/research/library), public-safe",
   "program": {
     "id": "beginner-fatloss-machines",
@@ -62,7 +62,7 @@
       "barbell-compound": {
         "lifts": "Barbell deadlift, back squat, bench press, overhead press, row and Romanian deadlift.",
         "caution": "First time added: start with the empty bar, skip it if it hurts; machines build strength just as well. The user picks Add it or Pick another.",
-        "refer": "As caution, plus: heavy barbell lifts raise blood pressure more than most machine lifts, so check with a doctor or exercise professional first. Pick another is first in focus order.",
+        "refer": "As caution, plus: heavy barbell lifts raise blood pressure more than most machine lifts, so check with your doctor or exercise professional first. Pick another is first in focus order.",
         "all": "Cues include breathing out during each rep. Bench press and back squat need a rack with safeties.",
         "evidence": "docs/reference/lift-library.md section 3 (MacDougall 1985; Narloch 1995; Keogh 2017; CPSC via 2021 case report)."
       }
@@ -660,7 +660,7 @@
       "imageId": "core-stretch-finisher"
     }
   ],
-  "changes": "1.1: catalog[] (lift library): 26 existing lifts by ref and 98 new lifts (no timed holds or carries: a set has reps) with bodyArea; readiness.tierNotes (barbell compounds). 1.0: imageId added to every exercise, swap, cardio and accessory move (defaults to id); images are placeholders for now",
+  "changes": "1.1.1: breathing cue on every loaded barbell, EZ-bar and Smith lift; a safety cue on the EZ-bar skullcrusher; the reps-in-reserve sentence on the barbell row and RDL starting load; tier note refer text says \"your doctor\" (Security and QA notes on #763). 1.1: catalog[] (lift library): 26 existing lifts by ref and 98 new lifts (no timed holds or carries: a set has reps) with bodyArea; readiness.tierNotes (barbell compounds). 1.0: imageId added to every exercise, swap, cardio and accessory move (defaults to id); images are placeholders for now",
   "catalog": [
     {
       "ref": "leg-press",
@@ -1183,7 +1183,7 @@
         "biceps"
       ],
       "warmupSet": true,
-      "startingLoad": "First time: the empty bar. Add a little per set while your back stays flat, and stop at a weight you could lift about 15 times.",
+      "startingLoad": "First time: the empty bar. Add a little per set while your back stays flat, and stop at a weight you could lift about 15 times. Use 10–12 reps with 3–4 left.",
       "cues": [
         "Hinge until your chest faces down at about 45°; back flat, knees soft.",
         "Pull the bar to your lower ribs, elbows close to your sides.",
@@ -1213,7 +1213,7 @@
         "lower back"
       ],
       "warmupSet": true,
-      "startingLoad": "First time: the empty bar. Most people only reach about knee or mid-shin height at first; that's fine. Stop at a weight you could lift about 15 times.",
+      "startingLoad": "First time: the empty bar. Most people only reach about knee or mid-shin height at first; that's fine. Stop at a weight you could lift about 15 times. Use 10–12 reps with 3–4 left.",
       "cues": [
         "Start standing with the bar; knees soft and they stay that way.",
         "Push your hips back and slide the bar down your thighs until you feel a stretch in the back of your legs.",
@@ -1631,7 +1631,8 @@
       "cues": [
         "Upper back against a bench, bar over your hips with a pad.",
         "Feet flat, about hip-width, shins vertical at the top.",
-        "Drive your hips up until your body is straight from knees to shoulders; chin tucked."
+        "Drive your hips up until your body is straight from knees to shoulders; chin tucked.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
       ],
       "commonMistake": "Arching your lower back at the top instead of squeezing your glutes.",
       "stopSigns": [
@@ -1969,7 +1970,8 @@
       "cues": [
         "Bench behind you, bar over your hips with a pad.",
         "Set the stops so you can slide out at the bottom.",
-        "Drive your hips up, chin tucked; lower slowly."
+        "Drive your hips up, chin tucked; lower slowly.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
       ],
       "commonMistake": "Arching the lower back at the top.",
       "stopSigns": [
@@ -2490,7 +2492,8 @@
       "cues": [
         "Take the bar from the rack at thigh height.",
         "Lift your shoulders straight up.",
-        "Pause and lower slowly."
+        "Pause and lower slowly.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
       ],
       "commonMistake": "Bending the elbows to help.",
       "stopSigns": [
@@ -2542,7 +2545,8 @@
       "cues": [
         "Hinge to about 45° with a flat back.",
         "Row the bar to your lower ribs.",
-        "Lower slowly."
+        "Lower slowly.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
       ],
       "commonMistake": "Standing up between reps.",
       "stopSigns": [
@@ -2773,7 +2777,8 @@
       "cues": [
         "Bench upright under the bar; bar starts at chin height.",
         "Press straight up.",
-        "Lower to chin height."
+        "Lower to chin height.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
       ],
       "commonMistake": "Lowering the bar behind the neck.",
       "stopSigns": [
@@ -2926,7 +2931,8 @@
       "cues": [
         "Shoulder-width grip, palms up.",
         "Curl to your chest, elbows by your sides.",
-        "Lower slowly."
+        "Lower slowly.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
       ],
       "commonMistake": "Leaning back to start the bar moving.",
       "stopSigns": [
@@ -2951,7 +2957,8 @@
       "cues": [
         "Grip the angled parts of the bar.",
         "Curl up, elbows still.",
-        "Lower slowly."
+        "Lower slowly.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
       ],
       "commonMistake": "Swinging.",
       "stopSigns": [
@@ -3176,7 +3183,9 @@
       "cues": [
         "Lie on a bench, bar over your forehead.",
         "Bend only at the elbows to lower it toward your head.",
-        "Straighten your arms."
+        "Lower it slowly and stop just above your forehead; pick a weight you can stop with control, since the bar comes toward your face.",
+        "Straighten your arms.",
+        "Breathe out as you push or pull; don't hold your breath through the whole rep."
       ],
       "commonMistake": "Moving the upper arms.",
       "stopSigns": [

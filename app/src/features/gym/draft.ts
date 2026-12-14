@@ -10,20 +10,23 @@ import {
   PRESETS,
   SLOTS,
   exerciseLoad,
+  isCatalogLift,
   selectExercise,
   setsFor,
   topWorkingWeight,
   weekOf,
   type PresetId,
   type Selection,
+  type SlotOutcome,
   type WeightUnit,
+  canDo,
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
-import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
+import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
@@ -192,7 +195,8 @@ export function turnOffWarmups(d: GymDraft): GymDraft {
     const x = exercises[slot];
     exercises[slot] = { ...x, warmupsFixed: true, sets: x.sets.filter((s) => !s.warmup || s.done) };
   }
-  return { ...d, exercises };
+  const added = d.added?.map((a) => ({ ...a, warmupsFixed: true as const, sets: a.sets.filter((s) => !s.warmup || s.done) }));
+  return { ...d, exercises, ...(added ? { added } : {}) };
 }
 
 /** ⋯ › "Remove this warm-up": warm-up row `index` goes, and no warm-up row comes back for the lift. */
@@ -241,6 +245,24 @@ export interface SlotDraft extends DraftExercise {
   skippedForSession?: boolean;
 }
 
+/**
+ * A lift added to today's session from the catalogue (lift library, gym.md "Added lifts in
+ * `slots`"): not a plan slot. Its sets save under its own id (`exerciseId` = `id`, no `swapId`).
+ * - `kept`: it came from the user's kept lifts (or was kept when added): the card says "Kept".
+ * - `notSetUp`: a kept lift this gym's equipment can't do; skipped unless the user adds the
+ *   equipment or does it anyway (clears it).
+ * - `skipped`: skipped today. It saves as a skipped entry and none of its sets.
+ */
+export interface AddedLift extends DraftExercise {
+  id: string;
+  kept?: true;
+  notSetUp?: true;
+  skipped?: true;
+}
+
+/** At most this many added lifts in one session (gym.md: 6 plan slots, the extra and 8 added fit the 20 slots). */
+export const MAX_ADDED_LIFTS = 8;
+
 export interface CardioTimer {
   /** Epoch ms the running countdown ends at, or null when not running. */
   endAt: number | null;
@@ -286,6 +308,14 @@ export interface GymDraft {
   exercises: Record<SlotId, SlotDraft>;
   /** The day's order of the slots after "Do later" (H3); absent: program order. Saving keeps program order. */
   order?: SlotId[];
+  /** Lifts added today (lift library), in the order added; absent: none. They come after the plan's lifts. */
+  added?: AddedLift[];
+  /**
+   * Added lifts whose barbell tier note is settled for today: answered on its card (a lift that came in
+   * at Start, kept or repeated, on a caution or refer day: the PM), or picked from Add a lift (the
+   * pick's own note rule applies there). Device-only: toSessionInput never sends it.
+   */
+  tierNoted?: string[];
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
@@ -359,9 +389,16 @@ export interface NotifDraft {
   ticks: NotifTick[];
 }
 
+/**
+ * A lift as live logging names it in the draft: a plan slot (its SlotId) or an added lift (its
+ * catalogue id). The two never meet: an added id is never a plan slot id, and never twice (#768).
+ */
+export type LiftKey = string;
+
 /** A voice-ticked set (set_done applied): where it is, and the row before and after, for an undo. */
 export interface LiveTick {
-  slot: SlotId;
+  /** The lift (a slot, or an added lift's id since mcp-voice-control.md). */
+  slot: LiftKey;
   /** The set as the snapshot names it (live/snapshot.ts liveRef). */
   ref: { exerciseId: string; setIndex: number };
   before: DraftSet;
@@ -387,8 +424,36 @@ export interface LiveDraft {
   results?: Record<string, LiveResult>;
   /** Each applied set_done, by its clientId (for undo). */
   ticks?: Record<string, LiveTick>;
-  /** Per slot, every live key ever given this session: a key is never reused for another row. */
-  used?: Partial<Record<SlotId, number[]>>;
+  /** Per lift (slot or added id), every live key ever given this session: a key is never reused for another row. */
+  used?: Partial<Record<LiftKey, number[]>>;
+  /** Each applied `skip_lift`, by its clientId, for its undo (mcp-voice-control.md §5). */
+  skips?: Record<string, LiveSkip>;
+  /** Each applied `add_lift`, by its clientId, for its undo (§7). */
+  adds?: Record<string, LiveAdd>;
+  /** Per lift, the last applied `set_weight`: the card says "Changed by Claude" until its next tick (§6). */
+  weights?: Record<LiftKey, LiveWeight>;
+  /** A `finish` was applied: the screen saves the session (§4), and every later command is refused. */
+  finished?: true;
+}
+
+/** A voice skip: the lift, and for a plan slot the slot as it was (a skip empties it), for the undo. */
+export interface LiveSkip {
+  slot: LiftKey;
+  before?: SlotDraft;
+  /** Un-skipped (by voice, or the toast's Undo). */
+  undone?: true;
+}
+
+/** A voice add: the lift added. */
+export interface LiveAdd {
+  id: string;
+  undone?: true;
+}
+
+/** A voice weight change: its command, and how many sets of the lift were done then. */
+export interface LiveWeight {
+  clientId: string;
+  done: number;
 }
 
 /** Weights for a repeat: the usual suggestion per exercise, or that session's own top working weight. */
@@ -410,6 +475,12 @@ export interface RepeatPlan {
    * ('same' gives each working set its own). Absent in drafts from before per-set weights.
    */
   setWeights?: Record<string, { weights: number[]; unit: WeightUnit }>;
+  /**
+   * The lifts added to that session (lift library) with a done working set, in the order saved, each
+   * with its working-set count: a repeat adds them again (PM call 1). Read only as the repeat is
+   * built; absent before the lift library and with none.
+   */
+  added?: { id: string; sets: number }[];
 }
 
 export interface StartNow {
@@ -527,7 +598,10 @@ export function draftRequired(d: Pick<GymDraft, 'sequenceNo' | 'repeat' | 'light
 
 /** Whether a working set (not a warm-up) has been ticked done this session. */
 export function hasDoneWorkingSet(d: GymDraft): boolean {
-  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done && !x.warmup));
+  return (
+    (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done && !x.warmup)) ||
+    (d.added ?? []).some((a) => a.sets.some((x) => x.done && !x.warmup))
+  );
 }
 
 /**
@@ -616,7 +690,35 @@ export function dropStaleStartNow(d: GymDraft): GymDraft {
 /** The name of what comes after a set of `afterSlot` (a swapped slot reads as its swap). */
 export function nextLabelAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: number): string {
   const next = nextSlotAfter(d, afterSlot, afterIndex);
-  return next ? slotName(d, next) : copy['finisher.short'];
+  if (next) return slotName(d, next);
+  // The plan's lifts are done: the added lifts come next, then the finisher
+  const added = currentAdded(d);
+  return added ? (liftInfo(added.id)?.name ?? added.id) : copy['finisher.short'];
+}
+
+/** An added lift's working sets the plan week asks for (setsFor, a lighter day's included). */
+export function addedRequired(d: Pick<GymDraft, 'sequenceNo' | 'lighter'>, id: string): number {
+  return setsFor({ planWeek: weekOf(d.sequenceNo).planWeek, exercise: id, lighterWeek: d.lighter === true }).requiredSets;
+}
+
+/**
+ * The added lift up now: once no plan lift has a required set left (currentSlot), the first added
+ * lift (in the order added) with a required working set left; `except` skips one (the rest's next
+ * after the lift just finished). Null while a plan lift is left, or when every added lift is done.
+ */
+export function currentAdded(d: GymDraft, except?: string): AddedLift | null {
+  if (currentSlot(d) !== null) return null;
+  return liveAdded(d).find((a) => a.id !== except && requiredWorkingLeft(a.sets, addedRequired(d, a.id))) ?? null;
+}
+
+/** The rest's "next" after a set of added lift `id`: the same lift while it has a set left, else the next one, else the finisher. */
+export function nextLabelAfterAdded(d: GymDraft, id: string): string {
+  const a = liveAdded(d).find((x) => x.id === id);
+  if (a && requiredWorkingLeft(a.sets, addedRequired(d, id))) return liftInfo(id)?.name ?? id;
+  const next = currentSlot(d) ? slotName(d, currentSlot(d)!) : null;
+  if (next) return next;
+  const other = currentAdded(d, id);
+  return other ? (liftInfo(other.id)?.name ?? other.id) : copy['finisher.short'];
 }
 
 /** The rest's "next" name for the draft as it is now (recomputed: see nextSlotAfter). */
@@ -627,6 +729,27 @@ export function restNextLabel(d: GymDraft, rest: RestState): string {
 /** A warm-up or finisher marked done with `minutes`: the timer stops, its start (if it ran) is kept. */
 export function cardioDone(timer: CardioTimer, minutes: number): CardioTimer {
   return { endAt: null, startedAt: timer.startedAt, doneMinutes: minutes };
+}
+
+/** A running countdown's credit when stopped at `now` (the timer's own Stop): its whole minutes so far. */
+export function elapsedCardioMinutes(timer: CardioTimer, now: number): number {
+  return timer.startedAt ? Math.max(0, Math.round((now - timer.startedAt) / 60_000)) : 0;
+}
+
+/**
+ * Ending the workout with a cardio countdown still running (the warm-up or the finisher): it stops
+ * and is credited for its elapsed minutes, as its own Stop does (mcp-voice-control.md §4). Both End
+ * workout and a voice `finish` do this; before, End workout dropped a running timer. `now` is the
+ * timer's clock (Date.now()).
+ */
+export function creditRunningCardio(d: GymDraft, now: number): GymDraft {
+  const running = (t: CardioTimer) => t.endAt !== null && t.doneMinutes === null;
+  if (!running(d.warmup) && !running(d.finisher)) return d;
+  return {
+    ...d,
+    ...(running(d.warmup) ? { warmup: cardioDone(d.warmup, elapsedCardioMinutes(d.warmup, now)) } : {}),
+    ...(running(d.finisher) ? { finisher: cardioDone(d.finisher, elapsedCardioMinutes(d.finisher, now)) } : {}),
+  };
 }
 
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });
@@ -741,6 +864,12 @@ export function createDraft(args: {
   holdIncrease?: boolean;
   /** Go lighter today (the recovery hint): the plan week's lighter version (setsFor's lighterWeek). */
   lighter?: boolean;
+  /**
+   * The user's kept lifts (lift library), oldest kept first: each is appended after the plan's lifts
+   * (addLift: never a slot, never twice, at most MAX_ADDED_LIFTS), marked `kept`, and `notSetUp`
+   * where this gym's equipment can't do it. Absent: none.
+   */
+  kept?: readonly string[];
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
   const hold = args.holdIncrease === true;
@@ -752,7 +881,7 @@ export function createDraft(args: {
     const sel = selectExercise({ equipment, slot, busy, lastUsed: args.lastUsed[slot] ?? null });
     ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, undefined, lighter);
   }
-  return {
+  const draft: GymDraft = {
     v: 2,
     clientId: args.clientId,
     sequenceNo: args.sequenceNo,
@@ -769,6 +898,14 @@ export function createDraft(args: {
     ...(hold ? { holdIncrease: true as const } : {}),
     ...(lighter ? { lighter: true as const } : {}),
   };
+  return withKept(draft, args.kept ?? [], args.last);
+}
+
+/** A new session with the kept lifts appended (createDraft, createRepeatDraft). */
+export function withKept(d: GymDraft, kept: readonly string[], last: Record<string, LastWeight>): GymDraft {
+  let out = d;
+  for (const id of kept) out = addLift(out, id, { kept: true, notSetUp: !canDo(out.equipment, id), last });
+  return out;
 }
 
 /** The parts of a saved session a repeat is built from. */
@@ -795,7 +932,17 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
   const sets: Partial<Record<SlotId, number>> = {};
   const byVariant = new Map<string, WorkoutSet[]>();
   const order: SlotId[] = [];
+  const added: { id: string; sets: number }[] = [];
   for (const set of source.sets ?? []) {
+    // An added lift (a catalogue id that isn't a slot; never a swap), with a done working set
+    if (!(SLOTS as readonly string[]).includes(set.exerciseId) && isCatalogLift(set.exerciseId)) {
+      if (!(source.sets ?? []).some((x) => x.exerciseId === set.exerciseId && x.done && !x.warmup)) continue;
+      let a = added.find((x) => x.id === set.exerciseId);
+      if (!a) added.push((a = { id: set.exerciseId, sets: 0 }));
+      if (!set.warmup) a.sets += 1;
+      byVariant.set(set.exerciseId, [...(byVariant.get(set.exerciseId) ?? []), set]);
+      continue;
+    }
     const slot = set.exerciseId as SlotId;
     if (!done.has(slot)) continue;
     if (!order.includes(slot)) order.push(slot);
@@ -819,7 +966,10 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     setWeights[key] = { weights: working.map((x) => (x.unit === top.unit ? x.weight : top.weight)), unit: top.unit };
   }
   for (const slot of SLOTS as readonly SlotId[]) if (!order.includes(slot)) order.push(slot);
-  return { plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights }, order };
+  return {
+    plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights, ...(added.length > 0 ? { added } : {}) },
+    order,
+  };
 }
 
 /**
@@ -841,6 +991,12 @@ export function createRepeatDraft(args: {
   gym: GymRow | null;
   last: Record<string, LastWeight>;
   holdIncrease?: boolean;
+  /**
+   * Lift library, only while the server takes added lifts: the repeated session's added lifts come
+   * again (`withAdded`), then the user's kept lifts not already there (`kept`). Absent: neither.
+   */
+  withAdded?: boolean;
+  kept?: readonly string[];
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
   const hold = args.holdIncrease === true;
@@ -860,7 +1016,7 @@ export function createRepeatDraft(args: {
   // session; a skipped slot then keeps its program place).
   const done = order.filter((s) => plan.picks[s] !== undefined);
   const inProgramOrder = done.every((s, i) => i === 0 || SLOTS.indexOf(done[i - 1]) < SLOTS.indexOf(s));
-  return {
+  const draft: GymDraft = {
     v: 2,
     clientId: args.clientId,
     sequenceNo: args.sequenceNo,
@@ -879,6 +1035,26 @@ export function createRepeatDraft(args: {
     repeatOf: args.source.clientId,
     repeat: plan,
   };
+  if (!args.withAdded) return draft;
+  // Its added lifts again: that session's working-set count, the weight by the fill (repeatWeight);
+  // one this gym can't do is "Not set up" (skipped unless set up or done anyway)
+  let out = draft;
+  for (const a of plan.added ?? []) {
+    // A lift the user keeps reads as Kept (and offers Stop adding this), as it would from withKept (QA 1 on #790)
+    out = addLift(out, a.id, { kept: (args.kept ?? []).includes(a.id), notSetUp: !canDo(equipment, a.id), last: args.last });
+    const info = liftInfo(a.id);
+    const w = repeatWeight(plan, args.last, a.id, hold);
+    out = updateAdded(out, a.id, (x) => ({
+      ...x,
+      weightText: w.weightText,
+      unit: w.unit ?? x.unit,
+      sets: [
+        ...x.sets.filter((s) => s.warmup),
+        ...Array.from({ length: Math.max(1, a.sets) }, (_, i) => ({ setIndex: i + 1, warmup: false, reps: info ? defaultReps(info) : 10, done: false })),
+      ],
+    }));
+  }
+  return withKept(out, args.kept ?? [], args.last);
 }
 
 /** Whether a slot has a set ticked done: it then never changes exercise, loses sets or re-picks. */
@@ -912,7 +1088,7 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
 
 /** Whether a set (a warm-up set included) has been ticked done: the session's gym is then fixed (brief §3.1). */
 export function hasLoggedSet(d: GymDraft): boolean {
-  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done));
+  return (SLOTS as readonly SlotId[]).some((s) => d.exercises[s].sets.some((x) => x.done)) || (d.added ?? []).some((a) => a.sets.some((x) => x.done));
 }
 
 /**
@@ -1001,6 +1177,119 @@ export function possibleSlots(d: GymDraft): SlotId[] {
 
 export { MAX_WEIGHT };
 
+/** The added lifts done this session: not skipped, and not a kept lift this gym can't do. */
+export function liveAdded(d: Pick<GymDraft, 'added'>): AddedLift[] {
+  return (d.added ?? []).filter((a) => !a.skipped && !a.notSetUp);
+}
+
+/** Every exercise id in today's session: each slot's pick (or the slot) and each added lift. The picker hides them. */
+export function inSessionIds(d: GymDraft): Set<string> {
+  const ids = new Set<string>();
+  for (const slot of SLOTS as readonly SlotId[]) {
+    ids.add(slot);
+    const pick = d.exercises[slot]?.exercise;
+    if (pick) ids.add(pick);
+  }
+  for (const a of d.added ?? []) ids.add(a.id);
+  return ids;
+}
+
+/**
+ * "Add a lift" (lift library): `id` goes at the end of today's added lifts, with the plan week's
+ * sets (setsFor, a lighter day's included), a warm-up row when the lift has one, and its weight from
+ * its own history (prefill: the progression's suggestion; blank the first time). Returns `d` itself
+ * when it can't be added: a plan slot's id (its sets would look like the slot's), an id already in
+ * the session, an id the catalogue doesn't have, or MAX_ADDED_LIFTS already added.
+ */
+export function addLift(
+  d: GymDraft,
+  id: string,
+  opts: { kept?: boolean; notSetUp?: boolean; last?: Record<string, LastWeight> } = {},
+): GymDraft {
+  const info = liftInfo(id);
+  if (!info || !isCatalogLift(id) || (SLOTS as readonly string[]).includes(id)) return d;
+  if (inSessionIds(d).has(id) || (d.added?.length ?? 0) >= MAX_ADDED_LIFTS) return d;
+  const { planWeek } = weekOf(d.sequenceNo);
+  const { requiredSets } = setsFor({ planWeek, exercise: id, lighterWeek: d.lighter === true });
+  const sets: DraftSet[] = [];
+  if (info.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
+  for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: defaultReps(info), done: false });
+  const w = prefill(opts.last ?? {}, id, d.holdIncrease === true);
+  const lift: AddedLift = {
+    id,
+    weightText: w.weightText,
+    unit: w.unit ?? 'lb',
+    sets,
+    ...(opts.kept ? { kept: true as const } : {}),
+    ...(opts.notSetUp ? { notSetUp: true as const } : {}),
+  };
+  return { ...d, added: [...(d.added ?? []), lift] };
+}
+
+/** One added lift changed by `f` (its card's edits); `d` itself when it isn't there. */
+export function updateAdded(d: GymDraft, id: string, f: (a: AddedLift) => AddedLift): GymDraft {
+  if (!d.added?.some((a) => a.id === id)) return d;
+  return { ...d, added: d.added.map((a) => (a.id === id ? f(a) : a)) };
+}
+
+/** ⋯ › "Remove from today": only before any of its sets is ticked (then it's Skip). `d` itself otherwise. */
+export function removeAddedLift(d: GymDraft, id: string): GymDraft {
+  const a = d.added?.find((x) => x.id === id);
+  if (!a || a.sets.some((s) => s.done)) return d;
+  const added = d.added!.filter((x) => x.id !== id);
+  return { ...d, added: added.length > 0 ? added : undefined };
+}
+
+/** Skip an added lift today (or bring it back): a skipped one saves as skipped, with none of its sets. */
+export function skipAddedLift(d: GymDraft, id: string, on: boolean): GymDraft {
+  return updateAdded(d, id, (a) => {
+    const { skipped: _s, ...rest } = a;
+    return on ? { ...rest, skipped: true as const } : rest;
+  });
+}
+
+/** "Do it anyway": a kept lift this gym isn't set up for is done today after all. */
+export function doAddedAnyway(d: GymDraft, id: string): GymDraft {
+  return updateAdded(d, id, (a) => {
+    const { notSetUp: _n, ...rest } = a;
+    return rest;
+  });
+}
+
+/**
+ * The `slots` entries for the added lifts (gym.md "Added lifts in `slots`"): done when a working set
+ * was ticked, ordered 1..n by its first done set; else skipped, `equipment_missing` for a kept lift
+ * this gym isn't set up for, `other` otherwise. Plan slots aren't listed: the app sends none for them.
+ */
+export function addedSlotOutcomes(d: Pick<GymDraft, 'added'>): SlotOutcome[] {
+  const all = d.added ?? [];
+  const firstDone = (a: AddedLift) => {
+    const times = a.sets.filter((s) => s.done && !s.warmup).map((s) => (Number.isFinite(s.doneAt) ? s.doneAt! : Number.MAX_SAFE_INTEGER));
+    return times.length > 0 ? Math.min(...times) : null;
+  };
+  const done = all
+    .filter((a) => !a.skipped && !a.notSetUp && firstDone(a) !== null)
+    .map((a, i) => ({ id: a.id, at: firstDone(a)!, i }))
+    .sort((x, y) => x.at - y.at || x.i - y.i);
+  const order = new Map(done.map((x, k) => [x.id, k + 1]));
+  return all.map((a): SlotOutcome => {
+    const n = order.get(a.id);
+    if (n !== undefined) return { exerciseId: a.id, added: true, outcome: 'done', order: n };
+    return { exerciseId: a.id, added: true, outcome: 'skipped', reason: a.notSetUp ? 'equipment_missing' : 'other' };
+  });
+}
+
+/**
+ * Sets over the session cap (MAX_SETS, 60) lose their not-done rows first, from the end, so a long
+ * day with added lifts never drops a set that was lifted. Done sets past 60 are cut last.
+ */
+export function capSets(sets: WorkoutSet[], max = 60): WorkoutSet[] {
+  if (sets.length <= max) return sets;
+  const out = [...sets];
+  for (let i = out.length - 1; i >= 0 && out.length > max; i--) if (!out[i].done) out.splice(i, 1);
+  return out.slice(0, max);
+}
+
 export function parseWeight(text: string): number {
   const n = Number.parseFloat(text.replace(',', '.'));
   // Contract cap: 0-2000.
@@ -1035,6 +1324,7 @@ export function setsLeft(draft: GymDraft): number {
   for (const slot of possibleSlots(draft)) {
     n += draft.exercises[slot].sets.filter((s) => !s.warmup && !s.done).length;
   }
+  for (const a of liveAdded(draft)) n += a.sets.filter((s) => !s.warmup && !s.done).length;
   return n;
 }
 
@@ -1042,6 +1332,7 @@ export function setsLeft(draft: GymDraft): number {
 export function doneWarmupCount(draft: GymDraft): number {
   let n = 0;
   for (const slot of possibleSlots(draft)) n += draft.exercises[slot].sets.filter((s) => s.done && s.warmup).length;
+  for (const a of liveAdded(draft)) n += a.sets.filter((s) => s.done && s.warmup).length;
   return n;
 }
 
@@ -1049,6 +1340,7 @@ export function doneWarmupCount(draft: GymDraft): number {
 export function doneSetCount(draft: GymDraft): number {
   let n = 0;
   for (const slot of possibleSlots(draft)) n += doneWorkingSets(draft.exercises[slot].sets);
+  for (const a of liveAdded(draft)) n += doneWorkingSets(a.sets);
   return n;
 }
 
@@ -1066,8 +1358,7 @@ export function toSessionInput(
   platesOf?: (slot: SlotId) => PlateSetup | null,
 ): SessionDraftInput {
   const sets: WorkoutSet[] = [];
-  for (const slot of possibleSlots(draft)) {
-    const d = draft.exercises[slot];
+  const push = (exerciseId: string, swapId: string | null, d: DraftExercise, plates: PlateSetup | null) => {
     const weight = parseWeight(d.weightText);
     // Two warm-ups take positions 0 and 1, so the working sets move up one: every set of an
     // exercise keeps its own setIndex (the server matches doneAt and heart rate by it).
@@ -1076,18 +1367,25 @@ export function toSessionInput(
     let w = 0;
     for (const s of d.sets) {
       sets.push({
-        exerciseId: slot,
-        ...(d.exercise && d.exercise !== slot ? { swapId: d.exercise } : {}),
+        exerciseId,
+        ...(swapId ? { swapId } : {}),
         setIndex: s.warmup ? w++ : s.setIndex + shift,
         warmup: s.warmup,
-        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, platesOf?.(slot) ?? null) : workingSetWeight(s, weight),
+        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, plates) : workingSetWeight(s, weight),
         unit: d.unit,
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
         ...(s.done && Number.isFinite(s.doneAt) ? { doneAt: isoWithOffset(s.doneAt!) } : {}),
       });
     }
+  };
+  for (const slot of possibleSlots(draft)) {
+    const d = draft.exercises[slot];
+    push(slot, d.exercise && d.exercise !== slot ? d.exercise : null, d, platesOf?.(slot) ?? null);
   }
+  // Added lifts (lift library): their own id, never a swap; a skipped one sends no sets
+  for (const a of liveAdded(draft)) push(a.id, null, a, null);
+  const slots = addedSlotOutcomes(draft);
   const cardio: WorkoutCardio[] = [];
   for (const kind of ['warmup', 'finisher'] as const) {
     const t = draft[kind];
@@ -1105,11 +1403,13 @@ export function toSessionInput(
     startedAt: draft.startedAt,
     endedAt: new Date(now).toISOString(),
     sequenceNo: draft.sequenceNo,
-    sets: sets.slice(0, 60),
+    sets: capSets(sets),
     cardio,
     gymId: draft.gymClientId,
     // A repeat names its source (gym-repeats.md §1); sync sends it only with `gymRepeats`
     ...(draft.repeatOf ? { repeatOf: draft.repeatOf } : {}),
+    // Only a session with added lifts says how they went: a plan-only one keeps today's body
+    ...(slots.length > 0 ? { slots } : {}),
   };
 }
 
@@ -1174,15 +1474,29 @@ const isStartNow = (v: unknown): v is StartNow =>
 const RESULT_REFUSALS = new Set(['already_done', 'changed', 'session_closed', 'not_this_session', 'invalid']);
 const isResult = (v: unknown): v is LiveResult =>
   isObj(v) && (v.status === 'applied' ? v.refusal === undefined : v.status === 'refused' && RESULT_REFUSALS.has(v.refusal as string));
+/** A lift key: a plan slot, or a catalogue lift that isn't one (an added lift's id). */
+const isLiftKey = (k: unknown): k is LiftKey => typeof k === 'string' && ((SLOTS as readonly string[]).includes(k) || isCatalogLift(k));
 const isTick = (v: unknown): v is LiveTick =>
   isObj(v) &&
-  (SLOTS as readonly string[]).includes(v.slot as string) &&
+  isLiftKey(v.slot) &&
   isObj(v.ref) &&
   typeof v.ref.exerciseId === 'string' &&
   typeof v.ref.setIndex === 'number' &&
   isSets([v.before, v.after]) &&
   (v.undone === undefined || v.undone === true) &&
   (v.restEndAt === undefined || (typeof v.restEndAt === 'number' && Number.isFinite(v.restEndAt)));
+
+/** A stored v2 slot, its sets cleaned, or null when it isn't one. */
+function slotDraftOf(e: unknown): SlotDraft | null {
+  if (!isObj(e) || !isSets(e.sets) || typeof e.weightText !== 'string') return null;
+  if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
+  const { warmupsFixed, ...slotDraft } = e;
+  return {
+    ...(slotDraft as unknown as SlotDraft),
+    sets: cleanSets(e.sets),
+    ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
+  };
+}
 
 /** A stored draft's live state, keeping only well-formed parts (a bad one is dropped, never the draft). */
 function liveDraftOf(v: unknown): LiveDraft | null {
@@ -1193,11 +1507,34 @@ function liveDraftOf(v: unknown): LiveDraft | null {
   if (isObj(v.results)) out.results = Object.fromEntries(Object.entries(v.results).filter(([, r]) => isResult(r))) as Record<string, LiveResult>;
   if (isObj(v.used)) {
     const used = Object.entries(v.used).filter(
-      ([slot, keys]) => (SLOTS as readonly string[]).includes(slot) && Array.isArray(keys) && keys.every((k) => Number.isInteger(k) && k >= 0 && k < 60),
+      ([slot, keys]) => isLiftKey(slot) && Array.isArray(keys) && keys.every((k) => Number.isInteger(k) && k >= 0 && k < 60),
     );
     out.used = Object.fromEntries(used) as LiveDraft['used'];
   }
   if (isObj(v.ticks)) out.ticks = Object.fromEntries(Object.entries(v.ticks).filter(([, t]) => isTick(t))) as Record<string, LiveTick>;
+  if (isObj(v.skips)) {
+    const skips = Object.entries(v.skips).filter(
+      ([, k]) => isObj(k) && isLiftKey(k.slot) && (k.before === undefined || slotDraftOf(k.before) !== null) && (k.undone === undefined || k.undone === true),
+    );
+    out.skips = Object.fromEntries(
+      skips.map(([id, raw]) => {
+        const k = raw as Record<string, unknown>;
+        const skip: LiveSkip = { slot: k.slot as LiftKey, ...(k.before !== undefined ? { before: slotDraftOf(k.before)! } : {}), ...(k.undone === true ? { undone: true as const } : {}) };
+        return [id, skip];
+      }),
+    );
+  }
+  if (isObj(v.adds)) {
+    out.adds = Object.fromEntries(
+      Object.entries(v.adds).filter(([, a]) => isObj(a) && isLiftKey(a.id) && (a.undone === undefined || a.undone === true)),
+    ) as Record<string, LiveAdd>;
+  }
+  if (isObj(v.weights)) {
+    out.weights = Object.fromEntries(
+      Object.entries(v.weights).filter(([k, w]) => isLiftKey(k) && isObj(w) && typeof w.clientId === 'string' && Number.isInteger(w.done) && (w.done as number) >= 0),
+    ) as Record<LiftKey, LiveWeight>;
+  }
+  if (v.finished === true) out.finished = true;
   return out;
 }
 
@@ -1215,6 +1552,32 @@ const isNotifTick = (v: unknown): v is NotifTick =>
 function notifDraftOf(v: unknown): NotifDraft | null {
   if (!isObj(v) || typeof v.seq !== 'number' || !Number.isInteger(v.seq) || v.seq < 0 || !Array.isArray(v.ticks)) return null;
   return { seq: v.seq, ticks: v.ticks.filter(isNotifTick).slice(-60) };
+}
+
+/**
+ * A stored draft's added lifts, each checked on its own: a catalogue id that isn't a plan slot, once,
+ * with valid sets and a weight field. One that fails is dropped, never the whole draft (a draft from
+ * before the lift library has none).
+ */
+function addedOf(raw: unknown): AddedLift[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AddedLift[] = [];
+  for (const e of raw) {
+    if (!isObj(e) || typeof e.id !== 'string' || !isCatalogLift(e.id) || (SLOTS as readonly string[]).includes(e.id)) continue;
+    if (out.some((a) => a.id === e.id) || out.length >= MAX_ADDED_LIFTS) continue;
+    if (!isSets(e.sets) || typeof e.weightText !== 'string') continue;
+    out.push({
+      id: e.id,
+      weightText: e.weightText,
+      unit: e.unit === 'kg' ? 'kg' : 'lb',
+      sets: cleanSets(e.sets),
+      ...(e.warmupsFixed === true ? { warmupsFixed: true as const } : {}),
+      ...(e.kept === true ? { kept: true as const } : {}),
+      ...(e.notSetUp === true ? { notSetUp: true as const } : {}),
+      ...(e.skipped === true ? { skipped: true as const } : {}),
+    });
+  }
+  return out;
 }
 
 /**
@@ -1243,17 +1606,12 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
     if (raw.gymClientId !== null && typeof raw.gymClientId !== 'string') return null;
     if (!isObj(raw.equipment)) return null;
     for (const slot of SLOTS as readonly SlotId[]) {
-      const e = stored[slot];
-      if (!isObj(e) || !isSets(e.sets) || typeof e.weightText !== 'string') return null;
-      if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
-      const { warmupsFixed, ...slotDraft } = e;
-      exercises[slot] = {
-        ...(slotDraft as unknown as SlotDraft),
-        sets: cleanSets(e.sets),
-        ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
-      };
+      const e = slotDraftOf(stored[slot]);
+      if (!e) return null;
+      exercises[slot] = e;
     }
-    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, ...v2 } = raw;
+    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, ...v2 } = raw;
+    const added = addedOf(storedAdded);
     const liveState = liveDraftOf(live);
     const notifState = notifDraftOf(notif);
     return {
@@ -1267,6 +1625,8 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
+      ...(added.length > 0 ? { added } : {}),
+      ...(Array.isArray(raw.tierNoted) ? { tierNoted: raw.tierNoted.filter((x): x is string => typeof x === 'string').slice(0, MAX_ADDED_LIFTS * 4) } : {}),
       order: isOrder(raw.order) ? raw.order : undefined,
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
       finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
@@ -1365,4 +1725,19 @@ export function rekeyDraftGym(from: string, to: string): void {
 export function openSessionGymRef(): string | null {
   const gym = loadDraft()?.gymClientId;
   return typeof gym === 'string' && gym.length > 0 ? gym : null;
+}
+
+/** The added lift's tier note is settled for today (see GymDraft.tierNoted). */
+export function markTierNoted(d: GymDraft, id: string): GymDraft {
+  if (d.tierNoted?.includes(id)) return d;
+  return { ...d, tierNoted: [...(d.tierNoted ?? []), id] };
+}
+
+/**
+ * A plan lift the repeated session didn't do (not in the repeat's picks): "Do this again" means what
+ * you did (the PM, after QA 1 on #791), so the gym day leaves it out entirely, no row. A lift that was
+ * done but isn't possible at today's gym is still shown ("not possible here · Change equipment").
+ */
+export function leftOutOfRepeat(d: Pick<GymDraft, 'repeat'>, slot: SlotId): boolean {
+  return d.repeat !== undefined && d.repeat.picks[slot] === undefined;
 }

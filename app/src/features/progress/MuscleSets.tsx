@@ -13,7 +13,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { mondayOf } from '@/features/checkin/week';
-import { exerciseInfo } from '@/features/gym/library';
+import { liftName } from '@/features/gym/library';
 import { workoutSessions } from '@/features/gym/schema';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -30,10 +30,14 @@ export const muscleCopy = {
   showAll: 'Show all',
   showFewer: 'Show fewer',
   typical: "What's typical?",
-  other: 'Other exercises: {n} sets (no muscle map yet)',
+  other: 'Other exercises: {sets} (no muscle map yet)',
+  // With core-only sets in it (core is never a bar; the PM on #769): logged work never drops out
+  coreAndOther: 'Core and other: {sets}',
   sets: '{n} sets',
+  // App copy, new for sign-off: exactly one set (QA 2 on #769); halves like 0.5 stay plural
+  set: '{n} set',
   half: '{name} {n} (½ per set)',
-  bar: '{group}, {n} sets. Shows the exercises',
+  bar: '{group}, {sets}. Shows the exercises',
   sheet: [
     'Muscle growth tends to rise with the number of hard sets a muscle gets each week, with smaller gains from each extra set.',
     'A 2026 overview of the research links 10 or more sets a week per muscle with more growth.',
@@ -45,21 +49,27 @@ export const muscleCopy = {
 
 export const GROUP_LABEL: Record<MuscleGroup, string> = {
   back: 'Back',
+  lower_back: 'Lower back',
   chest: 'Chest',
   front_shoulders: 'Front shoulders',
+  side_shoulders: 'Side shoulders',
   rear_shoulders: 'Rear shoulders',
   biceps: 'Biceps',
   triceps: 'Triceps',
+  forearms: 'Forearms',
   quads: 'Quads',
   glutes: 'Glutes',
   hamstrings: 'Hamstrings',
   inner_thighs: 'Inner thighs',
+  calves: 'Calves',
   core: 'Core',
 };
 
 const fmt = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
 /** "4.5", "12". */
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+/** "1 set", "0.5 sets", "4 sets". */
+export const setCount = (n: number) => fmt(n === 1 ? muscleCopy.set : muscleCopy.sets, { n: num(n) });
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** This Monday–Sunday week's sets per muscle, from the live gym sessions. */
@@ -94,7 +104,8 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
   const [open, setOpen] = useState<MuscleGroup | null>(null);
   const infoRef = useRef<ComponentRef<typeof View>>(null);
 
-  const total = week.groups.reduce((a, g) => a + g.sets, 0) + week.other;
+  const rest = week.other + week.coreOnly;
+  const total = week.groups.reduce((a, g) => a + g.sets, 0) + rest;
   if (total === 0) return null;
   const order = [...week.groups].sort((a, b) => b.sets - a.sets);
   const shown = wide || all ? order : order.slice(0, COVER_GROUPS);
@@ -118,7 +129,7 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
             <Pressable
               testID={`muscle-bar-${g.group}`}
               accessibilityRole="button"
-              accessibilityLabel={fmt(muscleCopy.bar, { group: GROUP_LABEL[g.group], n: num(g.sets) })}
+              accessibilityLabel={fmt(muscleCopy.bar, { group: GROUP_LABEL[g.group], sets: setCount(g.sets) })}
               accessibilityState={{ expanded, disabled: g.sets === 0 }}
               disabled={g.sets === 0}
               onPress={() => setOpen(expanded ? null : g.group)}
@@ -126,7 +137,7 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
             >
               <View style={styles.labels}>
                 <Text style={[body, { color: t.text, flexShrink: 1 }]}>{GROUP_LABEL[g.group]}</Text>
-                <Text style={[label, { color: t.muted }]}>{fmt(muscleCopy.sets, { n: num(g.sets) })}</Text>
+                <Text style={[label, { color: t.muted }]}>{setCount(g.sets)}</Text>
               </View>
               <View style={[styles.track, { backgroundColor: t.surface2 }]}>
                 {g.sets > 0 ? <View style={[styles.bar, { width: `${(g.sets / max) * 100}%`, backgroundColor: t.accent }]} /> : null}
@@ -136,7 +147,7 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
               <Text testID={`muscle-exercises-${g.group}`} style={[caption, { color: t.text, paddingBottom: 8 }]}>
                 {g.exercises
                   .map((e) => {
-                    const name = exerciseInfo(e.id)?.name ?? e.id;
+                    const name = liftName(e.id);
                     const secondary = muscleMapFor(e.id)?.secondary.includes(g.group) ?? false;
                     return secondary ? fmt(muscleCopy.half, { name, n: num(e.sets) }) : `${name} ${num(e.sets)}`;
                   })
@@ -151,7 +162,11 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
           <Text style={[body, { color: t.accent }]}>{all ? muscleCopy.showFewer : muscleCopy.showAll}</Text>
         </Pressable>
       ) : null}
-      {week.other > 0 ? <Text style={[caption, { color: t.muted }]}>{fmt(muscleCopy.other, { n: num(week.other) })}</Text> : null}
+      {rest > 0 ? (
+        <Text testID="muscle-sets-rest" style={[caption, { color: t.muted }]}>
+          {fmt(week.coreOnly > 0 ? muscleCopy.coreAndOther : muscleCopy.other, { sets: setCount(rest) })}
+        </Text>
+      ) : null}
     </View>
   );
 }

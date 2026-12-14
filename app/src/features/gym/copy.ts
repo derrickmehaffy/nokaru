@@ -90,6 +90,11 @@ export const copy = {
   'lift.warmupSet': 'Warm-up set',
   'lift.weight': 'Weight · {unit}',
   'lift.reps': 'Reps',
+  // App copy, new for sign-off (deep dive, small gym items): the reps − / + buttons, spoken with the
+  // lift and the count ("Leg press, Set 2, 10 reps. Fewer reps").
+  'lift.reps.down.a11y': '{machine}, {set}, {reps} reps. Fewer reps',
+  // App copy, new for sign-off
+  'lift.reps.up.a11y': '{machine}, {set}, {reps} reps. More reps',
   'lift.done': 'Done',
   'lift.notDone': 'Not done',
   'lift.finish': 'End workout',
@@ -641,6 +646,84 @@ export const copy = {
   // App copy, new for sign-off
   'warmups.off.always.hint': 'Also turns off Settings › Gym › Warm-up sets',
 
+  // Add a lift (lift library), docs/reference/lift-library.md §4
+  'lift.add.row': 'Add a lift',
+  'picker.title': 'Add a lift',
+  'picker.search': 'Search lifts',
+  'picker.area.all': 'All',
+  'picker.area.legs': 'Legs',
+  'picker.area.glutes-hips': 'Glutes and hips',
+  'picker.area.chest': 'Chest',
+  'picker.area.back': 'Back',
+  'picker.area.shoulders': 'Shoulders',
+  'picker.area.arms': 'Arms',
+  'picker.area.core': 'Core',
+  'picker.equip': 'Equipment',
+  'picker.equip.any': 'Any equipment',
+  'picker.group.here': 'At {gym}',
+  'picker.group.notSetUp': 'Not set up at {gym}',
+  'picker.group.notSetUp.sub': 'You can still pick these.',
+  'picker.addEquip.ask': "{gym} doesn't have {equipment} in its list. Add it?",
+  'picker.addEquip.yes': 'Add to {gym}',
+  'picker.addEquip.no': 'Just pick the lift',
+  'picker.empty': 'No lift matches "{query}".',
+  'picker.empty.sub': 'Try another word, or clear the filters.',
+  'picker.empty.clear': 'Clear filters',
+  'picker.a11y.lift': '{lift}, {area}, {equipment}',
+  'keep.ask': 'Keep {lift} in your next sessions?',
+  'keep.today': 'Just today',
+  'keep.keep': 'Keep it',
+  'keep.kept': '{lift} will be in your next sessions.',
+  'keep.kept.where': 'Change this in Settings › Gym › Added lifts.',
+  // App copy, new for sign-off: Keep it at the 20-lift cap
+  'keep.full': "You're keeping 20 lifts, the most there can be. Remove one in Settings › Gym › Added lifts.",
+  'lift.menu.stopAdding': 'Stop adding this',
+  'lift.menu.stopAdding.done': "{lift} won't be added to your next sessions.",
+  // App copy, new for sign-off: the spoken hint
+  'lift.menu.stopAdding.hint': 'Your next sessions won’t include it. Today’s session doesn’t change.',
+  'lift.notSetUp': 'Not set up at {gym}',
+  'lift.notSetUp.sub': 'Skipped today unless you add the equipment or do it anyway.',
+  // App copy, new for sign-off: the same row for a lift behind the safeties question, which has no "Do it anyway" (QA 1 on #787).
+  'lift.notSetUp.sub.gated': 'Skipped today unless you add the equipment.',
+  'lift.notSetUp.addEquip': 'Add equipment',
+  'lift.notSetUp.anyway': 'Do it anyway',
+  'lift.firstTime.start': 'First time? Start with the empty bar.',
+  'tierNote.barbell.title': 'Before your first {lift}',
+  'tierNote.barbell.body': 'Start with the empty bar and add weight slowly. Skip it if it hurts. Machines build strength just as well.',
+  'tierNote.barbell.refer': 'Heavy barbell lifts raise blood pressure more than most machine lifts. Check with your doctor or exercise professional first.',
+  'tierNote.barbell.breath': 'Breathe out as you push or pull.',
+  'tierNote.barbell.add': 'Add it',
+  'tierNote.barbell.other': 'Pick another',
+  // App copy, new for sign-off: the same note on a kept or repeated barbell lift's card, the first time it opens on a caution or refer day (the PM).
+  'tierNote.kept.title': 'Before your {lift} today',
+  // App copy, new for sign-off: its buttons. Keep it today does the lift; Skip it today skips it for today only.
+  'tierNote.kept.keep': 'Keep it today',
+  'tierNote.kept.skip': 'Skip it today',
+  // App copy (the PM, after QA 1 on #790): the toast after Skip it today, with Undo.
+  'tierNote.kept.skipped': 'Skipped for today',
+  'lift.added.badge': 'Added',
+  'lift.added.kept.badge': 'Kept',
+  'lift.menu.removeToday': 'Remove from today',
+  // App copy, new for sign-off (the PM signed it off on #773): the spoken hint
+  'lift.menu.removeToday.hint': 'Takes this lift out of today’s session. Your next sessions don’t change.',
+  // App copy, new for sign-off (the PM signed it off on #773): an added lift with a set ticked stays in the session
+  'lift.menu.removeToday.logged': 'A set is logged, so this lift stays in today’s session.',
+  // App copy, new for sign-off: the group names with no gym chosen ("At this gym")
+  'picker.gym.none': 'this gym',
+  // App copy, new for sign-off: from "Add it?" back to the list, the search kept (QA 1 on #773)
+  'picker.back': 'Back to the list',
+  // App copy, new for sign-off: a "Not set up" row's spoken label ends with this (QA 1 on #773)
+  'picker.a11y.notSetUp': '{label}, not set up at {gym}',
+  // App copy, new for sign-off: the safeties gate (Security and the PM on #773); the question itself
+  // and its answers are the equipment editor's (equip.rack.label, Yes / No / Not sure)
+  'picker.safeties.ask': '{lift} needs a rack whose safeties catch the bar.',
+  // The PM's words (#773)
+  'picker.safeties.why': 'Needs a rack with safeties for training alone.',
+  // App copy, new for sign-off
+  'picker.safeties.instead': 'Instead, for the same movement:',
+  // App copy, new for sign-off (the PM signed it off on #773): two or more families as a list, joined with ", "
+  'picker.addEquip.ask.many': "Not in {gym}'s list: {equipment}. Add them?",
+
   // Weight per set (spec 2026-12-02-per-set-weight-and-edit-design.md).
   // App copy, new for sign-off: a set's weight on its row, "90 lb".
   'setWeight.value': '{weight} {unit}',
@@ -668,6 +751,23 @@ export const copy = {
   'live.held': 'Voice logging is on your other session',
   // App copy, new for sign-off: appended to a voice-logged set's spoken label.
   'live.byVoice.a11y': ', logged by voice',
+  // Voice control part 2 (docs/contracts/mcp-voice-control.md).
+  // App copy, new for sign-off: the toast after a voice skip_lift (§5), with Undo, "Leg press skipped by voice".
+  'live.skipped': '{name} skipped by voice',
+  // App copy, new for sign-off: the same toast when one poll skipped more than one lift.
+  'live.skipped.many': '{n} lifts skipped by voice',
+  // App copy, new for sign-off: next to a lift's weight after a voice set_weight, until its next set is ticked (§6).
+  'live.changedWeight': 'Changed by Claude',
+  // App copy (the PM on #792): a plan lift skipped by voice, its row with Undo, matching "Skip it today".
+  'lift.skip.today': '{machine} · Skipped today',
+  // App copy, new for sign-off: the Move tab's card after "start my workout" by voice (§3). Nothing starts without its button.
+  'live.start.ask': 'Claude asked to start your workout. Start?',
+  // App copy, new for sign-off: the same card when the ask was to repeat the last workout.
+  'live.start.askRepeat': 'Claude asked to repeat your last workout. Start?',
+  // App copy, new for sign-off: the card's button (then the normal Start, readiness check included).
+  'live.start.go': 'Start',
+  // App copy, new for sign-off: the card's dismiss link (the request is deleted).
+  'live.start.dismiss': 'Not now',
 
   // "Log as planned" on the "Rest done" notification (gym-extras.md §3, B).
   // App copy, new for sign-off: the notification's action button.
@@ -729,15 +829,19 @@ export const copy = {
   // App copy, new for sign-off: spoken, the groups drawn light ("also Biceps, Rear shoulders").
   'muscles.a11y.secondary': 'also {list}',
   'muscle.back': 'Back',
+  'muscle.lower_back': 'Lower back',
   'muscle.chest': 'Chest',
   'muscle.front_shoulders': 'Front shoulders',
+  'muscle.side_shoulders': 'Side shoulders',
   'muscle.rear_shoulders': 'Rear shoulders',
   'muscle.biceps': 'Biceps',
   'muscle.triceps': 'Triceps',
+  'muscle.forearms': 'Forearms',
   'muscle.quads': 'Quads',
   'muscle.glutes': 'Glutes',
   'muscle.hamstrings': 'Hamstrings',
   'muscle.inner_thighs': 'Inner thighs',
+  'muscle.calves': 'Calves',
   // App copy, new for sign-off: Settings › Gym, the figure's body (a display preference, bodyFigureSetting.ts).
   'settings.bodyFigure': 'Body figure',
   // App copy, new for sign-off: under it.
@@ -904,6 +1008,7 @@ export const copy = {
   // App copy, new for sign-off: the end.
   'break.end.title': 'Break done',
   'break.end.back': 'Back to Move',
+
 } as const;
 
 export type CopyKey = keyof typeof copy;

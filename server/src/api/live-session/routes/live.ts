@@ -12,5 +12,8 @@ export default {
     { method: 'DELETE', path: '/me/live-session', handler: 'live.remove', config: member },
     { method: 'GET', path: '/me/live-commands', handler: 'live.pending', config: member },
     { method: 'POST', path: '/me/live-commands/:clientId/result', handler: 'live.result', config: member },
+    // mcp-voice-control.md §3
+    { method: 'GET', path: '/me/live-start-request', handler: 'live.startRequest', config: member },
+    { method: 'DELETE', path: '/me/live-start-request', handler: 'live.removeStartRequest', config: member },
   ],
 };

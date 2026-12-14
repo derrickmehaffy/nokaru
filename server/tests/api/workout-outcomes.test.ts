@@ -80,6 +80,19 @@ describe('stored, returned and pulled', () => {
     expect(read.body.data.slots).toEqual(withAdded);
   });
 
+  it('an added lift from the catalogue is stored and reads back, done or skipped (1.9, gym.md "Added lifts in slots")', async () => {
+    const added = [
+      { exerciseId: 'goblet-squat', order: 1, outcome: 'done' },
+      { exerciseId: 'barbell-deadlift', order: 2, outcome: 'done', added: true },
+      { exerciseId: 'pullup', order: null, outcome: 'skipped', reason: 'energy', added: true },
+    ];
+    const res = await create({ slots: added });
+    expect(res.status).toBe(201);
+    expect(res.body.data.slots).toMatchObject(added);
+    const read = await request().get(`${PATH}/${res.body.data.documentId}`).set(as(A.token));
+    expect(WorkoutSession.parse(read.body.data).slots).toMatchObject(added);
+  });
+
   it('5. another user’s session is 404, and they never see the fields', async () => {
     const { documentId } = (await create({ slots, somethingHurt: hurt })).body.data;
     expect((await request().get(`${PATH}/${documentId}`).set(as(B.token))).status).toBe(404);

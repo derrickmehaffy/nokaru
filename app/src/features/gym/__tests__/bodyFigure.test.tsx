@@ -69,6 +69,24 @@ describe('group → slug and view', () => {
     expect(Object.keys(GROUP_SLUGS).sort()).toEqual(MUSCLE_GROUPS.filter((g) => g !== 'core').sort());
     expect(figureData('front', ['front_shoulders'], [])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);
     expect(figureData('back', ['front_shoulders'], [])).toEqual([]);
+    // The four groups added with the lift catalogue: the side shoulders shade the deltoid on both
+    // views; calves and forearms show front and back; the lower back on the back only
+    expect(figureData('front', ['side_shoulders'], [])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);
+    expect(figureData('back', ['side_shoulders'], [])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);
+    expect(figureData('front', ['calves', 'forearms'], [])).toEqual([
+      { slug: 'calves', intensity: PRIMARY },
+      { slug: 'forearm', intensity: PRIMARY },
+    ]);
+    expect(figureData('back', [], ['calves', 'forearms', 'lower_back'])).toEqual([
+      { slug: 'calves', intensity: SECONDARY },
+      { slug: 'forearm', intensity: SECONDARY },
+      { slug: 'lower-back', intensity: SECONDARY },
+    ]);
+    expect(figureData('front', ['lower_back'], [])).toEqual([]);
+    // A side-shoulder primary with a rear-shoulder secondary: primary wins on the back view too
+    expect(figureData('back', ['side_shoulders'], ['rear_shoulders'])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);
+    // A front-shoulder primary with a side-shoulder secondary: the shared deltoid stays primary
+    expect(figureData('front', ['front_shoulders'], ['side_shoulders'])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);
     expect(figureData('back', ['rear_shoulders'], [])).toEqual([{ slug: 'deltoids', intensity: PRIMARY }]);
     expect(figureData('front', ['rear_shoulders'], [])).toEqual([]);
     // Back is upper-back, never trapezius; inner thighs and triceps on both views

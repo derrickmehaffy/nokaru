@@ -14,6 +14,8 @@ export const claudeCopy = {
   'levels.old': 'This is what each app can see and change. To change it here, your Nokaru server needs an update.',
   // A grant for the old gym connector (§6): it can only be disconnected
   'gym.stops': 'This connection stops on {date}. Your main Claude connection can log sets once Gym changes are on.',
+  // The old gym connector's card title (QA 2 on #762: two cards both read "claude.ai")
+  'gym.title': '{host} · gym connector (closing)',
   'gym.old': 'This is the old gym connection. Your main Claude connection can log sets once Gym changes are on.',
   'level.none': 'Off',
   'level.read': 'Read',

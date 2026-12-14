@@ -1,7 +1,9 @@
 # One connector, with access set in the app
 
 Status: **agreed (the owner's decision, 2026-12-07, "keep it simple and let the user control the
-options in the app"), not built.** It replaces the separate "Nokaru gym" connector
+options in the app"). Server: built in two PRs (#755, the toggles; the second, everything else
+here). The cutoff date is `GYM_CONNECTOR_STOPS_AT` in `server/src/lib/mcp-one-connector.ts`, null
+until the PM sets it.** It replaces the separate "Nokaru gym" connector
 ([`mcp-live-gym.md`](mcp-live-gym.md) §7) and M7's consented ceiling and step-up
 ([`mcp-write.md`](mcp-write.md) §2). M7's other rules still apply: the areas, caps, undo, confirm
 tokens and audit.
@@ -19,7 +21,7 @@ tokens and audit.
 3. the app PR (Settings › Claude access, App 1);
 4. Site's privacy line, live before the app release.
 
-More voice control (§8) is a follow-up contract.
+More voice control (§8) is a follow-up contract: [`mcp-voice-control.md`](mcp-voice-control.md) (draft).
 
 ## 1. One connector
 
@@ -234,7 +236,7 @@ More voice control (§8) is a follow-up contract.
   - The resource stays registered until a later release removes it, so clients get an OAuth error,
     not a 404.
 
-## 8. More voice control (a follow-up contract)
+## 8. More voice control (a follow-up contract: [`mcp-voice-control.md`](mcp-voice-control.md))
 
 Listed so the server PR leaves room. Each would be a new `live-command` kind under `gym: write`,
 with the read-backs, idempotent `clientId`, caps and same-grant undo of mcp-live-gym.md:

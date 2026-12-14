@@ -3,9 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { TEST_PASSWORD, as, createUser } from '../helpers/users';
-import { listTools } from '../helpers/mcp';
-import { PUSHUP_CONSENT_WORDING } from '../../src/lib/pushup-rung';
-import { CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
+import { callTool, listTools } from '../helpers/mcp';
+import { ONE_CONNECTOR_WORDING, startingLevels } from '../../src/lib/mcp-areas';
 
 const HOST = 'localhost:1337';
 const ORIGIN = `http://${HOST}`;
@@ -98,26 +97,20 @@ const mcpStatus = async (at: string) => (await post(`${BASE}/mcp`).set('Authoriz
 const me = (path: string) => request().get(path).set(as(member.token));
 const apps = async () => (await me('/api/me/connected-apps')).body as { sharing: boolean; apps: Array<{ id: string; clientHost: string; lastUsedAt: string | null; verified: boolean }> };
 
-describe('the consent screen (Draft A) and the sharing consent', () => {
-  it('Draft A, per area (M7a): no write opt-in, Health Connect off with its disclosure, equal Allow and Don’t allow', async () => {
+describe('the consent screen (plain, mcp-one-connector.md §2) and the sharing consent', () => {
+  it('the plain screen: no choices on it (no radios, no checkboxes, no presets), Health Connect off, equal Allow and Don’t allow', async () => {
     const { consent } = await toConsent(params(pkce().challenge));
-    expect(consent.text).toContain('Let claude.ai use your Nokaru data?');
-    expect(consent.text).toContain('It can’t change anything.');
+    expect(consent.text).toContain('Connect Claude to Nokaru');
+    expect(consent.text).toContain('Claude starts able to read your meals');
+    expect(consent.text).toContain('and to change nothing.');
     expect(consent.text).toContain('Nokaru never sells your data or uses it for ads.');
     expect(consent.text).toContain('Settings › Claude access');
-    expect(consent.text).not.toMatch(/add or change|nokaru\.write|name="scope_write"/i);
-    expect(consent.text).toContain('Include Health Connect data');
-    expect(consent.text).toContain('Steps and workouts that Nokaru reads from Health Connect will also be available to Claude');
-    expect(consent.text).toMatch(/<input type="checkbox" name="include_health_connect" value="1">/);
+    expect(consent.text).toContain('stay off until you turn on the Health Connect toggle in the app');
+    expect(consent.text).not.toMatch(/<input type="(radio|checkbox)"/);
+    expect(consent.text).not.toMatch(/name="area_|name="include_health_connect"|name="scope_write"/);
+    expect(consent.text).not.toMatch(/value="allow_all"|value="allow_custom"|value="write"/);
     expect(consent.text).toMatch(/value="deny">Don’t allow<\/button>/);
-    expect(consent.text).toMatch(/value="allow">Allow \(read only\)<\/button>/);
-    // Advanced: a choice per non-health area, read by default; the health areas are checkboxes only
-    expect(consent.text).toMatch(/<input type="radio" name="area_meals" value="read" checked>/);
-    expect(consent.text).toMatch(/<input type="radio" name="area_meals" value="none">/);
-    expect(consent.text).not.toMatch(/name="area_health_connect"|name="area_hurt_reports" value="read"/);
-    expect(consent.text).toMatch(/<input type="checkbox" name="area_hurt_reports" value="1">/);
-    expect(consent.text).not.toMatch(/value="write"/);
-    expect(consent.text).toMatch(/value="allow_custom">Allow my choices<\/button>/);
+    expect(consent.text).toMatch(/value="allow">Allow<\/button>/);
   });
 
   it('sharing is off at first; Allow on this screen turns it on and logs the consent with its wording version', async () => {
@@ -125,69 +118,77 @@ describe('the consent screen (Draft A) and the sharing consent', () => {
     await connect();
     expect((await apps()).sharing).toBe(true);
     const grant = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null } });
-    // The main screen is logged as draft-F (profile.md `pushupRung`): the plugin's draft-E with the gym line
-    expect(grant.consentVersion).toBe(PUSHUP_CONSENT_WORDING.areas);
+    // The plain screen is logged as draft-G (mcp-one-connector.md §2)
+    expect(grant.consentVersion).toBe(ONE_CONNECTOR_WORDING);
+    expect(ONE_CONNECTOR_WORDING).toBe('draft-G-one-connector-2026-12-07');
     expect(grant.consentedAt).toBeTruthy();
   });
 
   it('a copy override changes the text without a code change', async () => {
-    getStrapi().config.set('plugin::end-users-mcp.copy', { 'consent.title': 'Connect {client} to {resource}?' });
+    getStrapi().config.set('plugin::end-users-mcp.copy', { 'consent.plain.title': 'Link {resource} to Claude?' });
     try {
       const { consent } = await toConsent(params(pkce().challenge));
-      expect(consent.text).toContain('Connect claude.ai to Nokaru?');
+      expect(consent.text).toContain('Link Nokaru to Claude?');
     } finally {
       getStrapi().config.set('plugin::end-users-mcp.copy', {});
     }
   });
 });
 
-describe('per-area consent (M7a slice 1b): the grant stores exactly what was picked', () => {
+describe('plain consent (mcp-one-connector.md §2): the grant stores the starting levels, whatever the form carries', () => {
   const grantNow = () => getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null }, orderBy: { id: 'desc' } });
-  const consentWith = async (fields: Record<string, string>) => {
-    const { verifier, challenge } = pkce();
-    const p = params(challenge);
+  const consentWith = async (fields: Record<string, string>, scope?: string) => {
+    const p = params(pkce().challenge, scope === undefined ? {} : { scope });
     const { jar, consent } = await toConsent(p);
     const res = await post(`${BASE}/authorize/consent`).set('Cookie', jar.header).type('form').send({ ...p, csrf: csrfOf(consent.text), ...fields });
     expect(res.status).toBe(302);
-    void verifier;
     return res;
   };
-  const NON_HEALTH = ['checkins', 'days_off', 'gym', 'meals', 'recipes', 'steps', 'targets', 'water', 'weights'];
+  const codeScope = async () => (await getStrapi().db.query('plugin::end-users-mcp.mcp-code').findOne({ where: {}, orderBy: { id: 'desc' } })).scope as string;
+  const READ_AT_START = ['checkins', 'days_off', 'gym', 'meals', 'recipes', 'steps', 'targets', 'water', 'weights'];
 
-  it('"Allow (read only)": every non-health area at read, health areas none; the ceiling is the same; Advanced fields are ignored', async () => {
-    await consentWith({ decision: 'allow', area_meals: 'none', area_gym: 'none' });
+  it('Allow: every non-health area at read, the health areas (and foods, body) none, Health Connect off, both scopes', async () => {
+    await consentWith({ decision: 'allow' });
     const g = await grantNow();
-    expect(Object.keys(g.areas).sort()).toEqual([...NON_HEALTH, 'health_connect', 'hurt_reports'].sort());
-    for (const a of NON_HEALTH) expect(g.areas[a]).toBe('read');
-    expect(g.areas).toMatchObject({ health_connect: 'none', hurt_reports: 'none' });
-    expect(g.ceiling).toEqual(g.areas);
+    expect(g.areas).toEqual(startingLevels());
+    for (const a of READ_AT_START) expect(g.areas[a]).toBe('read');
+    expect(g.areas).toMatchObject({ health_connect: 'none', hurt_reports: 'none', foods: 'none', body: 'none' });
+    expect(JSON.stringify(g.areas)).not.toContain('write');
+    expect(g.includeHealthConnect).toBe(false);
+    expect(g.scope).toBe('nokaru.read nokaru.write');
+  });
+
+  it.each([
+    ['the old Advanced fields', { decision: 'allow_custom', area_meals: 'none', area_weights: 'write', area_gym: 'write', include_health_connect: '1', area_hurt_reports: '1' }],
+    ['the old "Read & write all" preset', { decision: 'allow_all', area_meals: 'write', include_health_connect: '1' }],
+    ['made-up areas and levels', { decision: 'allow', area_made_up: 'read', area_weights: 'admin', area_health_connect: 'read', area_foods: 'read', area_body: 'read' }],
+  ])('fail closed: %s never widen (or narrow) anything; the starting levels are stored', async (_label, fields) => {
+    await consentWith(fields);
+    const g = await grantNow();
+    expect(g.areas).toEqual(startingLevels());
+    expect(g.areas).not.toHaveProperty('made_up');
+    expect(JSON.stringify(g.areas)).not.toContain('write');
     expect(g.includeHealthConnect).toBe(false);
   });
 
-  it('"Allow my choices": each area as picked; health areas only by their own checkbox', async () => {
-    await consentWith({ decision: 'allow_custom', area_meals: 'read', area_weights: 'none', area_gym: 'read', include_health_connect: '1' });
+  it('a re-consent resets the levels to the starting levels: nothing from before is kept', async () => {
+    await consentWith({ decision: 'allow' });
+    const before = await grantNow();
+    await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').update({ where: { id: before.id }, data: { areas: { ...before.areas, meals: 'write', weights: 'none', health_connect: 'read' }, includeHealthConnect: true } });
+    await consentWith({ decision: 'allow' });
     const g = await grantNow();
-    expect(g.areas).toMatchObject({ meals: 'read', weights: 'none', gym: 'read', health_connect: 'read', hurt_reports: 'none' });
-    // An area missing from the form is none, not read
-    expect(g.areas.steps).toBe('none');
-    expect(g.includeHealthConnect).toBe(true);
-    expect(g.ceiling).toEqual(g.areas);
+    expect(g.areas).toEqual(startingLevels());
+    expect(g.includeHealthConnect).toBe(false);
   });
 
-  it('fail closed: write (not offered yet), an unknown level, or a made-up area never widen anything', async () => {
-    await consentWith({ decision: 'allow_custom', area_meals: 'write', area_weights: 'admin', area_made_up: 'read', area_health_connect: 'read' });
-    const g = await grantNow();
-    expect(g.areas).toMatchObject({ meals: 'none', weights: 'none', health_connect: 'none' });
-    expect(g.areas).not.toHaveProperty('made_up');
-    expect(JSON.stringify(g.areas)).not.toContain('write');
-  });
-
-  it('a re-consent replaces the levels: nothing from before is kept', async () => {
-    await consentWith({ decision: 'allow_custom', area_meals: 'read', area_weights: 'read' });
-    await consentWith({ decision: 'allow_custom', area_meals: 'read', area_weights: 'none' });
-    const g = await grantNow();
-    expect(g.areas).toMatchObject({ meals: 'read', weights: 'none' });
-    expect(g.ceiling).toMatchObject({ meals: 'read', weights: 'none' });
+  it.each([
+    ['nokaru.read offline_access', 'nokaru.read nokaru.write offline_access'],
+    ['nokaru.read nokaru.write offline_access', 'nokaru.read nokaru.write offline_access'],
+    ['nokaru.read', 'nokaru.read nokaru.write'],
+  ])('asked for %s: the grant holds both scopes, the code adds offline_access only when asked (levels, not scopes, decide each call)', async (asked, code) => {
+    await consentWith({ decision: 'allow' }, asked);
+    expect((await grantNow()).scope).toBe('nokaru.read nokaru.write');
+    expect(await codeScope()).toBe(code);
   });
 
   it('deny stores nothing new', async () => {
@@ -196,90 +197,23 @@ describe('per-area consent (M7a slice 1b): the grant stores exactly what was pic
     expect(new URL(res.headers.location).searchParams.get('error')).toBe('access_denied');
     expect(await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').count({ where: { user: { id: member.id } } })).toBe(before);
   });
-});
 
-describe('write consent (M7b): offered only when asked for, granted only when picked', () => {
-  // gym: `set_pushup_rung` (profile.md `pushupRung`)
-  const WRITABLE = ['days_off', 'gym', 'meals', 'recipes', 'water', 'weights'];
-  const grantNow = () => getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findOne({ where: { user: { id: member.id }, revokedAt: null }, orderBy: { id: 'desc' } });
-  const consentWith = async (scope: string, fields: Record<string, string>) => {
-    const p = params(pkce().challenge, { scope });
-    const { jar, consent } = await toConsent(p);
-    const res = await post(`${BASE}/authorize/consent`).set('Cookie', jar.header).type('form').send({ ...p, csrf: csrfOf(consent.text), ...fields });
-    expect(res.status).toBe(302);
-    const code = new URL(res.headers.location).searchParams.get('code');
-    return { res, consent, code };
-  };
-  const codeScope = async () => (await getStrapi().db.query('plugin::end-users-mcp.mcp-code').findOne({ where: {}, orderBy: { id: 'desc' } })).scope as string;
-
-  it('without the write scope asked for: no write level, no "Read & write" button', async () => {
-    const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read offline_access' }));
-    expect(consent.text).not.toMatch(/value="write"/);
-    expect(consent.text).not.toMatch(/value="allow_all"/);
-    expect(consent.text).not.toContain('With write,');
-  });
-
-  it('with it asked for: write only on the writable areas, the second preset, and the write wording', async () => {
-    const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read nokaru.write offline_access' }));
-    for (const area of WRITABLE) expect(consent.text).toMatch(new RegExp(`name="area_${area}" value="write"`));
-    for (const area of ['steps', 'targets', 'checkins']) expect(consent.text).not.toMatch(new RegExp(`name="area_${area}" value="write"`));
-    expect(consent.text).toMatch(/value="allow_all">Allow \(read &amp; write\)<\/button>/);
-    expect(consent.text).toContain('can’t change your weights, water, days off or targets');
-    // draft-E (the 1.8 cut): one write wording names water and recipes together
-    expect(consent.text).toContain('log meals, weigh-ins, water and days off, add recipes, and change or delete meals and your own recipes');
-    expect(consent.text).toContain('or the recipe library');
-  });
-
-  it('"Read & write all": the writable areas at write, the rest at read, health none; the write scope is granted and logged', async () => {
-    await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow_all', include_health_connect: '' });
-    const g = await grantNow();
-    for (const area of WRITABLE) expect(g.areas[area]).toBe('write');
-    for (const area of ['steps', 'targets', 'checkins']) expect(g.areas[area]).toBe('read');
-    expect(g.areas).toMatchObject({ health_connect: 'none', hurt_reports: 'none' });
-    expect(g.ceiling).toEqual(g.areas);
-    expect(g.scope).toBe('nokaru.read nokaru.write');
-    expect(g.consentVersion).toBe(PUSHUP_CONSENT_WORDING.write);
-    expect(CONSENT_WRITE_WORDING_VERSION).toBe('draft-E-areas-write-2026-12-05');
-    expect(CONSENT_AREAS_WORDING_VERSION).toBe('draft-E-areas-2026-12-05');
-    expect(await codeScope()).toBe('nokaru.read nokaru.write offline_access');
-  });
-
-  it('"Read only", even when write was asked for: no write level and no write scope', async () => {
-    await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow', area_meals: 'write' });
-    const g = await grantNow();
-    expect(JSON.stringify(g.areas)).not.toContain('write');
-    expect(g.scope).toBe('nokaru.read');
-    expect(g.consentVersion).toBe(PUSHUP_CONSENT_WORDING.areas);
-    expect(await codeScope()).toBe('nokaru.read offline_access');
-  });
-
-  it('Advanced: write where picked and allowed; never above an area’s highest, never on a health area', async () => {
-    await consentWith('nokaru.read nokaru.write', { decision: 'allow_custom', area_weights: 'write', area_meals: 'read', area_gym: 'write', area_steps: 'write', area_hurt_reports: 'write', include_health_connect: '1' });
-    const g = await grantNow();
-    expect(g.areas).toMatchObject({ weights: 'write', meals: 'read', gym: 'write', steps: 'none', hurt_reports: 'none', health_connect: 'read' });
-    expect(g.scope).toBe('nokaru.read nokaru.write');
-  });
-
-  it('write asked for by a form without the scope in the request is never granted', async () => {
-    await consentWith('nokaru.read', { decision: 'allow_all', area_weights: 'write' });
-    const g = await grantNow();
-    expect(JSON.stringify(g.areas)).not.toContain('write');
-    expect(g.scope).toBe('nokaru.read');
-  });
-
-  it('a token granted read only can’t refresh into the write scope (invalid_scope)', async () => {
-    // Asked for write, picked "Read only": the token is read-only
-    const { code, verifier, p } = await codeFor({ scope: 'nokaru.read nokaru.write offline_access' });
+  it('a token can’t refresh into a scope the grant doesn’t hold (invalid_scope)', async () => {
+    const { code, verifier, p } = await codeFor();
     const token = await exchange(code, verifier, p);
     expect(token.status).toBe(200);
-    expect(token.body.scope).toBe('nokaru.read offline_access');
-    const wider = await post(`${BASE}/token`).type('form').send({ grant_type: 'refresh_token', refresh_token: token.body.refresh_token, client_id: CLIENT_ID, resource: RESOURCE, scope: 'nokaru.read nokaru.write' });
+    const wider = await post(`${BASE}/token`).type('form').send({ grant_type: 'refresh_token', refresh_token: token.body.refresh_token, client_id: CLIENT_ID, resource: RESOURCE, scope: 'nokaru.read nokaru.admin' });
     expect(wider.status).toBe(400);
     expect(wider.body.error).toBe('invalid_scope');
   });
-  describe('end to end: consent, token, tools/list, refresh (Claude listed only the read tools, 2026-12-01)', () => {
-    const READ_TOOLS = ['find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_pushup_rung', 'get_recipe', 'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_water', 'list_workouts'];
-    const WRITE_TOOLS = ['create_recipe', 'delete_meal', 'delete_recipe', 'log_meal', 'log_water', 'log_weight', 'mark_day_off', 'set_pushup_rung', 'update_meal', 'update_recipe'];
+
+  describe('end to end: consent, token, tools/list, refresh (mcp-one-connector.md §4)', () => {
+    // Every main-connector tool, the live gym ones and voice control's (mcp-voice-control.md) included
+    const ALL_TOOLS = [
+      'add_lift', 'create_recipe', 'delete_meal', 'delete_recipe', 'do_later', 'end_workout', 'find_lift', 'find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_pushup_rung', 'get_recipe',
+      'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_water', 'list_workouts', 'log_meal', 'log_set', 'log_water', 'log_weight', 'mark_day_off', 'set_next_weight', 'set_pushup_rung',
+      'skip_lift', 'start_workout', 'undo_last', 'update_meal', 'update_recipe', 'workout_status',
+    ];
     const names = async (at: string) => (await listTools(at)).map((t) => t.name).sort();
     /** Authorize (no `scope` param when undefined), consent with `fields`, exchange: the token answer. */
     const connectWith = async (scope: string | undefined, fields: Record<string, string>) => {
@@ -295,51 +229,25 @@ describe('write consent (M7b): offered only when asked for, granted only when pi
     };
 
     it.each([
-      ['"Read & write all"', { decision: 'allow_all' }, [...READ_TOOLS, ...WRITE_TOOLS]],
-      ['Advanced, meals at write', { decision: 'allow_custom', area_meals: 'write', area_weights: 'read' }, ['delete_meal', 'get_days', 'get_today', 'get_weights', 'list_meals', 'log_meal', 'update_meal']],
-    ])('write asked for, %s: the write tools are listed, and still are after a refresh', async (_label, fields, expected) => {
-      const token = await connectWith('nokaru.read nokaru.write offline_access', fields);
-      expect(token.scope).toBe('nokaru.read nokaru.write offline_access');
-      expect(await names(token.access_token)).toEqual([...expected].sort());
-      const again = await refresh(token.refresh_token as string);
-      expect(again.status).toBe(200);
-      expect(again.body.scope).toBe('nokaru.read nokaru.write offline_access');
-      expect(await names(again.body.access_token)).toEqual([...expected].sort());
-    });
-
-    it.each([
+      ['write asked for', 'nokaru.read nokaru.write offline_access'],
       ['only nokaru.read asked for', 'nokaru.read offline_access'],
       ['no scope param (the base scope)', undefined],
-    ])('%s, even with "Read & write all" posted: exactly the read tools, before and after a refresh', async (_label, scope) => {
+    ])('%s, even with the old "Read & write all" posted: every tool listed, before and after a refresh; a write call is area_off and writes nothing', async (_label, scope) => {
       const token = await connectWith(scope, { decision: 'allow_all', area_meals: 'write' });
-      expect(token.scope.split(' ')).not.toContain('nokaru.write');
-      expect(await names(token.access_token)).toEqual(READ_TOOLS);
+      expect(token.scope.split(' ')).toEqual(expect.arrayContaining(['nokaru.read', 'nokaru.write']));
+      expect(await names(token.access_token)).toEqual(ALL_TOOLS);
+      // Meals starts at read: the write tool is refused with the fixed sentence, and logs nothing
+      const meals = await q('api::meal-entry.meal-entry').count({ where: {} });
+      const off = await callTool(token.access_token, 'log_meal', { name: 'Rice', kcal: 200 });
+      expect(off.result).toMatchObject({ isError: true, structuredContent: { status: 'area_off', area: 'meals', say: 'Meals changes are off. Turn them on in Nokaru › Settings › Claude access.' } });
+      expect(await q('api::meal-entry.meal-entry').count({ where: {} })).toBe(meals);
+      // The push-up surface: gym starts at read, so set_pushup_rung is off too
+      const rung = await callTool(token.access_token, 'set_pushup_rung', { rung: 'floor' });
+      expect(rung.result).toMatchObject({ isError: true, structuredContent: { status: 'area_off', area: 'gym' } });
       if (!token.refresh_token) return;
       const again = await refresh(token.refresh_token);
       expect(again.status).toBe(200);
-      expect(await names(again.body.access_token)).toEqual(READ_TOOLS);
-    });
-  });
-
-  describe('the push-up surface, always on (profile.md `pushupRung`)', () => {
-    it('gym offers write with its line, "Read & write all" grants it, and the grant is logged on draft-F', async () => {
-      const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read nokaru.write offline_access' }));
-      expect(consent.text).toMatch(/name="area_gym" value="write"/);
-      expect(consent.text).toContain('Change your push-up surface');
-      expect(consent.text).toContain('With write, claude.ai can also:');
-      await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow_all', include_health_connect: '' });
-      const g = await grantNow();
-      expect(g.areas.gym).toBe('write');
-      expect(g.consentVersion).toBe('draft-F-areas-write-2026-12-05');
-      await consentWith('nokaru.read nokaru.write offline_access', { decision: 'allow' });
-      expect((await grantNow()).consentVersion).toBe('draft-F-areas-2026-12-05');
-    });
-
-    it('without the write scope: no gym write and no write line', async () => {
-      const { consent } = await toConsent(params(pkce().challenge, { scope: 'nokaru.read offline_access' }));
-      expect(consent.text).toContain('name="area_gym"');
-      expect(consent.text).not.toMatch(/name="area_gym" value="write"/);
-      expect(consent.text).not.toContain('Change your push-up surface');
+      expect(await names(again.body.access_token)).toEqual(ALL_TOOLS);
     });
   });
 });
@@ -350,7 +258,7 @@ describe('Settings › Connected apps', () => {
     const res = await me('/api/me/connected-apps');
     expect(res.status).toBe(200);
     expect(res.body.apps.length).toBeGreaterThan(0);
-    expect(res.body.apps[0]).toMatchObject({ clientHost: 'claude.ai', verified: true, scopes: ['nokaru.read'], includeHealthConnect: false });
+    expect(res.body.apps[0]).toMatchObject({ clientHost: 'claude.ai', verified: true, scopes: ['nokaru.read', 'nokaru.write'], includeHealthConnect: false });
     expect(res.body.apps[0].lastUsedAt).toEqual(expect.any(String));
     expect(JSON.stringify(res.body)).not.toMatch(/token|Hash|family|code/i);
   });

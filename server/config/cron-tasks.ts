@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { purgeTombstones } from '../src/lib/account-data';
+import { sweepGymCutoff } from '../src/lib/mcp-one-connector';
 import { sweepExpiredLeftovers } from '../src/lib/leftovers';
 import { purgeChanges } from '../src/lib/mcp-changes';
 import { purgeLive } from '../src/lib/mcp-live';
@@ -20,6 +21,8 @@ import { purgeAttempts } from '../src/lib/shared-attempts';
  * - purgeAttempts: counted attempts and step-ups past their window (SEC-064, lib/shared-attempts.ts).
  * - purgeRateLimits: Better Auth's sign-in rate-limit rows (keyed on the client IP) past the longest
  *   window, hourly (SEC-065, lib/rate-limit-purge.ts).
+ * - sweepGymCutoff: past the gym connector's cutoff, its grants are ended with a `cutoff` history row
+ *   (mcp-one-connector.md §7); a token check ends one on its own too.
  * - sweepExpiredLeftovers: every owner's expired leftovers are tombstoned (meal-finetune.md §G);
  *   each owner's reads sweep their own as well.
  */
@@ -31,6 +34,13 @@ export default {
       strapi.log.info(`[cron] purged ${total} tombstones older than 90 days`);
     },
     options: { rule: '17 3 * * *', tz: 'UTC' },
+  },
+  sweepGymCutoff: {
+    task: async ({ strapi }: { strapi: Core.Strapi }) => {
+      const ended = await sweepGymCutoff(strapi);
+      if (ended > 0) strapi.log.info(`[cron] ended ${ended} gym-connector grants at the cutoff`);
+    },
+    options: { rule: '23 3 * * *', tz: 'UTC' },
   },
   purgeClaudeChanges: {
     task: async ({ strapi }: { strapi: Core.Strapi }) => {

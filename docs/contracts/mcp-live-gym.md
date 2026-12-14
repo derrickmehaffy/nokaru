@@ -212,6 +212,13 @@ They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-
   - "That was the last set of goblet squat. Next: dumbbell row, 3 sets of 10 at 25 pounds.";
   - "Moved goblet squat to later. Next: dumbbell row, 3 sets of 10 at 25 pounds."
   - "You're not in a workout. Start it in the app first."
+- **"Next: <lift>, N sets of R at W"** counts the lift's working sets and takes R and W from its first
+  queued working set, with any `set_next_weight`. It never names a warm-up, and only a lift with no
+  working set left falls back to the set in hand (QA 1 on #792).
+- **`all_done`** says "Every set is done…" only when no working set is left (mcp-voice-control.md §4).
+  When nothing is queued but working sets are still open on the phone, skipped or held there, it
+  says so with the count instead: "There's nothing left for me to log, but 18 sets are still open in
+  the app (skipped or waiting there). Finish them or end the workout on your phone." (QA 1 on #792)
 - **Exercise names** come from the library's own names. A user exercise is "this exercise". No user
   text is ever put into `say`.
 - **Server time:** each tool is one indexed read of the snapshot plus the pending commands, and at

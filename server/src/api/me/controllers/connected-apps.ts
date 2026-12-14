@@ -4,6 +4,7 @@ import type { Core } from '@strapi/strapi';
 import { PRESETS, areaTableOn, ceilingForOlderApps, connectorOf, effectiveAreas, planAreaChange, type Preset } from '../../../lib/mcp-areas';
 import { dropDeadConfirms } from '../../../lib/mcp-confirm';
 import { refuseDeadGrantCommands } from '../../../lib/mcp-live';
+import { gymStopsAt } from '../../../lib/mcp-one-connector';
 import { McpSharingInput } from '../../../shared/schemas';
 
 type Ctx = {
@@ -57,8 +58,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             areas,
             ceiling: ceilingForOlderApps(connector, areas),
             connector,
-            // The gym connector's cutoff (mcp-one-connector.md §7): set by a later PR
-            stopsAt: null,
+            // The gym connector's cutoff (mcp-one-connector.md §7): null until the PM sets it
+            stopsAt: connector === 'gym' ? gymStopsAt(strapi) : null,
             connectedAt: iso(a.connectedAt),
             lastUsedAt: iso(a.lastUsedAt),
           };
