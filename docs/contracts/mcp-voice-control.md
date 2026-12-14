@@ -98,6 +98,7 @@ The server has no push channel, and there's no open session to send a command to
 
 - **Input:** `{ clientId, confirm? }`.
 - **Refused while working sets are left** (Security and the PM on #778). The agent's second call isn't the user's confirmation, and a voice finish has no one-tap undo on the phone. So with any working set left in the projection, it answers `sets_left` with the count, and writes nothing: "You have 4 sets left. End the workout on your phone, or finish them first." Warm-ups don't count.
+  - **Skipped by voice still counts as left** (QA 3). The undone working sets of a lift that a voice `skip_lift` took out are counted. That covers every `skip_lift` in this session, from any grant, pending or applied, and not undone. Otherwise an agent could skip each remaining lift and then end, which is the early end this refusal keeps on the phone, and it would make the skips permanent. After a voice skip, the workout is ended on the phone.
   - This lifts only when the phone can undo a voice finish (Recent changes reopens today's session). That would be its own contract change.
 - **With no working set left,** without `confirm: true`, it answers `needs_confirmation`: "You've done every set. End the workout?" With `confirm: true`, it appends `finish`.
 - **Under the live lock** (QA 3): the sets-left check, the "finish already pending" check and the append are one step. Every other live tool checks "finish pending" under the same lock. So a `log_set` racing a confirmed `end_workout` is either before `finish`, and applied, or refused up front. It's never answered "Logged" and then refused `session_closed`.
@@ -123,7 +124,7 @@ The server has no push channel, and there's no open session to send a command to
 - **Not after a working set** (App 1: once a set is logged, the phone offers only Wait and Do later). If the projection shows a done working set for the current lift, the tool answers `already_logged` and writes nothing: "You've logged a set of leg press, so it stays in today's workout. I can move it to later." Warm-ups don't count. Before any working set, skip is fine.
 - **On the phone,** a `skip_lift` whose lift isn't the current one any more, or now has a done working set, is refused `changed`. The sets not done stay unticked, and End workout counts them as left.
 - **Projection:** every queued set of that lift is taken out.
-- **Undoable** (Security on #778). `undo_last` reverts this grant's newest `set_done`, `skip_lift` or `add_lift` (§7). The rules for a set apply unchanged: same grant, under 10 minutes, open session, one level, and never one the phone refused. The phone un-skips the lift (`skipAddedLift(off)`, or the slot's skip cleared), only if no set of it was ticked since; otherwise `changed`. In the projection, the undo puts the skipped lift's sets back at the front, in their old order, leaving out any already queued. `projectLive` keeps what each skip removed, as it does for ticked sets.
+- **Undoable** (Security on #778). `undo_last` reverts this grant's newest `set_done`, `skip_lift` or `add_lift` (§7). The rules for a set apply unchanged: same grant, under 10 minutes, open session, one level, and never one the phone refused. The phone un-skips the lift (`skipAddedLift(off)`, or the slot's skip cleared), only if no set of it was ticked since, and only if the lift isn't in the session again under another entry (re-added by `add_lift` or on the phone); otherwise `changed`. So an undone skip never makes two entries (QA 3). On the server, an `add_lift` of a lift that a voice skip took out answers "That's already in today's workout". In the projection, the undo puts the skipped lift's sets back at the front, in their old order, leaving out any already queued. `projectLive` keeps what each skip removed, as it does for ticked sets.
 
 ## 6. `set_next_weight`
 
@@ -205,7 +206,7 @@ The server has no push channel, and there's no open session to send a command to
   - `projectLive` with `skip_lift` (removes the lift's queued sets), `set_weight` (overrides undone working weights; warm-ups unchanged) and `finish` (closed).
 - **Each tool:**
   - refused without `accepts` ("Update Nokaru"), with nothing stored;
-  - `end_workout` refused `sets_left` while any working set is left, warm-ups aside; with none left, without `confirm` it's `needs_confirmation`; nothing stored either way;
+  - `end_workout` refused `sets_left` while any working set is left, warm-ups aside, counting the sets of voice-skipped lifts (skip each remaining lift, then end: `sets_left`, nothing stored); with none left, without `confirm` it's `needs_confirmation`; nothing stored either way;
   - `skip_lift` without `confirm` always `needs_confirmation`, with nothing stored; `undo_last` after a skip reverts it, under the same conditions as a set;
   - `set_next_weight`'s plausibility edges;
   - `add_lift` refusing each case in §7, including `add_on_phone` for every catalogue lift that needs rack safeties or has a tier note;
@@ -232,7 +233,7 @@ The server has no push channel, and there's no open session to send a command to
   - `finish` after the pending commands, with a running cardio timer credited and an open rest ended;
   - `add_lift` refused for a safeties-gated or tier-note lift;
   - a `set_done` refused when the `set_weight` it took its weight from was refused;
-  - an undone skip, and its refusal after a tick;
+  - an undone skip, and its refusal after a tick or after the lift was re-added (never two entries);
   - an undone add, and its refusal after a tick;
   - `add_lift` refused for each of the phone's own checks in §7;
   - "Changed by Claude" on the card until the next tick;
