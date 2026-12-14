@@ -78,6 +78,23 @@ export function safetiesGated(equipment: EquipmentProfileValue, id: string): boo
 }
 
 /**
+ * The equipment the safeties gate reads mid-session (the PM, after QA 1 on #775): the session's own
+ * copy, frozen at start, with a downgrade on the live gym applied at once. If the gym's rack no longer
+ * has safeties (set to No or Not sure) or the rack was removed since the session started, the session
+ * reads it that way now, so the picker (and a voice add) gate the lifts that need them again. An
+ * upgrade (safeties set to Yes elsewhere) counts from the next session. `live` null (no gym, or it's
+ * gone): the session's copy as it is.
+ */
+export function withSafetyDowngrade(session: EquipmentProfileValue, live: EquipmentProfileValue | null): EquipmentProfileValue {
+  if (!live || !hasFamily(session, 'rack', { safeties: true }) || hasFamily(live, 'rack', { safeties: true })) return session;
+  if (!hasFamily(live, 'rack', {})) {
+    const { rack: _gone, ...rest } = session;
+    return rest;
+  }
+  return { ...session, rack: { ...session.rack, safeties: false } };
+}
+
+/**
  * "Add to {gym}": the gym's equipment with what `id` needs added (picker.addEquip.yes). A missing
  * family is ticked as the equipment editor would (toggleFamily: the preset's attributes, else the
  * "not sure" fallback), then an adjustable bench or a variant the lift needs is set.

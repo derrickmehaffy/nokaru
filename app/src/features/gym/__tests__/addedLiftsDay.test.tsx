@@ -9,7 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PRESETS, SLOTS, type EquipmentProfileValue } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
-import { createGym, findGym } from '@/features/gyms/data';
+import { createGym, findGym, updateGym } from '@/features/gyms/data';
 import type { GymRow } from '@/features/gyms/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
@@ -219,6 +219,39 @@ describe('what a pick writes (QA 1 on #775): the gym and this session', () => {
     expect(loadDraft()!.added).toBeUndefined();
     expect(JSON.stringify(gymEq(gym))).toBe(before);
     expect(JSON.stringify(draftEq())).toBe(draftBefore);
+  });
+
+  describe('a safeties downgrade on the gym since Start applies at once (the PM, after QA 1 on #775)', () => {
+    const safe = { ...PRESETS['big-box'], barbell: {}, rack: { safeties: true } } as EquipmentProfileValue;
+
+    it('with the safeties there at Start, the squat goes straight in (the gate is open)', async () => {
+      atGym(safe);
+      await openDay();
+      await pickFromPicker('back squat barbell', SQUAT);
+      expect(screen.queryByTestId('picker-safeties-yes')).toBeNull();
+      expect(loadDraft()!.added?.map((a) => a.id)).toEqual([SQUAT]);
+    });
+
+    it.each([
+      ['set to No', { ...safe, rack: { safeties: false } }],
+      ['the rack removed', { ...PRESETS['big-box'], barbell: {} }],
+    ] as const)('%s mid-session: the picker asks the rack question again and adds nothing without Yes', async (_what, now) => {
+      const gym = atGym(safe);
+      await openDay();
+      updateGym(db, gym.clientId, { equipment: now as EquipmentProfileValue });
+      await pickFromPicker('back squat barbell', SQUAT);
+      expect(screen.getByTestId('picker-safeties-yes')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('picker-safeties-no'));
+      expect(loadDraft()!.added).toBeUndefined();
+    });
+
+    it('an upgrade to Yes mid-session waits for the next session', async () => {
+      const gym = atGym({ ...safe, rack: { safeties: false } } as EquipmentProfileValue);
+      await openDay();
+      updateGym(db, gym.clientId, { equipment: safe });
+      await pickFromPicker('back squat barbell', SQUAT);
+      expect(screen.getByTestId('picker-safeties-yes')).toBeTruthy();
+    });
   });
 
   it('Add to {gym} adds the missing family to the gym and this session, and never sets safeties', async () => {
