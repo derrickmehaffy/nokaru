@@ -12,6 +12,7 @@ import {
   safetiesGated,
   withEquipmentFor,
   withRackSafeties,
+  withSafetyDowngrade,
   type PickerQuery,
 } from '../liftPicker';
 
@@ -85,6 +86,36 @@ describe('the safeties gate (#753, #763; Security and the PM on #773)', () => {
     for (const l of squat) expect(canDo(PRESETS['big-box'], l.id)).toBe(true);
     expect(ids(alternativesFor(PRESETS['big-box'], 'barbell-back-squat', new Set(['leg-press'])))).not.toContain('leg-press');
     expect(ids(alternativesFor(PRESETS['big-box'], 'barbell-bench-press', new Set()))).toContain('chest-press');
+  });
+});
+
+describe('a safeties downgrade mid-session (the PM, after QA 1 on #775)', () => {
+  type Eq = typeof PRESETS.bodyweight;
+  const safe = { ...PRESETS['big-box'], barbell: {}, rack: { safeties: true } } as Eq;
+  const unsafe = { ...PRESETS['big-box'], barbell: {}, rack: { safeties: false } } as Eq;
+  const noRack = { ...PRESETS['big-box'], barbell: {} } as Eq;
+
+  it('safeties set to No (or Not sure) on the gym gate the lifts again at once', () => {
+    const now = withSafetyDowngrade(safe, unsafe);
+    expect(now.rack).toEqual({ safeties: false });
+    expect(safetiesGated(now, 'barbell-back-squat')).toBe(true);
+    expect(safetiesGated(now, 'barbell-bench-press')).toBe(true);
+    // Nothing else of the session's copy changes
+    expect({ ...now, rack: undefined }).toEqual({ ...safe, rack: undefined });
+  });
+
+  it('the rack removed from the gym takes it out of the session too', () => {
+    const now = withSafetyDowngrade(safe, noRack);
+    expect(now.rack).toBeUndefined();
+    expect(safetiesGated(now, 'barbell-back-squat')).toBe(true);
+    expect(canDo(now, 'barbell-back-squat')).toBe(false);
+  });
+
+  it('an upgrade waits for the next session; no gym, or no change, is the session’s copy itself', () => {
+    expect(withSafetyDowngrade(unsafe, safe)).toBe(unsafe);
+    expect(withSafetyDowngrade(noRack, safe)).toBe(noRack);
+    expect(withSafetyDowngrade(safe, safe)).toBe(safe);
+    expect(withSafetyDowngrade(safe, null)).toBe(safe);
   });
 });
 
