@@ -140,7 +140,7 @@ import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type Ex
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
-import { safetiesGated, withEquipmentFor, withRackSafeties, withSafetyDowngrade } from './liftPicker';
+import { gateEquipment, safetiesGated, withEquipmentFor, withRackSafeties } from './liftPicker';
 import { keepLift, keptRowFor, liveKeptLifts, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
@@ -950,6 +950,8 @@ function GymDay({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionsVersion/pickerOpen/focused/gymEdits/liftPickerOpen are refresh keys
     [db, draft.gymClientId, sessionsVersion, pickerOpen, focused, gymEdits, liftPickerOpen],
   );
+  // What every safeties gate reads: the session's copy, with a downgrade on its gym since Start (a gone gym: no rack)
+  const gateEquip = gateEquipment(draft.equipment, draft.gymClientId, gym?.equipment ?? null);
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
   const gymPlatesOn = useAppConfig((s) => s.gymPlates);
@@ -1887,7 +1889,7 @@ function GymDay({
       id={a.id}
       name={liftAsExercise(a.id)?.name ?? a.id}
       gymName={gym?.name ?? copy['picker.gym.none']}
-      gated={safetiesGated(draft.equipment, a.id)}
+      gated={safetiesGated(gateEquip, a.id)}
       onAddEquipment={(rackSafeties) => addEquipmentFor(a.id, rackSafeties)}
       onAnyway={() => update((d) => doAddedAnyway(d, a.id))}
     />
@@ -2347,7 +2349,7 @@ function GymDay({
       {liftPickerOpen ? (
         <LiftPickerSheet
           // A safeties downgrade on the gym since Start applies at once; an upgrade waits for the next session
-          equipment={withSafetyDowngrade(draft.equipment, gym?.equipment ?? null)}
+          equipment={gateEquip}
           hide={inSessionIds(draft)}
           gymName={gym?.name ?? null}
           onClose={() => setLiftPickerOpen(false)}

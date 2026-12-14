@@ -11,12 +11,12 @@ import { MAX_KEPT_LIFTS, PRESETS, type EquipmentProfileValue } from '@nokaru/sha
 import { createDb, type Db } from '@/data/db';
 import { listOps } from '@/data/outbox';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { createGym, findGym } from '@/features/gyms/data';
+import { createGym, deleteGym, findGym, updateGym } from '@/features/gyms/data';
 import { useGymsNotice } from '@/features/gyms/notice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from '../copy';
-import { DRAFT_KEY, loadDraft } from '../draft';
+import { createDraft, DRAFT_KEY, loadDraft, saveDraft } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { GymDayScreen } from '../GymDayScreen';
 import { keepLift, keptRowFor, keptRowsAll } from '../keptLifts';
@@ -196,6 +196,41 @@ describe('Not set up at {gym}', () => {
     expect(screen.getByTestId(`notsetup-why-${SQUAT}`)).toHaveTextContent(copy['picker.safeties.why']);
     expect(JSON.stringify(findGym(db, gym.clientId)!.equipment)).toBe(before);
     expect(loadDraft()!.added![0].notSetUp).toBe(true);
+  });
+});
+
+describe('the gate reads the gym as it is now (#785; QA 1 and the PM)', () => {
+  const NO_LAST_USED = { 'leg-press': null, 'chest-press': null, 'seated-row': null, 'lat-pulldown': null, 'seated-leg-curl': null, 'shoulder-press': null };
+  // A rack with safeties and no barbell: the kept squat isn't set up, but it isn't behind the gate
+  const safeNoBar = { ...PRESETS['big-box'], rack: { safeties: true } } as EquipmentProfileValue;
+  /** A session started at a gym with `atStart`, the squat kept (its "Not set up" row). */
+  const started = (atStart: EquipmentProfileValue) => {
+    const gym = createGym(db, { name: 'Northside', preset: null, equipment: atStart, isDefault: true });
+    saveDraft(createDraft({ clientId: 'c0000000-0000-4000-8000-0000000000cc', sequenceNo: 4, localDate: '2026-11-29', now: T, gym, lastUsed: NO_LAST_USED, last: {}, kept: [SQUAT] }));
+    return gym;
+  };
+
+  it('with the safeties there, the row offers Do it anyway', async () => {
+    started(safeNoBar);
+    await openDay();
+    expect(screen.getByTestId(`notsetup-anyway-${SQUAT}`)).toBeTruthy();
+  });
+
+  it('safeties set to No since Start: no Do it anyway, the rack question first', async () => {
+    const gym = started(safeNoBar);
+    updateGym(db, gym.clientId, { equipment: { ...safeNoBar, rack: { safeties: false } } as EquipmentProfileValue });
+    await openDay();
+    expect(screen.queryByTestId(`notsetup-anyway-${SQUAT}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`notsetup-add-${SQUAT}`));
+    expect(screen.getByTestId(`notsetup-rack-yes-${SQUAT}`)).toBeTruthy();
+  });
+
+  it('the session’s gym gone: fails closed, as no rack', async () => {
+    const gym = started(safeNoBar);
+    deleteGym(db, gym.clientId);
+    expect(findGym(db, gym.clientId)).toBeFalsy();
+    await openDay();
+    expect(screen.queryByTestId(`notsetup-anyway-${SQUAT}`)).toBeNull();
   });
 });
 

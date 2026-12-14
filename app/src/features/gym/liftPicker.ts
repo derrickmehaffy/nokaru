@@ -95,6 +95,18 @@ export function withSafetyDowngrade(session: EquipmentProfileValue, live: Equipm
 }
 
 /**
+ * The equipment every safeties gate on the gym day reads (the picker, a kept lift's "Not set up"
+ * row): withSafetyDowngrade against the session's gym as it is now. A session whose gym row is gone
+ * fails closed and reads as no rack (the PM, after Security on #785), so a later change to the
+ * delete "in use" check can't reopen the gate. A session with no gym keeps its own copy: that's where
+ * the rack question's Yes is kept, so it can't fail closed without asking forever.
+ */
+export function gateEquipment(session: EquipmentProfileValue, gymClientId: string | null, live: EquipmentProfileValue | null): EquipmentProfileValue {
+  if (gymClientId === null) return session;
+  return withSafetyDowngrade(session, live ?? {});
+}
+
+/**
  * "Add to {gym}": the gym's equipment with what `id` needs added (picker.addEquip.yes). A missing
  * family is ticked as the equipment editor would (toggleFamily: the preset's attributes, else the
  * "not sure" fallback), then an adjustable bench or a variant the lift needs is set.

@@ -5,6 +5,7 @@ import { ALL_LIFTS } from '../library';
 import {
   alternativesFor,
   fold,
+  gateEquipment,
   missingFamilies,
   needsRackSafeties,
   PICKER_FAMILIES,
@@ -109,6 +110,14 @@ describe('a safeties downgrade mid-session (the PM, after QA 1 on #775)', () => 
     expect(now.rack).toBeUndefined();
     expect(safetiesGated(now, 'barbell-back-squat')).toBe(true);
     expect(canDo(now, 'barbell-back-squat')).toBe(false);
+  });
+
+  it('gateEquipment: a session whose gym row is gone fails closed (no rack); one with no gym keeps its copy', () => {
+    expect(gateEquipment(safe, 'g-1', null).rack).toBeUndefined();
+    expect(safetiesGated(gateEquipment(safe, 'g-1', null), 'barbell-back-squat')).toBe(true);
+    expect(gateEquipment(safe, null, null)).toBe(safe);
+    expect(gateEquipment(safe, 'g-1', unsafe).rack).toEqual({ safeties: false });
+    expect(gateEquipment(safe, 'g-1', safe)).toBe(safe);
   });
 
   it('an upgrade waits for the next session; no gym, or no change, is the session’s copy itself', () => {
