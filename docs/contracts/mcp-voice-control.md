@@ -1,11 +1,11 @@
 # More voice control through the connector (one connector, part 2)
 
-**Status: draft for review.** Folded into it on #778:
+**Status: agreed on #778** (Security GO, QA APPROVED). Folded into it there:
 - App 1's answers;
 - QA 3's races;
 - Security's NO-GO conditions and the PM's ruling on them.
 
-Nothing is built yet.
+Shared and server: the server PR after #778. The app follows (App 1, after #775).
 
 This is the follow-up promised in [`mcp-one-connector.md`](mcp-one-connector.md) §8. Today, by voice, the user can:
 - log a set;
@@ -116,6 +116,7 @@ The server has no push channel, and there's no open session to send a command to
 ## 5. `skip_lift`
 
 - **Input:** `{ clientId, confirm? }`. It always acts on the projection's current lift; there's no exercise argument. "Not this exercise" stays on the phone.
+- **A lift outside the library** (`"user"`) has no closed id to name it by, so `skip_lift` and `set_next_weight` answer `on_phone` for it ("Skip this exercise on your phone") and write nothing (server PR).
 - **Without `confirm: true`,** it always answers `needs_confirmation`: "Skip leg press for today? It counts as skipped in your plan." A skip feeds the review and the next plan, so it's never a single word.
 - **With it,** it appends `skip_lift` with `expectedExercise`, the current lift's `exerciseId`.
 - **The phone** does what Skip does for that lift:
@@ -157,7 +158,7 @@ The server has no push channel, and there's no open session to send a command to
   - one of the six plan slot ids;
   - a lift already in the session;
   - a lift already pending in an `add_lift`;
-  - an add with `added` at 8.
+  - an add with `added` at 8. **Pending adds count toward it** (QA 3 on #778), and so do applied ones the phone hasn't published yet: `added` plus those must stay under 8.
 
   These are checked **under the live lock, in the same step as the append** (QA 3). So two parallel adds of one id give one command and one refusal, and at `added: 7` only one of two different adds queues.
 
@@ -181,7 +182,7 @@ The server has no push channel, and there's no open session to send a command to
   - `undoes` may name a `set_done`, a `skip_lift` or an `add_lift`;
   - `weight` and `unit` are now also allowed on `set_weight`.
 
-  The superRefine keeps each kind to its own fields. An older app parsing a new kind fails the shape check and refuses it with `invalid` (§4 of mcp-live-gym), but §1 already keeps new kinds away from it.
+  **The three newer fields are absent, never null,** unless the kind uses them. An older app parses commands strictly, so an ordinary `set_done` must keep its old keys exactly. The superRefine keeps each kind to its own fields. An older app parsing a new kind fails the shape check and refuses it with `invalid` (§4 of mcp-live-gym), but §1 already keeps new kinds away from it.
 - **`LiveRefusal`** is unchanged.
 - **Caps:** the live caps (150 a day per grant, 300 per user, 20 a minute, 50 pending) cover every new tool except `find_lift`, which uses M7's read rate. `start_workout` counts even with no open session. "No open session" still refuses the others.
 - **Audit and "Recent changes":**
@@ -194,7 +195,8 @@ The server has no push channel, and there's no open session to send a command to
 ## 9. Compatibility
 
 - **The flag:** app-config gains `voiceControl: true` (a literal), so the app knows the server takes `accepts` and serves start requests. Older servers don't send it, and the app doesn't send `accepts` to them. That's fine either way: the field is optional, and an older server's strict snapshot schema would 400 it. So the app sends `accepts` only with the flag.
-- **Older apps** don't send `accepts`, so the new tools answer "Update Nokaru to do that by voice". `start_workout` needs the flag-aware app too: the server answers that way unless the user's last snapshot (closed or not) carried `accepts` with `finish`. (App 1 kept this in the snapshot: a separate PUT could race a snapshot or outlive the session.)
+- **Older apps** don't send `accepts`, so the new tools answer "Update Nokaru to do that by voice". (App 1 kept `accepts` in the snapshot: a separate PUT could race a snapshot or outlive the session.)
+- **`start_workout` isn't gated** (server PR). With no session open, there's no snapshot to read `accepts` from: the finish deletes it. An older app never asks for the request, which expires unread in 30 minutes, and the answer "Open Nokaru and tap Start" is still true for it. Gating would need a stored capability per user for no gain.
 - **Export and account:**
   - `live-start-request` is in `OWNED_UIDS`, so it's removed with the account;
   - it's not in the export, because it's transient, like the live types.

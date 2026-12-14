@@ -147,8 +147,8 @@ describe('the owner (Security on #766)', () => {
     const docs = getStrapi().documents(KEPT as never);
     // Other tests keep this lift for their own users, so compare the whole table before and after.
     const before = await getStrapi().db.query(KEPT).count({});
-    await expect(docs.create({ data: { clientId: uuid(), exerciseId: LIFTS[13], addedAt: new Date().toISOString() } } as never)).rejects.toThrow();
-    await expect(docs.create({ data: { clientId: uuid(), exerciseId: LIFTS[13], addedAt: new Date().toISOString(), owner: 'no-such-user' } } as never)).rejects.toThrow();
+    await expect(docs.create({ data: { clientId: uuid(), exerciseId: LIFTS[13], addedAt: new Date().toISOString() } } as never)).rejects.toMatchObject({ details: { code: 'owner_required' } });
+    await expect(docs.create({ data: { clientId: uuid(), exerciseId: LIFTS[13], addedAt: new Date().toISOString(), owner: 'no-such-user' } } as never)).rejects.toMatchObject({ details: { code: 'owner_required' } });
     expect(await getStrapi().db.query(KEPT).count({})).toBe(before);
   });
 });

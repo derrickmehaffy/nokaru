@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { allows, areaOfUid, connectorOf, effectiveAreas, levelNeededFor, type Area, type Areas, type Connector } from './mcp-areas';
-import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
+import { liveReader, type LiveAnswer, type LogSetInput, type SetWeightInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 import type { RecipeWriters } from './mcp-recipe-write';
 
@@ -282,6 +282,12 @@ export interface OwnedWriters {
   logSet?(input: LogSetInput): Promise<LiveAnswer>;
   doLater?(input: { clientId: string }): Promise<LiveAnswer>;
   undoLast?(input: { clientId: string }): Promise<LiveAnswer>;
+  // mcp-voice-control.md
+  startWorkout?(input: { clientId: string; repeat?: boolean }): Promise<LiveAnswer>;
+  endWorkout?(input: { clientId: string; confirm?: boolean }): Promise<LiveAnswer>;
+  skipLift?(input: { clientId: string; confirm?: boolean }): Promise<LiveAnswer>;
+  setNextWeight?(input: SetWeightInput): Promise<LiveAnswer>;
+  addLift?(input: { clientId: string; exerciseId: string }): Promise<LiveAnswer>;
   /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
   setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
 }

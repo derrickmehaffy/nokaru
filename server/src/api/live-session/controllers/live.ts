@@ -2,7 +2,7 @@ import { errors } from '@strapi/utils';
 import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
-import { LIVE_OPENED_AHEAD_MS, deleteSnapshot, hasVoice, markCommand, pendingCommands, putSnapshot } from '../../../lib/mcp-live';
+import { LIVE_OPENED_AHEAD_MS, deleteSnapshot, deleteStartRequest, hasVoice, markCommand, pendingCommands, putSnapshot, startRequestOf } from '../../../lib/mcp-live';
 import { LiveCommandResult, LiveSnapshot } from '../../../shared/gym/live';
 import { ClientId } from '../../../shared/schemas';
 
@@ -72,6 +72,32 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const session = ctx.query.session;
       if (session !== undefined && !ClientId.safeParse(session).success) throw invalid([{ path: ['session'], code: 'invalid_format' }]);
       await deleteSnapshot(strapi, userId, typeof session === 'string' ? session : null);
+      ctx.status = 204;
+      ctx.body = null;
+    },
+
+    /**
+     * GET /api/me/live-start-request (mcp-voice-control.md §3) → 200 `{ clientId, kind, at, expiresAt }`,
+     * or 404 when there's none, it has expired, or its grant may no longer write gym.
+     */
+    async startRequest(ctx: Ctx) {
+      const userId = await signedIn(ctx);
+      if (Object.keys(ctx.query).length > 0) throw invalid(Object.keys(ctx.query).map((k) => ({ path: [k], code: 'unrecognized_keys' })));
+      const request = await startRequestOf(strapi, userId, new Date());
+      if (!request) throw new errors.NotFoundError('Not found');
+      ctx.body = request;
+    },
+
+    /**
+     * DELETE /api/me/live-start-request?clientId=<id> → 204: deletes only that request, so a newer one
+     * stored meanwhile stays; a missing or different one deletes nothing.
+     */
+    async removeStartRequest(ctx: Ctx) {
+      const userId = await signedIn(ctx);
+      const { clientId, ...rest } = ctx.query;
+      if (Object.keys(rest).length > 0) throw invalid(Object.keys(rest).map((k) => ({ path: [k], code: 'unrecognized_keys' })));
+      if (!ClientId.safeParse(clientId).success) throw invalid([{ path: ['clientId'], code: 'invalid_format' }]);
+      await deleteStartRequest(strapi, userId, clientId as string);
       ctx.status = 204;
       ctx.body = null;
     },

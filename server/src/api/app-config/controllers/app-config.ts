@@ -63,7 +63,9 @@ import { offContact } from '../../../services/off';
  * - `pushupRung`: the profile stores the push-up ladder's surface with omit-keeps on PUT (profile.md
  *   `pushupRung`), so the app may send it, and the connector can read and set it;
  * - `liftLibrary`: this server takes added slots and kept lifts (gym.md "Lift library", 1.9), so the
- *   app may show "Add a lift" and sync kept lifts.
+ *   app may show "Add a lift" and sync kept lifts;
+ * - `voiceControl`: this server takes the snapshot's `accepts` and serves start requests
+ *   (mcp-voice-control.md §9), so the app sends `accepts` and asks for a start request only with it.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -95,6 +97,7 @@ export default {
       mcpRecipes: true,
       pushupRung: true,
       liftLibrary: true,
+      voiceControl: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
