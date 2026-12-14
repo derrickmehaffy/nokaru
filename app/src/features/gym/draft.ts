@@ -389,9 +389,16 @@ export interface NotifDraft {
   ticks: NotifTick[];
 }
 
+/**
+ * A lift as live logging names it in the draft: a plan slot (its SlotId) or an added lift (its
+ * catalogue id). The two never meet: an added id is never a plan slot id, and never twice (#768).
+ */
+export type LiftKey = string;
+
 /** A voice-ticked set (set_done applied): where it is, and the row before and after, for an undo. */
 export interface LiveTick {
-  slot: SlotId;
+  /** The lift (a slot, or an added lift's id since mcp-voice-control.md). */
+  slot: LiftKey;
   /** The set as the snapshot names it (live/snapshot.ts liveRef). */
   ref: { exerciseId: string; setIndex: number };
   before: DraftSet;
@@ -417,8 +424,36 @@ export interface LiveDraft {
   results?: Record<string, LiveResult>;
   /** Each applied set_done, by its clientId (for undo). */
   ticks?: Record<string, LiveTick>;
-  /** Per slot, every live key ever given this session: a key is never reused for another row. */
-  used?: Partial<Record<SlotId, number[]>>;
+  /** Per lift (slot or added id), every live key ever given this session: a key is never reused for another row. */
+  used?: Partial<Record<LiftKey, number[]>>;
+  /** Each applied `skip_lift`, by its clientId, for its undo (mcp-voice-control.md §5). */
+  skips?: Record<string, LiveSkip>;
+  /** Each applied `add_lift`, by its clientId, for its undo (§7). */
+  adds?: Record<string, LiveAdd>;
+  /** Per lift, the last applied `set_weight`: the card says "Changed by Claude" until its next tick (§6). */
+  weights?: Record<LiftKey, LiveWeight>;
+  /** A `finish` was applied: the screen saves the session (§4), and every later command is refused. */
+  finished?: true;
+}
+
+/** A voice skip: the lift, and for a plan slot the slot as it was (a skip empties it), for the undo. */
+export interface LiveSkip {
+  slot: LiftKey;
+  before?: SlotDraft;
+  /** Un-skipped (by voice, or the toast's Undo). */
+  undone?: true;
+}
+
+/** A voice add: the lift added. */
+export interface LiveAdd {
+  id: string;
+  undone?: true;
+}
+
+/** A voice weight change: its command, and how many sets of the lift were done then. */
+export interface LiveWeight {
+  clientId: string;
+  done: number;
 }
 
 /** Weights for a repeat: the usual suggestion per exercise, or that session's own top working weight. */
@@ -694,6 +729,27 @@ export function restNextLabel(d: GymDraft, rest: RestState): string {
 /** A warm-up or finisher marked done with `minutes`: the timer stops, its start (if it ran) is kept. */
 export function cardioDone(timer: CardioTimer, minutes: number): CardioTimer {
   return { endAt: null, startedAt: timer.startedAt, doneMinutes: minutes };
+}
+
+/** A running countdown's credit when stopped at `now` (the timer's own Stop): its whole minutes so far. */
+export function elapsedCardioMinutes(timer: CardioTimer, now: number): number {
+  return timer.startedAt ? Math.max(0, Math.round((now - timer.startedAt) / 60_000)) : 0;
+}
+
+/**
+ * Ending the workout with a cardio countdown still running (the warm-up or the finisher): it stops
+ * and is credited for its elapsed minutes, as its own Stop does (mcp-voice-control.md §4). Both End
+ * workout and a voice `finish` do this; before, End workout dropped a running timer. `now` is the
+ * timer's clock (Date.now()).
+ */
+export function creditRunningCardio(d: GymDraft, now: number): GymDraft {
+  const running = (t: CardioTimer) => t.endAt !== null && t.doneMinutes === null;
+  if (!running(d.warmup) && !running(d.finisher)) return d;
+  return {
+    ...d,
+    ...(running(d.warmup) ? { warmup: cardioDone(d.warmup, elapsedCardioMinutes(d.warmup, now)) } : {}),
+    ...(running(d.finisher) ? { finisher: cardioDone(d.finisher, elapsedCardioMinutes(d.finisher, now)) } : {}),
+  };
 }
 
 const idleTimer = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });
@@ -1417,15 +1473,29 @@ const isStartNow = (v: unknown): v is StartNow =>
 const RESULT_REFUSALS = new Set(['already_done', 'changed', 'session_closed', 'not_this_session', 'invalid']);
 const isResult = (v: unknown): v is LiveResult =>
   isObj(v) && (v.status === 'applied' ? v.refusal === undefined : v.status === 'refused' && RESULT_REFUSALS.has(v.refusal as string));
+/** A lift key: a plan slot, or a catalogue lift that isn't one (an added lift's id). */
+const isLiftKey = (k: unknown): k is LiftKey => typeof k === 'string' && ((SLOTS as readonly string[]).includes(k) || isCatalogLift(k));
 const isTick = (v: unknown): v is LiveTick =>
   isObj(v) &&
-  (SLOTS as readonly string[]).includes(v.slot as string) &&
+  isLiftKey(v.slot) &&
   isObj(v.ref) &&
   typeof v.ref.exerciseId === 'string' &&
   typeof v.ref.setIndex === 'number' &&
   isSets([v.before, v.after]) &&
   (v.undone === undefined || v.undone === true) &&
   (v.restEndAt === undefined || (typeof v.restEndAt === 'number' && Number.isFinite(v.restEndAt)));
+
+/** A stored v2 slot, its sets cleaned, or null when it isn't one. */
+function slotDraftOf(e: unknown): SlotDraft | null {
+  if (!isObj(e) || !isSets(e.sets) || typeof e.weightText !== 'string') return null;
+  if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
+  const { warmupsFixed, ...slotDraft } = e;
+  return {
+    ...(slotDraft as unknown as SlotDraft),
+    sets: cleanSets(e.sets),
+    ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
+  };
+}
 
 /** A stored draft's live state, keeping only well-formed parts (a bad one is dropped, never the draft). */
 function liveDraftOf(v: unknown): LiveDraft | null {
@@ -1436,11 +1506,34 @@ function liveDraftOf(v: unknown): LiveDraft | null {
   if (isObj(v.results)) out.results = Object.fromEntries(Object.entries(v.results).filter(([, r]) => isResult(r))) as Record<string, LiveResult>;
   if (isObj(v.used)) {
     const used = Object.entries(v.used).filter(
-      ([slot, keys]) => (SLOTS as readonly string[]).includes(slot) && Array.isArray(keys) && keys.every((k) => Number.isInteger(k) && k >= 0 && k < 60),
+      ([slot, keys]) => isLiftKey(slot) && Array.isArray(keys) && keys.every((k) => Number.isInteger(k) && k >= 0 && k < 60),
     );
     out.used = Object.fromEntries(used) as LiveDraft['used'];
   }
   if (isObj(v.ticks)) out.ticks = Object.fromEntries(Object.entries(v.ticks).filter(([, t]) => isTick(t))) as Record<string, LiveTick>;
+  if (isObj(v.skips)) {
+    const skips = Object.entries(v.skips).filter(
+      ([, k]) => isObj(k) && isLiftKey(k.slot) && (k.before === undefined || slotDraftOf(k.before) !== null) && (k.undone === undefined || k.undone === true),
+    );
+    out.skips = Object.fromEntries(
+      skips.map(([id, raw]) => {
+        const k = raw as Record<string, unknown>;
+        const skip: LiveSkip = { slot: k.slot as LiftKey, ...(k.before !== undefined ? { before: slotDraftOf(k.before)! } : {}), ...(k.undone === true ? { undone: true as const } : {}) };
+        return [id, skip];
+      }),
+    );
+  }
+  if (isObj(v.adds)) {
+    out.adds = Object.fromEntries(
+      Object.entries(v.adds).filter(([, a]) => isObj(a) && isLiftKey(a.id) && (a.undone === undefined || a.undone === true)),
+    ) as Record<string, LiveAdd>;
+  }
+  if (isObj(v.weights)) {
+    out.weights = Object.fromEntries(
+      Object.entries(v.weights).filter(([k, w]) => isLiftKey(k) && isObj(w) && typeof w.clientId === 'string' && Number.isInteger(w.done) && (w.done as number) >= 0),
+    ) as Record<LiftKey, LiveWeight>;
+  }
+  if (v.finished === true) out.finished = true;
   return out;
 }
 
@@ -1512,15 +1605,9 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
     if (raw.gymClientId !== null && typeof raw.gymClientId !== 'string') return null;
     if (!isObj(raw.equipment)) return null;
     for (const slot of SLOTS as readonly SlotId[]) {
-      const e = stored[slot];
-      if (!isObj(e) || !isSets(e.sets) || typeof e.weightText !== 'string') return null;
-      if (!(e.exercise === null || typeof e.exercise === 'string') || !STATUSES.has(e.status as string)) return null;
-      const { warmupsFixed, ...slotDraft } = e;
-      exercises[slot] = {
-        ...(slotDraft as unknown as SlotDraft),
-        sets: cleanSets(e.sets),
-        ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
-      };
+      const e = slotDraftOf(stored[slot]);
+      if (!e) return null;
+      exercises[slot] = e;
     }
     const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, ...v2 } = raw;
     const added = addedOf(storedAdded);
