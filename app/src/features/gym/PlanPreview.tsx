@@ -237,6 +237,7 @@ function LiftRow({ row }: { row: LiftPreviewRow }) {
       <Text testID={`plan-title-${row.slot}`} numberOfLines={2} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
         {row.title}
       </Text>
+      {row.badge ? <Muted testID={`plan-badge-${row.slot}`}>{row.badge}</Muted> : null}
       <Text testID={`plan-why-${row.slot}`} style={[label, { color: t.text }]}>
         {row.weight && !row.whyNamesWeight ? `${row.weight} · ${row.why}` : row.why}
       </Text>
@@ -274,6 +275,7 @@ function LiftRowCompact({ row, selected, onPress }: { row: LiftPreviewRow; selec
         <Text numberOfLines={2} style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
           {row.name}
         </Text>
+        {row.badge ? <Muted testID={`plan-badge-${row.slot}`}>{row.badge}</Muted> : null}
         <Muted>{line}</Muted>
       </View>
       {selected ? <Icon name="chevron_right" size={22} color={t.accent} /> : null}

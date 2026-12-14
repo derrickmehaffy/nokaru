@@ -12,10 +12,12 @@ import type { Db } from '@/data/db';
 import type { GymRow } from '@/features/gyms/schema';
 import { copy, fmt, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, type LastWeight, type LastWeightAt } from './data';
-import { createDraft, isOpenDraft, liveAdded, loadDraft, parseWeight, possibleSlots, slotOrder, type GymDraft, type SlotDraft } from './draft';
+import { addedRequired, createDraft, isOpenDraft, liveAdded, loadDraft, parseWeight, possibleSlots, slotOrder, type GymDraft, type SlotDraft } from './draft';
 import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
-import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
+import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
+import { liveKeptLifts } from './keptLifts';
+import { serverHasLiftLibrary } from '@/features/appConfig/appConfig';
 import { formatWeight, spokenWeight } from './plan';
 import { profileToday } from './profileDate';
 import { firstTimeLine, todayHint } from './progress';
@@ -73,7 +75,9 @@ export interface Preview {
 /** The next session as Start will create it, in memory only. */
 export function previewPlan(db: Db, now: number = clockNow()): Preview {
   const inputs = startInputs(db, now);
-  const draft = createDraft({ clientId: PREVIEW_ID, ...inputs });
+  // The kept lifts too, as Start appends them (initDraft): the preview is what Start will give (PM)
+  const kept = serverHasLiftLibrary() ? liveKeptLifts(db).map((r) => r.exerciseId) : [];
+  const draft = createDraft({ clientId: PREVIEW_ID, ...inputs, kept });
   return { draft, inputs };
 }
 
@@ -126,17 +130,19 @@ export function zeroLoad(x: Pick<SlotDraft, 'weightText'>, variantId: string): b
   return exerciseLoad(variantId) === 'external' && x.weightText.trim() !== '' && parseWeight(x.weightText) === 0;
 }
 
-/** A slot in the preview, in the day's order. */
+/** A slot in the preview, in the day's order, then the added (kept) lifts. `slot` is the row's key: a plan slot, or an added lift's id. */
 export type PreviewRow =
   | {
       kind: 'skip';
-      slot: SlotId;
+      slot: string;
       /** "Lat pulldown · not possible here" (muted, never red). */
       text: string;
     }
   | {
       kind: 'lift';
-      slot: SlotId;
+      slot: string;
+      /** "Kept" (or "Added") under the name, for a lift that isn't the plan's, as its gym day card says. */
+      badge: string | null;
       /** What the slot is done as: its main exercise or this gym's swap. */
       variantId: string;
       name: string;
@@ -176,15 +182,9 @@ const sentence = (s: string) => (/[.:]$/.test(s) ? s : `${s}.`);
 export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
   const { planWeek } = weekOf(draft.sequenceNo);
   const open = possibleSlots(draft);
-  return slotOrder(draft).map((slot): PreviewRow => {
-    const main = exerciseInfo(slot)!;
-    const x: SlotDraft = draft.exercises[slot];
-    if (!open.includes(slot) || x.exercise === null) return { kind: 'skip', slot, text: fmt('lift.skip.row', { machine: main.name }) };
-    const variantId = x.exercise;
-    const info = exerciseInfo(variantId) ?? main;
+  const lift = (key: string, x: SlotDraft, variantId: string, mainName: string, n: number, badge: string | null): PreviewRow => {
+    const info = exerciseInfo(variantId) ?? liftInfo(variantId)!;
     const [lo, hi] = info.repRange;
-    // The plan week's sets, or the lighter version's (Go lighter today).
-    const n = setsFor({ planWeek, exercise: variantId, lighterWeek: draft.lighter === true }).requiredSets;
     const sets = fmt('plan.sets', { sets: n, lo, hi });
     const last = inputs.last[variantId];
     const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true };
@@ -197,7 +197,7 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const why = whyOf(false);
     const whySaid = whyOf(true);
     const whyNamesWeight = last !== undefined && !zero && todayHint(hint) === null && rowWeight(x, variantId) !== null;
-    const swap = variantId !== slot ? fmt('lift.swap.instead', { machine: main.name }) : null;
+    const swap = variantId !== key && badge === null ? fmt('lift.swap.instead', { machine: mainName }) : null;
     const warmup = x.sets.some((s) => s.warmup)
       ? copy[exerciseLoad(variantId) === 'external' ? 'lift.warmup' : 'lift.warmup.easy']
       : null;
@@ -205,6 +205,7 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const spoken = zero ? null : rowWeight(x, variantId, true);
     const label = [
       fmt('plan.row.a11y', { machine: info.name, sets: n, setsWord: plural(n, 'set', 'sets'), lo, hi }) + (spoken && !whyNamesWeight ? `, ${spoken}` : ''),
+      badge,
       whySaid,
       swap,
       warmup,
@@ -214,7 +215,8 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
       .join(' ');
     return {
       kind: 'lift',
-      slot,
+      slot: key,
+      badge,
       variantId,
       name: info.name,
       sets,
@@ -229,7 +231,29 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
       label,
       last,
     };
+  };
+  const plan = slotOrder(draft).map((slot): PreviewRow => {
+    const main = exerciseInfo(slot)!;
+    const x: SlotDraft = draft.exercises[slot];
+    if (!open.includes(slot) || x.exercise === null) return { kind: 'skip', slot, text: fmt('lift.skip.row', { machine: main.name }) };
+    // The plan week's sets, or the lighter version's (Go lighter today).
+    const n = setsFor({ planWeek, exercise: x.exercise, lighterWeek: draft.lighter === true }).requiredSets;
+    return lift(slot, x, x.exercise, main.name, n, null);
   });
+  // The kept lifts Start appends, as its gym day shows them: a lift this gym can't do is its "Not set
+  // up at {gym}" row (muted, as a skip), the others a lift row with their badge
+  const added = (draft.added ?? []).flatMap((a): PreviewRow[] => {
+    const info = liftInfo(a.id);
+    if (!info || a.skipped) return [];
+    if (a.notSetUp) {
+      // No gym: "Not set up at this gym", the picker's own words (picker.gym.none, PM)
+      const where = fmt('lift.notSetUp', { gym: inputs.gym?.name ?? copy['picker.gym.none'] });
+      return [{ kind: 'skip', slot: a.id, text: `${info.name} · ${where}` }];
+    }
+    const badge = copy[a.kept ? 'lift.added.kept.badge' : 'lift.added.badge'];
+    return [lift(a.id, { ...a, exercise: a.id, status: 'main' }, a.id, info.name, addedRequired(draft, a.id), badge)];
+  });
+  return [...plan, ...added];
 }
 
 /**
