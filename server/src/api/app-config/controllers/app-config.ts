@@ -61,7 +61,9 @@ import { offContact } from '../../../services/off';
  * - `mcpRecipes`: Claude can create, edit and delete the user's own recipes (mcp-recipes.md §4), and
  *   `GET /api/me/claude-changes?include=recipes` lists those changes, with Undo;
  * - `pushupRung`: the profile stores the push-up ladder's surface with omit-keeps on PUT (profile.md
- *   `pushupRung`), so the app may send it, and the connector can read and set it.
+ *   `pushupRung`), so the app may send it, and the connector can read and set it;
+ * - `liftLibrary`: this server takes added slots and kept lifts (gym.md "Lift library", 1.9), so the
+ *   app may show "Add a lift" and sync kept lifts.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -92,6 +94,7 @@ export default {
       mcpWater: true,
       mcpRecipes: true,
       pushupRung: true,
+      liftLibrary: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),

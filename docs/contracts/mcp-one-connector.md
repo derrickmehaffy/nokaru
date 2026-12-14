@@ -21,7 +21,7 @@ tokens and audit.
 3. the app PR (Settings › Claude access, App 1);
 4. Site's privacy line, live before the app release.
 
-More voice control (§8) is a follow-up contract.
+More voice control (§8) is a follow-up contract: [`mcp-voice-control.md`](mcp-voice-control.md) (draft).
 
 ## 1. One connector
 
@@ -236,7 +236,7 @@ More voice control (§8) is a follow-up contract.
   - The resource stays registered until a later release removes it, so clients get an OAuth error,
     not a 404.
 
-## 8. More voice control (a follow-up contract)
+## 8. More voice control (a follow-up contract: [`mcp-voice-control.md`](mcp-voice-control.md))
 
 Listed so the server PR leaves room. Each would be a new `live-command` kind under `gym: write`,
 with the read-backs, idempotent `clientId`, caps and same-grant undo of mcp-live-gym.md:

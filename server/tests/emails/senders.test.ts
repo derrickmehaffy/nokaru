@@ -15,7 +15,14 @@ afterAll(async () => {
 });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const subjects = async (email: string, after: number) => {
+/**
+ * The subjects of `email`'s emails after the first `after`. With `expected`, waits (up to
+ * latestEmail's timeout) for that many first: an approval inside a transaction sends "You're in"
+ * from onCommit without awaiting it, so a fixed wait races a slow runner (#774's Postgres run).
+ * The short wait after still catches a duplicate.
+ */
+const subjects = async (email: string, after: number, expected = 0) => {
+  if (expected > 0) await latestEmail(email, { after: after + expected - 1 });
   await sleep(300);
   const n = emailCount(email);
   const out: string[] = [];
@@ -100,7 +107,7 @@ describe('"You’re in", once, when an account is approved', () => {
     const user = await createUser({ role: 'Pending' });
     const before = emailCount(user.email);
     await approveUser(getStrapi(), user.email, 'Member');
-    expect(await subjects(user.email, before)).toEqual(["You're in: your Nokaru account is ready"]);
+    expect(await subjects(user.email, before, 1)).toEqual(["You're in: your Nokaru account is ready"]);
     const mail = await latestEmail(user.email, { after: before });
     expect(mail.links).toContain('https://nokaru.app');
   });
@@ -110,12 +117,15 @@ describe('"You’re in", once, when an account is approved', () => {
     const member = await getStrapi().db.query('plugin::end-users.role').findOne({ where: { name: 'Member' } });
     const before = emailCount(user.email);
     await getStrapi().documents('plugin::end-users.user').update({ documentId: user.documentId, data: { roles: [member.id] } } as never);
-    expect(await subjects(user.email, before)).toEqual(["You're in: your Nokaru account is ready"]);
+    expect(await subjects(user.email, before, 1)).toEqual(["You're in: your Nokaru account is ready"]);
   });
 
   it('never twice: back to Pending and approved again sends nothing more', async () => {
     const user = await createUser({ role: 'Pending' });
+    const start = emailCount(user.email);
     await approveUser(getStrapi(), user.email, 'Member');
+    // Wait for the first approval's email before counting, or a late one reads as a second send
+    expect(await subjects(user.email, start, 1)).toEqual(["You're in: your Nokaru account is ready"]);
     await approveUser(getStrapi(), user.email, 'Pending');
     const before = emailCount(user.email);
     await approveUser(getStrapi(), user.email, 'Member');
@@ -127,7 +137,7 @@ describe('"You’re in", once, when an account is approved', () => {
     const before = emailCount(user.email);
     const out = await getStrapi().plugin('nokaru-admin').service('signups').approve(1, user.documentId);
     expect(out.result).toBe('ok');
-    expect(await subjects(user.email, before)).toEqual(["You're in: your Nokaru account is ready"]);
+    expect(await subjects(user.email, before, 1)).toEqual(["You're in: your Nokaru account is ready"]);
   });
 
   it('the admin plugin’s approve that rolls back (the audit write fails): nothing is sent', async () => {
@@ -146,7 +156,7 @@ describe('"You’re in", once, when an account is approved', () => {
     expect(await subjects(user.email, before)).toEqual([]);
     // The role change rolled back too, so the marker is unclaimed: a later approval still sends it
     await getStrapi().plugin('nokaru-admin').service('signups').approve(1, user.documentId);
-    expect(await subjects(user.email, before)).toEqual(["You're in: your Nokaru account is ready"]);
+    expect(await subjects(user.email, before, 1)).toEqual(["You're in: your Nokaru account is ready"]);
   });
 
   it('nothing to an unverified address (the email greets by name)', async () => {

@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
-import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
@@ -45,6 +45,12 @@ export interface SessionDraftInput {
    * Absent on a plan session. Stored on this phone always; sent only with `gymRepeats` (sync.ts).
    */
   repeatOf?: string;
+  /**
+   * The added lifts' outcomes (lift library, gym.md "Added lifts in `slots`"); absent with none, so
+   * a plan-only session keeps its old body. Not stored on this phone: a pull never asks for it, and
+   * a later edit's PUT leaves it out, which keeps it on the server.
+   */
+  slots?: SlotOutcome[];
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.

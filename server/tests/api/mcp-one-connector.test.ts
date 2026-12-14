@@ -8,7 +8,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { startingLevels } from '../../src/lib/mcp-areas';
-import { migrateToOneConnector, sweepGymCutoff } from '../../src/lib/mcp-one-connector';
+import { cutOffGymGrant, migrateToOneConnector, sweepGymCutoff } from '../../src/lib/mcp-one-connector';
 import { TOOL_AREAS } from '../../src/lib/mcp-tool-areas';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { DIST_DIR } from '../helpers/env';
@@ -336,6 +336,16 @@ describe('the cutoff (§7)', () => {
     expect(rows).toEqual([expect.objectContaining({ status: 'write->none', scope: 'cutoff' })]);
     // The main grant is untouched
     expect((await listTools(main.raw)).length).toBeGreaterThan(0);
+  });
+
+  it('two cutoffs racing on one grant write one history row (QA 3 on #765)', async () => {
+    const u = await seedUser('Rae Race');
+    const g = await issueGym(u);
+    const grant = { id: g.grantId, userId: u.id, clientId: CLIENT, areas: { gym: 'write' } };
+    await Promise.all([cutOffGymGrant(getStrapi(), grant), cutOffGymGrant(getStrapi(), grant)]);
+    expect((await q(GRANT).findOne({ where: { id: g.grantId } })).revokedAt).not.toBeNull();
+    expect(await q(AUDIT).findMany({ where: { grantId: g.grantId, tool: 'area:gym' } })).toEqual([expect.objectContaining({ status: 'write->none', scope: 'cutoff' })]);
+    expect((await gymList(g.raw)).status).toBe(401);
   });
 
   it('the daily sweep ends every live gym grant once the date has passed', async () => {
