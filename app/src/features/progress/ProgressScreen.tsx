@@ -81,10 +81,12 @@ export function ProgressScreen() {
   const units = profile?.units ?? 'imperial';
   const unit = unitWord(units);
   const today = useLocalDate(tz);
-  // A fresh open focuses at mount (autoFocus); an arrival while Progress is open focuses here. Then
-  // the param is cleared, so the next arrival is a change again however Progress was left (QA 2 on
-  // #761: leaving by another bottom tab kept it, and the next shortcut didn't focus).
-  const [focusAtMount] = useState(shortcutFocus);
+  // A cold launch from the link focuses by autoFocus: focus() in a mount effect runs too early on
+  // Android and the keyboard never opens (QA 2 on #779). autoFocus is spent once the field has had
+  // focus, so a return to Weight doesn't open the keyboard again (QA 2 on #774). An arrival while
+  // Progress is open focuses in the effect; then the param is cleared, so the next arrival is a change
+  // again however Progress was left (QA 2 on #761).
+  const [autoFocusOnce, setAutoFocusOnce] = useState(shortcutFocus);
   const weightField = useRef<ComponentRef<typeof TextInput> | null>(null);
   useEffect(() => {
     if (!shortcutFocus) return;
@@ -205,7 +207,8 @@ export function ProgressScreen() {
         <View style={[styles.field, { backgroundColor: t.surface2 }]}>
           <TextInput
             ref={weightField}
-            autoFocus={focusAtMount}
+            autoFocus={autoFocusOnce}
+            onFocus={() => setAutoFocusOnce(false)}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
             // TalkBack reads the error with the field (RN has no aria-describedby on Android)
             accessibilityHint={error ?? undefined}
