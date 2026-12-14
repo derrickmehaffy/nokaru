@@ -8,7 +8,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { LIVE_UIDS, levelNeededFor, startingLevels } from '../../src/lib/mcp-areas';
-import { cutOffGymGrant, migrateToOneConnector, sweepGymCutoff } from '../../src/lib/mcp-one-connector';
+import { GYM_CONNECTOR_STOPS_AT, cutOffGymGrant, gymCutoffPassed, gymStopsAt, migrateToOneConnector, sweepGymCutoff } from '../../src/lib/mcp-one-connector';
 import { TOOL_AREAS, toolAreaOff } from '../../src/lib/mcp-tool-areas';
 import { liveReader } from '../../src/lib/mcp-live';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
@@ -343,6 +343,14 @@ describe('the Health Connect filter at the starting levels (§10.5)', () => {
 
 describe('the cutoff (§7)', () => {
   afterEach(() => getStrapi().config.set(STOPS_AT, null));
+
+  it('ships the 1.9 cutoff: 2027-01-14, 30 days after the 2026-12-15 release (the PM’s cut)', () => {
+    expect(GYM_CONNECTOR_STOPS_AT).toBe('2027-01-14T00:00:00Z');
+    getStrapi().config.set(STOPS_AT, undefined);
+    expect(gymStopsAt(getStrapi())).toBe('2027-01-14T00:00:00.000Z');
+    expect(gymCutoffPassed(getStrapi(), new Date('2027-01-13T23:59:59.999Z'))).toBe(false);
+    expect(gymCutoffPassed(getStrapi(), new Date('2027-01-14T00:00:00.000Z'))).toBe(true);
+  });
 
   it('with stopsAt null nothing is cut off, and the GET answers null', async () => {
     const u = await seedUser('Nia Null');

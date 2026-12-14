@@ -2,8 +2,8 @@
 
 Status: **agreed (the owner's decision, 2026-12-07, "keep it simple and let the user control the
 options in the app"). Server: built in two PRs (#755, the toggles; the second, everything else
-here). The cutoff date is `GYM_CONNECTOR_STOPS_AT` in `server/src/lib/mcp-one-connector.ts`, null
-until the PM sets it.** It replaces the separate "Nokaru gym" connector
+here). The cutoff date is `GYM_CONNECTOR_STOPS_AT` in `server/src/lib/mcp-one-connector.ts`:
+2027-01-14T00:00:00Z, 30 days after the 1.9 release on 2026-12-15 (the PM's cut, 2026-12-14).** It replaces the separate "Nokaru gym" connector
 ([`mcp-live-gym.md`](mcp-live-gym.md) §7) and M7's consented ceiling and step-up
 ([`mcp-write.md`](mcp-write.md) §2). M7's other rules still apply: the areas, caps, undo, confirm
 tokens and audit.

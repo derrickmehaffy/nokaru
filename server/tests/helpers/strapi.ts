@@ -59,6 +59,9 @@ export async function setupStrapi({ keepDatabase = false }: { keepDatabase?: boo
 
   const strapi = createStrapi({ appDir: APP_DIR, distDir: DIST_DIR, autoReload: false, serveAdminPanel: false });
   await strapi.load();
+  // The gym connector's real cutoff (GYM_CONNECTOR_STOPS_AT) would end its grants once that date
+  // passes, so tests run without it; the tests of the cutoff set it themselves
+  strapi.config.set('nokaru.gymConnectorStopsAt', null);
   await strapi.server.mount();
   instance = strapi;
   return strapi;
