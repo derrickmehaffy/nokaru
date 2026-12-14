@@ -136,7 +136,7 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { exerciseInfo, liftAsExercise, rirFor, SLOT_EXERCISES, type ExerciseInfo, type SlotId } from './library';
+import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type ExerciseInfo, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
@@ -1017,6 +1017,8 @@ function GymDay({
   const [addedMoreFor, setAddedMoreFor] = useState<string | null>(null);
   // "Keep {lift} in your next sessions?" after a pick from the picker (never for a kept lift at start)
   const [keepAsk, setKeepAsk] = useState<string | null>(null);
+  // The barbell tier note before a first-ever add on a caution or refer day (lift-library.md §3.3)
+  const [tierNoteFor, setTierNoteFor] = useState<{ id: string; opts: { addEquipment?: boolean; rackSafeties?: boolean } } | null>(null);
   // The "Stop adding this" toast's Undo: the kept row it removed, while that toast is the one up
   const stopKeepToastFor = useRef<{ seq: number; row: KeptLiftRow; id: string } | null>(null);
   // Task QW: the cover's row of finished lifts, folded (the default) or showing them.
@@ -1918,6 +1920,18 @@ function GymDay({
     if (draftRef.current.added?.some((a) => a.id === id) && !keptRowFor(db, id)) setKeepAsk(id);
     else if (keptRowFor(db, id)) update((d) => updateAdded(d, id, (a) => ({ ...a, kept: true as const })));
   };
+  // A lift with a tier note (the barbell compounds), never done before, on a caution or refer day:
+  // its note first, with Add it or Pick another (lift-library.md §3.3). Tier none, a lift done
+  // before, or no note: added at once.
+  const pickWithNote = (id: string, opts: { addEquipment?: boolean; rackSafeties?: boolean }) => {
+    const tier = readiness?.tier;
+    if (liftInfo(id)?.tierNote && (tier === 'caution' || tier === 'refer') && !last[id]) {
+      setLiftPickerOpen(false);
+      setTierNoteFor({ id, opts });
+      return;
+    }
+    addPicked(id, opts);
+  };
   // "Keep it": the lift is kept for later sessions (App 2's store), and today's card says Kept
   const keepPicked = (id: string) => {
     setKeepAsk(null);
@@ -2335,9 +2349,58 @@ function GymDay({
           hide={inSessionIds(draft)}
           gymName={gym?.name ?? null}
           onClose={() => setLiftPickerOpen(false)}
-          onPick={(id, opts) => addPicked(id, opts)}
+          onPick={(id, opts) => pickWithNote(id, opts ?? {})}
         />
       ) : null}
+      <AdaptiveSheet
+        open={tierNoteFor !== null}
+        onClose={() => setTierNoteFor(null)}
+        cover="bottom"
+        inner="side"
+        title={tierNoteFor ? fmt('tierNote.barbell.title', { lift: liftAsExercise(tierNoteFor.id)?.name ?? tierNoteFor.id }) : ''}
+        testID="tier-note"
+      >
+        {tierNoteFor ? (
+          <View testID="tier-note-body" style={{ gap: 12 }}>
+            <Text style={[body, { color: t.text }]}>{copy['tierNote.barbell.body']}</Text>
+            {readiness?.tier === 'refer' ? (
+              <Text testID="tier-note-refer" style={[body, { color: t.text }]}>
+                {copy['tierNote.barbell.refer']}
+              </Text>
+            ) : null}
+            <Text style={[body, { color: t.text }]}>{copy['tierNote.barbell.breath']}</Text>
+            {(() => {
+              const add = (
+                <GymButton
+                  key="add"
+                  testID="tier-note-add"
+                  primary={readiness?.tier !== 'refer'}
+                  label={copy['tierNote.barbell.add']}
+                  onPress={() => {
+                    const p = tierNoteFor;
+                    setTierNoteFor(null);
+                    addPicked(p.id, p.opts);
+                  }}
+                />
+              );
+              const other = (
+                <GymButton
+                  key="other"
+                  testID="tier-note-other"
+                  primary={readiness?.tier === 'refer'}
+                  label={copy['tierNote.barbell.other']}
+                  onPress={() => {
+                    setTierNoteFor(null);
+                    setLiftPickerOpen(true);
+                  }}
+                />
+              );
+              // Refer: Pick another first in focus order (§3.3)
+              return readiness?.tier === 'refer' ? [other, add] : [add, other];
+            })()}
+          </View>
+        ) : null}
+      </AdaptiveSheet>
       <AdaptiveSheet
         open={keepAsk !== null}
         onClose={() => setKeepAsk(null)}
@@ -3931,6 +3994,10 @@ function MachineCard({
           {firstTimeLine(variantId, (swap ?? e).repRange)}
         </Muted>
       )}
+      {/* A barbell lift never done before: start with the empty bar (lift library §3.2, copy deck) */}
+      {!last && liftInfo(variantId)?.equipmentFamily.includes('barbell') ? (
+        <Muted testID={`first-bar-${e.id}`}>{copy['lift.firstTime.start']}</Muted>
+      ) : null}
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true, lastForm)}>
           {lastLine(last, variantId, atGym, false, lastForm)}
