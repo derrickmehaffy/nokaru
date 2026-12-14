@@ -101,7 +101,7 @@ The server has no push channel, and there's no open session to send a command to
   - **Counted from `exercises`, not only `queue`** (App 1 and the PM, on #790). A working set is left when it is undone and not a warm-up. That covers a lift the phone holds out of `queue`, such as an added barbell lift waiting for its tier note on a caution or refer day, which the phone would refuse to finish over. Sets in the projected `queue` count too, so a set put back by an undo counts again. Not counted:
     - a lift flagged `skipped` or `notSetUp` on the phone, unless a voice skip took it out (below);
     - a set a pending `set_done` ticks;
-    - an added lift whose `add_lift` has an undo.
+    - an added lift whose latest `add_lift` has an undo, while none of its sets is done. Once a set is ticked (a warm-up too), the phone refuses that undo, so the lift still counts (App 1 on #793). A later add puts the lift back, so it counts again (Security on #793).
   - **Skipped by voice still counts as left** (QA 3). The undone working sets of a lift that a voice `skip_lift` took out are counted. That covers every `skip_lift` in this session, from any grant, pending or applied, and not undone. Otherwise an agent could skip each remaining lift and then end, which is the early end this refusal keeps on the phone, and it would make the skips permanent. After a voice skip, the workout is ended on the phone.
   - This lifts only when the phone can undo a voice finish (Recent changes reopens today's session). That would be its own contract change.
 - **With no working set left,** without `confirm: true`, it answers `needs_confirmation`: "You've done every set. End the workout?" With `confirm: true`, it appends `finish`.
@@ -214,7 +214,7 @@ The server has no push channel, and there's no open session to send a command to
   - `projectLive` with `skip_lift` (removes the lift's queued sets), `set_weight` (overrides undone working weights; warm-ups unchanged) and `finish` (closed).
 - **Each tool:**
   - refused without `accepts` ("Update Nokaru"), with nothing stored;
-  - `end_workout` refused `sets_left` while any working set is left, warm-ups aside, counting the sets of voice-skipped lifts (skip each remaining lift, then end: `sets_left`, nothing stored) and of a lift held out of `queue` (an added lift in `exercises` only: `sets_left`); a lift `skipped` or `notSetUp` on the phone, a set a pending `set_done` ticks, and an undone add don't count; with none left, without `confirm` it's `needs_confirmation`; nothing stored either way;
+  - `end_workout` refused `sets_left` while any working set is left, warm-ups aside, counting the sets of voice-skipped lifts (skip each remaining lift, then end: `sets_left`, nothing stored) and of a lift held out of `queue` (an added lift in `exercises` only: `sets_left`); a lift `skipped` or `notSetUp` on the phone, a set a pending `set_done` ticks, and an undone add with nothing ticked don't count (one with a done set, or added again, does); with none left, without `confirm` it's `needs_confirmation`; nothing stored either way;
   - `skip_lift` without `confirm` always `needs_confirmation`, with nothing stored; `undo_last` after a skip reverts it, under the same conditions as a set;
   - `set_next_weight`'s plausibility edges;
   - `add_lift` refusing each case in §7, including `add_on_phone` for every catalogue lift that needs rack safeties or has a tier note;

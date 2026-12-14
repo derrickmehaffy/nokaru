@@ -717,17 +717,23 @@ function voiceSkipped(view: View): Set<string> {
  * the snapshot's `exercises` lists. That covers a lift the phone holds out of `queue` (an added
  * barbell lift waiting on its tier note, App 1 on #790) and a lift a voice skip took out, so "skip
  * each lift, then end" still has sets left. Left out: a lift the phone skipped or can't set up
- * (`skipped`, `notSetUp`), a set a pending `set_done` ticks, and an added lift whose add has an undo.
+ * (`skipped`, `notSetUp`), a set a pending `set_done` ticks, and an added lift whose latest add has
+ * an undo, while none of its sets is done.
  */
 function workingSetsLeft(view: View): number {
   const key = (exerciseId: string, setIndex: number) => `${exerciseId}#${setIndex}`;
   const left = new Set(view.queue.filter((r) => !detailOf(view.snapshot, r).warmup).map((r) => key(r.exerciseId, r.setIndex)));
   const undone = undoneIn(view.rows);
   const ticked = new Set(view.pending.filter((r) => r.kind === 'set_done' && r.exerciseId && r.setIndex !== null).map((r) => key(r.exerciseId as string, Number(r.setIndex))));
-  const unadded = new Set(view.rows.filter((r) => r.kind === 'add_lift' && r.addExercise && undone.has(r.clientId)).map((r) => r.addExercise as string));
+  // An added lift stops counting only when its latest add has an undo (a later add puts it back,
+  // Security on #793) and nothing of it is ticked: the phone refuses that undo once any set, warm-ups
+  // included, is done (App 1 on #793)
+  const latestAdd = new Map<string, CommandRow>();
+  for (const r of view.rows) if (r.kind === 'add_lift' && r.addExercise && r.status !== 'refused') latestAdd.set(r.addExercise, r);
+  const unadded = new Set([...latestAdd].filter(([, r]) => undone.has(r.clientId)).map(([id]) => id));
   const voiceSkips = voiceSkipped(view);
   for (const ex of view.snapshot.exercises) {
-    if (unadded.has(ex.exerciseId)) continue;
+    if (unadded.has(ex.exerciseId) && !ex.sets.some((x) => x.done)) continue;
     if ((ex.skipped || ex.notSetUp) && !voiceSkips.has(ex.exerciseId)) continue;
     for (const set of ex.sets) {
       const k = key(ex.exerciseId, set.setIndex);

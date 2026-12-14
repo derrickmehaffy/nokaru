@@ -166,6 +166,37 @@ describe('end_workout (§4)', () => {
     expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
   });
 
+  it.each([
+    ['a working set', 1],
+    ['only its warm-up', 0],
+  ])('an undone add still counts once %s of the lift is done: the phone refuses that undo (App 1 on #793)', async (_what, doneIndex) => {
+    const { u, g, s } = await inWorkout(`Dot Doneset ${doneIndex}`, { queue: [], current: null, next: null, exercises: ALL_DONE });
+    expect((await said(g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: ADDABLE[11] })).status).toBe('saved');
+    const [add] = await commandsOf(u);
+    expect((await mark(u, add.clientId, { status: 'applied' })).status).toBe(200);
+    const lift = undoneLift(ADDABLE[11], { added: true });
+    lift.sets[doneIndex] = { ...lift.sets[doneIndex], done: true };
+    expect((await put(u, { ...s, version: 1, exercises: [...ALL_DONE, lift], added: 1 })).status).toBe(200);
+    const left = doneIndex === 0 ? 3 : 2;
+    expect((await said(g.raw, 'undo_last', { clientId: randomUUID() })).undid).toBe(add.clientId);
+    const end = await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true });
+    expect(end.status).toBe('sets_left');
+    expect(end.setsLeft).toBe(left);
+  });
+
+  it('a lift added again after an undone add counts (Security on #793)', async () => {
+    const { u, g, s } = await inWorkout('Ria Readded', { queue: [], current: null, next: null, exercises: ALL_DONE });
+    const id = ADDABLE[12];
+    expect((await said(g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: id })).status).toBe('saved');
+    expect((await said(g.raw, 'undo_last', { clientId: randomUUID() })).status).toBe('saved');
+    for (const c of await commandsOf(u)) expect((await mark(u, c.clientId, { status: 'applied' })).status).toBe(200);
+    expect((await said(g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: id })).status).toBe('saved');
+    const again = (await commandsOf(u)).at(-1)!;
+    expect((await mark(u, again.clientId, { status: 'applied' })).status).toBe(200);
+    expect((await put(u, { ...s, version: 1, exercises: [...ALL_DONE, undoneLift(id, { added: true })], added: 1 })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true })).setsLeft).toBe(3);
+  });
+
   it('with no working set left: asked first, then finish; every later tool answers ended', async () => {
     const { u, g, s } = await inWorkout('Fin Finished', { queue: [], current: null, next: null, exercises: ALL_DONE });
     const ask = await said(g.raw, 'end_workout', { clientId: randomUUID() });
