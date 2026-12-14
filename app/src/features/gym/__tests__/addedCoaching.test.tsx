@@ -147,6 +147,9 @@ describe('first time with a bar', () => {
     await openDay();
     await fireEvent.press(screen.getByTestId(`row-${DEADLIFT}`));
     expect(screen.getByTestId(`first-bar-${DEADLIFT}`)).toHaveTextContent(copy['lift.firstTime.start']);
+    // Read first, before how to pick a weight (QA 1 on #789)
+    const lines = screen.getAllByTestId(new RegExp(`^first-(bar|time)-${DEADLIFT}$`)).map((n) => n.props.testID);
+    expect(lines).toEqual([`first-bar-${DEADLIFT}`, `first-time-${DEADLIFT}`]);
     expect(screen.getByTestId(`name-${DEADLIFT}`)).toHaveTextContent(deadliftName);
     await fireEvent.press(screen.getByTestId('row-db-row'));
     expect(screen.queryByTestId('first-bar-db-row')).toBeNull();

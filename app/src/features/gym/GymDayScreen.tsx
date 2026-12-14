@@ -4031,6 +4031,10 @@ function MachineCard({
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
       {badge ? <Muted testID={`badge-${e.id}`}>{badge}</Muted> : null}
       <Muted>{target}</Muted>
+      {/* A barbell lift never done before: start with the empty bar (lift library §3.2, copy deck), read first (QA 1 on #789) */}
+      {!last && liftInfo(variantId)?.equipmentFamily.includes('barbell') ? (
+        <Muted testID={`first-bar-${e.id}`}>{copy['lift.firstTime.start']}</Muted>
+      ) : null}
       {/* A first time says how to pick a weight with the plan, not behind How to set up (which
           now starts closed, task COVER). */}
       {/* By the exercise's load, the same words as the plan preview (firstTimeLine, PM). */}
@@ -4039,10 +4043,6 @@ function MachineCard({
           {firstTimeLine(variantId, (swap ?? e).repRange)}
         </Muted>
       )}
-      {/* A barbell lift never done before: start with the empty bar (lift library §3.2, copy deck) */}
-      {!last && liftInfo(variantId)?.equipmentFamily.includes('barbell') ? (
-        <Muted testID={`first-bar-${e.id}`}>{copy['lift.firstTime.start']}</Muted>
-      ) : null}
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true, lastForm)}>
           {lastLine(last, variantId, atGym, false, lastForm)}
