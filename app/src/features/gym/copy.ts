@@ -749,6 +749,21 @@ export const copy = {
   'live.held': 'Voice logging is on your other session',
   // App copy, new for sign-off: appended to a voice-logged set's spoken label.
   'live.byVoice.a11y': ', logged by voice',
+  // Voice control part 2 (docs/contracts/mcp-voice-control.md).
+  // App copy, new for sign-off: the toast after a voice skip_lift (§5), with Undo, "Leg press skipped by voice".
+  'live.skipped': '{name} skipped by voice',
+  // App copy, new for sign-off: the same toast when one poll skipped more than one lift.
+  'live.skipped.many': '{n} lifts skipped by voice',
+  // App copy, new for sign-off: next to a lift's weight after a voice set_weight, until its next set is ticked (§6).
+  'live.changedWeight': 'Changed by Claude',
+  // App copy, new for sign-off: the Move tab's card after "start my workout" by voice (§3). Nothing starts without its button.
+  'live.start.ask': 'Claude asked to start your workout. Start?',
+  // App copy, new for sign-off: the same card when the ask was to repeat the last workout.
+  'live.start.askRepeat': 'Claude asked to repeat your last workout. Start?',
+  // App copy, new for sign-off: the card's button (then the normal Start, readiness check included).
+  'live.start.go': 'Start',
+  // App copy, new for sign-off: the card's dismiss link (the request is deleted).
+  'live.start.dismiss': 'Not now',
 
   // "Log as planned" on the "Rest done" notification (gym-extras.md §3, B).
   // App copy, new for sign-off: the notification's action button.

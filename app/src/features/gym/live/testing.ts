@@ -50,6 +50,34 @@ export function undoCmd(n: number, undoes: string, o: Partial<LiveCommand> = {})
   return { clientId: uuid(n), sessionClientId: SESSION, kind: 'undo', expectedSet: null, reps: null, weight: null, unit: null, undoes, at: new Date(T0 + 10 * 60_000).toISOString(), ...o };
 }
 
+const base = (n: number, kind: LiveCommand['kind']) => ({
+  clientId: uuid(n),
+  sessionClientId: SESSION,
+  kind,
+  expectedSet: null,
+  reps: null,
+  weight: null,
+  unit: null,
+  undoes: null,
+  at: new Date(T0 + 10 * 60_000).toISOString(),
+});
+/** skip_lift for the lift the snapshot named current (mcp-voice-control.md §5). */
+export function skipCmd(n: number, expectedExercise: string, o: Partial<LiveCommand> = {}): LiveCommand {
+  return { ...base(n, 'skip_lift'), expectedExercise, ...o } as LiveCommand;
+}
+/** set_weight for the current lift (§6). */
+export function setWeightCmd(n: number, expectedExercise: string, weight: number, unit: 'lb' | 'kg' = 'lb', o: Partial<LiveCommand> = {}): LiveCommand {
+  return { ...base(n, 'set_weight'), expectedExercise, weight, unit, ...o } as LiveCommand;
+}
+/** add_lift of a catalogue lift (§7). */
+export function addLiftCmd(n: number, addExercise: string, o: Partial<LiveCommand> = {}): LiveCommand {
+  return { ...base(n, 'add_lift'), addExercise, ...o } as LiveCommand;
+}
+/** finish (§4). */
+export function finishCmd(n: number, o: Partial<LiveCommand> = {}): LiveCommand {
+  return { ...base(n, 'finish'), ...o } as LiveCommand;
+}
+
 interface StoredCommand {
   command: unknown;
   sessionClientId: string;

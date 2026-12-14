@@ -160,9 +160,6 @@ export function currentLift(d: GymDraft): LiftKey | null {
   return liveQueue(d, true)[0]?.slot ?? null;
 }
 
-/** Whether a working set (not a warm-up) of the lift is done. */
-const workingDone = (sets: readonly DraftSet[]) => sets.some((s) => s.done && !s.warmup);
-
 /** What one command did: the draft after it, its result, and what an undo of it needs. */
 interface Step {
   draft: GymDraft;
@@ -216,13 +213,17 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   return { draft: next, result: applied, tick: { slot, ref: liveRef(d, slot, row), before, after, ...(starts ? { restEndAt: rest.endAt } : {}) } };
 }
 
-/** skip_lift (§5): what Skip does for the current lift, before any working set of it is done. */
+/**
+ * skip_lift (§5): what Skip does for the current lift, before any set of it is done. The server allows
+ * it after warm-ups only; the phone doesn't, as its own Skip (skipForSession) doesn't: a skipped lift
+ * saves none of its sets, so a done warm-up would be lost. Once a working set is logged, the phone
+ * offers only Wait and Do later.
+ */
 function applySkip(d: GymDraft, c: LiveCommand): Step {
   const key = currentLift(d);
   if (key === null || liftExerciseId(d, key) !== c.expectedExercise) return { draft: d, result: refused('changed') };
   const x = liftOf(d, key)!;
-  // Once a working set is logged, the phone offers only Wait and Do later
-  if (workingDone(x.sets)) return { draft: d, result: refused('changed') };
+  if (x.sets.some((s) => s.done)) return { draft: d, result: refused('changed') };
   if (isSlotKey(key)) {
     const next = skipForSession(d, key);
     if (next === d) return { draft: d, result: refused('changed') };
