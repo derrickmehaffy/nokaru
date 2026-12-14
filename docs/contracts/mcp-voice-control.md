@@ -124,7 +124,7 @@ The server has no push channel, and there's no open session to send a command to
 - **Not after a working set** (App 1: once a set is logged, the phone offers only Wait and Do later). If the projection shows a done working set for the current lift, the tool answers `already_logged` and writes nothing: "You've logged a set of leg press, so it stays in today's workout. I can move it to later." Warm-ups don't count. Before any working set, skip is fine.
 - **On the phone,** a `skip_lift` whose lift isn't the current one any more, or now has a done working set, is refused `changed`. The sets not done stay unticked, and End workout counts them as left.
 - **Projection:** every queued set of that lift is taken out.
-- **Undoable** (Security on #778). `undo_last` reverts this grant's newest `set_done`, `skip_lift` or `add_lift` (§7). The rules for a set apply unchanged: same grant, under 10 minutes, open session, one level, and never one the phone refused. The phone un-skips the lift (`skipAddedLift(off)`, or the slot's skip cleared), only if no set of it was ticked since, and only if the lift isn't in the session again under another entry (re-added by `add_lift` or on the phone); otherwise `changed`. So an undone skip never makes two entries (QA 3). On the server, an `add_lift` of a lift that a voice skip took out answers "That's already in today's workout". In the projection, the undo puts the skipped lift's sets back at the front, in their old order, leaving out any already queued. `projectLive` keeps what each skip removed, as it does for ticked sets.
+- **Undoable** (Security on #778). `undo_last` reverts this grant's newest `set_done`, `skip_lift` or `add_lift` (§7) that is pending or applied. One the phone refused is skipped, so it falls back to the newest that wasn't refused, as for sets today (QA 3). The rules for a set apply unchanged: same grant, under 10 minutes, open session, one level, and never one the phone refused. The phone un-skips the lift (`skipAddedLift(off)`, or the slot's skip cleared), only if no set of it was ticked since, and only if the lift isn't in the session again under another entry (re-added by `add_lift` or on the phone); otherwise `changed`. So an undone skip never makes two entries (QA 3). On the server, an `add_lift` of a lift that a voice skip took out answers "That's already in today's workout". In the projection, the undo puts the skipped lift's sets back at the front, in their old order, leaving out any already queued. `projectLive` keeps what each skip removed, as it does for ticked sets.
 
 ## 6. `set_next_weight`
 
@@ -168,7 +168,8 @@ The server has no push channel, and there's no open session to send a command to
   - an id not in the catalogue;
   - a ninth added lift (`MAX_ADDED_LIFTS` is 8);
   - "Add a lift" off on this phone (`canAddLift`, or app-config `liftLibrary` not true). A kept lift that this gym's equipment can't do is added with `notSetUp`, as on the phone.
-- **Undoable** (App 1). `undo_last` also reverts this grant's last `add_lift`, under the same rules as a set. The phone removes the lift (`removeAddedLift`) only before any set of it is ticked, the same rule as its ⋯ menu; otherwise it refuses with `changed`. The projection doesn't change, because an add isn't queued until the phone publishes.
+- **Undoable** (App 1). `undo_last` also reverts this grant's last `add_lift`, under the same rules as a set. The phone removes the lift (`removeAddedLift`) only before any set of it is ticked, the same rule as its ⋯ menu; otherwise it refuses with `changed`. - **In the projection** (QA 3): an undo of an add takes every queued set of that lift out, so once the phone has published the added lift, the undo drops it at once. Before that, there's nothing to take out.
+- **Add, undo, add again** (QA 3): an `add_lift` that has an undo (pending or applied) no longer counts as "already pending", so the lift can be added again.
 - **Projection:** an added lift isn't queued until the phone publishes. The answer says: "Added lat pulldown. It's at the end of today's workout once your phone catches up."
 
 ## 8. Shared, caps, audit
@@ -234,7 +235,7 @@ The server has no push channel, and there's no open session to send a command to
   - `add_lift` refused for a safeties-gated or tier-note lift;
   - a `set_done` refused when the `set_weight` it took its weight from was refused;
   - an undone skip, and its refusal after a tick or after the lift was re-added (never two entries);
-  - an undone add, and its refusal after a tick;
+  - an undone add, and its refusal after a tick; the projection drops a published added lift on its undo; add, undo, add again is accepted; `undo_last` after a refused add falls back to the newest command that wasn't refused;
   - `add_lift` refused for each of the phone's own checks in §7;
   - "Changed by Claude" on the card until the next tick;
   - the Start card starts nothing without a tap.
