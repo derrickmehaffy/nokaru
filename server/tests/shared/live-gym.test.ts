@@ -130,7 +130,7 @@ describe('projectLive (§5): the queue only, never the gym day’s order', () =>
   });
 
   it('an empty queue: no current set, and do_later is a no-op', () => {
-    expect(projectLive({ queue: [] }, [later(1)])).toEqual({ queue: [], current: null });
+    expect(projectLive({ queue: [] }, [later(1)])).toMatchObject({ queue: [], current: null, closed: false });
   });
 });
 
