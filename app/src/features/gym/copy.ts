@@ -699,6 +699,8 @@ export const copy = {
   // App copy, new for sign-off: its buttons. Keep it today does the lift; Skip it today skips it for today only.
   'tierNote.kept.keep': 'Keep it today',
   'tierNote.kept.skip': 'Skip it today',
+  // App copy, new for sign-off: the toast after Skip it today, with Undo (QA 1 on #790).
+  'tierNote.kept.skipped': '{lift} skipped for today.',
   'lift.added.badge': 'Added',
   'lift.added.kept.badge': 'Kept',
   'lift.menu.removeToday': 'Remove from today',
