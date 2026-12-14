@@ -64,10 +64,13 @@ const NEW = { requirements: { 'test-hinge-lift': [['dumbbells', {}]] }, maps: { 
 const CORE = { requirements: { 'dead-bug': [] }, maps: { 'dead-bug': { primary: ['core'], secondary: [] } } };
 
 describe('the lift catalogue (generator)', () => {
-  it('today’s fixture has no catalogue: an empty catalog, and the lookups answer nothing', () => {
-    expect(EXERCISE_LIBRARY.catalog).toEqual([]);
-    expect(catalogEntry('leg-press')).toBeNull();
-    expect(isCatalogLift('leg-press')).toBe(false);
+  it('today’s fixture: the 124-lift catalogue, with refs, derived loads and the barbell tier note', () => {
+    expect(EXERCISE_LIBRARY.catalog).toHaveLength(124);
+    expect(catalogEntry('leg-press')).toMatchObject({ id: 'leg-press', bodyArea: 'legs', load: 'external' });
+    expect(isCatalogLift('leg-press')).toBe(true);
+    expect(isCatalogLift('plank')).toBe(false); // timed holds stay out: a set has reps
+    expect(catalogEntry('pullup')).toMatchObject({ load: 'bodyweight' });
+    expect(catalogEntry('barbell-back-squat')).toMatchObject({ tierNote: 'tierNotes.barbell-compound' });
     expect(BODY_AREAS).toEqual(['legs', 'glutes-hips', 'chest', 'back', 'shoulders', 'arms', 'core']);
     // Unchanged for the plan's lifts
     expect(exerciseLoad('leg-press')).toBe('external');

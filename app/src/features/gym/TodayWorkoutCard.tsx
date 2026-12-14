@@ -45,7 +45,7 @@ import { sessionTitle } from './sessionTitle';
 import { draftOpen, estimateMinutes, previewPlan, zeroLoad, type Preview } from './preview';
 import { RecoveryLine, recoveryLineShows, recoveryLineText, workingSetDoneOn, type ShownHint } from './RecoveryLine';
 import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
-import { exerciseInfo } from './library';
+import { liftName } from './library';
 import { useProfileToday } from './profileDate';
 import { holdsIncrease, isCleared, useReadiness } from './readiness';
 import { MIN_TARGET } from './ui';
@@ -89,7 +89,7 @@ export function nextLine({ draft }: Preview): NextLine {
   const named = nameable.slice(0, NAMED_LIFTS).map((slot) => {
     const x = draft.exercises[slot];
     const variantId = x.exercise ?? slot;
-    const info = exerciseInfo(variantId)?.name ?? variantId;
+    const info = liftName(variantId);
     const weighted = exerciseLoad(variantId) === 'external' && x.weightText.trim() !== '';
     if (!weighted) return { shown: info, said: info, unit: null };
     const w = parseWeight(x.weightText);
