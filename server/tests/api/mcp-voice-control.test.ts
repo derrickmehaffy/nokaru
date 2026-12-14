@@ -197,6 +197,78 @@ describe('end_workout (§4)', () => {
     expect((await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true })).setsLeft).toBe(3);
   });
 
+  it('skips the phone applied still count after it stops listing the lifts (QA 3 on #793)', async () => {
+    const { u, g, s } = await inWorkout('Ava Applied');
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    // Kept on the rows, never read by the phone
+    expect((await commandsOf(u)).map((c) => c.skippedSets)).toEqual([[1, 2], [4, 5]]);
+    const read = await pendingOf(u, s.sessionClientId);
+    expect(read).toHaveLength(2);
+    for (const c of read) expect(c).not.toHaveProperty('skippedSets');
+    for (const c of await commandsOf(u)) expect((await mark(u, c.clientId, { status: 'applied' })).status).toBe(200);
+    // The phone dropped both skipped slots from the snapshot
+    expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: [] })).status).toBe(200);
+    const end = await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true });
+    expect(end.status).toBe('sets_left');
+    expect(end.setsLeft).toBe(4);
+  });
+
+  it('an undone applied skip no longer counts its kept sets', async () => {
+    const { u, g, s } = await inWorkout('Ugo Undoskip', { queue: [ref('leg-press', 1), ref('leg-press', 2)], next: null, exercises: [snap().exercises[0], ALL_DONE[1]] });
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [skip] = await commandsOf(u);
+    expect((await mark(u, skip.clientId, { status: 'applied' })).status).toBe(200);
+    expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: [ALL_DONE[1]] })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).setsLeft).toBe(2);
+    expect((await said(g.raw, 'undo_last', { clientId: randomUUID() })).undid).toBe(skip.clientId);
+    const undo = (await commandsOf(u)).at(-1)!;
+    expect((await mark(u, undo.clientId, { status: 'applied' })).status).toBe(200);
+    // The phone put leg press back, then the user skipped it on the phone (a phone skip unlists the
+    // slot): the undone voice skip's kept sets don't hold the end
+    expect((await put(u, { ...s, version: 2, current: null, next: null, queue: [], exercises: [ALL_DONE[1]] })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
+  });
+
+  it('a skip the phone refused never counts its kept sets', async () => {
+    const { u, g, s } = await inWorkout('Rhi Refusedskip');
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [skip] = await commandsOf(u);
+    expect((await mark(u, skip.clientId, { status: 'refused', refusal: 'changed' })).status).toBe(200);
+    // Counted once, from the snapshot
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true })).setsLeft).toBe(4);
+    // Done on the phone since: the refused skip's kept sets don't hold the end
+    expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: ALL_DONE })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
+  });
+
+  it('an Undo on the phone’s skip toast: the lift is back, counted once; once its sets are done, nothing is left', async () => {
+    const { u, g, s } = await inWorkout('Tom Toastundo', { queue: [ref('leg-press', 1), ref('leg-press', 2)], next: null, exercises: [snap().exercises[0], ALL_DONE[1]] });
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [skip] = await commandsOf(u);
+    expect((await mark(u, skip.clientId, { status: 'applied' })).status).toBe(200);
+    // The phone undid it locally: leg press is back with its sets, which the server never hears about
+    expect((await put(u, { ...s, version: 1, queue: [ref('leg-press', 1), ref('leg-press', 2)], exercises: [snap().exercises[0], ALL_DONE[1]] })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).setsLeft).toBe(2);
+    // Then done on the phone: the kept sets stop counting
+    expect((await put(u, { ...s, version: 2, current: null, next: null, queue: [], exercises: ALL_DONE })).status).toBe(200);
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
+  });
+
+  it('kept sets are bounded whole set indexes; anything else on the row is ignored', async () => {
+    const { u, g, s } = await inWorkout('Bo Bounded', { queue: [ref('leg-press', 1), ref('leg-press', 2)], next: null, exercises: [snap().exercises[0], ALL_DONE[1]] });
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [skip] = await commandsOf(u);
+    expect(skip.skippedSets).toEqual([1, 2]);
+    await q(LIVE_COMMAND).update({ where: { id: skip.id }, data: { skippedSets: ['1', -1, 20, 1.5, null, { x: 1 }, 2] } });
+    expect((await mark(u, skip.clientId, { status: 'applied' })).status).toBe(200);
+    expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: [ALL_DONE[1]] })).status).toBe(200);
+    // Only set 2 is a valid kept index
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).setsLeft).toBe(1);
+    await q(LIVE_COMMAND).update({ where: { id: skip.id }, data: { skippedSets: 'leg-press' } });
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
+  });
+
   it('with no working set left: asked first, then finish; every later tool answers ended', async () => {
     const { u, g, s } = await inWorkout('Fin Finished', { queue: [], current: null, next: null, exercises: ALL_DONE });
     const ask = await said(g.raw, 'end_workout', { clientId: randomUUID() });

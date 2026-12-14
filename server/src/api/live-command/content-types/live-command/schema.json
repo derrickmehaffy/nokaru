@@ -92,6 +92,9 @@
       "type": "string",
       "maxLength": 36
     },
+    "skippedSets": {
+      "type": "json"
+    },
     "at": {
       "type": "datetime",
       "required": true

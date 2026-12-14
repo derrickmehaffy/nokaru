@@ -5,7 +5,7 @@ import { accessAllowed, type AccessGrant } from '../plugins/end-users-mcp/server
 import { EXERCISE_LIBRARY } from '../shared/gym/library';
 import { SLOTS } from '../shared/gym/equipment';
 import { isCatalogLift } from '../shared/gym/library';
-import { LIVE_MAX_ADDED, LIVE_STALE_MS, LiveCommand, LiveSnapshot, implausibleSet, projectLive, voiceAddGated, type LiveAccept, type LiveSetRef, type ProjectedCommand } from '../shared/gym/live';
+import { LIVE_MAX_ADDED, LIVE_MAX_SETS_PER_EXERCISE, LIVE_STALE_MS, LiveCommand, LiveSnapshot, implausibleSet, projectLive, voiceAddGated, type LiveAccept, type LiveSetRef, type ProjectedCommand } from '../shared/gym/live';
 import { LIVE_COMMAND, LIVE_SESSION, LIVE_START, allows, connectorOf, effectiveAreas, levelNeededFor, type Level } from './mcp-areas';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 
@@ -164,6 +164,8 @@ type CommandRow = {
   expectedExercise: string | null;
   addExercise: string | null;
   weightOf: string | null;
+  /** mcp-voice-control.md §4: a `skip_lift`'s undone working sets when it was appended. Server-only. */
+  skippedSets?: unknown;
   at: string | Date;
   status: 'pending' | 'applied' | 'refused';
   refusal: string | null;
@@ -480,6 +482,8 @@ type NewCommand = {
   expectedExercise?: string;
   addExercise?: string;
   weightOf?: string;
+  /** `skip_lift` only: the lift's undone working sets now, kept on the row (never sent to the phone). */
+  skippedSets?: number[];
 };
 
 /** Which tool appended each kind of command: the change row's `tool` (§8a; mcp-voice-control.md §8). */
@@ -533,6 +537,7 @@ async function append(strapi: Core.Strapi, grant: AccessGrant, view: View, clien
       expectedExercise: c.expectedExercise ?? null,
       addExercise: c.addExercise ?? null,
       weightOf: c.weightOf ?? null,
+      ...(cmd.skippedSets ? { skippedSets: cmd.skippedSets } : {}),
       at: now,
       status: 'pending',
       refusal: null,
@@ -712,11 +717,17 @@ function voiceSkipped(view: View): Set<string> {
   return new Set(view.rows.filter((r) => r.kind === 'skip_lift' && r.expectedExercise && !undone.has(r.clientId)).map((r) => r.expectedExercise as string));
 }
 
+/** A skip row's kept set indexes: bounded whole numbers only, at most one lift's worth (§4). */
+function keptSets(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < LIVE_MAX_SETS_PER_EXERCISE).slice(0, LIVE_MAX_SETS_PER_EXERCISE);
+}
+
 /**
  * The working sets left (§4), warm-ups aside: the projected queue's, plus every undone working set
  * the snapshot's `exercises` lists. That covers a lift the phone holds out of `queue` (an added
- * barbell lift waiting on its tier note, App 1 on #790) and a lift a voice skip took out, so "skip
- * each lift, then end" still has sets left. Left out: a lift the phone skipped or can't set up
+ * barbell lift waiting on its tier note, App 1 on #790) and a lift a voice skip took out, pending
+ * or applied (its sets kept on the skip's row), so "skip each lift, then end" still has sets left. Left out: a lift the phone skipped or can't set up
  * (`skipped`, `notSetUp`), a set a pending `set_done` ticks, and an added lift whose latest add has
  * an undo, while none of its sets is done.
  */
@@ -732,6 +743,19 @@ function workingSetsLeft(view: View): number {
   for (const r of view.rows) if (r.kind === 'add_lift' && r.addExercise && r.status !== 'refused') latestAdd.set(r.addExercise, r);
   const unadded = new Set([...latestAdd].filter(([, r]) => undone.has(r.clientId)).map(([id]) => id));
   const voiceSkips = voiceSkipped(view);
+  // A voice skip's sets as they were when it was appended: still left after the phone applies it and
+  // drops the lift from `exercises` (§4, QA 3 on #793), until the skip is undone. Refused skips aren't
+  // in `rows`. A kept set the snapshot now shows done, or a pending set_done ticks, stops counting (an
+  // Undo on the phone's skip toast never reaches the server). Merged by lift and set index, so a lift
+  // that's back is counted once
+  const doneNow = new Set(view.snapshot.exercises.flatMap((e) => e.sets.filter((x) => x.done).map((x) => key(e.exerciseId, x.setIndex))));
+  for (const r of view.rows) {
+    if (r.kind !== 'skip_lift' || !r.expectedExercise || undone.has(r.clientId)) continue;
+    for (const i of keptSets(r.skippedSets)) {
+      const k = key(r.expectedExercise, i);
+      if (!doneNow.has(k) && !ticked.has(k)) left.add(k);
+    }
+  }
   for (const ex of view.snapshot.exercises) {
     if (unadded.has(ex.exerciseId) && !ex.sets.some((x) => x.done)) continue;
     if ((ex.skipped || ex.notSetUp) && !voiceSkips.has(ex.exerciseId)) continue;
@@ -775,7 +799,12 @@ async function skipLift(strapi: Core.Strapi, grant: AccessGrant, input: { client
       return answer(view, 'already_logged', `You’ve logged a set of ${object(current.exerciseId)}, so it stays in today’s workout. I can move it to later.`);
     }
     if (input.confirm !== true) return answer(view, 'needs_confirmation', `Skip ${object(current.exerciseId)} for today? It counts as skipped in your plan.`);
-    await append(strapi, grant, view, input.clientId, { kind: 'skip_lift', expectedExercise: current.exerciseId }, at);
+    // Its undone working sets now, so end_workout still counts them once the phone has applied the
+    // skip and stopped listing the lift (QA 3 on #793)
+    const lift = view.snapshot.exercises.find((e) => e.exerciseId === current.exerciseId);
+    // From the validated snapshot: whole set indexes, at most one lift's worth
+    const skippedSets = keptSets((lift?.sets ?? []).filter((x) => !x.warmup && !x.done).map((x) => x.setIndex));
+    await append(strapi, grant, view, input.clientId, { kind: 'skip_lift', expectedExercise: current.exerciseId, skippedSets }, at);
     const after = (await viewOf(strapi, grant.userId, at)) as View;
     const c = after.current;
     return answer(after, 'saved', join(`Skipped ${object(current.exerciseId)}.`, c ? `Next: ${exercisePhrase(toNext(after, c))}.` : 'That was the last lift.'));
