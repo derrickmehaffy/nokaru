@@ -1104,6 +1104,8 @@ function GymDay({
     canAddLift,
     last,
     onFinish: () => voiceFinish.current(),
+    tier: readiness?.tier ?? null,
+    liveEquipment: gym?.equipment ?? null,
   });
 
   // The toast's Undo: the notification's sets or the voice's, whichever toast is showing (each

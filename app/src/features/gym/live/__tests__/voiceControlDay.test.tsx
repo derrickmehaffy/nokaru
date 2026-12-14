@@ -23,7 +23,9 @@ import { LIVE_OUTBOX_KEY, liveFlushing } from '../outbox';
 import { resetLiveState } from '../session';
 import { createFakeLiveServer, finishCmd, liveDraft, setWeightCmd, skipCmd, T0, uuid, type FakeLiveServer } from '../testing';
 import { SLOTS } from '@nokaru/shared';
-import { toggleSetDone } from '../../draft';
+import { addLift, toggleSetDone } from '../../draft';
+import { stampLiveKeys } from '../snapshot';
+import type { LiveSnapshot } from '@nokaru/shared';
 import type { SlotId } from '../../library';
 
 jest.mock('expo-secure-store', () => ({
@@ -184,5 +186,15 @@ describe('voice control part 2 on the gym day', () => {
     expect(stored().exercises['leg-press'].sets[row].weight).toBe(120);
     await fireEvent.press(screen.getByTestId(`toggle-leg-press-${row}`));
     expect(screen.queryByTestId('weight-by-voice-leg-press')).toBeNull();
+  });
+
+  it('on a caution day, an added barbell lift whose note is unanswered is published but never queued', async () => {
+    setReadiness({ tier: 'caution', date: '2026-12-02', cleared: false, notes: { disease: false, joint: true } });
+    saveDraft(stampLiveKeys(addLift(allDone(liveDraft()), 'barbell-deadlift')));
+    await open();
+    await waitFor(() => expect(puts().length).toBeGreaterThanOrEqual(1));
+    const s = puts()[puts().length - 1] as unknown as LiveSnapshot;
+    expect(s.exercises.some((e) => e.exerciseId === 'barbell-deadlift')).toBe(true);
+    expect(s.queue.some((r) => r.exerciseId === 'barbell-deadlift')).toBe(false);
   });
 });

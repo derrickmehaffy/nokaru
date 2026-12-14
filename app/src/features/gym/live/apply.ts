@@ -17,7 +17,7 @@
  * `session_closed`. While a working set is left it's refused `changed` (the server never sends one
  * then: ending early stays on the phone until a voice finish can be undone).
  */
-import { ClientId, LiveCommand, isCatalogLift, kgToLb, lbToKg, canDo, type WeightUnit } from '@nokaru/shared';
+import { ClientId, LiveCommand, isCatalogLift, kgToLb, lbToKg, canDo, type EquipmentProfileValue, type WeightUnit } from '@nokaru/shared';
 
 import {
   activeSlot,
@@ -45,13 +45,13 @@ import {
 } from '../draft';
 import type { LastWeight } from '../data';
 import { liftInfo } from '../library';
-import { safetiesGated } from '../liftPicker';
+import { gateEquipment, safetiesGated } from '../liftPicker';
 import { MAX_WEIGHT, weightStep } from '../plan';
 import { platesPerSide } from '../plates';
 import { skipForSession } from '../swap';
 import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
-import { convertWeight, findLiveSet, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
+import { convertWeight, findLiveSet, heldLifts, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
 
 export interface ApplyContext {
   /** The app clock now: doneAt is never later. */
@@ -66,6 +66,14 @@ export interface ApplyContext {
   canAddLift?: boolean;
   /** Last time's weights, for an added lift's pre-fill (addLift's `last`, as the picker passes it). */
   last?: Record<string, LastWeight>;
+  /** Today's readiness tier: a held lift (heldLifts) can't be named by a command. */
+  tier?: string | null;
+  /**
+   * The session's gym as it is now (its row's equipment; null when there's no row). The safeties gate
+   * reads it as the picker does (gateEquipment, #785/#789): a downgrade since Start applies at once,
+   * a gone gym fails closed.
+   */
+  liveEquipment?: EquipmentProfileValue | null;
 }
 
 export interface ApplyOutcome {
@@ -156,9 +164,11 @@ const withLive = (d: GymDraft, live: LiveDraft): GymDraft => ({ ...d, live });
 const platesFor = (ctx: ApplyContext, key: LiftKey) => (isSlotKey(key) ? (ctx.platesOf?.(key) ?? null) : null);
 
 /** The lift the gym day has up now, as the snapshot's `current` names it (its queue's first set). */
-export function currentLift(d: GymDraft): LiftKey | null {
-  return liveQueue(d, true)[0]?.slot ?? null;
+export function currentLift(d: GymDraft, held: ReadonlySet<string> = new Set()): LiftKey | null {
+  return liveQueue(d, true, held)[0]?.slot ?? null;
 }
+
+const heldOf = (d: GymDraft, ctx: ApplyContext) => heldLifts(d, ctx.tier);
 
 /** What one command did: the draft after it, its result, and what an undo of it needs. */
 interface Step {
@@ -174,7 +184,7 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   // A set that took its weight from a `set_weight` the phone refused: refused too (§6), so the phone
   // never logs a weight that was never on the card.
   if (c.weightOf !== undefined && d.live?.results?.[c.weightOf]?.status !== 'applied') return { draft: d, result: refused('changed') };
-  const at = findLiveSet(d, c.expectedSet!);
+  const at = findLiveSet(d, c.expectedSet!, heldOf(d, ctx));
   if (!at) return { draft: d, result: refused('changed') };
   const { slot, row } = at;
   const x = liftOf(d, slot)!;
@@ -219,8 +229,8 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
  * saves none of its sets, so a done warm-up would be lost. Once a working set is logged, the phone
  * offers only Wait and Do later.
  */
-function applySkip(d: GymDraft, c: LiveCommand): Step {
-  const key = currentLift(d);
+function applySkip(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
+  const key = currentLift(d, heldOf(d, ctx));
   if (key === null || liftExerciseId(d, key) !== c.expectedExercise) return { draft: d, result: refused('changed') };
   const x = liftOf(d, key)!;
   if (x.sets.some((s) => s.done)) return { draft: d, result: refused('changed') };
@@ -255,7 +265,7 @@ function unskip(d: GymDraft, k: LiveSkip): GymDraft | null {
  * its card would, converted and snapped to the lift's own steps and plates. Warm-ups keep theirs.
  */
 function applySetWeight(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
-  const key = currentLift(d);
+  const key = currentLift(d, heldOf(d, ctx));
   if (key === null || liftExerciseId(d, key) !== c.expectedExercise) return { draft: d, result: refused('changed') };
   const x = liftOf(d, key)!;
   const raw = c.unit === x.unit ? c.weight! : x.unit === 'lb' ? kgToLb(c.weight!) : lbToKg(c.weight!);
@@ -283,7 +293,7 @@ function applyAddLift(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   const no = { draft: d, result: refused('changed') };
   if (!ctx.canAddLift) return no;
   if (isSlotKey(id) || !isCatalogLift(id) || inSessionIds(d).has(id) || (d.added?.length ?? 0) >= MAX_ADDED_LIFTS) return no;
-  if (safetiesGated(d.equipment, id) || liftInfo(id)?.tierNote) return no;
+  if (safetiesGated(gateEquipment(d.equipment, d.gymClientId, ctx.liveEquipment ?? null), id) || liftInfo(id)?.tierNote) return no;
   const next = addLift(d, id, { last: ctx.last, notSetUp: !canDo(d.equipment, id) });
   if (next === d) return no;
   return { draft: next, result: applied, add: { id } };
@@ -336,7 +346,7 @@ function applyOne(d: GymDraft, raw: unknown, ctx: ApplyContext): Step {
       case 'undo':
         return applyUndo(d, c);
       case 'skip_lift':
-        return applySkip(d, c);
+        return applySkip(d, c, ctx);
       case 'set_weight':
         return applySetWeight(d, c, ctx);
       case 'add_lift':

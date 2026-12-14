@@ -288,3 +288,47 @@ describe('the snapshot (§2)', () => {
     expect(bad.live?.finished).toBeUndefined();
   });
 });
+
+describe('a barbell lift whose tier note is unanswered stays out of voice (Security and the PM on #790)', () => {
+  const DEADLIFT = 'barbell-deadlift';
+  const input = { version: 0, units: 'lb' as const, now: NOW, voiceControl: true };
+  /** The plan's lifts done, the deadlift added (its sets keyed): it would be the current lift. */
+  const withDeadlift = () => addedUp(DEADLIFT);
+  const deadliftRef = (d: GymDraft) => ({ exerciseId: DEADLIFT, setIndex: liftOf(d, DEADLIFT)!.sets.find((s) => !s.warmup)!.liveKey! });
+
+  it('on a caution day: listed with its sets, never queued or current', () => {
+    const s = buildSnapshot(withDeadlift(), { ...input, tier: 'caution' })!;
+    expect(s.exercises.find((e) => e.exerciseId === DEADLIFT)?.sets.length).toBeGreaterThan(0);
+    expect(s.queue.some((r) => r.exerciseId === DEADLIFT)).toBe(false);
+    expect(s.current?.exerciseId).not.toBe(DEADLIFT);
+    // Tier none (or start): it's the current lift as usual
+    expect(buildSnapshot(withDeadlift(), { ...input, tier: 'start' })!.current?.exerciseId).toBe(DEADLIFT);
+  });
+
+  it('a set_done, skip_lift or set_weight naming it is refused (changed); the draft is unchanged', () => {
+    const d = withDeadlift();
+    const c = { ...ctx, tier: 'refer' };
+    const out = applyLiveCommands(d, [setDone(1, deadliftRef(d)), skipCmd(2, DEADLIFT), setWeightCmd(3, DEADLIFT, 95)], c);
+    expect([resultOf(out, 1), resultOf(out, 2), resultOf(out, 3)]).toEqual([refused('changed'), refused('changed'), refused('changed')]);
+    expect(out.draft.added).toEqual(d.added);
+  });
+
+  it('once its note is answered on the phone (tierNoted), voice reaches it', () => {
+    const d = { ...withDeadlift(), tierNoted: [DEADLIFT] };
+    expect(buildSnapshot(d, { ...input, tier: 'caution' })!.current?.exerciseId).toBe(DEADLIFT);
+    expect(resultOf(applyLiveCommands(d, [setDone(1, deadliftRef(d))], { ...ctx, tier: 'caution' }), 1)).toEqual(applied);
+  });
+
+  it('its undone working sets still block a voice finish', () => {
+    const d = withDeadlift();
+    const out = applyLiveCommands(d, [finishCmd(1)], { ...ctx, tier: 'caution' });
+    expect(resultOf(out, 1)).toEqual(refused('changed'));
+    expect(out.finished).toBe(false);
+  });
+
+  it('add_lift reads the gym as it is now: a safeties-gated lift is refused (as is every tier-note lift)', () => {
+    const d = { ...liveDraft(), equipment: { ...PRESETS['big-box'], barbell: {}, rack: { safeties: true } } as GymDraft['equipment'] };
+    const down = { ...ctx, liveEquipment: { ...PRESETS['big-box'], barbell: {}, rack: { safeties: false } } as GymDraft['equipment'] };
+    expect(resultOf(applyLiveCommands(d, [addLiftCmd(1, 'barbell-back-squat')], down), 1)).toEqual(refused('changed'));
+  });
+});

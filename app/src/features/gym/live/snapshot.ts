@@ -40,7 +40,7 @@ import {
   type LiftKey,
   type SlotDraft,
 } from '../draft';
-import type { SlotId } from '../library';
+import { liftInfo, type SlotId } from '../library';
 import { MAX_WEIGHT, weightStep } from '../plan';
 import type { PlateSetup } from '../plates';
 import { nextUndoneSet } from '../reveal';
@@ -71,9 +71,20 @@ function keyedLifts(d: GymDraft): LiftKey[] {
   return [...possibleSlots(d), ...(d.added ?? []).map((a) => a.id)];
 }
 
-/** The lifts a command may act on: the slots done here, then the added lifts done today (not skipped, not "not set up"). */
-export function openLifts(d: GymDraft): LiftKey[] {
-  return [...possibleSlots(d), ...liveAdded(d).map((a) => a.id)];
+/**
+ * Added lifts held out of voice (Security and the PM on #790): a lift with a barbell tier note, on a
+ * caution or refer day, whose note isn't answered on the phone yet (`tierNoted`). It's listed in the
+ * snapshot's `exercises` with its sets (so end_workout counts them), but never queued or current, and
+ * a command naming it is refused: voice can't get around the note.
+ */
+export function heldLifts(d: GymDraft, tier: string | null | undefined): Set<string> {
+  if (tier !== 'caution' && tier !== 'refer') return new Set();
+  return new Set(liveAdded(d).filter((a) => liftInfo(a.id)?.tierNote && !d.tierNoted?.includes(a.id)).map((a) => a.id));
+}
+
+/** The lifts a command may act on: the slots done here, then the added lifts done today (not skipped, not "not set up", not held). */
+export function openLifts(d: GymDraft, held: ReadonlySet<string> = new Set()): LiftKey[] {
+  return [...possibleSlots(d), ...liveAdded(d).filter((a) => !held.has(a.id)).map((a) => a.id)];
 }
 
 /** A lift's sets and weight: a slot's, or an added lift's (any, skipped too); null when there's none. */
@@ -167,9 +178,9 @@ export function liveRef(d: GymDraft, slot: LiftKey, row: number): LiveSetRef {
  * swap since, or a skipped slot, names none), with a row of that index. Two slots both reading as
  * `user` are told apart by the index; if both have it, it's ambiguous (null).
  */
-export function findLiveSet(d: GymDraft, ref: LiveSetRef): { slot: LiftKey; row: number } | null {
+export function findLiveSet(d: GymDraft, ref: LiveSetRef, held: ReadonlySet<string> = new Set()): { slot: LiftKey; row: number } | null {
   const found: { slot: LiftKey; row: number }[] = [];
-  for (const slot of openLifts(d)) {
+  for (const slot of openLifts(d, held)) {
     const x = liftOf(d, slot)!;
     if (liftExerciseId(d, slot) !== ref.exerciseId) continue;
     const row = x.sets.findIndex((r) => r.liveKey !== undefined && r.liveKey === ref.setIndex);
@@ -202,7 +213,7 @@ const clampReps = (r: number) => (Number.isFinite(r) ? Math.max(0, Math.min(MAX_
  * their lift has a working set left, so the unticked warm-ups of a lift whose working sets are all
  * done drop out of the queue. They stay in `exercises`, so a set named by its key can still be ticked.
  */
-export function liveQueue(d: GymDraft, withAdded = true): { slot: LiftKey; row: number }[] {
+export function liveQueue(d: GymDraft, withAdded = true, held: ReadonlySet<string> = new Set()): { slot: LiftKey; row: number }[] {
   const out: { slot: LiftKey; row: number }[] = [];
   let sim = d;
   const open = possibleSlots(d);
@@ -231,7 +242,7 @@ export function liveQueue(d: GymDraft, withAdded = true): { slot: LiftKey; row: 
   // offers them (currentAdded): one with a required set left before one with only an optional set.
   const walkAdded = () => {
     if (!withAdded) return;
-    const lifts = liveAdded(d);
+    const lifts = liveAdded(d).filter((a) => !held.has(a.id));
     const required = (id: string) => requiredWorkingLeft(liftOf(d, id)!.sets, addedRequired(d, id));
     const ordered = [...lifts.filter((a) => required(a.id)), ...lifts.filter((a) => !required(a.id))];
     for (const a of ordered) {
@@ -271,6 +282,8 @@ export interface SnapshotInput {
    * only, as an older server's strict schema expects.
    */
   voiceControl?: boolean;
+  /** Today's readiness tier: held lifts (heldLifts) stay out of the queue. */
+  tier?: string | null;
 }
 
 /** The kinds this build applies beyond the first three (§2): fixed per build, never per lift. */
@@ -295,7 +308,7 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
   const voice = input.voiceControl === true;
   // Keys as publishDraft stores them (it stamps the same way first, so these are the stored ones).
   const d = stampLiveKeys(draft);
-  const order = liveQueue(d, voice)
+  const order = liveQueue(d, voice, heldLifts(d, input.tier))
     .filter((o) => liftKeyed(d, o.slot))
     .slice(0, LIVE_MAX_QUEUE);
   const queue = order.map(({ slot, row }) => liveRef(d, slot, row));
