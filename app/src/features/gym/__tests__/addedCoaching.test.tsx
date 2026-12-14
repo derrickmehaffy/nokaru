@@ -152,3 +152,74 @@ describe('first time with a bar', () => {
     expect(fmt('tierNote.barbell.title', { lift: deadliftName })).toContain(deadliftName);
   });
 });
+
+describe('a kept or repeated barbell lift on a caution or refer day (the PM, after Security on #789)', () => {
+  /** Session 4 with the deadlift already in it, as kept lifts and repeats bring them at Start. */
+  const startedWithDeadlift = (clientId: string) => saveDraft(addLift(draftAt(4, clientId), DEADLIFT, { kept: true }));
+  const openItsCard = async () => fireEvent.press(screen.getByTestId(`row-${DEADLIFT}`));
+
+  it('caution: the note the first time its card opens today; Keep it today settles it for the session', async () => {
+    withTier('caution');
+    startedWithDeadlift('c0000000-0000-4000-8000-0000000000e1');
+    await openDay();
+    expect(screen.queryByTestId('kept-tier-note-body')).toBeNull();
+    await openItsCard();
+    const note = screen.getByTestId('kept-tier-note-body');
+    expect(within(note).getByText(copy['tierNote.barbell.body'])).toBeTruthy();
+    expect(screen.queryByTestId('kept-tier-note-refer')).toBeNull();
+    expect(screen.getAllByTestId(/^kept-tier-note-(keep|skip)$/).map((n) => n.props.testID)).toEqual(['kept-tier-note-keep', 'kept-tier-note-skip']);
+    await fireEvent.press(screen.getByTestId('kept-tier-note-keep'));
+    expect(screen.queryByTestId('kept-tier-note-body')).toBeNull();
+    expect(loadDraft()!.tierNoted).toEqual([DEADLIFT]);
+    expect(loadDraft()!.added![0].skipped).toBeUndefined();
+  });
+
+  it('refer: the refer line, Skip it today first; it skips the lift for today', async () => {
+    withTier('refer');
+    startedWithDeadlift('c0000000-0000-4000-8000-0000000000e2');
+    await openDay();
+    await openItsCard();
+    expect(screen.getByTestId('kept-tier-note-refer')).toHaveTextContent(copy['tierNote.barbell.refer']);
+    expect(screen.getAllByTestId(/^kept-tier-note-(keep|skip)$/).map((n) => n.props.testID)).toEqual(['kept-tier-note-skip', 'kept-tier-note-keep']);
+    await fireEvent.press(screen.getByTestId('kept-tier-note-skip'));
+    expect(loadDraft()!.added![0].skipped).toBe(true);
+    expect(loadDraft()!.tierNoted).toEqual([DEADLIFT]);
+  });
+
+  it('every such day, even for a lift done before (the tier is about today)', async () => {
+    let past = addLift(draftAt(3, 'c0000000-0000-4000-8000-0000000000d4'), DEADLIFT);
+    past = updateAdded(past, DEADLIFT, (a) => ({ ...a, weightText: '65', sets: a.sets.map((s) => (s.warmup ? s : { ...s, done: true, doneAt: T - 86_400_000 })) }));
+    saveSession(db, toSessionInput(past, T - 86_000_000));
+    withTier('caution');
+    startedWithDeadlift('c0000000-0000-4000-8000-0000000000e3');
+    await openDay();
+    await openItsCard();
+    expect(screen.getByTestId('kept-tier-note-body')).toBeTruthy();
+  });
+
+  it('settled once: a relaunch mid-session doesn\'t show it again', async () => {
+    withTier('caution');
+    startedWithDeadlift('c0000000-0000-4000-8000-0000000000e4');
+    saveDraft({ ...loadDraft()!, tierNoted: [DEADLIFT] });
+    await openDay();
+    await openItsCard();
+    expect(screen.queryByTestId('kept-tier-note-body')).toBeNull();
+  });
+
+  it('tier none: no note', async () => {
+    startedWithDeadlift('c0000000-0000-4000-8000-0000000000e5');
+    await openDay();
+    await openItsCard();
+    expect(screen.queryByTestId('kept-tier-note-body')).toBeNull();
+  });
+
+  it('a lift picked today follows the pick rule: no second note on its card', async () => {
+    withTier('caution');
+    saveDraft(draftAt(4, 'c0000000-0000-4000-8000-0000000000e6'));
+    await openDay();
+    await pickDeadlift();
+    await fireEvent.press(screen.getByTestId('tier-note-add'));
+    expect(screen.queryByTestId('kept-tier-note-body')).toBeNull();
+    expect(loadDraft()!.tierNoted).toEqual([DEADLIFT]);
+  });
+});

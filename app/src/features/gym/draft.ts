@@ -310,6 +310,12 @@ export interface GymDraft {
   order?: SlotId[];
   /** Lifts added today (lift library), in the order added; absent: none. They come after the plan's lifts. */
   added?: AddedLift[];
+  /**
+   * Added lifts whose barbell tier note is settled for today: answered on its card (a lift that came in
+   * at Start, kept or repeated, on a caution or refer day: the PM), or picked from Add a lift (the
+   * pick's own note rule applies there). Device-only: toSessionInput never sends it.
+   */
+  tierNoted?: string[];
   warmup: CardioTimer;
   finisher: CardioTimer;
   rest: RestState | null;
@@ -1516,7 +1522,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
         ...(warmupsFixed === true ? { warmupsFixed: true as const } : {}),
       };
     }
-    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, added: storedAdded, ...v2 } = raw;
+    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, ...v2 } = raw;
     const added = addedOf(storedAdded);
     const liveState = liveDraftOf(live);
     const notifState = notifDraftOf(notif);
@@ -1532,6 +1538,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
       ...(added.length > 0 ? { added } : {}),
+      ...(Array.isArray(raw.tierNoted) ? { tierNoted: raw.tierNoted.filter((x): x is string => typeof x === 'string').slice(0, MAX_ADDED_LIFTS * 4) } : {}),
       order: isOrder(raw.order) ? raw.order : undefined,
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
       finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
@@ -1630,4 +1637,10 @@ export function rekeyDraftGym(from: string, to: string): void {
 export function openSessionGymRef(): string | null {
   const gym = loadDraft()?.gymClientId;
   return typeof gym === 'string' && gym.length > 0 ? gym : null;
+}
+
+/** The added lift's tier note is settled for today (see GymDraft.tierNoted). */
+export function markTierNoted(d: GymDraft, id: string): GymDraft {
+  if (d.tierNoted?.includes(id)) return d;
+  return { ...d, tierNoted: [...(d.tierNoted ?? []), id] };
 }

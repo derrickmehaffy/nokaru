@@ -111,6 +111,8 @@ import {
   warmupSetWeight,
   addedRequired,
   addLift,
+  markTierNoted,
+  skipAddedLift,
   currentAdded,
   inSessionIds,
   liveAdded,
@@ -1819,6 +1821,17 @@ function GymDay({
   const asSlot = (a: AddedLift): SlotDraft => ({ ...a, exercise: a.id, status: 'main' });
   const patchAdded = (id: string, f: (a: AddedLift) => AddedLift) => update((d) => updateAdded(d, id, f));
   const openAdded = openAddedId ? (addedList.find((a) => a.id === openAddedId) ?? null) : null;
+  // A barbell lift that came in at Start (kept or repeated) on a caution or refer day: its tier note the
+  // first time its card opens today, whatever its history (the tier is about today: the PM). Keep it
+  // today or Skip it today settles it for the session.
+  const keptNoteFor =
+    openAdded && liftInfo(openAdded.id)?.tierNote && (readiness?.tier === 'caution' || readiness?.tier === 'refer') && !draft.tierNoted?.includes(openAdded.id)
+      ? openAdded.id
+      : null;
+  const settleKeptNote = (id: string, skip: boolean) => {
+    update((d) => markTierNoted(skip ? skipAddedLift(d, id, true) : d, id));
+    if (skip) setAddedPick(null);
+  };
   const openAddedEx = openAdded ? liftAsExercise(openAdded.id) : null;
   const addedCard =
     openAdded && openAddedEx ? (
@@ -1916,7 +1929,8 @@ function GymDay({
       // This session takes it too (its equipment is a copy frozen at start)
       update((d) => ({ ...d, equipment: gear(d.equipment, null) }));
     }
-    update((d) => addLift(d, id, { last }));
+    // A pick settles today's tier note (its own rule ran in pickWithNote)
+    update((d) => markTierNoted(addLift(d, id, { last }), id));
     setPick(null);
     setAddedPick(id);
     // A lift already kept comes back every session anyway: no question
@@ -2397,6 +2411,37 @@ function GymDay({
               );
               // Refer: Pick another first in focus order (§3.3)
               return readiness?.tier === 'refer' ? [other, add] : [add, other];
+            })()}
+          </View>
+        ) : null}
+      </AdaptiveSheet>
+      <AdaptiveSheet
+        open={keptNoteFor !== null && tierNoteFor === null && keepAsk === null}
+        // Closed without an answer: it was shown, and the lift stays as it is
+        onClose={() => keptNoteFor && settleKeptNote(keptNoteFor, false)}
+        cover="bottom"
+        inner="side"
+        title={keptNoteFor ? fmt('tierNote.kept.title', { lift: liftAsExercise(keptNoteFor)?.name ?? keptNoteFor }) : ''}
+        testID="kept-tier-note"
+      >
+        {keptNoteFor ? (
+          <View testID="kept-tier-note-body" style={{ gap: 12 }}>
+            <Text style={[body, { color: t.text }]}>{copy['tierNote.barbell.body']}</Text>
+            {readiness?.tier === 'refer' ? (
+              <Text testID="kept-tier-note-refer" style={[body, { color: t.text }]}>
+                {copy['tierNote.barbell.refer']}
+              </Text>
+            ) : null}
+            <Text style={[body, { color: t.text }]}>{copy['tierNote.barbell.breath']}</Text>
+            {(() => {
+              const keep = (
+                <GymButton key="keep" testID="kept-tier-note-keep" primary={readiness?.tier !== 'refer'} label={copy['tierNote.kept.keep']} onPress={() => settleKeptNote(keptNoteFor, false)} />
+              );
+              const skip = (
+                <GymButton key="skip" testID="kept-tier-note-skip" primary={readiness?.tier === 'refer'} label={copy['tierNote.kept.skip']} onPress={() => settleKeptNote(keptNoteFor, true)} />
+              );
+              // Refer: Skip it today first in focus order (as Pick another, §3.3)
+              return readiness?.tier === 'refer' ? [skip, keep] : [keep, skip];
             })()}
           </View>
         ) : null}
