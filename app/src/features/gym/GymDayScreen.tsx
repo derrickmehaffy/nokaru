@@ -1028,6 +1028,8 @@ function GymDay({
   const [tierNoteFor, setTierNoteFor] = useState<{ id: string; opts: { addEquipment?: boolean; rackSafeties?: boolean } } | null>(null);
   // The "Stop adding this" toast's Undo: the kept row it removed, while that toast is the one up
   const stopKeepToastFor = useRef<{ seq: number; row: KeptLiftRow; id: string } | null>(null);
+  // "Skip it today" on a tier note: its toast's Undo brings the lift back (QA 1 on #790)
+  const skipTodayToastFor = useRef<{ seq: number; id: string } | null>(null);
   // Task QW: the cover's row of finished lifts, folded (the default) or showing them.
   const [foldOpen, setFoldOpen] = useState(false);
   // Task ONEPAGE: "One exercise at a time" (a device setting), and this visit's "Show all".
@@ -1111,6 +1113,13 @@ function GymDay({
   // The toast's Undo: the notification's sets or the voice's, whichever toast is showing (each
   // checks the toast is still its own).
   const undoToast = () => {
+    const sk = skipTodayToastFor.current;
+    skipTodayToastFor.current = null;
+    if (sk && sk.seq === useGymsNotice.getState().seq) {
+      // The note stays answered: the lift just comes back for today
+      update((d) => skipAddedLift(d, sk.id, false));
+      return;
+    }
     const k = stopKeepToastFor.current;
     stopKeepToastFor.current = null;
     if (k && k.seq === useGymsNotice.getState().seq) {
@@ -1858,7 +1867,10 @@ function GymDay({
       : null;
   const settleKeptNote = (id: string, skip: boolean) => {
     update((d) => markTierNoted(skip ? skipAddedLift(d, id, true) : d, id));
-    if (skip) setAddedPick(null);
+    if (!skip) return;
+    setAddedPick(null);
+    useGymsNotice.getState().show({ message: copy['tierNote.kept.skipped'], change: { label: copy['rest.action.undo'] } });
+    skipTodayToastFor.current = { seq: useGymsNotice.getState().seq, id };
   };
   const openAddedEx = openAdded ? liftAsExercise(openAdded.id) : null;
   const addedCard =
@@ -1966,12 +1978,12 @@ function GymDay({
     if (draftRef.current.added?.some((a) => a.id === id) && !keptRowFor(db, id)) setKeepAsk(id);
     else if (keptRowFor(db, id)) update((d) => updateAdded(d, id, (a) => ({ ...a, kept: true as const })));
   };
-  // A lift with a tier note (the barbell compounds), never done before, on a caution or refer day:
-  // its note first, with Add it or Pick another (lift-library.md §3.3). Tier none, a lift done
-  // before, or no note: added at once.
+  // A lift with a tier note (the barbell compounds) on a caution or refer day: its note first, with
+  // Add it or Pick another (lift-library.md §3.3). Tier none, or no note: added at once.
   const pickWithNote = (id: string, opts: { addEquipment?: boolean; rackSafeties?: boolean }) => {
     const tier = readiness?.tier;
-    if (liftInfo(id)?.tierNote && (tier === 'caution' || tier === 'refer') && !last[id]) {
+    // Every caution or refer day, whatever the lift's history: the tier is about today (the PM, after Security on #790)
+    if (liftInfo(id)?.tierNote && (tier === 'caution' || tier === 'refer')) {
       setLiftPickerOpen(false);
       setTierNoteFor({ id, opts });
       return;
@@ -2400,7 +2412,8 @@ function GymDay({
         onClose={() => setTierNoteFor(null)}
         cover="bottom"
         inner="side"
-        title={tierNoteFor ? fmt('tierNote.barbell.title', { lift: liftAsExercise(tierNoteFor.id)?.name ?? tierNoteFor.id }) : ''}
+        // "Before your first {lift}" only for a first time; a lift done before: "Before your {lift} today"
+        title={tierNoteFor ? fmt(last[tierNoteFor.id] ? 'tierNote.kept.title' : 'tierNote.barbell.title', { lift: liftAsExercise(tierNoteFor.id)?.name ?? tierNoteFor.id }) : ''}
         testID="tier-note"
       >
         {tierNoteFor ? (

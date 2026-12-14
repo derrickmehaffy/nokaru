@@ -12,7 +12,7 @@
 import { serverHasLiftLibrary } from '@/features/appConfig/appConfig';
 import { liveKeptLifts } from './keptLifts';
 import { router } from 'expo-router';
-import { sessionKind } from '@nokaru/shared';
+import { SLOTS, isCatalogLift, sessionKind } from '@nokaru/shared';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -40,10 +40,14 @@ export interface RepeatRequest {
 /**
  * A saved gym session can be repeated: live, numbered, and with at least one lift that has a done
  * working set (PM: only those are repeated, so with none there is nothing to repeat; an incline walk
- * has no sets at all).
+ * has no sets at all). A plan lift, or an added one while the server takes added lifts.
  */
 export function canRepeat(row: Pick<WorkoutSessionRow, 'sets' | 'sequenceNo' | 'deletedAt'> | null): boolean {
-  return !!row && !row.deletedAt && row.sequenceNo >= 1 && doneSlotsOf(row.sets).size > 0;
+  if (!row || row.deletedAt || row.sequenceNo < 1) return false;
+  if (doneSlotsOf(row.sets).size > 0) return true;
+  // Added lifts count too (the PM, after QA 1 on #790), while the server takes them: without it a
+  // repeat brings none back, so a session of added lifts only would repeat as nothing
+  return serverHasLiftLibrary() && (row.sets ?? []).some((s) => s.done && !s.warmup && isCatalogLift(s.exerciseId) && !(SLOTS as readonly string[]).includes(s.exerciseId));
 }
 
 /** Whether a gym session is in progress on this device (then no repeat is offered). */

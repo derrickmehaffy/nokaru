@@ -58,11 +58,13 @@ describe('createRepeatDraft with added lifts', () => {
     expect(repeat({ withAdded: false, kept: ['db-row'] }).added).toBeUndefined();
   });
 
-  it('kept lifts follow, never twice', () => {
+  it('kept lifts follow, never twice; a repeated lift the user keeps reads as Kept (QA 1 on #790)', () => {
     const d = repeat({ kept: [DEADLIFT, 'db-row'] });
     expect(d.added?.map((a) => a.id)).toEqual([DEADLIFT, 'db-row']);
     expect(d.added![1].kept).toBe(true);
-    expect(d.added![0].kept).toBeUndefined();
+    expect(d.added![0].kept).toBe(true);
+    // Not kept: plain Added
+    expect(repeat({ kept: ['db-row'] }).added![0].kept).toBeUndefined();
   });
 
   it('a lift today’s gym can’t do is "Not set up"; one it can is ready', () => {

@@ -1040,7 +1040,8 @@ export function createRepeatDraft(args: {
   // one this gym can't do is "Not set up" (skipped unless set up or done anyway)
   let out = draft;
   for (const a of plan.added ?? []) {
-    out = addLift(out, a.id, { notSetUp: !canDo(equipment, a.id), last: args.last });
+    // A lift the user keeps reads as Kept (and offers Stop adding this), as it would from withKept (QA 1 on #790)
+    out = addLift(out, a.id, { kept: (args.kept ?? []).includes(a.id), notSetUp: !canDo(equipment, a.id), last: args.last });
     const info = liftInfo(a.id);
     const w = repeatWeight(plan, args.last, a.id, hold);
     out = updateAdded(out, a.id, (x) => ({
