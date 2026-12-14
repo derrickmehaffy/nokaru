@@ -702,5 +702,8 @@ describe('Do this again and the lift library switch (QA 1 on #790)', () => {
     saveSession(db, session(4, [set('db-row', 0, { warmup: true })]));
     useAppConfig.setState({ liftLibrary: true });
     expect(canRepeat(sessionById(db, UUID(4)))).toBe(false);
+    // Nor an added lift's sets that weren't done (QA 1 on #791)
+    saveSession(db, session(5, [set('db-row', 1, { done: false, reps: null })]));
+    expect(canRepeat(sessionById(db, UUID(5)))).toBe(false);
   });
 });
