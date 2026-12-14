@@ -25,6 +25,14 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 /** The drawing's parts are hidden from TalkBack (ChartFrame): one image, its summary as the label. */
 const HIDDEN = { includeHiddenElements: true } as const;
 
+// The retrying focus has its own tests (ui/__tests__/focusUntilKeyboard.test.ts); here it focuses once
+jest.mock('@/ui/focusUntilKeyboard', () => ({
+  focusUntilKeyboard: jest.fn((f: { current: { focus: () => void } | null }) => {
+    f.current?.focus();
+    return () => undefined;
+  }),
+}));
+
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
@@ -319,6 +327,8 @@ describe('section tabs', () => {
       expect(screen.getByRole('tab', { name: 'Weight' })).toHaveProp('accessibilityState', { selected: true });
       expect(screen.getByLabelText('Weight in pounds')).toBeOnTheScreen();
       expect(focus).toHaveBeenCalledTimes(1);
+      // Through the retrying focus, so a cold launch's dropped request is tried again (QA 2 on #779)
+      expect(jest.requireMock<{ focusUntilKeyboard: jest.Mock }>('@/ui/focusUntilKeyboard').focusUntilKeyboard).toHaveBeenCalled();
     }
   });
 
