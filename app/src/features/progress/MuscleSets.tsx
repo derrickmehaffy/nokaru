@@ -31,6 +31,8 @@ export const muscleCopy = {
   showFewer: 'Show fewer',
   typical: "What's typical?",
   other: 'Other exercises: {n} sets (no muscle map yet)',
+  // With core-only sets in it (core is never a bar; the PM on #769): logged work never drops out
+  coreAndOther: 'Core and other: {n} sets',
   sets: '{n} sets',
   half: '{name} {n} (½ per set)',
   bar: '{group}, {n} sets. Shows the exercises',
@@ -45,15 +47,19 @@ export const muscleCopy = {
 
 export const GROUP_LABEL: Record<MuscleGroup, string> = {
   back: 'Back',
+  lower_back: 'Lower back',
   chest: 'Chest',
   front_shoulders: 'Front shoulders',
+  side_shoulders: 'Side shoulders',
   rear_shoulders: 'Rear shoulders',
   biceps: 'Biceps',
   triceps: 'Triceps',
+  forearms: 'Forearms',
   quads: 'Quads',
   glutes: 'Glutes',
   hamstrings: 'Hamstrings',
   inner_thighs: 'Inner thighs',
+  calves: 'Calves',
   core: 'Core',
 };
 
@@ -94,7 +100,8 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
   const [open, setOpen] = useState<MuscleGroup | null>(null);
   const infoRef = useRef<ComponentRef<typeof View>>(null);
 
-  const total = week.groups.reduce((a, g) => a + g.sets, 0) + week.other;
+  const rest = week.other + week.coreOnly;
+  const total = week.groups.reduce((a, g) => a + g.sets, 0) + rest;
   if (total === 0) return null;
   const order = [...week.groups].sort((a, b) => b.sets - a.sets);
   const shown = wide || all ? order : order.slice(0, COVER_GROUPS);
@@ -151,7 +158,11 @@ export function MuscleSets({ db, today, onTypical }: { db: Db; today: string; on
           <Text style={[body, { color: t.accent }]}>{all ? muscleCopy.showFewer : muscleCopy.showAll}</Text>
         </Pressable>
       ) : null}
-      {week.other > 0 ? <Text style={[caption, { color: t.muted }]}>{fmt(muscleCopy.other, { n: num(week.other) })}</Text> : null}
+      {rest > 0 ? (
+        <Text testID="muscle-sets-rest" style={[caption, { color: t.muted }]}>
+          {fmt(week.coreOnly > 0 ? muscleCopy.coreAndOther : muscleCopy.other, { n: num(rest) })}
+        </Text>
+      ) : null}
     </View>
   );
 }
