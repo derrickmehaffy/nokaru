@@ -21,6 +21,7 @@ import { PROFILE_COPY } from '@/features/profile/copy';
 import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { BodyFigureRow } from '@/features/gym/BodyFigureRow';
+import { AddedLiftsRow } from '@/features/gym/AddedLiftsRow';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
 import { claudeCopy } from '@/features/claudeAccess/copy';
@@ -450,6 +451,8 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
           title={gymsCopy['gyms.title']}
           onPress={() => router.push('/settings/gyms')}
         />
+        {/* The lifts kept from "Add a lift" (lift library; only with app-config liftLibrary) */}
+        <AddedLiftsRow />
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
         <OnePageRow />
         <WarmupSetsRow />

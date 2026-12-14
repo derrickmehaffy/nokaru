@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -71,6 +71,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   user_recipes: 'user-recipes',
   sleep_nights: 'sleep-nights',
   body_measurements: 'body-measurements',
+  kept_lifts: 'kept-lifts',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -90,6 +91,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'user_recipes',
   'sleep_nights',
   'body_measurements',
+  'kept_lifts',
   'check_ins',
 ];
 /**
@@ -109,11 +111,13 @@ export { AHEAD_OF_SERVER } from './ahead';
  *    pull on every sync).
  *  - `sleep_nights`: app-config `sleepNights` (sleep.md §5).
  *  - `body_measurements`: app-config `bodyMeasurements` (body-measurements.md, P10).
+ *  - `kept_lifts`: app-config `liftLibrary` (gym.md "Kept lifts").
  */
 const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   user_recipes: serverHasUserRecipes,
   sleep_nights: serverHasSleepNights,
   body_measurements: serverHasBodyMeasurements,
+  kept_lifts: serverHasLiftLibrary,
 };
 /** The server doesn't announce this entity: no request for it now. */
 export const entityOff = (entity: EntityName): boolean => {
@@ -481,7 +485,7 @@ const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clie
  * features/checkin/schema.ts). A live server row can clash with a different live local
  * row on these.
  */
-const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf' | 'hcRecordId'>> = {
+const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf' | 'hcRecordId' | 'exerciseId'>> = {
   day_offs: 'localDate',
   weight_entries: 'externalId',
   check_ins: 'weekOf',
@@ -492,6 +496,8 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'week
   sleep_nights: 'localDate',
   // One live row per day (body-measurements.md §1): a 409 already_exists is adopted
   body_measurements: 'localDate',
+  // One live row per lift (gym.md "Kept lifts"): a 409 already_exists is adopted
+  kept_lifts: 'exerciseId',
 };
 
 type Row = Record<string, unknown>;
