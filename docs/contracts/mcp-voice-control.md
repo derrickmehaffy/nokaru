@@ -1,6 +1,6 @@
 # More voice control through the connector (one connector, part 2)
 
-**Status: draft for review** by App 1, Security and QA 3. Nothing is built yet.
+**Status: draft for review** by Security and QA 3. App 1's answers are folded in (#778). Nothing is built yet.
 
 This is the follow-up promised in [`mcp-one-connector.md`](mcp-one-connector.md) §8. Today, by voice, the user can:
 - log a set;
@@ -40,21 +40,23 @@ Each new command kind needs an app that applies it, so the snapshot says which k
 An app that can't apply a kind never gets one: the tool answers "Update Nokaru to do that by voice",
 and writes nothing.
 
-## 2. The snapshot: three additions
+## 2. The snapshot: additions
 
-`LiveSnapshot` (shared) gains three optional fields. An older app omits them, and the server reads that as "none".
+`LiveSnapshot` (shared) gains these optional fields. An older app omits them, and the server reads that as "none".
 
 | Field | Type | Rules |
 |---|---|---|
-| `accepts` | array of command kinds | the kinds this app applies, beyond the three every app applies (`set_done`, `do_later`, `undo`). The enum is `finish`, `skip_lift`, `set_weight` and `add_lift`. Unknown values are 400. Missing means `[]` |
+| `accepts` | array of command kinds | the kinds this app applies, beyond the three every app applies (`set_done`, `do_later`, `undo`). The enum is `finish`, `skip_lift`, `set_weight` and `add_lift`. Unknown values are 400. Missing means `[]`. It's **fixed per app build** (App 1): what this app can apply, never per-lift state |
 | `added` | integer 0–8 | how many lifts were added this session (the app's `MAX_ADDED_LIFTS` is 8), so `add_lift` can refuse at the cap before queueing |
-| `exercises[].added` | boolean, optional | true on an added lift's entry |
+| `exercises[].added` | `true`, optional | on an added lift's entry, so voice can say "deadlift (added)" |
+| `exercises[].skipped` | `true`, optional | skipped today |
+| `exercises[].notSetUp` | `true`, optional | a kept lift this gym's equipment can't do: skipped unless the user does it anyway, which clears it. Voice says "not set up at this gym", never the gym's name |
 
 Two existing bounds change, and both changes are backward compatible:
 - **`LiveExerciseId` takes catalogue ids too.** Today it takes a plan exercise or a swap; anything else is `"user"`. So a lift added from the library reads as "this exercise" today. With this change, it reads by its library name. An older app keeps sending `"user"` for those lifts, and that stays valid.
-- **`LIVE_MAX_EXERCISES` goes from 12 to 14.** That's 6 plan slots plus 8 added lifts. An older app still cuts at 12, which stays valid.
+- **`LIVE_MAX_EXERCISES` goes from 12 to 14.** That's 6 plan slots plus 8 added lifts. An older app still cuts at 12, which stays valid. The app guarantees an added id is never a plan slot id and never twice in a session (#768), so ids are unique in the snapshot.
 
-App 1: today the snapshot lists only the plan slots. With `accepts` set, it should list added lifts too, in `exercises` and `queue`.
+Today the snapshot lists only the plan slots. With `accepts` set, the app lists added lifts too, in `exercises` and `queue` (App 1, after #775).
 
 ## 3. `start_workout`: a start request
 
@@ -87,16 +89,16 @@ The server has no push channel, and there's no open session to send a command to
 - **Input:** `{ clientId, confirm? }`.
 - **Without `confirm: true`,** it always answers `needs_confirmation` and writes nothing. The answer reads back what's left: "You have 4 sets left: leg press and chest press. End the workout?" (Or "You've done every set. End the workout?")
 - **With `confirm: true`,** it appends `finish`.
-- **The phone applies `finish`** the way Finish works after the user has answered its "sets left" ask with End:
-  - it applies every command pending before the `finish` first;
+- **The phone applies `finish`** the way End workout works after the user has answered its "sets left" sheet with End (its only ask, App 1):
+  - it applies every command pending before the `finish` first, as End workout's own poll does;
+  - **a running cardio timer** (warm-up or finisher) is stopped and credited for its elapsed minutes, as the timer's own Stop does. (A tap on End workout drops it today; App 1 changes both to credit it.)
+  - an open rest just ends;
   - it saves the session, leaving the remaining sets not done;
   - then it `DELETE`s the snapshot.
 
   Any command after `finish` is refused `session_closed`. The summary shows the next time the app is opened.
 - **Projection:** once `finish` is pending, the projection reads as closed. Every later tool answers "You've ended the workout. Your phone will save it when you open Nokaru." `start_workout` still works.
 - **`undo_last` can't undo a `finish`.** Its window covers only `set_done` (unchanged). A finished session is edited in the app.
-
-App 1: is there anything Finish asks besides "sets left" that a voice finish would skip? An example would be the cardio timer or an open rest. Each one needs a rule here.
 
 ## 5. `skip_lift`
 
@@ -107,7 +109,8 @@ App 1: is there anything Finish asks besides "sets left" that a voice finish wou
   - a plan slot gets `skipForSession`;
   - an added lift gets `skipAddedLift(on)`.
 
-  If the lift isn't the current one any more, or already has a done working set, the command is `changed`. (App 1: what does Skip on the phone do once a working set is done? Whatever that is, voice does the same, or it's refused.)
+- **Not after a working set** (App 1: once a set is logged, the phone offers only Wait and Do later). If the projection shows a done working set for the current lift, the tool answers `already_logged` and writes nothing: "You've logged a set of leg press, so it stays in today's workout. I can move it to later." Warm-ups don't count. Before any working set, skip is fine.
+- **On the phone,** a `skip_lift` whose lift isn't the current one any more, or now has a done working set, is refused `changed`. The sets not done stay unticked, and End workout counts them as left.
 - **Projection:** every queued set of that lift is taken out.
 
 ## 6. `set_next_weight`
@@ -159,7 +162,7 @@ App 1: is there anything Finish asks besides "sets left" that a voice finish wou
 ## 9. Compatibility
 
 - **The flag:** app-config gains `voiceControl: true` (a literal), so the app knows the server takes `accepts` and serves start requests. Older servers don't send it, and the app doesn't send `accepts` to them. That's fine either way: the field is optional, and an older server's strict snapshot schema would 400 it. So the app sends `accepts` only with the flag.
-- **Older apps** don't send `accepts`, so the new tools answer "Update Nokaru to do that by voice". `start_workout` needs the flag-aware app too: the server answers that way unless the user's last snapshot (closed or not) carried `accepts` with `finish`. App 1: or should the app send a once-a-day "capabilities" PUT instead? Your call.
+- **Older apps** don't send `accepts`, so the new tools answer "Update Nokaru to do that by voice". `start_workout` needs the flag-aware app too: the server answers that way unless the user's last snapshot (closed or not) carried `accepts` with `finish`. (App 1 kept this in the snapshot: a separate PUT could race a snapshot or outlive the session.)
 - **Export and account:**
   - `live-start-request` is in `OWNED_UIDS`, so it's removed with the account;
   - it's not in the export, because it's transient, like the live types.
@@ -176,6 +179,7 @@ App 1: is there anything Finish asks besides "sets left" that a voice finish wou
   - `end_workout` and `skip_lift` without `confirm` always `needs_confirmation`, with nothing stored;
   - `set_next_weight`'s plausibility edges;
   - `add_lift` refusing each case in §7;
+  - `skip_lift` answering `already_logged` after a done working set, and allowed after warm-ups only;
   - `find_lift` returning only catalogue ids and names, at most 5, with no user data and a 60-character cap;
   - `start_workout`:
     - `already_in_workout`;
@@ -188,7 +192,7 @@ App 1: is there anything Finish asks besides "sets left" that a voice finish wou
   - the flag.
 - **App (App 1):**
   - each new kind applied through the same draft functions as a tap, refused when it doesn't fit, never crashing;
-  - `finish` after the pending commands;
+  - `finish` after the pending commands, with a running timer credited;
   - the Start card starts nothing without a tap.
 
 ## 11. Order
@@ -219,6 +223,6 @@ App 1: is there anything Finish asks besides "sets left" that a voice finish wou
 
 ## Open questions
 
-1. **App 1:** Finish's other asks (§4), Skip after a done working set (§5), and capabilities by snapshot or by a separate PUT (§9).
+1. **Answered by App 1** (#778): Finish asks only "sets left" (§4: a running timer is now credited); skip after a working set is refused (§5); `accepts` stays in the snapshot, fixed per build (§2).
 2. **Security:** should `end_workout` with sets left be refused outright, so ending early stays a phone action, rather than confirmed? This draft confirms it.
 3. **QA 3:** the race to test, beyond the start-request upsert, is the order of `finish` and the commands still pending, as the phone applies them.
