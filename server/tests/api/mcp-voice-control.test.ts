@@ -307,7 +307,7 @@ describe('end_workout (§4)', () => {
     expect((await put(u, { ...s, version: 1, current: null, next: null, queue: [], exercises: [ALL_DONE[1]] })).status).toBe(200);
     // Only set 2 is a valid kept index
     expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).setsLeft).toBe(1);
-    await q(LIVE_COMMAND).update({ where: { id: skip.id }, data: { skippedSets: 'leg-press' } });
+    await q(LIVE_COMMAND).update({ where: { id: skip.id }, data: { skippedSets: { lift: 'leg-press' } } });
     expect((await said(g.raw, 'end_workout', { clientId: randomUUID() })).status).toBe('needs_confirmation');
   });
 
