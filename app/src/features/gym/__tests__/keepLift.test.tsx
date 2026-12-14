@@ -20,6 +20,7 @@ import { DRAFT_KEY, loadDraft } from '../draft';
 import { EXACT_ASK_KEY } from '../exactAlarm';
 import { GymDayScreen } from '../GymDayScreen';
 import { keepLift, keptRowFor, keptRowsAll } from '../keptLifts';
+import { keptLifts } from '../keptLiftsSchema';
 import { ALL_LIFTS, liftInfo } from '../library';
 import { ONE_PAGE_KEY, resetOnePageCache } from '../onePage';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -124,7 +125,10 @@ describe('Keep it for later?', () => {
 
 describe('kept lifts in a new session', () => {
   it('are appended in the order kept, and a plan slot id is never added', async () => {
-    keepLift(db, 'leg-press', '2026-11-01T10:00:00.000Z');
+    // The store refuses a plan slot id (#771); a row from elsewhere (an older server, a pull) is
+    // still never added to a session as an added lift
+    expect(() => keepLift(db, 'leg-press')).toThrow();
+    db.insert(keptLifts).values({ clientId: 'k0000000-0000-4000-8000-000000000001', updatedAt: '2026-11-01T10:00:00.000Z', exerciseId: 'leg-press', addedAt: '2026-11-01T10:00:00.000Z' }).run();
     keepLift(db, DEADLIFT, '2026-11-02T10:00:00.000Z');
     keepLift(db, 'db-row', '2026-11-03T10:00:00.000Z');
     await openDay();
