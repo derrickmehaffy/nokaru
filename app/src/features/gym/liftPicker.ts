@@ -10,6 +10,7 @@ import { EQUIPMENT_DATA, SLOTS, canDo, hasFamily, type BodyArea, type EquipmentF
 
 import { toggleFamily } from '@/features/gyms/equipment';
 
+import { doAddedAnyway, type GymDraft } from './draft';
 import { ALL_LIFTS, liftInfo, type LiftInfo } from './library';
 
 type Need = readonly [string, Record<string, unknown>];
@@ -161,4 +162,16 @@ export function alternativesFor(equipment: EquipmentProfileValue, id: string, hi
     .filter((c) => c !== id && !hide.has(c) && canDo(equipment, c))
     .map((c) => liftInfo(c))
     .filter((l): l is LiftInfo => l !== null);
+}
+
+/**
+ * A kept lift's "Not set up" row, Add equipment: this session's copy gets what `id` needs (as the
+ * gym does: withEquipmentFor, safeties only with `rackSafeties`), and the lift comes into today only
+ * if this session can now do it. If it still can't, it stays "not set up": for example a lift that
+ * needs safeties, added without them.
+ */
+export function withNotSetUpEquipment(d: GymDraft, id: string, rackSafeties: boolean): GymDraft {
+  const equipment = withEquipmentFor(d.equipment, id, null, { rackSafeties });
+  const next = { ...d, equipment };
+  return canDo(equipment, id) ? doAddedAnyway(next, id) : next;
 }

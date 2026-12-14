@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { canDo, exerciseLoad, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -140,7 +140,7 @@ import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type Ex
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
-import { gateEquipment, safetiesGated, withEquipmentFor, withRackSafeties } from './liftPicker';
+import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
 import { keepLift, keptRowFor, liveKeptLifts, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
@@ -1972,11 +1972,7 @@ function GymDay({
         useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
       }
     }
-    update((d) => {
-      const equipment = gear(d.equipment, null);
-      const next = { ...d, equipment };
-      return canDo(equipment, id) ? doAddedAnyway(next, id) : next;
-    });
+    update((d) => withNotSetUpEquipment(d, id, rackSafeties));
   };
 
   // The warm-up sheet: one warm-up's weight and reps, that set only (never the lift's weight).
@@ -3090,7 +3086,7 @@ function NotSetUpRow({
       <Text style={[label, { color: t.text }]}>{fmt('lift.notSetUp', { gym: gymName })}</Text>
       {step === 'row' ? (
         <>
-          <Muted>{copy['lift.notSetUp.sub']}</Muted>
+          <Muted>{copy[gated ? 'lift.notSetUp.sub.gated' : 'lift.notSetUp.sub']}</Muted>
           <GymButton testID={`notsetup-add-${id}`} label={copy['lift.notSetUp.addEquip']} onPress={() => (gated ? setStep('rack') : onAddEquipment(false))} />
           {gated ? null : <GymButton testID={`notsetup-anyway-${id}`} label={copy['lift.notSetUp.anyway']} onPress={onAnyway} />}
         </>

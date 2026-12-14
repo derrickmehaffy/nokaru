@@ -1,6 +1,7 @@
 /** The "Add a lift" picker's list (lift library design, goal 2). Pure. */
 import { PRESETS, canDo } from '@nokaru/shared';
 
+import { addLift, createDraft } from '../draft';
 import { ALL_LIFTS } from '../library';
 import {
   alternativesFor,
@@ -13,6 +14,7 @@ import {
   safetiesGated,
   withEquipmentFor,
   withRackSafeties,
+  withNotSetUpEquipment,
   withSafetyDowngrade,
   type PickerQuery,
 } from '../liftPicker';
@@ -155,5 +157,28 @@ describe('Add it to the gym', () => {
   });
   it('a lift the gym can already do leaves the equipment as it was', () => {
     expect(withEquipmentFor(PRESETS['big-box'], 'db-row', 'big-box')).toBe(PRESETS['big-box']);
+  });
+});
+
+describe("a kept lift's Add equipment (QA 1 on #787)", () => {
+  const NO_LAST_USED = { 'leg-press': null, 'chest-press': null, 'seated-row': null, 'lat-pulldown': null, 'seated-leg-curl': null, 'shoulder-press': null };
+  const session = (id: string) => {
+    const d = createDraft({ clientId: 'c0000000-0000-4000-8000-0000000000dd', sequenceNo: 4, localDate: '2026-11-29', now: 0, gym: null, lastUsed: NO_LAST_USED, last: {} });
+    return addLift(d, id, { kept: true, notSetUp: true });
+  };
+
+  it('brings the lift in once this session can do it', () => {
+    const out = withNotSetUpEquipment(session('barbell-deadlift'), 'barbell-deadlift', false);
+    expect(out.equipment.barbell).toBeDefined();
+    expect(out.added?.[0].notSetUp).toBeUndefined();
+  });
+
+  it('leaves it "not set up" when it still can’t: a lift that needs safeties, added without them', () => {
+    const out = withNotSetUpEquipment(session('barbell-back-squat'), 'barbell-back-squat', false);
+    expect(out.equipment.barbell).toBeDefined();
+    expect(out.equipment.rack?.safeties).not.toBe(true);
+    expect(out.added?.[0].notSetUp).toBe(true);
+    // With the rack question's Yes it comes in
+    expect(withNotSetUpEquipment(session('barbell-back-squat'), 'barbell-back-squat', true).added?.[0].notSetUp).toBeUndefined();
   });
 });

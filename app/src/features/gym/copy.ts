@@ -683,6 +683,8 @@ export const copy = {
   'lift.menu.stopAdding.hint': 'Your next sessions won’t include it. Today’s session doesn’t change.',
   'lift.notSetUp': 'Not set up at {gym}',
   'lift.notSetUp.sub': 'Skipped today unless you add the equipment or do it anyway.',
+  // App copy, new for sign-off: the same row for a lift behind the safeties question, which has no "Do it anyway" (QA 1 on #787).
+  'lift.notSetUp.sub.gated': 'Skipped today unless you add the equipment.',
   'lift.notSetUp.addEquip': 'Add equipment',
   'lift.notSetUp.anyway': 'Do it anyway',
   'lift.firstTime.start': 'First time? Start with the empty bar.',

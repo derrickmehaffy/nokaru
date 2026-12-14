@@ -180,6 +180,9 @@ describe('Not set up at {gym}', () => {
     const gym = keptAt({ ...PRESETS['big-box'], barbell: {}, rack: { safeties: false } } as EquipmentProfileValue, SQUAT);
     await openDay();
     expect(screen.queryByTestId(`notsetup-anyway-${SQUAT}`)).toBeNull();
+    // Its line doesn't offer what isn't there (QA 1 on #787)
+    expect(within(screen.getByTestId(`notsetup-${SQUAT}`)).getByText(copy['lift.notSetUp.sub.gated'])).toBeTruthy();
+    expect(within(screen.getByTestId(`notsetup-${SQUAT}`)).queryByText(copy['lift.notSetUp.sub'])).toBeNull();
     await fireEvent.press(screen.getByTestId(`notsetup-add-${SQUAT}`));
     await fireEvent.press(screen.getByTestId(`notsetup-rack-yes-${SQUAT}`));
     expect((findGym(db, gym.clientId)!.equipment as Eq).rack?.safeties).toBe(true);
