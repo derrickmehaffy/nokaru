@@ -81,10 +81,10 @@ export function ProgressScreen() {
   const units = profile?.units ?? 'imperial';
   const unit = unitWord(units);
   const today = useLocalDate(tz);
-  // A fresh open focuses at mount (autoFocus); an arrival while Progress is open focuses here. Then
-  // the param is cleared, so the next arrival is a change again however Progress was left (QA 2 on
-  // #761: leaving by another bottom tab kept it, and the next shortcut didn't focus).
-  const [focusAtMount] = useState(shortcutFocus);
+  // The link's arrival focuses the field here, at mount or while Progress is open, once per arrival:
+  // never autoFocus, which focused again on every return to Weight after a shortcut launch (QA 2 on
+  // #774). Then the param is cleared, so the next arrival is a change again however Progress was left
+  // (QA 2 on #761: leaving by another bottom tab kept it, and the next shortcut didn't focus).
   const weightField = useRef<ComponentRef<typeof TextInput> | null>(null);
   useEffect(() => {
     if (!shortcutFocus) return;
@@ -205,7 +205,6 @@ export function ProgressScreen() {
         <View style={[styles.field, { backgroundColor: t.surface2 }]}>
           <TextInput
             ref={weightField}
-            autoFocus={focusAtMount}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
             // TalkBack reads the error with the field (RN has no aria-describedby on Android)
             accessibilityHint={error ?? undefined}

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Stack } from 'expo-router';
 import { renderRouter, screen } from 'expo-router/testing-library';
+import { TextInput } from 'react-native';
 import type { Profile } from '@nokaru/shared';
 
 import { setClock } from '@/data/clock';
@@ -96,19 +97,30 @@ describe('app shortcut links', () => {
   });
 
   it('"Log weight" opens Progress with the weight field focused, and writes nothing', async () => {
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock }).focus;
+    focus.mockClear();
     await renderRouter(routes, { initialUrl: routeOf(SHORTCUTS[1].url) });
     await screen.findByTestId('progress');
-    expect(screen.getByLabelText('Weight in pounds')).toHaveProp('autoFocus', true);
+    // Focused once by the link (not autoFocus, which refocused on every return to Weight: QA 2 on #774)
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Weight in pounds').props.autoFocus).toBeFalsy();
     expect(db.select().from(outbox).all()).toEqual([]);
   });
 
   it('other query values do nothing: no focus, no write', async () => {
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock }).focus;
     for (const url of ['/?focus=weight', '/?focus=log&text=pizza&send=1', '/progress?focus=log&weight=999']) {
+      focus.mockClear();
       await renderRouter(routes, { initialUrl: url });
       await screen.findByTestId(url.startsWith('/progress') ? 'progress' : 'today');
       const field = url.startsWith('/progress') ? 'Weight in pounds' : 'What did you eat?';
       const focused = url === '/?focus=log&text=pizza&send=1';
-      expect(screen.getByLabelText(field)).toHaveProp('autoFocus', focused);
+      if (url.startsWith('/progress')) {
+        expect(screen.getByLabelText(field).props.autoFocus).toBeFalsy();
+        expect(focus).not.toHaveBeenCalled();
+      } else {
+        expect(screen.getByLabelText(field)).toHaveProp('autoFocus', focused);
+      }
       expect(useLogDraft.getState().text).toBe('');
       expect(db.select().from(outbox).all()).toEqual([]);
     }

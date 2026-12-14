@@ -352,6 +352,23 @@ describe('section tabs', () => {
     expect(scrollTo).toHaveBeenCalledWith({ x: 0, animated: true });
   });
 
+  it('after a shortcut launch, coming back to Weight does not open the keyboard again (QA 2 on #774)', async () => {
+    const focus = (TextInput.prototype as unknown as { focus: jest.Mock }).focus;
+    await renderRouter(
+      { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
+      { initialUrl: '/?focus=weight' },
+    );
+    await screen.findByTestId('progress');
+    expect(focus).toHaveBeenCalled();
+    focus.mockClear();
+    for (let i = 0; i < 2; i++) {
+      await fireEvent.press(screen.getByRole('tab', { name: 'Lifts' }));
+      await fireEvent.press(screen.getByRole('tab', { name: 'Weight' }));
+      expect(screen.getByLabelText('Weight in pounds').props.autoFocus).toBeFalsy();
+    }
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it('a tab with nothing in it yet says so (Lifts before any gym session)', async () => {
     await renderProgress('lifts');
     await fireEvent(screen.getByTestId('progress-section-lifts'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 328, height: 0 } } });
