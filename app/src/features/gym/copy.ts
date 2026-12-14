@@ -694,6 +694,11 @@ export const copy = {
   'tierNote.barbell.breath': 'Breathe out as you push or pull.',
   'tierNote.barbell.add': 'Add it',
   'tierNote.barbell.other': 'Pick another',
+  // App copy, new for sign-off: the same note on a kept or repeated barbell lift's card, the first time it opens on a caution or refer day (the PM).
+  'tierNote.kept.title': 'Before your {lift} today',
+  // App copy, new for sign-off: its buttons. Keep it today does the lift; Skip it today skips it for today only.
+  'tierNote.kept.keep': 'Keep it today',
+  'tierNote.kept.skip': 'Skip it today',
   'lift.added.badge': 'Added',
   'lift.added.kept.badge': 'Kept',
   'lift.menu.removeToday': 'Remove from today',
