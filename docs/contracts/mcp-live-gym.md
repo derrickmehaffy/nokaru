@@ -181,7 +181,7 @@ a small pure function (`projectLive` in `@nokaru/shared`). It works only on the 
 
 ## 6. The tools
 
-They're on a **separate connector** (§7), and each needs `gym: write` (`workout_status`: `gym: read`).
+They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-one-connector.md`](mcp-one-connector.md)), and each needs `gym: write` (`workout_status`: `gym: read` on the gym connector; `gym: write` on the main connector, as presence data).
 
 | Tool | Input | Does | Annotations |
 |---|---|---|---|
@@ -212,12 +212,24 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   - "That was the last set of goblet squat. Next: dumbbell row, 3 sets of 10 at 25 pounds.";
   - "Moved goblet squat to later. Next: dumbbell row, 3 sets of 10 at 25 pounds."
   - "You're not in a workout. Start it in the app first."
+- **"Next: <lift>, N sets of R at W"** counts the lift's working sets and takes R and W from its first
+  queued working set, with any `set_next_weight`. It never names a warm-up, and only a lift with no
+  working set left falls back to the set in hand (QA 1 on #792).
+- **`all_done`** says "Every set is done…" only when no working set is left (mcp-voice-control.md §4).
+  When nothing is queued but working sets are still open on the phone, skipped or held there, it
+  says so with the count instead: "There's nothing left for me to log, but 18 sets are still open in
+  the app (skipped or waiting there). Finish them or end the workout on your phone." (QA 1 on #792)
 - **Exercise names** come from the library's own names. A user exercise is "this exercise". No user
   text is ever put into `say`.
 - **Server time:** each tool is one indexed read of the snapshot plus the pending commands, and at
   most one insert. The target is well under 300 ms.
 
 ## 7. A separate grant for voice
+
+> **Superseded in 1.9 ([`mcp-one-connector.md`](mcp-one-connector.md)):**
+> - The four tools move to the main connector under `gym: write`, with every limit in §6 and §8.
+> - This connector takes no new grants. Its existing grants work until the cutoff (30 days after
+>   the 1.9 app release), and their write isn't carried over.
 
 - **A second connector**, "Nokaru gym" at `/api/fitness/gym/mcp`. It's its own OAuth resource, so a
   token for one connector is refused at the other (tokens are already bound to their resource).

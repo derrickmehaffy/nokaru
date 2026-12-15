@@ -57,10 +57,11 @@ describe('in development', () => {
     setClaudeDemo(true, NOW);
     await renderAll();
     expect(await screen.findByText(breakableHost('claude.ai'))).toBeOnTheScreen();
-    expect(screen.getByText(breakableHost('mcp-inspector.example'))).toBeOnTheScreen();
-    await fireEvent.press(screen.getByRole('button', { name: 'Disconnect mcp-inspector.example' }));
+    const gym = `${breakableHost('claude.ai')} · gym connector (closing)`;
+    expect(screen.getByText(gym)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Disconnect claude.ai · gym connector (closing)' }));
     await fireEvent.press(screen.getAllByRole('button', { name: 'Disconnect' }).pop()!);
-    await waitFor(() => expect(screen.queryByText(breakableHost('mcp-inspector.example'))).toBeNull());
+    await waitFor(() => expect(screen.queryByText(gym)).toBeNull());
     await fireEvent.press(screen.getByRole('switch', { name: /^Let apps I connect/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Stop sharing' }));
     expect(await screen.findByText('No apps connected')).toBeOnTheScreen();

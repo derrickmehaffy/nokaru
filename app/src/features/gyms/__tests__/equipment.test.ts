@@ -26,18 +26,39 @@ import type { EquipmentProfileValue } from '../schema';
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe('equipment model', () => {
-  it('the checklist groups are 7 machines, 4 free weights and stations and 3 cardio, covering all 14 EQUIPMENT_FAMILIES once', () => {
-    expect(EQUIP_GROUPS.machines).toHaveLength(7);
-    expect(EQUIP_GROUPS.free).toHaveLength(4);
+  it('the checklist groups are 14 machines, 12 free weights and stations and 3 cardio, covering all 29 EQUIPMENT_FAMILIES once', () => {
+    expect(EQUIP_GROUPS.machines).toHaveLength(14);
+    expect(EQUIP_GROUPS.free).toHaveLength(12);
     expect(EQUIP_GROUPS.cardio).toHaveLength(3);
     const all = [...EQUIP_GROUPS.machines, ...EQUIP_GROUPS.free, ...EQUIP_GROUPS.cardio];
-    expect(new Set(all).size).toBe(14);
+    expect(new Set(all).size).toBe(29);
     expect([...all].sort()).toEqual([...EQUIPMENT_FAMILIES].sort());
-    expect(EQUIP_GROUPS.free).toEqual(['cable', 'dumbbells', 'bench', 'bands']);
+    // The plan's families keep their places at the top of each group; the lift library's follow
+    expect(EQUIP_GROUPS.machines.slice(0, 7)).toEqual(['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'leg-curl', 'shoulder-press', 'assisted-pullup']);
+    expect(EQUIP_GROUPS.free.slice(0, 4)).toEqual(['cable', 'dumbbells', 'bench', 'bands']);
     expect(EQUIP_GROUPS.cardio).toEqual(['bike', 'elliptical', 'treadmill']);
     for (const f of all) expect(FAMILY_LABELS[f].length).toBeGreaterThan(0);
     expect(FAMILY_LABELS['leg-curl']).toBe('Leg curl machine');
     expect(FAMILY_LABELS.cable).toBe('Cable station');
+    // Every family has its own name, never "Other equipment"
+    for (const f of all) expect(FAMILY_LABELS[f]).not.toBe('Other equipment');
+    expect(FAMILY_LABELS.rack).toBe('Squat or power rack');
+    expect(FAMILY_LABELS['calf-raise']).toBe('Calf raise machine');
+  });
+
+  it('the lift library families\' attributes: rack safeties, the heaviest kettlebell, calf raise standing / seated / both', () => {
+    let eq = setAttr({}, 'rack', true, null);
+    expect(eq.rack).toEqual({ safeties: true });
+    eq = setAttr(eq, 'rack', false, null);
+    expect(eq.rack).toEqual({ safeties: false });
+    expect(setAttr({}, 'kettlebells', 37, null).kettlebells).toEqual({ maxLb: 35 });
+    expect(setAttr({}, 'kettlebells', 900, null).kettlebells).toEqual({ maxLb: 200 });
+    expect(setAttr({}, 'calf-raise', 'seated', null)['calf-raise']).toEqual({ variants: ['seated'] });
+    expect(setAttr({}, 'calf-raise', 'both', null)['calf-raise']).toEqual({ variants: ['standing', 'seated'] });
+    // "Not sure" about safeties is no: the back squat and bench press stay off until someone says so
+    expect(setAttr({}, 'rack', 'notSure', null).rack).toEqual({ safeties: false });
+    expect(toggleFamily({}, 'kettlebells', true, null).kettlebells).toEqual({ maxLb: 35 });
+    expect(toggleFamily({}, 'barbell', true, null).barbell).toEqual({});
   });
 
   it('applyPreset replaces the equipment with PRESETS[id] and sets preset', () => {
@@ -69,6 +90,9 @@ describe('equipment model', () => {
       dumbbells: { maxLb: 50 },
       bench: { adjustable: false },
       treadmill: { maxInclinePct: 12 },
+      rack: { safeties: false },
+      kettlebells: { maxLb: 35 },
+      'calf-raise': { variants: ['standing', 'seated'] },
     });
     const custom: EquipmentProfileValue = {
       'leg-curl': { variants: ['seated'] },
@@ -177,6 +201,9 @@ describe('equipment model', () => {
       dumbbells: fc.oneof(fc.integer({ min: -50, max: 400 }), fc.constant('notSure')),
       bench: fc.oneof(fc.boolean(), fc.constant('notSure')),
       treadmill: fc.oneof(fc.integer({ min: -5, max: 60 }), fc.constant('notSure')),
+      rack: fc.oneof(fc.boolean(), fc.constant('notSure')),
+      kettlebells: fc.oneof(fc.integer({ min: -50, max: 400 }), fc.constant('notSure')),
+      'calf-raise': fc.constantFrom('standing', 'seated', 'both', 'notSure'),
     };
     const edit = fc.oneof(
       fc.record({ kind: fc.constant('preset' as const), id: fc.constantFrom(...PRESET_IDS) }),

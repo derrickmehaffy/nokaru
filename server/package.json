@@ -29,7 +29,8 @@
     "golden:photo:fetch": "ts-node --transpile-only scripts/golden/fetch-nutrition5k.ts",
     "golden:photo:fetch-open": "ts-node --transpile-only scripts/golden/fetch-open-set.ts",
     "test:tz": "TZ=America/Chicago npm test -- tests/shared && TZ=UTC npm test -- tests/shared && TZ=Pacific/Auckland npm test -- tests/shared",
-    "user:approve": "npm run -s build:plugins && ts-node --transpile-only scripts/user-approve.ts"
+    "user:approve": "npm run -s build:plugins && ts-node --transpile-only scripts/user-approve.ts",
+    "qa:voice": "npm run -s build:plugins && ts-node --transpile-only scripts/qa-voice.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",

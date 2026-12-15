@@ -4,7 +4,7 @@
  * TYPES, which lists body-measurement; this file covers its own fields and rules, one row per date,
  * the `body` connector area and the flag.
  */
-import { AREAS, CONSENT_AREAS, HEALTH_AREAS, LEVELS, legacyAreas, planAreaChange, type Areas } from '../../src/lib/mcp-areas';
+import { AREAS, AREA_TABLE, HEALTH_AREAS, legacyAreas, planAreaChange, startingLevels, type Areas } from '../../src/lib/mcp-areas';
 import { getOwned } from '../../src/lib/owned';
 import { BodyMeasurement } from '../../src/shared/schemas';
 import { TYPES, uuid } from '../helpers/fixtures';
@@ -124,38 +124,41 @@ describe('the body area on the connector (body-measurements.md §3)', () => {
     expect(await getOwned(getStrapi(), UID, reader({ body: 'read' }), id, ['waistCm'])).toMatchObject({ waistCm: 96.5 });
   });
 
-  it('read only, health-sensitive, not in a legacy grant, not offered at consent', () => {
+  it('read only, health-sensitive, not in a legacy grant, not offered at consent or as an app toggle', () => {
     expect(AREAS.body).toBe('read');
     expect(HEALTH_AREAS).toContain('body');
     expect(legacyAreas(true)).not.toHaveProperty('body');
-    expect(CONSENT_AREAS.map((a) => a.key)).not.toContain('body');
+    expect(startingLevels().body).toBe('none');
+    expect(AREA_TABLE.map((a) => a.id)).not.toContain('body');
   });
 
-  it('an Advanced PATCH can’t raise body: no consent offers it, so no ceiling has it (QA 3)', async () => {
+  it('a PATCH can’t raise body: the app has no toggle for it (QA 3; mcp-one-connector.md §3)', async () => {
     const GRANT = 'plugin::end-users-mcp.mcp-grant';
     const made = await createUser({ role: 'Member' });
     await shareWithApps(made.documentId);
     const user = (await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: made.documentId }, select: ['id'] })) as { id: number };
-    // The widest ceiling a consent can set: every area the consent screen offers, at its highest
-    const ceiling = Object.fromEntries(CONSENT_AREAS.map((a) => [a.key, a.highest]));
-    const areas = Object.fromEntries(CONSENT_AREAS.map((a) => [a.key, 'none']));
+    // An old wide ceiling (never read now), and every toggle off
+    const ceiling = Object.fromEntries(AREA_TABLE.map((a) => [a.id, AREAS[a.id]]));
+    const areas = Object.fromEntries(AREA_TABLE.map((a) => [a.id, 'none']));
     const grant = (await getStrapi().db.query(GRANT).create({
       data: { user: user.id, clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata', clientHost: 'claude.ai', scope: 'nokaru.read', includeHealthConnect: false, areas, ceiling },
     })) as { id: number; documentId: string };
     const patch = (data: Record<string, unknown>) => request().patch(`/api/me/connected-apps/${grant.documentId}`).set(as(made.token)).send({ data });
-    const raise = await patch({ areas: { body: 'read' }, healthConnectDisclosureShown: true });
+    const raise = await patch({ areas: { body: 'read' } });
     expect(raise.status).toBe(400);
-    expect(raise.body.error.details.code).toBe('reconsent_required');
+    expect(raise.body.error.details.code).toBe('invalid_areas');
+    // Turning it off is always fine
+    expect((await patch({ areas: { body: 'none' } })).status).toBe(200);
     expect((await patch({ areas: { body: 'write' } })).body.error.details.code).toBe('invalid_areas');
     for (const preset of ['read_only', 'read_write_all']) expect((await patch({ preset })).body.areas?.body ?? 'none').toBe('none');
     expect((await getStrapi().db.query(GRANT).findOne({ where: { id: grant.id } })).areas.body ?? 'none').toBe('none');
   });
 
-  it('both presets leave body at none, even under a ceiling that has it', () => {
-    const ceiling: Areas = Object.fromEntries(Object.keys(AREAS).map((a) => [a, LEVELS[2]])) as Areas;
+  it('both presets leave body and foods at none', () => {
     for (const preset of ['read_only', 'read_write_all'] as const) {
-      const plan = planAreaChange({ current: {}, ceiling, requested: {}, preset });
+      const plan = planAreaChange({ current: { gym: 'read' }, requested: {}, preset });
       expect(plan.ok && plan.next.body).toBe('none');
+      expect(plan.ok && plan.next.foods).toBe('none');
     }
   });
 });

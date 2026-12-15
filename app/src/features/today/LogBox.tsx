@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   AppState,
   Keyboard,
@@ -24,6 +24,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { revealWithField } from '@/ui/useKeyboardAwareScroll';
 import { WIDE_MIN_DP } from '@/ui/layout';
 import { nextSlot, SLOT_LABEL } from './logic';
 
@@ -144,6 +145,10 @@ export function LogBox({
   const canSend = text.trim().length > 0;
   const sending = useRef(false);
   const input = useRef<TextInputInstance>(null);
+  // The whole box (field, photo and Send) comes clear of the keyboard, not the field alone: at large
+  // text the buttons stack under it and sat half under the tab bar (UX deep dive #6)
+  const boxRef = useRef<ComponentRef<typeof View>>(null);
+  useEffect(() => revealWithField(input.current, boxRef), []);
   // Read in the effects below without making them re-run when the parent passes a new function.
   const handled = useRef(onFocusHandled);
   useEffect(() => {
@@ -208,6 +213,9 @@ export function LogBox({
     });
     const sendSlot = draft.slot ?? defaultSlot(new Date(now()), tz);
     draft.reset();
+    // The keyboard closes after a send (UX deep dive #6): left open, it covered the water row and a
+    // tap meant for + Glass typed into the box
+    Keyboard.dismiss();
     onSend(value, sendSlot);
   };
 
@@ -242,7 +250,7 @@ export function LogBox({
   );
 
   return (
-    <View testID="log-box" style={[styles.box, { backgroundColor: t.surface }]}>
+    <View ref={boxRef} testID="log-box" style={[styles.box, { backgroundColor: t.surface }]}>
       {/* The slot: the field's small top label, muted, no outline. Auto-picked by time of day. */}
       <Pressable
         accessibilityRole="button"

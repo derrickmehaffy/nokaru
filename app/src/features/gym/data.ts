@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
-import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
@@ -13,6 +13,7 @@ import { validateInput } from '@/data/inputValidators';
 import { serverHasGymRepeats } from '@/features/appConfig/appConfig';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { gyms } from '@/features/gyms/schema';
+import { markMineToWrite } from '@/features/health/gymWrite/store';
 import { atGymWhere, type GymKey } from './lastUsed';
 import {
   WorkoutSessionInput,
@@ -44,6 +45,12 @@ export interface SessionDraftInput {
    * Absent on a plan session. Stored on this phone always; sent only with `gymRepeats` (sync.ts).
    */
   repeatOf?: string;
+  /**
+   * The added lifts' outcomes (lift library, gym.md "Added lifts in `slots`"); absent with none, so
+   * a plan-only session keeps its old body. Not stored on this phone: a pull never asks for it, and
+   * a later edit's PUT leaves it out, which keeps it on the server.
+   */
+  slots?: SlotOutcome[];
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
@@ -92,6 +99,9 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   db.transaction((tx) => {
     enqueueInTx(tx as unknown as Db, { entity: 'workout_sessions', clientId: input.clientId, op: 'create', payload });
   });
+  // Created here, so this device is the one that writes it to Health Connect (gym.md), if the
+  // setting is on and was on when the session started
+  markMineToWrite(input.clientId, input.startedAt);
   emitEnqueued();
   emitSessionsChanged();
   return db.select().from(workoutSessions).where(eq(workoutSessions.clientId, input.clientId)).get()!;

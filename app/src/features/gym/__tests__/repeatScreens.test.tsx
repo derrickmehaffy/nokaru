@@ -20,6 +20,7 @@ import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setIdSource } from '@/data/ids';
 import { setDbChangeSource } from '@/data/live';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { resetSyncRuntime } from '@/data/sync';
 import { useGymChoice } from '@/state/gymChoice';
 import { useNetwork } from '@/state/network';
@@ -203,19 +204,47 @@ describe('the review’s Do this again', () => {
     expect(loadDraft()).toBeNull();
   });
 
-  it('Suggest next opens the gym day on the repeat: "Repeat · Session 2 · Nov 12", its order, and the plan unchanged', async () => {
+  it('Suggest next opens the gym day on the repeat: "Repeat of Nov 12", its order, and the plan unchanged', async () => {
     const before = nextSequenceNo(db);
     await openReview(UUID(2));
     await fireEvent.press(screen.getByTestId('repeat-open'));
     await fireEvent.press(screen.getByTestId('repeat-fill-next'));
     await screen.findByTestId('gym-day');
     expect(screen).toHavePathname('/gym/day');
-    expect(screen.getByTestId('gym-header')).toHaveTextContent('Repeat · Session 2 · Nov 12');
+    expect(screen.getByTestId('gym-header')).toHaveTextContent('Repeat of Nov 12');
     const d = loadDraft()!;
     expect(d).toMatchObject({ repeatOf: UUID(2), sequenceNo: before - 1, suggested: true });
     expect(d.exercises['chest-press' as SlotId].exercise).toBe('db-bench');
     expect(d.exercises['leg-press' as SlotId].sets.filter((s) => !s.warmup)).toHaveLength(2);
     expect(nextSequenceNo(db)).toBe(before);
+  });
+
+  it('the plan lifts that session didn’t do are left out, no row at all; the header counts what’s in it (the PM, after QA 1 on #791)', async () => {
+    await openReview(UUID(2));
+    await fireEvent.press(screen.getByTestId('repeat-open'));
+    await fireEvent.press(screen.getByTestId('repeat-fill-next'));
+    await screen.findByTestId('gym-day');
+    for (const slot of ['seated-row', 'lat-pulldown', 'shoulder-press', 'seated-leg-curl']) {
+      expect(screen.queryByTestId(`skipped-${slot}`)).toBeNull();
+      expect(screen.queryByTestId(`row-${slot}`)).toBeNull();
+    }
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent('2 lifts', { exact: false });
+  });
+
+  it('a session of added lifts only repeats as just those lifts: no plan rows, the header counts them (QA 1 on #791)', async () => {
+    useAppConfig.setState({ liftLibrary: true });
+    try {
+      saveSession(db, session(5, [set('db-row', 1), set('db-row', 2)], { slots: [{ exerciseId: 'db-row', added: true, outcome: 'done', order: 1 }] }));
+      const d = buildRepeatDraft(db, { clientId: UUID(5), fill: 'next' }, NOW)!;
+      expect(d.added?.map((a) => a.id)).toEqual(['db-row']);
+      saveDraft(d);
+      await renderRouter(routes, { initialUrl: '/gym/day' });
+      await screen.findByTestId('gym-day');
+      expect(screen.queryAllByTestId(/^skipped-/)).toHaveLength(0);
+      expect(screen.getByTestId('gym-header-sub')).toHaveTextContent('1 lift', { exact: false });
+    } finally {
+      useAppConfig.setState({ liftLibrary: false });
+    }
   });
 
   it('Same as last time pre-fills that session’s weights', async () => {
@@ -286,10 +315,10 @@ describe.each([
     // Program order here (leg press before chest press), so the first lift is open right under them
     expect(ids.slice(0, 3)).toEqual(['gym-strip', 'warmup-card', 'machine-leg-press']);
     const header = screen.getByTestId('gym-header');
-    expect(header.props.numberOfLines).toBe(1);
+    expect(header.props.numberOfLines).toBe(2);
     // The date only up to 1.1× text; the spoken label keeps it at any size
-    expect(header).toHaveTextContent(fontScale > 1.1 ? 'Repeat · Session 2' : 'Repeat · Session 2 · Nov 12', { exact: true });
-    expect(header.props.accessibilityLabel).toBe('Repeat · Session 2 · Nov 12');
+    expect(header).toHaveTextContent(fontScale > 1.1 ? 'Repeat' : 'Repeat of Nov 12', { exact: true });
+    expect(header.props.accessibilityLabel).toBe('Repeat of Nov 12');
   });
 });
 
@@ -326,7 +355,7 @@ describe("Move: Next stays the plan's, Resume names the repeat", () => {
     saveDraft(buildRepeatDraft(db, { clientId: UUID(2), fill: 'next' }, NOW)!);
     await move();
     expect(screen.getByTestId('move-next')).toHaveTextContent(next);
-    expect(screen.getByTestId('move-start')).toHaveTextContent(fmt('move.resume.repeat', { n: 2 }));
+    expect(screen.getByTestId('move-start')).toHaveTextContent(copy['move.resume']);
   });
 
   it('after the repeat is saved, still "Next: Session 4", and Start', async () => {

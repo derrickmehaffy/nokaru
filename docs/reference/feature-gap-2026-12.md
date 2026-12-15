@@ -113,7 +113,7 @@ Ranked for the target user: logs everything, beginner lifter, cover screen first
 | 3 | [Scale weigh-ins from Health Connect](#p3-scale-weigh-ins-from-health-connect) | M | App 2 | Brief 01 is build-ready; no typing on the most important daily number |
 | 4 | [Write gym sessions to Health Connect](#p4-write-gym-sessions-to-health-connect) | M | App 1 + Server | Makes Nokaru the source of truth for strength in Samsung Health and Zepp's world |
 | 5 | [Muscle map and weekly sets per muscle](#p5-muscle-map-and-weekly-sets-per-muscle) | M | App 1 + shared | The most common strength insight in the survey; shows a beginner the plan is balanced |
-| 6 | [Live strap heart rate during gym sessions](#p6-live-strap-heart-rate-during-gym-sessions) | L | App 1 (native) | The owner's strap broadcasts live; per-set heart rate is uncommon and dependable |
+| 6 | [Live strap heart rate during gym sessions](#p6-live-strap-heart-rate-during-gym-sessions) | L | App 1 (native) | Many straps broadcast live; per-set heart rate is uncommon and dependable |
 | 7 | [Sleep in the check-in and on Today](#p7-sleep-in-the-check-in-and-on-today) | M | App 2 + Server | Zepp already writes sleep; brief 02 is build-ready |
 | 8 | [Estimated 1RM and strength trend](#p8-estimated-1rm-and-strength-trend) | S | App 2 | Turns existing set data into one honest progress line per lift |
 | 9 | [Barcode scanning](#p9-barcode-scanning) | M | App 3 + Server | Packaged food is the one case text and photos don't do exactly |

@@ -28,6 +28,7 @@ import { useLeftToday } from './RecipesScreen';
 import { deleteMyRecipe, isMine, reestimateMyRecipe, reestimateState } from './mine/data';
 import { useMyRecipe } from './mine/use';
 import { refreshRecipes, useRecipes } from './store';
+import { COOK_FOR, cookFactor, type CookFor, cookingForLine, ingredientsHeader, scaleQty } from './scale';
 import { errorKind } from '@/features/meal/logSafe';
 
 /** Route `/recipe/[documentId]` (REC-01, REC-02): one recipe, and "I made this". */
@@ -59,6 +60,9 @@ function Detail({ recipe }: { recipe: Recipe }) {
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
   const left = useLeftToday();
   const [servings, setServings] = useState(1);
+  // "Cooking for": opens on 1 every time; never stored or synced, and logging stays per person
+  const [cookFor, setCookFor] = useState<CookFor>(1);
+  const factor = cookFactor(cookFor, servings, recipe.servings);
   // The meal for the time of day, like every other way to log; changeable below before saving.
   const [slot, setSlot] = useState<Slot>(() => defaultSlot(new Date(now()), tz));
   const [busy, setBusy] = useState(false);
@@ -214,14 +218,38 @@ function Detail({ recipe }: { recipe: Recipe }) {
           </View>
         )}
 
+        <View accessibilityRole="radiogroup" accessibilityLabel="Cooking for" testID="recipe-cook-for" style={styles.cookFor}>
+          <Text style={[body, { color: t.text, flexShrink: 1 }]}>Cooking for</Text>
+          <View style={styles.cookForOptions}>
+            {COOK_FOR.map((n) => {
+              const on = n === cookFor;
+              return (
+                <Pressable
+                  key={n}
+                  testID={`recipe-cook-for-${n}`}
+                  accessibilityRole="radio"
+                  accessibilityLabel={n === 1 ? '1 person' : `${n} people`}
+                  accessibilityState={{ checked: on }}
+                  onPress={() => setCookFor(n)}
+                  style={[styles.cookForOption, { backgroundColor: on ? t.accent : t.surface2 }]}
+                >
+                  {/* Selected shows a tick as well as the colour */}
+                  {on ? <Icon name="check" size={18} color={t.onAccent} /> : null}
+                  <Text style={[label, { fontFamily: fonts.body600, color: on ? t.onAccent : t.text }]}>{n}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         <View testID="recipe-columns" style={sideBySide ? styles.columns : styles.stack}>
           <View testID="recipe-ingredients" style={[styles.card, sideBySide && styles.ingredientsCol, { backgroundColor: t.surface }]}>
             <Text accessibilityRole="header" style={[sectionLabel, { color: t.muted }]}>
-              {`Ingredients · makes ${servingsText(recipe.servings)} ${recipe.servings === 1 ? 'serving' : 'servings'}`}
+              {ingredientsHeader(cookFor, servings, recipe.servings)}
             </Text>
             {recipe.ingredients.map((i, n) => (
               <View key={n} style={styles.ingredient}>
-                <Text style={[body, styles.qty, { color: t.muted }]}>{i.qty}</Text>
+                <Text style={[body, styles.qty, { color: t.muted }]}>{scaleQty(i.qty, factor)}</Text>
                 <Text style={[body, { color: t.text, flex: 1 }]}>{i.name}</Text>
               </View>
             ))}
@@ -367,6 +395,11 @@ function Detail({ recipe }: { recipe: Recipe }) {
           <Text testID="recipe-total" accessibilityLiveRegion="polite" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
             {`= ${groupThousands(at.calories)} kcal · ${at.proteinG} g protein${fit ? ` · ${fitText(fit)}` : ''}`}
           </Text>
+          {cookFor !== 1 ? (
+            <Text testID="recipe-cooking-for-line" style={[caption, { color: t.muted }]}>
+              {cookingForLine(cookFor, servings)}
+            </Text>
+          ) : null}
           {error ? (
             <Text accessibilityLiveRegion="polite" style={[caption, { color: t.text }]}>
               {error}
@@ -405,6 +438,9 @@ const styles = StyleSheet.create({
   statValue: { fontFamily: fonts.numeral700, fontSize: 24, lineHeight: 30, fontVariant: ['tabular-nums'] },
   card: { borderRadius: radii.lg, padding: 16, gap: 8 },
   stack: { gap: 12 },
+  cookFor: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
+  cookForOptions: { flexDirection: 'row', gap: 4 },
+  cookForOption: { flexDirection: 'row', gap: 4, minWidth: 64, minHeight: 48, borderRadius: radii.full, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   // Top-aligned, so a short list doesn't stretch to the steps' height
   columns: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   ingredientsCol: { flex: 2 },

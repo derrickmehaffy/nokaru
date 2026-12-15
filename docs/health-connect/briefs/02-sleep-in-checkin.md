@@ -27,7 +27,7 @@ All checked 2026-12-01. No medical claims: this shows the user's own sleep times
 
 | Writer | Sleep sessions | Stages | Notes |
 |---|---|---|---|
-| **Zepp** (Amazfit, **the owner's Helio Strap**) | Yes | Yes ("duration, stages and schedule") | One-way, with a per-category Sleep toggle in Zepp (review, Notebookcheck). Zepp publishes no stage mapping. Whether naps arrive as separate sessions is **unverified**: Amazfit detects naps outside the sleep schedule (vendor-doc, Amazfit support). |
+| **Zepp** (Amazfit) | Yes | Yes ("duration, stages and schedule") | One-way, with a per-category Sleep toggle in Zepp (review, Notebookcheck). Zepp publishes no stage mapping. Whether naps arrive as separate sessions is **unverified**: Amazfit detects naps outside the sleep schedule (vendor-doc, Amazfit support). |
 | **Samsung Health** | Yes | Yes: Awake, Light, REM and Deep (vendor-doc, Samsung developer blog, January 2024) | Sync "can be delayed"; Health Connect must be turned on inside Samsung Health. Reports of UNKNOWN stages and merged sessions are **unverified**: the forum pages wouldn't load. |
 | Oura, Garmin | Yes | Yes | Both need their app opened or synced regularly (vendor-doc) |
 | Google Health (formerly Fitbit) | Yes | Yes when the session is long enough; short naps have no stages (vendor-doc) | |

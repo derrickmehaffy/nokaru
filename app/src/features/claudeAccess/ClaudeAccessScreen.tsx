@@ -14,7 +14,8 @@ import { refreshAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 
 import { changesCopy } from './ChangesScreen';
 import { AccessControls } from './AccessControls';
-import type { Levels } from './areas';
+import { AccessHistory } from './AccessHistory';
+import { levelOf, type AreaRow, type Level, type Levels } from './areas';
 import { disconnectAll, disconnectApp, fetchConnectedApps, setSharing, type ConnectedApp, type ConnectedApps } from './api';
 import { connectorAddress } from './connector';
 import { breakableHost, cfmt, claudeCopy, CONNECT_GUIDE_URL, relativeWhen, shortDay } from './copy';
@@ -77,22 +78,15 @@ export function ClaudeAccessScreen() {
 
   const data = load.state === 'ready' ? load.data : null;
   const sentConnector = useAppConfig((st) => st.connectorUrl);
-  // The intro names water once the server's connector logs it (app-config mcpWater, #578)
-  const waterWrites = useAppConfig((st) => st.mcpWater);
-  // ...and recipes once the server has the Recipes area (app-config mcpRecipesArea, #627): as read
-  // only, or among what apps can change once it has the recipe writes too (mcpRecipes, #650), as the
-  // Recipes row then offers Write
-  const recipesArea = useAppConfig((st) => st.mcpRecipesArea);
-  const recipeWrites = useAppConfig((st) => st.mcpRecipes);
-  const recipes = !recipesArea ? '' : recipeWrites ? '.recipesWrite' : '.recipes';
-  const perArea = claudeCopy[`perArea${recipes}${waterWrites ? '.water' : ''}` as 'perArea'];
+  // One connector: the server's area table names the areas, so the intro needs no flags
+  const intro = !data ? '' : data.areaTable ? claudeCopy.oneConnector : data.apps.some((x) => x.areas) ? claudeCopy['levels.old'] : claudeCopy.readOnly;
   const connector = connectorAddress(resolveServerUrl(stored), sentConnector);
 
   const sheet = confirm ? (
     <Sheet onDismiss={() => (busy ? undefined : setConfirm(null))}>
       <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
         {confirm.kind === 'one'
-          ? cfmt('confirm.one.title', { name: confirm.app.clientHost })
+          ? cfmt('confirm.one.title', { name: appName(confirm.app) })
           : claudeCopy[confirm.kind === 'all' ? 'confirm.all.title' : 'confirm.off.title']}
       </Text>
       <Text style={[body, { color: t.muted }]}>
@@ -150,7 +144,7 @@ export function ClaudeAccessScreen() {
               </View>
             </Pressable>
           </Section>
-          <Text testID="claude-intro" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{data.apps.some((x) => x.areas) ? perArea : claudeCopy.readOnly}</Text>
+          <Text testID="claude-intro" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>{intro}</Text>
           {error && !confirm ? (
             <Text accessibilityLiveRegion="polite" style={[label, { color: t.text, paddingHorizontal: 6 }]}>
               {error}
@@ -164,9 +158,12 @@ export function ClaudeAccessScreen() {
               </Text>
               <Text style={[label, { color: t.muted }]}>{claudeCopy[connector.kind === 'off' ? 'empty.body.off' : 'empty.body']}</Text>
               {connector.kind === 'url' ? (
-                <Text selectable testID="claude-connector-url" style={[label, styles.url, { color: t.text, backgroundColor: t.surface2 }]}>
-                  {connector.url}
-                </Text>
+                <>
+                  <Text selectable testID="claude-connector-url" style={[label, styles.url, { color: t.text, backgroundColor: t.surface2 }]}>
+                    {connector.url}
+                  </Text>
+                  {data.areaTable ? <Text style={[label, { color: t.muted }]}>{claudeCopy['empty.after']}</Text> : null}
+                </>
               ) : (
                 <Text testID="claude-connector-off" style={[label, { color: t.text }]}>
                   {claudeCopy['connector.off']}
@@ -188,6 +185,7 @@ export function ClaudeAccessScreen() {
                 <AppRow
                   key={app.id}
                   app={app}
+                  table={data.areaTable}
                   last={i === data.apps.length - 1}
                   disabled={busy}
                   onDisconnect={() => setConfirm({ kind: 'one', app })}
@@ -222,12 +220,14 @@ export function ClaudeAccessScreen() {
 
 function AppRow({
   app,
+  table,
   last,
   disabled,
   onDisconnect,
   onAreas,
 }: {
   app: ConnectedApp;
+  table: AreaRow[] | null;
   last: boolean;
   disabled: boolean;
   onDisconnect: () => void;
@@ -243,19 +243,22 @@ function AppRow({
   const extras: string[] = [];
   if (app.verified) extras.push(claudeCopy['app.verified']);
   if (app.includeHealthConnect) extras.push(claudeCopy['app.health']);
-  const { areas, ceiling } = app;
+  const { areas } = app;
+  const gymGrant = app.connector === 'gym';
+  // The old gym connection gets its own title, so two Claude cards can be told apart at a glance and by TalkBack
+  const name = appName(app);
   return (
     <View style={[!last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
       {/* Large text on the narrow cover: Disconnect goes under the text, so the host and dates keep the whole width */}
       <View testID={`claude-app-${app.id}`} style={[styles.app, stacked && styles.appStacked]}>
-        <View style={stacked ? { gap: 2 } : { flex: 1, gap: 2 }} accessible accessibilityLabel={[app.clientHost, ...lines, ...extras].join('. ')}>
-          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{breakableHost(app.clientHost)}</Text>
+        <View style={stacked ? { gap: 2 } : { flex: 1, gap: 2 }} accessible accessibilityLabel={[name, ...lines, ...extras].join('. ')}>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body500 }]}>{gymGrant ? cfmt('gym.title', { host: breakableHost(app.clientHost) }) : breakableHost(app.clientHost)}</Text>
           <Text style={[caption, { color: t.muted }]}>{lines.join(' · ')}</Text>
           {extras.length ? <Text style={[caption, { color: t.muted }]}>{extras.join(' · ')}</Text> : null}
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={cfmt('app.disconnect.spoken', { name: app.clientHost })}
+          accessibilityLabel={cfmt('app.disconnect.spoken', { name })}
           disabled={disabled}
           onPress={onDisconnect}
           style={[styles.disconnect, stacked && { alignSelf: 'flex-start', paddingHorizontal: 0 }]}
@@ -263,15 +266,33 @@ function AppRow({
           <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{claudeCopy['app.disconnect']}</Text>
         </Pressable>
       </View>
-      {/* M7: per-area access, when the server sends the levels (an older server: read-only, no controls) */}
-      {areas && ceiling ? (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-          <AccessControls app={{ ...app, areas, ceiling }} onChanged={onAreas} />
+      {gymGrant ? (
+        // The old gym connector (§6): its date, and Disconnect only
+        <Text testID={`claude-gym-grant-${app.id}`} style={[caption, { color: t.text, paddingHorizontal: 16, paddingBottom: 12 }]}>
+          {app.stopsAt ? cfmt('gym.stops', { date: shortDay(app.stopsAt) }) : claudeCopy['gym.old']}
+        </Text>
+      ) : areas && table ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 8 }}>
+          <AccessControls app={{ ...app, areas }} table={table} onChanged={onAreas} />
+          <AccessHistory appId={app.id} table={table} />
+        </View>
+      ) : areas ? (
+        // A server from before the one connector: the levels, with no controls
+        <View testID={`claude-levels-${app.id}`} style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 2 }}>
+          {Object.keys(areas).map((id) => (
+            <Text key={id} style={[caption, { color: t.muted }]}>{`${id}: ${LEVEL_WORD[levelOf(areas, id)]}`}</Text>
+          ))}
         </View>
       ) : null}
     </View>
   );
 }
+
+/** A connection's name on screen and to TalkBack: the old gym connector says so (QA 2 on #762). */
+export const appName = (app: Pick<ConnectedApp, 'clientHost' | 'connector'>): string =>
+  app.connector === 'gym' ? cfmt('gym.title', { host: app.clientHost }) : app.clientHost;
+
+const LEVEL_WORD: Record<Level, string> = { none: claudeCopy['level.none'], read: claudeCopy['level.read'], write: claudeCopy['level.write'] };
 
 const styles = StyleSheet.create({
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 10 },

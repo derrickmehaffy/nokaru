@@ -14,7 +14,7 @@ import { effortCopy } from '@/features/activity/effort';
 
 import { withWarmups } from './copy';
 import { doneWorkingSets } from './setCount';
-import { exerciseInfo, type SlotId } from './library';
+import { liftName, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 
@@ -28,7 +28,6 @@ export const reviewCopy = {
   'hr.a11y.max': '{n} highest',
   'hr.a11y.drop': 'fell {n} in the minute after',
   'title.walk': 'Incline walk',
-  'eyebrow.session': 'Session {n} · Week {week}',
   'at.gym': 'At {gym}',
   'at.removed': 'At a removed gym',
   'time.range': '{start} – {end} · {min} min',
@@ -114,7 +113,7 @@ export interface SessionReview {
   totals: { exercisesDone: number; exercisesTotal: number; setsDone: number; setsTotal: number; warmupsDone: number; cardio: { kind: WorkoutCardio['kind']; minutes: number }[] };
 }
 
-const nameOf = (id: string) => exerciseInfo(id)?.name ?? id;
+const nameOf = liftName;
 
 /**
  * A set by the exercise's load in the catalog (as the gym day's "Last time" line): BW only for a

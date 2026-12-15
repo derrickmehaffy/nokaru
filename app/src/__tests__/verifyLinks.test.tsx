@@ -158,6 +158,32 @@ describe('SEC-019: every verify link needs a tap', () => {
   });
 });
 
+/** A sign-up link's token: a JWT whose payload names the address (only read, never trusted). */
+const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+const signUpToken = (payload: object) => `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url(payload)}.sig`;
+
+describe('after verifying, sign-in has the address typed (UI/UX deep dive)', () => {
+  it('signed out: sign-in opens with the link\'s email filled in', async () => {
+    const token = signUpToken({ email: 'river@example.test' });
+    await renderRouter(routes, { initialUrl: `/verify-email?token=${token}` });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByText('Email verified, sign in')).toBeOnTheScreen();
+    expect(screen.getByTestId('login-email')).toHaveDisplayValue('river@example.test');
+    expect(verifyCalls()).toHaveLength(1);
+  });
+
+  it('a token without a readable address leaves the field empty, as before', async () => {
+    for (const token of ['abc', signUpToken({ sub: 'u1' }), signUpToken({ email: 'not an email' })]) {
+      calls.length = 0;
+      useAuth.getState().reset();
+      await renderRouter(routes, { initialUrl: `/verify-email?token=${encodeURIComponent(token)}` });
+      await fireEvent.press(await screen.findByRole('button', { name: 'Verify email' }));
+      expect(await screen.findByText('Email verified, sign in')).toBeOnTheScreen();
+      expect(screen.getByTestId('login-email')).toHaveDisplayValue('');
+    }
+  });
+});
+
 describe('SEC-019: reset links only prefill', () => {
   it.each(['https://api.nokaru.app/api/auth/reset-password/abc', 'nokaru://reset-password/abc', 'nokaru://api/auth/reset-password/abc'])(
     '%s opens the reset form and calls nothing',

@@ -5,7 +5,7 @@
  */
 import { ClientId } from '@nokaru/shared';
 
-import { serverHasLiveCommands } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasVoiceControl } from '@/features/appConfig/appConfig';
 import { loadDraft, saveDraft, type GymDraft, type LiveResult } from '../draft';
 import { liveApi, type LiveApi } from './api';
 import { applyLiveCommands, type ApplyContext, type ApplyOutcome } from './apply';
@@ -73,7 +73,9 @@ export function publishDraft(d: GymDraft, input: Omit<SnapshotInput, 'version'>)
   // Each row's key is given once and kept in the draft (snapshot.ts stampLiveKeys)
   const stamped = stampLiveKeys(d);
   const version = stamped.live?.version === undefined ? 0 : stamped.live.version + 1;
-  const snapshot = buildSnapshot(stamped, { ...input, version });
+  // With voice control part 2 on the server, the snapshot says what this build applies and lists the
+  // added lifts (mcp-voice-control.md §2, §9); an older server's strict schema would refuse that.
+  const snapshot = buildSnapshot(stamped, { ...input, version, voiceControl: serverHasVoiceControl() });
   if (!snapshot) return d;
   const key = snapshotKey(snapshot);
   if (lastKey.get(d.clientId) === key) return stamped;

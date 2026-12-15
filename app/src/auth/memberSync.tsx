@@ -1,10 +1,14 @@
 import { useDb } from '../data/DbProvider';
+import { useGymWriter } from '../features/health/gymWrite/useGymWriter';
 import { useSyncTriggers } from '../data/useSyncTriggers';
 import { useSession } from '../state/session';
 import { useAuth } from './state';
 
 function SyncTriggers() {
-  useSyncTriggers(useDb());
+  const db = useDb();
+  useSyncTriggers(db);
+  // Gym sessions to Health Connect, when the user turned that on (gym.md)
+  useGymWriter(db);
   return null;
 }
 

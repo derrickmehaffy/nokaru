@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { useRouter } from 'expo-router';
-import type { ActivityLevel } from '@nokaru/shared';
 
 import { Button, TextLink } from '@/auth/ui/kit';
+import { ACTIVITY } from '@/setup/activity';
 import { BirthDateSheet, formatBirthDate } from '@/setup/BirthDateSheet';
 import { FORMULA_BASES, FORMULA_BASIS_COPY } from '@/setup/formulaBasis';
 import {
@@ -18,22 +18,23 @@ import {
   UnitsToggle,
   useSetupLayout,
 } from '@/setup/ui';
-import { aboutYouComplete, HEIGHT_CM, useSetupDraft } from '@/state/setupDraft';
+import { aboutYouComplete, aboutYouMissing, HEIGHT_CM, missingScrollY, useSetupDraft, type AboutYouField } from '@/state/setupDraft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { fonts, sectionLabel } from '@/theme/type';
+import { caption, fonts, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
-/**
- * "Your usual day" (owner decision): stored as activityLevel for context only. The
- * starting target is ×1.2 whatever the answer (spec §10); week 4 adapts it. "Active"
- * keeps the earlier conservative mapping to 'moderate'.
- */
-const ACTIVITY: { value: ActivityLevel; icon: string; title: string; sub: string }[] = [
-  { value: 'sedentary', icon: 'chair', title: 'Mostly sitting', sub: 'At a desk, at home or driving' },
-  { value: 'light', icon: 'directions_walk', title: 'On your feet some of the day', sub: 'Retail, teaching, walking meetings' },
-  { value: 'moderate', icon: 'construction', title: 'Active', sub: 'Lifting or moving most of the day' },
-];
+
+/** "Still to answer: …" beside a disabled Continue. */
+const MISSING_COPY: Record<AboutYouField, string> & { lead: string; go: string; show: string } = {
+  lead: 'Still to answer:',
+  go: 'Shows it',
+  show: 'Show',
+  height: 'Height',
+  birthDate: 'Birth date',
+  formulaBasis: 'Body basis',
+  activityLevel: 'Your usual day',
+};
 
 const imperialRange = () => {
   const toFtIn = (cm: number) => {
@@ -49,6 +50,16 @@ export default function SetupAboutYou() {
   const { stack } = useSetupLayout();
   const draft = useSetupDraft();
   const [sheetOpen, setSheetOpen] = useState(false);
+  // "Still to answer" beside a disabled Continue (UI/UX deep dive): it names what's missing and
+  // scrolls to the first one. Positions are within the answers' block, which sits at `blockY`.
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const blockY = useRef(0);
+  const fieldY = useRef<Record<AboutYouField, number>>({ height: 0, birthDate: 0, formulaBasis: 0, activityLevel: 0 });
+  const missing = aboutYouMissing(draft);
+  const goToMissing = () => {
+    const y = missingScrollY(missing, blockY.current, fieldY.current);
+    if (y !== null) scrollRef.current?.scrollTo({ y, animated: true });
+  };
 
   const imperial = draft.units === 'imperial';
   const heightTyped = imperial ? draft.heightFt.trim() !== '' : draft.heightCmText.trim() !== '';
@@ -65,16 +76,42 @@ export default function SetupAboutYou() {
   return (
     <SetupScreen
       testID="setup-1"
+      scrollRef={scrollRef}
       actions={
-        <Button title="Continue" disabled={!complete} onPress={() => router.push('/setup/2')} />
+        <View style={{ gap: 8 }}>
+          {!complete ? (
+            <Pressable
+              testID="setup-1-missing"
+              accessibilityRole="button"
+              accessibilityLabel={`${MISSING_COPY.lead} ${missing.map((f) => MISSING_COPY[f]).join(', ')}. ${MISSING_COPY.go}`}
+              onPress={goToMissing}
+              style={styles.missing}
+            >
+              <Text style={[caption, { color: t.text, flex: 1 }]}>
+                {`${MISSING_COPY.lead} ${missing.map((f) => MISSING_COPY[f]).join(', ')}`}
+              </Text>
+              {/* A word, not an arrow: the missing answer may be above or below */}
+              <Text style={[caption, { color: t.accent, fontFamily: fonts.body600 }]}>{MISSING_COPY.show}</Text>
+            </Pressable>
+          ) : null}
+          <Button title="Continue" disabled={!complete} onPress={() => router.push('/setup/2')} />
+        </View>
       }
     >
       <StepProgress step={1} />
       <StepTitle title="About you" sub="This sets your starting calorie target. Only you can see it." />
+      {/* Up here, not above Continue (UI/UX deep dive): still reachable before setup is done, the one
+          place someone in setup can delete their account, but never where Continue is tapped */}
+      <View style={styles.deleteRow}>
+        <TextLink title="Delete account" onPress={() => router.push('/settings/delete-account')} />
+      </View>
       <UnitsToggle value={draft.units} onChange={draft.setUnits} />
 
-      <View style={{ gap: 12 }}>
-        <View style={[styles.tiles, stack && { flexDirection: 'column' }]}>
+      <View testID="setup-1-answers" style={{ gap: 12 }} onLayout={(e) => (blockY.current = e.nativeEvent.layout.y)}>
+        <View testID="setup-1-tiles" onLayout={(e: LayoutChangeEvent) => {
+            fieldY.current.height = e.nativeEvent.layout.y;
+            fieldY.current.birthDate = e.nativeEvent.layout.y;
+          }} style={[styles.tiles, stack && { flexDirection: 'column' }]}>
           <View style={[styles.tile, { backgroundColor: t.surface }]}>
             <CardLabel>Height</CardLabel>
             {imperial ? (
@@ -137,6 +174,7 @@ export default function SetupAboutYou() {
         <FieldError message={heightError} />
         <FieldError message={draft.fieldErrors.birthDate} />
 
+        <View testID="setup-1-basis" onLayout={(e: LayoutChangeEvent) => (fieldY.current.formulaBasis = e.nativeEvent.layout.y)}>
         <Card>
           <CardLabel>{FORMULA_BASIS_COPY.label}</CardLabel>
           <View
@@ -180,6 +218,9 @@ export default function SetupAboutYou() {
           <FieldError message={draft.fieldErrors.formulaBasis} />
         </Card>
 
+        </View>
+
+        <View testID="setup-1-day" onLayout={(e: LayoutChangeEvent) => (fieldY.current.activityLevel = e.nativeEvent.layout.y)}>
         <Card>
           <CardLabel>Your usual day</CardLabel>
           <View accessibilityRole="radiogroup" accessibilityLabel="Your usual day" style={{ gap: 8 }}>
@@ -199,9 +240,8 @@ export default function SetupAboutYou() {
             This doesn’t change your starting target. Workouts are counted separately and never added to what you can eat.
           </Text>
         </Card>
+        </View>
       </View>
-
-      <TextLink title="Delete account" onPress={() => router.push('/settings/delete-account')} align="center" />
 
       {sheetOpen ? (
         <BirthDateSheet
@@ -219,6 +259,8 @@ export default function SetupAboutYou() {
 }
 
 const styles = StyleSheet.create({
+  missing: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
+  deleteRow: { alignItems: 'flex-start', marginTop: -8 },
   tiles: { flexDirection: 'row', gap: 12 },
   tile: {
     flex: 1,

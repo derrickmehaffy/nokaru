@@ -4,7 +4,8 @@
  */
 import { z } from 'zod';
 
-import { EquipmentProfile, PRESET_IDS } from './gym/equipment';
+import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
+import { isCatalogLift } from './gym/library';
 import { FOOD_UNITS, MAX_QUANTITY } from './portion';
 import { CALORIE_FLOOR } from './targets';
 
@@ -834,6 +835,27 @@ export const MAX_CARDIO = 4;
 /** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
 export const ExerciseId = z.string().trim().min(1).max(64);
 
+/** At most this many live kept lifts per user (gym.md "Kept lifts"). */
+export const MAX_KEPT_LIFTS = 20;
+/** How far ahead of the server's clock a kept lift's `addedAt` may be (a phone clock a little fast). */
+export const KEPT_LIFT_FUTURE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A kept lift (gym.md "Kept lifts", 1.9): a catalogue lift the user chose to keep for later
+ * sessions. `exerciseId` and `addedAt` are fixed at create (an update ignores them). No sets or
+ * weights: the plan's week decides those. Messages name the field, never the value.
+ */
+export const KeptLiftInput = z.object({
+  clientId: ClientId,
+  // A library lift, never one of the plan's own (as for added slots; Security on #766): the plan has those already
+  exerciseId: ExerciseId.refine((id) => isCatalogLift(id) && !(SLOTS as readonly string[]).includes(id), 'A lift from the library, not one of the plan’s'),
+  addedAt: IsoDateTime.refine((at) => Date.parse(at) <= Date.now() + KEPT_LIFT_FUTURE_MS, 'Not in the future'),
+});
+export type KeptLiftInput = z.infer<typeof KeptLiftInput>;
+
+export const KeptLift = KeptLiftInput.extend(Synced);
+export type KeptLift = z.infer<typeof KeptLift>;
+
 /**
  * A set's heart-rate summary (v1.4.0, activity.md §2): numbers the phone worked out from Health
  * Connect, never raw samples. Health data: on the connector only with `health_connect`.
@@ -928,6 +950,10 @@ export const SwapReason = z.enum(['equipment_busy', 'equipment_missing', 'pain',
  * every slot that was done (`done`, `done_later`, `swapped`) and must be null for `skipped`. A slot
  * swapped and done later is `swapped`: its `order` shows the move. Unknown keys are stripped.
  * Messages name the field, never the value.
+ *
+ * `added: true` (1.9, gym.md "Added lifts in `slots`"): a lift added to today's session, not a plan
+ * slot. Its `exerciseId` is a catalogue lift and never one of the six plan slot ids, and it can only
+ * be `done` or `skipped` (it can't be moved or swapped). The other rules are a plan slot's.
  */
 export const SlotOutcome = z
   .object({
@@ -935,8 +961,15 @@ export const SlotOutcome = z
     order: z.int().min(1).max(MAX_SLOTS).nullable().optional(),
     outcome: SlotOutcomeKind,
     reason: z.string().nullable().optional(),
+    added: z.boolean().optional(),
   })
   .superRefine((slot, ctx) => {
+    if (slot.added === true) {
+      if (!isCatalogLift(slot.exerciseId) || (SLOTS as readonly string[]).includes(slot.exerciseId)) {
+        ctx.addIssue({ code: 'custom', path: ['exerciseId'], message: 'An added slot names a library lift that isn’t a plan slot' });
+      }
+      if (slot.outcome !== 'done' && slot.outcome !== 'skipped') ctx.addIssue({ code: 'custom', path: ['outcome'], message: 'An added slot is done or skipped' });
+    }
     const reasons = slot.outcome === 'skipped' ? SkipReason : slot.outcome === 'swapped' ? SwapReason : null;
     if (reasons && !reasons.safeParse(slot.reason).success) {
       ctx.addIssue({ code: 'custom', path: ['reason'], message: `A ${slot.outcome} slot needs a reason: ${reasons.options.join(', ')}` });

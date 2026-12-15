@@ -365,18 +365,18 @@ Swapped out: Mealime closed in October 2026 (vendor-doc). MacroFactor has no bro
   - the same filters also stay in the full sheet;
   - use preset ranges, not sliders, which are imprecise one-handed;
   - never leave a dead-end empty state.
-  - Source: guideline, NN/g and Baymard public articles.
+  - Source: review, NN/g and Baymard public articles (independent UX research firms, not platform standards).
 
 ### Rubric checks: R. Recipe browsing
 
 | Id | Check | How to test | Source |
 |---|---|---|---|
 | R1 | **A search field** finds a recipe by title **or ingredient** within the first screen on the cover. | Search an ingredient that's not in any title. | vendor-doc: Paprika, Plan to Eat; guideline: search bar |
-| R2 | **At most one row of quick chips** above the list on the cover. It scrolls sideways with the last chip visibly cut off, and the first recipe shows without scrolling at 100% text. | Open Recipes, folded. | guideline: Baymard promoted filters |
-| R3 | **A full filter sheet** with groups (choices in a group match any; groups must all match), preset ranges instead of sliders, and an apply button showing the count. | Open Filters; combine two groups. | guideline: NN/g, Baymard; vendor-doc: Plan to Eat |
-| R4 | **Applied filters are visible and removable** above the list, with **Clear all** and a result count. | Apply three filters; remove one. | guideline: Baymard applied filters; M3 input chips |
+| R2 | **At most one row of quick chips** above the list on the cover. It scrolls sideways with the last chip visibly cut off, and the first recipe shows without scrolling at 100% text. | Open Recipes, folded. | review: Baymard promoted filters |
+| R3 | **A full filter sheet** with groups (choices in a group match any; groups must all match), preset ranges instead of sliders, and an apply button showing the count. | Open Filters; combine two groups. | review: NN/g, Baymard; vendor-doc: Plan to Eat |
+| R4 | **Applied filters are visible and removable** above the list, with **Clear all** and a result count. | Apply three filters; remove one. | review: Baymard applied filters; guideline: M3 input chips |
 | R5 | **A sort control** whose current order is named ("Sort: Most protein per 100 kcal"). | Change the sort; check TalkBack reads it. | vendor-doc: Paprika, Plan to Eat |
-| R6 | **No dead ends:** zero results name the filters and offer to remove the most restrictive one. | Combine filters until nothing matches. | guideline: NN/g no-results |
+| R6 | **No dead ends:** zero results name the filters and offer to remove the most restrictive one. | Combine filters until nothing matches. | review: NN/g no-results |
 | R7 | **Filters and sort survive** switching tabs, opening a recipe and coming back, and fold/unfold. | Filter, open a recipe, go back, fold. | vendor-doc: Plan to Eat; guideline: Tier 3 `Config_Changes` |
 | R8 | **Scrolls smoothly at 175+ recipes:** no jank, and position is kept after opening a recipe. | Seed a large library on the emulator; fling. | inference; guideline: lazy lists |
 | R9 | **Personal shortcuts:** filters for Favourites and "Made before", and a sort for times made or recently made. | Favourite one recipe, log another; filter for each. | vendor-doc: Plan to Eat; review: NYT Cooking users |
@@ -443,6 +443,13 @@ Swapped out: Mealime closed in October 2026 (vendor-doc). MacroFactor has no bro
 - **MCP parity:** favourites and hidden recipes are already profile fields. Proposed:
   - **`find_recipes`**, a **read** in the `recipes` area (#575), with the same filters, sort and search;
   - "made before" only when `meals` is also granted (the `get_today` pattern).
+- **Security's conditions for `find_recipes`** (#598 review):
+  - **a read in the `recipes` area,** so it's `NOT_IN_LEGACY`, defaults to none, and needs re-consent with that area's wording;
+  - **"made before" and "times made" only when `meals` is also granted.** Without `meals` the fields are left out, not zeroed;
+  - **My recipes' titles and ingredients are user text,** marked `TEXT_NOTE` in output as `list_meals` does. Hidden recipes stay hidden;
+  - **bounded input:** the search string is length-capped plain text (no patterns), filter values use the app's own enums and ranges, and results are owner-scoped and paginated;
+  - **it never calls the estimator.**
+  - A later move of filtering to the server is its own review: a bounded, validated query, with no free-text filter in a GET path.
   - Saving searches isn't proposed, so there's nothing new to write (inference).
 
 ### Options
@@ -559,13 +566,13 @@ All read 2026-12-03.
 | Android: chips, https://developer.android.com/develop/ui/compose/components/chip | guideline |
 | Android: search bar, https://developer.android.com/develop/ui/compose/components/search-bar | guideline |
 | Android: bottom sheets, https://developer.android.com/develop/ui/compose/components/bottom-sheets | guideline |
-| NN/g: filters vs facets, https://www.nngroup.com/articles/filters-vs-facets/ | guideline |
-| NN/g: applying filters, https://www.nngroup.com/articles/applying-filters/ | guideline |
-| NN/g: mobile faceted search, https://www.nngroup.com/articles/mobile-faceted-search/ | guideline |
-| NN/g: filter categories and values, https://www.nngroup.com/articles/filter-categories-values/ | guideline |
-| NN/g: sliders, https://www.nngroup.com/articles/gui-slider-controls/ | guideline |
-| NN/g: no-results pages, https://www.nngroup.com/articles/search-no-results-serp/ | guideline (search summary) |
-| Baymard: applied filters, https://baymard.com/blog/how-to-design-applied-filters | guideline |
-| Baymard: filter UI, https://baymard.com/blog/ecommerce-filter-ui | guideline |
-| Baymard: promoted filters, https://baymard.com/research-articles/promoting-product-filters | guideline |
+| NN/g: filters vs facets, https://www.nngroup.com/articles/filters-vs-facets/ | review |
+| NN/g: applying filters, https://www.nngroup.com/articles/applying-filters/ | review |
+| NN/g: mobile faceted search, https://www.nngroup.com/articles/mobile-faceted-search/ | review |
+| NN/g: filter categories and values, https://www.nngroup.com/articles/filter-categories-values/ | review |
+| NN/g: sliders, https://www.nngroup.com/articles/gui-slider-controls/ | review |
+| NN/g: no-results pages, https://www.nngroup.com/articles/search-no-results-serp/ | review (search summary) |
+| Baymard: applied filters, https://baymard.com/blog/how-to-design-applied-filters | review |
+| Baymard: filter UI, https://baymard.com/blog/ecommerce-filter-ui | review |
+| Baymard: promoted filters, https://baymard.com/research-articles/promoting-product-filters | review |
 | Nokaru: Recipes screen, recipe logic and prefs, recipe schema, meal schema (`app/src/features/recipes/RecipesScreen.tsx`, `logic.ts`, `prefs.ts`, `server/src/api/recipe/content-types/recipe/schema.json`, `server/src/shared/schemas.ts`, `app/src/data/schema.ts`) | internal |

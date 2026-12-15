@@ -16,10 +16,16 @@ export function SkippedSlotRow({
   slot,
   machine,
   onChangeEquipment,
+  onUndo,
 }: {
   slot: string;
   machine: string;
   onChangeEquipment?: () => void;
+  /**
+   * Skipped today (by voice: the PM on #792): "{machine} · Skipped today" with Undo, never "not
+   * possible here" or Change equipment, since the gym can do it.
+   */
+  onUndo?: () => void;
 }) {
   const { t } = useTheme();
   return (
@@ -27,8 +33,17 @@ export function SkippedSlotRow({
       testID={`skipped-${slot}`}
       style={{ backgroundColor: t.surface, borderRadius: radii.lg, paddingHorizontal: 16, paddingVertical: 8, gap: 0 }}
     >
-      <Text style={[body, { color: t.muted, paddingVertical: 8 }]}>{fmt('lift.skip.row', { machine })}</Text>
-      {onChangeEquipment ? (
+      <Text style={[body, { color: t.muted, paddingVertical: 8 }]}>{fmt(onUndo ? 'lift.skip.today' : 'lift.skip.row', { machine })}</Text>
+      {onUndo ? (
+        <Pressable
+          testID={`skip-undo-${slot}`}
+          accessibilityRole="button"
+          onPress={onUndo}
+          style={{ minHeight: GYM_TARGET, justifyContent: 'center', alignSelf: 'flex-start' }}
+        >
+          <Text style={[label, { color: t.accent, textDecorationLine: 'underline' }]}>{copy['rest.action.undo']}</Text>
+        </Pressable>
+      ) : onChangeEquipment ? (
         <Pressable
           testID={`skip-change-${slot}`}
           accessibilityRole="button"
