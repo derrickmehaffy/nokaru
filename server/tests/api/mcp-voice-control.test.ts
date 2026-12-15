@@ -398,6 +398,27 @@ describe('a stale snapshot after the phone applied a command (QA 1 on #803)', ()
     expect((await said(g.raw, 'workout_status')).current).toMatchObject({ exerciseId: 'leg-press', setNo: 1 });
   });
 
+  it('a set_done the phone refused (with its resultAt), then a 409: that set is still current (QA 3 on #805)', async () => {
+    const { u, g, s } = await inWorkout('Ria Refusedthen409', { version: 5 });
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8, confirm: true })).status).toBe('saved');
+    const [first] = await commandsOf(u);
+    expect((await mark(u, first.clientId, { status: 'refused', refusal: 'changed' })).status).toBe(200);
+    expect((await commandsOf(u))[0].resultAt).toBeTruthy();
+    expect((await put(u, { ...s, version: 4 })).status).toBe(409);
+    expect((await said(g.raw, 'workout_status')).current).toMatchObject({ exerciseId: 'leg-press', setNo: 1 });
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true })).setsLeft).toBe(4);
+  });
+
+  it('skip_lift after a 409, on a lift with a tick the phone applied but the snapshot lacks: already_logged (QA 3 on #805)', async () => {
+    const { u, g, s } = await inWorkout('Sam Skipafter409', { version: 5 });
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8, confirm: true })).status).toBe('saved');
+    const [first] = await commandsOf(u);
+    expect((await mark(u, first.clientId, { status: 'applied' })).status).toBe(200);
+    expect((await put(u, { ...s, version: 4 })).status).toBe(409);
+    expect((await said(g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('already_logged');
+    expect(await commandsOf(u)).toHaveLength(1);
+  });
+
   it('a refused command is never replayed', async () => {
     const { u, g } = await inWorkout('Rex Refusedreplay', { version: 5 });
     expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8, confirm: true })).status).toBe('saved');
