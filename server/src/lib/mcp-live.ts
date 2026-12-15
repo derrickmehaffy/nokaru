@@ -173,6 +173,8 @@ type CommandRow = {
   status: 'pending' | 'applied' | 'refused';
   refusal: string | null;
   reportedAt: string | Date | null;
+  /** When the phone reported its result (applied or refused); null while pending. */
+  resultAt?: string | Date | null;
 };
 
 const iso = (v: string | Date) => (v instanceof Date ? v : new Date(v)).toISOString();
@@ -334,6 +336,8 @@ interface View {
   snapshot: LiveSnapshot;
   /** The open session's pending commands of live grants, oldest first. */
   pending: CommandRow[];
+  /** Those, and the commands applied after the stored snapshot was received: what the projection replays. */
+  replayed: CommandRow[];
   /** Those, and every command the phone applied in this session, oldest first. */
   rows: CommandRow[];
   queue: LiveSetRef[];
@@ -364,6 +368,11 @@ async function viewOf(strapi: Core.Strapi, userId: number, now: Date): Promise<V
     limit: 500,
   })) as CommandRow[];
   const pending = rows.filter((r) => r.status === 'pending' && live.has(Number(r.grantId)));
+  // Applied after the stored snapshot was received: the phone's later PUT may have been refused as
+  // stale (409), so the snapshot doesn't show them yet. Replayed like pending ones, so "current" never
+  // goes back to a set the phone already ticked (QA 1 on #803). A snapshot received later supersedes them
+  const since = ms(row.receivedAt);
+  const replayed = rows.filter((r) => pending.includes(r) || (r.status === 'applied' && r.resultAt != null && ms(r.resultAt) > since));
   const ticked = new Map<string, LiveSetRef>();
   const earlier = new Map<string, ProjectedCommand>();
   for (const r of rows) {
@@ -371,12 +380,13 @@ async function viewOf(strapi: Core.Strapi, userId: number, now: Date): Promise<V
     if (r.kind === 'set_done' && r.exerciseId !== null && r.setIndex !== null) ticked.set(r.clientId, { exerciseId: r.exerciseId, setIndex: Number(r.setIndex) });
     if (r.kind === 'skip_lift' || r.kind === 'add_lift') earlier.set(r.clientId, commandOf(r));
   }
-  const projected = projectLive(snapshot, pending.map(commandOf), ticked, earlier);
+  const projected = projectLive(snapshot, replayed.map(commandOf), ticked, earlier);
   const weights = projected.weights;
   return {
     row,
     snapshot,
     pending,
+    replayed,
     rows: rows.filter((r) => r.status === 'applied' || live.has(Number(r.grantId))),
     queue: projected.queue,
     current: projected.current ? detailOf(snapshot, projected.current, weights) : null,
@@ -763,7 +773,7 @@ function workingSetsLeft(view: View): number {
   const key = (exerciseId: string, setIndex: number) => `${exerciseId}#${setIndex}`;
   const left = new Set(view.queue.filter((r) => !detailOf(view.snapshot, r).warmup).map((r) => key(r.exerciseId, r.setIndex)));
   const undone = undoneIn(view.rows);
-  const ticked = new Set(view.pending.filter((r) => r.kind === 'set_done' && r.exerciseId && r.setIndex !== null).map((r) => key(r.exerciseId as string, Number(r.setIndex))));
+  const ticked = new Set(view.replayed.filter((r) => r.kind === 'set_done' && r.exerciseId && r.setIndex !== null).map((r) => key(r.exerciseId as string, Number(r.setIndex))));
   // An added lift stops counting only when its latest add has an undo (a later add puts it back,
   // Security on #793) and nothing of it is ticked: the phone refuses that undo once any set, warm-ups
   // included, is done (App 1 on #793)
@@ -815,7 +825,7 @@ async function endWorkout(strapi: Core.Strapi, grant: AccessGrant, input: { clie
 function workingSetLogged(view: View, exerciseId: string): boolean {
   const ex = view.snapshot.exercises.find((e) => e.exerciseId === exerciseId);
   if (ex?.sets.some((x) => x.done && !x.warmup)) return true;
-  return view.pending.some((r) => r.kind === 'set_done' && r.exerciseId === exerciseId && r.setIndex !== null && !detailOf(view.snapshot, { exerciseId, setIndex: Number(r.setIndex) }).warmup);
+  return view.replayed.some((r) => r.kind === 'set_done' && r.exerciseId === exerciseId && r.setIndex !== null && !detailOf(view.snapshot, { exerciseId, setIndex: Number(r.setIndex) }).warmup);
 }
 
 /** `skip_lift` (§5): the current lift, before any working set, always asked first. */
@@ -975,7 +985,7 @@ export const liveWriters =
 
 // ——— The app's side (§2, §3) ———
 
-export type PutOutcome = { ok: true } | { ok: false; code: 'stale_snapshot' | 'held_by_other_session' };
+export type PutOutcome = { ok: true } | { ok: false; code: 'stale_snapshot'; heldVersion: number } | { ok: false; code: 'held_by_other_session' };
 
 /**
  * `PUT /api/me/live-session` (§2), under the owner's live lock, in one transaction. The version and
@@ -1010,7 +1020,10 @@ export async function putSnapshot(strapi: Core.Strapi, userId: number, snapshot:
       },
       data,
     })) as { count: number };
-    if (updated.count !== 1) return { ok: false, code: held.sessionClientId === snapshot.sessionClientId ? 'stale_snapshot' : 'held_by_other_session' };
+    if (updated.count !== 1) {
+      // The version it holds, so the phone can resume at heldVersion + 1 (App 1 on #803)
+      return held.sessionClientId === snapshot.sessionClientId ? { ok: false, code: 'stale_snapshot', heldVersion: Number(held.version) } : { ok: false, code: 'held_by_other_session' };
+    }
     if (held.sessionClientId !== snapshot.sessionClientId) {
       await refusePending(strapi, userId, { sessionClientId: held.sessionClientId }, 'not_this_session');
       await clearStartRequest(strapi, userId);
@@ -1087,7 +1100,8 @@ export async function markCommand(
     await refuseDeadInLock(strapi, userId);
     const { count } = (await strapi.db.query(LIVE_COMMAND).updateMany({
       where: { clientId, ownerId: userId, status: 'pending' },
-      data: { status: result.status, refusal: result.status === 'refused' ? (result.refusal ?? null) : null },
+      // resultAt: when the phone applied it, so a stored snapshot from before still replays it (viewOf)
+      data: { status: result.status, refusal: result.status === 'refused' ? (result.refusal ?? null) : null, resultAt: new Date() },
     })) as { count: number };
     if (count === 1) await followOnChanges(strapi, userId, [clientId], result.status);
     const row = (await strapi.db.query(LIVE_COMMAND).findOne({ where: { clientId, ownerId: userId }, select: ['clientId', 'status', 'refusal'] })) as { clientId: string; status: string; refusal: string | null } | null;

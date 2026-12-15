@@ -111,6 +111,9 @@
     },
     "reportedAt": {
       "type": "datetime"
+    },
+    "resultAt": {
+      "type": "datetime"
     }
   },
   "indexes": [
