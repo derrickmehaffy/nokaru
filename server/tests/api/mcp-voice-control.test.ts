@@ -365,6 +365,48 @@ describe('end_workout (§4)', () => {
   });
 });
 
+describe('a stale snapshot after the phone applied a command (QA 1 on #803)', () => {
+  const setOf = (c: Record<string, unknown>) => `${String(c.exerciseId)}#${String(c.setIndex)}`;
+
+  it('a 409 PUT leaves the old snapshot, but the next log_set still targets the next set, not the one the phone ticked', async () => {
+    const { u, g, s } = await inWorkout('Sid Stalesnap', { version: 5 });
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8, confirm: true })).status).toBe('saved');
+    const [first] = await commandsOf(u);
+    expect((await mark(u, first.clientId, { status: 'applied' })).status).toBe(200);
+    // The phone's PUT carries an older version, so the server keeps the snapshot that shows the set undone
+    const ticked = snap().exercises.map((e, i) => (i === 0 ? { ...e, sets: e.sets.map((x) => (x.setIndex === 1 ? { ...x, done: true } : x)) } : e));
+    const stale = await put(u, { ...s, version: 4, queue: [ref('leg-press', 2), ref('chest-press', 4), ref('chest-press', 5)], exercises: ticked });
+    expect(stale.status).toBe(409);
+    // The held version, so the phone can resume at 6 (App 1 on #803)
+    expect(stale.body.error.details).toEqual({ code: 'stale_snapshot', heldVersion: 5 });
+    expect((await said(g.raw, 'workout_status')).current).toMatchObject({ exerciseId: 'leg-press', setNo: 2 });
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8, confirm: true })).status).toBe('saved');
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 10, confirm: true })).status).toBe('saved');
+    expect((await commandsOf(u)).map(setOf)).toEqual(['leg-press#1', 'leg-press#2', 'chest-press#4']);
+    // And end_workout doesn't count the set the phone ticked
+    expect((await said(g.raw, 'end_workout', { clientId: randomUUID(), confirm: true })).setsLeft).toBe(1);
+  });
+
+  it('a snapshot received after the result supersedes it: a set the user unticked on the phone is current again', async () => {
+    const { u, g, s } = await inWorkout('Una Untick', { version: 5 });
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8, confirm: true })).status).toBe('saved');
+    const [first] = await commandsOf(u);
+    expect((await mark(u, first.clientId, { status: 'applied' })).status).toBe(200);
+    // Accepted, and it shows leg press set 1 undone again (unticked on the phone)
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await put(u, { ...s, version: 7 })).status).toBe(200);
+    expect((await said(g.raw, 'workout_status')).current).toMatchObject({ exerciseId: 'leg-press', setNo: 1 });
+  });
+
+  it('a refused command is never replayed', async () => {
+    const { u, g } = await inWorkout('Rex Refusedreplay', { version: 5 });
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8, confirm: true })).status).toBe('saved');
+    const [first] = await commandsOf(u);
+    expect((await mark(u, first.clientId, { status: 'refused', refusal: 'changed' })).status).toBe(200);
+    expect((await said(g.raw, 'workout_status')).current).toMatchObject({ exerciseId: 'leg-press', setNo: 1 });
+  });
+});
+
 describe('skip_lift (§5)', () => {
   it('“next” names the next lift’s working sets, never its warm-up (QA 1 on #792)', async () => {
     const chest = {

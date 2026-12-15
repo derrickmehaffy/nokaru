@@ -65,7 +65,7 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 - **The PUT answers `{ voice: true | false }`:** true when the user holds a live grant with
   `gym: write`. The app polls (§4) only then. The app handles each answer:
   - `200 { voice }`;
-  - 409 `stale_snapshot`: a newer one is already there, so nothing to do;
+  - 409 `stale_snapshot`: a newer one is already there, so nothing to do. Its `details.heldVersion` is the version the server holds, so the app can resume at `heldVersion + 1` (App 1 on #803);
   - 409 `held_by_other_session`: a newer session took over (below). This phone stops publishing
     and polling for this session, and says "Voice logging is on your other session".
 - **Stale:** a snapshot not updated for **3 hours** reads as closed, everywhere.
@@ -166,7 +166,11 @@ app marks one.
 
 The phone may be in a pocket, so the tools never wait for it. The server works out a
 **projection**: the latest fresh snapshot, with the still-`pending` commands applied in order by
-a small pure function (`projectLive` in `@nokaru/shared`). It works only on the snapshot's
+a small pure function (`projectLive` in `@nokaru/shared`). Commands the phone **applied after that
+snapshot was received** are replayed too: the phone's next `PUT` may have been refused as stale (409),
+so the stored snapshot doesn't show them yet, and "next" would otherwise go back to a set the phone
+already ticked (QA 1 on #803). The server records when each result was reported (`resultAt`), and
+a snapshot received after it supersedes the replay. It works only on the snapshot's
 `queue`, and never re-derives the gym day's order:
 - `set_done` removes the first entry;
 - `do_later` moves every entry of the first entry's exercise to the end;
