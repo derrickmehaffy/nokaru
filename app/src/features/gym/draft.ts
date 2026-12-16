@@ -7,6 +7,7 @@ import Storage from 'expo-sqlite/kv-store';
 
 import { isoWithOffset } from '@/data/clock';
 import {
+  MAX_SETS_PER_LIFT,
   PRESETS,
   SLOTS,
   exerciseLoad,
@@ -155,6 +156,8 @@ export function tickSet(sets: DraftSet[], index: number, at: number, shown: numb
  */
 export function addWorkingSet(x: SlotDraft, reps: number): SlotDraft {
   const working = x.sets.filter((s) => !s.warmup);
+  // The lift's ceiling holds here too, so a double tap on Add a set can't pass it (Security on #809)
+  if (working.length >= MAX_SETS_PER_LIFT) return x;
   const above = working[working.length - 1];
   const own = above?.adjusted && typeof above.weight === 'number' ? { weight: above.weight, adjusted: true as const } : {};
   return { ...x, sets: [...x.sets, { setIndex: working.length + 1, warmup: false, reps, done: false, ...own }] };
