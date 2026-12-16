@@ -26,7 +26,7 @@ import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
-import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
+import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
@@ -66,6 +66,12 @@ export interface DraftSet {
   weight?: number;
   /** Changed on its own (a sheet, or "Use for the sets after this"): it keeps its own weight. */
   adjusted?: true;
+  /**
+   * A plan slot's set done as another of the slot's variants (owner feedback 2026-12-16: one set of
+   * seated leg curls, one lying): its exercise id. Absent: the slot's exercise (`SlotDraft.exercise`),
+   * as in every draft from before. Saved as the set's own `swapId`; the slot still counts as one lift.
+   */
+  variant?: string;
   /**
    * Ticked by a voice command (mcp-live-gym.md §4): the row shows a mic until the session ends.
    * Device-only: toSessionInput never sends it.
@@ -1358,7 +1364,7 @@ export function toSessionInput(
   platesOf?: (slot: SlotId) => PlateSetup | null,
 ): SessionDraftInput {
   const sets: WorkoutSet[] = [];
-  const push = (exerciseId: string, swapId: string | null, d: DraftExercise, plates: PlateSetup | null) => {
+  const push = (exerciseId: string, swapId: string | null, d: DraftExercise, plates: PlateSetup | null, perSet = false) => {
     const weight = parseWeight(d.weightText);
     // Two warm-ups take positions 0 and 1, so the working sets move up one: every set of an
     // exercise keeps its own setIndex (the server matches doneAt and heart rate by it).
@@ -1368,7 +1374,11 @@ export function toSessionInput(
     for (const s of d.sets) {
       sets.push({
         exerciseId,
-        ...(swapId ? { swapId } : {}),
+        // A plan slot's set done as another variant saves as that one (variantOf); else the lift's swap
+        ...(() => {
+          const id = perSet ? (s.variant ?? swapId ?? exerciseId) : swapId;
+          return id && id !== exerciseId ? { swapId: id } : {};
+        })(),
         setIndex: s.warmup ? w++ : s.setIndex + shift,
         warmup: s.warmup,
         weight: s.warmup ? warmupSetWeight(s, weight, d.unit, plates) : workingSetWeight(s, weight),
@@ -1381,7 +1391,7 @@ export function toSessionInput(
   };
   for (const slot of possibleSlots(draft)) {
     const d = draft.exercises[slot];
-    push(slot, d.exercise && d.exercise !== slot ? d.exercise : null, d, platesOf?.(slot) ?? null);
+    push(slot, d.exercise && d.exercise !== slot ? d.exercise : null, d, platesOf?.(slot) ?? null, true);
   }
   // Added lifts (lift library): their own id, never a swap; a skipped one sends no sets
   for (const a of liveAdded(draft)) push(a.id, null, a, null);
@@ -1444,13 +1454,15 @@ function cleanSet(s: DraftSet): DraftSet {
   const okVoice = s.byVoice === undefined || s.byVoice === true;
   const okNotif = s.fromNotification === undefined || s.fromNotification === true;
   const okKey = s.liveKey === undefined || (Number.isInteger(s.liveKey) && s.liveKey >= 0 && s.liveKey < 60);
-  if (okWeight && okAdjusted && okVoice && okNotif && okKey) return s;
+  const okVariant = s.variant === undefined || (typeof s.variant === 'string' && s.variant.length > 0 && s.variant.length <= 64);
+  if (okWeight && okAdjusted && okVoice && okNotif && okKey && okVariant) return s;
   const out = { ...s };
   if (!okWeight) delete out.weight;
   if (!okAdjusted) delete out.adjusted;
   if (!okVoice) delete out.byVoice;
   if (!okNotif) delete out.fromNotification;
   if (!okKey) delete out.liveKey;
+  if (!okVariant) delete out.variant;
   return out;
 }
 const cleanSets = (sets: DraftSet[]): DraftSet[] => (sets.every((s) => cleanSet(s) === s) ? sets : sets.map(cleanSet));
@@ -1740,4 +1752,85 @@ export function markTierNoted(d: GymDraft, id: string): GymDraft {
  */
 export function leftOutOfRepeat(d: Pick<GymDraft, 'repeat'>, slot: SlotId): boolean {
   return d.repeat !== undefined && d.repeat.picks[slot] === undefined;
+}
+
+// --- Mixed variants within a slot (owner feedback 2026-12-16) ----------------------------------
+// One set of seated leg curls, the next lying: each set of a plan slot can be done as another of the
+// slot's variants. The slot still counts as one lift (its sets, "Set 2 of 3", sets left, voice next);
+// each set saves as the variant done (its swapId), so its weight history, PBs and the muscle map
+// follow that variant.
+
+/**
+ * The variants a slot's sets can be done as: the slot's main lift and its plan swaps this session's
+ * equipment can do, and the slot's current exercise (a lift picked from the library included), in
+ * that order. Fewer than two: the card offers no choice.
+ */
+export function slotVariants(d: GymDraft, slot: SlotId): string[] {
+  const cur = d.exercises[slot]?.exercise;
+  const out = candidatesFor(slot)
+    .map((c) => c.id)
+    .filter((id) => canDo(d.equipment, id) || id === cur);
+  if (cur && !out.includes(cur)) out.push(cur);
+  return out;
+}
+
+/** What the slot's last done working set was done as (its variant, else the slot's exercise); null before any. */
+export function lastDoneVariant(x: SlotDraft): string | null {
+  const done = x.sets.filter((s) => s.done && !s.warmup);
+  const lastSet = done[done.length - 1];
+  return lastSet ? (lastSet.variant ?? x.exercise) : null;
+}
+
+/**
+ * What set `i` is (or will be) done as: its own variant, else (not done yet) the variant of the last
+ * done working set, else the slot's exercise. The default for the next set is the last one used.
+ */
+export function variantOfSet(x: SlotDraft, i: number): string | null {
+  const s = x.sets[i];
+  if (!s) return x.exercise;
+  if (s.variant) return s.variant;
+  if (!s.done && !s.warmup) return lastDoneVariant(x) ?? x.exercise;
+  return x.exercise;
+}
+
+/**
+ * Set `i` done as `id`. Its weight follows the variant: the last set done as it this session, else
+ * that variant's own history (prefill), else (back to the slot's exercise) the lift's weight.
+ * A done set, or a warm-up, never changes.
+ */
+export function chooseVariant(x: SlotDraft, i: number, id: string, last: Record<string, LastWeight> = {}, holdIncrease = false): SlotDraft {
+  const s = x.sets[i];
+  if (!s || s.done || s.warmup) return x;
+  const { variant: _v, weight: _w, adjusted: _a, ...base } = s;
+  const isLift = id === x.exercise;
+  const earlier = [...x.sets.slice(0, i)].reverse().find((p) => p.done && !p.warmup && (p.variant ?? x.exercise) === id && typeof p.weight === 'number');
+  let next: DraftSet = isLift ? base : { ...base, variant: id };
+  if (earlier) next = { ...next, weight: earlier.weight!, adjusted: true };
+  else if (!isLift) {
+    const w = parseWeight(prefill(last, id, holdIncrease).weightText);
+    if (w > 0) next = { ...next, weight: w, adjusted: true };
+  }
+  return { ...x, sets: x.sets.map((p, j) => (j === i ? next : p)) };
+}
+
+/**
+ * Before set `i` is ticked: a set with no variant of its own that is done as the last one used
+ * (variantOfSet) takes it, with that variant's weight, so the tap logs what the card showed.
+ */
+export function withCarriedVariant(x: SlotDraft, i: number, last: Record<string, LastWeight> = {}, holdIncrease = false): SlotDraft {
+  const s = x.sets[i];
+  if (!s || s.done || s.warmup || s.variant) return x;
+  const v = variantOfSet(x, i);
+  return v && v !== x.exercise ? chooseVariant(x, i, v, last, holdIncrease) : x;
+}
+
+/**
+ * After a set is ticked: the next set to do takes the variant just used (with its weight), so the card
+ * shows what the next tap will log. Nothing when the last variant is the slot's exercise.
+ */
+export function carryVariantToNext(x: SlotDraft, last: Record<string, LastWeight> = {}, holdIncrease = false): SlotDraft {
+  const lastDone = x.sets.reduce((n, s, i) => (s.done && !s.warmup ? i : n), -1);
+  if (lastDone < 0) return x;
+  const next = x.sets.findIndex((s, i) => i > lastDone && !s.done && !s.warmup);
+  return next < 0 ? x : withCarriedVariant(x, next, last, holdIncrease);
 }

@@ -35,8 +35,11 @@ import {
   tickSet,
   updateAdded,
   withSetWeight,
+  carryVariantToNext,
+  variantOfSet,
   type DraftSet,
   type GymDraft,
+  type SlotDraft,
   type LiftKey,
   type LiveAdd,
   type LiveDraft,
@@ -203,10 +206,16 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   // As a tap: a weight other than the one shown is the set's own (a sheet's change), then the tick
   // keeps what was lifted.
   let sets = weight === shown ? x.sets : withSetWeight(x.sets, row, weight);
+  // A plan slot's set logs as the variant the card shows for it (mixed variants, owner feedback
+  // 2026-12-16): the last one used, unless the set has its own. The weight said stays as said.
+  const variant = isSlotKey(slot) && !before.warmup ? variantOfSet(x as SlotDraft, row) : null;
   sets = tickSet(sets, row, doneAt, weight);
-  const after: DraftSet = { ...sets[row], reps: c.reps!, byVoice: true };
+  const tagged = variant && variant !== (x as SlotDraft).exercise ? { variant } : {};
+  const after: DraftSet = { ...sets[row], ...tagged, reps: c.reps!, byVoice: true };
   sets = sets.map((s, i) => (i === row ? after : s));
   let next = withLiftSets(d, slot, sets);
+  // The next set takes the variant just used, as after a tap
+  if (isSlotKey(slot)) next = { ...next, exercises: { ...next.exercises, [slot]: carryVariantToNext(next.exercises[slot], ctx.last ?? {}, next.holdIncrease) } };
   // The rest starts at `at`, as if tapped then; one already over is skipped. A rest already
   // running that started later (a tap since) stays. After an added lift's set, as the tap path:
   // its "next" is the same lift or the one after, and no slot is named.

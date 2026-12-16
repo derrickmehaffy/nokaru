@@ -650,3 +650,66 @@ describe('QA polish from #70: "Next:" names the swapped exercise', () => {
     expect(await lastNotificationBody()).toBe('Next: Chest press');
   });
 });
+
+// Owner feedback 2026-12-16: one set of seated leg curls, one lying, within the one slot.
+describe('mixed variants on the card', () => {
+  const SLOT = 'seated-leg-curl';
+  const workingRows = () =>
+    loadDraft()!
+      .exercises[SLOT].sets.map((s, i) => [s, i] as const)
+      .filter(([s]) => !s.warmup)
+      .map(([, i]) => i);
+
+  it('after a set is done, the next set offers the slot variants; Lying is logged as lying, and the review names both', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openDay();
+    await expand(SLOT);
+    const [r1] = workingRows();
+    // Before any set: no choice yet
+    expect(screen.queryByTestId(`variants-${SLOT}-${r1}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r1}`));
+    await expand(SLOT);
+    // Week 1 has one working set here: a second one with "+ set"
+    if (workingRows().length < 2) await fireEvent.press(screen.getByTestId(`add-set-${SLOT}`));
+    const r2 = workingRows()[1];
+    const group = screen.getByTestId(`variants-${SLOT}-${r2}`);
+    // The last variant used is chosen; each choice is a 56 dp radio
+    expect(within(group).getByRole('radio', { name: 'Seated leg curl' })).toHaveProp('accessibilityState', { checked: true });
+    const lying = within(group).getByTestId(`variant-${SLOT}-${r2}-lying-leg-curl`);
+    expect(StyleSheet.flatten(lying.props.style).minHeight).toBeGreaterThanOrEqual(56);
+    const leftBefore = setsLeft(loadDraft()!);
+    await fireEvent.press(lying);
+    expect(loadDraft()!.exercises[SLOT].sets[r2].variant).toBe('lying-leg-curl');
+    // Choosing never changes the count
+    expect(setsLeft(loadDraft()!)).toBe(leftBefore);
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r2}`));
+    await expand(SLOT);
+    expect(screen.getByTestId(`set-variant-${SLOT}-${r2}`)).toHaveTextContent('Lying leg curl');
+    await finishAndSave();
+    const sets = listSessions(db)[0].sets.filter((s) => s.exerciseId === SLOT && s.done && !s.warmup);
+    expect(sets.map((s) => s.swapId ?? s.exerciseId)).toEqual(['seated-leg-curl', 'lying-leg-curl']);
+    expect(await screen.findByText('Seated leg curl + Lying leg curl')).toBeOnTheScreen();
+  });
+
+  it('a set with no variant of its own after a lying set is done as lying: the card shows it and the tap logs it', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openDay();
+    await expand(SLOT);
+    const [r1] = workingRows();
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r1}`));
+    await expand(SLOT);
+    if (workingRows().length < 2) await fireEvent.press(screen.getByTestId(`add-set-${SLOT}`));
+    const r2 = workingRows()[1];
+    await fireEvent.press(screen.getByTestId(`variant-${SLOT}-${r2}-lying-leg-curl`));
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r2}`));
+    await expand(SLOT);
+    // Set 1 unticked: undone, no variant of its own, after a lying set
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r1}`));
+    await expand(SLOT);
+    expect(loadDraft()!.exercises[SLOT].sets[r1]).toMatchObject({ done: false });
+    expect(loadDraft()!.exercises[SLOT].sets[r1].variant).toBeUndefined();
+    expect(within(screen.getByTestId(`variants-${SLOT}-${r1}`)).getByRole('radio', { name: 'Lying leg curl' })).toHaveProp('accessibilityState', { checked: true });
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r1}`));
+    expect(loadDraft()!.exercises[SLOT].sets[r1]).toMatchObject({ done: true, variant: 'lying-leg-curl' });
+  });
+});

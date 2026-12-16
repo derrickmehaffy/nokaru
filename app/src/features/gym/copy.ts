@@ -86,6 +86,9 @@ export const copy = {
   'lift.finish.confirm': '{n} {setsWord} left. End workout anyway?',
   // added
   'lift.optional2nd': '2nd set (optional)',
+  // App copy, new for sign-off (owner feedback 2026-12-16): one slot's sets on different variants
+  'lift.variant.doneAs': 'Done as',
+  'lift.variant.a11y': '{set} done as',
   'lift.set': 'Set {n}',
   'lift.warmupSet': 'Warm-up set',
   'lift.weight': 'Weight · {unit}',
