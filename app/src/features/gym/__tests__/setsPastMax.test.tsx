@@ -170,6 +170,22 @@ describe('Add a set past the plan’s sets', () => {
     expect(screen.getByTestId(`add-set-refused-${slot}`)).toHaveTextContent(fmt('lift.setsSessionFull', { max: MAX_SETS }));
   });
 
+  it('a quick double tap at the ceiling adds nothing: addWorkingSet itself stops at the ceiling (Security on #809)', async () => {
+    const d = week2();
+    saveDraft(withMore(d, 'leg-press', MAX_SETS_PER_LIFT - 1 - working(d.exercises['leg-press'].sets)));
+    await openDay();
+    await open('leg-press');
+    const button = screen.getByTestId('add-set-leg-press');
+    // Both presses land before the card re-renders without the button
+    await fireEvent.press(button);
+    await fireEvent.press(button);
+    expect(working(loadDraft()!.exercises['leg-press'].sets)).toBe(MAX_SETS_PER_LIFT);
+    // And directly: never past it, however often
+    let x = loadDraft()!.exercises['leg-press'];
+    for (let i = 0; i < 5; i++) x = addWorkingSet(x, 10);
+    expect(working(x.sets)).toBe(MAX_SETS_PER_LIFT);
+  });
+
   it('extra sets stay optional: once done they never count as left, as the plan’s optional set', () => {
     const d = withMore(planDone(week2()), 'leg-press', 2);
     // Added and not done: shown as left (as an added optional 3rd is today)
