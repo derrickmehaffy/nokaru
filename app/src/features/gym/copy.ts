@@ -86,6 +86,11 @@ export const copy = {
   'lift.finish.confirm': '{n} {setsWord} left. End workout anyway?',
   // added
   'lift.optional2nd': '2nd set (optional)',
+  // Owner feedback 2026-12-16: sets past the plan's (4th, 5th …), optional like the 3rd.
+  'lift.optionalNth': '{nth} set (optional)',
+  // Add a set at its ceiling: said calmly where the button was.
+  'lift.setsCeiling': '{max} sets is the most for one lift.',
+  'lift.setsSessionFull': 'Today’s workout holds {max} sets, the most it can save.',
   'lift.set': 'Set {n}',
   'lift.warmupSet': 'Warm-up set',
   'lift.weight': 'Weight · {unit}',
