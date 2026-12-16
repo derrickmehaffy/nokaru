@@ -202,7 +202,11 @@ describe('the options', () => {
     addGym('Downtown', { isDefault: true });
     await openDay();
     const s = await openSwap('shoulder-press');
-    const ids = within(s).getAllByTestId(/^swap-shoulder-press-/).map((o) => o.props.testID);
+    // The slot's own swaps first, in library order; the lift library's group after them (its own test below)
+    const ids = within(s)
+      .getAllByTestId(/^swap-shoulder-press-/)
+      .map((o) => o.props.testID)
+      .filter((id: string) => !id.includes('-lib-'));
     expect(ids).toEqual(['swap-shoulder-press-db-shoulder-press', 'swap-shoulder-press-high-incline-db-press', 'swap-shoulder-press-standing-db-press']);
   });
 
@@ -648,5 +652,93 @@ describe('QA polish from #70: "Next:" names the swapped exercise', () => {
     expect(loadDraft()?.order?.at(-1)).toBe('leg-press');
     expect(within(restPanel()).getByText(/Next: Chest press$/)).toBeOnTheScreen();
     expect(await lastNotificationBody()).toBe('Next: Chest press');
+  });
+});
+
+// The PM, 2026-12-16 (owner at the gym): Chest press couldn't be swapped for a barbell bench press.
+// After the slot's own swaps, the sheet offers catalogue lifts for the same movement and body area.
+describe('swaps from the lift library', () => {
+  const BENCH = 'swap-chest-press-lib-barbell-bench-press';
+  const withBarbell = (safeties: boolean) => ({ ...PRESETS['big-box'], barbell: {}, rack: { safeties } }) as never;
+
+  it('a gym without a barbell and rack lists no barbell bench, but other chest presses from the library', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openDay();
+    const s = await openSwap('chest-press');
+    expect(within(s).queryByTestId(BENCH)).toBeNull();
+    expect(within(s).getByTestId('swap-library')).toBeOnTheScreen();
+    // Same movement and body area only: no rear-shoulder pulls under a row, no shoulder presses here
+    expect(within(s).queryByTestId('swap-chest-press-lib-face-pull')).toBeNull();
+  });
+
+  it('with a barbell and a rack it lists Bench press (barbell); a rack not known to catch the bar asks first, and Yes swaps it in', async () => {
+    const g = addGym('Downtown', { isDefault: true, equipment: withBarbell(false) });
+    await openDay();
+    let s = await openSwap('chest-press');
+    await fireEvent.press(within(s).getByTestId(BENCH));
+    // The rack question (the lift picker's), not a swap yet
+    expect(screen.getByTestId('swap-safeties')).toBeOnTheScreen();
+    expect(loadDraft()!.exercises['chest-press'].exercise).toBe('chest-press');
+    // No: back to the list, nothing taken
+    await fireEvent.press(screen.getByTestId('swap-safeties-no'));
+    s = sheet('chest-press');
+    expect(within(s).getByTestId(BENCH)).toBeOnTheScreen();
+    expect(loadDraft()!.exercises['chest-press'].exercise).toBe('chest-press');
+    // Yes: swapped in, and the rack is marked as catching the bar for the gym and this session
+    await fireEvent.press(within(s).getByTestId(BENCH));
+    await fireEvent.press(screen.getByTestId('swap-safeties-yes'));
+    const d = loadDraft()!;
+    expect(d.exercises['chest-press']).toMatchObject({ exercise: 'barbell-bench-press', status: 'swap' });
+    expect(slotName(d, 'chest-press')).toBe('Bench press (barbell)');
+    expect((d.equipment as { rack?: { safeties?: boolean } }).rack?.safeties).toBe(true);
+    expect((findGym(db, g.clientId)!.equipment as { rack?: { safeties?: boolean } }).rack?.safeties).toBe(true);
+  });
+
+  it('a rack known to catch the bar: picked at once; the slot keeps its sets, and re-picking the machine goes back', async () => {
+    addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
+    await openDay();
+    const before = loadDraft()!.exercises['chest-press'].sets.length;
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId(BENCH));
+    expect(screen.queryByTestId('swap-safeties')).toBeNull();
+    expect(loadDraft()!.exercises['chest-press']).toMatchObject({ exercise: 'barbell-bench-press' });
+    expect(loadDraft()!.exercises['chest-press'].sets).toHaveLength(before);
+    // Busy right now (the default reason): the machine joins the busy list, as for any swap
+    expect(loadDraft()!.busy).toEqual(['chest-press']);
+    // The card names it
+    await expand('chest-press');
+    expect(screen.getAllByText('Bench press (barbell)').length).toBeGreaterThan(0);
+    // Re-pick: the machine again
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId('swap-chest-press-machine'));
+    expect(loadDraft()!.exercises['chest-press']).toMatchObject({ exercise: 'chest-press', status: 'main' });
+  });
+
+  it('on a caution day its tier note comes first; Add it swaps it in, Pick another reopens the swap sheet', async () => {
+    setReadiness({ tier: 'caution', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
+    addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
+    await openDay();
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId(BENCH));
+    expect(screen.getByTestId('tier-note-body')).toBeOnTheScreen();
+    expect(loadDraft()!.exercises['chest-press'].exercise).toBe('chest-press');
+    await fireEvent.press(screen.getByTestId('tier-note-other'));
+    expect(sheet('chest-press')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId(BENCH));
+    await fireEvent.press(screen.getByTestId('tier-note-add'));
+    expect(loadDraft()!.exercises['chest-press']).toMatchObject({ exercise: 'barbell-bench-press' });
+  });
+
+  it('saved as a swap of the chest press slot: its sets carry swapId barbell-bench-press', async () => {
+    addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
+    await openDay();
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId(BENCH));
+    await expand('chest-press');
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await finishAndSave();
+    const sets = listSessions(db)[0].sets.filter((x) => x.exerciseId === 'chest-press' && !x.warmup);
+    expect(sets.length).toBeGreaterThan(0);
+    expect(sets.every((x) => x.swapId === 'barbell-bench-press')).toBe(true);
   });
 });

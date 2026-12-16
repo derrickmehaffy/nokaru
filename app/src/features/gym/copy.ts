@@ -110,6 +110,8 @@ export const copy = {
   'lift.swap.reason.busy': 'Busy right now',
   'lift.swap.reason.missing': 'Not at this gym',
   'lift.swap.needs': 'Needs: {equipment}',
+  // App copy, new for sign-off (the PM, 2026-12-16): the swap sheet's catalogue group
+  'lift.swap.library': 'From the lift library',
   'lift.swap.later': 'Do later',
   'lift.swap.none': 'Nothing else free here right now. Skip this one for today.',
   'lift.swap.skip': 'Skip',

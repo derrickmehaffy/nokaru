@@ -186,3 +186,30 @@ export function liftAsExercise(id: string): ExerciseInfo | null {
     reason: null,
   };
 }
+
+/**
+ * What `id` is when it's done in `slot`'s place: the plan's own exercise or swap, else a catalogue
+ * lift taken as a swap from the swap sheet (the PM, 2026-12-16: bench press for chest press). A
+ * catalogue swap is a swap like any other: it keeps the slot's rep range and warm-up set (its sets
+ * follow the slot), with the lift's own name, equipment, cues and image. Null for an unknown id.
+ */
+export function swapInfo(id: string, slot: SlotId): ExerciseInfo | null {
+  const known = BY_ID.get(id);
+  if (known) return known;
+  const l = LIFTS.get(id);
+  const main = BY_ID.get(slot);
+  if (!l || !main) return null;
+  return {
+    id,
+    slot,
+    isMain: false,
+    name: l.name,
+    equipment: l.equipment,
+    cues: l.cues,
+    commonMistake: l.commonMistake,
+    imageId: l.imageId,
+    repRange: main.repRange,
+    warmupSet: main.warmupSet,
+    reason: null,
+  };
+}

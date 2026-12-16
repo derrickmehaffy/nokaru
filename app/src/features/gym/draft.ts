@@ -26,7 +26,7 @@ import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
-import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
+import { exerciseInfo, FINISHER_MINUTES, liftInfo, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
@@ -492,7 +492,7 @@ export interface StartNow {
 /** What the slot is done as this session: its swap's name when swapped, else the machine's. */
 export function slotName(d: GymDraft, slot: SlotId): string {
   const pick = d.exercises[slot]?.exercise;
-  return (pick ? exerciseInfo(pick)?.name : undefined) ?? exerciseInfo(slot)!.name;
+  return (pick ? swapInfo(pick, slot)?.name : undefined) ?? exerciseInfo(slot)!.name;
 }
 
 /**
@@ -947,8 +947,8 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     if (!done.has(slot)) continue;
     if (!order.includes(slot)) order.push(slot);
     if (picks[slot] === undefined) {
-      // A swap the library knows for this slot, else the slot's main exercise.
-      const swap = set.swapId ? exerciseInfo(set.swapId) : null;
+      // A swap the library knows for this slot (a catalogue lift swapped in included), else the slot's main exercise.
+      const swap = set.swapId ? swapInfo(set.swapId, slot) : null;
       picks[slot] = swap && swap.slot === slot ? swap.id : slot;
     }
     if (!set.warmup) sets[slot] = (sets[slot] ?? 0) + 1;
@@ -1643,7 +1643,8 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       continue;
     }
     if (!isObj(e) || !isSets(e.sets)) return null;
-    const swap = typeof e.swapId === 'string' ? exerciseInfo(e.swapId) : null;
+    // A catalogue lift swapped in (swapInfo) restores as the swap it was, not the slot's main lift
+    const swap = typeof e.swapId === 'string' ? swapInfo(e.swapId, slot) : null;
     const isSwap = swap !== null && !swap.isMain && swap.slot === slot;
     exercises[slot] = {
       exercise: isSwap ? swap.id : slot,
