@@ -27,7 +27,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, MAX_SETS, MAX_SETS_PER_LIFT, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -73,7 +73,6 @@ import {
   isOpenDraft,
   loadDraft,
   draftRequired,
-  slotSets,
   hasDoneWorkingSet,
   lighterChanges,
   setLighter,
@@ -124,6 +123,7 @@ import {
   updateAdded,
   type AddedLift,
   doAddedAnyway,
+  sessionSetCount,
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
@@ -1809,7 +1809,7 @@ function GymDay({
         index={cardIdx}
         week={week}
         required={draftRequired(draft, cardEx.slot)}
-        maxSets={slotSets(draft, cardEx.slot).maxSets}
+        sessionFull={sessionSetCount(draft) >= MAX_SETS}
         draft={draft.exercises[cardEx.slot]}
         changedByVoice={changedByVoice(draft, cardEx.slot)}
         setupSeen={seenSetup.has(cardVariant)}
@@ -1894,7 +1894,7 @@ function GymDay({
         index={0}
         week={week}
         required={addedRequired(draft, openAdded.id)}
-        maxSets={setsFor({ planWeek: week, exercise: openAdded.id, lighterWeek: draft.lighter === true }).maxSets}
+        sessionFull={sessionSetCount(draft) >= MAX_SETS}
         draft={asSlot(openAdded)}
         changedByVoice={changedByVoice(draft, openAdded.id)}
         setupSeen={seenSetup.has(openAdded.id)}
@@ -3791,11 +3791,18 @@ function WarmupRow({
   );
 }
 
+/** 4 → "4th", 11 → "11th", 21 → "21st" (Add a set past the plan's sets). */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${n}${suffix}`;
+}
+
 function MachineCard({
   index,
   week,
   required,
-  maxSets,
+  sessionFull,
   draft,
   setupSeen: seen,
   last,
@@ -3879,8 +3886,11 @@ function MachineCard({
   week: number;
   /** A repeat's or the lighter version's working-set count for this slot (draftRequired); absent: the plan week's. */
   required?: number;
-  /** The most working sets "+ set" allows (slotSets): after Go lighter that's the lighter week's, with no optional set (QA 1 on #582). */
-  maxSets: number;
+  /**
+   * The session already holds MAX_SETS sets, the most it can save: Add a set says so instead. Add a
+   * set otherwise goes past the plan's sets (owner feedback 2026-12-16), up to MAX_SETS_PER_LIFT.
+   */
+  sessionFull: boolean;
   draft: SlotDraft;
   /** This exercise's setup was shown in an earlier saved session: "How to set up" starts closed. */
   setupSeen: boolean;
@@ -3905,12 +3915,13 @@ function MachineCard({
   const e = lift ?? SLOT_EXERCISES[index];
   const weekPlan = setsFor({ planWeek: week, exercise: e.id, lighterWeek: false });
   // A repeat: its own count is required, and adding up to it is always allowed.
-  const plan = { ...weekPlan, requiredSets: required ?? weekPlan.requiredSets, maxSets };
+  const plan = { ...weekPlan, requiredSets: required ?? weekPlan.requiredSets };
   const rir = rirFor(week);
   const working = draft.sets.filter((s) => !s.warmup).length;
   const warmups = draft.sets.flatMap((s, i) => (s.warmup ? [i] : []));
   const activeSet = draft.sets.findIndex((s) => !s.done);
-  const canAdd = working < plan.maxSets;
+  // Past the plan's sets too (each one optional), up to the lift's ceiling and the session's
+  const addRefusal = working >= MAX_SETS_PER_LIFT ? 'lift' : sessionFull ? 'session' : null;
   const variantId = draft.exercise ?? e.id;
   // Weight per set: every working set shows its weight on its row, except where a move has none
   // (bodyweight and band: the lift has no weight to differ).
@@ -3929,7 +3940,8 @@ function MachineCard({
   const target =
     week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   // Named by the set it is (P11: after Go lighter, week 2's next set is the 2nd, not the 3rd).
-  const optionalName = (n: number) => (n <= 2 ? copy['lift.optional2nd'] : copy['lift.optional3rd']);
+  const optionalName = (n: number) =>
+    n <= 2 ? copy['lift.optional2nd'] : n === 3 ? copy['lift.optional3rd'] : fmt('lift.optionalNth', { nth: ordinal(n) });
   const optionalLabel = optionalName(working + 1);
   // The pick when it isn't the slot's main exercise (a swap, or last time's choice).
   const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
@@ -4356,7 +4368,15 @@ function MachineCard({
           </View>
         );
       })}
-      {canAdd ? <GymButton testID={`add-set-${e.id}`} icon="add" label={optionalLabel} onPress={onAddSet} /> : null}
+      {addRefusal === null ? (
+        <GymButton testID={`add-set-${e.id}`} icon="add" label={optionalLabel} onPress={onAddSet} />
+      ) : (
+        <Muted testID={`add-set-refused-${e.id}`}>
+          {addRefusal === 'lift'
+            ? fmt('lift.setsCeiling', { max: MAX_SETS_PER_LIFT })
+            : fmt('lift.setsSessionFull', { max: MAX_SETS })}
+        </Muted>
+      )}
       {stacked ? links : null}
     </Card>
   );

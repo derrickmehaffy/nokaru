@@ -279,7 +279,8 @@ describe('GymDayScreen', () => {
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     await expand('leg-press');
     expect(screen.getByTestId('set-leg-press-2')).toBeTruthy();
-    expect(screen.queryByTestId('add-set-leg-press')).toBeNull();
+    // Past the plan's sets, Add a set stays (owner feedback 2026-12-16), named for the next one
+    expect(screen.getByTestId('add-set-leg-press')).toHaveTextContent(copy['lift.optional3rd'], { exact: false });
   });
 
   it('later weeks: 2 sets, optional 3rd; weight prefilled from last session', async () => {
@@ -294,7 +295,9 @@ describe('GymDayScreen', () => {
     expect(screen.queryByTestId('set-chest-press-3')).toBeNull();
     await expand('chest-press');
     expect(screen.getByTestId('add-set-chest-press')).toBeTruthy();
-    expect(screen.queryByTestId('add-set-shoulder-press')).toBeNull();
+    // The shoulder press has no optional set in the plan, but Add a set is there (owner feedback 2026-12-16)
+    await expand('shoulder-press');
+    expect(screen.getByTestId('add-set-shoulder-press')).toBeTruthy();
     await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('92.5');
     await expand('chest-press');
