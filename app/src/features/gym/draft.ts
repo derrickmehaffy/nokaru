@@ -1321,7 +1321,6 @@ export function sanitizeWeightText(raw: string): { text: string; capped: boolean
   return { text, capped };
 }
 
-/** Working sets shown but not ticked done, in slots done this session (skipped ones don't count). */
 /** Every set the session would save (its done-or-possible plan slots and its added lifts). */
 export function sessionSetCount(draft: GymDraft): number {
   let n = 0;
@@ -1330,6 +1329,7 @@ export function sessionSetCount(draft: GymDraft): number {
   return n;
 }
 
+/** Working sets shown but not ticked done, in slots done this session (skipped ones don't count). */
 export function setsLeft(draft: GymDraft): number {
   let n = 0;
   for (const slot of possibleSlots(draft)) {
