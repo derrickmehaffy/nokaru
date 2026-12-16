@@ -6,7 +6,7 @@
  */
 import { LiveSnapshot, PRESETS, SLOTS } from '@nokaru/shared';
 
-import { addLift, addWorkingSet, creditRunningCardio, startNow, setWeight, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
+import { activeSlot, addLift, addWorkingSet, creditRunningCardio, startNow, setWeight, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
 import type { SlotId } from '../../library';
 import { safetiesGated } from '../../liftPicker';
 import { applyLiveCommands, changedByVoice, currentLift, undoVoiceSkips, voiceSkippedLeft } from '../apply';
@@ -119,6 +119,31 @@ describe('voice "Next" is what the next log_set logs (QA 2 on #809)', () => {
     expect(snap(d).queue[0].exerciseId).toBe('seated-row');
     // And from there every announcement still matches what's logged (new command ids)
     expect(walk(d, 3)).toEqual([]);
+  });
+
+  it('do_later acts on the lift voice is on (its extra set next), and voice moves on from it (QA 2 on #812)', () => {
+    let d = stampLiveKeys(more(liveDraft(), 'leg-press', 1));
+    // Leg press's warm-up and required sets by voice, until the phone's own current lift moves on
+    let n = 1;
+    for (; activeSlot(d) === 'leg-press' && n < 10; n++) {
+      const s = snap(d);
+      d = stampLiveKeys(applyLiveCommands(d, [setDone(n, s.queue[0], { at: new Date(T0 + n * 10_000).toISOString() })], ctx).draft);
+    }
+    // Voice is on leg press's extra 3rd; the phone's own current lift has moved on
+    expect(snap(d).queue[0].exerciseId).toBe('leg-press');
+    const phoneCurrent = activeSlot(d);
+    expect(phoneCurrent).not.toBe('leg-press');
+    const out = applyLiveCommands(d, [doLaterCmd(n)], ctx);
+    expect(resultOf(out, n)).toEqual(applied);
+    d = stampLiveKeys(out.draft);
+    // Leg press went to later, not the phone's current lift
+    expect(d.order!.indexOf('leg-press')).toBeGreaterThan(d.order!.indexOf(phoneCurrent!));
+    // Voice moved on, and leg press's extra set is still to come
+    const q = snap(d).queue;
+    expect(q[0].exerciseId).not.toBe('leg-press');
+    expect(q.some((r) => r.exerciseId === 'leg-press')).toBe(true);
+    // From here every announcement still matches what's logged
+    expect(walk(d, n + 1)).toEqual([]);
   });
 
   it('two lifts with extra sets past the plan’s, and an added lift with one too', () => {

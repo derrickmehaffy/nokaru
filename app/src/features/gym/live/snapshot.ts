@@ -207,14 +207,6 @@ const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MA
 const clampReps = (r: number) => (Number.isFinite(r) ? Math.max(0, Math.min(MAX_REPS, Math.round(r))) : 0);
 
 /**
- * The remaining undone sets in the order the gym day offers them: from the current exercise
- * (activeSlot), each set in its card's order (nextUndoneSet), then what the rest bar's "Next" names
- * after it (nextSlotAfter), until nothing is left. Worked on a copy where each set is ticked in turn.
- * As on the screen, warm-ups never hold a lift: they're queued (first, in card order) only while
- * their lift has a working set left, so the unticked warm-ups of a lift whose working sets are all
- * done drop out of the queue. They stay in `exercises`, so a set named by its key can still be ticked.
- */
-/**
  * The lift with the latest ticked set (plan slots still in the session, and added lifts with
  * `withAdded`, not held), when it has a working set left; else null.
  */
@@ -228,9 +220,20 @@ function lastWorked(d: GymDraft, withAdded: boolean, held: ReadonlySet<string>):
   for (const slot of possibleSlots(d)) if (!held.has(slot)) consider(slot);
   if (withAdded) for (const a of liveAdded(d)) if (!held.has(a.id)) consider(a.id);
   const found = best as { key: LiftKey; at: number } | null;
-  return found !== null && workingSetLeft(liftOf(d, found.key)!.sets) ? found.key : null;
+  if (found === null || !workingSetLeft(liftOf(d, found.key)!.sets)) return null;
+  // Put off (Do later) since its last tick: moved on from (QA 2 on #812)
+  if (d.putOff?.slot === found.key && d.putOff.at >= found.at) return null;
+  return found.key;
 }
 
+/**
+ * The remaining undone sets in the order the gym day offers them: from the lift last worked on
+ * while it has a set left (lastWorked), else the current exercise (activeSlot), each set in its card's order (nextUndoneSet), then what the rest bar's "Next" names
+ * after it (nextSlotAfter), until nothing is left. Worked on a copy where each set is ticked in turn.
+ * As on the screen, warm-ups never hold a lift: they're queued (first, in card order) only while
+ * their lift has a working set left, so the unticked warm-ups of a lift whose working sets are all
+ * done drop out of the queue. They stay in `exercises`, so a set named by its key can still be ticked.
+ */
 export function liveQueue(d: GymDraft, withAdded = true, held: ReadonlySet<string> = new Set()): { slot: LiftKey; row: number }[] {
   const out: { slot: LiftKey; row: number }[] = [];
   let sim = d;
