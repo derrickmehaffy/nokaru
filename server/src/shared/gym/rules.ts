@@ -57,6 +57,15 @@ export function slotOf(exerciseId: string): string | null {
 /** Slots whose working sets stay at 2 from week 2 (the library's `sets: "always 2"`). */
 const ALWAYS_TWO = new Set(EXERCISES.filter((e) => e.sets === 'always 2').map((e) => e.id));
 
+/**
+ * The most working sets one lift can have in a session (owner feedback 2026-12-16: "I cannot add
+ * more than 3 sets"). `maxSets` stays the plan's prescription; Add a set keeps going past it, the
+ * extra sets optional, up to this ceiling. Every layer takes it: a lift's live snapshot rows
+ * (LIVE_MAX_SETS_PER_EXERCISE, 20) fit it with its warm-ups, and the session's MAX_SETS (60) caps
+ * the day as a whole.
+ */
+export const MAX_SETS_PER_LIFT = 10;
+
 export interface SetsPrescription {
   requiredSets: number;
   optionalSets: number;

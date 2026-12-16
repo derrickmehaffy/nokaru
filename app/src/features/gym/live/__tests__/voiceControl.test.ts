@@ -6,7 +6,7 @@
  */
 import { LiveSnapshot, PRESETS, SLOTS } from '@nokaru/shared';
 
-import { addLift, creditRunningCardio, setWeight, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
+import { addLift, addWorkingSet, creditRunningCardio, setWeight, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
 import type { SlotId } from '../../library';
 import { safetiesGated } from '../../liftPicker';
 import { applyLiveCommands, changedByVoice, currentLift, undoVoiceSkips, voiceSkippedLeft } from '../apply';
@@ -44,6 +44,27 @@ const withAdded = (d: GymDraft, id: string) => stampLiveKeys(addLift(d, id));
 
 /** The plan's lifts all done, so the added lift is the current one. */
 const addedUp = (id: string) => withAdded(allDone(liveDraft()), id);
+
+describe('a set past the plan’s sets (owner feedback 2026-12-16)', () => {
+  it('a 4th set added on the phone is in the snapshot, and a voice log_set ticks it', () => {
+    const d0 = liveDraft();
+    let lp = d0.exercises['leg-press'];
+    // Ticked up to the plan's sets, then two more added (Add a set past the plan's)
+    lp = { ...lp, sets: lp.sets.map((x) => ({ ...x, done: true, doneAt: T0 + 60_000 })) };
+    lp = addWorkingSet(addWorkingSet(lp, 10), 10);
+    const d = stampLiveKeys({ ...d0, exercises: { ...d0.exercises, 'leg-press': lp } });
+    const snap = buildSnapshot(d, { version: 1, units: 'lb', now: NOW, voiceControl: true })!;
+    const rows = snap.exercises.find((x) => x.exerciseId === 'leg-press')!.sets.filter((x) => !x.warmup);
+    expect(rows.length).toBe(lp.sets.filter((x) => !x.warmup).length);
+    // The first extra set, not done, is in the queue; voice logs it
+    const extra = rows.find((x) => !x.done)!;
+    expect(snap.queue).toContainEqual({ exerciseId: 'leg-press', setIndex: extra.setIndex });
+    const out = applyLiveCommands(d, [setDone(1, { exerciseId: 'leg-press', setIndex: extra.setIndex })], ctx);
+    expect(resultOf(out, 1)).toEqual(applied);
+    const after = out.draft.exercises['leg-press'].sets.filter((x) => !x.warmup);
+    expect(after.filter((x) => x.done)).toHaveLength(after.length - 1);
+  });
+});
 
 describe('skip_lift (§5)', () => {
   it('skips the current plan lift as Skip does (skipForSession), and its undo brings it back as it was', () => {
