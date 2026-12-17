@@ -4,6 +4,7 @@ import { userRecipes } from '@/features/recipes/mine/schema';
 import { sleepNights } from '@/features/health/sleep/schema';
 import { bodyMeasurements } from '@/features/progress/body/schema';
 import { keptLifts } from '@/features/gym/keptLiftsSchema';
+import { trainingPlans } from '@/features/gym/trainingPlansSchema';
 import * as fc from 'fast-check';
 
 import { ApiError } from '../../api/client';
@@ -629,6 +630,7 @@ describe('pull', () => {
       sleep_nights: sleepNights,
       body_measurements: bodyMeasurements,
       kept_lifts: keptLifts,
+      training_plans: trainingPlans,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {

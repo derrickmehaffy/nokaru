@@ -72,6 +72,17 @@ export const workoutSessions = sqliteTable(
      * (409 `stale_sets`) instead of overwriting a newer change. Null: not read from the server yet.
      */
     setsRev: integer('setsRev'),
+    /**
+     * A custom training plan's session (training-plans.md §5): the plan's documentId, the day's key,
+     * the plan's revision and the plan week it was done in. All four or none, never with repeatOf or
+     * routineId. Written on this phone only from the active plan; sent and requested only while the
+     * server announces `trainingPlans` (sync.ts FLAGGED_FIELDS). A session with a planId never moves
+     * the built-in plan (shared isPlanSession).
+     */
+    planId: text('planId'),
+    planDay: text('planDay'),
+    planRevision: integer('planRevision'),
+    planWeekNo: integer('planWeekNo'),
   },
   (t) => [
     index('workout_sessions_sequenceNo_idx').on(t.sequenceNo),
