@@ -9,13 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Swipe workout layout, one lift a page (#818)
+- A swipe layout for the gym day: one lift a page, with a progress strip, ‹ › buttons and a Wrap up page. Turn it on in Settings › Gym › Workout layout; List stays the default. It's for the folded screen; the unfolded screen keeps its two panes (#818)
 
 ### Fixed
 
-- Barbell lifts start at the empty bar; rack Not sure sticks (#827)
-- Swipe label wraps; repeat keeps mixed variants (#828)
-- List_workouts and get_next_session know catalogue lifts (#824)
+- Barbell lifts start at the empty bar and never go below it, and barbell warm-ups never drop below the bar or repeat it (#827)
+- "Not sure" for a rack's safeties now shows as Not sure in your gym's equipment (#827)
+- "Do this again" brings back each set's variant, for example seated and lying leg curl in one slot, and long lift names on the swipe buttons wrap instead of being cut off (#828)
+- Claude can now see lifts from the lift library in your workout history and next session (#824)
 
 ## [1.9.1] - 2026-12-17
 
