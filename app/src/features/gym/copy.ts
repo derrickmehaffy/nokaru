@@ -1007,6 +1007,32 @@ export const copy = {
   'extra.end.back.day': 'Back to the gym day',
   'extra.end.back.move': 'Back to Move',
 
+  // App copy, new for sign-off: custom training plans on the phone (training-plans.md §7). Plan and
+  // day names are the user's own text: always their own Text, never put into these strings.
+  'plans.title': 'Your plan',
+  'plans.builtIn': 'Built-in plan',
+  'plans.builtIn.sub': "Nokaru's 12-week machine plan",
+  'plans.inUse': 'In use',
+  'plans.cantRun': 'Update Nokaru to use this plan',
+  'plans.view': 'View plan',
+  'plans.note': 'A switch applies from your next workout. A workout already open keeps its sets.',
+  'plans.web': 'Plans are built and edited on the web.',
+  'plans.switched': 'Plan switched. It applies from your next workout.',
+  'plans.gone': "This plan isn't on this phone any more.",
+  'plans.off': 'Training plans are not available yet.',
+  'plans.week': 'Week {week} of {weeks}',
+  'plans.week.prev': 'Previous week',
+  'plans.week.next': 'Next week',
+  'plans.lighter': 'Lighter week: one set fewer on each lift, no optional sets',
+  'plans.next': 'Next workout, week {week}',
+  'plans.beyond': 'Past the last week: the plan stays on week {week}.',
+  'plans.day': 'Day {n}',
+  'plans.sets': '{n} {setsWord}',
+  'plans.optional': '+ {n} optional',
+  'plans.reps': '{min}–{max} reps',
+  'plans.repsOne': '{n} reps',
+  'plans.rest': '{rest} rest',
+
   // The desk break (gym-extras.md §2, option A without the ladder or a count): a short walk, then
   // optional extras. Never logged. It's about moving and feeling looser, never what it fixes
   // (health-copy §10). Its move screens reuse the extra's words (set, side, hold, Skip this one,
