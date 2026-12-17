@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, canDo, exerciseLoad, isCatalogLift, normalSessions, progressionHint, selectExercise, sessionKind, setsFor, setsInWeek, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
 import { activePlanOf, planPositionOf } from './plans';
+import { kgToLb, lbToKg } from '../shared/units';
+
+const convertWeight = (weight: number, from: WeightUnit, to: WeightUnit): number => (from === to ? weight : to === 'lb' ? kgToLb(weight) : lbToKg(weight));
 import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SessionEffort, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
@@ -13,7 +16,7 @@ export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'mo
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
 /** The session fields the connector reads (`startedAt` only to order sessions that share a sequenceNo; never in a tool's output). Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['documentId', 'localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName'];
+export const SESSION_FIELDS = ['documentId', 'planId', 'localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName'];
 
 /**
  * Latest session first: the highest sequenceNo, and among sessions that share one (a repeat of the
@@ -164,7 +167,8 @@ export const SessionSummary = z.object({
   /** The whole session's Health Connect numbers (null without `health_connect`, lib/owned.ts). */
   enrichment: EnrichmentSummary,
   /** gym-repeats.md §5: a plan session, a repeat ("Do this again") or a session from a saved routine. */
-  kind: z.enum(['plan', 'repeat', 'routine']),
+  /** gym-repeats.md §5, training-plans.md §8: `custom` is a session done on the user's own plan. */
+  kind: z.enum(['plan', 'repeat', 'routine', 'custom']),
   /** A repeat's source session number; null when it isn't one of the user's live sessions. */
   repeatOfSession: z.number().nullable(),
   /** A routine session's name, as the user wrote it (user data). */
@@ -207,7 +211,8 @@ export function sessionSummary(row: Record<string, unknown>, sources: ReadonlyMa
 const idOrNull = (v: unknown) => (typeof v === 'string' ? v : null);
 /** gym-repeats.md §5: a session's kind and its label fields. */
 const labelOf = (row: Record<string, unknown>, sources: ReadonlyMap<string, number>) => {
-  const kind = sessionKind({ repeatOf: idOrNull(row.repeatOf), routineId: idOrNull(row.routineId) });
+  // training-plans.md §8 (QA 3 on #833): a custom-plan session isn't the built-in plan's
+  const kind: 'plan' | 'repeat' | 'routine' | 'custom' = idOrNull(row.planId) !== null ? 'custom' : sessionKind({ repeatOf: idOrNull(row.repeatOf), routineId: idOrNull(row.routineId) });
   return {
     kind,
     repeatOfSession: kind === 'repeat' ? (sources.get(row.repeatOf as string) ?? null) : null,
@@ -222,7 +227,7 @@ export const workoutTools = () => [
   {
     name: 'list_workouts',
     title: 'Workouts',
-    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library (its lifts and catalogue) is in \`userExercise\` (user data). \`sessionId\` names a session for \`add_past_set\`, \`update_past_set\` and \`remove_past_set\`. Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. When only a total was recorded, \`totalKcal\` holds it instead: it includes resting energy, so it isn't active calories. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\` (Nokaru's built-in plan), \`custom\` (the user's own training plan), \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library (its lifts and catalogue) is in \`userExercise\` (user data). \`sessionId\` names a session for \`add_past_set\`, \`update_past_set\` and \`remove_past_set\`. Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. When only a total was recorded, \`totalKcal\` holds it instead: it includes resting energy, so it isn't active calories. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),

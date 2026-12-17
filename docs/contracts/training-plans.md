@@ -301,6 +301,16 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
   - **Mid-switch:** it always describes the next Start from the active plan. It never says whether a
     workout is open (that is presence, gym write on the main connector). Its description says that a
     workout already open on the phone keeps its own sets.
+- **`get_next_session`'s numbers** with an active plan:
+  - `sequenceNo` and `planWeek` are what the session will take: the highest built-in number and its
+    week (§5);
+  - `beyondPlan` is the plan's;
+  - each exercise's `hint` uses the lift's rep range (§6), none with `progression: 'none'`, and the
+    body-weight rule with `'reps'`;
+  - a lift with no history and a `startWeight` gets `firstTime` with that weight, in the user's unit.
+- **`list_workouts`** (and `get_today`'s session) say `kind: 'custom'` for a session done on a plan
+  (QA 3 on #833). `plan`, `repeat` and `routine` keep their meanings. The app's own `sessionKind` is
+  unchanged until App 1's PR 5.
 - **No plan writes on the connector** in this build. Later ones are gym write, with the same labelling.
 - **Voice** (live tools): the addendum is in mcp-voice-control.md §2. The live snapshot gains an
   optional `customPlan: true`, and `LIVE_MAX_EXERCISES` goes to 22 (14 day lifts + 8 added). Both
