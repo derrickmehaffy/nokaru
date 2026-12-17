@@ -79,21 +79,78 @@ function init(method: string, headers: Record<string, string>, body?: string): R
   return { method, headers, body, credentials: 'include' };
 }
 
-export async function signIn(email: string, password: string): Promise<void> {
+/** An auth error body's code: Better Auth's `{ code }`, or Strapi's `{ error: { details: { code } } }`. */
+async function authCode(res: Response): Promise<{ code: string | null; retryAfter: number | null }> {
+  const j = (await res.json().catch(() => null)) as { code?: unknown; retryAfter?: unknown; error?: { details?: { code?: unknown } } } | null;
+  const code = typeof j?.code === 'string' ? j.code : typeof j?.error?.details?.code === 'string' ? j.error.details.code : null;
+  const retryAfter = typeof j?.retryAfter === 'number' && Number.isFinite(j.retryAfter) ? Math.max(0, Math.ceil(j.retryAfter)) : null;
+  return { code, retryAfter };
+}
+
+const waitText = (s: number) => (s >= 90 ? `${Math.ceil(s / 60)} minutes` : `${s} seconds`);
+
+/**
+ * The two sign-in calls. Hosted: the exact API origin with the cookie (init). Local token builds: the
+ * Vite proxy is this page's own origin, so `same-origin` lets the browser keep Better Auth's short-lived
+ * two-step challenge cookie between the two calls (it can't act as a session).
+ */
+function signInInit(body: unknown): RequestInit {
+  const req = init('POST', { 'content-type': 'application/json' }, JSON.stringify(body));
+  if (__NOKARU_TOKEN_AUTH__) req.credentials = 'same-origin';
+  return req;
+}
+
+function keepToken(res: Response) {
+  if (!__NOKARU_TOKEN_AUTH__) return;
+  const t = res.headers.get('set-auth-token');
+  if (!t) throw new AuthError('Signed in, but the server sent no token.', 500);
+  writeToken(t);
+}
+
+/** Signs in. `'code'`: the account has two-step sign-in on, and `verifyTwoStep` finishes it. */
+export async function signIn(email: string, password: string): Promise<'done' | 'code'> {
   if (__NOKARU_TOKEN_AUTH__ && !TEST_EMAIL.test(email.trim())) {
     throw new AuthError('Use an @example.test account on your local server.', 400);
   }
-  const res = await fetch(url('/api/auth/sign-in/email'), init('POST', { 'content-type': 'application/json' }, JSON.stringify({ email: email.trim(), password })));
-  if (res.status === 401 || res.status === 403) throw new AuthError('That email and password didn’t match an approved account.', res.status);
+  const res = await fetch(url('/api/auth/sign-in/email'), signInInit({ email: email.trim(), password }));
+  if (res.status === 403) {
+    const { code } = await authCode(res);
+    if (code === 'ACCOUNT_LOCKED') throw new AuthError('This account is locked for now after too many tries. Try again later.', 403);
+    throw new AuthError('That email and password didn’t match an approved account.', 403);
+  }
+  if (res.status === 401) throw new AuthError('That email and password didn’t match an approved account.', 401);
   if (res.status === 429) throw new AuthError('Too many tries. Wait a minute, then try again.', 429);
   if (!res.ok) throw new AuthError(`The server answered ${res.status}. Is it running?`, res.status);
-  const body = (await res.json().catch(() => ({}))) as { twoFactorRedirect?: boolean };
-  if (body.twoFactorRedirect) throw new AuthError('This account has two-step sign-in on. The web version doesn’t do that step yet.', 400);
-  if (__NOKARU_TOKEN_AUTH__) {
-    const t = res.headers.get('set-auth-token');
-    if (!t) throw new AuthError('Signed in, but the server sent no token.', 500);
-    writeToken(t);
+  const body = (await res.clone().json().catch(() => ({}))) as { twoFactorRedirect?: boolean };
+  if (body.twoFactorRedirect === true) return 'code';
+  keepToken(res);
+  return 'done';
+}
+
+/** Thrown when the challenge is used up: the screen goes back to the password step. */
+export class TwoStepRestart extends AuthError {}
+
+/**
+ * Two-step sign-in's second call (web-session.md §3): the code from the authenticator app, or a
+ * backup code. A wrong code is 401; more than 5 tries on one challenge means signing in again; 10
+ * wrong codes lock the account for `retryAfter` seconds.
+ */
+export async function verifyTwoStep(code: string, kind: 'totp' | 'backup'): Promise<void> {
+  const path = kind === 'totp' ? '/api/auth/two-factor/verify-totp' : '/api/auth/two-factor/verify-backup-code';
+  const res = await fetch(url(path), signInInit({ code: code.replace(/\s+/g, '') }));
+  if (res.ok) {
+    keepToken(res);
+    return;
   }
+  const { code: c, retryAfter } = await authCode(res);
+  if (res.status === 429 || c === 'ACCOUNT_TEMPORARILY_LOCKED') {
+    throw new TwoStepRestart(retryAfter ? `Too many wrong codes. Try again in ${waitText(retryAfter)}.` : 'Too many wrong codes. Try again later.', 429);
+  }
+  if (c === 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE' || c === 'INVALID_TWO_FACTOR_COOKIE' || res.status === 400) {
+    throw new TwoStepRestart('Too many tries for this sign-in. Enter your password again.', res.status);
+  }
+  if (res.status === 401) throw new AuthError(kind === 'totp' ? 'That code didn’t match. Check the app and try again.' : 'That backup code didn’t match.', 401);
+  throw new AuthError(`The server answered ${res.status}. Try again.`, res.status);
 }
 
 /**

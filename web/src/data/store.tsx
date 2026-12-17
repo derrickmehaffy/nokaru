@@ -12,7 +12,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MeResponse } from '@nokaru/shared/schemas';
-import { api, AuthError, mightBeSignedIn, pullAll, signIn as apiSignIn, signOut as apiSignOut, type Row } from './api';
+import { api, AuthError, mightBeSignedIn, pullAll, signIn as apiSignIn, signOut as apiSignOut, verifyTwoStep as apiVerifyTwoStep, type Row } from './api';
 import { localToday } from './dates';
 import { clearLocalAppData } from './localData';
 
@@ -57,7 +57,9 @@ const rowsKey = (type: Collection) => ['rows', type] as const;
 
 interface Session {
   signedIn: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
+  /** `'code'`: two-step sign-in is on; finish with `verifyTwoStep`. */
+  signIn: (email: string, password: string) => Promise<'done' | 'code'>;
+  verifyTwoStep: (code: string, kind: 'totp' | 'backup') => Promise<void>;
   /** Signs out and clears this browser's app data; `keepGymDraft` keeps an open gym session here. */
   signOut: (opts?: { keepGymDraft?: boolean }) => Promise<void>;
   today: string;
@@ -82,7 +84,18 @@ function SessionProvider({ children }: { children: ReactNode }) {
   );
   const signIn = useCallback(
     async (email: string, password: string) => {
-      await apiSignIn(email, password);
+      const r = await apiSignIn(email, password);
+      if (r === 'done') {
+        qc.clear();
+        setSignedIn(true);
+      }
+      return r;
+    },
+    [qc],
+  );
+  const verifyTwoStep = useCallback(
+    async (code: string, kind: 'totp' | 'backup') => {
+      await apiVerifyTwoStep(code, kind);
       qc.clear();
       setSignedIn(true);
     },
@@ -95,7 +108,7 @@ function SessionProvider({ children }: { children: ReactNode }) {
     qc.clear();
     setSignedIn(false);
   }, [qc]);
-  const value = useMemo(() => ({ signedIn, signIn, signOut, today }), [signedIn, signIn, signOut, today]);
+  const value = useMemo(() => ({ signedIn, signIn, verifyTwoStep, signOut, today }), [signedIn, signIn, verifyTwoStep, signOut, today]);
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }
 
