@@ -531,7 +531,8 @@ describe('the tools (§5, §6, §8)', () => {
     expect(status.say).toBe('Lying leg curl, set 1 of 2: 8 at 60 pounds.');
     expect(status.current).toMatchObject({ exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', exercise: 'Lying leg curl', setIndex: 1 });
     await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 });
-    const last = await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 });
+    // 9, not 8: the same numbers within a minute ask first (the repeat guard)
+    const last = await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 9 });
     expect(last.say).toContain('That was the last set of lying leg curl. Next: chest press, 2 sets of 10 at 25 pounds.');
     expect(last.current).toMatchObject({ exerciseId: 'chest-press', setIndex: 4 });
 
