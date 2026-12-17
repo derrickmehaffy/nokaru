@@ -131,9 +131,11 @@ const PlanFields = z.object({
   active: z.boolean(),
 });
 /**
- * A create's fields: the three a client may leave out get their defaults. A PUT is built from
- * `PlanFields` instead, with no defaults: zod 4's `.partial()` still fills a default in for an absent
- * key, which would turn a rename into "not active, no lighter weeks" (QA 3 on #833).
+ * A create's fields: the three a client may leave out get their defaults. zod 4's `.partial()` still
+ * fills a default in for an absent key, which would turn a rename into "not active, no lighter weeks"
+ * (QA 3 on #833). So `TrainingPlanPatch` (the shared PUT schema) is built from `PlanFields`, with no
+ * defaults. The server's validate-input builds its update from this schema's `.partial()` and keeps
+ * only the keys the client sent, which drops those defaults the same way (pinned by the rename test).
  */
 const PlanCreateFields = PlanFields.extend({
   lighterWeeks: PlanFields.shape.lighterWeeks.default([]),

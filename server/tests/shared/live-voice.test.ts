@@ -76,12 +76,18 @@ describe('the snapshot (§2)', () => {
     expect(LiveSnapshot.safeParse({ ...snapshot, ...extra }).success).toBe(false);
   });
 
-  it('takes catalogue ids, and 14 exercises (6 slots and 8 added)', () => {
+  it('takes catalogue ids, and 22 exercises (a custom plan’s 14-lift day and 8 added; training-plans.md §8)', () => {
     expect(LiveSnapshot.safeParse({ ...snapshot, queue: [ref(ADDABLE[0], 1)] }).success).toBe(true);
-    expect(LIVE_MAX_EXERCISES).toBe(14);
-    const many = Array.from({ length: 14 }, (_, i) => ({ exerciseId: ADDABLE[i], sets: [] }));
+    expect(LIVE_MAX_EXERCISES).toBe(22);
+    const many = Array.from({ length: 22 }, (_, i) => ({ exerciseId: ADDABLE[i], sets: [] }));
     expect(LiveSnapshot.safeParse({ ...snapshot, exercises: many }).success).toBe(true);
-    expect(LiveSnapshot.safeParse({ ...snapshot, exercises: [...many, { exerciseId: ADDABLE[14], sets: [] }] }).success).toBe(false);
+    expect(LiveSnapshot.safeParse({ ...snapshot, exercises: [...many, { exerciseId: ADDABLE[22], sets: [] }] }).success).toBe(false);
+  });
+
+  it('customPlan is a literal true, optional', () => {
+    expect(LiveSnapshot.safeParse({ ...snapshot, customPlan: true }).success).toBe(true);
+    expect(LiveSnapshot.safeParse({ ...snapshot, customPlan: false }).success).toBe(false);
+    expect(LiveSnapshot.safeParse({ ...snapshot, customPlan: 'yes' }).success).toBe(false);
   });
 });
 
