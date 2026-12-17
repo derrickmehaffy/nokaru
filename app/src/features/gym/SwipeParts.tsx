@@ -114,13 +114,19 @@ export function SwipeNav({ prev, next, onPrev, onNext }: { prev: SwipePage | nul
           justifyContent: dir === 'prev' ? 'flex-start' : 'flex-end',
           gap: 4,
           paddingHorizontal: 12,
+          paddingVertical: 6,
           borderRadius: radii.lg,
           backgroundColor: t.surface,
           opacity: pressed ? 0.8 : 1,
         })}
       >
         {dir === 'prev' ? <Icon name="chevron_left" size={24} color={t.text} /> : null}
-        <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={[label, { color: t.text, flexShrink: 1 }]}>
+        {/* No numberOfLines: at large font a long name wraps rather than clipping (QA, #818). */}
+        <Text
+          testID={`swipe-${dir}-name`}
+          maxFontSizeMultiplier={1.6}
+          style={[label, { color: t.text, flexShrink: 1, textAlign: dir === 'prev' ? 'left' : 'right' }]}
+        >
           {p.name}
         </Text>
         {dir === 'next' ? <Icon name="chevron_right" size={24} color={t.text} /> : null}

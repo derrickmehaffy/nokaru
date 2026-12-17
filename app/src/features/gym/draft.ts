@@ -493,6 +493,12 @@ export interface RepeatPlan {
    */
   setWeights?: Record<string, { weights: number[]; unit: WeightUnit }>;
   /**
+   * Per slot whose sets were done as more than one variant (mixed variants, e.g. seated then lying
+   * leg curl): each working set's variant and weight, in set order. A repeat does each set as that
+   * variant again where today's gym can (withRepeatVariants). Read only as the repeat is built.
+   */
+  variants?: Partial<Record<SlotId, { id: string; weight: number; unit: WeightUnit }[]>>;
+  /**
    * The lifts added to that session (lift library) with a done working set, in the order saved, each
    * with its working-set count: a repeat adds them again (PM call 1). Read only as the repeat is
    * built; absent before the lift library and with none.
@@ -950,6 +956,7 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
   const byVariant = new Map<string, WorkoutSet[]>();
   const order: SlotId[] = [];
   const added: { id: string; sets: number }[] = [];
+  const perSet: Partial<Record<SlotId, WorkoutSet[]>> = {};
   for (const set of source.sets ?? []) {
     // An added lift (a catalogue id that isn't a slot; never a swap), with a done working set
     if (!(SLOTS as readonly string[]).includes(set.exerciseId) && isCatalogLift(set.exerciseId)) {
@@ -971,6 +978,13 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     if (!set.warmup) sets[slot] = (sets[slot] ?? 0) + 1;
     const key = set.swapId ?? set.exerciseId;
     byVariant.set(key, [...(byVariant.get(key) ?? []), set]);
+    if (!set.warmup) (perSet[slot] ??= []).push(set);
+  }
+  // Mixed variants: each working set's own, in set order, for a slot done as more than one
+  const variants: NonNullable<RepeatPlan['variants']> = {};
+  for (const [slot, list] of Object.entries(perSet) as [SlotId, WorkoutSet[]][]) {
+    const ordered = [...list].sort((a, b) => a.setIndex - b.setIndex).map((x) => ({ id: x.swapId ?? x.exerciseId, weight: x.weight, unit: x.unit }));
+    if (new Set(ordered.map((x) => x.id)).size > 1) variants[slot] = ordered;
   }
   const weights: RepeatPlan['weights'] = {};
   const setWeights: NonNullable<RepeatPlan['setWeights']> = {};
@@ -984,7 +998,17 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
   }
   for (const slot of SLOTS as readonly SlotId[]) if (!order.includes(slot)) order.push(slot);
   return {
-    plan: { sequenceNo: source.sequenceNo, localDate: source.localDate, fill, picks, sets, weights, setWeights, ...(added.length > 0 ? { added } : {}) },
+    plan: {
+      sequenceNo: source.sequenceNo,
+      localDate: source.localDate,
+      fill,
+      picks,
+      sets,
+      weights,
+      setWeights,
+      ...(Object.keys(variants).length > 0 ? { variants } : {}),
+      ...(added.length > 0 ? { added } : {}),
+    },
     order,
   };
 }
@@ -1052,10 +1076,11 @@ export function createRepeatDraft(args: {
     repeatOf: args.source.clientId,
     repeat: plan,
   };
-  if (!args.withAdded) return draft;
+  const mixed = withRepeatVariants(draft, plan, args.last, hold);
+  if (!args.withAdded) return mixed;
   // Its added lifts again: that session's working-set count, the weight by the fill (repeatWeight);
   // one this gym can't do is "Not set up" (skipped unless set up or done anyway)
-  let out = draft;
+  let out = mixed;
   for (const a of plan.added ?? []) {
     // A lift the user keeps reads as Kept (and offers Stop adding this), as it would from withKept (QA 1 on #790)
     out = addLift(out, a.id, { kept: (args.kept ?? []).includes(a.id), notSetUp: !canDo(equipment, a.id), last: args.last });
@@ -1072,6 +1097,50 @@ export function createRepeatDraft(args: {
     }));
   }
   return withKept(out, args.kept ?? [], args.last);
+}
+
+/**
+ * A repeat of a slot done as mixed variants (seated then lying leg curl): each working set is done as
+ * that set's variant again, where today's gym can (slotVariants), else as the slot's exercise. Every
+ * set names its variant, the slot's own included, so one done as another doesn't carry on to the
+ * next (carryVariantToNext). Weights: 'next' as chooseVariant gives them; 'same' each set's own from
+ * that session, unless a readiness hold lowered the lift's pre-fill.
+ */
+function withRepeatVariants(d: GymDraft, plan: RepeatPlan, last: Record<string, LastWeight>, hold: boolean): GymDraft {
+  if (!plan.variants) return d;
+  const exercises = { ...d.exercises };
+  for (const [slot, list] of Object.entries(plan.variants) as [SlotId, NonNullable<RepeatPlan['variants']>[SlotId]][]) {
+    let x = exercises[slot];
+    if (!x?.exercise || !list) continue;
+    const lift = x.exercise;
+    const allowed = slotVariants(d, slot);
+    const liftSame = plan.weights[lift];
+    const liftHeldOrMoved = !liftSame || liftSame.unit !== x.unit || x.weightText !== formatWeight(liftSame.weight);
+    let k = 0;
+    for (let i = 0; i < x.sets.length; i++) {
+      if (x.sets[i].warmup) continue;
+      const v = list[k++];
+      if (!v) break;
+      const id = allowed.includes(v.id) ? v.id : lift;
+      if (id !== lift) {
+        x = chooseVariant(x, i, id, last, hold);
+        const same = plan.fill === 'same' ? plan.weights[id] : undefined;
+        const rw = same ? repeatWeight(plan, last, id, hold) : null;
+        const held = !same || !rw || rw.unit !== same.unit || rw.weightText !== formatWeight(same.weight);
+        if (same && rw && v.unit === x.unit) {
+          const weight = held ? parseWeight(rw.weightText) : v.weight;
+          if (weight > 0) x = { ...x, sets: x.sets.map((s, j) => (j === i ? { ...s, weight, adjusted: true as const } : s)) };
+        }
+      } else {
+        const { weight: _w, adjusted: _a, ...base } = x.sets[i];
+        const own = plan.fill === 'same' && !liftHeldOrMoved && v.unit === x.unit && v.weight !== liftSame!.weight;
+        const next: DraftSet = own ? { ...base, variant: lift, weight: v.weight, adjusted: true } : { ...base, variant: lift };
+        x = { ...x, sets: x.sets.map((s, j) => (j === i ? next : s)) };
+      }
+    }
+    exercises[slot] = x;
+  }
+  return { ...d, exercises };
 }
 
 /** Whether a slot has a set ticked done: it then never changes exercise, loses sets or re-picks. */

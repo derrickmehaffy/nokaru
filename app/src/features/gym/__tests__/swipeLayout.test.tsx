@@ -166,6 +166,8 @@ describe('Swipe on the cover', () => {
     await openDay();
     expect(screen.queryByTestId('swipe-prev')).toBeNull();
     expect(screen.getByTestId('swipe-next').props.accessibilityLabel).toBe('Next: Chest press');
+    // A long name wraps at large text, never clipped to "Seated leg cu.." (QA 2 on #818)
+    expect(screen.getByTestId('swipe-next-name').props.numberOfLines).toBeUndefined();
     await fireEvent.press(screen.getByTestId('swipe-next'));
     expect(openSlots()).toEqual(['chest-press']);
     expect(position().props.accessibilityLabel).toBe('Chest press, lift 2 of 6');
