@@ -1,23 +1,13 @@
-import { Link } from 'react-router';
 import type { ReactNode } from 'react';
-import { useData } from '../data/DataContext';
-import { Icon } from './Icon';
 
 export function PageHead({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
-  const { data } = useData();
   return (
     <header className="page-head">
       <div>
         <h1>{title}</h1>
         {sub ? <div className="sub">{sub}</div> : null}
       </div>
-      <div className="toolbar">
-        {actions}
-        <Link to="/settings" className={`origin-badge${data.origin.kind === 'local' ? ' local' : ''}`} title="Where this data comes from">
-          <span className="dot" aria-hidden="true" />
-          {data.origin.kind === 'sample' ? 'Sample data' : 'Local server'}
-        </Link>
-      </div>
+      {actions ? <div className="toolbar">{actions}</div> : null}
     </header>
   );
 }
@@ -67,18 +57,6 @@ export function Seg<T extends string>({ options, value, onChange, label }: { opt
         </button>
       ))}
     </div>
-  );
-}
-
-/** Pages that change the log point here: the web reads, the app writes (design spec §1.1). */
-export function InTheApp({ what }: { what: string }) {
-  return (
-    <p className="note" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-      <span style={{ color: 'var(--accent)', flex: 'none' }}>
-        <Icon name="phone" size={20} />
-      </span>
-      <span>{what} happens in the Nokaru app on your phone. The web shows it here once it has synced.</span>
-    </p>
   );
 }
 
