@@ -4,6 +4,11 @@
 //
 //   node scripts/build-pages.mjs                     (relative /api, for the local preview)
 //   VITE_API_BASE=https://api.example node scripts/build-pages.mjs
+//   PAGES_CI=1 VITE_API_BASE=https://… OUT=… node web/scripts/build-pages.mjs   (.github/workflows/site.yml)
+//
+// PAGES_CI=1 is the deploy build: it needs an https VITE_API_BASE, and it skips the two checks that
+// only make sense on this branch before it merges (the privacy page against origin/main and against
+// the live page); on main the privacy page is whatever Security approved there.
 //
 // Checks, and fails loudly on any of them:
 // - every file of the site build is in the output, byte for byte, the privacy page's words equal
@@ -24,6 +29,8 @@ const out = path.resolve(process.env.OUT ?? path.join(repo, '..', '..', '..', '.
 const base = process.env.WEB_BASE ?? '/web/';
 const apiBase = (process.env.VITE_API_BASE ?? '').replace(/\/$/, '');
 if (!/^\/[a-z0-9-]+\/$/.test(base)) throw new Error(`WEB_BASE must look like /web/, got ${base}`);
+const ci = process.env.PAGES_CI === '1';
+if (ci && !/^https:\/\/[a-z0-9.-]+$/.test(apiBase)) throw new Error(`PAGES_CI needs VITE_API_BASE as an https origin, got "${apiBase}"`);
 const appDir = base.replace(/^\/|\/$/g, '');
 
 const run = (cmd, args, cwd, env = {}) => execFileSync(cmd, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
@@ -59,12 +66,12 @@ const textOf = (html) =>
     .replace(/&[a-z#0-9]+;/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-try {
+if (!ci) try {
   execFileSync('git', ['diff', '--quiet', 'origin/main', '--', 'site/src/pages/privacy.astro'], { cwd: repo });
 } catch {
   if (process.env.ALLOW_PRIVACY_DIFF !== '1') problems.push('site/src/pages/privacy.astro differs from origin/main (legal text: needs Security; set ALLOW_PRIVACY_DIFF=1 only for a flagged addition)');
 }
-try {
+if (!ci) try {
   const live = await (await fetch('https://nokaru.app/privacy/')).text();
   const built = fs.readFileSync(path.join(out, 'privacy', 'index.html'), 'utf8');
   if (textOf(live) !== textOf(built) && process.env.ALLOW_PRIVACY_DIFF !== '1') problems.push('the built privacy page text differs from the live page');

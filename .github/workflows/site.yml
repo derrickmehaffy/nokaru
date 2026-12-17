@@ -1,25 +1,39 @@
 name: site
 
-# Builds site/ (Astro, static) and deploys it to GitHub Pages at https://nokaru.app.
-# Actions are pinned by commit SHA (version in the comment); Dependabot or a manual bump updates both.
-# Only this workflow is path-filtered: app-checks and server-checks keep running on every PR.
+# Builds ONE static folder for GitHub Pages at https://nokaru.app: the marketing site (site/, Astro)
+# at the root and the web app (web/, Vite, client-side only) under /web/, with
+# web/scripts/build-pages.mjs. That script fails the build if the site's files change on the way,
+# if anything outside /web/ carries a script, frame or event handler, if the app's index.html lacks
+# its CSP or noindex, or if the app bundle holds a secret, a host other than the API's, or the
+# local-only token or plans mock (web/scripts/check-bundle.mjs).
+#
+# Anyone who can deploy Pages can run script on the app's origin, so this workflow is part of the
+# trust boundary (web/docs/server-proposal.md §3): actions are pinned by commit SHA (version in the
+# comment; Dependabot or a manual bump updates both), the job token is read-only except the deploy
+# job's Pages and OIDC grants, checkout keeps no credentials, and only the deploy branch deploys,
+# through the protected `github-pages` environment.
+#
+# The app's API address is the repository variable WEB_API_BASE (an https origin under nokaru.app,
+# docs/contracts/web-session.md §0). The deploy branch refuses to deploy without it; a PR builds
+# with a placeholder so the checks still run.
 #
 # Which branch deploys (docs/ops/production-branch.md §2): the repository variable PAGES_BRANCH,
-# `main` when unset. Pushes to both branches build; only the deploy branch deploys. The owner switches
-# it in one sitting: Settings → Environments → github-pages → deployment branches (add production,
-# remove main), then Settings → Secrets and variables → Actions → Variables → PAGES_BRANCH =
-# production. Until then nothing changes: main deploys as before, and production only builds. The
-# environment's branch rule still refuses any other branch, whatever the variable says.
+# `main` when unset. Pushes to both branches build; only the deploy branch deploys. The environment's
+# branch rule still refuses any other branch, whatever the variable says.
 on:
   push:
     branches: [main, production]
     paths:
       - 'site/**'
+      - 'web/**'
+      - 'server/src/shared/**'
       - '.github/workflows/site.yml'
-  # PRs run the build job only (astro build, then scripts/check-static.mjs); they never deploy.
+  # PRs run the build job only (both builds and every check); they never deploy.
   pull_request:
     paths:
       - 'site/**'
+      - 'web/**'
+      - 'server/src/shared/**'
       - '.github/workflows/site.yml'
   workflow_dispatch:
 
@@ -34,10 +48,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: site
+    timeout-minutes: 15
+    env:
+      DEPLOYS: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', vars.PAGES_BRANCH || 'main') }}
+      WEB_API_BASE: ${{ vars.WEB_API_BASE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,12 +60,31 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: site/package-lock.json
+          cache-dependency-path: |
+            site/package-lock.json
+            web/package-lock.json
+      - name: The deploy branch needs the API address
+        if: env.DEPLOYS == 'true'
+        run: |
+          if [ -z "$WEB_API_BASE" ]; then
+            echo "::error::Set the repository variable WEB_API_BASE (the API's https origin) before Pages deploys the web app."
+            exit 1
+          fi
       - run: npm ci --no-audit --no-fund
-      - run: npm run build
+        working-directory: site
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npm run typecheck
+        working-directory: web
+      - name: Build the site and the app into one folder, with every check
+        env:
+          PAGES_CI: '1'
+          OUT: ${{ runner.temp }}/pages
+        # A PR without the variable builds against a placeholder origin; it never deploys.
+        run: VITE_API_BASE="${WEB_API_BASE:-https://api.invalid}" node web/scripts/build-pages.mjs
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: site/dist
+          path: ${{ runner.temp }}/pages
 
   deploy:
     needs: build

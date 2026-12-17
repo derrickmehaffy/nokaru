@@ -245,11 +245,6 @@ const trend = points
           Today, your food log and usuals, recipes, the gym day and the lift library, history and
           progress, and your settings. Health Connect stays on the phone.
         </p>
-        {/* HELD: plan building needs server training-plans (web/docs/server-proposal.md §4) */}
-        <p>
-          Coming with the web app: build your own training plan, week by week, from scratch or from a
-          template. Until a future app release, phones run the built-in plan.
-        </p>
       </div>
       <a class="button" href={WEB_APP}><Icon name="arrow_forward" size={20} />Open the web app</a>
     </div>
@@ -289,19 +284,6 @@ const trend = points
           alt="Progress in the Nokaru web app: the weight trend over 4 weeks with weigh-ins and a goal line, and calories and protein by week."
         />
         <figcaption>Progress over 4 weeks, 12 weeks or all time.</figcaption>
-      </figure>
-      <figure>
-        {/* HELD: plan building needs server training-plans (web/docs/server-proposal.md §4) */}
-        <img
-          class="shot"
-          src="/shots/web-plan.webp"
-          width="1200"
-          height="750"
-          loading="lazy"
-          decoding="async"
-          alt="The plan editor in the Nokaru web app: a new plan from the Full body with dumbbells template, with each lift's sets, reps and rest, and choices for weeks and lighter weeks."
-        />
-        <figcaption>The plan editor, coming with the web app.</figcaption>
       </figure>
     </div>
     <p class="muted">Screenshots use a made-up account.</p>
@@ -826,7 +808,7 @@ const trend = points
     }
 
     .gallery figure:nth-child(n + 3) {
-      grid-column: span 4;
+      grid-column: 1 / span 6;
     }
   }
 
