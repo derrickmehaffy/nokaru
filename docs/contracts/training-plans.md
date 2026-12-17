@@ -401,11 +401,16 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 - the `planId` and `planDay` shapes, including an object or operator refused;
 - `slots` on a plan session (no `added` for plan lifts);
 - an older app's pull of a custom-plan session parses with the 1.9 schema;
-- B's session carrying A's `planId` doesn't move A, and A's plan and a made-up id read the same;
-- `n` counts only finished sessions with a done working set, and a repeat of a plan session doesn't
-  move it.
+- the built-in next number skips plan sessions;
+- the live snapshot's `customPlan` and 22 exercises.
 
 **PR 4, the connector and voice:**
+- the plan's position (moved from PR 3, QA 3 on #844: the reads that count it land here):
+  - `n` counts only the owner's finished sessions with a done working set, and a repeat of a plan
+    session (no plan fields) doesn't move it;
+  - B's session carrying A's `planId` doesn't move A, and B reads no plan: A's id and a made-up one
+    read the same;
+- `list_workouts` and `get_today` say `kind: 'custom'` for a plan session;
 - `get_gym.activePlan`:
   - user-text labels and the injection-name test;
   - no `note`;
