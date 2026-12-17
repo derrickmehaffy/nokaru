@@ -6,7 +6,7 @@
  */
 import { LiveSnapshot, PRESETS, SLOTS } from '@nokaru/shared';
 
-import { addLift, addWorkingSet, creditRunningCardio, setWeight, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
+import { activeSlot, addLift, addWorkingSet, creditRunningCardio, startNow, setWeight, setsLeft, skipAddedLift, toggleSetDone, upgradeDraft, type GymDraft } from '../../draft';
 import type { SlotId } from '../../library';
 import { safetiesGated } from '../../liftPicker';
 import { applyLiveCommands, changedByVoice, currentLift, undoVoiceSkips, voiceSkippedLeft } from '../apply';
@@ -63,6 +63,94 @@ describe('a set past the plan’s sets (owner feedback 2026-12-16)', () => {
     expect(resultOf(out, 1)).toEqual(applied);
     const after = out.draft.exercises['leg-press'].sets.filter((x) => !x.warmup);
     expect(after.filter((x) => x.done)).toHaveLength(after.length - 1);
+  });
+});
+
+describe('voice "Next" is what the next log_set logs (QA 2 on #809)', () => {
+  /**
+   * The server answers a log_set with "Next: …" from the snapshot's queue after that set (queue[1]),
+   * and the next log_set logs the snapshot the phone publishes after applying it (its queue[0]). So,
+   * at every step of a workout, the new snapshot's first set must be the old one's second.
+   */
+  const snap = (d: GymDraft) => buildSnapshot(d, { version: 1, units: 'lb', now: NOW, voiceControl: true })!;
+  function walk(start: GymDraft, from = 1): string[] {
+    const mismatches: string[] = [];
+    let d = stampLiveKeys(start);
+    for (let n = from; n < from + 120; n++) {
+      const s = snap(d);
+      if (s.queue.length === 0) break;
+      // Each log_set a little later than the last, as at the gym
+      const out = applyLiveCommands(d, [setDone(n, s.queue[0], { at: new Date(T0 + n * 10_000).toISOString() })], ctx);
+      expect(resultOf(out, n)).toEqual(applied);
+      d = stampLiveKeys(out.draft);
+      const next = snap(d).queue[0] ?? null;
+      const announced = s.queue[1] ?? null;
+      if (JSON.stringify(next) !== JSON.stringify(announced)) mismatches.push(`after ${JSON.stringify(s.queue[0])}: announced ${JSON.stringify(announced)}, logged ${JSON.stringify(next)}`);
+    }
+    expect(snap(d).queue).toEqual([]);
+    return mismatches;
+  }
+  /** `n` more working rows on a plan slot, as Add a set makes them. */
+  const more = (d: GymDraft, slot: SlotId, n: number): GymDraft => {
+    let x = d.exercises[slot];
+    for (let i = 0; i < n; i++) x = addWorkingSet(x, 10);
+    return { ...d, exercises: { ...d.exercises, [slot]: x } };
+  };
+
+  it('the plan as it is: required sets only', () => {
+    expect(walk(liveDraft())).toEqual([]);
+  });
+
+  it('a lift with a set added past its required ones (an optional 3rd)', () => {
+    expect(walk(more(liveDraft(), 'leg-press', 1))).toEqual([]);
+  });
+
+  it('extra sets left, then Start now on another lift: voice moves on to it, and back for the extras after', () => {
+    let d = stampLiveKeys(more(liveDraft(), 'leg-press', 1));
+    // Leg press's two required sets by voice; its extra 3rd is next
+    for (let n = 1; n <= 2; n++) {
+      const s = snap(d);
+      expect(s.queue[0].exerciseId).toBe('leg-press');
+      d = stampLiveKeys(applyLiveCommands(d, [setDone(n, s.queue[0], { at: new Date(T0 + n * 10_000).toISOString() })], ctx).draft);
+    }
+    expect(snap(d).queue[0].exerciseId).toBe('leg-press');
+    // Start now on the seated row (a tap on the phone): it's current for voice
+    d = stampLiveKeys(startNow(d, 'seated-row'));
+    expect(snap(d).queue[0].exerciseId).toBe('seated-row');
+    // And from there every announcement still matches what's logged (new command ids)
+    expect(walk(d, 3)).toEqual([]);
+  });
+
+  it('do_later acts on the lift voice is on (its extra set next), and voice moves on from it (QA 2 on #812)', () => {
+    let d = stampLiveKeys(more(liveDraft(), 'leg-press', 1));
+    // Leg press's warm-up and required sets by voice, until the phone's own current lift moves on
+    let n = 1;
+    for (; activeSlot(d) === 'leg-press' && n < 10; n++) {
+      const s = snap(d);
+      d = stampLiveKeys(applyLiveCommands(d, [setDone(n, s.queue[0], { at: new Date(T0 + n * 10_000).toISOString() })], ctx).draft);
+    }
+    // Voice is on leg press's extra 3rd; the phone's own current lift has moved on
+    expect(snap(d).queue[0].exerciseId).toBe('leg-press');
+    const phoneCurrent = activeSlot(d);
+    expect(phoneCurrent).not.toBe('leg-press');
+    const out = applyLiveCommands(d, [doLaterCmd(n)], ctx);
+    expect(resultOf(out, n)).toEqual(applied);
+    d = stampLiveKeys(out.draft);
+    // Leg press went to later, not the phone's current lift
+    expect(d.order!.indexOf('leg-press')).toBeGreaterThan(d.order!.indexOf(phoneCurrent!));
+    // Voice moved on, and leg press's extra set is still to come
+    const q = snap(d).queue;
+    expect(q[0].exerciseId).not.toBe('leg-press');
+    expect(q.some((r) => r.exerciseId === 'leg-press')).toBe(true);
+    // From here every announcement still matches what's logged
+    expect(walk(d, n + 1)).toEqual([]);
+  });
+
+  it('two lifts with extra sets past the plan’s, and an added lift with one too', () => {
+    let d = more(more(liveDraft(), 'leg-press', 2), 'seated-row', 1);
+    d = addLift(d, 'db-row');
+    d = { ...d, added: d.added!.map((a) => ({ ...a, sets: addWorkingSet({ ...a, exercise: a.id, status: 'main' }, 10).sets })) };
+    expect(walk(d)).toEqual([]);
   });
 });
 
