@@ -107,6 +107,23 @@ it('a save on sets that changed since (Claude) is refused: the newer sets stay, 
   expect(staleEditOf(SID)?.sets.map((x) => x.weight)).toEqual([100, 110]);
 });
 
+it('a session whose revision the phone never read (null) is checked as 0: Claude’s first edit isn’t overwritten (QA 2 on #845)', async () => {
+  await seeded();
+  // As a row the server answered with setsRev null (never written since it kept revisions)
+  db.update(workoutSessions).set({ setsRev: null }).where(eq(workoutSessions.clientId, SID)).run();
+  const opened = startEdit(local());
+  expect(opened.baseSetsRev).toBeNull();
+  server.edit('workout-sessions', srvRow().documentId as string, { sets: [set(1, 100, 12), set(2, 100)] });
+  await editSet2(110, opened);
+  await flush(db, server.api);
+  expect(puts()).toEqual([{ sets: expect.any(Array), ifSetsRev: 0 }]);
+  expect((srvRow().sets as WorkoutSet[]).map((x) => [x.weight, x.reps])).toEqual([
+    [100, 12],
+    [100, 10],
+  ]);
+  expect(staleEditOf(SID)?.sets.map((x) => x.weight)).toEqual([100, 110]);
+});
+
 it('a refused save that also carried a note: the note still goes, the sets don’t', async () => {
   await seeded();
   const opened = startEdit(local());

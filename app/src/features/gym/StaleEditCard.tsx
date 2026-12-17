@@ -45,7 +45,8 @@ export function StaleEditCard({
   const keepMine = async () => {
     try {
       // On the revision the phone now has: the user chose to replace the newer sets
-      const base = serverHasSetsPrecondition() && row.documentId && typeof row.setsRev === 'number' ? { ifSetsRev: row.setsRev } : {};
+      // Null is the server's 0, as Edit sets sends it (sessionEdit.ts)
+      const base = serverHasSetsPrecondition() && row.documentId ? { ifSetsRev: row.setsRev ?? 0 } : {};
       await enqueue(db, { entity: 'workout_sessions', clientId: row.clientId, op: 'update', payload: { sets: stale.sets, ...base } });
       dropStaleEdit(row.clientId);
       notifySessionsChanged();

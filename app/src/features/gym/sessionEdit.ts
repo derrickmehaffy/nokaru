@@ -52,7 +52,8 @@ export interface SessionEdit {
   /**
    * The server's revision of the sets the edit opened on (the row's `setsRev`), sent with the save
    * as `ifSetsRev` so a save on sets that changed since is refused, not written over them (gym.md
-   * workout-sessions). Null: the phone hasn't read one (an older server): the save goes without.
+   * workout-sessions). Null: the phone hasn't read one: sent as 0, the server's value for a session
+   * not written since it kept revisions. Without the server's flag nothing is sent.
    */
   baseSetsRev?: number | null;
 }
@@ -268,8 +269,10 @@ export async function saveSessionEdit(db: Db, clientId: string, edit: SessionEdi
   const sets = editedSets(edit, row.sets ?? [], row.endedAt);
   // The precondition (gym.md workout-sessions `setsRev`): only to a server that checks it, for a
   // session it already has, and with a revision this phone read. Without it: the last save wins.
-  const base = edit.baseSetsRev;
-  const ifSetsRev = serverHasSetsPrecondition() && row.documentId && typeof base === 'number' ? { ifSetsRev: base } : {};
+  // A revision the phone hasn't read (null) is the server's 0 (a session not written since the server
+  // kept revisions reads 0, QA 2 on #845): sent as 0, so even the first save on it is checked. At worst
+  // a session written since but not pulled yet is refused and offered back; never overwritten.
+  const ifSetsRev = serverHasSetsPrecondition() && row.documentId ? { ifSetsRev: edit.baseSetsRev ?? 0 } : {};
   await enqueue(db, { entity: 'workout_sessions', clientId: row.clientId, op: 'update', payload: { sets, ...ifSetsRev } });
   // Move's summary and the gym day's "last time" read sessions on this signal (saveSession sends it too)
   notifySessionsChanged();
