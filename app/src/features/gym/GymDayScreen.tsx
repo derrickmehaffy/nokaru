@@ -123,6 +123,11 @@ import {
   updateAdded,
   type AddedLift,
   doAddedAnyway,
+  carryVariantToNext,
+  chooseVariant,
+  slotVariants,
+  variantOfSet,
+  withCarriedVariant,
   sessionSetCount,
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
@@ -141,7 +146,7 @@ import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotification
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
 import { weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
-import { liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
+import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
@@ -1245,8 +1250,16 @@ function GymDay({
     // A set keeps what was lifted once ticked (a done set never changes by itself); unticked (and
     // never changed on its own), it follows its default again: the lift's weight, or a warm-up's
     // suggestion from it.
-    const lifted = setWeight(draftRef.current.exercises[e.slot], setIdx, platesSetupOf(e.slot));
-    patchExercise(e.slot, (x) => ({ ...x, sets: tickSet(x.sets, setIdx, at, lifted) }));
+    // Mixed variants (owner feedback 2026-12-16): a set ticked with no variant of its own is done as the
+    // one the card shows for it (the last used, with its weight), and the next set then takes it too
+    const hold = draftRef.current.holdIncrease;
+    const carried = (x: SlotDraft) => (nowDone ? withCarriedVariant(x, setIdx, last, hold) : x);
+    const lifted = setWeight(carried(draftRef.current.exercises[e.slot]), setIdx, platesSetupOf(e.slot));
+    patchExercise(e.slot, (x) => {
+      const c = carried(x);
+      const ticked = { ...c, sets: tickSet(c.sets, setIdx, at, lifted) };
+      return nowDone ? carryVariantToNext(ticked, last, hold) : ticked;
+    });
     // One light pulse for a working set ticked by tap: never a warm-up or an untick. Voice and
     // "Log as planned" ticks don't come through here (no touch to confirm), nor do SessionEdit's.
     if (nowDone && !cur.warmup) setTickHaptic();
@@ -1872,6 +1885,9 @@ function GymDay({
           }))
         }
         onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
+        variants={slotVariants(draft, cardEx.slot).map((id) => ({ id, name: liftName(id) }))}
+        variantOf={(setIdx) => variantOfSet(draft.exercises[cardEx.slot], setIdx)}
+        onVariant={(setIdx, id) => patchExercise(cardEx.slot, (x) => chooseVariant(x, setIdx, id, last, draftRef.current.holdIncrease))}
         warmupWeights={draft.exercises[cardEx.slot].sets.map((s) => (s.warmup ? warmupWeightOf(cardEx.slot, s) : 0))}
         setWeights={draft.exercises[cardEx.slot].sets.map((_, i) => setWeight(draft.exercises[cardEx.slot], i, platesSetupOf(cardEx.slot)))}
         onAdjustWarmup={(setIdx) => {
@@ -3881,9 +3897,21 @@ function MachineCard({
   lift,
   badge,
   changedByVoice = false,
+  variants,
+  variantOf,
+  onVariant,
   basis,
   basisShort,
 }: {
+  /**
+   * Mixed variants (owner feedback 2026-12-16): the slot's variants (slotVariants) with names; with two
+   * or more, the next set to do offers them once a working set is done ("Done as").
+   */
+  variants?: readonly { id: string; name: string }[];
+  /** What set `i` is (or will be) done as (variantOfSet). */
+  variantOf?: (setIdx: number) => string | null;
+  /** Set `i` done as `id` (chooseVariant). */
+  onVariant?: (setIdx: number, id: string) => void;
   /** What the weight number means ("per dumbbell", "stack"; weightBasis.ts), under the label and said with it. */
   basis?: string | null;
   /** The words shown for it on the card, where room is short ("plates only"); default `basis`. */
@@ -4432,6 +4460,56 @@ function MachineCard({
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />
+            {(() => {
+              // Mixed variants: a set done as another of the slot's variants says which (owner feedback 2026-12-16)
+              if (s.warmup || !variants || variants.length < 2 || !variantOf) return null;
+              const v = variantOf(i);
+              const vName = variants.find((o) => o.id === v)?.name;
+              // On the next working set to do (a warm-up left unticked never holds it), once one is done
+              const lead = !s.done && i === draft.sets.findIndex((p) => !p.done && !p.warmup) && draft.sets.some((p) => p.done && !p.warmup) && onVariant;
+              if (lead) {
+                return (
+                  <View testID={`variants-${e.id}-${i}`} accessibilityRole="radiogroup" accessibilityLabel={fmt('lift.variant.a11y', { set: baseName })} style={{ width: '100%', gap: 4 }}>
+                    <Text style={[label, { color: t.muted }]}>{copy['lift.variant.doneAs']}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {variants.map((o) => {
+                        const on = o.id === v;
+                        return (
+                          <Pressable
+                            key={o.id}
+                            testID={`variant-${e.id}-${i}-${o.id}`}
+                            accessibilityRole="radio"
+                            accessibilityLabel={o.name}
+                            accessibilityState={{ checked: on }}
+                            onPress={() => onVariant(i, o.id)}
+                            style={{
+                              minHeight: GYM_TARGET,
+                              paddingHorizontal: 14,
+                              borderRadius: radii.full,
+                              borderWidth: on ? 2 : 1,
+                              borderColor: on ? t.accent : t.border,
+                              backgroundColor: on ? t.surfaceHi : t.surface,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                            }}
+                          >
+                            {on ? <Icon name="check" size={18} color={t.text} /> : null}
+                            <Text style={[body, { color: t.text }]}>{o.name}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                );
+              }
+              // Any other set done as a variant that isn't the lift's: its name under the row
+              return vName && v !== draft.exercise ? (
+                <Text testID={`set-variant-${e.id}-${i}`} style={[label, { color: t.muted, width: '100%' }]}>
+                  {vName}
+                </Text>
+              ) : null;
+            })()}
           </View>
         );
       })}

@@ -180,10 +180,14 @@ export function buildReview(
         continue;
       }
       const swapId = mine.find((s) => s.swapId)?.swapId ?? null;
+      // Mixed variants (owner feedback 2026-12-16): the working sets done as more than one of the
+      // slot's variants. One item still (the slot is one lift), named for each; each set says its own.
+      const variants = [...new Set(mine.filter((s) => !s.warmup).map((s) => s.swapId ?? slot))];
+      const mixed = variants.length > 1;
       let n = 0;
       const rows: ReviewSet[] = mine.map((s) => ({
-        label: s.warmup ? reviewCopy['set.warmup'] : rfmt('set.n', { n: ++n }),
-        text: setText(s, swapId ?? slot),
+        label: s.warmup ? reviewCopy['set.warmup'] : mixed ? `${rfmt('set.n', { n: ++n })} · ${nameOf(s.swapId ?? slot)}` : rfmt('set.n', { n: ++n }),
+        text: setText(s, s.swapId ?? swapId ?? slot),
         done: s.done && s.reps != null,
         warmup: s.warmup,
         hr: s.done ? (s.hr ?? null) : null,
@@ -195,8 +199,8 @@ export function buildReview(
         kind: 'exercise',
         slot,
         exerciseId: swapId ?? slot,
-        name: nameOf(swapId ?? slot),
-        swappedFrom: swapId && swapId !== slot ? nameOf(slot) : null,
+        name: mixed ? variants.map(nameOf).join(' + ') : nameOf(swapId ?? slot),
+        swappedFrom: !mixed && swapId && swapId !== slot ? nameOf(slot) : null,
         sets: rows,
         done,
         total: working.length,
