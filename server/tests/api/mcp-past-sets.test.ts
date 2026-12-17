@@ -426,6 +426,42 @@ describe('undo follows the sets (QA 2 on #842)', () => {
     expect((await stored(s.id)).sets[3].reps).toBe(11);
   });
 
+  it('the undo moves setsRev, so a phone save built before it is refused (QA 3 on #846, S5)', async () => {
+    const u = await seedUser('Rex Revundo');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id);
+    const rev = async () => ((await q(SESSION).findOne({ where: { id: s.id }, select: ['setsRev'] })) as { setsRev: number | null }).setsRev;
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    expect(await rev()).toBe(1);
+    const [change] = (await changes(u)).body.changes.filter((c: { documentId: string }) => c.documentId === s.documentId);
+    expect((await undo(u, change.id)).status).toBe(200);
+    expect(await rev()).toBe(2);
+    // The phone's Edit sets was opened after the edit, on revision 1
+    const now = (await stored(s.id)).sets;
+    const stale = await request().put(`/api/workout-sessions/${s.documentId}`).set(as(u.token)).send({ data: { sets: now, ifSetsRev: 1 } });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.details.setsRev).toBe(2);
+  });
+
+  it('the undo copies a newer heart rate only between done sets (QA 3 on #846, S11)', async () => {
+    const u = await seedUser('Nia Notdone');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const lifts = twoLifts().map((x) => (x.exerciseId === 'chest-press' && x.setIndex === 2 ? { ...x, done: false } : x));
+    const s = await session(u.id, {}, lifts);
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    // A heart rate lands on the set that was never done (past the API, which only patches done sets)
+    const hr = { avg: 111, max: 131, recoveryDrop: 17 };
+    const now = (await stored(s.id)).sets.map((x) => (x.exerciseId === 'chest-press' && x.setIndex === 2 ? { ...x, hr } : x));
+    await q(SESSION).update({ where: { id: s.id }, data: { sets: now } });
+    const [change] = (await changes(u)).body.changes.filter((c: { documentId: string }) => c.documentId === s.documentId);
+    expect(change.undoable).toBe(true);
+    expect((await undo(u, change.id)).status).toBe(200);
+    const after = (await stored(s.id)).sets;
+    expect(after.find((x) => x.exerciseId === 'chest-press' && x.setIndex === 2)).toMatchObject({ done: false, hr: null });
+    // The done set with a heart rate from before still has it
+    expect(after.find((x) => x.exerciseId === 'chest-press' && x.setIndex === 1)?.hr).toEqual({ avg: 101, max: 121, recoveryDrop: 13 });
+  });
+
   it('a heart-rate read after the edit doesn’t block the undo, and is kept by it', async () => {
     const u = await seedUser('Hal Heartkeep');
     const raw = (await issueGrant(u, { gym: 'write' })).raw;
