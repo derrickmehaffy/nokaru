@@ -349,10 +349,23 @@ describe('the cover: no height above Set 1', () => {
       // shorter than the 56 dp field, which sets the row's height as before.
       expect(flat(slot)).toMatchObject({ flex: 1, minWidth: 48 });
       expect(flat(slot).flexDirection ?? 'column').toBe('column');
-      // Label, Plates and what the number means (1.9.1): three lines, still inside the 56 dp field at
-      // 1×; at 1.3× the row grows by under one line on a plate-loaded lift (flagged for cover QA).
-      if (fontScale === 1) expect(3 * lineHeight).toBeLessThanOrEqual(fieldHeight);
-      else expect(2 * lineHeight * fontScale).toBeLessThanOrEqual(fieldHeight);
+      // Label, Plates and what the number means (1.9.1): at 1× three lines, inside the 56 dp field.
+      // Above 1× the meaning can wrap (QA 2 on #816), so it takes its own line under the row and the
+      // label's place keeps its two lines beside the field.
+      if (fontScale === 1) {
+        expect(3 * lineHeight).toBeLessThanOrEqual(fieldHeight);
+        expect(screen.getByTestId('weight-basis-leg-press').parent).toBe(slot);
+      } else {
+        expect(2 * lineHeight * fontScale).toBeLessThanOrEqual(fieldHeight);
+        expect(screen.getByTestId('weight-basis-leg-press').parent).not.toBe(slot);
+      }
+    }
+    // Above 1× (and at large text) the meaning is a full-width line, the row's last
+    if (fontScale > 1) {
+      const own = screen.getByTestId('weight-basis-line-leg-press');
+      expect(own.parent).toBe(row);
+      expect(flat(own)).toMatchObject({ width: '100%' });
+      expect(textOf(own)).toBe('with the sled');
     }
   });
 

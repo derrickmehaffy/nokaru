@@ -4006,6 +4006,9 @@ function MachineCard({
       {basis}
     </Text>
   ) : null;
+  // A plate-loaded lift above 1×: "plates only, not the sled" no longer fits beside the 56 dp field with
+  // the label and Plates (QA 2 on #816), so it takes its own full-width line under the row
+  const basisOwnLine = !!onOpenPlates && !!basis && fontScale > 1;
   const weightLabel = (
     <Text
       testID={`weight-label-${e.id}`}
@@ -4199,7 +4202,7 @@ function MachineCard({
                 {copy['plates.button']}
               </Text>
             </Pressable>
-            {basisLine}
+            {basisOwnLine ? null : basisLine}
           </View>
         ) : (
           weightLabel
@@ -4267,6 +4270,11 @@ function MachineCard({
             </View>
           </Pressable>
         </Stepper>
+        {basisOwnLine ? (
+          <View testID={`weight-basis-line-${e.id}`} style={{ width: '100%' }}>
+            {basisLine}
+          </View>
+        ) : null}
       </View>
       {changedByVoice ? <Muted testID={`weight-by-voice-${e.id}`}>{copy['live.changedWeight']}</Muted> : null}
       {capNote ? (
