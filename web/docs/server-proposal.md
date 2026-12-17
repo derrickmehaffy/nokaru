@@ -21,8 +21,8 @@ Contents:
 `web/scripts/build-pages.mjs` builds one folder for GitHub Pages:
 
 1. `site/` with Astro, exactly as today (`npm run build` in `site/`), into `site/dist`;
-2. `web/` with Vite, with `base` set to the app's path (default `/app/`), into `web/dist`;
-3. copies both into one output folder (`.scratch/site/pages-dist` locally), the app under `app/`;
+2. `web/` with Vite, with `base` set to the app's path (`/web/`, the owner's decision), into `web/dist`;
+3. copies both into one output folder (`.scratch/site/pages-dist` locally), the app under `web/`;
 4. checks the result: every marketing URL from a site-only build is present, and each marketing
    HTML file is **byte-identical** to the site-only build (so the privacy page is word for word the
    same), and nothing in the app folder loads from another host except the configured API.
@@ -40,20 +40,20 @@ analytics, and fonts are self-hosted (the app bundles its own copies through `@f
 | `/open-in-app/` | the app-link landing page | Astro |
 | `/404.html` | not found | Astro |
 | `/robots.txt`, `/sitemap.xml`, icons, `og.png`, `CNAME` | as today | `site/public` |
-| `/app/` | the web app (one `index.html` plus hashed assets in `/app/assets/`) | Vite |
-| `/app/#/`, `/app/#/food`, `/app/#/move/plan/…` | app screens | client-side routes |
+| `/web/` | the web app (one `index.html` plus hashed assets in `/web/assets/`) | Vite |
+| `/web/#/`, `/web/#/food`, `/web/#/plans/…` | app screens | client-side routes |
 
-`/app/` is left out of `sitemap.xml` and gets `noindex`: it's a signed-in app, not content.
+`/web/` is left out of `sitemap.xml` and gets `noindex`: it's a signed-in app, not content. The home page `/` stays the marketing home page; nothing redirects to the app. No existing `site/` route or asset uses `/web` (checked against `site/src`, `site/public` and the live sitemap; `https://nokaru.app/web/` answers 404 today).
 
-### Routing: hash routes (`/app/#/food`)
+### Routing: hash routes (`/web/#/food`)
 
-Pages has no rewrite rules, so a deep link like `/app/food` can only work with one of:
+Pages has no rewrite rules, so a deep link like `/web/food` can only work with one of:
 - **a `404.html` copy of `index.html`**: Pages serves it for any missing path, the app boots and
   reads the URL. But every deep link and every refresh then answers **HTTP 404** (link previews,
   uptime checks and some browsers treat it as an error), and the site already has its own
   `404.html`: the two would have to be merged into one page that decides at runtime which to be,
   with a script the marketing site's CSP doesn't allow.
-- **hash routes**: the path is always `/app/`, which exists and answers 200. The route lives after
+- **hash routes**: the path is always `/web/`, which exists and answers 200. The route lives after
   `#`, which never reaches the server.
 
 **Chosen: hash routes** (TanStack Router's `createHashHistory`). Deep links and refresh always
@@ -61,19 +61,22 @@ work, with no coupling to the marketing site's 404 page, at any base path and on
 cost is a `#` in app URLs, which doesn't matter for a signed-in app that isn't indexed. If the app
 later moves to a host with rewrites, switching to browser history is a one-line change.
 
-### Base path: `/app/` on nokaru.app, or its own origin
+### Base path: decided, `/web/` on nokaru.app
 
-The base is build-time config (`WEB_BASE`, default `/app/`), and nothing in the app hardcodes it.
-**The owner decides**; the trade-off:
+**Owner decision (2026-12-17): the app lives at `https://nokaru.app/web/`**, the same origin as
+the marketing site, with hash routes after it. The base stays build-time config (`WEB_BASE`, default
+`/web/` in `build-pages.mjs`), and nothing in the app hardcodes it. The trade-off that was weighed
+(the "same origin" column is what was chosen, so its last row is now a Security action):
 
-| | `nokaru.app/app/` (same origin as marketing) | its own origin (e.g. `app.nokaru.app`) |
+| | `nokaru.app/web/` (same origin as marketing): **chosen** | its own origin (e.g. `app.nokaru.app`) |
 |---|---|---|
 | Hosting | the one Pages site the repo already has | a second Pages site: GitHub allows one Pages custom domain per repository, so it needs a second repo (or another static host) |
 | Isolation | shares the origin with the marketing pages: one origin's storage, and a script bug on either side reaches both | its own storage and CSP; the marketing site can't touch the app's session |
 | Session options (§3) | same-site with an `api.nokaru.app` API either way | same |
 | CORS origin to allow | `https://nokaru.app` | `https://app.nokaru.app` |
-| Links from the home page | relative (`/app/`) | absolute |
+| Links from the home page | relative (`/web/`) | absolute |
 | Risk today | low: the marketing site is static, with no third-party script and a strict CSP | lowest |
+| What the API trusts | **changes the premise:** the production API already trusts `https://nokaru.app` as an origin *because* no script runs there (`site/scripts/check-static.mjs` fails the build otherwise). An app at `/web/` runs script on that origin, so Security must re-review that trust (e.g. trust only the API calls the app makes, or move the app) | keeps the premise: the marketing origin stays script-free, and only the app's own origin is added |
 
 ### Content Security Policy for the app
 
@@ -89,6 +92,9 @@ which is one reason to prefer a cookie session with a server-checked Origin (§3
 
 ## 2. API base and CORS
 
+**Decided:** the app is served from `https://nokaru.app/web/` (§1), so the web origin below is
+`https://nokaru.app`.
+
 - **API base:** build-time config `VITE_API_BASE`, for example `https://api.nokaru.app`. Unset
   (local development and the LAN preview) means relative `/api`, which the Vite server proxies to
   a local Strapi on `127.0.0.1`. The built bundle works against either.
@@ -97,8 +103,7 @@ which is one reason to prefer a cookie session with a server-checked Origin (§3
   the API's.
 - **CORS on Strapi** (`config/middlewares.ts`, `strapi::cors`), for the web origin only (the
   phone app sends no Origin, so it's unaffected):
-  - `origin`: exactly the web origin (`https://nokaru.app`, or `https://app.nokaru.app`), from an
-    env var (`WEB_ORIGINS`), never `*`;
+  - `origin`: exactly the web origin, `https://nokaru.app`, from an env var (`WEB_ORIGINS`), never `*`;
   - `methods`: `GET, POST, PUT`; `headers`: `authorization, content-type, x-nokaru-web`;
   - `expose`: `set-auth-token` (only for the Bearer option in §3);
   - `credentials: true` only for the cookie option;

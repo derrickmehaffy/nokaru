@@ -1,20 +1,75 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-// Only a local Strapi is ever proxied: the prototype must never talk to production.
+// Only a local Strapi is ever proxied: the web app must never talk to production through the proxy.
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, here('.'), 'NOKARU_');
+/**
+ * Config by environment (docs/server-proposal.md §1–§2):
+ * - WEB_BASE: the path the app is served under (`/` in development, `/app/` in the one-site build);
+ * - WEB_HOST: the address the dev or preview server binds to (127.0.0.1; 0.0.0.0 or a LAN IP for a
+ *   phone on the home network). The API is still proxied to 127.0.0.1, so Strapi never listens on the LAN;
+ * - NOKARU_LOCAL_STRAPI: the local Strapi the proxy forwards /api to (localhost only);
+ * - VITE_API_BASE: for a hosted build, the API's origin. Unset: relative /api.
+ */
+export default defineConfig(({ mode, command }) => {
+  const env = { ...loadEnv(mode, here('.'), ['NOKARU_', 'WEB_', 'VITE_']), ...process.env };
   const strapi = env.NOKARU_LOCAL_STRAPI ?? 'http://127.0.0.1:1337';
   if (!LOCAL.test(strapi)) throw new Error(`NOKARU_LOCAL_STRAPI must be a localhost URL, got ${strapi}`);
-  // A local server trusts http://localhost:<port> as its own origin (not 127.0.0.1), so present that.
+  const base = env.WEB_BASE ?? '/';
+  if (!/^\/([a-z0-9-]+\/)*$/.test(base)) throw new Error(`WEB_BASE must look like / or /app/, got ${base}`);
+  const host = env.WEB_HOST ?? '127.0.0.1';
+  const apiBase = (env.VITE_API_BASE ?? '').replace(/\/$/, '');
+  if (apiBase && !/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(apiBase) && !LOCAL.test(apiBase)) throw new Error(`VITE_API_BASE must be an https origin, got ${apiBase}`);
+
+  // A local server trusts http://localhost:<port> as its own origin (not 127.0.0.1 or a LAN IP), so
+  // the proxy presents that. Local development only: a hosted build calls the API directly, with CORS.
   const ownOrigin = strapi.replace(/127\.0\.0\.1|\[::1\]/, 'localhost');
+  const proxy: Record<string, ProxyOptions> = {
+    '/api': {
+      target: strapi,
+      changeOrigin: true,
+      configure: (p) => {
+        p.on('proxyReq', (req) => {
+          if (req.getHeader('origin')) req.setHeader('origin', ownOrigin);
+        });
+      },
+    },
+  };
+
+  /** The built index.html gets a strict CSP (dev keeps Vite's inline preamble, so no CSP there). */
+  const csp: Plugin = {
+    name: 'nokaru-csp',
+    apply: 'build',
+    transformIndexHtml: () => [
+      {
+        tag: 'meta',
+        attrs: {
+          'http-equiv': 'Content-Security-Policy',
+          content: [
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self'",
+            "style-src-attr 'unsafe-inline'",
+            "img-src 'self' data: blob:",
+            "font-src 'self'",
+            `connect-src 'self'${apiBase ? ` ${apiBase}` : ''}`,
+            "base-uri 'self'",
+            "form-action 'none'",
+            "object-src 'none'",
+          ].join('; '),
+        },
+        injectTo: 'head-prepend',
+      },
+    ],
+  };
+
   return {
-    plugins: [react()],
+    base: command === 'build' ? base : '/',
+    plugins: [react(), csp],
     resolve: {
       alias: {
         // The app's own models (trend, exercise library, muscles), straight from the server's shared folder.
@@ -23,25 +78,22 @@ export default defineConfig(({ mode }) => {
         zod: here('./node_modules/zod'),
       },
     },
-    server: {
-      host: '127.0.0.1',
-      // Same-origin in dev: the browser calls /api on the Vite port and Vite forwards it, so no CORS change.
-      proxy: {
-        '/api': {
-          target: strapi,
-          changeOrigin: true,
-          // Local dev only: present the request as the server's own origin, so Better Auth's origin
-          // check passes without adding the Vite port to TRUSTED_ORIGINS. The real web app is
-          // same-origin with its server (docs/server-proposal.md) and needs none of this.
-          configure: (proxy) => {
-            proxy.on('proxyReq', (req) => {
-              if (req.getHeader('origin')) req.setHeader('origin', ownOrigin);
-            });
+    server: { host, proxy },
+    preview: { host, proxy },
+    build: {
+      sourcemap: false,
+      // Split vendor code so the app's own chunks stay small and cache well.
+      rolldownOptions: {
+        output: {
+          advancedChunks: {
+            groups: [
+              { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+              { name: 'tanstack', test: /node_modules[\\/]@tanstack[\\/]/ },
+              { name: 'zod', test: /node_modules[\\/]zod[\\/]/ },
+            ],
           },
         },
       },
     },
-    preview: { host: '127.0.0.1' },
-    build: { sourcemap: false },
   };
 });
