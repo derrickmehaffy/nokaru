@@ -142,8 +142,11 @@ On the content API (the end-users strategy), in this order:
   route** (the end-users plugin's own account routes such as `/api/end-users/users/me/profile`,
   upload, i18n, and any plugin added later) is refused.
 
-Anything refused answers **403 `WEB_NOT_ALLOWED`**. A guard test lists every route under `/api/me`
-and fails on one that's in neither list. The refused ones today:
+Anything refused answers **403 `WEB_NOT_ALLOWED`**. **One guard test covers the whole route table**
+(QA 3, Security): every family of the project's APIs must be in the test's explicit web list (a new
+family fails until it's decided), every `/api/me` route must be allowed below or named refused, and
+one route of every plugin family is called with a web session and must be refused. The refused
+`/api/me` routes today:
 
 - **Account:** password, email, two-step (enable, disable, backup codes), profile changes through
   `update-user`, and `DELETE /api/me` (account deletion).
@@ -209,8 +212,12 @@ Each item above, through the HTTP API:
   `get-session` answers for a web session and finds no `token` key at any depth and no value equal
   to the session's token (raw or signed), and no `set-auth-token` header;
 - a web session's token as a Bearer: 401 on a content route, a §6 route and `get-session`;
-- the deny-by-default guard: every route under `/api/auth` and `/api/me` is classified, and an
-  unclassified one fails the test;
+- the whole-table guard of §6: every project API family is in the explicit web list, every
+  `/api/me` route is classified, and one route of every plugin family (the end-users account
+  routes, upload, i18n…) answers a web session 403 `WEB_NOT_ALLOWED`; `/api/auth` answers only
+  §3's routes (the refused ones sampled above);
+- a web session's token as a Bearer **with a web cookie riding along** (its own, or another web
+  session's): 401 on `/api/auth` (`change-password`, `update-user`) and on a content route;
 - the cookie is `SameSite=Strict`; a request with only the web cookie is signed out on `/mcp`, the
   OAuth authorize and consent routes, and the admin;
 - CORS answers `Vary: Origin`; the device label is cut to 40 printable characters.
