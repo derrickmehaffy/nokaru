@@ -146,13 +146,17 @@ one that's in neither list. The refused ones today:
 - **Claude access:** every `/api/me/connected-apps*` route and `PUT /api/me/mcp-sharing`. The
   connector's authorize and consent pages read only Better Auth's own cookie, so a web session can
   never approve a connector grant.
+- **The rest of `/api/me`,** refused by default: `PUT /api/me/profile` (the whole-profile replace
+  onboarding uses), `DELETE /api/me/food-profile`, and the phone's live-gym link
+  (`/api/me/live-session`, `/api/me/live-commands*`, `/api/me/live-start-request`).
 - **Data export,** once it exists.
 
 What a web session **may** do: every per-user content route the phone uses (meals, gym, plans,
 weights and the rest), app-config, and `GET /api/auth/get-session`. Named, since they're close to
 the list above (Site):
-- `PATCH /api/me/profile` (units, targets, theme) and `GET`/`PUT /api/me/food-profile`: the user's
-  own settings, not the account. "Profile changes through `update-user`" means only Better Auth's
+- `GET /api/me` (the user's name, email and profile, read-only), `PATCH /api/me/profile` (units,
+  targets, theme) and `GET`/`PATCH /api/me/food-profile` (there's no `PUT`): the user's own settings,
+  not the account. "Profile changes through `update-user`" means only Better Auth's
   `POST /api/auth/update-user` (name, image);
 - `POST /api/estimate/photo` and `POST /api/recipes/import`, with their usual caps;
 - "Recent changes by Claude" (`GET /api/me/claude-changes`) and its undo: the user's data.
