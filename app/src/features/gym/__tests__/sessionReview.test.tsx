@@ -278,7 +278,15 @@ it('writes only the effort rating and, through its edit state, the sets: no inpu
   const save = fs.readFileSync(path.join(__dirname, '..', 'sessionEdit.ts'), 'utf8');
   expect(save).not.toMatch(/\.insert\(|\.update\(|\.delete\(|saveSession\(/);
   expect(save.match(/enqueue\(/g)).toHaveLength(1);
-  expect(save).toMatch(/op: 'update', payload: \{ sets \} \}/);
+  // `sets` and, to a server that checks it, the revision the edit opened on (gym.md workout-sessions setsRev)
+  expect(save).toMatch(/op: 'update', payload: \{ sets, \.\.\.ifSetsRev \} \}/);
+  // A save refused as stale (StaleEditCard): its one write is Keep mine, the user's own saved sets
+  // again (on the revision the phone has now); nothing else on the session, and no other write
+  expect(review.match(/<StaleEditCard\b/g)).toHaveLength(1);
+  const card = fs.readFileSync(path.join(__dirname, '..', 'StaleEditCard.tsx'), 'utf8');
+  expect(card).not.toMatch(/TextInput|\.insert\(|\.update\(|\.delete\(|saveSession\(|setSessionEffort|rereadGymNumbers/);
+  expect(card.match(/enqueue\(/g)).toHaveLength(1);
+  expect(card).toMatch(/op: 'update', payload: \{ sets: stale\.sets, \.\.\.base \} \}/);
 });
 
 describe('muscles worked (P5, muscle-map.md §3)', () => {

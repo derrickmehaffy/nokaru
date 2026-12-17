@@ -18,7 +18,7 @@ import { setDbChangeSource } from '@/data/live';
 import { listOps } from '@/data/outbox';
 import { outbox } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
-import { resetAppConfig } from '@/features/appConfig/appConfig';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { setHcForTests } from '@/features/health/hc';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -28,6 +28,7 @@ import { saveSession } from '../data';
 import { exerciseInfo } from '../library';
 import { workoutSessions, type WorkoutSet } from '../schema';
 import * as sessionEdit from '../sessionEdit';
+import { clearStaleEdits, keepStaleEdit, staleEditOf } from '../staleEdits';
 import { MAX_SETS } from '@nokaru/shared';
 
 jest.mock('expo-network', () => ({
@@ -418,5 +419,61 @@ describe('Android Back while editing is Cancel', () => {
     expect(screen.queryByTestId('edit-remove-o2')).toBeNull();
     expect(screen.getByTestId('session-edit')).toBeOnTheScreen();
     expect(discardAsk()).toBeNull();
+  });
+});
+
+describe('a save refused as stale (gym.md workout-sessions setsRev; the PM after QA 2 on #842)', () => {
+  const stale = (sets: WorkoutSet[]) => keepStaleEdit(S1, { sets, at: '2026-11-28T17:40:00.000Z' });
+  const mine = SETS.map((s) => (s.setIndex === 2 && s.exerciseId === A ? { ...s, weight: 120 } : s));
+  beforeEach(() => {
+    clearStaleEdits();
+    // The phone has the newer sets (Claude's) and their revision; the documentId: on the server
+    db.update(workoutSessions).set({ documentId: 'doc-s1', setsRev: 3 }).where(eq(workoutSessions.clientId, S1)).run();
+  });
+  afterEach(() => {
+    clearStaleEdits();
+    useAppConfig.setState({ setsPrecondition: false });
+  });
+
+  it('says the edit wasn’t saved and when, with Edit sets, Keep mine and Dismiss; none without one', async () => {
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    await screen.findByTestId('session-review');
+    expect(screen.queryByTestId('stale-edit')).toBeNull();
+    await act(async () => stale(mine));
+    const card = await screen.findByTestId('stale-edit');
+    expect(card).toHaveTextContent(/Your edit wasn’t saved/);
+    // 17:40Z is 09:40 in the profile's zone, on the 24-hour clock
+    expect(card).toHaveTextContent(/your changes from 09:40 weren’t saved\. It now shows the newer sets\./);
+    expect(screen.getByTestId('stale-edit-keep').props.accessibilityHint).toBe('Replaces the newer sets with the ones you saved');
+    await fireEvent.press(screen.getByTestId('stale-edit-dismiss'));
+    expect(screen.queryByTestId('stale-edit')).toBeNull();
+    expect(staleEditOf(S1)).toBeNull();
+    // Nothing was sent: the newer sets stay
+    expect(listOps(db)).toEqual([]);
+  });
+
+  it('Keep mine sends the saved sets on the revision the phone has now, and the card goes', async () => {
+    useAppConfig.setState({ setsPrecondition: true });
+    stale(mine);
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    await fireEvent.press(await screen.findByTestId('stale-edit-keep'));
+    await waitFor(() => expect(screen.queryByTestId('stale-edit')).toBeNull());
+    expect(listOps(db)).toHaveLength(1);
+    expect(listOps(db)[0].payload).toEqual({ sets: mine, ifSetsRev: 3 });
+    expect(staleEditOf(S1)).toBeNull();
+  });
+
+  it('Edit sets opens on the newer sets and sends their revision; saving there clears the card', async () => {
+    useAppConfig.setState({ setsPrecondition: true });
+    stale(mine);
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    await fireEvent.press(await screen.findByTestId('stale-edit-review'));
+    await screen.findByTestId('session-edit');
+    await fireEvent.press(screen.getByTestId('edit-done-o3'));
+    await fireEvent.press(screen.getByTestId('edit-save'));
+    await screen.findByTestId('session-review');
+    expect(listOps(db)[0].payload).toMatchObject({ ifSetsRev: 3 });
+    expect(screen.queryByTestId('stale-edit')).toBeNull();
+    expect(staleEditOf(S1)).toBeNull();
   });
 });
