@@ -142,7 +142,8 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = Object.freeze([
       ],
       weekdays: [2, 5],
       lighterWeeks: [],
-      weekSets: [],
+      // As the web prototype has it (a no-op: setsDelta 0)
+      weekSets: [{ fromWeek: 1, setsDelta: 0 }],
     },
   },
 ] satisfies PlanTemplate[]);
