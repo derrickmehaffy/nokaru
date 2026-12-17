@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { Core } from '@strapi/strapi';
 
 import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
@@ -29,6 +31,29 @@ const CHANGE = 'api::mcp-change.mcp-change';
 const CHANGE_TYPE = 'workout_set';
 
 export const NO_SUCH_SESSION = 'No such session.';
+/**
+ * A fingerprint of a session's sets with each set's `hr` left out (mcp-past-sets.md §4): the same
+ * sets, in the same order with the same fields, give the same string, whatever key order they were
+ * stored in, and a field set to null reads as absent. A heart-rate read never changes it.
+ */
+export function setsFingerprint(sets: unknown): string {
+  const sorted = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sorted);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(
+        Object.keys(v as object)
+          .filter((k) => k !== 'hr' && (v as Record<string, unknown>)[k] !== undefined && (v as Record<string, unknown>)[k] !== null)
+          .sort()
+          .map((k) => [k, sorted((v as Record<string, unknown>)[k])])
+      );
+    }
+    return v ?? null;
+  };
+  return createHash('sha256')
+    .update(JSON.stringify(sorted(Array.isArray(sets) ? sets : [])))
+    .digest('hex');
+}
+
 /** One user's past-set edits and their undo take this lock (before the session's arrays lock). */
 export const pastSetUserLock = (userId: number) => `mcp-write:${CHANGE_TYPE}:${userId}`;
 const TAKEN = 'That clientId was already used. Send a new one; nothing was saved.';
@@ -144,7 +169,7 @@ function checked(sets: PastSet[]): PastSet[] {
   return sets;
 }
 
-type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date };
+type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null };
 
 /**
  * What an edit touched, for "Recent changes by Claude" (mcp-past-sets.md §4): ids only, never a
@@ -276,7 +301,7 @@ function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
 
 const shiftDate = (localDate: string, days: number): string => new Date(Date.parse(`${localDate}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt'];
+const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev'];
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): PastSetWriters {
   const must = () => {
@@ -361,7 +386,11 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         if (result.kind === 'ask') return answer(session, 'needs_confirmation', result.say);
 
         // The Document Service, as the app's PUT ends up: `updatedAt` moves, so every phone pulls it
-        const updated = (await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: result.sets } as never })) as unknown as Session | null;
+        // gym.md `setsRev`: a write that changes the sets moves it, so a phone's stale save is refused
+        const updated = (await strapi.documents(SESSION as never).update({
+          documentId: session.documentId,
+          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1 } as never,
+        })) as unknown as Session | null;
         if (!updated) throw new ToolError(NO_SUCH_SESSION, 'not_found');
         await strapi.db.query(CHANGE).create({
           data: {
@@ -373,7 +402,9 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
             entryClientId: input.clientId,
             byClient: grant.clientHost || null,
             // §4: the sets before (what undo restores) and what the edit touched (ids only, for the list)
-            snapshot: { sets: session.sets, pastSet: result.touched },
+            // `after`: the sets' fingerprint right after the edit, heart rate left out; undo is allowed
+            // while the session still holds those sets (§4)
+            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets) },
             entryUpdatedAt: updated.updatedAt,
           },
         });

@@ -142,9 +142,14 @@ before the cutoff. A test runs the migration after an edit and checks nothing ch
     - `pastSet`: the touched set above, or `null` on a row written before this field (from #826).
   - App-config answers `pastSetChanges: true`, so the app asks for the include only when the server
     knows it.
-  - **`undoable`**, as for every other type: within the 30 days, not undone, **and** the session's
-    `updatedAt` still equal to the row's `entryUpdatedAt`. So after any later write to the session
-    (an app save, a heart-rate patch, another edit by Claude) an older row lists `undoable: false`.
+  - **`undoable`**: within the 30 days, not undone, the session live, **and** its sets still the
+    ones right after the edit. The snapshot keeps `after`, a fingerprint of the sets with each set's
+    `hr` left out (keys sorted, a null field read as absent). So (QA 2 on #842):
+    - a later change to the session makes an older row `undoable: false`;
+    - undoing that later change makes it undoable again;
+    - a heart-rate read never blocks it.
+
+    A row from before `after` existed uses the session's `updatedAt`, as every other type.
 - **Undo:** `POST /api/me/claude-changes/:id/undo` on a `workout_set` row.
   - It takes the user's past-set lock and then the session's arrays lock, in one transaction, as the
     edits do.
@@ -153,6 +158,10 @@ before the cutoff. A test runs the migration after an edit and checks nothing ch
   - Undone before: 409 `already_undone`. The session changed since: 409 `changed_since`.
   - Otherwise it writes the sets from before the edit back through the Document Service, so
     `updatedAt` moves and phones pull them, and it sets `undoneAt`. The undo is audited as any other.
+  - A heart rate read since the edit is kept on each done set that is in both, by
+    `(exerciseId, setIndex)`.
+  - The undo, and every past-set edit, moves the session's `setsRev` (gym.md "Stale saves"), so a
+    phone's stale save after it is refused, not silently applied.
 - **The same `clientId` again:**
   - From the same user and grant: answers `status: "saved"` with the exercise as stored now, and
     writes nothing.

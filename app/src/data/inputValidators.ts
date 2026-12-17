@@ -140,6 +140,8 @@ const WorkoutSessionUpdate = z.preprocess(
   updateOf(WorkoutSessionCreate).extend({
     setHeartRates: z.array(SetHeartRatePatch.strict()).max(MAX_SETS).optional(),
     cardioEnrichment: z.array(CardioEnrichmentPatch.strict()).max(MAX_CARDIO).optional(),
+    // Edit sets' precondition (gym.md workout-sessions): write-only, with `sets`
+    ifSetsRev: z.int().min(0).optional(),
   }),
 );
 

@@ -4,7 +4,7 @@ import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { PUSHUP_RUNG_CHANGE, pushupRungLock } from './mcp-write';
 import { PUSHUP_RUNGS } from '../shared/schemas';
 import { acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
-import { pastSetUserLock, type PastSetTouched } from './mcp-past-sets';
+import { pastSetUserLock, setsFingerprint, type PastSetTouched } from './mcp-past-sets';
 
 /**
  * Claude's changes, for the app (M7b, docs/contracts/mcp-write.md §6, requirements 19, 20 and 22):
@@ -115,6 +115,26 @@ async function entriesOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[])
   return found;
 }
 
+/** The live sessions behind `workout_set` rows (the owner's only): their sets' fingerprint now (§4). */
+async function pastSetSessionsOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[]): Promise<Map<string, string>> {
+  const ids = [...new Set(rows.filter((r) => r.type === PAST_SET_CHANGE).map((r) => r.entryDocumentId))];
+  if (ids.length === 0) return new Map();
+  const sessions = (await strapi.db.query(SESSION).findMany({ where: { documentId: { $in: ids }, owner: { id: userId }, deletedAt: null }, select: ['documentId', 'sets'] })) as Array<{ documentId: string; sets: unknown }>;
+  return new Map(sessions.map((s) => [s.documentId, setsFingerprint(s.sets)]));
+}
+
+/**
+ * mcp-past-sets.md §4: whether a past-set change can still be undone. A row with `after` (the sets'
+ * fingerprint right after the edit, heart rate left out): while the session is live and still holds
+ * those sets, so a later change that was undone makes it undoable again, and a heart-rate read
+ * doesn't block it. An older row without it: by `updatedAt`, as every other type.
+ */
+const pastSetUndoable = (row: ChangeRow, entryUpdatedAt: string | Date | undefined, current: string | undefined): boolean => {
+  if (row.undoneAt) return false;
+  const after = typeof row.snapshot?.after === 'string' ? (row.snapshot.after as string) : null;
+  return after !== null ? current !== undefined && current === after : sameTime(entryUpdatedAt, row.entryUpdatedAt);
+};
+
 const gymItemOf = (row: ChangeRow): GymChangeItem => ({
   id: row.id,
   at: iso(row.createdAt) as string,
@@ -189,7 +209,7 @@ const touchedOf = (snapshot: Record<string, unknown> | null): PastSetTouched | n
   return { action: t.action as PastSetTouched['action'], exerciseId: t.exerciseId, setIndex: t.setIndex as number, warmup: t.warmup };
 };
 
-const pastSetItemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): ChangeItem => ({ ...itemOf(row, entryUpdatedAt), pastSet: touchedOf(row.snapshot) });
+const pastSetItemOf = (row: ChangeRow, undoable: boolean): ChangeItem => ({ ...itemOf(row, undefined), undoable, pastSet: touchedOf(row.snapshot) });
 
 const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): ChangeItem => ({
   id: row.id,
@@ -248,6 +268,7 @@ export async function listChanges(
   })) as ChangeRow[];
   const page = rows.slice(0, limit);
   const entries = await entriesOf(strapi, userId, page);
+  const pastSetSessions = await pastSetSessionsOf(strapi, userId, page);
   const rungs = page.some((r) => r.type === PUSHUP_RUNG_CHANGE) ? await rungStateOf(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   return {
     changes: page.map((r) =>
@@ -256,7 +277,7 @@ export async function listChanges(
         : r.type === PUSHUP_RUNG_CHANGE
           ? rungItemOf(r, rungUndoable(r, rungs?.profile ?? null, rungs?.newest ?? null))
           : r.type === PAST_SET_CHANGE
-            ? pastSetItemOf(r, entries.get(`${r.type}:${r.entryDocumentId}`))
+            ? pastSetItemOf(r, pastSetUndoable(r, entries.get(`${r.type}:${r.entryDocumentId}`), pastSetSessions.get(r.entryDocumentId)))
             : itemOf(r, entries.get(`${r.type}:${r.entryDocumentId}`))
     ),
     nextBefore: rows.length > limit ? page[page.length - 1].id : null,
@@ -430,25 +451,51 @@ async function undoPastSet(strapi: Core.Strapi, userId: number, where: Record<st
       if (row.undoneAt) throw new UndoRefused('already_undone');
       const session = (await strapi.db.query(SESSION).findOne({
         where: { documentId: row.entryDocumentId, owner: { id: userId }, deletedAt: null },
-        select: ['documentId', 'updatedAt'],
-      })) as { documentId: string; updatedAt: string | Date } | null;
+        select: ['documentId', 'updatedAt', 'sets', 'setsRev'],
+      })) as { documentId: string; updatedAt: string | Date; sets: unknown; setsRev?: number | null } | null;
       if (!session) throw new UndoRefused('not_found');
-      if (!sameTime(session.updatedAt, row.entryUpdatedAt)) throw new UndoRefused('changed_since');
+      if (!pastSetUndoable(row, session.updatedAt, setsFingerprint(session.sets))) throw new UndoRefused('changed_since');
       const before = Array.isArray(row.snapshot?.sets) ? (row.snapshot.sets as unknown[]) : null;
       if (!before) throw new UndoRefused('not_found');
-      const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: before } as never });
+      const current = (Array.isArray(session.sets) ? session.sets : []) as Array<Record<string, unknown> | null>;
+      const restored = keepHeartRates(before, current, touchedOf(row.snapshot));
+      // gym.md `setsRev`: the undo changes the sets, so it moves the revision too
+      const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: restored, setsRev: (Number(session.setsRev) || 0) + 1 } as never });
       if (!updated) throw new UndoRefused('not_found');
       await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
       await strapi
         .plugin('end-users-mcp')
         .service('audit')
         .record({ userId, grantId: row.grantId, tool: 'undo', status: 'ok', entryDocumentId: row.entryDocumentId });
-      return pastSetItemOf({ ...row, undoneAt: now }, undefined);
+      return pastSetItemOf({ ...row, undoneAt: now }, false);
     });
   } catch (error) {
     release();
     throw error;
   }
+}
+
+/**
+ * §4: the sets from before an edit, with each set keeping a heart rate read since the edit. The
+ * session holds the sets right after the edit (the undo checked it, `hr` aside), so the two arrays
+ * line up by position around the one set the edit touched: an add inserted it into `current`, a
+ * remove took it out of `before`, an update kept every position. A set takes the newer `hr` only
+ * when both are done. With nothing recorded about the edit, `before` is restored as it was.
+ */
+function keepHeartRates(before: unknown[], current: Array<Record<string, unknown> | null>, touched: PastSetTouched | null): unknown[] {
+  if (!touched) return before;
+  const at = (list: ReadonlyArray<unknown>) =>
+    list.findIndex((s) => !!s && typeof s === 'object' && (s as Record<string, unknown>).exerciseId === touched.exerciseId && (s as Record<string, unknown>).setIndex === touched.setIndex);
+  const inserted = touched.action === 'add' ? at(current) : -1;
+  const dropped = touched.action === 'remove' ? at(before) : -1;
+  if ((touched.action === 'add' && inserted < 0) || (touched.action === 'remove' && dropped < 0)) return before;
+  return before.map((raw, i) => {
+    const set = raw as Record<string, unknown> | null;
+    if (!set || typeof set !== 'object' || i === dropped) return raw;
+    const j = touched.action === 'add' ? (i < inserted ? i : i + 1) : touched.action === 'remove' ? (i < dropped ? i : i - 1) : i;
+    const now = current[j];
+    return now && now.hr != null && now.done === true && set.done === true ? { ...set, hr: now.hr } : set;
+  });
 }
 
 /** Deletes changes older than the 30 days (the daily cron, config/cron-tasks.ts). Answers the count. */
