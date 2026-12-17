@@ -74,7 +74,7 @@ export async function halveTwoDumbbellWeights(strapi: Core.Strapi, now = new Dat
     // One transaction for the whole walk and its marker: a throw, a restart or a dropped connection
     // part way rolls every row back, so the next run starts again from the totals and nothing is
     // ever halved twice (QA 3 on #814). The queries and the store join it (Strapi's transaction
-    // context); it's the owner's data only, a few hundred rows at most.
+    // context); the table is small.
     strapi.db.transaction(async (): Promise<HalvingResult> => {
       if (await doneStore(strapi).get()) return { ran: false, reason: 'already_done' };
       let sessions = 0;
