@@ -309,6 +309,19 @@ describe('the PM’s decisions on #857', () => {
     }
   });
 
+  it('on an update a proof is ignored and adds no note; a malformed proof is a 400', async () => {
+    const u = await seedUser('Pax Proof');
+    await pastMeal(u, [HAND_YOGURT]);
+    photoAnswer = { kind: 'meal', items: [item('Greek yogurt', '200 g', 150, 9, { quantity: 200, unit: 'g' })], calories: 150, proteinG: 9, confidence: 'high', notes: null } as unknown as PhotoEstimate;
+    const signed = (await request().post('/api/estimate/photo').set(as(u.token)).field('mode', 'meal').attach('image', await solidJpeg(64, 64), 'p.jpg')).body.data.items[0];
+    const plain = await request().post(MEALS).set(as(u.token)).send({ data: { clientId: randomUUID(), eatenAt: new Date().toISOString(), localDate: today(), slot: 'lunch', description: 'Yogurt', calories: 160, proteinG: 20, items: [item('Greek yogurt', '200 g', 160, 20, { quantity: 200, unit: 'g' })], source: 'manual' } });
+    const put = await request().put(`${MEALS}/${plain.body.data.documentId}`).set(as(u.token)).send({ data: { items: [signed] } });
+    expect(put.status).toBe(200);
+    expect(put.body.data.items[0].memory).toBeUndefined();
+    const bad = await request().put(`${MEALS}/${plain.body.data.documentId}`).set(as(u.token)).send({ data: { items: [{ ...signed, memory: { ...signed.memory, proof: 'short' } }] } });
+    expect(bad.status).toBe(400);
+  });
+
   it('a JSON create’s forged note is dropped too', async () => {
     const u = await seedUser('Jo Json');
     await pastMeal(u, [HAND_YOGURT]);
