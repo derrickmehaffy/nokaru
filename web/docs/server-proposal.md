@@ -183,6 +183,28 @@ at `/web/`, and nothing deploys without Security's GO.
   `scripts/build-pages.mjs` fails otherwise. The site's own `check-static.mjs` still runs in the
   site build.
 
+### What the web app keeps in the browser (Security, PM; 2026-12-17)
+
+- **Every key starts with `nokaru.web.`** (`src/data/localData.ts` lists them):
+  - the local-only token, in sessionStorage (never in a hosted build);
+  - a gym session in progress (`gymDraft.<user>`, localStorage);
+  - the local-only plans mock (never in a hosted build; `check-bundle` fails a hosted bundle that
+    contains it).
+- **Sign-out clears all of them.** If a gym session is in progress, sign-out asks first: **End
+  workout** (go and save it), **Keep it in this browser**, or **Discard and sign out**, the default.
+  Only "Keep" leaves anything behind.
+- **Plans in a hosted build** use only the real `/api/training-plans`, and show only when the type
+  answers 2xx (training-plans.md), not on the app-config flag.
+
+**Proposed privacy line** (not added; Security checks the final wording in the deploy PR; the
+lifetimes are whatever Server ships):
+
+> If you use the web app at nokaru.app/web/, your session is a cookie that the page's scripts can't
+> read. It ends when you sign out, after 12 hours without use, or after 7 days at most. While you
+> log a gym session there, it's kept in that browser until you end or discard it. Signing out
+> clears everything the web app kept in that browser; if a gym session is still open, it asks
+> first, and keeps it only if you choose to. Plans you build there are stored on Nokaru's server.
+
 ### The Pages pipeline is now part of the trust boundary
 
 Anyone who can deploy Pages can run script on the app's origin. Before `/web/` deploys:

@@ -4,6 +4,7 @@
  * rows, per-set weights and variants, Do later, added lifts and toSessionInput), cut to what the web
  * does: no voice, no notifications, no repeats, no plate maths.
  */
+import { GYM_DRAFT_PREFIX } from '../../data/localData';
 import { canDo, isCatalogLift, MAX_SETS_PER_LIFT, PRESETS, selectExercise, setsFor, weekOf, type EquipmentProfileValue, type WeightUnit } from '@nokaru/shared/gym';
 import { SLOTS } from '@nokaru/shared/gym/equipment';
 import { EQUIPMENT_DATA } from '@nokaru/shared/gym/equipment-data';
@@ -654,7 +655,7 @@ export function toSessionInput(d: GymDraft, now: number, opts: { effort: boolean
 
 /* ---------- persistence ---------- */
 
-const KEY_PREFIX = 'nokaru.web.gymDraft.';
+const KEY_PREFIX = GYM_DRAFT_PREFIX;
 
 export function loadDraft(userId: string): GymDraft | null {
   try {

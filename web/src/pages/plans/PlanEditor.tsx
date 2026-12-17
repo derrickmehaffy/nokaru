@@ -915,6 +915,21 @@ function LiftPanel({
             {err(`${p}.sets`) || err(`${p}.optionalSets`) ? <p className="field-error">{err(`${p}.sets`) ?? err(`${p}.optionalSets`)}</p> : null}
           </fieldset>
 
+          <form.Subscribe selector={(st) => st.values.weeks}>
+            {(weeks) => (
+              <form.Field name={`${p}.byWeek` as `days[0].lifts[0].byWeek`}>
+                {(f) => (
+                  <ByWeekEditor
+                    weeks={weeks}
+                    value={(f.state.value as LiftWeek[] | undefined) ?? []}
+                    onChange={(v) => f.handleChange((v.length ? v : undefined) as never)}
+                    error={err(`${p}.byWeek`)}
+                  />
+                )}
+              </form.Field>
+            )}
+          </form.Subscribe>
+
           <fieldset className="pl-fieldset">
             <legend>Reps</legend>
             <div className="pl-row2">
@@ -1058,5 +1073,58 @@ function LiftPanel({
         </>
       ) : null}
     </Panel>
+  );
+}
+
+type LiftWeek = { fromWeek: number; sets: number; optionalSets: number };
+
+/**
+ * This lift's own sets from a week on (training-plans.md §2a, `byWeek`): each step replaces the
+ * lift's sets from its week, and the plan's week ramp then doesn't apply to this lift.
+ */
+function ByWeekEditor({ weeks, value, onChange, error }: { weeks: number; value: LiftWeek[]; onChange: (v: LiftWeek[]) => void; error: string | null }) {
+  const sorted = [...value].sort((a, b) => a.fromWeek - b.fromWeek);
+  const free = Array.from({ length: weeks }, (_, i) => i + 1).filter((w) => !value.some((x) => x.fromWeek === w));
+  const set = (i: number, patch: Partial<LiftWeek>) => onChange(sorted.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <fieldset className="pl-fieldset">
+      <legend>Sets by week</legend>
+      {sorted.length ? (
+        <ul className="pl-ramp">
+          {sorted.map((x, i) => (
+            <li key={x.fromWeek}>
+              <label className="pl-inline">
+                <span>From week</span>
+                <Select value={x.fromWeek} onChange={(e) => set(i, { fromWeek: Number(e.target.value) })} aria-label={`Change ${i + 1}: from week`}>
+                  {[x.fromWeek, ...free].sort((a, b) => a - b).map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <button type="button" className="icon-btn" aria-label={`Remove change ${i + 1}`} onClick={() => onChange(sorted.filter((_, j) => j !== i))}>
+                <Icon name="close" size={18} />
+              </button>
+              <div className="pl-row2 pl-byweek-steps">
+                <Stepper label="Sets" value={x.sets} min={1} max={10 - x.optionalSets} onChange={(v) => set(i, { sets: v })} />
+                <Stepper label="Optional" value={x.optionalSets} min={0} max={Math.min(3, 10 - x.sets)} onChange={(v) => set(i, { optionalSets: v })} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="field-hint">
+        {sorted.length
+          ? 'From each week shown, this lift uses these sets instead of the ones above, and the plan’s week ramp doesn’t change it.'
+          : 'Change this lift’s sets from a week on, for example one set in week 1, then two.'}
+      </p>
+      {free.length ? (
+        <Button className="btn-sm" icon="plus" onClick={() => onChange([...sorted, { fromWeek: free[0], sets: sorted.at(-1)?.sets ?? 2, optionalSets: sorted.at(-1)?.optionalSets ?? 0 }])}>
+          Add a change
+        </Button>
+      ) : null}
+      {error ? <p className="field-error">{error}</p> : null}
+    </fieldset>
   );
 }

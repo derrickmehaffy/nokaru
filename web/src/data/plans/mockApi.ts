@@ -10,7 +10,7 @@
  * nothing that imports them changes. Plans are synthetic test data on this machine only.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError } from '../api';
+import { api, ApiError, pullAll } from '../api';
 import { useMe, useSession, uuid } from '../store';
 import { MAX_PLANS, REVISION_FIELDS, TrainingPlanInput, type TrainingPlan } from './contract';
 
@@ -36,12 +36,12 @@ function check(input: unknown, partial = false): TrainingPlanInput {
   return res.data as TrainingPlanInput;
 }
 
-export async function listPlans(userId: string): Promise<TrainingPlan[]> {
+async function mockListPlans(userId: string): Promise<TrainingPlan[]> {
   await latency();
   return load(userId).filter((p) => !p.deletedAt);
 }
 
-export async function createPlan(userId: string, input: Omit<TrainingPlanInput, 'clientId'> & { clientId?: string }): Promise<TrainingPlan> {
+async function mockCreatePlan(userId: string, input: Omit<TrainingPlanInput, 'clientId'> & { clientId?: string }): Promise<TrainingPlan> {
   await latency();
   const data = check({ ...input, clientId: input.clientId ?? uuid() });
   const all = load(userId);
@@ -54,17 +54,17 @@ export async function createPlan(userId: string, input: Omit<TrainingPlanInput, 
   return row;
 }
 
-export async function updatePlan(userId: string, documentId: string, patch: Partial<TrainingPlanInput>): Promise<TrainingPlan> {
+async function mockUpdatePlan(userId: string, documentId: string, patch: Partial<TrainingPlanInput>): Promise<TrainingPlan> {
   await latency();
   const all = load(userId);
   const cur = all.find((p) => p.documentId === documentId && !p.deletedAt);
   if (!cur) throw new ApiError('Not Found', 404);
-  const { clientId: _ignored, ...rest } = patch;
+  const { clientId: _ignored, revision: _rev, ...rest } = patch as Partial<TrainingPlanInput> & { revision?: number };
   const merged = check({ ...stripServer(cur), ...rest });
   const now = new Date().toISOString();
   // #830 §3: only weeks, days, lighterWeeks and weekSets bump the revision, compared after validation.
   const before = stripServer(cur);
-  const contentChanged = REVISION_FIELDS.some((k) => JSON.stringify(before[k]) !== JSON.stringify(merged[k]));
+  const contentChanged = REVISION_FIELDS.some((k) => canonical(before[k]) !== canonical(merged[k]));
   const row: TrainingPlan = { ...cur, ...merged, updatedAt: now, revision: cur.revision + (contentChanged ? 1 : 0) };
   save(
     userId,
@@ -73,14 +73,14 @@ export async function updatePlan(userId: string, documentId: string, patch: Part
   return row;
 }
 
-export async function deletePlan(userId: string, documentId: string): Promise<void> {
+async function mockDeletePlan(userId: string, documentId: string): Promise<void> {
   await latency();
   const now = new Date().toISOString();
   save(userId, load(userId).map((p) => (p.documentId === documentId ? { ...p, deletedAt: now, active: false, updatedAt: now } : p)));
 }
 
 /** Undo after a delete: the same row back, keeping its id and revision (sync.md: `deletedAt: null`). */
-export async function restorePlan(userId: string, documentId: string): Promise<TrainingPlan> {
+async function mockRestorePlan(userId: string, documentId: string): Promise<TrainingPlan> {
   await latency();
   const all = load(userId);
   const cur = all.find((p) => p.documentId === documentId);
@@ -91,10 +91,67 @@ export async function restorePlan(userId: string, documentId: string): Promise<T
   return row;
 }
 
+/** #830 §3: canonical JSON (keys sorted; an absent optional field equals null or empty). */
+function canonical(v: unknown): string {
+  const norm = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(norm);
+    if (x && typeof x === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(x).sort()) {
+        const val = (x as Record<string, unknown>)[k];
+        if (val === undefined || val === null || (Array.isArray(val) && val.length === 0)) continue;
+        out[k] = norm(val);
+      }
+      return out;
+    }
+    return x;
+  };
+  return JSON.stringify(norm(v));
+}
+
 function stripServer(p: TrainingPlan): TrainingPlanInput {
   const { documentId: _d, updatedAt: _u, deletedAt: _x, revision: _r, ...input } = p;
   return input;
 }
+
+
+/* ---------- which store: the real API on hosted builds, the mock only in local builds ---------- */
+
+/**
+ * A hosted build (VITE_API_BASE set) talks only to the real `/api/training-plans`: the mock and its
+ * localStorage key are compiled out (`__NOKARU_TOKEN_AUTH__` is false), and check-bundle fails a
+ * hosted bundle that still contains the mock's key. A local build keeps the mock until the local
+ * server has the type.
+ */
+const REAL = !__NOKARU_TOKEN_AUTH__;
+
+/** Plans are shown only once the server has the type (training-plans.md: gate on a 2xx, not the flag). */
+async function realList(): Promise<TrainingPlan[]> {
+  try {
+    return (await pullAll('training-plans')) as unknown as TrainingPlan[];
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
+      throw new ApiError('Plans need a newer Nokaru server. They’ll appear here once it has them.', e.status, 'plans_unavailable');
+    }
+    throw e;
+  }
+}
+
+export const listPlans = (userId: string): Promise<TrainingPlan[]> => (REAL ? realList() : mockListPlans(userId));
+
+export const createPlan = async (userId: string, input: Omit<TrainingPlanInput, 'clientId'> & { clientId?: string }): Promise<TrainingPlan> =>
+  REAL ? (await api<{ data: TrainingPlan }>('POST', '/api/training-plans', { data: { ...input, clientId: input.clientId ?? uuid() } })).data : mockCreatePlan(userId, input);
+
+export const updatePlan = async (userId: string, documentId: string, patch: Partial<TrainingPlanInput>): Promise<TrainingPlan> =>
+  REAL ? (await api<{ data: TrainingPlan }>('PUT', `/api/training-plans/${documentId}`, { data: patch })).data : mockUpdatePlan(userId, documentId, patch);
+
+export const deletePlan = async (userId: string, documentId: string): Promise<void> => {
+  if (REAL) await api('PUT', `/api/training-plans/${documentId}`, { data: { deletedAt: new Date().toISOString() } });
+  else await mockDeletePlan(userId, documentId);
+};
+
+export const restorePlan = async (userId: string, documentId: string): Promise<TrainingPlan> =>
+  REAL ? (await api<{ data: TrainingPlan }>('PUT', `/api/training-plans/${documentId}`, { data: { deletedAt: null } })).data : mockRestorePlan(userId, documentId);
 
 /* ---------- hooks ---------- */
 

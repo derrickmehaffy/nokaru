@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider, useQueries, useQuery, useQueryClient 
 import type { MeResponse } from '@nokaru/shared/schemas';
 import { api, AuthError, mightBeSignedIn, pullAll, signIn as apiSignIn, signOut as apiSignOut, type Row } from './api';
 import { localToday } from './dates';
+import { clearLocalAppData } from './localData';
 
 /** The per-user collections the web reads and writes (all under /api, Bearer, role Member). */
 export const COLLECTIONS = [
@@ -57,7 +58,8 @@ const rowsKey = (type: Collection) => ['rows', type] as const;
 interface Session {
   signedIn: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  /** Signs out and clears this browser's app data; `keepGymDraft` keeps an open gym session here. */
+  signOut: (opts?: { keepGymDraft?: boolean }) => Promise<void>;
   today: string;
 }
 const SessionCtx = createContext<Session | null>(null);
@@ -86,8 +88,10 @@ function SessionProvider({ children }: { children: ReactNode }) {
     },
     [qc],
   );
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (opts: { keepGymDraft?: boolean } = {}) => {
+    const userId = qc.getQueryData<MeResponse>(['me'])?.user.documentId;
     await apiSignOut();
+    clearLocalAppData({ keepGymDraftFor: opts.keepGymDraft ? userId : undefined });
     qc.clear();
     setSignedIn(false);
   }, [qc]);

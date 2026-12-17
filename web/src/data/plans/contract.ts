@@ -45,6 +45,10 @@ export const StartWeight = z.object({
   unit: z.enum(['kg', 'lb']),
 });
 
+/** A lift's own sets from a week on (#830 §2a); replaces the base and skips the plan's ramp. */
+export const LiftWeekSets = z.object({ fromWeek: z.int().min(1).max(MAX_WEEKS), sets: z.int().min(1).max(MAX_SETS_PER_LIFT), optionalSets: z.int().min(0).max(3) })
+  .refine((w) => w.sets + w.optionalSets <= MAX_SETS_PER_LIFT, { message: `At most ${MAX_SETS_PER_LIFT} sets`, path: ['optionalSets'] });
+
 export const PlanLift = z
   .object({
     key: PlanKey,
@@ -59,9 +63,11 @@ export const PlanLift = z
     progression: Progression,
     startWeight: StartWeight.nullable(),
     note: userText(200).nullable(),
+    byWeek: z.array(LiftWeekSets).max(MAX_WEEKS).optional(),
   })
   .refine((l) => l.repMax >= l.repMin, { message: 'The top of the rep range is below the bottom', path: ['repMax'] })
-  .refine((l) => l.sets + l.optionalSets <= MAX_SETS_PER_LIFT, { message: `At most ${MAX_SETS_PER_LIFT} sets`, path: ['optionalSets'] });
+  .refine((l) => l.sets + l.optionalSets <= MAX_SETS_PER_LIFT, { message: `At most ${MAX_SETS_PER_LIFT} sets`, path: ['optionalSets'] })
+  .refine((l) => !l.byWeek || new Set(l.byWeek.map((w) => w.fromWeek)).size === l.byWeek.length, { message: 'Two changes start the same week', path: ['byWeek'] });
 export type PlanLift = z.infer<typeof PlanLift>;
 
 export const PlanDay = z
@@ -72,8 +78,7 @@ export const PlanDay = z
     warmupMin: z.int().min(0).max(30),
     finisherMin: z.int().min(0).max(60),
   })
-  .refine((d) => new Set(d.lifts.map((l) => l.exerciseId)).size === d.lifts.length, { message: 'A lift appears twice in this day', path: ['lifts'] })
-  .refine((d) => d.lifts.reduce((n, l) => n + l.sets + l.optionalSets, 0) <= MAX_SETS_PER_DAY, { message: `At most ${MAX_SETS_PER_DAY} sets in a day`, path: ['lifts'] });
+  .refine((d) => new Set(d.lifts.map((l) => l.exerciseId)).size === d.lifts.length, { message: 'A lift appears twice in this day', path: ['lifts'] });
 export type PlanDay = z.infer<typeof PlanDay>;
 
 /** A change to every lift's set count from a week on: the built-in plan's ramp is week 1 at −1. */
@@ -105,6 +110,18 @@ export const TrainingPlanInput = z
   .refine((p) => p.lighterWeeks.every((w) => w <= p.weeks), { message: 'A lighter week is past the end of the plan', path: ['lighterWeeks'] })
   .refine((p) => new Set(p.lighterWeeks).size === p.lighterWeeks.length, { message: 'A lighter week is listed twice', path: ['lighterWeeks'] })
   .refine((p) => new Set(p.weekSets.map((w) => w.fromWeek)).size === p.weekSets.length, { message: 'Two ramp steps start the same week', path: ['weekSets'] })
+  .superRefine((p, ctx) => {
+    // #830 §2: the day cap in every week, after setsInWeek, warm-ups included.
+    p.days.forEach((d, i) => {
+      for (let w = 1; w <= p.weeks; w++) {
+        const n = daySetsInWeek(p, d, w);
+        if (n > MAX_SETS_PER_DAY) {
+          ctx.addIssue({ code: 'custom', path: ['days', i], message: `Over ${MAX_SETS_PER_DAY} sets in week ${w} (warm-ups included)` });
+          break;
+        }
+      }
+    });
+  })
   .refine((p) => (p.source === 'template' ? PLAN_TEMPLATES.some((t) => t.id === p.templateId) : p.templateId === null), {
     message: 'A template plan names its template; other plans have none',
     path: ['templateId'],
@@ -132,17 +149,48 @@ export interface SessionPlanFields {
   planWeekNo: number | null;
 }
 
-/** Set counts for a lift in a given week of a plan: the ramp, then a lighter week. */
-export function setsInWeek(plan: Pick<TrainingPlanInput, 'weekSets' | 'lighterWeeks'>, lift: Pick<PlanLift, 'sets' | 'optionalSets'>, week: number): { required: number; optional: number } {
-  const delta = [...plan.weekSets].sort((a, b) => a.fromWeek - b.fromWeek).filter((w) => w.fromWeek <= week).at(-1)?.setsDelta ?? 0;
-  let required = Math.max(1, Math.min(MAX_SETS_PER_LIFT, lift.sets + delta));
-  let optional = lift.optionalSets;
-  if (plan.lighterWeeks.includes(week)) {
+/**
+ * The sets one lift gets in a week (#830 §2a), in order:
+ * 1. base: the lift's latest `byWeek` entry with fromWeek ≤ week (and then no plan ramp), else its
+ *    sets and optional sets plus the plan's latest `weekSets` entry (required sets only);
+ * 2. clamp required 1–10 and optional 0–3, optional cut first to a total of 10;
+ * 3. lighter (a scheduled lighter week, or the user's choice): one required set fewer (at least 1)
+ *    and no optional sets;
+ * 4. a week past `weeks` counts as the last week.
+ */
+export function setsInWeek(
+  plan: Pick<TrainingPlanInput, 'weekSets' | 'lighterWeeks'> & { weeks?: number },
+  lift: Pick<PlanLift, 'sets' | 'optionalSets' | 'byWeek'>,
+  week: number,
+  opts: { lighter?: boolean } = {},
+): { required: number; optional: number } {
+  const w = plan.weeks ? Math.min(week, plan.weeks) : week;
+  const own = [...(lift.byWeek ?? [])].sort((a, b) => a.fromWeek - b.fromWeek).filter((x) => x.fromWeek <= w).at(-1);
+  let required: number;
+  let optional: number;
+  if (own) {
+    required = own.sets;
+    optional = own.optionalSets;
+  } else {
+    const delta = [...plan.weekSets].sort((a, b) => a.fromWeek - b.fromWeek).filter((x) => x.fromWeek <= w).at(-1)?.setsDelta ?? 0;
+    required = lift.sets + delta;
+    optional = lift.optionalSets;
+  }
+  required = Math.max(1, Math.min(MAX_SETS_PER_LIFT, required));
+  optional = Math.max(0, Math.min(3, optional, MAX_SETS_PER_LIFT - required));
+  if (opts.lighter || plan.lighterWeeks.includes(w)) {
     required = Math.max(1, required - 1);
     optional = 0;
   }
-  return { required, optional: Math.min(optional, MAX_SETS_PER_LIFT - required) };
+  return { required, optional };
 }
+
+/** The day's sets in a week, warm-ups included (one per `warmup: true` lift): the day cap counts this. */
+export const daySetsInWeek = (plan: Pick<TrainingPlanInput, 'weekSets' | 'lighterWeeks'> & { weeks?: number }, day: Pick<PlanDay, 'lifts'>, week: number): number =>
+  day.lifts.reduce((n, l) => {
+    const s = setsInWeek(plan, l, week);
+    return n + s.required + s.optional + (l.warmup ? 1 : 0);
+  }, 0);
 
 /**
  * Which day and week come next: one pass through `days` is a week. `doneOnPlan` counts this plan's

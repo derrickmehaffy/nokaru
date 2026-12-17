@@ -45,6 +45,11 @@ function builtIn(): PlanTemplate {
         key: `d${d}-${id}`.slice(0, 16),
         sets: 2,
         optionalSets: alwaysTwo ? 0 : 1,
+        // #830: week 1 is one set plus an optional one; from week 2, two plus one (the shoulder press: two).
+        byWeek: [
+          { fromWeek: 1, sets: 1, optionalSets: 1 },
+          { fromWeek: 2, sets: 2, optionalSets: alwaysTwo ? 0 : 1 },
+        ],
         repMin: e.repRange[0],
         repMax: e.repRange[1],
         restSec: 90,
@@ -54,7 +59,7 @@ function builtIn(): PlanTemplate {
   return {
     id: EXERCISE_LIBRARY.program.id,
     name: 'Nokaru starter plan',
-    summary: 'Six machine lifts, the same session three times a week, for 12 weeks. Week 1 starts with one set each.',
+    summary: 'Six machine lifts, the same session three times a week, for 12 weeks. Week 1 starts with one set each, plus one if you feel good.',
     equipment: 'Machines found in most gyms',
     plan: {
       name: 'Nokaru starter plan',
@@ -62,10 +67,7 @@ function builtIn(): PlanTemplate {
       days: [1, 2, 3].map((d) => day(`day-${d}`, `Session ${d}`, make(d), 5, 10)),
       weekdays: [1, 3, 5],
       lighterWeeks: [],
-      weekSets: [
-        { fromWeek: 1, setsDelta: -1 },
-        { fromWeek: 2, setsDelta: 0 },
-      ],
+      weekSets: [],
     },
   };
 }

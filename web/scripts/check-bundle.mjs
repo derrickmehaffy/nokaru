@@ -84,6 +84,8 @@ if (built) {
       // (sessionStorage itself is allowed: the router keeps scroll positions there. The token's own
       // key, the token header and the Bearer scheme must all be gone.)
       if (/set-auth-token|nokaru\.web\.token|Bearer /.test(t)) problems.push(`${rel}: token-mode code in a hosted build`);
+      // The localStorage plans mock is local-only (PM, 2026-12-17): a hosted build uses the real API.
+      if (/nokaru\.web\.mock/.test(t)) problems.push(`${rel}: the localStorage plans mock is in a hosted build`);
       if (include && !t.includes(hostedApi)) problems.push(`${rel}: credentials include in a chunk that isn't the API client for ${hostedApi}`);
     } else if (include) problems.push(`${rel}: credentials include in a local (token-mode) build`);
     if (/(sk-ant-|sk_live_|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{20,}|xox[bpa]-)/.test(t)) problems.push(`${rel}: possible secret`);
