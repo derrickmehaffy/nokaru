@@ -4,6 +4,7 @@ import createError from 'http-errors';
 
 import { createAttemptLimiter } from '../../../lib/attempt-limiter';
 import { deviceLabel } from '../../../lib/device-label';
+import { SESSION_UID } from '../../../auth/web-session';
 
 /**
  * Settings › Security, sessions (phase 4, P4-2; docs/contracts/auth-endpoints.md "Sessions"):
@@ -60,12 +61,18 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const user = signedIn(ctx);
       const current = await currentId(ctx);
       const sessions = await live(user.documentId);
+      // web-session.md §2: each session's kind (a row from before it is `app`)
+      const rows = sessions.length
+        ? ((await strapi.db.query(SESSION_UID).findMany({ where: { documentId: { $in: sessions.map((s) => s.id) } }, select: ['documentId', 'kind'] })) as Array<{ documentId: string; kind?: string | null }>)
+        : [];
+      const kinds = new Map(rows.map((r) => [r.documentId, r.kind === 'web' || r.kind === 'connector' ? r.kind : 'app']));
       ctx.body = {
         data: sessions
           .map((s) => ({
             id: s.id,
             current: s.id === current,
-            device: deviceLabel(s.userAgent),
+            kind: kinds.get(s.id) ?? 'app',
+            device: kinds.get(s.id) === 'web' ? `Web · ${deviceLabel(s.userAgent)}` : deviceLabel(s.userAgent),
             createdAt: new Date(s.createdAt).toISOString(),
             lastActiveAt: new Date(s.updatedAt).toISOString(),
             expiresAt: new Date(s.expiresAt).toISOString(),
