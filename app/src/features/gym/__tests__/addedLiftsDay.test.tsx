@@ -166,8 +166,9 @@ describe('an added lift on the day', () => {
   it('on the one-page cover the added card is the page, with Up next naming a plan lift still left', async () => {
     Storage.setItemSync(ONE_PAGE_KEY, '1');
     resetOnePageCache();
+    // 135 lb, so it warms up (at the empty bar a barbell lift has no warm-up, the PM on #827)
     const d = addLift(week2(), DEADLIFT);
-    saveDraft(d);
+    saveDraft({ ...d, added: d.added!.map((a) => ({ ...a, weightText: '135' })) });
     await openDay();
     // Shown all, open the added lift, then the page is its card
     const up = screen.queryByTestId('up-next');

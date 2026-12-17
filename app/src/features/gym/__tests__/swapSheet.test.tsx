@@ -769,6 +769,20 @@ describe('swaps from the lift library', () => {
     expect(row.props.accessibilityLabel).toMatch(/^Bench press \(barbell\), Needs: .* · with the bar$/);
   });
 
+  // QA 2 on 1.9.1: with no history it started blank and +5 gave "5 lb with the bar"
+  it('swapped in with no history it starts at the empty bar, and the card stepper never goes below it', async () => {
+    addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
+    await openDay();
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId(BENCH));
+    expect(loadDraft()!.exercises['chest-press']).toMatchObject({ exercise: 'barbell-bench-press', weightText: '45', unit: 'lb' });
+    await expand('chest-press');
+    await fireEvent.press(screen.getByLabelText('Bench press (barbell) weight down 5 pounds'));
+    expect(loadDraft()!.exercises['chest-press'].weightText).toBe('45');
+    await fireEvent.press(screen.getByLabelText('Bench press (barbell) weight up 5 pounds'));
+    expect(loadDraft()!.exercises['chest-press'].weightText).toBe('50');
+  });
+
   it('a rack known to catch the bar: picked at once; the slot keeps its sets, and re-picking the machine goes back', async () => {
     addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
     await openDay();
