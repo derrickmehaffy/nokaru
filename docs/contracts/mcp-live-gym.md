@@ -47,6 +47,14 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 - **Only ids and numbers.** There's no gym name, no location, no notes and no free text.
   `exerciseId` is a **closed set**: a library id, or `"user"` for an exercise outside the library,
   which the tools call "this exercise". Anything else is 400.
+- **`variant`** (optional, since 1.9.1; App 2's #817) on `current`, `next` and each `exercises[]`
+  entry: the variant of the slot's lift the user is actually doing, e.g. lying rather than seated
+  leg curl. Sent only when it differs from `exerciseId`; the same closed set but never `"user"`
+  (400 otherwise). The tools **say its name in place of `exerciseId`'s** wherever they name the lift
+  ("Next: …", "Moved … to later", the `set_done` and other answers, and the `exercise` field of
+  `current` and `next`, which also carry `variant`). Every key, ref, match and count stays
+  `exerciseId`. An older app never sends it, and an older server refuses a snapshot carrying it
+  (the strict schema), so the app sends it only once this server is out.
 - **The shapes are shared** (`LiveSnapshot` in `@nokaru/shared`), with the bounds of `WorkoutSet`:
   reps 0–50, weight 0–2000, the unit enum, `setIndex` below 60.
 - **`setIndex` is a stable per-exercise key chosen by the app** (App 1), not the saved set's index.
