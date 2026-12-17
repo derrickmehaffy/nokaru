@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 import { corsOrigins } from '../src/lib/cors-origins';
+import { WEB_ORIGINS } from '../src/lib/site';
 
 const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewares => [
   'strapi::logger',
@@ -15,7 +16,12 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   // every Origin, as the default reflects
   {
     name: 'strapi::cors',
-    config: { origin: corsOrigins({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), CLOUD_APP_URL: env('CLOUD_APP_URL', ''), PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }) },
+    // and the web app's origins (docs/contracts/web-session.md §1), each by exact match, with the
+    // web's CSRF header. Never `*`: a credentialed answer names the one origin, with Vary: Origin
+    config: {
+      origin: [...corsOrigins({ NOKARU_PUBLIC_URL: env('NOKARU_PUBLIC_URL', ''), CLOUD_APP_URL: env('CLOUD_APP_URL', ''), PUBLIC_URL: env('PUBLIC_URL', ''), NODE_ENV: env('NODE_ENV') }), ...WEB_ORIGINS],
+      headers: ['Content-Type', 'Authorization', 'Origin', 'Accept', 'X-Nokaru-Web'],
+    },
   },
   'strapi::poweredBy',
   'strapi::query',
@@ -31,6 +37,9 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Middlewar
   'strapi::session',
   'strapi::favicon',
   'strapi::public',
+  // The web session (docs/contracts/web-session.md): its cookie, CSRF, lifetimes and refusals, handed
+  // on as a Bearer before the auth strategy and two-factor-required see the request
+  'global::web-session',
   // EU-001: one constant body for every successful sign-up (no account enumeration)
   'global::sign-up-constant-body',
   // SEC-041b: a user with two-factor on uses the API only from a session that passed it

@@ -68,14 +68,15 @@ export function parseAreaTable(v: unknown): AreaRow[] | null {
 export const choicesFor = (row: AreaRow): Level[] => (['none', 'read', 'write'] as const).filter((l) => !above(l, row.highest));
 
 /**
- * A preset's levels for every non-health area: read (or less, where read is the most) for
- * `read_only`, the area's `presetHighest` for `read_write_all`. Health areas keep their level.
+ * A preset's levels for every non-health area: read, capped at the area's `presetHighest`, for
+ * `read_only`; the `presetHighest` for `read_write_all`. Health areas keep their level.
  */
 export function presetLevels(preset: Preset, table: readonly AreaRow[], current: Levels): Levels {
   const next: Levels = { ...current };
   for (const a of table) {
     if (a.health) continue;
-    next[a.id] = preset === 'read_only' ? min('read', a.highest) : a.presetHighest;
+    // Every preset stops at the area's presetHighest (mcp-food-tools.md §1): My foods' is none, so no preset raises it
+    next[a.id] = preset === 'read_only' ? min('read', a.presetHighest) : a.presetHighest;
   }
   return next;
 }
