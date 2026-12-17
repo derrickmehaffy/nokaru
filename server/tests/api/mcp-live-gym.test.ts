@@ -509,6 +509,10 @@ describe('the tools (§5, §6, §8)', () => {
     expect(answer.current).toMatchObject({ exerciseId: 'chest-press', setIndex: 4 });
   });
 
+  it('app-config answers liveVariant: true, so the app sends variant only to a server that takes it', async () => {
+    expect((await request().get('/api/app-config')).body.liveVariant).toBe(true);
+  });
+
   it('a variant (1.9.1) is said in place of the slot’s lift; every key stays exerciseId (App 2’s #817)', async () => {
     const u = await seedUser('Vic Variant');
     const g = await issueGym(u);

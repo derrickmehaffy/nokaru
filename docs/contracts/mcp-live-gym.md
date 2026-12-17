@@ -53,8 +53,9 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
   (400 otherwise). The tools **say its name in place of `exerciseId`'s** wherever they name the lift
   ("Next: …", "Moved … to later", the `set_done` and other answers, and the `exercise` field of
   `current` and `next`, which also carry `variant`). Every key, ref, match and count stays
-  `exerciseId`. An older app never sends it, and an older server refuses a snapshot carrying it
-  (the strict schema), so the app sends it only once this server is out.
+  `exerciseId`. An older app never sends it. An older server refuses a snapshot carrying it
+  (the strict schema), so app-config announces `liveVariant: true` (a literal) and the app sends
+  `variant` only when the last app-config it read says so, as it gates `accepts` on `voiceControl`.
 - **The shapes are shared** (`LiveSnapshot` in `@nokaru/shared`), with the bounds of `WorkoutSet`:
   reps 0–50, weight 0–2000, the unit enum, `setIndex` below 60.
 - **`setIndex` is a stable per-exercise key chosen by the app** (App 1), not the saved set's index.
