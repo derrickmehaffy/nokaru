@@ -40,8 +40,9 @@ export const NOT_SURE_FALLBACK = {
   dumbbells: { maxLb: 50 },
   bench: { adjustable: false },
   treadmill: { maxInclinePct: 12 },
-  // Not sure about safeties: no, so the back squat and bench press stay off until someone says so
-  rack: { safeties: false },
+  // Not sure about safeties: left unset, shown as "Not sure". Every safeties gate reads only
+  // `safeties: true`, so the back squat and bench press still ask the rack question first
+  rack: {},
   kettlebells: { maxLb: 35 },
   'calf-raise': { variants: ['standing', 'seated'] },
 } as const satisfies Record<AttrFamily, Record<string, unknown>>;
@@ -95,6 +96,7 @@ export function removeFamily(eq: EquipmentProfileValue, f: EquipmentFamily): Equ
 /** "Not sure" for one family: the preset's value for that attribute, else D10's. */
 function notSureAttrs(f: AttrFamily, from: PresetId | null): Loose {
   const key = Object.keys(NOT_SURE_FALLBACK[f])[0];
+  if (key === undefined) return {};
   const preset = presetAttrs(from, f);
   if (preset && preset[key] !== undefined) return { [key]: preset[key] };
   return clone(NOT_SURE_FALLBACK[f]) as Loose;
@@ -106,7 +108,7 @@ function notSureAttrs(f: AttrFamily, from: PresetId | null): Loose {
  *  - dumbbells: the heaviest pair in lb, rounded to 5 and clamped to 5–200;
  *  - bench: adjusts to upright (boolean);
  *  - treadmill: the highest incline in %, a whole number clamped to 0–30;
- *  - rack: safeties that catch the bar (boolean);
+ *  - rack: safeties that catch the bar (boolean; 'notSure' leaves it unset);
  *  - kettlebells: the heaviest in lb, as dumbbells (rounded to 5, 5–200);
  *  - calf raise: 'standing' | 'seated' | 'both';
  *  - 'notSure' (any family): the starting preset's value, else the D10 fallback.

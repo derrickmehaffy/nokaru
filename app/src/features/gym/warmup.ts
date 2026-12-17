@@ -89,24 +89,31 @@ export function stepsBetween(lo: number, hi: number, unit: WeightUnit, setup?: P
   return n;
 }
 
+/** A suggestion never below `floor` (a barbell lift's empty bar), nor that floor above the working weight. */
+const floored = (weight: number, working: number, floor: number) => Math.max(Math.min(floor, working), weight);
+
 /**
  * The warm-ups for a working weight: warm-up 1 always; warm-up 2 only when it lands at least
  * RAMP_MIN_STEPS steps above warm-up 1. No working weight yet (0): one warm-up with no weight.
+ * `floor`: the lightest a warm-up can be (a barbell lift's empty bar, QA 2 and the PM on #827).
+ * Warm-ups at or below the bar collapse into one empty-bar warm-up, and none at all when that
+ * would equal (or pass) the working weight: 45 lb working warms up with nothing, 65 with one 45.
  */
-export function warmupPlan(working: number, unit: WeightUnit, setup?: PlateSetup | null): WarmupPlan[] {
+export function warmupPlan(working: number, unit: WeightUnit, setup?: PlateSetup | null, floor = 0): WarmupPlan[] {
   const w = Number.isFinite(working) && working > 0 ? working : 0;
   if (w === 0) return [{ step: 1, weight: 0, reps: WARMUP_1_REPS }];
-  const w1 = snapWarmup(w * WARMUP_1_PCT, unit, setup);
-  const w2 = snapWarmup(w * WARMUP_2_PCT, unit, setup);
+  const w1 = floored(snapWarmup(w * WARMUP_1_PCT, unit, setup), w, floor);
+  const w2 = floored(snapWarmup(w * WARMUP_2_PCT, unit, setup), w, floor);
+  if (floor > 0 && w1 >= w) return [];
   const plan: WarmupPlan[] = [{ step: 1, weight: w1, reps: WARMUP_1_REPS }];
   if (stepsBetween(w1, w2, unit, setup) >= RAMP_MIN_STEPS) plan.push({ step: 2, weight: w2, reps: WARMUP_2_REPS });
   return plan;
 }
 
-/** A warm-up's suggested weight for `step` (warm-up 2's even when the ramp doesn't apply). */
-export function suggestedWarmupWeight(step: WarmupStep, working: number, unit: WeightUnit, setup?: PlateSetup | null): number {
+/** A warm-up's suggested weight for `step` (warm-up 2's even when the ramp doesn't apply), never below `floor`. */
+export function suggestedWarmupWeight(step: WarmupStep, working: number, unit: WeightUnit, setup?: PlateSetup | null, floor = 0): number {
   if (!(working > 0)) return 0;
-  return snapWarmup(working * (step === 2 ? WARMUP_2_PCT : WARMUP_1_PCT), unit, setup);
+  return floored(snapWarmup(working * (step === 2 ? WARMUP_2_PCT : WARMUP_1_PCT), unit, setup), working, floor);
 }
 
 /** A warm-up's numbers on its target: "45 × 8", or "8 reps" with no weight. */

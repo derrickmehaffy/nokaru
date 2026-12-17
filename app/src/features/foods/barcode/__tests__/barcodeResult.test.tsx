@@ -24,6 +24,10 @@ jest.mock('expo-network', () => ({
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
 
+// The first renderRouter loads (and, on CI's cold cache, transforms) expo-router's screens inside
+// the test: about 7 s on the Node 26 job (#828), past Jest's 5 s. Warm, the whole file takes ~3 s.
+jest.setTimeout(15_000);
+
 const TZ = 'America/Los_Angeles';
 const CODE = '4006381333931';
 let db: Db;

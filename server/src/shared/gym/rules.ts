@@ -90,6 +90,14 @@ export function setsFor({ planWeek, exercise, lighterWeek }: { planWeek: number;
 
 // --- 3. Progression hint -------------------------------------------------------------------------
 
+/** A lift's rep range (training-plans.md §6): `min` is the back-off line, `max` the add-weight line. */
+export interface RepRange {
+  min: number;
+  max: number;
+}
+/** The built-in plan's range: back off under 8, add weight at 12 on every set, build to 15 on a big jump. */
+export const DEFAULT_REP_RANGE: Readonly<RepRange> = Object.freeze({ min: 8, max: 12 });
+
 export interface LoggedSet {
   weight: number;
   unit: WeightUnit;
@@ -103,16 +111,16 @@ export interface LoggedSet {
 export type ProgressionHint =
   | { type: 'firstTime'; copyKey: 'lift.firstTime' }
   | { type: 'hold'; reason: 'noCompletedWorkingSets'; copyKey: 'hint.none' }
-  | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: 12; copyKey: 'hint.holdWeight' }
+  | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.holdWeight' }
   | { type: 'backOff'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.backOff' }
-  | { type: 'repsTo15'; nextWeight: number; unit: WeightUnit; targetReps: 15; copyKey: 'hint.repsTo15' }
+  | { type: 'repsTo15'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.repsTo15' }
   | { type: 'addWeight'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.addWeight' }
-  /** Assisted: every set reached 12, so take one step of help off. */
+  /** Assisted: every set reached the top of the range (12), so take one step of help off. */
   | { type: 'reduceAssist'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.reduceAssist' }
   /** Assisted: 12 on every set with no help left on the stack. */
   | { type: 'unassisted'; copyKey: 'hint.unassisted' }
   /** Bodyweight or band: not yet 12 on every set. No weight is ever suggested. */
-  | { type: 'repsTo12'; targetReps: 12; copyKey: 'hint.repsTo12' }
+  | { type: 'repsTo12'; targetReps: number; copyKey: 'hint.repsTo12' }
   /** Bodyweight or band: 12 on every set, so make the move a little harder. */
   | { type: 'harder'; copyKey: 'hint.harder' };
 
@@ -160,22 +168,27 @@ export function progressionHint({
   increment,
   previousTopWeight,
   load = 'external',
+  repRange = DEFAULT_REP_RANGE,
 }: {
   lastSessionSets: LoggedSet[] | null;
   increment: { value: number; unit: WeightUnit };
   previousTopWeight: { weight: number; unit: WeightUnit } | null;
   load?: ExerciseLoad;
+  /** training-plans.md §6: the rep range of the plan lift being started; the built-in 8–12 when absent. */
+  repRange?: RepRange;
   [extra: string]: unknown;
 }): ProgressionHint {
+  const { min, max } = repRange;
+  const high = Math.min(max + 3, 50);
   if (!lastSessionSets || lastSessionSets.length === 0) return { type: 'firstTime', copyKey: 'lift.firstTime' };
 
   const done = working(lastSessionSets);
   if (done.length === 0) return { type: 'hold', reason: 'noCompletedWorkingSets', copyKey: 'hint.none' };
 
   if (load === 'bodyweight' || load === 'band') {
-    return done.every((s) => (s.reps ?? 0) >= 12)
+    return done.every((s) => (s.reps ?? 0) >= max)
       ? { type: 'harder', copyKey: 'hint.harder' }
-      : { type: 'repsTo12', targetReps: 12, copyKey: 'hint.repsTo12' };
+      : { type: 'repsTo12', targetReps: max, copyKey: 'hint.repsTo12' };
   }
 
   const assisted = load === 'assisted';
@@ -190,12 +203,12 @@ export function progressionHint({
   if (previousTopWeight) {
     const previousKg = toKg(previousTopWeight.weight, previousTopWeight.unit);
     const harder = assisted ? topKg < previousKg - SAME_WEIGHT_KG : topKg > previousKg + SAME_WEIGHT_KG;
-    if (harder && reps.some((r) => r < 8)) {
+    if (harder && reps.some((r) => r < min)) {
       return { type: 'backOff', nextWeight: at(previousKg), unit, copyKey: 'hint.backOff' };
     }
   }
 
-  if (reps.every((r) => r >= 12)) {
+  if (reps.every((r) => r >= max)) {
     const incrementKg = toKg(increment.value, increment.unit);
     if (assisted) {
       const nextKg = topKg - incrementKg;
@@ -204,13 +217,13 @@ export function progressionHint({
       return { type: 'reduceAssist', nextWeight: at(nextKg), unit, copyKey: 'hint.reduceAssist' };
     }
     // Exactly 10% is not "more than 10%" (A9)
-    if (incrementKg / topKg > 0.1 + EPS && reps.some((r) => r < 15)) {
-      return { type: 'repsTo15', nextWeight: at(topKg), unit, targetReps: 15, copyKey: 'hint.repsTo15' };
+    if (incrementKg / topKg > 0.1 + EPS && reps.some((r) => r < high)) {
+      return { type: 'repsTo15', nextWeight: at(topKg), unit, targetReps: high, copyKey: 'hint.repsTo15' };
     }
     return { type: 'addWeight', nextWeight: at(topKg + incrementKg), unit, copyKey: 'hint.addWeight' };
   }
 
-  return { type: 'hold', nextWeight: at(topKg), unit, targetReps: 12, copyKey: 'hint.holdWeight' };
+  return { type: 'hold', nextWeight: at(topKg), unit, targetReps: max, copyKey: 'hint.holdWeight' };
 }
 
 // --- 4. Incline-walk progression -----------------------------------------------------------------
@@ -329,10 +342,15 @@ export function inclineStep({
 export interface OffPlanFields {
   repeatOf?: string | null;
   routineId?: string | null;
+  /** training-plans.md §5: set on a session done on a custom plan. */
+  planId?: string | null;
 }
 
-/** gym-repeats.md §1: a plan session has neither `repeatOf` nor `routineId`. */
-export const isPlanSession = (s: OffPlanFields): boolean => (s.repeatOf ?? null) === null && (s.routineId ?? null) === null;
+/**
+ * gym-repeats.md §1, training-plans.md §5: a built-in plan session has no `repeatOf`, no
+ * `routineId` and no `planId`. A custom-plan session is off the built-in plan, as a repeat is.
+ */
+export const isPlanSession = (s: OffPlanFields): boolean => (s.repeatOf ?? null) === null && (s.routineId ?? null) === null && (s.planId ?? null) === null;
 
 /** gym-repeats.md §5: what a session is, for labels. */
 export const sessionKind = (s: OffPlanFields): 'plan' | 'repeat' | 'routine' => ((s.routineId ?? null) !== null ? 'routine' : (s.repeatOf ?? null) !== null ? 'repeat' : 'plan');
