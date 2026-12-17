@@ -83,6 +83,15 @@ describe('the rules (areas.ts)', () => {
     expect(presetLevels('read_write_all', TABLE, { ...START, gym: 'write' }).gym).toBe('read');
   });
 
+  it('no preset raises an area whose presetHighest is none, such as My foods (mcp-food-tools.md §1)', () => {
+    const FOODS: AreaRow = { id: 'foods', label: 'My foods', highest: 'write', presetHighest: 'none', health: false, readLine: 'See your foods.', writeLine: 'Add and change your foods.' };
+    const table = [...TABLE, FOODS];
+    expect(presetLevels('read_only', table, START).foods).toBe('none');
+    expect(presetLevels('read_write_all', table, START).foods).toBe('none');
+    // Set by hand, it's a custom choice: neither preset matches
+    expect(currentOption({ ...presetLevels('read_only', table, START), foods: 'read' }, table)).toBe('custom');
+  });
+
   it('the current option matches a preset exactly, else custom', () => {
     expect(currentOption(START, TABLE)).toBe('read_only');
     expect(currentOption({ ...START, health_connect: 'read' }, TABLE)).toBe('read_only');
