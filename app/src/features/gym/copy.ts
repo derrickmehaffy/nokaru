@@ -837,6 +837,23 @@ export const copy = {
   'edit.open': 'Edit sets',
   // App copy, new for sign-off
   'edit.open.hint': 'Change the weights, reps and sets you logged',
+  // App copy, new for sign-off: the session review's card when a save was refused because the
+  // sets changed since Edit sets opened (gym.md workout-sessions setsRev): Claude or another phone
+  'edit.stale.title': 'Your edit wasn’t saved',
+  // App copy, new for sign-off
+  'edit.stale.body': 'This workout’s sets changed after you opened Edit sets, so your changes from {time} weren’t saved. It now shows the newer sets.',
+  // App copy, new for sign-off
+  'edit.stale.review.hint': 'Opens Edit sets on the newer sets, to make your changes again',
+  // App copy, new for sign-off
+  'edit.stale.keep': 'Keep mine',
+  // App copy, new for sign-off
+  'edit.stale.keep.hint': 'Replaces the newer sets with the ones you saved',
+  // App copy, new for sign-off
+  'edit.stale.dismiss': 'Dismiss',
+  // App copy, new for sign-off
+  'edit.stale.dismiss.hint': 'Keeps the newer sets and forgets your changes',
+  // App copy, new for sign-off
+  'edit.stale.failed': 'That didn’t go through. Try again.',
   // App copy, new for sign-off: the edit's header.
   'edit.title': 'Edit sets',
   // App copy, new for sign-off: pinned at the bottom.

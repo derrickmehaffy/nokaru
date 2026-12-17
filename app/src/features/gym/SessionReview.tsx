@@ -40,6 +40,7 @@ import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime
 import { setSessionEffort } from './sessionEffort';
 import { SessionEdit } from './SessionEdit';
 import { SessionMusclesCard } from './SessionMuscles';
+import { StaleEditCard } from './StaleEditCard';
 import { GymButton } from './ui';
 
 /**
@@ -122,6 +123,9 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           </Text>
           {row.enrichment && hasNumbers(row.enrichment) ? <EnrichmentLine e={localEnrichment(row.enrichment)} units={units} /> : null}
         </View>
+
+        {/* An Edit sets save refused because the sets changed since (staleEdits.ts): never written over */}
+        {finished && !r.walkOnly ? <StaleEditCard db={db} row={row} tz={tz} h24={h24} onEdit={() => setEditing(true)} /> : null}
 
         {/* Just finished: the one line on why before Health Connect's sheet; never from History */}
         {onDone && finished ? <WorkoutReadsAsk onAsked={() => setAsked((n) => n + 1)} /> : null}
