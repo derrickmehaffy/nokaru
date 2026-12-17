@@ -1,6 +1,6 @@
 /**
  * GET /api/links/open-in-app (src/api/links): the API's own address for the website's open-in-app
- * page, which auth flows send a browser to. And the website isn't a trusted origin on its own.
+ * page, which auth flows send a browser to; and the origins Better Auth trusts.
  */
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -48,18 +48,16 @@ describe('GET /api/links/open-in-app', () => {
   });
 });
 
-describe('the website isn’t a trusted origin for cookie requests', () => {
-  it('a cookie POST from https://nokaru.app is refused (INVALID_ORIGIN); from the server’s own origin it isn’t', async () => {
+describe('trusted origins are the server’s own and TRUSTED_ORIGINS', () => {
+  it('a cookie request from an origin that isn’t listed is refused (INVALID_ORIGIN); from the server’s own it isn’t', async () => {
     const user = await createUser({ role: 'Member' });
     const signIn = (from: string) =>
       request().post('/api/auth/sign-in/email').set('Cookie', 'strapi.session_token=x').set('Origin', from).send({ email: user.email, password: TEST_PASSWORD });
-    const site = await signIn('https://nokaru.app');
-    expect(site.status).toBe(403);
-    expect(site.body).toMatchObject({ code: 'INVALID_ORIGIN' });
-    for (const other of ['https://nokaru.app.evil.example.test', 'http://nokaru.app', 'https://www.nokaru.app']) {
-      expect((await signIn(other)).status).toBe(403);
+    for (const other of ['https://elsewhere.example.test', 'https://nokaru.app', 'http://nokaru.app', 'https://www.nokaru.app', 'https://nokaru.app.example.test']) {
+      const res = await signIn(other);
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ code: 'INVALID_ORIGIN' });
     }
-    const own = await signIn(origin());
-    expect(own.status).not.toBe(403);
+    expect((await signIn(origin())).status).not.toBe(403);
   });
 });
