@@ -43,8 +43,10 @@ plus at least one of `reps` and `weight` (`unit` optional). `remove_past_set` ta
 - a plate-loaded machine: the total with the sled when the sled is known, plates only when it isn't.
 
 `unit` defaults to the unit of the neighbouring set (the set that `set` points at, else the
-exercise's last). A weight and unit are stored as sent. Nothing is converted, as with a set's own
-unit in the app.
+exercise's last). A sent weight is stored as sent, in the unit sent (or the neighbour's), as
+with a set's own unit in the app. When `add_past_set` gets a `unit` but no `weight`, the
+neighbouring set's weight is converted into that unit; `update_past_set` does the same when only
+`unit` changes.
 
 ## 2. What is written
 
@@ -127,7 +129,7 @@ before the cutoff. A test runs the migration after an edit and checks nothing ch
     - `entryClientId` = the call's `clientId`;
     - `snapshot` = `{ sets }` as they were before (private, kept 30 days);
     - `entryUpdatedAt` = the session's `updatedAt` after.
-  - The row is not in "Recent changes by Claude" yet: `GET /api/mcp/changes` lists only the types an
+  - The row is not in "Recent changes by Claude" yet: `GET /api/me/claude-changes` lists only the types an
     app asks for, and none asks for this one. App undo is a follow-up. Until then `POST …/undo`
     answers `not_found`, and the user fixes it in Edit sets.
 - **The same `clientId` again:**
