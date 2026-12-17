@@ -97,7 +97,7 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
 
   const { planWeek } = weekOf(draft.sequenceNo);
   const headerText =
-    planWeek === 1
+    planWeek === 1 && !draft.plan
       ? copy['gym.header.week1']
       : sessionTitle(draft);
   const n = possibleSlots(draft).length + liveAdded(draft).length;

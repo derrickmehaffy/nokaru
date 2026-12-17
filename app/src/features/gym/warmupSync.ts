@@ -18,7 +18,8 @@
  * A lift whose warm-up was removed or made a working set (⋯, `warmupsFixed`) is left alone: no row
  * comes back and none is taken away.
  */
-import { exerciseInfo, liftInfo, type SlotId } from './library';
+import { liftInfo, type SlotId } from './library';
+import { dayExercise } from './planDraft';
 import { activeSlot, parseWeight, possibleSlots, slotOrder, type DraftSet, type GymDraft, type SlotDraft } from './draft';
 import type { PlateSetup } from './plates';
 import { warmupPlan, type WarmupPlan } from './warmup';
@@ -83,7 +84,7 @@ export function syncWarmups(
     const x = d.exercises[slot];
     // A warm-up removed or made a working set (⋯): the lift's rows stay as the user left them.
     if (x.exercise === null || x.warmupsFixed) continue;
-    const wants = opts.mode === 'auto' && (exerciseInfo(slot)?.warmupSet === true || slot === first);
+    const wants = opts.mode === 'auto' && (dayExercise(d, slot)?.warmupSet === true || slot === first);
     const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, opts.platesOf?.(slot) ?? null, emptyBarWeight(x.exercise, x.unit)) : [];
     const sets = reconcileWarmups(x.sets, plan);
     if (sets === x.sets) continue;

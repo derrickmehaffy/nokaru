@@ -51,6 +51,15 @@ export interface SessionDraftInput {
    * a later edit's PUT leaves it out, which keeps it on the server.
    */
   slots?: SlotOutcome[];
+  /**
+   * A custom training plan's session (training-plans.md §5): the plan's documentId, the day's key,
+   * the plan's revision and week, all four or none. Absent on a built-in plan session. Stored on this
+   * phone always; sent only with `trainingPlans` (sync.ts FLAGGED_FIELDS).
+   */
+  planId?: string;
+  planDay?: string;
+  planRevision?: number;
+  planWeekNo?: number;
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
@@ -93,7 +102,7 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   // A session with no gym keeps the phase 1 body: gymId is sent only when there is one.
   if (payload.gymId == null) delete payload.gymId;
   // A plan session keeps its body too: no repeat or routine keys, not even null.
-  for (const k of ['repeatOf', 'routineId', 'routineName'] as const) if (payload[k] == null) delete payload[k];
+  for (const k of ['repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo'] as const) if (payload[k] == null) delete payload[k];
   const issues = validateInput('workout_sessions', payload, 'create');
   if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid workout session', issues });
   db.transaction((tx) => {
