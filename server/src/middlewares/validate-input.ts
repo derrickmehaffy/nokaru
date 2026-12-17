@@ -6,6 +6,7 @@ import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window
 import { acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
 import { plainText } from '../services/off';
 
 /** The shared contract schema of each per-user type's input. */
@@ -25,6 +26,8 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::my-food.my-food': MyFoodInput,
   'api::activity-session.activity-session': ActivitySessionInput,
   'api::user-recipe.user-recipe': UserRecipeInput,
+  // training-plans.md §2: the plain fields; the whole-plan rules are planIssues, below
+  'api::training-plan.training-plan': TrainingPlanFieldsSchema,
 };
 
 const MY_FOOD = 'api::my-food.my-food';
@@ -69,6 +72,15 @@ const clearEasedWarmups = (row: Record<string, unknown>) => {
 };
 /** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
 const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
+const PLAN = 'api::training-plan.training-plan';
+/** training-plans.md §2: the fields the whole-plan rules read, on a create or a PUT merged with the stored row. */
+const PLAN_RULE_FIELDS = ['source', 'templateId', 'weekdays', ...PLAN_CONTENT_FIELDS] as const;
+/** training-plans.md §2: the whole-plan rules' 400, naming the fields only. */
+const checkPlan = (plan: Record<string, unknown>) => {
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const issues = planIssues({ ...plan, lighterWeeks: list(plan.lighterWeeks), weekSets: list(plan.weekSets), days: list(plan.days), templateId: plan.templateId ?? null } as never);
+  if (issues.length > 0) throw new errors.ValidationError('Invalid input', { issues: issues.map((i) => ({ ...i, code: 'custom' })) });
+};
 /** gym-repeats.md §1: the first rule a session's repeat fields break, as its 400. Messages name the field only. */
 const checkSessionRepeat = (row: Record<string, unknown>) => {
   const [issue] = sessionRepeatIssues(row);
@@ -438,6 +450,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === SLEEP) checkSleep(created);
       if (config.uid === BODY) checkBody(created);
       if (config.uid === SESSION) checkSessionRepeat(created);
+      if (config.uid === PLAN) checkPlan(created);
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
@@ -522,6 +535,13 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === ACTIVITY && ACTIVITY_RULE_FIELDS.some((key) => sent.has(key))) {
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
         if (stored) failIssues(activityIssues({ ...stored, ...kept }));
+      }
+      // training-plans.md §2: the whole-plan rules on the plan as it will be stored, on every PUT
+      // (Security on #833), so a PUT of one field (templateId, weeks) can't break the pair, the keys
+      // or the day cap
+      if (config.uid === PLAN) {
+        const stored = await ownRow(ctx, [...PLAN_RULE_FIELDS]);
+        if (stored) checkPlan({ ...stored, ...kept });
       }
       // gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored. A PUT
       // that omits them keeps them (and doesn't reach this check)

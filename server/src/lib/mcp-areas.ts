@@ -92,6 +92,8 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   'api::body-measurement.body-measurement': 'body',
   // gym.md "Kept lifts": the gym area (get_gym lists them, read-only)
   'api::kept-lift.kept-lift': 'gym',
+  // training-plans.md §2, §8: the gym area (get_gym's active plan, read-only)
+  'api::training-plan.training-plan': 'gym',
   // mcp-live-gym.md §2–§3: the gym area, at write on the main connector (levelNeededFor)
   [LIVE_SESSION]: 'gym',
   [LIVE_COMMAND]: 'gym',

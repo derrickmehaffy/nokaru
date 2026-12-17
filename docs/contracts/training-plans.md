@@ -120,8 +120,9 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 - **One active plan:**
   - A create or `PUT` that sets `active: true` sets `active: false` on the owner's other live active
     plans, in the same transaction, under the owner's lock (`owner-lock.ts`, as kept lifts).
-  - Those plans are changed **through the Document Service**, so their `updatedAt` moves and every
-    device pulls them.
+  - Those plans are changed in **one UPDATE that moves their `updatedAt`**, as the default gym is
+    (document/gym-default.ts), so every device pulls them. (Not through the Document Service: that
+    would run this rule again, under the lock it holds.)
   - Tested on SQLite and Postgres: parallel activations leave exactly one active.
   - An offline phone's later `active: true` wins when it syncs (the last write wins, as every
     sync.md field).
@@ -316,7 +317,7 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
    numbering ignores them.
 4. **`revision`:** defined by content (§3), so `name` and `active` don't make every session read "plan
    changed".
-5. **Deactivated siblings** go through the Document Service, so other devices see the change.
+5. **Deactivated siblings** get a new `updatedAt`, so other devices pull the change.
 6. **The connector:** user-text names in `userPlanName` and `userDayName`, never `name`. Lift notes
    stay off. `get_next_session` never reveals an open session.
 7. **Validation:** `planId` and `planDay` shapes are checked, `exerciseId` with `isPlanLift` on the

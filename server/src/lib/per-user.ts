@@ -18,6 +18,8 @@ export const PER_USER_UIDS = [
   'api::body-measurement.body-measurement',
   // gym.md "Kept lifts" (1.9): lifts the user keeps for later sessions
   'api::kept-lift.kept-lift',
+  // training-plans.md §2: the user's own plans, built on the web
+  'api::training-plan.training-plan',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];
