@@ -10,6 +10,7 @@ import { gymEditTools } from '../../src/mcp-tools/gym-edit';
 import { localDateOf } from '../../src/shared/dates';
 import { callTool, errorOf, issueGrant, okOf, q, seedUser, shift, type McpUser } from '../helpers/mcp';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { inProcessLocks } from '../helpers/locks';
 import { as } from '../helpers/users';
 
 const SESSION = 'api::workout-session.workout-session';
@@ -251,4 +252,56 @@ it('the dumbbell halving never touches a set added here: it ran once, and its ma
   okOf(await call('add_past_set', { sessionId: s.documentId, exercise: 'db-shoulder-press', set: 1, reps: 8, weight: 6 }));
   expect(await halveTwoDumbbellWeights(getStrapi(), new Date(), cutoff)).toEqual({ ran: false, reason: 'already_done' });
   expect((await stored(s.id)).sets.map((x) => x.weight)).toEqual([6, 5.5, 5.5]);
+});
+
+// Follow-ups from QA 3 and Security on #826: the clientId guards one at a time (M7, M8), the heart
+// rate in answers (M9), and an edit racing the app's heart-rate patch on the same session
+describe('follow-ups from #826', () => {
+  it('M7: the same user reusing a clientId on another session is refused, nothing written there', async () => {
+    const first = await session(alice.id);
+    const second = await session(alice.id);
+    const clientId = randomUUID();
+    okOf(await callTool(token, 'add_past_set', { clientId, sessionId: first.documentId, exercise: 'barbell-bench-press', reps: 6 }));
+    expect(errorOf(await callTool(token, 'add_past_set', { clientId, sessionId: second.documentId, exercise: 'barbell-bench-press', reps: 6 }))).toBe('That clientId was already used. Send a new one; nothing was saved.');
+    expect(bench((await stored(second.id)).sets)).toHaveLength(3);
+  });
+
+  it('M8: another grant of the same user reusing a clientId is refused, nothing written', async () => {
+    const s = await session(alice.id);
+    const other = (await issueGrant(alice, { gym: 'write' })).raw;
+    const clientId = randomUUID();
+    okOf(await callTool(token, 'add_past_set', { clientId, sessionId: s.documentId, exercise: 'barbell-bench-press', reps: 6 }));
+    expect(errorOf(await callTool(other, 'add_past_set', { clientId, sessionId: s.documentId, exercise: 'barbell-bench-press', reps: 6 }))).toBe('That clientId was already used. Send a new one; nothing was saved.');
+    expect(bench((await stored(s.id)).sets)).toHaveLength(4);
+  });
+
+  it('M9: an answer carries heart rate only with Health Connect shared; the stored heart rate is kept either way', async () => {
+    const s = await session(alice.id);
+    const without = okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'barbell-bench-press', set: 2, reps: 10 }));
+    expect(without.exercise.sets.map((x: { hr: unknown }) => x.hr)).toEqual([null, null, null]);
+    expect((await stored(s.id)).sets[1].hr).toEqual({ avg: 101, max: 121, recoveryDrop: 13 });
+    const g = await issueGrant(alice, { gym: 'write', health_connect: 'read' });
+    await q('plugin::end-users-mcp.mcp-grant').update({ where: { id: g.grantId }, data: { includeHealthConnect: true } });
+    const shared = okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'barbell-bench-press', set: 2, reps: 11 }, g.raw));
+    expect(shared.exercise.sets[1].hr).toEqual({ avg: 101, max: 121, recoveryDrop: 13 });
+  });
+
+  describe('racing the app on one session (Security on #826), with only the database lock', () => {
+    beforeAll(() => inProcessLocks(false));
+    afterAll(() => inProcessLocks(true));
+
+    it('an edit and the app’s heart-rate patch to the same set both land, in either order', async () => {
+      for (let i = 0; i < 4; i += 1) {
+        const s = await session(alice.id);
+        const hr = { avg: 110 + i, max: 130 + i, recoveryDrop: 20 };
+        const [edit, patch] = await Promise.all([
+          call('update_past_set', { sessionId: s.documentId, exercise: 'barbell-bench-press', set: 2, reps: 12 }),
+          request().put(`/api/workout-sessions/${s.documentId}`).set(as(alice.token)).send({ data: { setHeartRates: [{ exerciseId: 'chest-press', setIndex: 2, hr }] } }),
+        ]);
+        okOf(edit);
+        expect(patch.status).toBe(200);
+        expect((await stored(s.id)).sets[2]).toMatchObject({ setIndex: 2, reps: 12, hr });
+      }
+    });
+  });
 });
