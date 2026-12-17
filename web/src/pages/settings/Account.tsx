@@ -48,6 +48,9 @@ export function AccountPage() {
         <Section title="Done in the phone app" sub="These need the checks the phone app does, so they’re there: Settings › Account.">
           <ul className="set-phone-list">
             <li>
+              <Icon name="phone" size={18} /> Change your name
+            </li>
+            <li>
               <Icon name="phone" size={18} /> Change your password
             </li>
             <li>
