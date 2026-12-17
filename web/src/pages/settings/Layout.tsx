@@ -51,7 +51,7 @@ function useSections(): { title: string; items: SectionLink[] }[] {
         cfg.liftLibrary === true ? { key: 'added-lifts', to: '/settings/added-lifts', label: addedLiftsCopy.title, sub: addedLiftsCopy.rowSub(kept.length), icon: 'plus' } : null,
       ],
     },
-    { title: 'Connections', items: [{ key: 'claude', to: '/settings/claude', label: 'Claude', sub: 'Connected apps and data sharing', icon: 'link' }] },
+    { title: 'Connections', items: [{ key: 'claude', to: '/settings/claude', label: 'Claude', sub: 'How to connect Claude', icon: 'link' }] },
     { title: 'Account', items: [{ key: 'account', to: '/settings/account', label: 'Account', sub: me ? me.user.email : 'Email and sign out', icon: 'logout' }] },
   ];
   return groups.map((g) => ({ title: g.title, items: g.items.filter((x): x is SectionLink => x !== null) }));
