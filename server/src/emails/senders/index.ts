@@ -19,7 +19,7 @@
  */
 import type { Core } from '@strapi/strapi';
 
-import { OPEN_IN_APP_URL } from '../../lib/site';
+import { OPEN_IN_APP_PATH } from '../../lib/site';
 import { nokaruEmailTemplates } from '../templates';
 
 export const APP_NAME = 'Nokaru';
@@ -82,7 +82,7 @@ export const withOpenInAppCallback = (url: unknown): unknown => {
   try {
     const link = new URL(url);
     if (!link.pathname.endsWith('/verify-email')) return url;
-    link.searchParams.set('callbackURL', OPEN_IN_APP_URL);
+    link.searchParams.set('callbackURL', OPEN_IN_APP_PATH);
     return link.toString();
   } catch {
     return url;

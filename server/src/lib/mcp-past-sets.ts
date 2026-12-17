@@ -1,0 +1,373 @@
+import type { Core } from '@strapi/strapi';
+
+import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
+import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
+import { localDateOf } from '../shared/dates';
+import { implausibleSet } from '../shared/gym/live';
+import { LocalDate, MAX_SETS, WorkoutSet } from '../shared/schemas';
+import { allows, connectorOf, effectiveAreas, type Areas } from './mcp-areas';
+import { libraryName } from './mcp-live';
+import { MAX_DAYS_BACK, timezoneOf } from './mcp-write';
+import { acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
+
+/**
+ * Editing a finished gym session's sets through the connector (docs/contracts/mcp-past-sets.md):
+ * `add_past_set`, `update_past_set` and `remove_past_set`, the app's History › Edit sets on one set
+ * at a time. Each one, for the grant's own user only:
+ * 1. finds the session (by `documentId`, or the one session on a date), the caller's own, live,
+ *    finished and at most 30 days back; anything else is the one "No such session.";
+ * 2. under the session's arrays lock (the app's PUT of `sets` and its heart-rate patches take the
+ *    same one) and the user's edit lock, in one transaction: answers a repeated `clientId`, applies
+ *    the edit to the stored `sets` as the app's `editedSets` does, checks the result with the shared
+ *    schema, writes it through the Document Service (so `updatedAt` moves and phones pull it) and
+ *    writes the change row (`type: workout_set`, the sets before as its snapshot).
+ * Unlikely numbers, and every remove, answer `needs_confirmation` and write nothing.
+ */
+
+const SESSION = 'api::workout-session.workout-session';
+const CHANGE = 'api::mcp-change.mcp-change';
+const CHANGE_TYPE = 'workout_set';
+
+export const NO_SUCH_SESSION = 'No such session.';
+const TAKEN = 'That clientId was already used. Send a new one; nothing was saved.';
+const notAllowed = () => new ToolError('Not allowed: this connection can’t change workouts. The user can allow it in the app, under Settings › Claude access.', 'not_allowed');
+
+type Unit = 'lb' | 'kg';
+/** A stored set, as the shared schema reads it. */
+export type PastSet = WorkoutSet;
+
+export interface PastSetTarget {
+  clientId: string;
+  sessionId?: string;
+  date?: string;
+  /** The lift done, as list_workouts shows it: `swapId`, else `exerciseId`. */
+  exercise: string;
+  confirm?: boolean;
+}
+export interface AddPastSetInput extends PastSetTarget {
+  /** 1-based among the exercise's sets of the same kind; absent: after the last. */
+  set?: number;
+  warmup?: boolean;
+  reps: number;
+  weight?: number;
+  unit?: Unit;
+}
+export interface UpdatePastSetInput extends PastSetTarget {
+  set: number;
+  warmup?: boolean;
+  reps?: number;
+  weight?: number;
+  unit?: Unit;
+}
+export interface RemovePastSetInput extends PastSetTarget {
+  set: number;
+  warmup?: boolean;
+}
+
+/** What each tool answers; the tool turns `sets` into list_workouts' exercise shape. */
+export interface PastSetAnswer {
+  say: string;
+  status: 'saved' | 'needs_confirmation';
+  sessionId: string;
+  date: string;
+  /** The exercise edited (the lift done). */
+  exercise: string;
+  /** Its sets as stored now (after the edit, or as they are when nothing was written), in order. */
+  sets: PastSet[];
+}
+
+export interface PastSetWriters {
+  addPastSet(input: AddPastSetInput): Promise<PastSetAnswer>;
+  updatePastSet(input: UpdatePastSetInput): Promise<PastSetAnswer>;
+  removePastSet(input: RemovePastSetInput): Promise<PastSetAnswer>;
+}
+
+/** Which writer each tool gets: only its own. */
+export const PAST_SET_TOOL_WRITERS = {
+  add_past_set: 'addPastSet',
+  update_past_set: 'updatePastSet',
+  remove_past_set: 'removePastSet',
+} as const satisfies Record<string, keyof PastSetWriters>;
+type PastSetTool = keyof typeof PAST_SET_TOOL_WRITERS;
+
+// ——— Words: the library's names, never the user's text ———
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+const objectName = (id: string) => {
+  const name = libraryName(id);
+  return name ? lowerFirst(name) : 'this exercise';
+};
+const unitWord = (unit: Unit, n: number) => (unit === 'lb' ? (n === 1 ? 'pound' : 'pounds') : n === 1 ? 'kilogram' : 'kilograms');
+const numText = (n: number) => String(Math.round(n * 100) / 100);
+const setPhrase = (reps: number | null, weight: number, unit: Unit) => {
+  const r = reps === null ? 'not done' : `${reps}`;
+  return weight > 0 ? `${r} at ${numText(weight)} ${unitWord(unit, weight)}` : reps === null ? r : `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
+};
+const setName = (warmup: boolean, n: number) => (warmup ? `warm-up ${n}` : `set ${n}`);
+
+// ——— The edit, on the stored array (the app's editedSets) ———
+
+const doneIdOf = (s: PastSet) => s.swapId ?? s.exerciseId;
+const toUnit = (weight: number, from: Unit, to: Unit) => (from === to ? weight : from === 'kg' ? weight / 0.45359237 : weight * 0.45359237);
+
+/** The exercise's sets of one kind (working, or warm-ups), in the order list_workouts lists them. */
+const ofKind = (sets: readonly PastSet[], exercise: string, warmup: boolean) =>
+  sets.filter((s) => doneIdOf(s) === exercise && s.warmup === warmup).sort((a, b) => a.setIndex - b.setIndex);
+const exerciseSets = (sets: readonly PastSet[], exercise: string) => sets.filter((s) => doneIdOf(s) === exercise).sort((a, b) => a.setIndex - b.setIndex);
+
+/** The nearest other set of the same kind (above, else below): the weight an entry is checked against. */
+const referenceOf = (kind: readonly PastSet[], at: number): PastSet | null => kind[at - 1] ?? kind[at] ?? null;
+
+/** `log_set`'s check (mcp-past-sets.md §3), against `ref` converted to `unit`; reps only without one. */
+const unlikely = (reps: number, weight: number, unit: Unit, ref: PastSet | null) =>
+  implausibleSet({ reps, weight, plannedWeight: ref ? toUnit(ref.weight, ref.unit, unit) : 0 }) !== null;
+
+/** Parses the stored sets; a row whose sets don't all parse can't be edited safely (SEC-035). */
+function storedSets(raw: unknown): PastSet[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PastSet[] = [];
+  for (const item of raw) {
+    const parsed = WorkoutSet.safeParse(item);
+    if (!parsed.success) throw new ToolError('This session can’t be edited here. Edit it in the app. Nothing was saved.');
+    // Keep the stored object as it is (a key the schema doesn't know stays), with the parsed fields
+    out.push({ ...(item as object), ...parsed.data } as PastSet);
+  }
+  return out;
+}
+
+/** The whole new array, checked as the app's PUT is (WorkoutSet, at most MAX_SETS). */
+function checked(sets: PastSet[]): PastSet[] {
+  if (sets.length > MAX_SETS) throw new ToolError(`A session holds at most ${MAX_SETS} sets. Nothing was saved.`);
+  for (const s of sets) if (!WorkoutSet.safeParse(s).success) throw new ToolError('That set isn’t valid. Nothing was saved.');
+  return sets;
+}
+
+type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date };
+
+type Plan =
+  | { kind: 'ask'; say: string }
+  | { kind: 'write'; sets: PastSet[]; say: string }
+  | { kind: 'refuse'; message: string };
+
+function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan {
+  const warmup = input.warmup === true;
+  const all = exerciseSets(sets, input.exercise);
+  if (all.length === 0) return { kind: 'refuse', message: 'That session has no such exercise. Nothing was saved.' };
+  const kind = ofKind(sets, input.exercise, warmup);
+  const position = input.set ?? kind.length + 1;
+  if (!Number.isInteger(position) || position < 1 || position > kind.length + 1) return { kind: 'refuse', message: `There’s no ${setName(warmup, position)} to add before. Nothing was saved.` };
+  const before = kind[position - 1] ?? null;
+  // The neighbouring set: its slot, swap, unit and weight are the new set's defaults
+  const near = before ?? kind[kind.length - 1] ?? all[all.length - 1];
+  const unit = input.unit ?? near.unit;
+  const weight = input.weight ?? toUnit(near.weight, near.unit, unit);
+  if (input.confirm !== true && unlikely(input.reps, weight, unit, referenceOf(kind, position - 1))) {
+    return { kind: 'ask', say: `Add ${setName(warmup, position)} to ${objectName(input.exercise)} with ${setPhrase(input.reps, weight, unit)}? Ask the user, then call again with confirm.` };
+  }
+  // Where it goes: before the set at `position`; a warm-up added last goes before the working sets
+  // that follow the warm-ups (warm-ups come first, as the app lists them); a working set added last
+  // goes after everything
+  const lastOfKind = kind[kind.length - 1];
+  const insertBefore = before ?? (warmup ? (all.find((s) => !s.warmup && s.setIndex > (lastOfKind?.setIndex ?? -1)) ?? null) : null);
+  const slot = insertBefore?.exerciseId ?? near.exerciseId;
+  let setIndex: number;
+  let shifted = sets;
+  if (insertBefore) {
+    // It takes that set's index, and every set of the slot at or above it moves up one
+    setIndex = insertBefore.setIndex;
+    shifted = sets.map((s) => (s.exerciseId === slot && s.setIndex >= setIndex ? { ...s, setIndex: s.setIndex + 1 } : s));
+  } else {
+    setIndex = Math.max(...sets.filter((s) => s.exerciseId === slot).map((s) => s.setIndex)) + 1;
+  }
+  if (shifted.some((s) => s.setIndex > MAX_SETS - 1) || setIndex > MAX_SETS - 1) return { kind: 'refuse', message: 'That exercise already has as many sets as a session can hold. Nothing was saved.' };
+  const made: PastSet = {
+    exerciseId: slot,
+    ...(near.swapId ? { swapId: near.swapId } : {}),
+    setIndex,
+    warmup,
+    weight: Math.round(weight * 100) / 100,
+    unit,
+    reps: input.reps,
+    done: true,
+    doneAt: endedAt,
+    hr: null,
+  } as PastSet;
+  // In the array where the app would show it: before the set it goes before, else after the exercise's last
+  const anchor = insertBefore ? sets.indexOf(insertBefore) : sets.indexOf(all[all.length - 1]) + 1;
+  const out = [...shifted.slice(0, anchor), made, ...shifted.slice(anchor)];
+  return { kind: 'write', sets: checked(out), say: `Added ${setName(warmup, position)} to ${objectName(input.exercise)}: ${setPhrase(made.reps, made.weight, unit)}.` };
+}
+
+/** The set `n` of its kind, or a refusal. */
+function pick(sets: PastSet[], input: { exercise: string; set: number; warmup?: boolean }): { target: PastSet; kind: PastSet[]; at: number } | { message: string } {
+  const warmup = input.warmup === true;
+  if (exerciseSets(sets, input.exercise).length === 0) return { message: 'That session has no such exercise. Nothing was saved.' };
+  const kind = ofKind(sets, input.exercise, warmup);
+  const at = input.set - 1;
+  if (!Number.isInteger(input.set) || at < 0 || at >= kind.length) return { message: `That exercise has no ${setName(warmup, input.set)} in that session. Nothing was saved.` };
+  return { target: kind[at], kind, at };
+}
+
+function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string): Plan {
+  if (input.reps === undefined && input.weight === undefined) return { kind: 'refuse', message: 'Send reps, weight or both. Nothing was saved.' };
+  const found = pick(sets, input);
+  if ('message' in found) return { kind: 'refuse', message: found.message };
+  const { target, kind, at } = found;
+  const unit = input.unit ?? target.unit;
+  const weight = input.weight ?? toUnit(target.weight, target.unit, unit);
+  const reps = input.reps ?? target.reps;
+  const name = setName(target.warmup, input.set);
+  // A new weight is checked against the nearest other set of its kind; without one, only the reps
+  const ref = input.weight === undefined ? null : referenceOf(kind.filter((s) => s !== target), at);
+  if (input.confirm !== true && reps !== null && unlikely(reps, weight, unit, ref)) {
+    return { kind: 'ask', say: `Change ${name} of ${objectName(input.exercise)} to ${setPhrase(reps, weight, unit)}? Ask the user, then call again with confirm.` };
+  }
+  const changed: PastSet = { ...target, weight: Math.round(weight * 100) / 100, unit };
+  if (input.reps !== undefined) {
+    changed.reps = input.reps;
+    // Reps on a set that wasn't done tick it, as the edit's done toggle does
+    if (!target.done) Object.assign(changed, { done: true, doneAt: endedAt });
+  }
+  const out = sets.map((s) => (s === target ? changed : s));
+  return { kind: 'write', sets: checked(out), say: `Changed ${name} of ${objectName(input.exercise)} to ${setPhrase(changed.reps, changed.weight, unit)}.` };
+}
+
+function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
+  const found = pick(sets, input);
+  if ('message' in found) return { kind: 'refuse', message: found.message };
+  const { target } = found;
+  const name = setName(target.warmup, input.set);
+  // The app's canRemove: a slot keeps at least one set
+  if (sets.filter((s) => s.exerciseId === target.exerciseId).length <= 1) return { kind: 'refuse', message: 'That’s the exercise’s only set, so it stays. The user can change the session in the app. Nothing was saved.' };
+  if (input.confirm !== true) return { kind: 'ask', say: `Remove ${name} of ${objectName(input.exercise)} (${setPhrase(target.reps, target.weight, target.unit)})? Ask the user, then call again with confirm.` };
+  return { kind: 'write', sets: checked(sets.filter((s) => s !== target)), say: `Removed ${name} of ${objectName(input.exercise)}.` };
+}
+
+// ——— The writers ———
+
+const shiftDate = (localDate: string, days: number): string => new Date(Date.parse(`${localDate}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
+const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt'];
+
+function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): PastSetWriters {
+  const must = () => {
+    if (!allows(areas, 'gym', 'write')) throw notAllowed();
+  };
+  const ownWhere = (extra: Record<string, unknown>) => ({ $and: [{ owner: { id: grant.userId } }, { deletedAt: null }, extra] });
+  /** Health Connect numbers only with that area, as every connector read (lib/owned.ts). */
+  const shown = (sets: PastSet[]): PastSet[] => (allows(areas, 'health_connect', 'read') ? sets : sets.map((s) => ({ ...s, hr: null })));
+
+  /** The session the call names: the caller's own, live, finished, at most 30 days back; else NO_SUCH_SESSION. */
+  async function find(input: PastSetTarget): Promise<Session> {
+    const byId = typeof input.sessionId === 'string';
+    const byDate = typeof input.date === 'string';
+    if (byId === byDate) throw new ToolError('Send either sessionId (from list_workouts) or date. Nothing was saved.');
+    const timezone = await timezoneOf(strapi, grant);
+    const oldest = shiftDate(localDateOf(now(), timezone), -MAX_DAYS_BACK);
+    let rows: Session[];
+    if (byId) {
+      if (input.sessionId!.length < 1 || input.sessionId!.length > 64) throw new ToolError(NO_SUCH_SESSION, 'not_found');
+      rows = (await strapi.db.query(SESSION).findMany({ select: SESSION_SELECT, where: ownWhere({ documentId: input.sessionId }), limit: 1 })) as Session[];
+    } else {
+      if (!LocalDate.safeParse(input.date).success) throw new ToolError('The date must be a real date as YYYY-MM-DD.');
+      rows = (await strapi.db.query(SESSION).findMany({ select: SESSION_SELECT, where: ownWhere({ localDate: input.date, endedAt: { $notNull: true } }), limit: 2 })) as Session[];
+      if (rows.length > 1) throw new ToolError(`There’s more than one session on ${input.date}. Call list_workouts and send that session’s sessionId. Nothing was saved.`);
+    }
+    const row = rows[0];
+    // One answer for missing, someone else's, tombstoned, unfinished and too old: no oracle
+    if (!row || !row.endedAt || String(row.localDate) < oldest) throw new ToolError(NO_SUCH_SESSION, 'not_found');
+    return row;
+  }
+
+  /**
+   * Runs one edit: finds the session unlocked (only the caller's own row is ever locked), then under
+   * the user's edit lock and the session's arrays lock, in one transaction, re-reads it and applies `plan`.
+   */
+  async function edit(tool: PastSetTool, input: PastSetTarget, plan: (sets: PastSet[], endedAt: string) => Plan): Promise<PastSetAnswer> {
+    must();
+    const found = await find(input);
+    const userKey = `mcp-write:${CHANGE_TYPE}:${grant.userId}`;
+    const rowKey = rowLockKey(SESSION, 'arrays', found.documentId);
+    const releaseUser = await acquireLocalLock(userKey);
+    let releaseRow: (() => void) | null = null;
+    const release = () => {
+      releaseRow?.();
+      releaseUser();
+    };
+    try {
+      releaseRow = await acquireLocalLock(rowKey);
+      return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        // Across instances (Postgres) too, in the order every other holder takes them
+        await sharedLockInTransaction(strapi, trx, userKey);
+        await sharedLockInTransaction(strapi, trx, rowKey);
+        onCommit(release);
+        onRollback(release);
+        const answer = (session: Session, status: PastSetAnswer['status'], say: string): PastSetAnswer => ({
+          say,
+          status,
+          sessionId: session.documentId,
+          date: String(session.localDate),
+          exercise: input.exercise,
+          sets: shown(exerciseSets(storedSets(session.sets), input.exercise)),
+        });
+        // Read again inside the locks: a phone's update may have landed since
+        const rows = (await strapi.db.query(SESSION).findMany({ select: SESSION_SELECT, where: ownWhere({ documentId: found.documentId }), limit: 1 })) as Session[];
+        const session = rows[0];
+        if (!session?.endedAt) throw new ToolError(NO_SUCH_SESSION, 'not_found');
+
+        // §4: a clientId seen before answers the first result, for this user, grant and session only
+        const seen = (await strapi.db.query(CHANGE).findOne({ where: { type: CHANGE_TYPE, entryClientId: input.clientId }, select: ['id', 'entryDocumentId', 'grantId'], populate: { owner: { select: ['id'] } } })) as {
+          entryDocumentId: string;
+          grantId: number | null;
+          owner?: { id: number } | null;
+        } | null;
+        if (seen) {
+          if (seen.owner?.id !== grant.userId || Number(seen.grantId) !== grant.grantId || seen.entryDocumentId !== session.documentId) throw new ToolError(TAKEN, 'conflict');
+          return answer(session, 'saved', 'Already saved.');
+        }
+
+        const before = storedSets(session.sets);
+        const result = plan(before, iso(session.endedAt));
+        if (result.kind === 'refuse') throw new ToolError(result.message);
+        if (result.kind === 'ask') return answer(session, 'needs_confirmation', result.say);
+
+        // The Document Service, as the app's PUT ends up: `updatedAt` moves, so every phone pulls it
+        const updated = (await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: result.sets } as never })) as unknown as Session | null;
+        if (!updated) throw new ToolError(NO_SUCH_SESSION, 'not_found');
+        await strapi.db.query(CHANGE).create({
+          data: {
+            owner: grant.userId,
+            grantId: grant.grantId,
+            tool,
+            type: CHANGE_TYPE,
+            entryDocumentId: session.documentId,
+            entryClientId: input.clientId,
+            byClient: grant.clientHost || null,
+            snapshot: { sets: session.sets },
+            entryUpdatedAt: updated.updatedAt,
+          },
+        });
+        return answer({ ...session, sets: result.sets }, 'saved', result.say);
+      });
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  return {
+    addPastSet: (input) => edit('add_past_set', input, (sets, endedAt) => planAdd(sets, input, endedAt)),
+    updatePastSet: (input) => edit('update_past_set', input, (sets, endedAt) => planUpdate(sets, input, endedAt)),
+    removePastSet: (input) => edit('remove_past_set', input, (sets) => planRemove(sets, input)),
+  };
+}
+
+/** The registry's writer factory for these tools: only the called tool's operation, bound to the grant. */
+export const pastSetWriters =
+  (strapi: Core.Strapi, now: () => Date = () => new Date()) =>
+  (grant: AccessGrant, tool: string): Partial<PastSetWriters> => {
+    if (!Object.prototype.hasOwnProperty.call(PAST_SET_TOOL_WRITERS, tool)) return Object.freeze({});
+    const method = PAST_SET_TOOL_WRITERS[tool as PastSetTool];
+    const all = writersOf(strapi, grant, effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector)), now);
+    return Object.freeze({ [method]: all[method] });
+  };

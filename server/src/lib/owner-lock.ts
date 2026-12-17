@@ -159,3 +159,10 @@ async function holdSessionLock<T>(strapi: Core.Strapi, key: string, body: () => 
 
 /** The in-process half for a transaction's caller (honours {@link setInProcessLocks}). */
 export const acquireLocalLock = (key: string): Promise<() => void> => queue(key);
+
+/**
+ * The key of one row's lock for `purpose` (validate-input's lockedRow): a gym session's arrays are
+ * `rowLockKey(SESSION, 'arrays', documentId)`, taken by the app's PUT of `sets`, its heart-rate
+ * patches and the connector's past-set edits (mcp-past-sets.md §2), so none of them interleave.
+ */
+export const rowLockKey = (uid: string, purpose: string, documentId: string): string => `${uid}:${purpose}:${documentId}`;

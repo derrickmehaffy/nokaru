@@ -24,8 +24,8 @@ it('an empty TRUSTED_ORIGINS (as in .env.example) adds no origins, not one empty
     int: (_key: string, fallback?: number) => fallback,
   });
   const config = plugins({ env } as never) as { 'end-users': { config: { trustedOrigins: string[] } } };
-  // The website is always trusted (its open-in-app page); then TRUSTED_ORIGINS
-  expect(config['end-users'].config.trustedOrigins).toEqual(['https://nokaru.app']);
+  // TRUSTED_ORIGINS only: the website isn't listed (app-only links go through the API's own path)
+  expect(config['end-users'].config.trustedOrigins).toEqual([]);
   vars.TRUSTED_ORIGINS = 'https://a.example.test, https://b.example.test';
-  expect((plugins({ env } as never) as typeof config)['end-users'].config.trustedOrigins).toEqual(['https://nokaru.app', 'https://a.example.test', 'https://b.example.test']);
+  expect((plugins({ env } as never) as typeof config)['end-users'].config.trustedOrigins).toEqual(['https://a.example.test', 'https://b.example.test']);
 });
