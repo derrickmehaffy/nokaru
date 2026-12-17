@@ -86,9 +86,17 @@ key**. Anything else (a moved, added or renamed row) has no stored row, so a sen
   the list, a real date, numbers in the item bounds; anything else is a 400. On an update, the
   stored row's note stands: an echo keeps it, **leaving it out keeps it** (as `corrected`, so an
   older app's save doesn't lose it), and a changed one is dropped. `memory` is never a source (§2).
-- **A create with no stored row** (the photo save, an offline photo meal at sync): the server
-  **re-runs the match** on the sent rows and keeps a `memory` only where it reproduces the same
-  `from`, `date` and numbers. An echoed note is never trusted as sent (PM).
+- **A create with no stored row** (the photo save, any JSON create): an echoed note is never trusted
+  as sent (PM). Re-running the match can check `from`, `date` and the numbers, but not `estimate`
+  (the model's guess isn't stored anywhere), so the server **signs the notes it issues** instead:
+  - the photo preview's answer gives each note a `proof`, an HMAC over the user, the row's food key
+    and numbers, and the note;
+  - a create keeps a note only with a valid `proof` for that user and those numbers, then stores it
+    **without** the proof; anything else (a changed field, other numbers, no proof, another user's
+    proof) is dropped and the row stays as sent;
+  - an offline photo meal is estimated at the save, so its notes are the server's own.
+
+  The app echoes the preview's rows as it received them, `proof` included (App 2).
 - `memoryDeclined` is the only one a client sets.
 - **A hand edit of a memory row** (its numbers changed by the user, not by "Use estimate") becomes
   `fixed: 'hand'` as usual and **drops its `memory` note**.
@@ -101,7 +109,7 @@ key**. Anything else (a moved, added or renamed row) has no stored row, so a sen
 
 | Field | Set by | Meaning |
 |---|---|---|
-| `memory` | server, at a match | `{ from: 'food' \| 'edit' \| 'label' \| 'usual' \| 'fix', date: 'YYYY-MM-DD', estimate: { calories, proteinG } }`: where the numbers came from, the source's date, and **the model's own numbers** for "Use estimate". Nothing else. |
+| `memory` | server, at a match | `{ from: 'food' \| 'edit' \| 'label' \| 'usual' \| 'fix', date: 'YYYY-MM-DD', estimate: { calories, proteinG } }`: where the numbers came from, the source's date, and **the model's own numbers** for "Use estimate". Nothing else is stored. A photo preview's answer adds `proof` (43 characters), never stored. |
 | `memoryDeclined` | the client, with "Use estimate" | `true` only. The row keeps the model's numbers (from `memory.estimate`) and `memory: null`. It only means the app shows no "Use estimate" on that row again. |
 | `corrected` | server, in a correction re-estimate | `true` only, on a row whose `calories` or `proteinG` that re-estimate changed. Source 5 of §2. |
 
@@ -177,8 +185,9 @@ change.
   doesn't match "grain bread"; "jalapeño" matches "jalapeno"; exactly 0.1× and 10× match, 10.01×
   doesn't; the tie-break (later `updatedAt`, then later index, then higher id) in both orders;
 - row identity: two rows reordered, one `corrected` and one with `memory`, each drops its value;
-- the photo save: a `memory` the match reproduces is kept; one it doesn't (a forged `from`, `date`
-  or `estimate`) is dropped; the same for an offline photo meal at sync;
+- the photo save: the note its own preview signed is kept, stored without `proof`; a changed
+  `from` or `estimate`, other numbers, no `proof`, or another user's preview's note is dropped; a
+  JSON create's unsigned note is dropped;
 - `memoryDeclined`: with other numbers it's a hand edit; it sticks on a row that had a note; it's
   dropped on a row that never had one; an update that leaves out `memory` keeps the stored note;
 - the cap: a My food older than 2,000 newer meal entries still wins;
