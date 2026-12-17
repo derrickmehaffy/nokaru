@@ -333,7 +333,7 @@ describe('spoken units: never "lb" or "kg" in what the screen reader says', () =
       `Chest press weight in ${word}`,
       `Chest press weight up ${unit === 'lb' ? 5 : 2.5} ${word}`,
       `Chest press weight down ${unit === 'lb' ? 5 : 2.5} ${word}`,
-      `Weight · ${word}`,
+      `Weight · ${word}, stack`,
       // Today's starting weight, explained (chest press: 12 on every set last time).
       `Up ${unit === 'lb' ? 5 : 2.5} ${word} from last time: 12 on every set`,
     ]));
