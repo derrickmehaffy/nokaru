@@ -5,7 +5,7 @@
     "singularName": "mcp-change",
     "pluralName": "mcp-changes",
     "displayName": "MCP change",
-    "description": "One change Claude made through the connector, with the entry's fields as they were before it (mcp-write.md §6), or one live gym command (type gym, no snapshot; liveStatus copies the command's status, mcp-live-gym.md §8a). Owner-only, no Content API routes, private. Kept 30 days."
+    "description": "One change Claude made through the connector, with the entry's fields as they were before it (mcp-write.md §6), or one live gym command (type gym, no snapshot; liveStatus copies the command's status, mcp-live-gym.md §8a). Owner-only, no Content API routes, private. Kept 30 days. A `workout_set` row is a past-session set edit (mcp-past-sets.md §4): the sets before in the snapshot, the call's clientId in entryClientId."
   },
   "options": {
     "draftAndPublish": false
@@ -45,7 +45,8 @@
         "gym",
         "water",
         "recipe",
-        "pushup_rung"
+        "pushup_rung",
+        "workout_set"
       ],
       "required": true
     },
