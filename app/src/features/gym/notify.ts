@@ -106,6 +106,38 @@ export async function shouldAskNotifications(): Promise<boolean> {
   }
 }
 
+/**
+ * Settings › Gym › Rest-end notification (settings audit 2026-12-17, C): the way back after "Not
+ * now". Granted: nothing to do. Android will still ask: the system dialog, at the user's tap (never
+ * over a set). Otherwise Android won't ask again, so the caller opens the app's system settings.
+ */
+export async function reaskNotifications(): Promise<'granted' | 'denied' | 'settings'> {
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted) return 'granted';
+    if (current.canAskAgain === false) return 'settings';
+    const asked = await Notifications.requestPermissionsAsync();
+    try {
+      Storage.setItemSync(ASKED_KEY, '1');
+      if (asked.granted) Storage.removeItemSync(NOTIF_NOT_NOW_KEY);
+    } catch {
+      // the answer still stands
+    }
+    return asked.granted ? 'granted' : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+/** Whether Android will still show its dialog (false once the user denied it for good). Fails soft. */
+export async function canAskNotifications(): Promise<boolean> {
+  try {
+    return (await Notifications.getPermissionsAsync()).canAskAgain !== false;
+  } catch {
+    return false;
+  }
+}
+
 /** "Not now" on the ask at Start: remembered, so it isn't offered again. */
 export function notificationsNotNow(): void {
   try {

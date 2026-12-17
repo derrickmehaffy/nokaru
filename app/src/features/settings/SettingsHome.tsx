@@ -42,6 +42,7 @@ import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
+import { RestNotifyRow } from './RestNotifyRow';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
 import { WorkoutLayoutRow } from '@/features/gym/WorkoutLayoutRow';
@@ -457,6 +458,8 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         <TrainingPlansRow />
         {/* The lifts kept from "Add a lift" (lift library; only with app-config liftLibrary) */}
         <AddedLiftsRow />
+        {/* "Rest done": the way back after the gym day's "Not now" (settings audit 2026-12-17, C) */}
+        <RestNotifyRow />
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
         <WorkoutLayoutRow />
         <OnePageRow />
