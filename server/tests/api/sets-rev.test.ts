@@ -111,9 +111,38 @@ it('app-config answers setsPrecondition: true', async () => {
   expect((await request().get('/api/app-config')).body.setsPrecondition).toBe(true);
 });
 
-it('a session written before setsRev (null) reads 0 for ifSetsRev', async () => {
-  const s = (await create()).body.data;
-  await q(UID).update({ where: { documentId: s.documentId }, data: { setsRev: null } });
-  expect((await put(s.documentId, { sets: [set(0, 57)], ifSetsRev: 0 })).status).toBe(200);
-  expect((await stored(s.documentId)).setsRev).toBe(1);
+describe('a session stored before setsRev (NULL) acts as 0 everywhere (QA 2 on #845)', () => {
+  const nullRow = async () => {
+    const s = (await create()).body.data;
+    await q(UID).update({ where: { documentId: s.documentId }, data: { setsRev: null } });
+    expect((await stored(s.documentId)).setsRev).toBeNull();
+    return s;
+  };
+
+  it('answered as 0: GET, the clientId list filter, and a PUT that leaves the sets alone', async () => {
+    const s = await nullRow();
+    expect((await request().get(`${PATH}/${s.documentId}`).set(as(A.token))).body.data.setsRev).toBe(0);
+    const listed = await request().get(`${PATH}?filters[clientId][$eq]=${s.clientId}`).set(as(A.token));
+    expect(listed.body.data.map((r: { setsRev: unknown }) => r.setsRev)).toEqual([0]);
+    expect((await put(s.documentId, { notes: 'Old row' })).body.data.setsRev).toBe(0);
+  });
+
+  it('a stale ifSetsRev 0 after Claude edited it is refused (409), and nothing is written', async () => {
+    const s = await nullRow();
+    const raw = (await issueGrant(A, { gym: 'write' })).raw;
+    okOf(await callTool(raw, 'update_past_set', { clientId: randomUUID(), sessionId: s.documentId, exercise: 'leg-press', set: 2, reps: 14 }));
+    expect((await stored(s.documentId)).setsRev).toBe(1);
+    const stale = await put(s.documentId, { sets: [set(0, 50), set(1, 50)], ifSetsRev: 0 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.details).toEqual({ code: 'stale_sets', field: 'sets', setsRev: 1 });
+    expect((await stored(s.documentId)).sets[1].reps).toBe(14);
+  });
+
+  it('ifSetsRev 0 on an unchanged NULL row is written, and stores 1', async () => {
+    const s = await nullRow();
+    const res = await put(s.documentId, { sets: [set(0, 57)], ifSetsRev: 0 });
+    expect(res.status).toBe(200);
+    expect(res.body.data.setsRev).toBe(1);
+    expect((await stored(s.documentId)).setsRev).toBe(1);
+  });
 });
