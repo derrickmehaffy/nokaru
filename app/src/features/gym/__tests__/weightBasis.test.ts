@@ -6,7 +6,7 @@ import { dumbbellBasis, exerciseLoad, TWO_DUMBBELL_LIFTS, ONE_DUMBBELL_LIFTS, ty
 
 import { familiesNeededBy } from '@/features/gyms/equipment';
 import { ALL_LIFTS } from '../library';
-import { weightBasisOf, weightBasisText } from '../weightBasis';
+import { weightBasisCardText, weightBasisOf, weightBasisText } from '../weightBasis';
 
 const PLATES = (base: number): GymPlates => ({ unit: 'lb', available: [45, 25], machines: { 'chest-press': { base } } });
 
@@ -32,6 +32,8 @@ describe('weightBasisOf', () => {
     expect(weightBasisOf('chest-press', PLATES(45))).toBe('with_sled');
     expect(weightBasisOf('lat-pulldown', PLATES(0))).toBe('stack');
     expect(weightBasisText('plates_only')).toBe('plates only, not the sled');
+    expect(weightBasisCardText('plates_only')).toBe('plates only');
+    expect(weightBasisCardText('per_dumbbell')).toBe('per dumbbell');
     expect(weightBasisText('stack')).toBe('stack');
   });
 

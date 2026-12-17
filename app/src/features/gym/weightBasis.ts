@@ -50,3 +50,7 @@ export function weightBasisOf(exerciseId: string, plates: GymPlates | null | und
 
 /** The words under the weight ("per dumbbell"), or null. */
 export const weightBasisText = (b: WeightBasis | null): string | null => (b ? copy[`weight.basis.${b}`] : null);
+
+/** The words on the lift card: as weightBasisText, but a plate-loaded lift's is short ("plates only"). */
+export const weightBasisCardText = (b: WeightBasis | null): string | null =>
+  b === 'plates_only' ? copy['weight.basis.plates_only.short'] : weightBasisText(b);

@@ -101,6 +101,8 @@ export const copy = {
   'weight.basis.plates_only': 'plates only, not the sled',
   'weight.basis.with_sled': 'with the sled',
   'weight.basis.stack': 'stack',
+  // On the card, where there's room for less (PM 2026-12-17, QA 2 on #816): the spoken label keeps the full words
+  'weight.basis.plates_only.short': 'plates only',
   'lift.reps': 'Reps',
   // App copy, new for sign-off (deep dive, small gym items): the reps − / + buttons, spoken with the
   // lift and the count ("Leg press, Set 2, 10 reps. Fewer reps").

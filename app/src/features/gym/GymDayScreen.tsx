@@ -140,7 +140,7 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { weightBasisOf, weightBasisText } from './weightBasis';
+import { weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type ExerciseInfo, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
@@ -1820,6 +1820,7 @@ function GymDay({
         onBusyLater={() => laterAndMove(cardEx.slot)}
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
         basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
+        basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
@@ -1893,6 +1894,7 @@ function GymDay({
         testID={wide ? `pane-machine-${openAdded.id}` : undefined}
         lift={openAddedEx}
         basis={weightBasisText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
+        basisShort={weightBasisCardText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
         badge={addedBadge(openAdded)}
         index={0}
         week={week}
@@ -3847,9 +3849,12 @@ function MachineCard({
   badge,
   changedByVoice = false,
   basis,
+  basisShort,
 }: {
   /** What the weight number means ("per dumbbell", "stack"; weightBasis.ts), under the label and said with it. */
   basis?: string | null;
+  /** The words shown for it on the card, where room is short ("plates only"); default `basis`. */
+  basisShort?: string | null;
   /** A voice set_weight changed the weight: "Changed by Claude" under it until the next tick (mcp-voice-control.md §6). */
   changedByVoice?: boolean;
   /** An added lift (lift library): the catalogue lift this card shows instead of the slot at `index`. */
@@ -4003,7 +4008,7 @@ function MachineCard({
   // machine it goes under Plates (the label's place keeps label, Plates, then it).
   const basisLine = basis ? (
     <Text testID={`weight-basis-${e.id}`} importantForAccessibility="no" style={[label, { color: t.muted }]}>
-      {basis}
+      {basisShort ?? basis}
     </Text>
   ) : null;
   // A plate-loaded lift above 1×: "plates only, not the sled" no longer fits beside the 56 dp field with

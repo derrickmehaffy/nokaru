@@ -384,7 +384,8 @@ describe('the weight basis', () => {
   it('a plate-loaded machine with no known sled: "plates only, not the sled"', async () => {
     mockPlates.value = { unit: 'lb', available: [45, 2.5], machines: { 'leg-press': { base: 0 } } };
     await openGymDay();
-    expect(textOf(screen.getByTestId('weight-basis-leg-press'))).toBe('plates only, not the sled');
+    // Short on the card (PM, QA 2 on #816); the spoken label keeps the full words
+    expect(textOf(screen.getByTestId('weight-basis-leg-press'))).toBe('plates only');
     expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds, plates only, not the sled');
   });
 
