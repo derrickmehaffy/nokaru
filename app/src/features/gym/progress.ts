@@ -3,7 +3,7 @@
  * variant's last sets (nearestLast: this gym's when it has any, else any gym's; a swap has its
  * own history). The card's hint and the draft's pre-fill both come from here, so they agree.
  */
-import { exerciseLoad, progressionHint, type ProgressionHint, type WeightUnit } from '@nokaru/shared';
+import { DEFAULT_REP_RANGE, exerciseLoad, progressionHint, type ProgressionHint, type RepRange, type WeightUnit } from '@nokaru/shared';
 
 import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
@@ -11,6 +11,16 @@ import { fitsWhole } from './lineFit';
 import { formatWeight, MAX_WEIGHT, spokenWeight, stepWeight, weightStep } from './plan';
 
 const EPS = 1e-9;
+
+/**
+ * A custom plan lift's progression (training-plans.md §6): its rep range, which every number in the
+ * rule takes, and its progression. `reps` never suggests more weight (or less help); `none` gives no
+ * hint. Absent: the built-in plan's 8–12 and `double`, today's rule exactly.
+ */
+export interface HintOpts {
+  repRange?: RepRange;
+  progression?: 'double' | 'reps' | 'none';
+}
 const to2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
@@ -32,17 +42,23 @@ function easierOnGrid(weight: number, unit: WeightUnit, assisted: boolean): numb
  * goes to 15, not 17), less help one press down, and a back-off goes to the grid on the easier
  * side of the earlier weight.
  */
-export function hintFor(last: LastWeight | undefined, variantId?: string): ProgressionHint {
+export function hintFor(last: LastWeight | undefined, variantId?: string, opts: HintOpts = {}): ProgressionHint {
   const unit = last?.unit ?? 'lb';
   // Assisted takes help off; bodyweight and band never get a weight (shared #75).
   const load = variantId ? exerciseLoad(variantId) : 'external';
+  const repRange = opts.repRange ?? DEFAULT_REP_RANGE;
   const hint = progressionHint({
     lastSessionSets: last ? last.sets : null,
     increment: { value: weightStep(unit), unit },
     previousTopWeight: last?.previousTop ?? null,
     load,
+    repRange,
   });
   if (!last) return hint;
+  // `reps` (a custom plan lift): never more weight or less help; the same weight, aiming for the top
+  if (opts.progression === 'reps' && (hint.type === 'addWeight' || hint.type === 'reduceAssist' || hint.type === 'unassisted')) {
+    return { type: 'hold', nextWeight: last.weight, unit: last.unit, targetReps: repRange.max, copyKey: 'hint.holdWeight' };
+  }
   // The hint answers in the increment's unit, which is last time's (its top set's) unit.
   if (hint.type === 'addWeight' && hint.unit === last.unit) return { ...hint, nextWeight: stepWeight(last.weight, 1, unit, MAX_WEIGHT) };
   if (hint.type === 'reduceAssist' && hint.unit === last.unit) return { ...hint, nextWeight: stepWeight(last.weight, -1, unit, MAX_WEIGHT) };
@@ -67,9 +83,12 @@ export function startWeight(
   last: LastWeight | undefined,
   variantId: string,
   holdIncrease = false,
+  opts: HintOpts = {},
 ): { weight: number; unit: WeightUnit } | null {
   if (!last) return null;
-  const hint = hintFor(last, variantId);
+  // `none` (a custom plan lift): no suggestion, last time's weight
+  if (opts.progression === 'none') return { weight: last.weight, unit: last.unit };
+  const hint = hintFor(last, variantId, opts);
   if (hint.type === 'backOff' || (raisesWeight(hint) && !holdIncrease)) return { weight: hint.nextWeight, unit: hint.unit };
   return { weight: last.weight, unit: last.unit };
 }
@@ -79,8 +98,9 @@ export function startWeightText(
   last: LastWeight | undefined,
   variantId: string,
   holdIncrease = false,
+  opts: HintOpts = {},
 ): { weightText: string; unit: WeightUnit | null } {
-  const w = startWeight(last, variantId, holdIncrease);
+  const w = startWeight(last, variantId, holdIncrease, opts);
   return w ? { weightText: formatWeight(w.weight), unit: w.unit } : { weightText: '', unit: null };
 }
 
@@ -203,10 +223,14 @@ export function todayHint(a: {
   holdIncrease?: boolean;
   suggested?: boolean;
   spoken?: boolean;
+  /** A custom plan lift's rep range and progression (HintOpts); absent: the built-in plan's. */
+  plan?: HintOpts;
 }): string | null {
   const { last, variantId, spoken = false } = a;
-  if (!last) return null;
-  const hint = hintFor(last, variantId);
+  if (!last || a.plan?.progression === 'none') return null;
+  const hint = hintFor(last, variantId, a.plan);
+  const range = a.plan?.repRange ?? DEFAULT_REP_RANGE;
+  const r = { reps: range.max, min: range.min };
   const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
   const assisted = exerciseLoad(variantId) === 'assisted';
   // The weight field started at last time's weight instead of this increase: say so, in its place.
@@ -220,10 +244,10 @@ export function todayHint(a: {
     // today's weight instead (PM: never "Up 1.5 kg").
     const normal = hint.unit === last.unit && change === weightStep(hint.unit);
     // No change after all (the 2000 cap): the field kept last time's weight, so say the same.
-    if (hint.unit === last.unit && change === 0) return copy[assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight'];
-    if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step }) : fmt('lift.today.addWeight.to', { weight: today });
-    if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step }) : fmt('lift.today.reduceAssist.to', { weight: today });
-    return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today });
+    if (hint.unit === last.unit && change === 0) return fmt(assisted ? 'hint.holdWeight.assist' : 'hint.holdWeight', r);
+    if (hint.type === 'addWeight') return normal ? fmt('lift.today.addWeight', { step, ...r }) : fmt('lift.today.addWeight.to', { weight: today, ...r });
+    if (hint.type === 'reduceAssist') return normal ? fmt('lift.today.reduceAssist', { step, ...r }) : fmt('lift.today.reduceAssist.to', { weight: today, ...r });
+    return fmt(assisted ? 'lift.today.backOff.assist' : 'lift.today.backOff', { weight: today, ...r });
   }
   return null;
 }
@@ -233,8 +257,8 @@ export function todayHint(a: {
  * the "Next time" hint. Null with no history (the first-time copy shows instead).
  */
 export function hintLine(a: Parameters<typeof todayHint>[0]): string | null {
-  if (!a.last) return null;
-  return todayHint(a) ?? nextTimeText(hintFor(a.last, a.variantId), a.variantId, a.spoken === true);
+  if (!a.last || a.plan?.progression === 'none') return null;
+  return todayHint(a) ?? nextTimeText(hintFor(a.last, a.variantId, a.plan), a.variantId, a.spoken === true);
 }
 
 /**
@@ -260,5 +284,7 @@ export function firstTimeLine(variantId: string, repRange: readonly [number, num
  */
 export function nextTimeText(hint: ProgressionHint, variantId: string, spoken = false): string {
   const w = 'nextWeight' in hint ? (spoken ? spokenWeight(hint.nextWeight, hint.unit) : `${formatWeight(hint.nextWeight)} ${hint.unit}`) : '';
-  return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w });
+  // {reps}: the hint's own target (the range's top, or top + 3 for repsTo15)
+  const reps = 'targetReps' in hint ? hint.targetReps : DEFAULT_REP_RANGE.max;
+  return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w, reps });
 }
