@@ -67,6 +67,28 @@ it('halves two-dumbbell sets logged before the cutoff, once; leaves one-dumbbell
   }
 });
 
+it('relabels chest-press db-bench sets from before barbell bench was offered (#810) to barbell bench, unhalved; later or other db-bench sets halve', async () => {
+  const u = await seedUser('Bea Benchlabel');
+  const early = await session(u.id, '2026-12-10', [
+    set('chest-press', 95, { swapId: 'db-bench', setIndex: 0, warmup: true }),
+    set('chest-press', 135, { swapId: 'db-bench' }),
+    set('db-bench', 70, { setIndex: 12 }),
+  ]);
+  const late = await session(u.id, '2026-12-17', [set('chest-press', 60, { swapId: 'db-bench' })], { startedAt: '2026-12-17T03:00:00.000Z', endedAt: '2026-12-17T04:00:00.000Z' });
+  const result = await halveTwoDumbbellWeights(getStrapi(), AFTER, CUTOFF);
+  expect(result).toMatchObject({ ran: true });
+  expect((result as { relabelled: number }).relabelled).toBeGreaterThanOrEqual(2);
+  expect((await setsOf(early.id)).map((s) => [s.exerciseId, s.swapId, s.weight])).toEqual([
+    ['chest-press', 'barbell-bench-press', 95],
+    ['chest-press', 'barbell-bench-press', 135],
+    ['db-bench', null, 35],
+  ]);
+  expect((await setsOf(late.id)).map((s) => [s.swapId, s.weight])).toEqual([['db-bench', 30]]);
+  // Once: a second run changes nothing, so a relabelled set is never halved later
+  expect(await halveTwoDumbbellWeights(getStrapi(), AFTER, CUTOFF)).toEqual({ ran: false, reason: 'already_done' });
+  expect(await weights(early.id)).toEqual([95, 135, 35]);
+});
+
 it('marks every changed session as updated, so phones pull it; an unchanged one keeps its updatedAt', async () => {
   const u = await seedUser('Una Updated');
   const changed = await session(u.id, '2026-12-10', [set('db-curl', 30)]);
