@@ -24,6 +24,7 @@ import {
   isOpenDraft,
   loadDraft,
   prefill,
+  reselect,
   repeatPlanOf,
   requiredSetLeft,
   saveDraft,
@@ -233,6 +234,43 @@ describe('building the repeat draft', () => {
       const d = build({ source: libSource, gym: noBarbell });
       expect(d.exercises['seated-row' as SlotId].exercise).not.toBe('barbell-row');
       expect(d.exercises['seated-row' as SlotId].exercise).not.toBeNull();
+    });
+
+    describe('moved to another gym before the first set (changeGym; QA 2 on #837)', () => {
+      const everySlot = Object.fromEntries(SLOTS.map((x) => [x, x])) as Record<SlotId, string | null>;
+      const gymB = (rack: Record<string, unknown> | null): GymRow => ({ ...gymWith(rack), clientId: 'g-b' }) as unknown as GymRow;
+
+      it('the same rule at the new gym: the library lift stays where that gym can do it, with its weights', () => {
+        const d = build({ source: libSource, fill: 'same', gym: gymWith({ safeties: true }) });
+        const moved = changeGym(d, { gym: gymB({ safeties: true }), lastUsed: everySlot, last: {} });
+        expect(moved.gymClientId).toBe('g-b');
+        expect(moved.exercises['chest-press' as SlotId]).toMatchObject({ exercise: 'barbell-bench-press', weightText: '105' });
+        expect(moved.exercises['seated-row' as SlotId]).toMatchObject({ exercise: 'barbell-row', weightText: '75' });
+      });
+
+      it('a new gym whose rack isn’t marked as catching the bar, or with no barbell, falls back', () => {
+        const d = build({ source: libSource, gym: gymWith({ safeties: true }) });
+        const notSure = changeGym(d, { gym: gymB({}), lastUsed: everySlot, last: {} });
+        expect(notSure.exercises['chest-press' as SlotId].exercise).not.toBe('barbell-bench-press');
+        expect(notSure.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+        const plain = changeGym(d, { gym: { clientId: 'g-c', equipment: PRESETS['big-box'] } as unknown as GymRow, lastUsed: everySlot, last: {} });
+        expect(plain.exercises['seated-row' as SlotId].exercise).not.toBe('barbell-row');
+        expect(plain.exercises['seated-row' as SlotId].exercise).not.toBeNull();
+        // And back at a gym that can: the repeat's pick again
+        expect(changeGym(plain, { gym: gymB({ safeties: true }), lastUsed: everySlot, last: {} }).exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+      });
+    });
+
+    it('Not at this gym for another slot keeps a library lift picked mid-session (reselect)', () => {
+      const d = build({ source: libSource, gym: gymWith({ safeties: true }) });
+      expect(d.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+      // The leg press machine leaves the session's snapshot: every slot re-selects
+      const after = reselect({ ...d, equipment: removeFamily(d.equipment as never, familiesNeededBy('leg-press')[0]) });
+      expect(after.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+      expect(after.exercises['chest-press' as SlotId].exercise).toBe('barbell-bench-press');
+      // Marked busy, it gives way to the slot's own pick
+      const busy = reselect({ ...d, busy: ['barbell-row'] });
+      expect(busy.exercises['seated-row' as SlotId].exercise).not.toBe('barbell-row');
     });
   });
 
