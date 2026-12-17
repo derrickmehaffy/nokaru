@@ -9,25 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Training plans sync, active plan and session plan fields (#851)
-- Sessions record their custom plan; trainingPlans flag (#844)
-- Refuse stale sets saves; undo follows the sets (#846)
-- Stop a stale Edit sets save writing over newer sets (#845)
-- Past-set edits in Recent changes, with undo (#841)
-- Show Claude's past-set edits in Changes by Claude (#842)
-- Training-plans type, one active plan, server revision (#838)
-- Training plan schemas, templates and repRange (#833)
-- Edit a finished session's sets through the connector (#826)
-- Swipe workout layout, one lift a page (#818)
+- A swipe layout for the gym day: one lift a page, with a progress strip, ‹ › buttons and a Wrap up page. Turn it on in Settings › Gym › Workout layout; List stays the default. It's for the folded screen; the unfolded screen keeps its two panes (#818)
+- Changes Claude makes to the sets of a past workout now show in Changes by Claude, and you can undo them there (#826, #841, #842)
+- If a past workout's sets changed somewhere else since you opened Edit sets, for example because Claude edited them, your save no longer writes over them. A card shows the newer sets and lets you edit again, keep yours or dismiss (#845, #846)
+- Groundwork for training plans: plans you build sync to the phone. Following a plan on the gym day comes in a later update (#833, #838, #844, #851)
 
 ### Fixed
 
-- A library swap survives a gym change and Not here (#839)
-- A repeat brings back a lift-library swap (#837)
-- A repeat leaves out unticked optional sets (#831)
-- Barbell lifts start at the empty bar; rack Not sure sticks (#827)
-- Swipe label wraps; repeat keeps mixed variants (#828)
-- List_workouts and get_next_session know catalogue lifts (#824)
+- Barbell lifts start at the empty bar and never go below it, and barbell warm-ups never drop below the bar or repeat it (#827)
+- "Not sure" for a rack's safeties now shows as Not sure in your gym's equipment (#827)
+- "Do this again" now repeats the workout as you did it: each set's variant (for example seated and lying leg curl in one slot), lifts you swapped in from the lift library such as barbell bench, and only the optional sets you ticked. A swapped-in lift also stays when you change gyms or mark another machine Not at this gym (#828, #831, #837, #839)
+- Long lift names on the swipe buttons wrap instead of being cut off (#828)
+- Claude can now see lifts from the lift library in your workout history and next session (#824)
 
 ## [1.9.1] - 2026-12-17
 
