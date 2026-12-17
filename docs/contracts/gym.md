@@ -65,7 +65,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `swapId` | string 1–64, or null/absent | the exercise done instead |
 | `setIndex` | integer 0–59 | the set's position within its exercise |
 | `warmup` | boolean | |
-| `weight` | number 0–2000 | 0 for bodyweight |
+| `weight` | number 0–2000 | 0 for bodyweight. Since 1.9.1 (owner decision, 2026-12-16): a dumbbell lift's weight is that of **one** dumbbell, a barbell's the total with the bar, a stack machine's the pin. The owner's earlier two-dumbbell sets were logged as the total of both; the server halves them once (`server/src/lib/dumbbell-halving.ts`: the two-dumbbell lifts, sets logged before `DUMBBELL_HALVING_CUTOFF`) |
 | `unit` | `lb` or `kg` | the unit the weight was entered in. The server doesn't convert it |
 | `reps` | integer 0–50, or null | null when not logged yet |
 | `done` | boolean | |
