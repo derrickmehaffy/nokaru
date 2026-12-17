@@ -7,23 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.1] - 2026-12-17
 
+**Before you update:** open the app and let it sync. Edits to old workouts that are still waiting to send from 1.9.0 could put back weights this update changes.
+
+### Changed
+
+- Dumbbell weights now mean one dumbbell. On lifts where you hold two dumbbells, log the weight of one. Your earlier sets on those lifts were logged as the total of both, so this update halves them once to match.
+- Every lift now says what its weight means: per dumbbell, with the bar, stack, plates only, or with the sled.
+
 ### Added
 
-- Mix lift variants within a slot (#817)
-- Say what each lift's weight means (#816)
-- Live snapshot variant, said in place of the lift (#819)
-- Halve earlier two-dumbbell sets once (1.9.1 weights) (#814)
+- Bench press is now a swap for chest press, under "From the lift library". Picking it asks about rack safeties first.
+- Mix variants within a lift: do one set of seated leg curl and the next lying, using the "Done as" chips. Each variant remembers its own weights, and voice says the variant you're on.
 
 ### Fixed
 
-- Halving relabels pre-#810 bench sets to barbell (#821)
-- Offer bench press as a chest press swap (#810)
-- Voice's Next is the set the next log_set logs (#812)
-- A warm-up can't become an 11th working set (#813)
-- Add a set's ceiling holds against a double tap (#811)
-- Add sets past the plan's max (#809)
-- Live snapshot version never goes back; resend after stale (#804)
-- Voice never re-targets a set the phone applied (409) (#805)
+- You can add sets past the plan's number, up to 10 a lift, and a quick double tap can't go past that.
+- A warm-up set can't be turned into an extra working set past that limit.
+- Voice's "Next" is now always the set it will log next, and "do later" moves on from the lift voice is on.
+- Bench sets logged as dumbbell bench before bench press was a swap are moved to barbell bench at the weight logged, instead of being halved.
+- Voice no longer changes a set you already logged on the phone.
 
 ## [1.9.0] - 2026-12-15
 
