@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, normalSessions, progressionHint, selectExercise, sessionKind, setsFor, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, isCatalogLift, normalSessions, progressionHint, selectExercise, sessionKind, setsFor, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
 import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SessionEffort, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
@@ -37,11 +37,21 @@ const cardioOf = (row: Record<string, unknown>) => (Array.isArray(row.cardio) ? 
   const block = CardioBlock.safeParse(raw);
   return block.success ? [block.data] : [];
 });
-/** SEC-036: whether an id is one of the bundled library's exercises (a main or a swap). */
+/**
+ * SEC-036: whether an id is one of the bundled library's exercises: a main or a swap, or a catalogue
+ * lift (gym.md "Lift library": a catalogue swap, or a lift added to a session). Anything else is
+ * user data.
+ */
 const LIBRARY_IDS = new Set(
   (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((w) => w.id)])
 );
-const inLibrary = (id: string) => LIBRARY_IDS.has(id);
+const inLibrary = (id: string) => LIBRARY_IDS.has(id) || isCatalogLift(id);
+/**
+ * The plan slot a set was logged in: its stored `exerciseId` when that's a slot (the app saves the
+ * slot there and the lift done in `swapId`, a catalogue swap included), else the slot of the lift
+ * done. Null for a lift added to the session (saved under its own id).
+ */
+const slotOfSet = (s: StoredSet): string | null => slotOf(s.exerciseId) ?? slotOf(s.swapId ?? s.exerciseId);
 
 const round = (n: number, places: number) => Math.round((n + Number.EPSILON) * 10 ** places) / 10 ** places;
 
@@ -169,7 +179,7 @@ export function sessionSummary(row: Record<string, unknown>, sources: ReadonlyMa
     exercises: [...byExercise].map(([id, sets]) => ({
       exercise: inLibrary(id) ? id : null,
       userExercise: inLibrary(id) ? null : id,
-      slot: slotOf(id),
+      slot: slotOfSet(sets[0]),
       sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true, hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
     })),
     cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null, enrichment: enrichmentOf(c.enrichment) })),
@@ -198,7 +208,7 @@ export const workoutTools = () => [
   {
     name: 'list_workouts',
     title: 'Workouts',
-    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. When only a total was recorded, \`totalKcal\` holds it instead: it includes resting energy, so it isn't active calories. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library (its lifts and catalogue) is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. When only a total was recorded, \`totalKcal\` holds it instead: it includes resting energy, so it isn't active calories. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),
@@ -256,7 +266,9 @@ export const workoutTools = () => [
       const defaultUnit: WeightUnit = setup.units === 'metric' ? 'kg' : 'lb';
 
       const exercises = SLOTS.map((slot) => {
-        const lastUsed = sessions.flatMap((s) => setsOf(s)).map(doneId).find((id) => slotOf(id) === slot) ?? null;
+        // As the app's lastUsedBySlot: the newest set logged in this slot, by the slot it was logged in
+        const usedHere = sessions.flatMap((s) => setsOf(s)).find((x) => slotOfSet(x) === slot);
+        const lastUsed = usedHere ? doneId(usedHere) : null;
         const selection = equipment?.success ? selectExercise({ equipment: equipment.data, slot, lastUsed }) : { exercise: lastUsed ?? slot, status: 'noDefaultGym' as const };
         if (!selection.exercise) return { slot, exercise: null, status: selection.status, requiredSets: null, optionalSets: null, hint: null };
         const exercise = selection.exercise;
