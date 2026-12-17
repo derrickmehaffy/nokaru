@@ -145,7 +145,7 @@ function NextSession({ m, gym, onGym, onStart }: { m: MoveData; gym: GymRow | nu
           {gym!.name} has no equipment listed, so the plan picks moves that need none. Add its equipment in <a href="#/settings">Settings</a> to get its machines.
         </p>
       ) : null}
-      <div className="table-wrap">
+      <div className="table-wrap" tabIndex={0} role="region" aria-label="The lifts in the next session">
         <table className="data mv-plan">
           <caption className="sr-only">The lifts in the next session</caption>
           <thead>
