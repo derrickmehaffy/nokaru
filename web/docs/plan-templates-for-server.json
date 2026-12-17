@@ -1,0 +1,728 @@
+[
+  {
+    "id": "full-body-dumbbells-3",
+    "name": "Full body with dumbbells",
+    "summary": "Two alternating full-body sessions, three times a week, for 8 weeks. A lighter week at week 4 and 8.",
+    "equipment": "Dumbbells and a bench",
+    "plan": {
+      "name": "Full body with dumbbells",
+      "weeks": 8,
+      "days": [
+        {
+          "key": "a",
+          "name": "Full body A",
+          "lifts": [
+            {
+              "key": "l19",
+              "exerciseId": "goblet-squat",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l20",
+              "exerciseId": "db-bench",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l21",
+              "exerciseId": "db-row",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l22",
+              "exerciseId": "db-rdl",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l23",
+              "exerciseId": "db-lateral-raise",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 12,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l24",
+              "exerciseId": "dead-bug",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 45,
+              "warmup": false,
+              "progression": "reps",
+              "startWeight": null,
+              "note": null
+            }
+          ],
+          "warmupMin": 5,
+          "finisherMin": 0
+        },
+        {
+          "key": "b",
+          "name": "Full body B",
+          "lifts": [
+            {
+              "key": "l25",
+              "exerciseId": "db-split-squat",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l26",
+              "exerciseId": "incline-db-press",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l27",
+              "exerciseId": "chest-supported-db-row",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l28",
+              "exerciseId": "db-hip-thrust",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l29",
+              "exerciseId": "db-curl",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 10,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l30",
+              "exerciseId": "db-overhead-extension",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 10,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            }
+          ],
+          "warmupMin": 5,
+          "finisherMin": 0
+        }
+      ],
+      "weekdays": null,
+      "lighterWeeks": [
+        4,
+        8
+      ],
+      "weekSets": []
+    }
+  },
+  {
+    "id": "upper-lower-4",
+    "name": "Upper and lower, four days",
+    "summary": "Upper body and lower body, twice each a week, for 10 weeks. Heavier compound lifts first.",
+    "equipment": "Barbell, dumbbells, cables and machines",
+    "plan": {
+      "name": "Upper and lower",
+      "weeks": 10,
+      "days": [
+        {
+          "key": "upper-1",
+          "name": "Upper 1",
+          "lifts": [
+            {
+              "key": "l31",
+              "exerciseId": "incline-db-press",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 6,
+              "repMax": 10,
+              "restSec": 120,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l32",
+              "exerciseId": "seated-row",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l33",
+              "exerciseId": "db-shoulder-press",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l34",
+              "exerciseId": "lat-pulldown",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l35",
+              "exerciseId": "cable-pushdown",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 10,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l36",
+              "exerciseId": "hammer-curl",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 10,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            }
+          ],
+          "warmupMin": 5,
+          "finisherMin": 0
+        },
+        {
+          "key": "lower-1",
+          "name": "Lower 1",
+          "lifts": [
+            {
+              "key": "l37",
+              "exerciseId": "leg-press",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 120,
+              "warmup": true,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l38",
+              "exerciseId": "db-rdl",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l39",
+              "exerciseId": "leg-extension",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 10,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l40",
+              "exerciseId": "seated-leg-curl",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l41",
+              "exerciseId": "standing-calf-raise",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 10,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l42",
+              "exerciseId": "pallof-press",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 10,
+              "repMax": 12,
+              "restSec": 45,
+              "warmup": false,
+              "progression": "reps",
+              "startWeight": null,
+              "note": null
+            }
+          ],
+          "warmupMin": 5,
+          "finisherMin": 0
+        },
+        {
+          "key": "upper-2",
+          "name": "Upper 2",
+          "lifts": [
+            {
+              "key": "l43",
+              "exerciseId": "chest-press",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": true,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l44",
+              "exerciseId": "cable-row",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l45",
+              "exerciseId": "high-incline-db-press",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l46",
+              "exerciseId": "assisted-pullup",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l47",
+              "exerciseId": "face-pull",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 12,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l48",
+              "exerciseId": "db-lateral-raise",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 12,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            }
+          ],
+          "warmupMin": 5,
+          "finisherMin": 0
+        },
+        {
+          "key": "lower-2",
+          "name": "Lower 2",
+          "lifts": [
+            {
+              "key": "l49",
+              "exerciseId": "goblet-squat",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 120,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l50",
+              "exerciseId": "db-hip-thrust",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l51",
+              "exerciseId": "db-walking-lunge",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l52",
+              "exerciseId": "lying-leg-curl",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l53",
+              "exerciseId": "seated-calf-raise",
+              "sets": 3,
+              "optionalSets": 0,
+              "repMin": 12,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l54",
+              "exerciseId": "dead-bug",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 45,
+              "warmup": false,
+              "progression": "reps",
+              "startWeight": null,
+              "note": null
+            }
+          ],
+          "warmupMin": 5,
+          "finisherMin": 0
+        }
+      ],
+      "weekdays": [
+        1,
+        2,
+        4,
+        5
+      ],
+      "lighterWeeks": [
+        5,
+        10
+      ],
+      "weekSets": []
+    }
+  },
+  {
+    "id": "two-day-minimal",
+    "name": "Two days, the essentials",
+    "summary": "Five lifts that cover the whole body, twice a week, for 6 weeks. For busy weeks or a gentle start.",
+    "equipment": "Machines",
+    "plan": {
+      "name": "Two days, the essentials",
+      "weeks": 6,
+      "days": [
+        {
+          "key": "one",
+          "name": "Day 1",
+          "lifts": [
+            {
+              "key": "l55",
+              "exerciseId": "leg-press",
+              "sets": 2,
+              "optionalSets": 1,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": true,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l56",
+              "exerciseId": "chest-press",
+              "sets": 2,
+              "optionalSets": 1,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l57",
+              "exerciseId": "seated-row",
+              "sets": 2,
+              "optionalSets": 1,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l58",
+              "exerciseId": "seated-leg-curl",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l59",
+              "exerciseId": "shoulder-press",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            }
+          ],
+          "warmupMin": 5,
+          "finisherMin": 10
+        },
+        {
+          "key": "two",
+          "name": "Day 2",
+          "lifts": [
+            {
+              "key": "two-leg-press",
+              "exerciseId": "leg-press",
+              "sets": 2,
+              "optionalSets": 1,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": true,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "two-chest",
+              "exerciseId": "chest-press",
+              "sets": 2,
+              "optionalSets": 1,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l62",
+              "exerciseId": "lat-pulldown",
+              "sets": 2,
+              "optionalSets": 1,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l63",
+              "exerciseId": "glute-bridge",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 8,
+              "repMax": 12,
+              "restSec": 90,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            },
+            {
+              "key": "l64",
+              "exerciseId": "db-lateral-raise",
+              "sets": 2,
+              "optionalSets": 0,
+              "repMin": 12,
+              "repMax": 15,
+              "restSec": 60,
+              "warmup": false,
+              "progression": "double",
+              "startWeight": null,
+              "note": null
+            }
+          ],
+          "warmupMin": 5,
+          "finisherMin": 10
+        }
+      ],
+      "weekdays": [
+        2,
+        5
+      ],
+      "lighterWeeks": [],
+      "weekSets": [
+        {
+          "fromWeek": 1,
+          "setsDelta": 0
+        }
+      ]
+    }
+  }
+]

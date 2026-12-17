@@ -42,6 +42,8 @@ function builtIn(): PlanTemplate {
       const e = EXERCISE_LIBRARY.exercises.find((x) => x.id === id)!;
       const alwaysTwo = (e as { sets?: string }).sets === 'always 2';
       return lift(id, {
+        // Until shared/gym/plan-templates.ts lands, the lift keys are ours; the web will import the
+        // server's template then, so a copy round-trips exactly.
         key: `d${d}-${id}`.slice(0, 16),
         sets: 2,
         optionalSets: alwaysTwo ? 0 : 1,
@@ -50,8 +52,10 @@ function builtIn(): PlanTemplate {
           { fromWeek: 1, sets: 1, optionalSets: 1 },
           { fromWeek: 2, sets: 2, optionalSets: alwaysTwo ? 0 : 1 },
         ],
-        repMin: e.repRange[0],
-        repMax: e.repRange[1],
+        // The progression rule's lines (8–12), as the server's template, so hints match the built-in
+        // plan exactly; the library's 10–12 is the target shown on the lift.
+        repMin: 8,
+        repMax: 12,
         restSec: 90,
         warmup: Boolean(e.warmupSet),
       });
@@ -64,7 +68,7 @@ function builtIn(): PlanTemplate {
     plan: {
       name: 'Nokaru starter plan',
       weeks: 12,
-      days: [1, 2, 3].map((d) => day(`day-${d}`, `Session ${d}`, make(d), 5, 10)),
+      days: [1, 2, 3].map((d) => day(`d${d}`, `Day ${d}`, make(d), 5, 10)),
       weekdays: [1, 3, 5],
       lighterWeeks: [],
       weekSets: [],
