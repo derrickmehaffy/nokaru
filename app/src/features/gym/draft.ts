@@ -179,6 +179,8 @@ function renumber(sets: DraftSet[]): DraftSet[] {
 export function warmupToWorking(x: SlotDraft, index: number, weight: number): SlotDraft {
   const s = x.sets[index];
   if (!s?.warmup) return x;
+  // The lift's ceiling holds here too: at it, a warm-up stays a warm-up (Security on #811)
+  if (x.sets.filter((o) => !o.warmup).length >= MAX_SETS_PER_LIFT) return x;
   const { step: _step, ...rest } = s;
   const made: DraftSet = { ...rest, warmup: false, setIndex: 0, weight: clampWeight(weight), adjusted: true };
   const others = x.sets.filter((_, i) => i !== index);
