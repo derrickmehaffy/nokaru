@@ -96,6 +96,11 @@
     "routineName": {
       "type": "string",
       "maxLength": 60
+    },
+    "setsRev": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
     }
   },
   "indexes": [

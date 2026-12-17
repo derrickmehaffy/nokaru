@@ -26,6 +26,7 @@ import { assertOffFakeAllowed, offFakeOn } from './lib/off-fake';
 import { offContact } from './services/off';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
+import { setsRevDefaultMiddleware } from './middlewares/document/sets-rev-default';
 import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
 import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
@@ -73,6 +74,8 @@ export default {
     strapi.documents.use(savedMealUseMiddleware(strapi) as never);
     strapi.documents.use(accountDeleteMiddleware(strapi) as never);
     strapi.documents.use(gymDefaultMiddleware(strapi) as never);
+    // gym.md `setsRev`: a session from before the field answers 0, never null
+    strapi.documents.use(setsRevDefaultMiddleware() as never);
     strapi.documents.use(noticeRulesMiddleware(strapi) as never);
     strapi.documents.use(liveKeyUniqueMiddleware(strapi) as never);
     strapi.documents.use(waterCapMiddleware(strapi) as never);

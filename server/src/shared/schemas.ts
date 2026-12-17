@@ -1085,7 +1085,14 @@ export function sessionRepeatIssues(row: {
 }
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
-export const WorkoutSession = WorkoutSessionInput.extend(Synced);
+export const WorkoutSession = WorkoutSessionInput.extend({
+  ...Synced,
+  /**
+   * gym.md `setsRev`, server-owned: +1 on every write that changes `sets` (an app PUT with `sets`, the
+   * connector's past-set tools, their undo), never on a heart-rate patch. A row from before it reads 0.
+   */
+  setsRev: z.int().min(0).nullable().optional(),
+});
 export type WorkoutSession = z.infer<typeof WorkoutSession>;
 
 /** At most this many live gyms per owner ("My gyms"). */
