@@ -1,6 +1,6 @@
 # Connector food tools: usuals and My foods
 
-Status: **draft**, for review by Security, QA 3, App 1 and App 2. Owner: Server session.
+Status: **draft**, for review by Security, QA 3 and App 2 (who builds the app side). Owner: Server session.
 
 Owner request (2026-12-17): food-logging parity on the connector. Claude already creates, edits and
 deletes recipes, and logs, edits and deletes meals. It can't read or change the user's **usuals**
@@ -26,7 +26,7 @@ Everything here follows `mcp-write.md`:
 
 - **`foods` becomes a settable area** (`my-foods.md` §2 kept it unoffered). It's `none` by default,
   is set only in the app's Settings (never at consent), and joins no preset until the PM says so.
-  `AREA_TABLE`, `offeredOn` and the app's Claude-access screen gain it (App 1).
+  `AREA_TABLE`, `offeredOn` and the app's Claude-access screen gain it (App 2).
 - At `none`, the foods tools aren't listed, and nothing in any answer says My foods exist. That
   includes food memory (`food-memory.md` §6).
 
@@ -121,7 +121,7 @@ same values writes. As in the gym tools, a `needs_confirmation` answer records n
 - **"Recent changes by Claude":**
   - `GET /api/me/claude-changes?include=saved_meals,my_foods` lists the new types, only on request.
   - App-config answers `claudeFoodChanges: true`, so the app asks only a server that has them.
-  - The app's list adds the two types (App 1, `claudeAccess/api.ts` and `ChangesScreen`).
+  - The app's list adds the two types (App 2, `claudeAccess/api.ts` and `ChangesScreen`).
 
 ## 6. What else the app can edit that the connector can't
 
@@ -140,8 +140,16 @@ order:
 | Check-ins | area exists, no tools |
 | **Food profile** | out: private user text with its own rules (`food-profile.md` §7, §8.5); Security's call before any tool |
 
-My recommendation for next is `log_recipe`, then water edit and delete. They're small and they
-complete logging.
+**The order, after this contract's tools** (PM, 2026-12-17; the PM may trim):
+1. `log_recipe`: log a recipe as a meal (`source: 'recipe'`, servings), like `log_usual`;
+2. water: edit and delete a drink;
+3. meal items: edit a meal's rows and amounts, and the "Fix this" re-estimate;
+4. recipe favourites and hidden;
+5. the water goal;
+6. check-ins.
+
+Leftover creation, barcode lookup, recipe import and targets stay off the connector. Food profile
+waits for Security.
 
 ## 7. Tests (with the server PR)
 
