@@ -5,6 +5,8 @@ import { allows, areaOfUid, connectorOf, effectiveAreas, levelNeededFor, type Ar
 import { liveReader, type LiveAnswer, type LogSetInput, type SetWeightInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 import type { RecipeWriters } from './mcp-recipe-write';
+import type { PastSetWriters } from './mcp-past-sets';
+export type { PastSetAnswer } from './mcp-past-sets';
 
 /**
  * Owner-scoped reads for the Claude connector's tools (spec §14, plan D6). Tool code reads data
@@ -288,6 +290,10 @@ export interface OwnedWriters {
   skipLift?(input: { clientId: string; confirm?: boolean }): Promise<LiveAnswer>;
   setNextWeight?(input: SetWeightInput): Promise<LiveAnswer>;
   addLift?(input: { clientId: string; exerciseId: string }): Promise<LiveAnswer>;
+  /** Past-session set edits (mcp-past-sets.md): one set of one finished session per call. */
+  addPastSet?: PastSetWriters['addPastSet'];
+  updatePastSet?: PastSetWriters['updatePastSet'];
+  removePastSet?: PastSetWriters['removePastSet'];
   /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
   setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
 }

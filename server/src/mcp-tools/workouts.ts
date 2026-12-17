@@ -13,7 +13,7 @@ export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'mo
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
 /** The session fields the connector reads (`startedAt` only to order sessions that share a sequenceNo; never in a tool's output). Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName'];
+export const SESSION_FIELDS = ['documentId', 'localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName'];
 
 /**
  * Latest session first: the highest sequenceNo, and among sessions that share one (a repeat of the
@@ -126,20 +126,37 @@ export function activitySummary(row: Record<string, unknown>): z.infer<typeof Ac
 /** The exercise actually done: the swap when there was one. */
 const doneId = (s: StoredSet) => s.swapId ?? s.exerciseId;
 
+/** One exercise of a session as the connector shows it (list_workouts, and the past-set tools' answers). */
+export const ExerciseSummary = z.object({
+  /** A library exercise id; null when the stored id isn't one (then it's in `userExercise`). */
+  exercise: z.string().nullable(),
+  /** SEC-036: an id that isn't in the library, returned only as user data. */
+  userExercise: z.string().nullable(),
+  slot: z.string().nullable(),
+  sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), eased: z.boolean().describe('A lighter set the user chose; not a drop in strength.'), hr: SetHrSummary })),
+});
+
+/**
+ * An exercise's summary from its sets (in order): `id` is the lift done. SEC-035: the sets are
+ * re-parsed, and one that isn't valid is left out.
+ */
+export function exerciseSummary(id: string, sets: unknown[]): z.infer<typeof ExerciseSummary> {
+  const parsed = setsOf({ sets });
+  return {
+    exercise: inLibrary(id) ? id : null,
+    userExercise: inLibrary(id) ? null : id,
+    slot: parsed[0] ? slotOfSet(parsed[0]) : null,
+    sets: parsed.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true, hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
+  };
+}
+
 export const SessionSummary = z.object({
+  /** The session's id, for the past-set tools (mcp-past-sets.md §1). */
+  sessionId: z.string(),
   date: z.string(),
   sequenceNo: z.number(),
   planWeek: z.number(),
-  exercises: z.array(
-    z.object({
-      /** A library exercise id; null when the stored id isn't one (then it's in `userExercise`). */
-      exercise: z.string().nullable(),
-      /** SEC-036: an id that isn't in the library, returned only as user data. */
-      userExercise: z.string().nullable(),
-      slot: z.string().nullable(),
-      sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), eased: z.boolean().describe('A lighter set the user chose; not a drop in strength.'), hr: SetHrSummary })),
-    })
-  ),
+  exercises: z.array(ExerciseSummary),
   cardio: z.array(z.object({ kind: z.string(), minutes: z.number(), inclinePct: z.number().nullable(), speed: z.number().nullable(), enrichment: EnrichmentSummary })),
   /** The user's 0–10 "how hard overall?" rating (session-effort.md); null when not rated. */
   effort: z.number().nullable(),
@@ -174,15 +191,11 @@ export function sessionSummary(row: Record<string, unknown>, sources: ReadonlyMa
   }
   const cardio = cardioOf(row);
   return {
+    sessionId: String(row.documentId),
     date: row.localDate as string,
     sequenceNo: Number(row.sequenceNo),
     planWeek: Number(row.planWeek),
-    exercises: [...byExercise].map(([id, sets]) => ({
-      exercise: inLibrary(id) ? id : null,
-      userExercise: inLibrary(id) ? null : id,
-      slot: slotOfSet(sets[0]),
-      sets: sets.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true, hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
-    })),
+    exercises: [...byExercise].map(([id, sets]) => exerciseSummary(id, sets)),
     cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null, enrichment: enrichmentOf(c.enrichment) })),
     effort: effortOf(row.effort),
     userNote: userText(row.notes),
@@ -209,7 +222,7 @@ export const workoutTools = () => [
   {
     name: 'list_workouts',
     title: 'Workouts',
-    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library (its lifts and catalogue) is in \`userExercise\` (user data). Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. When only a total was recorded, \`totalKcal\` holds it instead: it includes resting energy, so it isn't active calories. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
+    description: `Workouts from \`from\` to \`to\` (at most 31 days, user-local dates). \`sessions\`: gym sessions, oldest first, 10 per page: the session number and plan week, each exercise with its sets, and cardio. \`kind\` is \`plan\`, \`repeat\` (a repeat of an earlier session, which shares its number and doesn't advance the plan; \`repeatOfSession\` is that session's number when known) or \`routine\` (from a saved routine, \`routineName\`). A set with \`eased: true\` is a lighter set the user chose; it isn't a drop in strength, and the next suggestion ignores it. An exercise not in the app's library (its lifts and catalogue) is in \`userExercise\` (user data). \`sessionId\` names a session for \`add_past_set\`, \`update_past_set\` and \`remove_past_set\`. Pass \`cursor\` to continue. \`activities\`: walks, runs, rides and other workouts outside the plan, oldest first, on the first page only (at most ${MAX_LISTED_ACTIVITIES}; \`activitiesTruncated\` is true when there were more: ask for a shorter range). \`enrichment\` holds heart rate, active calories and distance from Health Connect when shared. When only a total was recorded, \`totalKcal\` holds it instead: it includes resting energy, so it isn't active calories. ${TEXT_NOTE} ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg, cursor: z.string().max(1024).optional() }),
