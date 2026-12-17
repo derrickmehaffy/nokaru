@@ -131,19 +131,29 @@ export async function withFoodMemory<T extends MemoryItem>(
  * HMAC over the user, the row's food and numbers and the note. Bound to the user and the row, so it
  * can't be moved to another row, another user, or other numbers.
  */
-const proofOf = (secret: string, ownerId: number, item: MemoryItem, note: { from: string; date: string; estimate: { calories: number; proteinG: number } }): string =>
-  createHmac('sha256', secret)
-    .update(['food-memory', ownerId, foodKey(item.name) ?? '', item.calories, item.proteinG, note.from, note.date, note.estimate.calories, note.estimate.proteinG].join('|'))
+const proofOf = (key: Buffer, ownerId: number, item: MemoryItem, note: { from: string; date: string; estimate: { calories: number; proteinG: number } }): string =>
+  createHmac('sha256', key)
+    // A canonical, versioned encoding (Security on #857): a fixed-order JSON array, never a joined string
+    .update(JSON.stringify(['food-memory', 1, ownerId, foodKey(item.name) ?? '', item.calories, item.proteinG, note.from, note.date, note.estimate.calories, note.estimate.proteinG]))
     .digest('base64url');
 
-const secretOf = (strapi: Core.Strapi) => String(strapi.plugin('end-users').config('secret') ?? '');
+/**
+ * A key of its own, derived from the end-users secret (Security on #857): the auth secret itself never
+ * signs anything here. Empty when there's no secret, and then no proof is ever accepted. The proof
+ * is never logged.
+ */
+const keyOf = (strapi: Core.Strapi): Buffer | null => {
+  const secret = String(strapi.plugin('end-users').config('secret') ?? '');
+  return secret ? createHmac('sha256', secret).update('nokaru/food-memory-proof/v1').digest() : null;
+};
 
 /** A preview's rows with each server-made note signed (the photo review's answer). */
 export function withProofs<T extends MemoryItem>(strapi: Core.Strapi, ownerId: number, items: T[]): T[] {
-  const secret = secretOf(strapi);
+  const key = keyOf(strapi);
+  if (!key) return items;
   return items.map((item) => {
     const note = item.memory as { from: string; date: string; estimate: { calories: number; proteinG: number } } | undefined;
-    return note ? ({ ...item, memory: { ...note, proof: proofOf(secret, ownerId, item, note) } } as T) : item;
+    return note ? ({ ...item, memory: { ...note, proof: proofOf(key, ownerId, item, note) } } as T) : item;
   });
 }
 
@@ -155,13 +165,13 @@ export function withProofs<T extends MemoryItem>(strapi: Core.Strapi, ownerId: n
  */
 export async function verifiedNotes<T extends MemoryItem>(strapi: Core.Strapi, ownerId: number, items: T[]): Promise<T[]> {
   if (!items.some((i) => i.memory)) return items;
-  const secret = secretOf(strapi);
+  const key = keyOf(strapi);
   return items.map((item) => {
     const note = item.memory as { from: string; date: string; estimate: { calories: number; proteinG: number }; proof?: string } | null | undefined;
     if (!note) return item;
     const { memory: _m, ...rest } = item;
-    if (!note.proof || item.fixed || !secret) return rest as T;
-    const want = proofOf(secret, ownerId, item, note);
+    if (!note.proof || item.fixed || !key) return rest as T;
+    const want = proofOf(key, ownerId, item, note);
     const ok = want.length === note.proof.length && timingSafeEqual(Buffer.from(want), Buffer.from(note.proof));
     if (!ok) return rest as T;
     const { proof: _p, ...kept } = note;

@@ -234,6 +234,19 @@ describe('the PM’s decisions on #857', () => {
     ]);
   });
 
+  it('row identity holds even when two reordered rows have the same numbers', async () => {
+    const u = await seedUser('Tia Twins');
+    const note = { from: 'edit', date: today(), estimate: { calories: 150, proteinG: 9 } };
+    const meal = await pastMeal(u, [item('Greek yogurt', '200 g', 160, 20, { quantity: 200, unit: 'g', memory: note }), item('Skyr', '200 g', 160, 20, { quantity: 200, unit: 'g', corrected: true })], { localDate: today(), eatenAt: new Date().toISOString() });
+    const stored = ((await q(MEAL).findOne({ where: { id: meal.id } })) as { items: Array<Record<string, unknown>> }).items;
+    const swapped = await request().put(`${MEALS}/${meal.documentId}`).set(as(u.token)).send({ data: { items: [stored[1], stored[0]] } });
+    expect(swapped.status).toBe(200);
+    expect(swapped.body.data.items.map((i: Record<string, unknown>) => [i.name, i.memory ?? null, i.corrected ?? null])).toEqual([
+      ['Skyr', null, null],
+      ['Greek yogurt', null, null],
+    ]);
+  });
+
   it('an update that leaves out memory keeps the stored note', async () => {
     const u = await seedUser('Kai Keepnote');
     await pastMeal(u, [HAND_YOGURT]);
