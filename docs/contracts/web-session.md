@@ -73,8 +73,9 @@ The web calls the same Better Auth routes as the phone, from a web origin:
 - **No answer to a web session carries its token** (Security). The answers of a web sign-in and of a
   web two-step verify set the web cookie (§4) and **no** other session cookie, and have no
   `set-auth-token` header and no `token` in the body. `get-session` for a web session answers the
-  user and the session **without `session.token`** (and without `set-auth-token`). Nothing the
-  page's scripts can read carries the session.
+  user and the session **without `session.token`** (and without `set-auth-token`). The same holds
+  for **any answer a web session receives**: no body or header carries the session token. Nothing
+  the page's scripts can read carries the session.
 - **A two-step challenge keeps the kind it was started with** (QA 3): the challenge records whether
   `sign-in/email` came from a web origin. A verify must come from the same kind of origin: a
   challenge started from the web and verified with no `Origin` (or the server's own), or started
@@ -193,8 +194,9 @@ Each item above, through the HTTP API:
   cleared and the row is gone; the sign-in cookie's `Max-Age` is at most 7 days and shrinks with
   the session's age;
 - sign-out without the header or with another `Origin`: 403, the session still live;
-- no token reaches the web: the sign-in, verify and `get-session` answers for a web session carry no
-  `token`, no `session.token` and no `set-auth-token`;
+- no token reaches the web: the test walks the whole JSON body of the sign-in, two-step verify and
+  `get-session` answers for a web session and finds no `token` key at any depth and no value equal
+  to the session's token (raw or signed), and no `set-auth-token` header;
 - a web session's token as a Bearer: 401 on a content route, a §6 route and `get-session`;
 - the deny-by-default guard: every route under `/api/auth` and `/api/me` is classified, and an
   unclassified one fails the test;
