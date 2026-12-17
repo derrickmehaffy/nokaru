@@ -33,7 +33,9 @@ Built on demand at estimate time from the caller's **own** live rows (owner-scop
 
 - **Window:** meal-entry and usual sources from the last **180 days** (by the row's `updatedAt`).
   My foods have no window while they're live.
-- **Within one level, the most recent wins** (`updatedAt`). Across levels, the order above.
+- **Within one level, the most recent wins:** the later `updatedAt`, then the later item index in
+  its row, then the higher row id (PM, 2026-12-17). Across levels, the order above. So the result is
+  the same whatever order the rows come in.
 - **Not a source:** plain model estimates (remembering the model's own guess would freeze its
   mistakes), tombstoned rows, other users' rows, leftovers. **A row whose numbers came from the
   memory** (`memory` set) is not a source either unless the user later fixed it by hand, so the
@@ -45,9 +47,11 @@ Built on demand at estimate time from the caller's **own** live rows (owner-scop
 
 - **The name key:**
   - lowercase, with accents and punctuation folded;
-  - amount words and fillers dropped ("a", "of", "the", "some", "about", numbers and units: the
-    amount is parsed apart);
-  - a simple singular ("eggs" → "egg");
+  - amount words and fillers dropped ("a", "of", "the", "some", "about", units). **Numbers stay
+    tokens** (PM): "7 grain bread" doesn't match "grain bread". The amount comes only from the item's
+    portion and `quantity`/`unit`, never from its name;
+  - a simple singular ("eggs" → "egg"), except words that only look plural: "hummus", "couscous",
+    "asparagus", "swiss" and the like stay as they are;
   - then the **sorted token set**.
 - **A match is strict (v1):** the item's set **equals** the source's, or differs only by a small
   fixed descriptor list (`plain`, `regular`, `original`). No fuzzy or partial matching.
@@ -57,7 +61,8 @@ Built on demand at estimate time from the caller's **own** live rows (owner-scop
   - the item has no amount: the source's own amount as is, but only if the source is one
     serving or one piece;
   - units that don't convert (grams against cups): **no match**. Density is never guessed.
-  - **Guard:** a scale factor above 10× or below 0.1× is no match.
+  - **Guard:** a scale factor from 0.1× to 10×, both ends included, matches; anything outside is no
+    match (PM).
   - **Rounding:** as `scalePortion` (kcal half-up, protein to 0.1 g).
 - **Near-misses** (the same key apart from one token, or a unit that didn't convert) are counted in
   the server log as **counts only**, never food text, so loosening can be judged later.
@@ -70,24 +75,34 @@ yogurt cup" gives 160 kcal / 20 g. A remembered "rice", 1 cup, and a new "100g r
 `MealItem` (`server/src/shared/schemas.ts`) gains three optional fields. Older apps that strip them
 keep correct numbers with no note.
 
+**Which stored row a sent row is** (PM, QA 3 on #857): the row at the **same index with the same name
+key**. Anything else (a moved, added or renamed row) has no stored row, so a sent `corrected` or
+`memory` on it is dropped.
+
 **Who sets what** (App 2 on #857):
 - `corrected` is **server-only** (Security): whatever a request sends, the server keeps the stored
   row's value, as it keeps `removedItems`. No request can give an item `corrected: true`.
-- `memory` is **server-owned** and **strictly validated** on input (exactly the §4 shape, `from` from
-  the list, a real date, numbers in the item bounds). A client may echo a row's stored value, and
-  the server keeps it. A value the stored row doesn't have, or a changed one, is dropped. `memory`
-  is never a source (§2).
+- `memory` is **server-owned** and **strictly validated** on input: exactly the §4 shape, `from` from
+  the list, a real date, numbers in the item bounds; anything else is a 400. On an update, the
+  stored row's note stands: an echo keeps it, **leaving it out keeps it** (as `corrected`, so an
+  older app's save doesn't lose it), and a changed one is dropped. `memory` is never a source (§2).
+- **A create with no stored row** (the photo save, an offline photo meal at sync): the server
+  **re-runs the match** on the sent rows and keeps a `memory` only where it reproduces the same
+  `from`, `date` and numbers. An echoed note is never trusted as sent (PM).
 - `memoryDeclined` is the only one a client sets.
 - **A hand edit of a memory row** (its numbers changed by the user, not by "Use estimate") becomes
   `fixed: 'hand'` as usual and **drops its `memory` note**.
 - **"Use estimate"** is a row sent with `memoryDeclined: true` and numbers equal to its stored
   `memory.estimate`. The server clears `memory`, and does **not** mark the row `fixed: 'hand'`:
   otherwise the model's guess would become a hand correction and a source.
+- `memoryDeclined: true` with **other** numbers is a hand edit: `fixed: 'hand'`, `memory` dropped
+  (PM). Once set on a row that had a note, `memoryDeclined` sticks. Sent on a row that never had
+  one, it's dropped.
 
 | Field | Set by | Meaning |
 |---|---|---|
 | `memory` | server, at a match | `{ from: 'food' \| 'edit' \| 'label' \| 'usual' \| 'fix', date: 'YYYY-MM-DD', estimate: { calories, proteinG } }`: where the numbers came from, the source's date, and **the model's own numbers** for "Use estimate". Nothing else. |
-| `memoryDeclined` | the client, with "Use estimate" | `true` only. The row keeps the model's numbers (from `memory.estimate`), `memory: null`, and no later re-estimate applies the memory to it again. |
+| `memoryDeclined` | the client, with "Use estimate" | `true` only. The row keeps the model's numbers (from `memory.estimate`) and `memory: null`. It only means the app shows no "Use estimate" on that row again. |
 | `corrected` | server, in a correction re-estimate | `true` only, on a row whose `calories` or `proteinG` that re-estimate changed. Source 5 of §2. |
 
 `from`: `food` is My foods, `edit` a hand-fixed item, `label` a label row, `usual` a usual's fixed
@@ -127,8 +142,10 @@ change.
 
 ## 7. Privacy
 
-- **Bounded:** one estimate reads at most 2,000 rows in all (the newest first, in the window), and
-  the memory never makes an extra model call.
+- **Bounded:** one estimate reads at most 2,000 meal entries and usuals (counted as rows, the newest
+  first, in the window). **My foods are read apart** (at most 300, the cap they already have) and
+  don't count toward it, so a heavy logger never loses the strongest source (PM). The memory never
+  makes an extra model call.
 - Only the caller's own rows, read owner-first. Nothing is stored apart from the item fields of §4
   (v1 computes the memory on demand: no new type, nothing new to export or delete).
 - Food names and descriptions are never logged, only counts.
@@ -156,6 +173,18 @@ change.
   answer and the numbers are as if no My food existed; `update_meal` on a one-item entry sets
   `fixed: 'hand'`, and on a two-item entry doesn't;
 - the near-miss log line holds counts only;
+- vectors (QA 3): "hummus", "couscous", "asparagus", "swiss" stay as they are; "7 grain bread"
+  doesn't match "grain bread"; "jalapeño" matches "jalapeno"; exactly 0.1× and 10× match, 10.01×
+  doesn't; the tie-break (later `updatedAt`, then later index, then higher id) in both orders;
+- row identity: two rows reordered, one `corrected` and one with `memory`, each drops its value;
+- the photo save: a `memory` the match reproduces is kept; one it doesn't (a forged `from`, `date`
+  or `estimate`) is dropped; the same for an offline photo meal at sync;
+- `memoryDeclined`: with other numbers it's a hand edit; it sticks on a row that had a note; it's
+  dropped on a row that never had one; an update that leaves out `memory` keeps the stored note;
+- the cap: a My food older than 2,000 newer meal entries still wins;
+- a "Fix this" correction and the restaurant-portion toggle apply no memory, even with a matching
+  hand-fixed source;
+- `update_meal` on a one-item memory row drops `memory` and makes the row `fixed: 'hand'`;
 - a request sending `corrected: true` on any row never stores it; an invalid `memory` is dropped;
 - usuals as a source on the connector follow the `meals` area; the undo of a Claude `update_meal`
   restores the item's `fixed`;
