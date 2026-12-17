@@ -1,0 +1,128 @@
+# Food memory: a repeat food uses the user's own numbers
+
+Status: **draft**, for review by Security, QA 3 and App 2. Owner: Server session.
+
+Source: App 2's design (shared notes `app2-food-memory-design.md`) and the PM's decisions of
+2026-12-17, which this contract follows where they differ. Owner request: when a food is logged
+again, use the calories and protein the user corrected before, not a fresh estimate.
+
+## 1. The rule
+
+After the model returns a meal's items, one **pure, shared** post-pass,
+`applyFoodMemory(items, memory)` in `@nokaru/shared`, looks each **model-made** item up in the
+user's food memory (§2). On a confident match (§3) it replaces that item's `calories` and
+`proteinG` with the remembered numbers, **scaled per unit** to this item's amount. The meal's totals
+are then re-summed as today.
+
+- **Per item,** so it works inside a multi-food meal.
+- **Only model-made numbers.** A row with `fixed: 'hand' | 'label'`, a label-exact entry, and any
+  number the user sent are never touched. Neither is a row with `memoryDeclined: true` (§4).
+- **Deterministic:** the model never sees the memory (v1).
+
+## 2. The memory, strongest source first
+
+Built on demand at estimate time from the caller's **own** live rows (owner-scoped first):
+
+1. **My foods** (live): the food's own per-serving numbers. Unit: `serving`, or the parsed
+   `servingSize` when `parsePortion` reads it ("1 bar (40 g)" → 40 g).
+2. **Hand-corrected items:** meal-entry items with `fixed: 'hand'`.
+3. **Label items:** `fixed: 'label'`.
+4. **Usuals:** fixed items (`hand` or `label`) of live saved meals of kind `usual`.
+5. **"Fix this" items** (weakest): items marked `corrected: true` (§4). The server sets it during a
+   correction re-estimate, only on rows whose numbers that re-estimate actually changed.
+
+- **Window:** meal-entry and usual sources from the last **180 days** (by the row's `updatedAt`).
+  My foods have no window while they're live.
+- **Within one level, the most recent wins** (`updatedAt`). Across levels, the order above.
+- **Not a source:** plain model estimates (remembering the model's own guess would freeze its
+  mistakes), tombstoned rows, other users' rows, leftovers.
+- **Per-unit numbers come from the source item** (its numbers over its own amount). No other
+  entry's free text (description, `correction`, portion text) is ever carried over.
+
+## 3. "The same food"
+
+- **The name key:**
+  - lowercase, with accents and punctuation folded;
+  - amount words and fillers dropped ("a", "of", "the", "some", "about", numbers and units: the
+    amount is parsed apart);
+  - a simple singular ("eggs" → "egg");
+  - then the **sorted token set**.
+- **A match is strict (v1):** the item's set **equals** the source's, or differs only by a small
+  fixed descriptor list (`plain`, `regular`, `original`). No fuzzy or partial matching.
+- **The amount:**
+  - both sides parse (`quantity`/`unit`) and `convertQuantity` converts between them
+    (mass↔mass, volume↔volume, the same count unit): scale per unit;
+  - the item has no amount: the source's own amount as is, but only if the source is one
+    serving or one piece;
+  - units that don't convert (grams against cups): **no match**. Density is never guessed.
+  - **Guard:** a scale factor above 10× or below 0.1× is no match.
+  - **Rounding:** as `scalePortion` (kcal half-up, protein to 0.1 g).
+- **Near-misses** (the same key apart from one token, or a unit that didn't convert) are counted in
+  the server log as **counts only**, never food text, so loosening can be judged later.
+
+Synthetic examples: a remembered "greek yogurt cup", 150 g = 120 kcal / 15 g, and a new "200g greek
+yogurt cup" gives 160 kcal / 20 g. A remembered "rice", 1 cup, and a new "100g rice": no match.
+
+## 4. The item fields
+
+`MealItem` (`server/src/shared/schemas.ts`) gains three optional fields. A client sends them back as
+it received them (they're the user's own data), and older apps that strip them keep correct numbers
+with no note:
+
+| Field | Set by | Meaning |
+|---|---|---|
+| `memory` | server, at a match | `{ from: 'food' \| 'edit' \| 'label' \| 'usual' \| 'fix', date: 'YYYY-MM-DD', estimate: { calories, proteinG } }`: where the numbers came from, the source's date, and **the model's own numbers** for "Use estimate". Nothing else. |
+| `memoryDeclined` | the client, with "Use estimate" | `true` only. The row keeps the model's numbers (from `memory.estimate`), `memory: null`, and no later re-estimate applies the memory to it again. |
+| `corrected` | server, in a correction re-estimate | `true` only, on a row whose `calories` or `proteinG` that re-estimate changed. Source 5 of §2. |
+
+`from`: `food` is My foods, `edit` a hand-fixed item, `label` a label row, `usual` a usual's fixed
+item, and `fix` a "Fix this" row. `date` is the source row's `updatedAt` day (for My foods, its own).
+
+## 5. Where it runs
+
+Every place the server turns model output into items:
+- `meal-estimate.ts`: typed, voice and offline text, and the correction and restaurant-portion
+  re-estimates (fixed rows are kept by those anyway);
+- `POST /api/estimate/photo`, meal and receipt modes, after calibration, so the review screen
+  already shows the user's numbers before saving;
+- the connector's `log_meal` (it goes through the same estimator).
+
+Exact paths (label, barcode, recipe, usual, copy, My foods rows) don't estimate, so they don't
+change.
+
+## 6. The connector
+
+- **My foods are a source for `log_meal` only when the grant's `foods` area is at `read` or
+  above.** Otherwise that source is skipped, with **no hint that it exists**: no `from: 'food'`,
+  and no different wording.
+- `log_meal`'s answer names the items that used the user's numbers, with `from` and `date` (never
+  another entry's text), so Claude can say so. `update_meal` can change them as any edit.
+- **`update_meal` on a one-item entry** that changes `calories` or `proteinG` marks that item
+  `fixed: 'hand'` with the new numbers, as the app's edit does. So a correction made through Claude
+  feeds the memory too.
+
+## 7. Privacy
+
+- Only the caller's own rows, read owner-first. Nothing is stored apart from the item fields of §4
+  (v1 computes the memory on demand: no new type, nothing new to export or delete).
+- Food names and descriptions are never logged, only counts.
+- Tests and docs use synthetic foods only.
+
+## 8. Tests (with the server PR)
+
+- the shared vectors (synthetic):
+  - name keys;
+  - strict matches, including the descriptor list, and non-matches;
+  - per-unit scaling, the no-amount rule, units that don't convert, the 0.1–10× guard;
+  - rounding;
+- the source order and "latest wins within a level", the 180-day window, tombstones and other users
+  ignored, leftovers not a source;
+- fixed rows, label-exact entries, rows with numbers the user sent, and `memoryDeclined` rows never
+  replaced;
+- the three paths: a typed meal, a photo meal and a receipt, and `log_meal` each use a hand-fixed
+  number from an earlier meal; a correction re-estimate marks `corrected` only on changed rows;
+- `memory` carries only `from`, `date` and the model's numbers; no other entry's text in any answer;
+- the connector: My foods used only with `foods` at `read` or above, and with `foods` at `none` the
+  answer and the numbers are as if no My food existed; `update_meal` on a one-item entry sets
+  `fixed: 'hand'`, and on a two-item entry doesn't;
+- the near-miss log line holds counts only.
