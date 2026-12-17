@@ -1,8 +1,6 @@
 import { createRoute } from '@tanstack/react-router';
 import { rootRoute } from '../../routes/root';
-import { PageHead } from '../../ui/parts';
+import { Today } from './Today';
 
 /** Today: the routes this area owns. */
-export const routes = [
-  createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => <PageHead title="Today" sub="Coming next." /> }),
-];
+export const routes = [createRoute({ getParentRoute: () => rootRoute, path: '/', component: Today })];
