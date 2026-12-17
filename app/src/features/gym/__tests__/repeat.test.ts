@@ -194,7 +194,8 @@ describe('building the repeat draft', () => {
     ];
     const libSource = { ...SOURCE, sets: libSets };
     const gymWith = (rack: Record<string, unknown> | null): GymRow => {
-      const equipment = JSON.parse(JSON.stringify(PRESETS['big-box'])) as Record<string, unknown>;
+      // The big-box preset with a barbell (it has none), and the rack as given
+      const equipment = { ...(JSON.parse(JSON.stringify(PRESETS['big-box'])) as Record<string, unknown>), barbell: {} };
       if (rack) equipment.rack = rack;
       else delete equipment.rack;
       return { clientId: 'g-big', equipment } as unknown as GymRow;
@@ -226,7 +227,8 @@ describe('building the repeat draft', () => {
     });
 
     it('a gym that can’t do it at all gets the usual pick, as before', () => {
-      const noBarbell = { clientId: 'g-small', equipment: removeFamily(PRESETS['big-box'] as never, familiesNeededBy('barbell-row')[0]) } as unknown as GymRow;
+      // The big-box preset as it is: no barbell
+      const noBarbell = { clientId: 'g-small', equipment: PRESETS['big-box'] } as unknown as GymRow;
       const d = build({ source: libSource, gym: noBarbell });
       expect(d.exercises['seated-row' as SlotId].exercise).not.toBe('barbell-row');
       expect(d.exercises['seated-row' as SlotId].exercise).not.toBeNull();
