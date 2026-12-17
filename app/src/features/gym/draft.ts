@@ -955,6 +955,26 @@ export function doneSlotsOf(sets: readonly WorkoutSet[] | null | undefined): Set
 }
 
 /**
+ * The saved session's unticked optional working sets. A saved set doesn't say it was optional, but a
+ * session starts with only its week's required sets (freshSets), so an exercise's working sets past
+ * that count were added as optional. Of those, the ones never ticked. An unticked required set
+ * isn't here: a repeat still brings it back (PM after #828).
+ */
+function uncheckedOptionalSets(source: RepeatSource): Set<WorkoutSet> {
+  const { planWeek } = weekOf(Math.max(1, source.sequenceNo));
+  const byExercise = new Map<string, WorkoutSet[]>();
+  for (const s of source.sets ?? []) if (!s.warmup) byExercise.set(s.exerciseId, [...(byExercise.get(s.exerciseId) ?? []), s]);
+  const out = new Set<WorkoutSet>();
+  for (const [id, list] of byExercise) {
+    const { requiredSets } = setsFor({ planWeek, exercise: id, lighterWeek: false });
+    [...list].sort((a, b) => a.setIndex - b.setIndex).forEach((s, k) => {
+      if (k >= requiredSets && !s.done) out.add(s);
+    });
+  }
+  return out;
+}
+
+/**
  * What a repeat takes from the saved session (PM ruling: only the lifts with at least one done
  * working set; a lift shown but never started is left out): per such slot, the exercise actually
  * done (its swap when swapped) and its working-set count; per exercise, its top done working
@@ -968,7 +988,10 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
   const order: SlotId[] = [];
   const added: { id: string; sets: number }[] = [];
   const perSet: Partial<Record<SlotId, WorkoutSet[]>> = {};
+  const dropped = uncheckedOptionalSets(source);
   for (const set of source.sets ?? []) {
+    // An optional set added and never ticked isn't repeated: a repeat repeats what was done (PM after #828)
+    if (dropped.has(set)) continue;
     // An added lift (a catalogue id that isn't a slot; never a swap), with a done working set
     if (!(SLOTS as readonly string[]).includes(set.exerciseId) && isCatalogLift(set.exerciseId)) {
       if (!(source.sets ?? []).some((x) => x.exerciseId === set.exerciseId && x.done && !x.warmup)) continue;

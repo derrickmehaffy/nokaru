@@ -3,7 +3,7 @@ import { errors } from '@strapi/utils';
 import { z } from 'zod';
 
 import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window';
-import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
+import { acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
 import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
@@ -331,7 +331,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    */
   const lockedRow = async (ctx: Ctx, purpose: string, work: () => Promise<void>): Promise<void> => {
     if (!(await ownRow(ctx, ['id']))) return work();
-    const key = `${config.uid}:${purpose}:${ctx.params?.id ?? ''}`;
+    const key = rowLockKey(config.uid, purpose, String(ctx.params?.id ?? ''));
     const release = await acquireLocalLock(key);
     try {
       await strapi.db.transaction(async ({ trx }: { trx: never }) => {

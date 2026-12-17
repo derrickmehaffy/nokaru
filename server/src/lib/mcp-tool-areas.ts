@@ -52,6 +52,10 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   // profile.md `pushupRung`
   get_pushup_rung: { all: ['gym'] },
   set_pushup_rung: { write: ['gym'] },
+  // mcp-past-sets.md: editing a finished session's sets
+  add_past_set: { write: ['gym'] },
+  update_past_set: { write: ['gym'] },
+  remove_past_set: { write: ['gym'] },
 };
 
 /** An area's fixed display name (the app's toggle label), for the off answer and the descriptions. */
