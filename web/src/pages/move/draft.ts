@@ -458,8 +458,9 @@ export function createDraft(args: {
  * and the day's lifts take their sets from `setsInWeek`, reps from the plan's range and rest from the
  * lift. The plan is frozen here; later edits apply from the next Start.
  *
- * App-side calls kept in one place (agreed with App 1): reps pre-fill at `repMin`; warm-up rows on a
- * lift marked `warmup`, and on the day's first lift when it isn't (the phone warms up the first lift).
+ * App-side calls kept in one place (agreed with App 1, #855): reps pre-fill at `repMin`; warm-up rows on
+ * a lift marked `warmup`, and on the day's first lift in plan order. The phone warms up the lift started
+ * first; the web has no such moment when the draft is built, and App 1 agreed plan order is fine.
  */
 export function createPlanDraft(args: {
   clientId: string;
@@ -768,13 +769,17 @@ export function addedSlotOutcomes(d: Pick<GymDraft, 'added'>, orderFrom = 0): Sl
 
 /**
  * A plan session's `slots` (training-plans.md §5): one per plan lift, `order` its 1-based place in the
- * day, never `added`. Done as itself: `done`; as another lift: `swapped`; else `skipped` with the
- * reason given, `equipment_missing` when the gym can't do it, or `other` when left undone.
+ * day, never `added`. Done as itself: `done`; as another lift: `swapped`, with `equipment_missing`
+ * when this gym can't do the plan lift and `preference` when it can (as the phone, #855); else
+ * `skipped` with the reason given, `equipment_missing` when the gym can't do it, or `other` when left undone.
  */
-export function planSlotOutcomes(plan: PlanSessionDraft): SlotOutcome[] {
+export function planSlotOutcomes(plan: PlanSessionDraft, equipment: EquipmentProfileValue): SlotOutcome[] {
   return plan.lifts.map((l, i): SlotOutcome => {
     const done = !l.skipped && !l.notSetUp && l.sets.some((s) => s.done && !s.warmup);
-    if (done && l.doneAs) return { exerciseId: l.exerciseId, outcome: 'swapped', reason: 'preference', order: i + 1 };
+    if (done && l.doneAs) {
+      const reason = canDo(equipment, l.exerciseId) ? 'preference' : 'equipment_missing';
+      return { exerciseId: l.exerciseId, outcome: 'swapped', reason, order: i + 1 };
+    }
     if (done) return { exerciseId: l.exerciseId, outcome: 'done', order: i + 1 };
     return { exerciseId: l.exerciseId, outcome: 'skipped', reason: l.notSetUp ? 'equipment_missing' : (l.skipReason ?? 'other') };
   });
@@ -833,7 +838,7 @@ export function toSessionInput(d: GymDraft, now: number, opts: { effort: boolean
   }
   for (const l of livePlanLifts(d)) push(l.exerciseId, l.doneAs ?? null, l, false);
   for (const a of liveAdded(d)) push(a.id, null, a, false);
-  const slots = d.plan ? [...planSlotOutcomes(d.plan), ...addedSlotOutcomes(d, d.plan.lifts.length)] : addedSlotOutcomes(d);
+  const slots = d.plan ? [...planSlotOutcomes(d.plan, d.equipment), ...addedSlotOutcomes(d, d.plan.lifts.length)] : addedSlotOutcomes(d);
   const cardio: WorkoutSessionInput['cardio'] = [];
   for (const kind of ['warmup', 'finisher'] as const) {
     const t = d[kind];
