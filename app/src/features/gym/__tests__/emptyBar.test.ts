@@ -7,12 +7,14 @@
 import { PRESETS, SLOTS } from '@nokaru/shared';
 
 import { setAttr, toggleFamily } from '@/features/gyms/equipment';
-import { createDraft, prefill, type GymDraft } from '../draft';
+import { addLift, createDraft, prefill, setWeight, toSessionInput, type DraftSet, type GymDraft } from '../draft';
 import type { LastWeight } from '../data';
 import type { SlotId } from '../library';
 import { safetiesGated } from '../liftPicker';
 import { stepWeight, MAX_WEIGHT } from '../plan';
 import { catalogueSwapsFor, swapToCatalogue } from '../swap';
+import { suggestedWarmupWeight, warmupPlan } from '../warmup';
+import { syncWarmups } from '../warmupSync';
 import { EMPTY_BAR, emptyBarWeight } from '../weightBasis';
 
 const UUID = '00000000-0000-4000-8000-000000000001';
@@ -61,6 +63,54 @@ describe('the empty bar', () => {
     // No floor (not a barbell lift): as before
     expect(stepWeight(0, 1, 'lb', MAX_WEIGHT)).toBe(5);
     expect(stepWeight(5, -1, 'lb', MAX_WEIGHT)).toBe(0);
+  });
+});
+
+// QA 2 on #827: warm-ups were still suggested below the bar (20 × 8 → 30 × 4 at 45 working)
+describe('barbell warm-ups', () => {
+  it('are never suggested below the empty bar: a light barbell lift warms up once, with the bar', () => {
+    expect(warmupPlan(45, 'lb', null, 45)).toEqual([{ step: 1, weight: 45, reps: 8 }]);
+    expect(warmupPlan(50, 'lb', null, 45)).toEqual([{ step: 1, weight: 45, reps: 8 }]);
+    expect(warmupPlan(20, 'kg', null, 20)).toEqual([{ step: 1, weight: 20, reps: 8 }]);
+    // Heavy enough: as before
+    expect(warmupPlan(135, 'lb', null, 45)).toEqual(warmupPlan(135, 'lb', null));
+    expect(warmupPlan(135, 'lb', null, 45).map((w) => w.weight)).toEqual([65, 100]);
+    // No floor (not a barbell lift): as before
+    expect(warmupPlan(45, 'lb', null).map((w) => w.weight)).toEqual([20, 30]);
+    expect(suggestedWarmupWeight(1, 45, 'lb', null, 45)).toBe(45);
+    expect(suggestedWarmupWeight(2, 50, 'lb', null, 45)).toBe(45);
+    expect(suggestedWarmupWeight(2, 50, 'lb', null)).toBe(35);
+    // The floor never lifts a warm-up above the working weight, and no weight yet stays none
+    expect(suggestedWarmupWeight(1, 30, 'lb', null, 45)).toBe(30);
+    expect(suggestedWarmupWeight(1, 0, 'lb', null, 45)).toBe(0);
+  });
+
+  const warm: DraftSet = { setIndex: 0, warmup: true, reps: 8, done: false };
+  const warm2: DraftSet = { setIndex: 0, warmup: true, step: 2, reps: 4, done: false };
+
+  it('a warm-up row shows and saves the bar, for a swapped-in barbell lift and an added one; others as before', () => {
+    const slot = { sets: [warm, warm2], weightText: '50', unit: 'lb' as const };
+    expect([setWeight({ ...slot, exercise: 'barbell-bench-press' }, 0), setWeight({ ...slot, exercise: 'barbell-bench-press' }, 1)]).toEqual([45, 45]);
+    expect([setWeight({ ...slot, exercise: 'chest-press' }, 0), setWeight({ ...slot, exercise: 'chest-press' }, 1)]).toEqual([25, 35]);
+    expect(setWeight({ ...slot, id: 'barbell-deadlift' }, 0)).toBe(45);
+    // A warm-up's own weight (adjusted, or lifted) is kept as it is
+    expect(setWeight({ ...slot, exercise: 'barbell-bench-press', sets: [{ ...warm, weight: 25 }] }, 0)).toBe(25);
+
+    const d = swapToCatalogue(draft(barbellGym({ safeties: true })), 'chest-press', 'barbell-bench-press', false);
+    const x = d.exercises['chest-press'];
+    const withWarm: GymDraft = { ...d, exercises: { ...d.exercises, 'chest-press': { ...x, weightText: '50', sets: [warm, ...x.sets] } } };
+    const saved = toSessionInput(withWarm, T).sets.filter((s) => s.exerciseId === 'chest-press' && s.warmup);
+    expect(saved.map((s) => [s.weight, s.swapId])).toEqual([[45, 'barbell-bench-press']]);
+  });
+});
+
+describe('barbell warm-up rows', () => {
+  it('an added barbell lift at 50 lb gets one warm-up (the bar), not a 25 → 35 ramp', () => {
+    const d = addLift(draft(barbellGym({ safeties: true })), 'barbell-deadlift');
+    const at50: GymDraft = { ...d, added: d.added!.map((a) => ({ ...a, weightText: '50' })) };
+    const synced = syncWarmups(at50, { mode: 'auto' }).added![0];
+    expect(synced.sets.filter((s) => s.warmup)).toHaveLength(1);
+    expect(setWeight(synced, synced.sets.findIndex((s) => s.warmup))).toBe(45);
   });
 });
 

@@ -1003,7 +1003,7 @@ function GymDay({
   }, [draft, warmMode, gymPlates, saved, update]);
   // A warm-up's weight as shown and saved: its own, else the suggestion (plates included).
   const warmupWeightOf = (slot: SlotId, s: DraftSet) =>
-    warmupSetWeight(s, parseWeight(draft.exercises[slot].weightText), draft.exercises[slot].unit, platesSetupOf(slot));
+    warmupSetWeight(s, parseWeight(draft.exercises[slot].weightText), draft.exercises[slot].unit, platesSetupOf(slot), emptyBarWeight(draft.exercises[slot].exercise, draft.exercises[slot].unit));
   // The warm-up sheet: which lift's which warm-up (by its step, so the row is found again after edits).
   const [warmupFor, setWarmupFor] = useState<{ slot: SlotId; step: 1 | 2 } | null>(null);
   const warmupButton = useRef<ComponentRef<typeof View>>(null);
@@ -2044,7 +2044,7 @@ function GymDay({
           }))
         }
         onToggle={(setIdx) => toggleAdded(openAdded.id, setIdx)}
-        warmupWeights={openAdded.sets.map((s) => (s.warmup ? warmupSetWeight(s, parseWeight(openAdded.weightText), openAdded.unit, null) : 0))}
+        warmupWeights={openAdded.sets.map((s) => (s.warmup ? warmupSetWeight(s, parseWeight(openAdded.weightText), openAdded.unit, null, emptyBarWeight(openAdded.id, openAdded.unit)) : 0))}
         setWeights={openAdded.sets.map((_, i) => setWeight(openAdded, i, null))}
         activeTickRef={activeTick}
         onCardLayout={onCardLayout}
@@ -2189,7 +2189,7 @@ function GymDay({
         onStepWeight={(dir) =>
           patchWarmup((s, x) => ({
             ...s,
-            weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)), dir, x.unit, MAX_WEIGHT, emptyBarWeight(x.exercise, x.unit)),
+            weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot), emptyBarWeight(x.exercise, x.unit)), dir, x.unit, MAX_WEIGHT, emptyBarWeight(x.exercise, x.unit)),
           }))
         }
         onTypeWeight={(weight) => patchWarmup((s) => ({ ...s, weight }))}
@@ -2206,7 +2206,7 @@ function GymDay({
           patchWarmup((s, x) => ({
             ...s,
             // Its weight is kept as shown, so a reps change never moves it.
-            weight: warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)),
+            weight: warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot), emptyBarWeight(x.exercise, x.unit)),
             reps: Math.max(0, Math.min(50, s.reps + dir)),
           }))
         }

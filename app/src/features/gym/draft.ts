@@ -102,11 +102,16 @@ export function workingSetWeight(s: DraftSet, lift: number): number {
 }
 
 /** Set `index`'s weight, warm-up or working (a warm-up's default is its suggestion, plates included). */
-export function setWeight(x: Pick<SlotDraft, 'sets' | 'weightText' | 'unit'>, index: number, plates: PlateSetup | null = null): number {
+export function setWeight(
+  x: Pick<SlotDraft, 'sets' | 'weightText' | 'unit'> & { exercise?: string | null; id?: string },
+  index: number,
+  plates: PlateSetup | null = null,
+): number {
   const s = x.sets[index];
   if (!s) return 0;
   const lift = parseWeight(x.weightText);
-  return s.warmup ? warmupSetWeight(s, lift, x.unit, plates) : workingSetWeight(s, lift);
+  // The lift: a slot's exercise, or an added lift's id (a warm-up never goes below its empty bar)
+  return s.warmup ? warmupSetWeight(s, lift, x.unit, plates, emptyBarWeight(x.exercise ?? x.id, x.unit)) : workingSetWeight(s, lift);
 }
 
 const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MAX_WEIGHT, Math.round(w * 100) / 100)) : 0);
@@ -1406,7 +1411,7 @@ export function toSessionInput(
         })(),
         setIndex: s.warmup ? w++ : s.setIndex + shift,
         warmup: s.warmup,
-        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, plates) : workingSetWeight(s, weight),
+        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, plates, emptyBarWeight(swapId ?? exerciseId, d.unit)) : workingSetWeight(s, weight),
         unit: d.unit,
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
@@ -1452,9 +1457,9 @@ export function toSessionInput(
  * A warm-up row's weight: its own (adjusted, or what was lifted when ticked), else the suggestion
  * from the lift's weight (a draft from before the ramp has none: it is worked out here).
  */
-export function warmupSetWeight(s: DraftSet, working: number, unit: WeightUnit, plates: PlateSetup | null = null): number {
+export function warmupSetWeight(s: DraftSet, working: number, unit: WeightUnit, plates: PlateSetup | null = null, floor = 0): number {
   if (typeof s.weight === 'number' && Number.isFinite(s.weight)) return Math.max(0, Math.min(MAX_WEIGHT, s.weight));
-  return suggestedWarmupWeight(s.step === 2 ? 2 : 1, working, unit, plates);
+  return suggestedWarmupWeight(s.step === 2 ? 2 : 1, working, unit, plates, floor);
 }
 
 export const PLANNED_MINUTES = { warmup: WARMUP_MINUTES, finisher: FINISHER_MINUTES } as const;
