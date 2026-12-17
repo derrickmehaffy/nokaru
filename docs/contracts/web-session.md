@@ -114,8 +114,9 @@ The web calls the same Better Auth routes as the phone, from a web origin:
 
 On the content API (the end-users strategy), in this order:
 
-1. **The web cookie and a Bearer token together:** if they're for **different** sessions, 400
-   `SESSION_MISMATCH`, whatever the route. For the same session, the Bearer decides, as today.
+1. **The web cookie and a Bearer token together:** a Bearer that names a `web` session is 401
+   (§2), whatever cookie rides along, on every route under `/api` (`/api/auth` included). Any other
+   Bearer with the web cookie is 400 `SESSION_MISMATCH`.
 2. **The web cookie** counts only if its session is `web`, live (§2) and the request passes CSRF. A
    validly signed `__Host-nokaru.web` whose session is `app` or `connector` is refused with 401 and
    cleared, never accepted:
@@ -133,10 +134,16 @@ On the content API (the end-users strategy), in this order:
 
 ## 6. App-only actions: refused for a web session
 
-**`/api/auth/*` and `/api/me/*` are deny by default for a web session** (Security): only the routes
-named as allowed (§3, and "may" below) answer it; every other one, including any added later,
-answers **403 `WEB_NOT_ALLOWED`**. A guard test lists every route under both prefixes and fails on
-one that's in neither list. The refused ones today:
+**The whole API is deny by default for a web session** (Security):
+- `/api/auth/*` answers only §3's routes;
+- `/api/me/*` answers only the routes named as allowed below;
+- everywhere else, only the route families of the project's own APIs (`server/src/api/*`: meals,
+  gym, plans, recipes, app-config and the rest), read from Strapi's route table. **Every plugin
+  route** (the end-users plugin's own account routes such as `/api/end-users/users/me/profile`,
+  upload, i18n, and any plugin added later) is refused.
+
+Anything refused answers **403 `WEB_NOT_ALLOWED`**. A guard test lists every route under `/api/me`
+and fails on one that's in neither list. The refused ones today:
 
 - **Account:** password, email, two-step (enable, disable, backup codes), profile changes through
   `update-user`, and `DELETE /api/me` (account deletion).
