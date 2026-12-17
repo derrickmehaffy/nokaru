@@ -71,7 +71,7 @@ const clearEasedWarmups = (row: Record<string, unknown>) => {
   });
 };
 /** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
-const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
+const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo'] as const;
 const PLAN = 'api::training-plan.training-plan';
 /** training-plans.md §2: the fields the whole-plan rules read, on a create or a PUT merged with the stored row. */
 const PLAN_RULE_FIELDS = ['source', 'templateId', 'weekdays', ...PLAN_CONTENT_FIELDS] as const;

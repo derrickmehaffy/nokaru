@@ -67,7 +67,9 @@ import { offContact } from '../../../services/off';
  * - `voiceControl`: this server takes the snapshot's `accepts` and serves start requests
  *   (mcp-voice-control.md §9), so the app sends `accepts` and asks for a start request only with it;
  * - `liveVariant`: this server takes the snapshot's optional `variant` (mcp-live-gym.md §2), so the
- *   app sends `variant` only with it (an older server's strict snapshot schema would 400 it).
+ *   app sends `variant` only with it (an older server's strict snapshot schema would 400 it);
+ * - `trainingPlans`: this server has the training-plans type and takes a session's plan fields
+ *   (training-plans.md §5, §12 PR 3), so a plan-supporting app may run the active plan and send them.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -101,6 +103,7 @@ export default {
       liftLibrary: true,
       voiceControl: true,
       liveVariant: true,
+      trainingPlans: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
