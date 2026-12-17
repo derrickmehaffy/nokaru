@@ -197,8 +197,9 @@ export function swapInfo(id: string, slot: SlotId): ExerciseInfo | null {
   const known = BY_ID.get(id);
   if (known) return known;
   const l = LIFTS.get(id);
+  // A custom plan's catalogue lift has no library slot: the swap keeps its own range and warm-up
   const main = BY_ID.get(slot);
-  if (!l || !main) return null;
+  if (!l) return null;
   return {
     id,
     slot,
@@ -208,8 +209,8 @@ export function swapInfo(id: string, slot: SlotId): ExerciseInfo | null {
     cues: l.cues,
     commonMistake: l.commonMistake,
     imageId: l.imageId,
-    repRange: main.repRange,
-    warmupSet: main.warmupSet,
+    repRange: main?.repRange ?? l.repRange,
+    warmupSet: main?.warmupSet ?? l.warmupSet,
     reason: null,
   };
 }

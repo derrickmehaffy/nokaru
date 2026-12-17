@@ -5,14 +5,14 @@
  * never saves it: no draft, no outbox, no server field. So the preview shows this gym's swaps and
  * the starting weights the gym day will have (startWeight).
  */
-import { exerciseLoad, setsFor, weekOf } from '@nokaru/shared';
+import { exerciseLoad } from '@nokaru/shared';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import type { GymRow } from '@/features/gyms/schema';
 import { copy, fmt, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, type LastWeight, type LastWeightAt } from './data';
-import { addedRequired, createDraft, isOpenDraft, liveAdded, loadDraft, parseWeight, possibleSlots, slotOrder, type GymDraft, type SlotDraft } from './draft';
+import { addedRequired, createDraft, createPlanDraft, isOpenDraft, liveAdded, loadDraft, parseWeight, possibleSlots, slotOrder, slotSets, type GymDraft, type SlotDraft } from './draft';
 import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
 import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
@@ -23,6 +23,8 @@ import { profileToday } from './profileDate';
 import { firstTimeLine, todayHint } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
 import { recoveryDayFor } from './recoveryDay';
+import { dayExercise, draftPlanOf } from './planDraft';
+import { activePlan, planPosition } from './trainingPlans';
 
 /** What a new session is built from: initDraft and the preview both read these, the same way. */
 export interface StartInputs {
@@ -72,12 +74,28 @@ export interface Preview {
   inputs: StartInputs;
 }
 
+/**
+ * The session Start creates now (initDraft) and the preview shows (previewPlan), from the same
+ * inputs: the active custom plan's next day when there is one (training-plans.md §7: from the next
+ * Start, numbered as a repeat is, so the built-in plan never moves), else the built-in plan's next
+ * session. Kept lifts are appended either way, only while the server takes added lifts.
+ */
+export function startDraft(db: Db, clientId: string, inputs: StartInputs): GymDraft {
+  const { lastAt: _byGym, ...rest } = inputs;
+  const kept = serverHasLiftLibrary() ? liveKeptLifts(db).map((r) => r.exerciseId) : [];
+  const plan = activePlan(db);
+  if (plan) {
+    const day = draftPlanOf(plan, planPosition(db, plan));
+    return createPlanDraft({ ...rest, clientId, sequenceNo: Math.max(1, inputs.sequenceNo - 1), plan: day, kept });
+  }
+  return createDraft({ clientId, ...rest, kept });
+}
+
 /** The next session as Start will create it, in memory only. */
 export function previewPlan(db: Db, now: number = clockNow()): Preview {
   const inputs = startInputs(db, now);
   // The kept lifts too, as Start appends them (initDraft): the preview is what Start will give (PM)
-  const kept = serverHasLiftLibrary() ? liveKeptLifts(db).map((r) => r.exerciseId) : [];
-  const draft = createDraft({ clientId: PREVIEW_ID, ...inputs, kept });
+  const draft = startDraft(db, PREVIEW_ID, inputs);
   return { draft, inputs };
 }
 
@@ -180,7 +198,6 @@ const sentence = (s: string) => (/[.:]$/.test(s) ? s : `${s}.`);
  * the machine it stands in for; a slot with nothing possible here is a muted skip row.
  */
 export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
-  const { planWeek } = weekOf(draft.sequenceNo);
   const open = possibleSlots(draft);
   const lift = (key: string, x: SlotDraft, variantId: string, mainName: string, n: number, badge: string | null): PreviewRow => {
     const info = exerciseInfo(variantId) ?? liftInfo(variantId)!;
@@ -233,11 +250,12 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     };
   };
   const plan = slotOrder(draft).map((slot): PreviewRow => {
-    const main = exerciseInfo(slot)!;
+    // A custom plan day's lift by its library or catalogue name (dayExercise), else the slot's machine
+    const main = dayExercise(draft, slot)!;
     const x: SlotDraft = draft.exercises[slot];
     if (!open.includes(slot) || x.exercise === null) return { kind: 'skip', slot, text: fmt('lift.skip.row', { machine: main.name }) };
-    // The plan week's sets, or the lighter version's (Go lighter today).
-    const n = setsFor({ planWeek, exercise: x.exercise, lighterWeek: draft.lighter === true }).requiredSets;
+    // The plan week's sets, or the lighter version's (Go lighter today); a custom plan's own count
+    const n = slotSets(draft, slot).requiredSets;
     return lift(slot, x, x.exercise, main.name, n, null);
   });
   // The kept lifts Start appends, in the gym day's order (QA 1 on #797): the lifts done today first,
