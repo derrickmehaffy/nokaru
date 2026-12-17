@@ -31,6 +31,7 @@ import {
   requiredWorkingLeft,
   setWeight,
   slotOrder,
+  startedNow,
   toggleSetDone,
   updateAdded,
   workingSetLeft,
@@ -208,8 +209,28 @@ const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MA
 const clampReps = (r: number) => (Number.isFinite(r) ? Math.max(0, Math.min(MAX_REPS, Math.round(r))) : 0);
 
 /**
- * The remaining undone sets in the order the gym day offers them: from the current exercise
- * (activeSlot), each set in its card's order (nextUndoneSet), then what the rest bar's "Next" names
+ * The lift with the latest ticked set (plan slots still in the session, and added lifts with
+ * `withAdded`, not held), when it has a working set left; else null.
+ */
+function lastWorked(d: GymDraft, withAdded: boolean, held: ReadonlySet<string>): LiftKey | null {
+  let best: { key: LiftKey; at: number } | null = null;
+  const consider = (key: LiftKey) => {
+    for (const x of liftOf(d, key)!.sets) {
+      if (x.done && typeof x.doneAt === 'number' && (best === null || x.doneAt > best.at)) best = { key, at: x.doneAt };
+    }
+  };
+  for (const slot of possibleSlots(d)) if (!held.has(slot)) consider(slot);
+  if (withAdded) for (const a of liveAdded(d)) if (!held.has(a.id)) consider(a.id);
+  const found = best as { key: LiftKey; at: number } | null;
+  if (found === null || !workingSetLeft(liftOf(d, found.key)!.sets)) return null;
+  // Put off (Do later) since its last tick: moved on from (QA 2 on #812)
+  if (d.putOff?.slot === found.key && d.putOff.at >= found.at) return null;
+  return found.key;
+}
+
+/**
+ * The remaining undone sets in the order the gym day offers them: from the lift last worked on
+ * while it has a set left (lastWorked), else the current exercise (activeSlot), each set in its card's order (nextUndoneSet), then what the rest bar's "Next" names
  * after it (nextSlotAfter), until nothing is left. Worked on a copy where each set is ticked in turn.
  * As on the screen, warm-ups never hold a lift: they're queued (first, in card order) only while
  * their lift has a working set left, so the unticked warm-ups of a lift whose working sets are all
@@ -257,6 +278,24 @@ export function liveQueue(d: GymDraft, withAdded = true, held: ReadonlySet<strin
       }
     }
   };
+
+  // The lift last worked on stays first while it has a set left: one with sets added past its
+  // required ones (Add a set) keeps them next, as the walk below does after each of its sets. So
+  // the "Next" the server reads off this queue after a set is what the next snapshot puts first,
+  // and a log_set logs what was announced (QA 2 on #809; the PM: Option A). Skip moves on (a skipped
+  // lift has no sets left), and so does a tick on another lift (that one is then the last worked).
+  const last = lastWorked(d, withAdded, held);
+  // Start now on another lift is moving on: that one is current, as the walk takes it after a set
+  const chosen = startedNow(d);
+  if (last !== null && (chosen === null || chosen === last)) {
+    for (let guard = 0; guard < 200; guard++) {
+      const sets = liftOf(sim, last)!.sets;
+      const row = workingSetLeft(sets) ? nextUndoneSet(sets, -1) : null;
+      if (row === null) break;
+      out.push({ slot: last, row });
+      tick(last, row);
+    }
+  }
 
   // With every plan lift's required sets done and an added lift up (the gym day's current card),
   // the added lifts come first and the plan's optional sets after them.

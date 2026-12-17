@@ -29,6 +29,8 @@ const LiveOut = z.object({
   current: z
     .object({
       exerciseId: z.string(),
+      /** mcp-live-gym.md §2: the variant being done, when the phone sent one; `exercise` is its name. */
+      variant: z.string().optional(),
       exercise: z.string().nullable(),
       setIndex: z.number(),
       warmup: z.boolean(),
@@ -39,7 +41,7 @@ const LiveOut = z.object({
       unit: Unit,
     })
     .nullable(),
-  next: z.object({ exerciseId: z.string(), exercise: z.string().nullable(), sets: z.number(), reps: z.number().nullable(), weight: z.number().nullable(), unit: Unit }).nullable(),
+  next: z.object({ exerciseId: z.string(), variant: z.string().optional(), exercise: z.string().nullable(), sets: z.number(), reps: z.number().nullable(), weight: z.number().nullable(), unit: Unit }).nullable(),
   pendingOnPhone: z.number(),
   undid: z.string().optional(),
   setsLeft: z.number().optional(),

@@ -65,7 +65,9 @@ import { offContact } from '../../../services/off';
  * - `liftLibrary`: this server takes added slots and kept lifts (gym.md "Lift library", 1.9), so the
  *   app may show "Add a lift" and sync kept lifts;
  * - `voiceControl`: this server takes the snapshot's `accepts` and serves start requests
- *   (mcp-voice-control.md §9), so the app sends `accepts` and asks for a start request only with it.
+ *   (mcp-voice-control.md §9), so the app sends `accepts` and asks for a start request only with it;
+ * - `liveVariant`: this server takes the snapshot's optional `variant` (mcp-live-gym.md §2), so the
+ *   app sends `variant` only with it (an older server's strict snapshot schema would 400 it).
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -98,6 +100,7 @@ export default {
       pushupRung: true,
       liftLibrary: true,
       voiceControl: true,
+      liveVariant: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),

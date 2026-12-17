@@ -509,6 +509,71 @@ describe('the tools (§5, §6, §8)', () => {
     expect(answer.current).toMatchObject({ exerciseId: 'chest-press', setIndex: 4 });
   });
 
+  it('app-config answers liveVariant: true, so the app sends variant only to a server that takes it', async () => {
+    expect((await request().get('/api/app-config')).body.liveVariant).toBe(true);
+  });
+
+  it('a variant (1.9.1) is said in place of the slot’s lift; every key stays exerciseId (App 2’s #817)', async () => {
+    const u = await seedUser('Vic Variant');
+    const g = await issueGym(u);
+    const curl = (setIndex: number) => ({ setIndex, warmup: false, reps: 8, weight: 60, done: false });
+    const press = (setIndex: number) => ({ setIndex, warmup: false, reps: 10, weight: 25, done: false });
+    // The leg curl slot, done lying: current, then chest press next
+    await put(
+      u,
+      snap({
+        current: { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', setIndex: 1, warmup: false, setNo: 1, setsInExercise: 2, reps: 8, weight: 60 },
+        next: { exerciseId: 'chest-press', sets: 2, reps: 10, weight: 25 },
+        queue: [ref('seated-leg-curl', 1), ref('seated-leg-curl', 2), ref('chest-press', 4), ref('chest-press', 5)],
+        exercises: [
+          { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', sets: [curl(1), curl(2)] },
+          { exerciseId: 'chest-press', sets: [press(4), press(5)] },
+        ],
+      })
+    ).expect(200);
+    const status = await said(g.raw, 'workout_status');
+    expect(status.say).toBe('Lying leg curl, set 1 of 2: 8 at 60 pounds.');
+    expect(status.current).toMatchObject({ exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', exercise: 'Lying leg curl', setIndex: 1 });
+    await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 });
+    // 9, not 8: the same numbers within a minute ask first (the repeat guard)
+    const last = await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 9 });
+    expect(last.say).toContain('That was the last set of lying leg curl. Next: chest press, 2 sets of 10 at 25 pounds.');
+    expect(last.current).toMatchObject({ exerciseId: 'chest-press', setIndex: 4 });
+
+    // The variant on the lift after: "Next:" names it, and do_later moves the slot's key. A new user
+    // each time: replacing a session refuses its pending commands, and the next answer says so
+    const u2 = await seedUser('Vic Varianttwo');
+    const g2 = await issueGym(u2);
+    await put(
+      u2,
+      snap({
+        current: { exerciseId: 'chest-press', setIndex: 4, warmup: false, setNo: 1, setsInExercise: 2, reps: 10, weight: 25 },
+        next: { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', sets: 2, reps: 8, weight: 60 },
+        queue: [ref('chest-press', 4), ref('chest-press', 5), ref('seated-leg-curl', 1), ref('seated-leg-curl', 2)],
+        exercises: [
+          { exerciseId: 'chest-press', sets: [press(4), press(5)] },
+          { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', sets: [curl(1), curl(2)] },
+        ],
+      })
+    ).expect(200);
+    const later = await said(g2.raw, 'do_later', { clientId: randomUUID() });
+    expect(later.say).toBe('Moved chest press to later. Next: lying leg curl, 2 sets of 8 at 60 pounds.');
+    expect(later.current).toMatchObject({ exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', setIndex: 1 });
+    const again = await said(g2.raw, 'do_later', { clientId: randomUUID() });
+    expect(again.say).toBe('Moved lying leg curl to later. Next: chest press, 2 sets of 10 at 25 pounds.');
+
+    // A variant equal to exerciseId says the lift as before; "user" or free text is 400
+    const u3 = await seedUser('Vic Variantthree');
+    const g3 = await issueGym(u3);
+    await put(u3, snap({ current: { ...snap().current, variant: 'leg-press' } })).expect(200);
+    const same = await said(g3.raw, 'workout_status');
+    expect(same.say).toBe('Leg press, set 1 of 3: 8 at 60 pounds.');
+    expect(same.current).not.toHaveProperty('variant');
+    for (const bad of ['user', 'Lying leg curl']) {
+      await put(u3, snap({ current: { ...snap().current, variant: bad } })).expect(400);
+    }
+  });
+
   it('a user exercise is "this exercise", and no user text reaches say', async () => {
     const u = await seedUser('Uma Userlift');
     const g = await issueGym(u);

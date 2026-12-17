@@ -20,7 +20,6 @@
 import { ClientId, LiveCommand, isCatalogLift, kgToLb, lbToKg, canDo, type EquipmentProfileValue, type WeightUnit } from '@nokaru/shared';
 
 import {
-  activeSlot,
   addLift,
   doLater,
   inSessionIds,
@@ -405,10 +404,12 @@ function applyOne(d: GymDraft, raw: unknown, ctx: ApplyContext): Step {
         if (setsLeft(d) > 0 || voiceSkippedLeft(d) > 0) return { draft: d, result: refused('changed') };
         return { draft: d, result: applied, finished: true };
       case 'do_later': {
-        // What the gym day's Do later does, for the lift that's current now (a plan slot: an added
-        // lift has no Do later, so there it changes nothing).
-        const slot = activeSlot(d);
-        return { draft: slot ? doLater(d, slot) : d, result: applied };
+        // What the gym day's Do later does, for the lift voice is on: the queue's first, which the
+        // server named (QA 2 on #812). A plan slot: an added lift has no Do later, so there it
+        // changes nothing.
+        const key = currentLift(d, heldOf(d, ctx));
+        const at = clampAt(c.at, d.startedAt, ctx.now);
+        return { draft: key !== null && isSlotKey(key) ? doLater(d, key, at) : d, result: applied };
       }
     }
   } catch {

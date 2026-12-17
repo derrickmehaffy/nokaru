@@ -27,7 +27,7 @@ import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
-import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
+import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
@@ -319,6 +319,12 @@ export interface GymDraft {
   exercises: Record<SlotId, SlotDraft>;
   /** The day's order of the slots after "Do later" (H3); absent: program order. Saving keeps program order. */
   order?: SlotId[];
+  /**
+   * The last Do later (on the phone or by voice): which slot and when. Voice's queue stays on the
+   * lift last worked on while it has a set left (live/snapshot.ts lastWorked), unless it was put off
+   * after its last tick (QA 2 on #812). Local to this draft, never saved with the session.
+   */
+  putOff?: { slot: SlotId; at: number };
   /** Lifts added today (lift library), in the order added; absent: none. They come after the plan's lifts. */
   added?: AddedLift[];
   /**
@@ -503,7 +509,7 @@ export interface StartNow {
 /** What the slot is done as this session: its swap's name when swapped, else the machine's. */
 export function slotName(d: GymDraft, slot: SlotId): string {
   const pick = d.exercises[slot]?.exercise;
-  return (pick ? exerciseInfo(pick)?.name : undefined) ?? exerciseInfo(slot)!.name;
+  return (pick ? swapInfo(pick, slot)?.name : undefined) ?? exerciseInfo(slot)!.name;
 }
 
 /**
@@ -958,8 +964,8 @@ export function repeatPlanOf(source: RepeatSource, fill: RepeatFill): { plan: Re
     if (!done.has(slot)) continue;
     if (!order.includes(slot)) order.push(slot);
     if (picks[slot] === undefined) {
-      // A swap the library knows for this slot, else the slot's main exercise.
-      const swap = set.swapId ? exerciseInfo(set.swapId) : null;
+      // A swap the library knows for this slot (a catalogue lift swapped in included), else the slot's main exercise.
+      const swap = set.swapId ? swapInfo(set.swapId, slot) : null;
       picks[slot] = swap && swap.slot === slot ? swap.id : slot;
     }
     if (!set.warmup) sets[slot] = (sets[slot] ?? 0) + 1;
@@ -1163,13 +1169,13 @@ export function slotOrder(d: GymDraft): SlotId[] {
  * Do later (brief §3.3, D12): a busy slot moves after the last slot that still has a set
  * to do (to the end when none has), keeping its pick and its sets.
  */
-export function doLater(d: GymDraft, slot: SlotId): GymDraft {
+export function doLater(d: GymDraft, slot: SlotId, now: number = Date.now()): GymDraft {
   const open = new Set(possibleSlots(d).filter((s) => s !== slot && d.exercises[s].sets.some((x) => !x.done)));
   const rest = slotOrder(d).filter((s) => s !== slot);
   let at = rest.length;
   while (at > 0 && !open.has(rest[at - 1])) at--;
   if (at === 0) at = rest.length;
-  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)] };
+  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)], putOff: { slot, at: now } };
   // A slot chosen with Start now that is put off is no longer the one to do now.
   if (d.startNow?.slot === slot) delete moved.startNow;
   return moved;
@@ -1493,6 +1499,8 @@ const isRepeatPlan = (v: unknown): v is RepeatPlan =>
   isCountMap(v.sets) &&
   isObj(v.weights) &&
   Object.values(v.weights).every((w) => isObj(w) && typeof w.weight === 'number' && (w.unit === 'lb' || w.unit === 'kg'));
+const isPutOff = (v: unknown): v is NonNullable<GymDraft['putOff']> =>
+  isObj(v) && (SLOTS as readonly string[]).includes(v.slot as string) && typeof v.at === 'number' && Number.isFinite(v.at);
 const isStartNow = (v: unknown): v is StartNow =>
   isObj(v) && (SLOTS as readonly string[]).includes(v.slot as string) && (v.exercise === null || typeof v.exercise === 'string');
 
@@ -1635,7 +1643,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       if (!e) return null;
       exercises[slot] = e;
     }
-    const { startNow: storedChoice, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, ...v2 } = raw;
+    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, ...v2 } = raw;
     const added = addedOf(storedAdded);
     const liveState = liveDraftOf(live);
     const notifState = notifDraftOf(notif);
@@ -1646,6 +1654,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       ...(liveState ? { live: liveState } : {}),
       ...(notifState ? { notif: notifState } : {}),
       ...(isStartNow(storedChoice) ? { startNow: { slot: storedChoice.slot, exercise: storedChoice.exercise } } : {}),
+      ...(isPutOff(putOff) ? { putOff: { slot: putOff.slot, at: putOff.at } } : {}),
       // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
@@ -1668,7 +1677,8 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       continue;
     }
     if (!isObj(e) || !isSets(e.sets)) return null;
-    const swap = typeof e.swapId === 'string' ? exerciseInfo(e.swapId) : null;
+    // A catalogue lift swapped in (swapInfo) restores as the swap it was, not the slot's main lift
+    const swap = typeof e.swapId === 'string' ? swapInfo(e.swapId, slot) : null;
     const isSwap = swap !== null && !swap.isMain && swap.slot === slot;
     exercises[slot] = {
       exercise: isSwap ? swap.id : slot,
