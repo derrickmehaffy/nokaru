@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, isCatalogLift, normalSessions, progressionHint, selectExercise, sessionKind, setsFor, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, canDo, exerciseLoad, isCatalogLift, normalSessions, progressionHint, selectExercise, sessionKind, setsFor, setsInWeek, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { activePlanOf, planPositionOf } from './plans';
 import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SessionEffort, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
@@ -233,7 +234,7 @@ export const workoutTools = () => [
   {
     name: 'get_next_session',
     title: 'Next gym session',
-    description: `The user’s next gym session in their 12-week plan: the session number and week, and for each exercise slot the exercise their default gym allows, the sets to do and the progression hint from their last sessions (the same rules as the app). ${NO_DIAGNOSIS}`,
+    description: `The user’s next gym session: in their own training plan when one is active (\`plan\` is set: the plan’s week and the next day, \`userPlanName\` and \`userDayName\` being names the user typed; each exercise is the plan’s lift, \`slot\` null, \`status\` \`missing\` when their default gym can’t do it), otherwise in Nokaru’s 12-week plan (each slot with the exercise their default gym allows). Both give the sets to do and the progression hint from their last sessions (the same rules as the app). It describes the next session to start: a workout already open on the phone keeps its own sets. ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     outputSchema: z.object({
@@ -242,9 +243,12 @@ export const workoutTools = () => [
       slotInWeek: z.number(),
       beyondPlan: z.boolean(),
       gymName: z.string().nullable(),
+      /** training-plans.md §8: set when a custom plan is active; names are user text. */
+      plan: z.object({ userPlanName: z.string().nullable(), userDayName: z.string().nullable(), week: z.number() }).optional(),
       exercises: z.array(
         z.object({
-          slot: z.string(),
+          /** A built-in slot; null on a custom plan's lift. */
+          slot: z.string().nullable(),
           exercise: z.string().nullable(),
           status: z.string(),
           requiredSets: z.number().nullable(),
@@ -259,11 +263,56 @@ export const workoutTools = () => [
       const gyms = await ctx.read.list(GYM, { fields: ['name', 'equipment'], where: { isDefault: true }, limit: 1 });
       const gym = gyms.rows[0];
       const equipment = gym ? EquipmentProfile.safeParse(gym.equipment ?? {}) : null;
-      // gym-repeats.md §2: the next plan number counts plan sessions only (no repeatOf, no routineId)
-      const plan = await ctx.read.list(SESSION, { fields: ['sequenceNo'], where: { repeatOf: null, routineId: null }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
-      const next = (plan.rows[0] ? Number(plan.rows[0].sequenceNo) : 0) + 1;
+      // gym-repeats.md §2, training-plans.md §5: the next built-in number counts built-in sessions
+      // only (no repeatOf, no routineId, no planId)
+      const plan = await ctx.read.list(SESSION, { fields: ['sequenceNo'], where: { repeatOf: null, routineId: null, planId: null }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
+      const highest = plan.rows[0] ? Number(plan.rows[0].sequenceNo) : 0;
+      const next = highest + 1;
       const week = weekOf(next);
       const defaultUnit: WeightUnit = setup.units === 'metric' ? 'kg' : 'lb';
+      /** The lift's history by the lift done, newest first, as the app reads it (eased-sets.md §3). */
+      const historyOf = (exercise: string) => normalSessions(sessions.map((s) => setsOf(s).filter((x) => doneId(x) === exercise).map(logged)).filter((x) => x.length > 0));
+      const increment = (unit: WeightUnit) => ({ value: unit === 'lb' ? 5 : 2.5, unit });
+
+      // training-plans.md §8: the active custom plan's next day, when there is one
+      const custom = await activePlanOf(ctx);
+      if (custom) {
+        const at = await planPositionOf(ctx, custom);
+        const exercises = at.day.lifts.map((lift) => {
+          const status = equipment?.success ? (canDo(equipment.data, lift.exerciseId) ? 'main' : 'missing') : 'noDefaultGym';
+          const sets = setsInWeek(custom, lift, at.week);
+          const history = historyOf(lift.exerciseId);
+          const last = history[0] ?? null;
+          const unit = last?.[0]?.unit ?? defaultUnit;
+          let hint: Record<string, unknown> | null = null;
+          if (lift.progression !== 'none') {
+            // §6: the plan lift's rep range; `reps` never suggests weight (the body-weight rule)
+            const raw = progressionHint({
+              lastSessionSets: last,
+              increment: increment(unit),
+              previousTopWeight: history[1] ? topWorkingWeight(history[1]) : null,
+              load: lift.progression === 'reps' ? 'bodyweight' : exerciseLoad(lift.exerciseId),
+              repRange: { min: lift.repMin, max: lift.repMax },
+            });
+            const { copyKey: _copyKey, ...hintData } = raw as Record<string, unknown> & { copyKey: string };
+            hint = hintData;
+            // §6: the plan's start weight, only with no history, in the user's unit
+            if (!last && lift.startWeight) hint = { ...hint, nextWeight: Math.round(convertWeight(lift.startWeight.weight, lift.startWeight.unit, defaultUnit) * 10) / 10, unit: defaultUnit };
+          }
+          return { slot: null, exercise: lift.exerciseId, status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hint as { type: string } | null };
+        });
+        // §5: a custom-plan session takes the highest built-in number (1 before any), as a repeat does
+        const taken = weekOf(Math.max(1, highest));
+        return {
+          sequenceNo: Math.max(1, highest),
+          planWeek: taken.planWeek,
+          slotInWeek: at.dayIndex + 1,
+          beyondPlan: at.beyondPlan,
+          gymName: gym ? userText(gym.name, 100) : null,
+          plan: { userPlanName: custom.userPlanName, userDayName: userText(at.day.name, 40), week: at.week },
+          exercises,
+        };
+      }
 
       const exercises = SLOTS.map((slot) => {
         // As the app's lastUsedBySlot: the newest set logged in this slot, by the slot it was logged in
@@ -276,12 +325,12 @@ export const workoutTools = () => [
         const sets = setsFor({ planWeek: week.planWeek, exercise, lighterWeek: false });
         // eased-sets.md §3: "last time" is the last session with a completed working set that isn't
         // eased, and the previous top weight the one before it, as the app reads them
-        const history = normalSessions(sessions.map((s) => setsOf(s).filter((x) => doneId(x) === exercise).map(logged)).filter((x) => x.length > 0));
+        const history = historyOf(exercise);
         const last = history[0] ?? null;
         const unit = last?.[0]?.unit ?? defaultUnit;
         const hint = progressionHint({
           lastSessionSets: last,
-          increment: { value: unit === 'lb' ? 5 : 2.5, unit },
+          increment: increment(unit),
           previousTopWeight: history[1] ? topWorkingWeight(history[1]) : null,
         });
         const { copyKey: _copyKey, ...hintData } = hint as Record<string, unknown> & { copyKey: string };
