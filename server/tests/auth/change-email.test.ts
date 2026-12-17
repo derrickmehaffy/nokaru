@@ -3,7 +3,7 @@
  * approves, the new address confirms, the old address is told; other sessions end, this one stays.
  */
 import { signJWT } from 'better-auth/crypto';
-import { OPEN_IN_APP_URL } from '../../src/lib/site';
+import { OPEN_IN_APP_PATH, OPEN_IN_APP_URL } from '../../src/lib/site';
 import { emailCount, latestEmail } from '../helpers/mailbox';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser, newAddress, TEST_PASSWORD } from '../helpers/users';
@@ -14,6 +14,19 @@ beforeAll(async () => {
 afterAll(async () => {
   await teardownStrapi();
 });
+
+/** Where a browser ends up: follows the server's own redirects (paths on it), and answers the first address off it. */
+const landing = async (path: string): Promise<string> => {
+  let at = path;
+  for (let hop = 0; hop < 5; hop += 1) {
+    const res = await request().get(at);
+    expect(res.status).toBe(302);
+    const location = res.headers.location as string;
+    if (!location.startsWith('/')) return location;
+    at = location;
+  }
+  throw new Error('too many redirects');
+};
 
 /** An approval token signed as Better Auth signs it, already expired. */
 const expiredApproval = async (email: string, updateTo: string) => {
@@ -175,16 +188,13 @@ it('the approval link opened in a browser (no session) lands on the website\u201
   expect(offsite.body).toMatchObject({ code: 'INVALID_CALLBACK_URL' });
   await new Promise((resolve) => setTimeout(resolve, 500));
   expect(emailCount(user.email)).toBe(oldBefore);
-  // A trusted one is replaced: the link carries the open-in-app page
+  // A trusted one is replaced: the link carries the API's own open-in-app path
   await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next, callbackURL: '/somewhere' });
   const approve = await linkIn(user.email, oldBefore);
-  expect(approve.link.searchParams.get('callbackURL')).toBe(OPEN_IN_APP_URL);
+  expect(approve.link.searchParams.get('callbackURL')).toBe(OPEN_IN_APP_PATH);
 
-  // The link exactly as emailed, opened by a browser
-  const browser = await request().get(approve.link.pathname + approve.link.search);
-  expect(browser.status).toBe(302);
-  expect(browser.headers.location).toBe(`${OPEN_IN_APP_URL}?error=SIGN_IN_REQUIRED`);
-  expect(browser.headers.location).toBe('https://nokaru.app/open-in-app/?error=SIGN_IN_REQUIRED');
+  // The link exactly as emailed, opened by a browser: to the path, and from there to the website's page
+  expect(await landing(approve.link.pathname + approve.link.search)).toBe('https://nokaru.app/open-in-app/?error=SIGN_IN_REQUIRED');
   await new Promise((resolve) => setTimeout(resolve, 500));
   expect(emailCount(next)).toBe(0);
 
@@ -192,6 +202,29 @@ it('the approval link opened in a browser (no session) lands on the website\u201
   const app = await request().get(`/api/auth/verify-email?token=${approve.token}`).set(as(user.token));
   expect(app.status).toBe(200);
   expect(app.body).toEqual({ status: true });
+});
+
+it('a link emailed before the path existed (callbackURL = the website\u2019s page) still lands there, through the API', async () => {
+  const user = await createUser({ role: 'Member' });
+  const next = newAddress();
+  const oldBefore = emailCount(user.email);
+  await request().post('/api/auth/change-email').set(as(user.token)).send({ newEmail: next });
+  const approve = await linkIn(user.email, oldBefore);
+  const old = new URL(approve.link.toString());
+  old.searchParams.set('callbackURL', OPEN_IN_APP_URL);
+  const browser = await request().get(old.pathname + old.search);
+  expect(browser.status).toBe(302);
+  expect(browser.headers.location).toBe(`${OPEN_IN_APP_PATH}?error=SIGN_IN_REQUIRED`);
+  expect(await landing(old.pathname + old.search)).toBe('https://nokaru.app/open-in-app/?error=SIGN_IN_REQUIRED');
+  // Any other website address is never redirected to: the plain refusal, as for any untrusted callback
+  const elsewhere = new URL(approve.link.toString());
+  elsewhere.searchParams.set('callbackURL', 'https://nokaru.app/somewhere-else/');
+  const refused = await request().get(elsewhere.pathname + elsewhere.search);
+  expect(refused.status).toBe(401);
+  expect(refused.headers.location).toBeUndefined();
+  // The app (token only) still works, once; then the old link is the expired one, still through the API
+  expect((await request().get(`/api/auth/verify-email?token=${approve.token}`).set(as(user.token))).status).toBe(200);
+  expect(await landing(old.pathname + old.search)).toBe('https://nokaru.app/open-in-app/?error=TOKEN_EXPIRED');
 });
 
 describe('the new address\u2019s link (step 3) works only in the app (PM)', () => {
@@ -209,12 +242,13 @@ describe('the new address\u2019s link (step 3) works only in the app (PM)', () =
 
   it('opened in a browser (no session): to the open-in-app page, nothing changed, no cookie', async () => {
     const { user, confirm } = await approved();
-    expect(confirm.link.searchParams.get('callbackURL')).toBe(OPEN_IN_APP_URL);
+    expect(confirm.link.searchParams.get('callbackURL')).toBe(OPEN_IN_APP_PATH);
     const sessionsBefore = await getStrapi().db.query('plugin::end-users.session').count({ where: { userId: user.documentId } });
 
     const browser = await request().get(confirm.link.pathname + confirm.link.search);
     expect(browser.status).toBe(302);
-    expect(browser.headers.location).toBe('https://nokaru.app/open-in-app/?error=SIGN_IN_REQUIRED');
+    expect(browser.headers.location).toBe(`${OPEN_IN_APP_PATH}?error=SIGN_IN_REQUIRED`);
+    expect(await landing(confirm.link.pathname + confirm.link.search)).toBe('https://nokaru.app/open-in-app/?error=SIGN_IN_REQUIRED');
     expect(browser.headers['set-cookie']).toBeUndefined();
     expect(browser.headers['set-auth-token']).toBeUndefined();
     // As JSON too (no callback): the 401, and still nothing
@@ -253,7 +287,8 @@ describe('the new address\u2019s link (step 3) works only in the app (PM)', () =
     expect(again.body).toMatchObject({ code: 'TOKEN_EXPIRED' });
     const browserAgain = await request().get(confirm.link.pathname + confirm.link.search);
     expect(browserAgain.status).toBe(302);
-    expect(browserAgain.headers.location).toBe('https://nokaru.app/open-in-app/?error=TOKEN_EXPIRED');
+    expect(browserAgain.headers.location).toBe(`${OPEN_IN_APP_PATH}?error=TOKEN_EXPIRED`);
+    expect(await landing(confirm.link.pathname + confirm.link.search)).toBe('https://nokaru.app/open-in-app/?error=TOKEN_EXPIRED');
     expect(browserAgain.headers['set-cookie']).toBeUndefined();
   });
 });

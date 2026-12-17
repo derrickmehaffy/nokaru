@@ -29,7 +29,7 @@ import { createAttemptLimiter } from '../lib/attempt-limiter';
 import { withSharedLock } from '../lib/owner-lock';
 import { createSharedLimiter, type SharedLimiter } from '../lib/shared-attempts';
 import { INTERNAL_HEADER, clearStepUpsOf, isInternalStepUp, recordStepUp } from '../lib/step-up';
-import { OPEN_IN_APP_URL } from '../lib/site';
+import { OPEN_IN_APP_PATH, OPEN_IN_APP_URL } from '../lib/site';
 
 const TWO_FACTOR_UID = 'plugin::end-users.two-factor';
 const BASE32_PREFIX = 'base32:';
@@ -81,6 +81,7 @@ interface TwoFactorRow {
 
 const isPlain = (v: unknown): v is Plain => typeof v === 'object' && v !== null && !Array.isArray(v);
 const bodyOf = (ctx: HookContext): Plain => (isPlain((ctx as { body?: unknown }).body) ? ((ctx as { body: Plain }).body) : {});
+const queryOf = (ctx: unknown): Plain => (isPlain((ctx as { query?: unknown }).query) ? ((ctx as { query: Plain }).query) : {});
 const VERIFICATION_UID = 'plugin::end-users.verification';
 const strapi = (): Core.Strapi => (globalThis as unknown as { strapi: Core.Strapi }).strapi;
 const refuse = (status: 'BAD_REQUEST' | 'FORBIDDEN' | 'UNAUTHORIZED' | 'TOO_MANY_REQUESTS', code: string, message: string) =>
@@ -265,7 +266,9 @@ const SPENT: Record<string, string> = {
 
 /** Better Auth's error answer: the redirect when it has a callback it trusts, else the 401. */
 const refuseApproval = (ctx: HookContext, code: string, message: string): never => {
-  const callbackURL = ((ctx as { query?: Plain }).query ?? {}).callbackURL;
+  // A link emailed before the open-in-app path existed names the website's page: read as the path
+  const sent = ((ctx as { query?: Plain }).query ?? {}).callbackURL;
+  const callbackURL = sent === OPEN_IN_APP_URL ? OPEN_IN_APP_PATH : sent;
   const trusted = ctx.context as unknown as { isTrustedOrigin(url: string, settings?: { allowRelativePaths?: boolean }): boolean };
   // Only a callback Better Auth's own origin check would accept (this hook runs before that check)
   if (typeof callbackURL === 'string' && callbackURL !== '' && trusted.isTrustedOrigin(callbackURL, { allowRelativePaths: true })) {
@@ -508,12 +511,20 @@ export const accountSecurity = (): BetterAuthPlugin => ({
       },
       {
         // The approval link only works in the app. Opened in a browser (no session) it is refused,
-        // and the refusal redirects to its callbackURL: always the website's open-in-app page. A trusted
-        // callbackURL from the client is replaced; an untrusted one never gets here, as Better Auth's
-        // origin check refuses it first (403 INVALID_CALLBACK_URL). The app opens the link with the
-        // token only, so it gets JSON as before
+        // and the refusal redirects to its callbackURL: always the API's own open-in-app path, which
+        // redirects to the website's page. A trusted callbackURL from the client is replaced; an
+        // untrusted one never gets here, as Better Auth's origin check refuses it first (403
+        // INVALID_CALLBACK_URL). The app opens the link with the token only, so it gets JSON as before
         matcher: (c) => c.path === PATHS.changeEmail,
-        handler: createAuthMiddleware(async (ctx) => ({ context: { body: { ...bodyOf(ctx), callbackURL: OPEN_IN_APP_URL } } })),
+        handler: createAuthMiddleware(async (ctx) => ({ context: { body: { ...bodyOf(ctx), callbackURL: OPEN_IN_APP_PATH } } })),
+      },
+      {
+        // A link emailed before the open-in-app path existed names the website's page itself: it is
+        // read as the path, so it still redirects there (through the API) and nothing else changes.
+        // Better Auth's own check and redirects read this; refuseApproval maps it the same way, as
+        // the hooks before it see the query as sent
+        matcher: (c) => c.path === '/verify-email' && queryOf(c).callbackURL === OPEN_IN_APP_URL,
+        handler: createAuthMiddleware(async (ctx) => ({ context: { query: { ...queryOf(ctx), callbackURL: OPEN_IN_APP_PATH } } })),
       },
       {
         // Change-email links, both steps: app-only, and they work once (QA 1, PM)
