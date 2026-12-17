@@ -193,6 +193,11 @@ at `/web/`, and nothing deploys without Security's GO.
 - **Sign-out clears all of them.** If a gym session is in progress, sign-out asks first: **End
   workout** (go and save it), **Keep it in this browser**, or **Discard and sign out**, the default.
   Only "Keep" leaves anything behind.
+- **Sign-out ends the session on the server first.** Only the server can end the HttpOnly cookie,
+  so if `POST /api/auth/sign-out` fails (offline, a 5xx), nothing is cleared, you stay signed in,
+  and the app says "Couldn't sign out on the server. Try again." A 401 counts as already signed out.
+- **The lifetimes in the line below are placeholders** (12 hours idle, 7 days at most) until Server
+  ships the web session; Security compares them with the server config in the deploy PR.
 - **Plans in a hosted build** use only the real `/api/training-plans`, and show only when the type
   answers 2xx (training-plans.md), not on the app-config flag.
 

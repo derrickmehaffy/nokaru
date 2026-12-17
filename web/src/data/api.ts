@@ -96,10 +96,20 @@ export async function signIn(email: string, password: string): Promise<void> {
   }
 }
 
+/**
+ * Ends the session on the server first. Only the server can end the HttpOnly cookie, so if that call
+ * fails (offline, a 5xx) nothing is cleared and the caller says so, rather than looking signed out
+ * while the session stays alive (Security, 2026-12-17). A 401 means it had already ended.
+ */
 export async function signOut(): Promise<void> {
-  const req = init('POST', {});
+  let res: Response;
+  try {
+    res = await fetch(url('/api/auth/sign-out'), init('POST', {}));
+  } catch {
+    throw new ApiError('Couldn’t sign out on the server. Check your connection and try again.', 0, 'sign_out_failed');
+  }
+  if (!res.ok && res.status !== 401) throw new ApiError('Couldn’t sign out on the server. Try again.', res.status, 'sign_out_failed');
   writeToken(null);
-  await fetch(url('/api/auth/sign-out'), req).catch(() => undefined);
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

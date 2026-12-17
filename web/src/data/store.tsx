@@ -90,7 +90,7 @@ function SessionProvider({ children }: { children: ReactNode }) {
   );
   const signOut = useCallback(async (opts: { keepGymDraft?: boolean } = {}) => {
     const userId = qc.getQueryData<MeResponse>(['me'])?.user.documentId;
-    await apiSignOut();
+    await apiSignOut(); // throws if the server didn't end the session: then nothing is cleared
     clearLocalAppData({ keepGymDraftFor: opts.keepGymDraft ? userId : undefined });
     qc.clear();
     setSignedIn(false);
