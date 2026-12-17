@@ -303,7 +303,8 @@ describe('C. one compact row per set, and the weight in one row', () => {
     const row = screen.getByTestId('weight-row-chest-press');
     expect(flat(row)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
     expectNoClipping(row);
-    expect(within(row).getByText(fmt('lift.weight', { unit: 'lb' }))).toBeOnTheScreen();
+    // The label's first line (a second says what the number means, 1.9.1)
+    expect(within(row).getByText(fmt('lift.weight', { unit: 'lb' }), { exact: false })).toBeOnTheScreen();
     await expand('chest-press');
     expect(within(row).getByTestId('weight-chest-press')).toBeOnTheScreen();
     for (const dir of ['down', 'up']) expectTarget(within(row).getByLabelText(`Chest press weight ${dir} 5 pounds`));

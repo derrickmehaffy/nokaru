@@ -16,7 +16,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy } from '../copy';
-import { DRAFT_KEY, loadDraft } from '../draft';
+import { MAX_SETS_PER_LIFT } from '@nokaru/shared';
+import { DRAFT_KEY, loadDraft, warmupToWorking } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { labelSlop } from '../SetRowParts';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -217,6 +218,21 @@ describe('warm-up rows', () => {
     const saved = sessionById(db, clientId)!.sets.filter((s) => s.exerciseId === 'leg-press');
     expect(saved.find((s) => s.warmup && s.setIndex === 0)).toMatchObject({ weight: 90, done: true });
     expect(saved.filter((s) => !s.warmup).every((s) => s.weight === 90)).toBe(true);
+  });
+
+  it(`at ${MAX_SETS_PER_LIFT} working sets, a warm-up can't become one more: no Make it a working set, and warmupToWorking keeps it (Security on #811)`, async () => {
+    await openDay();
+    await typeWeight('30');
+    const working = () => legs().sets.filter((s) => !s.warmup).length;
+    while (working() < MAX_SETS_PER_LIFT) await addSet();
+    expect(working()).toBe(MAX_SETS_PER_LIFT);
+    await fireEvent.press(screen.getByTestId('warmup-more-leg-press'));
+    const menu = screen.getByTestId('warmup-menu-leg-press-panel');
+    expect(within(menu).queryByTestId('warmup-working-leg-press-1')).toBeNull();
+    // Remove this warm-up is still there
+    expect(within(menu).getByTestId('warmup-remove-leg-press-1')).toBeOnTheScreen();
+    const x = legs();
+    expect(warmupToWorking(x, x.sets.findIndex((s) => s.warmup), 30)).toBe(x);
   });
 
   it('⋯ › Make it a working set: Set 1 at its weight, the 45 s rest kept, saved warmup:false', async () => {

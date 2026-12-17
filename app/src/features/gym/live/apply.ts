@@ -20,7 +20,6 @@
 import { ClientId, LiveCommand, isCatalogLift, kgToLb, lbToKg, canDo, type EquipmentProfileValue, type WeightUnit } from '@nokaru/shared';
 
 import {
-  activeSlot,
   addLift,
   doLater,
   inSessionIds,
@@ -35,8 +34,11 @@ import {
   tickSet,
   updateAdded,
   withSetWeight,
+  carryVariantToNext,
+  variantOfSet,
   type DraftSet,
   type GymDraft,
+  type SlotDraft,
   type LiftKey,
   type LiveAdd,
   type LiveDraft,
@@ -52,7 +54,7 @@ import { platesPerSide } from '../plates';
 import { skipForSession } from '../swap';
 import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
-import { convertWeight, findLiveSet, heldLifts, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
+import { asLogged, convertWeight, findLiveSet, heldLifts, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
 
 export interface ApplyContext {
   /** The app clock now: doneAt is never later. */
@@ -69,6 +71,11 @@ export interface ApplyContext {
   last?: Record<string, LastWeight>;
   /** Today's readiness tier: a held lift (heldLifts) can't be named by a command. */
   tier?: string | null;
+  /**
+   * The server takes the snapshot's `variant` (app-config `liveVariant`): a set is logged as the
+   * variant the snapshot named. Off, as the lift the snapshot named (its exercise, at its weight).
+   */
+  variants?: boolean;
   /**
    * The session's gym as it is now (its row's equipment; null when there's no row). The safeties gate
    * reads it as the picker does (gateEquipment, #785/#789): a downgrade since Start applies at once,
@@ -188,7 +195,9 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   const at = findLiveSet(d, c.expectedSet!, heldOf(d, ctx));
   if (!at) return { draft: d, result: refused('changed') };
   const { slot, row } = at;
-  const x = liftOf(d, slot)!;
+  // A plan slot's set with no variant of its own is done as the last one used, at its weight: the
+  // snapshot named and weighed it that way (asLogged), so the spoken set is logged as heard
+  const x = asLogged(d, slot, row, ctx.variants === true);
   const before = x.sets[row];
   if (before.done) return { draft: d, result: refused('already_done') };
   const plates = platesFor(ctx, slot);
@@ -203,10 +212,17 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   // As a tap: a weight other than the one shown is the set's own (a sheet's change), then the tick
   // keeps what was lifted.
   let sets = weight === shown ? x.sets : withSetWeight(x.sets, row, weight);
+  // A plan slot's set logs as the variant the card shows for it (mixed variants, owner feedback
+  // 2026-12-16): the last one used, unless the set has its own. The weight said stays as said.
+  // Off (an older server): none; asLogged gave the set back as the lift
+  const variant = isSlotKey(slot) && !before.warmup && ctx.variants === true ? variantOfSet(x as SlotDraft, row) : null;
   sets = tickSet(sets, row, doneAt, weight);
-  const after: DraftSet = { ...sets[row], reps: c.reps!, byVoice: true };
+  const tagged = variant && variant !== (x as SlotDraft).exercise ? { variant } : {};
+  const after: DraftSet = { ...sets[row], ...tagged, reps: c.reps!, byVoice: true };
   sets = sets.map((s, i) => (i === row ? after : s));
   let next = withLiftSets(d, slot, sets);
+  // The next set takes the variant just used, as after a tap
+  if (isSlotKey(slot) && ctx.variants === true) next = { ...next, exercises: { ...next.exercises, [slot]: carryVariantToNext(next.exercises[slot], ctx.last ?? {}, next.holdIncrease) } };
   // The rest starts at `at`, as if tapped then; one already over is skipped. A rest already
   // running that started later (a tap since) stays. After an added lift's set, as the tap path:
   // its "next" is the same lift or the one after, and no slot is named.
@@ -388,10 +404,12 @@ function applyOne(d: GymDraft, raw: unknown, ctx: ApplyContext): Step {
         if (setsLeft(d) > 0 || voiceSkippedLeft(d) > 0) return { draft: d, result: refused('changed') };
         return { draft: d, result: applied, finished: true };
       case 'do_later': {
-        // What the gym day's Do later does, for the lift that's current now (a plan slot: an added
-        // lift has no Do later, so there it changes nothing).
-        const slot = activeSlot(d);
-        return { draft: slot ? doLater(d, slot) : d, result: applied };
+        // What the gym day's Do later does, for the lift voice is on: the queue's first, which the
+        // server named (QA 2 on #812). A plan slot: an added lift has no Do later, so there it
+        // changes nothing.
+        const key = currentLift(d, heldOf(d, ctx));
+        const at = clampAt(c.at, d.startedAt, ctx.now);
+        return { draft: key !== null && isSlotKey(key) ? doLater(d, key, at) : d, result: applied };
       }
     }
   } catch {

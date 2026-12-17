@@ -66,7 +66,7 @@ describe('the outbox', () => {
     expect(liveOutboxPending()).toBe(false);
   });
 
-  it('409 stale_snapshot: dropped quietly; 409 held_by_other_session: said once to listeners', async () => {
+  it('409 stale_snapshot: dropped, and said (session.ts sends a published one again past it); 409 held_by_other_session: said once to listeners', async () => {
     const heard: PutAnswer[] = [];
     const off = onPutAnswer((a) => heard.push(a));
     await (async () => {
@@ -74,13 +74,14 @@ describe('the outbox', () => {
       await flushLive(server.api);
       enqueuePut(snap(3));
       await flushLive(server.api);
-      expect(heard).toEqual([{ session: SESSION, voice: true }]);
+      // Queued here, not published this run: nothing to send again
+      expect(heard).toEqual([{ session: SESSION, voice: true }, { session: SESSION, stale: true, version: 3 }]);
       expect(liveOutboxPending()).toBe(false);
       // A session opened later holds it: an older one is refused
       server.state.snapshot = { ...snap(0, OTHER_SESSION), openedAt: new Date(T0 + 60_000).toISOString() };
       enqueuePut(snap(6));
       await flushLive(server.api);
-      expect(heard[1]).toEqual({ session: SESSION, held: true });
+      expect(heard[2]).toEqual({ session: SESSION, held: true });
       expect(voiceOn(SESSION)).toBe(false);
     })().finally(off);
   });
@@ -150,5 +151,53 @@ describe('sign-out', () => {
     enqueuePut(snap(0));
     clearGymAccountState();
     expect(liveOutboxPending()).toBe(false);
+  });
+});
+
+describe('the snapshot version only goes up (QA 1 on #803)', () => {
+  const input = { units: 'lb' as const, now: T0 };
+  /** The draft with a set ticked on its leg press (a change that publishes). */
+  const ticked = (d = liveDraft(), row = 1) => {
+    const x = d.exercises['leg-press'];
+    return { ...d, exercises: { ...d.exercises, 'leg-press': { ...x, sets: x.sets.map((s, i) => (i === row ? { ...s, done: true, doneAt: T0 + 60_000 } : s)) } } };
+  };
+
+  it('a draft whose version went back still publishes past the highest given this run', async () => {
+    const first = publishDraft(liveDraft(), input);
+    expect(first.live?.version).toBe(0);
+    const second = publishDraft(ticked(first), input);
+    expect(second.live?.version).toBe(1);
+    // A draft write that lost the bump (the poll's draft from before its await): version 0 again
+    const lost = { ...ticked(first, 2), live: { ...second.live, version: 0 } };
+    const third = publishDraft(lost, input);
+    expect(third.live?.version).toBe(2);
+    await flushLive(server.api);
+    expect(server.state.snapshot?.version).toBe(2);
+    expect(server.state.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('nothing new to send: a draft whose version went back gets the highest again', () => {
+    const first = publishDraft(liveDraft(), input);
+    const second = publishDraft(ticked(first), input);
+    const lost = { ...second, live: { ...second.live, version: 0 } };
+    expect(publishDraft(lost, input).live?.version).toBe(1);
+  });
+
+  it('a 409 stale_snapshot (the server holds a newer version): sent again past it, so the server never keeps the old snapshot', async () => {
+    saveDraft(liveDraft());
+    // The server holds version 40 of this session (a version lost before a restart)
+    server.state.snapshot = { ...snap(40), queue: [] };
+    const d = publishDraft(ticked(liveDraft()), input);
+    expect(d.live?.version).toBe(0);
+    await flushLive(server.api);
+    await flushLive(server.api);
+    // Sent again past the stale version, with the phone's content
+    expect(server.state.snapshot?.version).toBeGreaterThan(40);
+    expect(server.state.snapshot?.queue.length).toBeGreaterThan(0);
+    // The stored draft starts past it after a restart
+    expect(loadDraft()!.live!.version!).toBe(server.state.snapshot!.version);
+    // And the next change goes past it too
+    const next = publishDraft({ ...ticked(d, 2), live: { ...d.live, version: 0 } }, input);
+    expect(next.live!.version!).toBeGreaterThan(server.state.snapshot!.version);
   });
 });

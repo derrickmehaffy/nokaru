@@ -3,9 +3,9 @@
  * polling and applying, and closing a session at Finish, discard and sign-out. The gym day wires
  * them in useLiveVoice.ts. All of it runs only with app-config `liveCommands: true`.
  */
-import { ClientId } from '@nokaru/shared';
+import { ClientId, type LiveSnapshot } from '@nokaru/shared';
 
-import { serverHasLiveCommands, serverHasVoiceControl } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasLiveVariant, serverHasVoiceControl } from '@/features/appConfig/appConfig';
 import { loadDraft, saveDraft, type GymDraft, type LiveResult } from '../draft';
 import { liveApi, type LiveApi } from './api';
 import { applyLiveCommands, type ApplyContext, type ApplyOutcome } from './apply';
@@ -40,6 +40,11 @@ export const published = (d: Pick<GymDraft, 'live'>): boolean => d.live?.version
 const voiceBySession = new Map<string, boolean>();
 const voiceListeners = new Set<() => void>();
 onPutAnswer((a) => {
+  // Stale: the snapshot goes again past the server's version; voice is as it was
+  if ('stale' in a) {
+    resendPastStale(a.session, a.version);
+    return;
+  }
   if ('voice' in a) voiceBySession.set(a.session, a.voice);
   else voiceBySession.delete(a.session);
   for (const l of [...voiceListeners]) l();
@@ -61,6 +66,39 @@ export function onVoiceChange(l: () => void): () => void {
 // --- publishing --------------------------------------------------------------------------------
 
 const lastKey = new Map<string, string>();
+/** The last snapshot queued per session this run (sent again past a stale version). */
+const lastSnapshot = new Map<string, LiveSnapshot>();
+/**
+ * The highest version given per session this run. Versions only go up, whatever the draft's copy
+ * says: a draft write that lost a bump (a poll's draft from before its await, or a publish dropped
+ * when the draft changed meanwhile) once made the next PUT older than the server's, a 409 the outbox
+ * dropped, and voice then logged against the old snapshot (QA 1 on #803).
+ */
+const versions = new Map<string, number>();
+
+/**
+ * How far past a stale version the snapshot goes again. The server doesn't say what it holds; a
+ * version lost before a restart is at most a few behind, and each 409 jumps again.
+ */
+export const STALE_VERSION_JUMP = 100;
+
+function resendPastStale(session: string, sentVersion: number): void {
+  const snapshot = lastSnapshot.get(session);
+  const version = Math.max(versions.get(session) ?? -1, sentVersion) + STALE_VERSION_JUMP;
+  versions.set(session, version);
+  if (!snapshot || snapshot.version > sentVersion) return;
+  const again = { ...snapshot, version };
+  lastSnapshot.set(session, again);
+  // The stored draft keeps the version too, so a restart starts past it
+  const stored = loadDraft();
+  if (stored?.clientId === session && (stored.live?.version ?? -1) < version) saveDraft({ ...stored, live: { ...stored.live, version } });
+  enqueuePut(again);
+}
+
+/** The version for the next snapshot of `d`: one past both the draft's and this run's highest. */
+function nextVersion(d: GymDraft): number {
+  return Math.max(d.live?.version ?? -1, versions.get(d.clientId) ?? -1) + 1;
+}
 
 /**
  * Queue the draft's snapshot when it differs from the last one published this run (the version
@@ -72,14 +110,21 @@ export function publishDraft(d: GymDraft, input: Omit<SnapshotInput, 'version'>)
   if (!serverHasLiveCommands() || d.live?.held) return d;
   // Each row's key is given once and kept in the draft (snapshot.ts stampLiveKeys)
   const stamped = stampLiveKeys(d);
-  const version = stamped.live?.version === undefined ? 0 : stamped.live.version + 1;
+  const version = nextVersion(stamped);
   // With voice control part 2 on the server, the snapshot says what this build applies and lists the
   // added lifts (mcp-voice-control.md §2, §9); an older server's strict schema would refuse that.
-  const snapshot = buildSnapshot(stamped, { ...input, version, voiceControl: serverHasVoiceControl() });
+  // A mixed slot's `variant` only to a server that says it takes it (app-config `liveVariant`); an older one refuses it
+  const snapshot = buildSnapshot(stamped, { ...input, version, voiceControl: serverHasVoiceControl(), variants: serverHasLiveVariant() });
   if (!snapshot) return d;
   const key = snapshotKey(snapshot);
-  if (lastKey.get(d.clientId) === key) return stamped;
+  if (lastKey.get(d.clientId) === key) {
+    // Nothing new to send; a draft whose version went back is set right again
+    const highest = versions.get(d.clientId);
+    return highest !== undefined && (stamped.live?.version ?? -1) < highest ? { ...stamped, live: { ...stamped.live, version: highest } } : stamped;
+  }
   lastKey.set(d.clientId, key);
+  versions.set(d.clientId, version);
+  lastSnapshot.set(d.clientId, snapshot);
   enqueuePut(snapshot);
   return { ...stamped, live: { ...stamped.live, version } };
 }
@@ -100,7 +145,8 @@ export async function pollLive(session: string, current: () => GymDraft, ctx: ()
   }
   const d = current();
   if (d.clientId !== session || raw.length === 0) return null;
-  const out = applyLiveCommands(d, raw, ctx());
+  // Sets are logged as the snapshot named them: as their variant only when the server takes `variant`
+  const out = applyLiveCommands(d, raw, { ...ctx(), variants: serverHasLiveVariant() });
   enqueueResults(out.posts);
   return out;
 }
@@ -111,6 +157,8 @@ export async function pollLive(session: string, current: () => GymDraft, ctx: ()
 export function closeLiveSession(d: GymDraft, api: LiveApi = liveApi): Promise<void> {
   if (!published(d)) return Promise.resolve();
   lastKey.delete(d.clientId);
+  lastSnapshot.delete(d.clientId);
+  versions.delete(d.clientId);
   voiceBySession.delete(d.clientId);
   enqueueDelete(d.clientId);
   return flushLive(api);
@@ -157,5 +205,7 @@ export async function endLiveForSignOut(api: LiveApi = liveApi): Promise<void> {
 export function resetLiveState(): void {
   clearLiveOutbox();
   lastKey.clear();
+  lastSnapshot.clear();
+  versions.clear();
   voiceBySession.clear();
 }

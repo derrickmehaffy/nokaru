@@ -90,7 +90,12 @@ export function clearLiveOutbox(): void {
   }
 }
 
-export type PutAnswer = { session: string; voice: boolean } | { session: string; held: true };
+/**
+ * What a PUT came back with: voice on or off; another session holds voice (409 held_by_other_session);
+ * or the server holds a newer version of this session (409 stale_snapshot: session.ts sends it again
+ * past that version, so the server never keeps an old snapshot).
+ */
+export type PutAnswer = { session: string; voice: boolean } | { session: string; held: true } | { session: string; stale: true; version: number };
 type Listener = (a: PutAnswer) => void;
 const listeners = new Set<Listener>();
 
@@ -138,7 +143,10 @@ export function flushLive(api: LiveApi = liveApi): Promise<void> {
         } catch (e) {
           if (retryable(e)) return;
           if (e instanceof ApiError && e.kind === 'conflict' && e.code === 'held_by_other_session') answer = { session: sent.sessionClientId, held: true };
-          // stale_snapshot: a newer one is already there; a 400: never sendable. Dropped either way.
+          // stale_snapshot: the server holds a higher version of this session (QA 1 on #803: a version
+          // lost before a restart). Dropped here; session.ts queues it again past that version.
+          if (e instanceof ApiError && e.kind === 'conflict' && e.code === 'stale_snapshot') answer = { session: sent.sessionClientId, stale: true, version: sent.version };
+          // A 400: never sendable. Dropped.
         }
         const now = read();
         // A newer snapshot queued meanwhile stays (unless another session now holds it).
