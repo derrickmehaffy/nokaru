@@ -51,9 +51,10 @@ describe('addLift', () => {
     const working = a.sets.filter((s) => !s.warmup);
     expect(working).toHaveLength(setsFor({ planWeek: weekOf(SEQ).planWeek, exercise: 'barbell-deadlift', lighterWeek: false }).requiredSets);
     expect(a.sets.some((s) => s.warmup)).toBe(true);
-    // First time: blank weight, lb
-    expect(a.weightText).toBe('');
+    // First time: a barbell lift starts at the empty bar (QA 2 on 1.9.1), lb; anything else blank
+    expect(a.weightText).toBe('45');
     expect(a.unit).toBe('lb');
+    expect(addLift(draft(), 'db-row').added![0].weightText).toBe('');
   });
 
   it('a lighter day adds the lighter week', () => {

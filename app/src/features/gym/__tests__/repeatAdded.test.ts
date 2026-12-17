@@ -51,8 +51,8 @@ describe('createRepeatDraft with added lifts', () => {
     expect(a.weightText).toBe('95');
   });
 
-  it('"next" pre-fills from the lift’s own history instead (blank with none)', () => {
-    expect(repeat({ fill: 'next' }).added![0].weightText).toBe('');
+  it('"next" pre-fills from the lift’s own history instead (none: a barbell lift starts at the empty bar)', () => {
+    expect(repeat({ fill: 'next' }).added![0].weightText).toBe('45');
   });
 
   it('none while the server doesn’t take added lifts', () => {
