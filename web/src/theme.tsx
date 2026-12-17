@@ -4,8 +4,9 @@ export type ThemePref = 'dark' | 'light' | 'system';
 const Ctx = createContext<{ pref: ThemePref; setPref: (p: ThemePref) => void }>({ pref: 'dark', setPref: () => {} });
 
 /**
- * Dark by default, like the app. Held in memory only: the web stores nothing in localStorage
- * (design spec §2.3), so a reload goes back to dark.
+ * Dark by default, like the app. The signed-in profile's `theme` wins once it's loaded
+ * (ThemeFromProfile), so the web follows the setting the phone and Settings › Appearance save.
+ * Nothing is kept in localStorage.
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [pref, setPref] = useState<ThemePref>(() => (new URLSearchParams(location.search).get('theme') as ThemePref) || 'dark');
@@ -22,3 +23,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 }
 
 export const useTheme = () => useContext(Ctx);
+
+/** Applies the profile's theme when it loads or changes. Mounted inside StoreProvider. */
+export function ThemeFromProfile({ theme }: { theme: ThemePref | undefined }) {
+  const { setPref } = useTheme();
+  useEffect(() => {
+    if (theme) setPref(theme);
+  }, [theme, setPref]);
+  return null;
+}

@@ -4,10 +4,14 @@ import { RouterProvider } from '@tanstack/react-router';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/space-grotesk';
 import './styles.css';
-import { StoreProvider } from './data/store';
+import { StoreProvider, useMe } from './data/store';
 import { router } from './router';
-import { ThemeProvider } from './theme';
+import { ThemeFromProfile, ThemeProvider } from './theme';
 import { ToastProvider } from './ui/kit';
+
+function ProfileTheme() {
+  return <ThemeFromProfile theme={useMe().data?.profile?.theme} />;
+}
 
 // Never render inside a frame: a meta CSP can't set frame-ancestors and GitHub Pages can't send
 // X-Frame-Options, so the app refuses itself (clickjacking; Security review 2026-12-17).
@@ -26,6 +30,7 @@ if (framed) {
     <ThemeProvider>
       <StoreProvider>
         <ToastProvider>
+          <ProfileTheme />
           <RouterProvider router={router} />
         </ToastProvider>
       </StoreProvider>
