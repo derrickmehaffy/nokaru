@@ -452,3 +452,22 @@ describe('rate limits', () => {
     }
   });
 });
+
+// docs/contracts/web-session.md §2 and §4: the connector's pages never read the web cookie, and a
+// sign-in on them makes a `connector` session
+describe('the web session and the connector', () => {
+  it('a sign-in on the authorize page is a connector session; the web cookie alone leaves the page signed out', async () => {
+    const { jar } = await toConsent(member.email, authorizeParams(pkce().challenge));
+    const sessionCookie = jar.header.split('; ').find((p) => /session_token=/.test(p))!;
+    const signed = sessionCookie.slice(sessionCookie.indexOf('=') + 1);
+    const row = await getStrapi().db.query('plugin::end-users.session').findOne({ where: { token: decodeURIComponent(signed).split('.')[0] } });
+    expect(row).toMatchObject({ kind: 'connector' });
+
+    const web = await request().post('/api/auth/sign-in/email').set('Origin', 'https://nokaru.app').set('X-Nokaru-Web', '1').send({ email: member.email, password: TEST_PASSWORD });
+    const line = ([] as string[]).concat(web.headers['set-cookie'] ?? []).find((c) => c.startsWith('__Host-nokaru.web='))!;
+    const page = await get(`${BASE}/authorize?${new URLSearchParams(authorizeParams(pkce().challenge))}`).set('Cookie', line.split(';')[0]);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('Sign in');
+    expect(page.text).not.toContain('name="decision"');
+  });
+});

@@ -169,6 +169,27 @@ describe('the content API with the web cookie', () => {
     expect((await request().get('/api/auth/get-session').set(as(cookie))).status).toBe(401);
   });
 
+  it('a web session’s token as a Bearer is 401 on /api/auth too, even with a web cookie riding along', async () => {
+    const { cookie } = await webUser();
+    const other = await webUser();
+    for (const path of ['change-password', 'update-user']) {
+      const res = await request().post(`/api/auth/${path}`).set(as(cookie)).set('Cookie', `${WEB_COOKIE}=${other.cookie}`).send({ currentPassword: TEST_PASSWORD, newPassword: 'another-horse-battery-2', name: 'X' });
+      expect([path, res.status]).toEqual([path, 401]);
+    }
+    // With its own cookie on the content API too
+    expect((await web('get', meal.path, cookie).set(as(cookie))).status).toBe(401);
+  });
+
+  it('plugin routes outside the project’s APIs are refused for a web session (deny by default)', async () => {
+    const { cookie } = await webUser();
+    for (const [method, path] of [['GET', '/api/end-users/users/me'], ['PUT', '/api/end-users/users/me/profile'], ['GET', '/api/end-users/permissions/me'], ['POST', '/api/upload'], ['GET', '/api/i18n/locales']] as const) {
+      const res = await web(method.toLowerCase() as never, path, cookie).send({});
+      expect([method, path, res.status, res.body.error?.details?.code]).toEqual([method, path, 403, 'WEB_NOT_ALLOWED']);
+    }
+    // The project's own families stay open: plans and recipes
+    expect((await web('get', '/api/training-plans', cookie)).status).toBe(200);
+  });
+
   it('the web cookie with a Bearer for another session is 400 SESSION_MISMATCH', async () => {
     const { cookie } = await webUser();
     const other = await createUser({ role: 'Member' });
@@ -324,6 +345,15 @@ describe('CORS, the admin and the app’s list', () => {
     expect(other.headers['access-control-allow-credentials']).toBeUndefined();
     const { res } = await webSignIn((await createUser({ role: 'Member' })).email);
     expect(String(res.headers['access-control-expose-headers'] ?? '').toLowerCase()).not.toContain('set-auth-token');
+  });
+
+  it('Better Auth’s routes outside §3 ignore the web cookie: change-password and list-sessions with it alone are signed out', async () => {
+    const { cookie } = await webUser();
+    for (const path of ['change-password', 'update-user']) {
+      const res = await request().post(`/api/auth/${path}`).set('Cookie', `${WEB_COOKIE}=${cookie}`).set('Origin', serverOrigin()).send({ currentPassword: TEST_PASSWORD, newPassword: 'another-horse-battery-2', name: 'X' });
+      expect([path, res.status]).toEqual([path, 401]);
+    }
+    expect((await request().get('/api/auth/list-sessions').set('Cookie', `${WEB_COOKIE}=${cookie}`)).status).toBe(401);
   });
 
   it('the admin ignores the web cookie', async () => {

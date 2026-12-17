@@ -57,6 +57,9 @@ export const ME_ROUTES_ALLOWED: ReadonlyArray<readonly [string, RegExp]> = [
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+/** `meal-entries` for `/api/meal-entries/abc`: the route family a path belongs to. */
+export const familyOf = (path: string): string => path.split('/')[2]?.toLowerCase() ?? '';
+
 type Ctx = {
   method: string;
   path: string;
@@ -290,6 +293,26 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     ctx.set('Cache-Control', 'private, no-store');
   };
 
+  /**
+   * The first path segment of every route of the project's own APIs (`src/api/*`), `/me` aside: the
+   * only content routes a web session may use outside `/api/me`. Read once from Strapi's route table.
+   */
+  let families: Set<string> | null = null;
+  const webFamilies = () => {
+    if (families) return families;
+    const found = new Set<string>();
+    for (const api of Object.values(strapi.apis as Record<string, { routes?: Record<string, { routes?: Array<{ path: string }> }> }>)) {
+      for (const router of Object.values(api.routes ?? {})) {
+        for (const r of router.routes ?? []) {
+          const seg = familyOf(`/api${r.path}`);
+          if (seg !== '' && seg !== 'me') found.add(seg);
+        }
+      }
+    }
+    families = found;
+    return families;
+  };
+
   let origin: string | null = null;
   const serverOrigin = () => {
     if (origin) return origin;
@@ -320,9 +343,10 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
 
     if (isAuth && fromWeb) return webAuth(ctx, path, cookies, next);
 
-    // A web session as a Bearer, anywhere: 401 (§2)
+    // A web session as a Bearer, anywhere and whatever cookie rides along: 401 (§2). This middleware
+    // adds its own Bearer only after the cookie's checks, so it never takes one from a client
     const bearer = bearerOf(ctx);
-    if (bearer && signed === undefined && (await bearerKind(bearer)) === 'web') {
+    if (bearer && (await bearerKind(bearer)) === 'web') {
       return refuse(ctx, 401, 'UNAUTHORIZED', 'Not signed in', isAuth);
     }
 
@@ -364,10 +388,14 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       const other = await sessionOf(bearer);
       if (!other || other.id !== live.id) return refuse(ctx, 400, 'SESSION_MISMATCH', 'Two different sessions were sent', false);
     }
-    if (path.startsWith('/api/me/') || path === '/api/me') {
-      const allowed = ME_ROUTES_ALLOWED.some(([m, re]) => m === method && re.test(path));
-      if (!allowed) return refuse(ctx, 403, 'WEB_NOT_ALLOWED', 'This is done in the Nokaru app.', false);
-    }
+    // §6, deny by default: /api/me by its own list; otherwise only the route families of the
+    // project's own APIs (meals, gym, plans, recipes, app-config…). Every plugin route (end-users'
+    // account routes, upload, anything added later) is refused
+    const allowed =
+      path.startsWith('/api/me/') || path === '/api/me'
+        ? ME_ROUTES_ALLOWED.some(([m, re]) => m === method && re.test(path))
+        : webFamilies().has(familyOf(path));
+    if (!allowed) return refuse(ctx, 403, 'WEB_NOT_ALLOWED', 'This is done in the Nokaru app.', false);
     // Handed on as a Bearer: the strategy, two-factor-required and every controller see one session
     ctx.request.headers.authorization = `Bearer ${signed}`;
     const kept = cookieHeaderWithout(header(ctx, 'cookie'), (n) => isWebCookieName(n) || isSessionCookieName(n));
