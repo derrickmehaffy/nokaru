@@ -1,201 +1,158 @@
-# Nokaru on the web: a local prototype
+# Nokaru on the web
 
-A browser version of Nokaru for **phone, tablet and desktop**, to click through locally. It is
-**not deployed** and nothing here publishes: no PR, no workflow, no Pages, no release. All the data
-is synthetic unless you point it at your own local server.
+The whole Nokaru app in a browser, designed for the web: desktop, tablet and phone. It's a
+client-side app (no server rendering, no runtime server), so it can be served from GitHub Pages
+together with the marketing site, at **`nokaru.app/web/`** (owner decision, 2026-12-17).
 
-![Today on a desktop](screenshots/desktop-today.png)
+**Nothing here deploys.** It runs locally against a local Nokaru server with a synthetic
+`@example.test` account. Deploying needs Security's GO and a server change first (see
+`docs/server-proposal.md`).
 
-## Run it
+## What it does
 
-You need Node 24 (the repo's `.nvmrc`) and a local Chrome or Chromium for the screenshots.
+| Area | What you can do |
+|---|---|
+| **Today** (`/`) | Calories left, protein, meals by slot with quick logging, water, steps, the weight trend, gym (next, open or done) and the week at a glance |
+| **Food** (`/food`) | Day-by-day log; log a meal by description, from your usuals, leftovers or My foods; edit items, correct and re-estimate, portions, labels; usuals, leftovers and My foods |
+| **Recipes** (`/recipes`) | The shared library and your own recipes: search, filters, favourites, hidden; a recipe page with a servings scaler and "I made this"; write, edit and import recipes |
+| **Move** (`/move`) | The next session at your gym; the live gym day (warm-ups, up to 10 sets, "Done as", weight labels, rest timer, add a lift, keep it, end workout); other workouts; the lift library |
+| **Plans** (`/plans`) | Every plan week by week; build one from scratch or a template; add, remove, reorder and swap lifts; sets, reps, rest, progression and start weights; move days; lighter weeks and the set ramp. **Mocked** until the server has plans |
+| **History** (`/history`) | Every day as a sortable table or a calendar; a day's meals, water, weight and workouts; a session review with set editing; activities |
+| **Progress** (`/progress`) | Weight trend and goal, calories and protein by week, steps, strength per lift, muscles worked, body measurements |
+| **Settings** (`/settings`) | Profile, targets, appearance, gyms (equipment, plates, hours), added lifts, Claude access, food preferences, hidden recipes, account |
 
-```bash
-cd web
-npm ci
-npm run dev
-```
+Everywhere: **Ctrl+K** (⌘K, or `/`) opens a command palette. It jumps to any screen, or logs in
+one line: `water 300`, `weight 72.4`, `lunch: lentil soup`, `day off`.
 
-Then open <http://127.0.0.1:5181>. It starts on **sample data**, a made-up person generated in the
-browser, so there's nothing else to set up.
+**Weights follow the app's convention:** one dumbbell for two-dumbbell lifts, the barbell with
+the bar, the pin on a stack, plates only when the sled is unknown, and the total with the sled
+when it's known (`src/data/gym.ts`, from the app's `weightBasis.ts`).
 
-Other commands:
-- `npm run build`: typecheck, then build the bundle to `dist/`;
-- `npm run screenshots`: with `npm run dev` running, saves every page at three widths to
-  `screenshots/`, and fails loudly on overflow, console errors or axe violations.
+## Run it locally
 
-### Against a local Nokaru server (optional)
+You need Node 24, a local Nokaru server (`docs/dev-environment.md` in the repo) and Chrome or
+Chromium for the checks.
 
-Tested end to end on 7 December 2026 with a fresh local server and a synthetic `@example.test`
-account. From the repo root:
-
-1. **Start a local server on its own port and database** (the details are in
-   `docs/dev-environment.md`):
-
-   ```bash
-   grep -n autoOpen server/config/admin.ts
-   ```
-
-   It must say `autoOpen: false`, or the start opens a browser tab.
+1. **Start the local server on its own port** (from `server/`). Check autoOpen first, since a
+   start can open a browser tab otherwise:
 
    ```bash
-   cd server && npm ci && scripts/local-env.sh --port 1347
-   ```
-
-   This writes a dev-only `.env` with new secrets, fake AI, emails written to `.tmp/emails`, and
-   SQLite in `.tmp`. Then:
-
-   ```bash
-   rm -rf types/generated && npm run build && ./node_modules/.bin/strapi start
-   ```
-
-2. **Create a synthetic account and data.** In another terminal, from `web/`, choose any test
-   password:
-
-   ```bash
-   export SEED_EMAIL=web-tester@example.test SEED_PASSWORD='<a test password>'
+   grep -n autoOpen config/admin.ts
    ```
 
    ```bash
-   node scripts/seed-local.mjs signup
+   scripts/local-env.sh --port 1347 && npm run build && npm start
    ```
 
-   It signs up, then follows the verification link from `server/.tmp/emails`. Then make the account
-   a Member, and save a profile plus six weeks of meals, weigh-ins, steps, water, gym sessions and
-   a day off:
+2. **Seed a synthetic account** (from `web/`). The password comes from the environment and is
+   never printed:
 
    ```bash
-   (cd ../server && npm run user:approve -- "$SEED_EMAIL")
+   SEED_EMAIL=web-tester@example.test SEED_PASSWORD='<a test password>' node scripts/seed-local.mjs signup
    ```
 
    ```bash
-   node scripts/seed-local.mjs data
+   (cd ../server && npm run user:approve -- web-tester@example.test)
    ```
 
-3. **Point the web app at it:**
+   ```bash
+   SEED_EMAIL=web-tester@example.test SEED_PASSWORD='<a test password>' node scripts/seed-local.mjs data
+   ```
+
+3. **Start the app:**
 
    ```bash
    NOKARU_LOCAL_STRAPI=http://127.0.0.1:1347 npm run dev
    ```
 
-   Then use **Settings › Data › Use my local server** with that account. To check every page
-   automatically instead, run `node scripts/check-local.mjs` with the same `SEED_*` variables. It
-   saves `screenshots/local-*.png`.
+   Open <http://127.0.0.1:5181> and sign in with the seeded account.
 
-4. **Stop both servers by their ports** when you're done (`ss -ltnp | grep -E ':(1347|5181) '`).
+### The whole site on your home network (phone testing)
 
-Guard rails:
-- any `NOKARU_LOCAL_STRAPI` that isn't localhost is refused when Vite starts;
-- any email that isn't `@example.test` is refused by the sign-in form and both scripts;
-- the scripts only talk to localhost.
+`scripts/build-pages.mjs` builds the marketing site and the app into one folder, the way Pages
+would serve them. Then Vite's preview server serves that folder to your LAN, proxying `/api` to
+the local server, which stays on 127.0.0.1:
 
-## What's built
+```bash
+node scripts/build-pages.mjs
+```
 
-| Page | Phone | Tablet and desktop |
-|---|---|---|
-| **Today** | Calories ring, protein, steps and water; today's meals; weight trend; the week's calories; last gym session | Same, three columns |
-| **Food** | 7, 30 or 90 days: averages, calories and protein charts, day-by-day table with CSV download, how meals were logged, most-eaten meals | Charts side by side |
-| **Food › a day** | Every meal by slot, each item with amount, calories and protein, where the numbers came from (estimated, recipe, usual, label, photo) and whether you edited them | A sticky day-total panel |
-| **Progress** | Weight trend over weigh-ins with the goal line, rate, weeks to goal; steps and water bars; week-by-week table | Wide charts |
-| **Gym** | Stats, a month calendar of sessions, hard sets by muscle this week, lift progress per exercise, sessions a week, all sessions | Two-column |
-| **Gym › a session** | Each exercise's sets (warm-ups marked), "up from last time", cardio, effort, note | A sticky summary panel |
-| **Plan › Workout plan** | A 12-week map of which session runs when, week labels, "copy down", session templates (exercise, sets, order), weekly sets per muscle with a warning over 20 | Built for this width |
-| **Plan › Menus** | Days of breakfast, lunch, dinner and snack from your usuals, recipes and past meals; favourites; live totals against your targets; the recipes to cook | Three days across |
-| **Settings** | Theme (dark, light, match device), sample or local data, and what stays in the app | |
+```bash
+NOKARU_LOCAL_STRAPI=http://127.0.0.1:1347 WEB_HOST=0.0.0.0 ./node_modules/.bin/vite preview --port 5182 --strictPort --outDir ../../../../.scratch/site/pages-dist
+```
 
-**Charts:**
-- the weight trend and the muscle counts are **the app's own code** from `server/src/shared`
-  (`emaTrend`, `weeklySetsByMuscle`, `EXERCISE_LIBRARY`), not copies, so the web and the phone
-  always agree;
-- each chart is plain SVG with a table near it.
+The marketing pages are at `http://<this machine's LAN IP>:5182/`, and the app at `/web/`.
 
-## What's mocked
+## Stack, and why
 
-- **All data on first load:** about 200 days of a synthetic, metric, mostly vegetarian profile on
-  the built-in three-day machine plan (`src/data/sample.ts`). It's seeded, so every load and every
-  screenshot is the same.
-- **The Plan page saves nothing.** Both builders live in the tab's memory; "Send to the app" and "Use
-  in the app" are disabled, since those need new server types (`docs/server-proposal.md`).
-- **Local-server mode is read-only, and partial:**
-  - it reads meals, weigh-ins, steps, water, workouts, gyms, days off and `/api/me`, mapped to the
-    shared schemas' field names;
-  - targets come from the profile's own numbers, or `computeTargets` when it has none, as in the
-    app;
-  - figures always show in kg, even for an account set to imperial;
-  - two-step sign-in isn't supported;
-  - checked end to end against a local server with seeded synthetic data (above): sign-in, Today,
-    Food, Progress, Gym and a session review, at phone and desktop widths, with no errors.
+- **Vite, React 19, TypeScript.** A static client-side bundle, as GitHub Pages needs.
+- **TanStack, adopted where it earns its place** (owner request, 2026-12-17; versions pinned):
+  - **Router 1.171:**
+    - type-safe routes and search params (`/food?date=…`, `/history?view=calendar`);
+    - code splitting per area with `lazyRouteComponent`;
+    - **hash history** (`/web/#/food`), since Pages has no rewrites (`docs/server-proposal.md` §1).
+    - It replaced React Router.
+  - **Query 5.108:** server state for every per-user collection, with optimistic writes that roll
+    back on error, retries, and refetch on focus (`src/data/store.tsx`).
+  - **Form 1.33:** the bigger editors with arrays (the plan editor and the recipe editor). Small
+    forms stay plain React.
+  - **Table 9.3 and Virtual 3.15:** History's day table (sortable and virtualised), My usuals, My
+    foods and the lift library.
+  - **Not TanStack Start:** this app needs no server functions or SSR. Start's SPA mode would add a
+    framework layer without changing what ships, and Astro already builds the marketing pages
+    cleanly.
+- **Shared code, not copies:**
+  - the models come straight from `server/src/shared` as `@nokaru/shared`: schemas, targets, trend,
+    the exercise library, the gym rules and equipment;
+  - the app's small pure helpers are ported with a comment naming their source.
+  - The web doesn't import React Native code.
+- **Bundle:** vendor code is split into `react`, `tanstack` and `zod` chunks, and each area loads
+  when first visited. The lift library data (about 150 KB) is the largest single piece.
 
-## Design choices
+## Security model (Security review, 2026-12-17)
 
-- **The web reads and plans; the phone logs.** This follows the design spec
-  (`docs/superpowers/specs/2026-12-01-nokaru-web-design.md`, §1.1):
-  - meals, weigh-ins, water, live workouts, photos, Health Connect and account security stay in
-    the app;
-  - every place you might expect an edit says "this happens in the app" instead;
-  - the web adds what a big screen is good at: long ranges, tables, CSV, and building plans and
-    menus.
-- **One layout for three form factors.** The DOM is the same and CSS chooses:
-  - **phone (under 600 px):** bottom tabs, like the app's cover screen;
-  - **tablet (600–1023 px):** an icon rail, like the app's wide layout;
-  - **desktop (1024 px and up):** a labelled sidebar, with a 12-column grid from 1200 px.
-- **The app's look, "Instrument":**
-  - the same tokens (`app/src/theme/tokens.ts`), radii, type scale, and Inter with Space Grotesk
-    for numbers;
-  - dark first;
-  - colour only where there's data: mint for calories and progress, orange for protein, blue for
-    steps, gold only for the goal;
-  - the Step mark from `design/brand`.
-- **Nothing from third parties:**
-  - fonts are bundled from npm, and the icons are drawn inline;
-  - no analytics;
-  - nothing in localStorage or cookies; the theme and any local session live in memory.
-- **Stack:** React 19 and React Router 7 on Vite. It's a static bundle the server could serve
-  itself (spec §2.2, option C). I didn't reuse the Expo app through react-native-web:
-  - the app leans on native modules (Health Connect, SecureStore, the camera, notifications);
-  - the phone's layouts would fight a desktop table-and-chart layout.
+- **Hosted builds hold no session token in JavaScript.** The API's HttpOnly cookie is the only
+  credential, sent with `credentials: 'include'` to the exact API origin. Writes carry
+  `X-Nokaru-Web: 1`.
+- **Token mode (a Bearer token in sessionStorage) is for local builds only.** It's a build-time
+  constant that a hosted build can't turn on.
+- **A strict CSP** is the first element in `<head>`, with `connect-src` exactly the API. The app
+  refuses to render in a frame, sends no referrer, and is `noindex`.
+- `scripts/check-bundle.mjs` enforces the rules above, plus no `dangerouslySetInnerHTML`, no
+  computed URLs in `href`/`src` and no service worker.
+- `scripts/build-pages.mjs` fails if any page outside `/web/` gets script, or if the privacy
+  page's words differ from the live page.
 
-  Sharing `server/src/shared` gives the parts that matter (the models) without that weight.
-- **Accessible by default:**
-  - a skip link and labelled landmarks;
-  - tables have captions and header cells, charts have text labels, meters have values;
-  - focus rings follow the accent colour;
-  - the screenshot script runs axe (WCAG 2.2 AA plus best practice) on every page at every width:
-    currently 0 violations.
+## Checks
 
-## Screenshots
+| Command | What it checks |
+|---|---|
+| `./node_modules/.bin/tsc --noEmit -p .` | types |
+| `node scripts/check-bundle.mjs [<built dir> [<API origin>]]` | the security rules above, on the source and a built bundle |
+| `node scripts/check-pages.mjs <routes…>` | signs in, opens each route at 390, 820 and 1440 px: axe, overflow, console and `/api` errors, screenshots |
+| `node scripts/build-pages.mjs` | the one-site build and its checks |
 
-`screenshots/<width>-<page>.png`:
-- **widths:** `mobile` (390 px), `tablet` (820 px) and `desktop` (1440 px);
-- **pages:** `today`, `food`, `food-day`, `progress`, `gym`, `gym-session`, `plan`, `settings`;
-- **light theme:** also `today-light` and `progress-light` at each width;
-- **local-server mode:** `local-desktop-*` and `local-mobile-*`, from the seeded local account.
+On this machine, browser checks run one at a time under
+`flock /home/dmehaffy/Documents/Lifestyle/.scratch/web-checks.lock`, and builds under `heavy.lock`.
 
-They're full-page captures. On the phone and tablet shots, the bottom tabs or rail appear once,
-where the viewport ended.
+## What's mocked or missing
 
-## Open questions for the owner
-
-1. **Phone browsers:** read and plan only, as built? Or should mobile web also log the quick things
-   (water, a weigh-in, a day off)? The spec keeps logging in the app.
-2. **Plans first or menus first?** Both are mocked. Workout plans are the bigger job because the
-   app has to run them (W3b); menus are smaller (W2).
-3. **Where it lives:** `app.nokaru.app` as a second domain on the same server (recommended, spec
-   Q3/Q9), so it never shares an origin with the Strapi admin.
-4. **Who gets it first:** only you behind a flag, then all Members (spec Q1)?
-5. **Meal photos on the web:** keep them app-only for v1 (recommended, spec Q5)?
-6. **Export:** CSV per table is in the prototype. Do you also want a full JSON export of your data
-   (behind your password)?
-7. **Theme:** dark by default like the app, with light and "match device" in Settings. OK?
+- **Plans** use a typed mock of the proposed `training-plans` API (`src/data/plans/`), kept in the
+  browser's localStorage. The contract is `docs/server-proposal.md` §4, for Server to build.
+- **Claude access** and **food preferences** can't be exercised against a local server: it has no
+  connected app and no food-profile flag.
+- **Left out on the web:** meal photos, label photos and barcodes, Health Connect, eased sets,
+  "Do this again", voice, notifications, and the app's "Fill" tool.
+- **Sign-in:** two-step sign-in isn't supported yet. Password, email, two-step and account
+  deletion stay in the phone app.
 
 ## Files
 
 ```
 web/
-  src/data/        types, the sample generator, local-server reads, derived read models
-  src/ui/          shell (nav per width), charts, icons, small parts
-  src/pages/       Today, Food (+ day), Progress, Gym (+ session), Plan, Settings
-  scripts/         screenshots.mjs (puppeteer-core + axe-core), seed-local.mjs and check-local.mjs (localhost only)
-  docs/            server-proposal.md
-  screenshots/     the captures above
+  src/data/     api client (cookie or local token), TanStack Query store, gym helpers, plans contract + mock + templates
+  src/ui/       shell, kit (panel, fields, toasts), command palette, charts, icons
+  src/pages/    today, food, recipes, move, plans, history, progress, settings (each owns its routes)
+  scripts/      seed-local, check-pages, check-bundle, build-pages
+  docs/         server-proposal.md (Pages, auth, CORS, plans API), web-design.md, builder-brief.md
 ```
