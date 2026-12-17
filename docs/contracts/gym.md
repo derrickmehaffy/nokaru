@@ -55,6 +55,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `effort` | integer 0–10, or null/absent | v1.6: the user's "how hard overall?" rating ([`session-effort.md`](session-effort.md)). A `PUT` that omits it keeps it |
 | `repeatOf` | uuid, or null/absent | P14 phase 2: the `clientId` of the session this repeats ([`gym-repeats.md`](gym-repeats.md)). Stored without a lookup; a `PUT` that omits it keeps it |
 | `routineId`, `routineName` | uuid and string 1–60, or null/absent | P14 phase 2: the saved routine this session came from, and a snapshot of its name ([`gym-repeats.md`](gym-repeats.md)). Set together; a `PUT` that omits them keeps them |
+| `planId`, `planDay`, `planRevision`, `planWeekNo` | string, string, int, int, or null/absent | **Proposed** ([`training-plans.md`](training-plans.md) §5): the custom plan, day, revision and week the session was done on. All four or none, never with `repeatOf` or `routineId`; a `PUT` that omits them keeps them; `planId` is stored without a lookup and read owner-first. A custom-plan session takes the highest built-in `sequenceNo`, as an off-plan session does |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 
 ### `WorkoutSet`

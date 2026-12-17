@@ -9,7 +9,7 @@
  * Bodyweight, band and assisted lifts, kettlebells and the machines that may be either (hack squat,
  * calf raise, back extension) say nothing: no meaning is guessed.
  */
-import { dumbbellBasis, exerciseLoad, PLATE_FAMILIES, type GymPlates, type PlateFamily } from '@nokaru/shared';
+import { dumbbellBasis, exerciseLoad, PLATE_FAMILIES, type GymPlates, type PlateFamily, type WeightUnit } from '@nokaru/shared';
 
 import { familiesNeededBy } from '@/features/gyms/equipment';
 import { copy } from './copy';
@@ -27,6 +27,17 @@ const STACK_FAMILIES: readonly string[] = [
   'pec-deck',
   'preacher-curl',
 ];
+/**
+ * The empty Olympic bar (QA 2 on 1.9.1): a barbell lift's total "with the bar" never goes below
+ * it, and a barbell lift with no history starts at it. EZ and Smith bars vary by gym: no floor.
+ */
+export const EMPTY_BAR: Readonly<Record<WeightUnit, number>> = { lb: 45, kg: 20 };
+
+/** The lowest total a lift's weight can be in `unit`: the empty bar for a barbell lift, else 0. */
+export function emptyBarWeight(id: string | null | undefined, unit: WeightUnit): number {
+  return id && familiesNeededBy(id).includes('barbell') ? EMPTY_BAR[unit] : 0;
+}
+
 const isPlateFamily = (f: string): f is PlateFamily => (PLATE_FAMILIES as readonly string[]).includes(f);
 
 /**

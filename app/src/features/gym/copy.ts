@@ -542,6 +542,42 @@ export const copy = {
   // App copy, PM-approved: its spoken label (one stop; a tap shows every exercise).
   'gym.upNext.a11y': 'Up next: {name}, then {k} more. Show all exercises',
   'gym.upNext.last.a11y': 'Up next: {name}. Show all exercises',
+
+  // Workout layout (owner-approved swipe design, 2026-12-16): a device setting; Swipe shows one
+  // lift a page on the folded screen. The Settings › Gym row and its two choices.
+  'settings.layout': 'Workout layout',
+  'settings.layout.sub': 'You can switch in the middle of a workout',
+  'settings.layout.list': 'List',
+  'settings.layout.list.sub': 'Every lift in one list; tap one to open it. The default.',
+  'settings.layout.swipe': 'Swipe',
+  'settings.layout.swipe.sub': 'One lift a screen. Swipe or tap › to move, and tap the progress strip to jump back.',
+  // The strip's line ({i} of {n}), its skipped count, and what the screen reader says on each page
+  'swipe.position': 'Lift {i} of {n}',
+  'swipe.skipped': '{k} skipped · tap a bar to jump',
+  'swipe.jump': 'Tap a bar to jump',
+  'swipe.page.a11y': '{name}, lift {i} of {n}',
+  // Each segment is a button: "Lift 2 of 7, Chest press, done"
+  'swipe.segment.a11y': 'Lift {i} of {n}, {name}, {state}',
+  'swipe.segment.wrap.a11y': 'Wrap up',
+  'swipe.state.done': 'done',
+  'swipe.state.partly': 'partly done',
+  'swipe.state.skipped': 'skipped',
+  'swipe.state.todo': 'not started',
+  // ‹ › at the bottom (swiping is never the only way), and a done lift's big Next
+  'swipe.prev.a11y': 'Previous: {name}',
+  'swipe.next.a11y': 'Next: {name}',
+  'swipe.nextLift': 'Next: {name}',
+  'swipe.stays': 'The page stays here until you go on, so you can still add a set.',
+  // A voice set on another lift: the page doesn't move; this line offers it
+  'swipe.voice': 'Claude logged {name} set {n}',
+  'swipe.voice.warmup': 'Claude logged a {name} warm-up',
+  'swipe.voice.go': 'Go to it',
+  'swipe.voice.go.a11y': 'Go to {name}',
+  // The last page
+  'swipe.wrap': 'Wrap up',
+  'swipe.wrap.stats': '{done} {doneWord} done · {left} {leftWord} left',
+  'swipe.wrap.skipped': ' · {k} skipped',
+  'swipe.wrap.row.a11y': '{name}, {state}. Go back to it',
   // App copy, PM-approved: the same line with every exercise shown (visible and spoken).
   'gym.showOne': 'Show one exercise',
 

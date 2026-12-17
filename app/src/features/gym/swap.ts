@@ -89,13 +89,14 @@ const withSlot = (d: GymDraft, slot: SlotId, e: SlotDraft): GymDraft => ({ ...d,
 /**
  * The slot does `exercise` instead, with no reason recorded (a swap after Keep). The sets
  * stay (they follow the slot, setsFor); the weight is that exercise's pre-fill from its own
- * history (prefill: the progression's suggestion) when `last` is given, else it is blank. A working
- * set's own weight (per-set weights) is dropped: it was for the other exercise.
+ * history (prefill: the progression's suggestion) when `last` is given, else blank (a barbell lift:
+ * the empty bar in the slot's unit). A working set's own weight (per-set weights) is dropped: it was
+ * for the other exercise.
  */
 export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record<string, LastWeight> = {}): GymDraft {
   const cur = d.exercises[slot];
   if (hasDoneSet(cur)) return d;
-  const w = prefill(last, exercise, d.holdIncrease);
+  const w = prefill(last, exercise, d.holdIncrease, cur.unit);
   const { skippedForSession: _skipped, ...rest } = cur;
   return withSlot(d, slot, {
     ...rest,
