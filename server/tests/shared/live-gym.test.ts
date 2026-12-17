@@ -42,6 +42,22 @@ describe('LiveSnapshot (§2)', () => {
     }
   });
 
+  it('variant (1.9.1) is optional on current, next and each exercise: a library id, never "user" or free text', () => {
+    const v = (variant: string) => ({
+      ...snapshot,
+      current: { ...snapshot.current, variant },
+      next: { ...snapshot.next, variant },
+      exercises: [{ ...snapshot.exercises[0], variant }],
+    });
+    expect(LiveSnapshot.parse(v('db-row')).current?.variant).toBe('db-row');
+    expect(LiveSnapshot.parse(snapshot).current?.variant).toBeUndefined();
+    for (const bad of ['user', 'Lying leg curl', 'not-an-exercise', '']) {
+      expect(LiveSnapshot.safeParse({ ...snapshot, current: { ...snapshot.current, variant: bad } }).success).toBe(false);
+      expect(LiveSnapshot.safeParse({ ...snapshot, next: { ...snapshot.next, variant: bad } }).success).toBe(false);
+      expect(LiveSnapshot.safeParse({ ...snapshot, exercises: [{ ...snapshot.exercises[0], variant: bad }] }).success).toBe(false);
+    }
+  });
+
   it.each([
     ['a gym name', { gymName: 'Downtown' }],
     ['a note on a set', { exercises: [{ exerciseId: 'goblet-squat', sets: [{ setIndex: 0, warmup: true, reps: 8, weight: 30, done: true, note: 'x' }] }] }],
@@ -130,7 +146,7 @@ describe('projectLive (§5): the queue only, never the gym day’s order', () =>
   });
 
   it('an empty queue: no current set, and do_later is a no-op', () => {
-    expect(projectLive({ queue: [] }, [later(1)])).toEqual({ queue: [], current: null });
+    expect(projectLive({ queue: [] }, [later(1)])).toMatchObject({ queue: [], current: null, closed: false });
   });
 });
 

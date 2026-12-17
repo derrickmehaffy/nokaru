@@ -15,8 +15,10 @@ import { ownedReaders } from './lib/owned';
 import { ownedWriters } from './lib/mcp-write';
 import { LIVE_TOOL_WRITERS, liveWriters } from './lib/mcp-live';
 import { nokaruTools } from './mcp-tools';
-import { toolVisible } from './lib/mcp-tool-areas';
-import { CONSENT_AREAS, GYM_CONSENT_AREAS, mainConsentWording } from './lib/mcp-areas';
+import { needsLine, toolAreaOff } from './lib/mcp-tool-areas';
+import { ONE_CONNECTOR_WORDING, startingLevels } from './lib/mcp-areas';
+import { cutOffGymGrant, gymCutoffPassed, migrateToOneConnector } from './lib/mcp-one-connector';
+import { halveTwoDumbbellWeights } from './lib/dumbbell-halving';
 import { assertEmailConfig } from './lib/email-config';
 import { aiFakeOn, assertAiFakeAllowed, installAiFake } from './lib/ai-fake';
 import { assertOffFakeAllowed, offFakeOn } from './lib/off-fake';
@@ -27,6 +29,7 @@ import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
 import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
 import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
+import { keptLiftRulesMiddleware } from './middlewares/document/kept-lift-rules';
 import { myFoodsMiddleware } from './middlewares/document/my-foods';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { mcpChangeCleanupMiddleware } from './middlewares/document/mcp-change-cleanup';
@@ -74,6 +77,8 @@ export default {
     strapi.documents.use(activityCapMiddleware(strapi) as never);
     strapi.documents.use(userRecipeCapMiddleware(strapi) as never);
     strapi.documents.use(savedMealCapMiddleware(strapi) as never);
+    // gym.md "Kept lifts": one live row per lift, at most 20, under the owner's lock
+    strapi.documents.use(keptLiftRulesMiddleware(strapi) as never);
     // My foods: the 300 cap, and a meal item's food reference (own and live only) and its use count
     strapi.documents.use(myFoodsMiddleware(strapi) as never);
     // "You're in": once, when an account goes from Pending to Member, whoever approves it
@@ -101,14 +106,13 @@ export default {
     const owned = ownedWriters(strapi);
     const live = liveWriters(strapi);
     registry.setWriters((grant: never, tool: string) => (Object.prototype.hasOwnProperty.call(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : owned(grant, tool)));
-    // M7: a tool is listed and callable only when the grant has the areas it reads
-    registry.setVisibility(toolVisible);
-    // M7a: the consent screen offers a level per area
-    // gym's write line is on the screen, so it is logged as draft-F (profile.md `pushupRung`)
-    registry.setConsentAreas(CONSENT_AREAS);
-    registry.setConsentWording(mainConsentWording);
-    // The gym connector's own screen: its one area (mcp-live-gym.md §7)
-    registry.setConsentAreas(GYM_CONSENT_AREAS, 'gym');
+    // mcp-one-connector.md §4: every tool is listed; a call to an area that's off is refused
+    registry.setAreaCheck(toolAreaOff);
+    // §2: a plain connect with no choices, at the starting levels, logged as draft-G
+    registry.setPlainConsent(() => ({ areas: startingLevels(), wording: ONE_CONNECTOR_WORDING, healthConnect: false }));
+    // §1, §7: the gym connector takes no new grants, and its grants stop at the cutoff
+    registry.closeAuthorize('gym');
+    registry.setCutoff('gym', (now: Date) => gymCutoffPassed(strapi, now), (grant: { id: number; userId: number; clientId: string; areas: unknown }) => cutOffGymGrant(strapi, grant));
     // The separate sharing consent lives on the profile (plan D7)
     const profiles = () => strapi.plugin('end-users').service('profile');
     strapi.plugin('end-users-mcp').service('sharing').setProvider({
@@ -117,9 +121,14 @@ export default {
         await profiles().updateForUser(documentId, { data: { mcpSharing: true } });
       },
     });
-    for (const tool of nokaruTools()) registry.registerTool(tool as never);
+    // mcp-one-connector.md §4: each description ends with what the tool needs, so Claude can name the toggle
+    for (const tool of nokaruTools()) registry.registerTool({ ...tool, description: [tool.description, needsLine(tool.name)].filter(Boolean).join(' ') } as never);
     await ensureAuthSettings(strapi);
     await ensureRoles(strapi);
+    // mcp-one-connector.md §7: once per database, main grants' gym is lowered (never raised)
+    await migrateToOneConnector(strapi);
+    // 1.9.1: once per database, past its cutoff, two-dumbbell sets logged as a total are halved
+    await halveTwoDumbbellWeights(strapi);
     await seedRecipes(strapi);
     await applyIngredientRenames(strapi);
     // Local development only (NODE_ENV, SEED_DEV_ADMIN and a local database all required)

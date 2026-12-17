@@ -9,7 +9,8 @@
     "1.6 additions (GPS distance, #413): ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION (while in use only; ACCESS_BACKGROUND_LOCATION stays blocked), FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION, and WorkoutLocationService (not exported, type location). Drafted from #413's source; to be confirmed with --print on #413's refreshed QA build before this merges.",
     "Scale weigh-ins (P3, #426): android.permission.health.READ_WEIGHT, read only, asked from the Weight from your scale switch. Ships only with Site's weight privacy line live (release gate).",
     "Sleep nights (P7): android.permission.health.READ_SLEEP, read only, asked from the Sleep from your watch switch. Ships only with Site's sleep privacy line live (release gate).",
-    "The recovery hint (P11): android.permission.health.READ_RESTING_HEART_RATE and READ_HEART_RATE_VARIABILITY, read only, asked from the Recovery hint switch; either alone is enough. Ships only with Site's recovery privacy line live (release gate)."
+    "The recovery hint (P11): android.permission.health.READ_RESTING_HEART_RATE and READ_HEART_RATE_VARIABILITY, read only, asked from the Recovery hint switch; either alone is enough. Ships only with Site's recovery privacy line live (release gate).",
+    "Gym sessions to Health Connect (#168, gym.md): android.permission.health.WRITE_EXERCISE, the release's one Health Connect write, asked only from the Save gym sessions to Health Connect switch (off by default). Ships only with Site's privacy line live and the owner's Play declaration (release gates)."
   ],
   "permissions": [
     "${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
@@ -37,7 +38,8 @@
     "android.permission.health.READ_SLEEP",
     "android.permission.health.READ_STEPS",
     "android.permission.health.READ_TOTAL_CALORIES_BURNED",
-    "android.permission.health.READ_WEIGHT"
+    "android.permission.health.READ_WEIGHT",
+    "android.permission.health.WRITE_EXERCISE"
   ],
   "declaredPermissions": [
     "${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION protectionLevel=signature"

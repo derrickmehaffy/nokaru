@@ -47,6 +47,15 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 - **Only ids and numbers.** There's no gym name, no location, no notes and no free text.
   `exerciseId` is a **closed set**: a library id, or `"user"` for an exercise outside the library,
   which the tools call "this exercise". Anything else is 400.
+- **`variant`** (optional, since 1.9.1; App 2's #817) on `current`, `next` and each `exercises[]`
+  entry: the variant of the slot's lift the user is actually doing, e.g. lying rather than seated
+  leg curl. Sent only when it differs from `exerciseId`; the same closed set but never `"user"`
+  (400 otherwise). The tools **say its name in place of `exerciseId`'s** wherever they name the lift
+  ("Next: …", "Moved … to later", the `set_done` and other answers, and the `exercise` field of
+  `current` and `next`, which also carry `variant`). Every key, ref, match and count stays
+  `exerciseId`. An older app never sends it. An older server refuses a snapshot carrying it
+  (the strict schema), so app-config announces `liveVariant: true` (a literal) and the app sends
+  `variant` only when the last app-config it read says so, as it gates `accepts` on `voiceControl`.
 - **The shapes are shared** (`LiveSnapshot` in `@nokaru/shared`), with the bounds of `WorkoutSet`:
   reps 0–50, weight 0–2000, the unit enum, `setIndex` below 60.
 - **`setIndex` is a stable per-exercise key chosen by the app** (App 1), not the saved set's index.
@@ -65,7 +74,7 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 - **The PUT answers `{ voice: true | false }`:** true when the user holds a live grant with
   `gym: write`. The app polls (§4) only then. The app handles each answer:
   - `200 { voice }`;
-  - 409 `stale_snapshot`: a newer one is already there, so nothing to do;
+  - 409 `stale_snapshot`: a newer one is already there, so nothing to do. Its `details.heldVersion` is the version the server holds, so the app can resume at `heldVersion + 1` (App 1 on #803);
   - 409 `held_by_other_session`: a newer session took over (below). This phone stops publishing
     and polling for this session, and says "Voice logging is on your other session".
 - **Stale:** a snapshot not updated for **3 hours** reads as closed, everywhere.
@@ -166,7 +175,11 @@ app marks one.
 
 The phone may be in a pocket, so the tools never wait for it. The server works out a
 **projection**: the latest fresh snapshot, with the still-`pending` commands applied in order by
-a small pure function (`projectLive` in `@nokaru/shared`). It works only on the snapshot's
+a small pure function (`projectLive` in `@nokaru/shared`). Commands the phone **applied after that
+snapshot was received** are replayed too: the phone's next `PUT` may have been refused as stale (409),
+so the stored snapshot doesn't show them yet, and "next" would otherwise go back to a set the phone
+already ticked (QA 1 on #803). The server records when each result was reported (`resultAt`), and
+a snapshot received after it supersedes the replay. It works only on the snapshot's
 `queue`, and never re-derives the gym day's order:
 - `set_done` removes the first entry;
 - `do_later` moves every entry of the first entry's exercise to the end;
@@ -181,7 +194,7 @@ a small pure function (`projectLive` in `@nokaru/shared`). It works only on the 
 
 ## 6. The tools
 
-They're on a **separate connector** (§7), and each needs `gym: write` (`workout_status`: `gym: read`).
+They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-one-connector.md`](mcp-one-connector.md)), and each needs `gym: write` (`workout_status`: `gym: read` on the gym connector; `gym: write` on the main connector, as presence data).
 
 | Tool | Input | Does | Annotations |
 |---|---|---|---|
@@ -212,12 +225,24 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   - "That was the last set of goblet squat. Next: dumbbell row, 3 sets of 10 at 25 pounds.";
   - "Moved goblet squat to later. Next: dumbbell row, 3 sets of 10 at 25 pounds."
   - "You're not in a workout. Start it in the app first."
+- **"Next: <lift>, N sets of R at W"** counts the lift's working sets and takes R and W from its first
+  queued working set, with any `set_next_weight`. It never names a warm-up, and only a lift with no
+  working set left falls back to the set in hand (QA 1 on #792).
+- **`all_done`** says "Every set is done…" only when no working set is left (mcp-voice-control.md §4).
+  When nothing is queued but working sets are still open on the phone, skipped or held there, it
+  says so with the count instead: "There's nothing left for me to log, but 18 sets are still open in
+  the app (skipped or waiting there). Finish them or end the workout on your phone." (QA 1 on #792)
 - **Exercise names** come from the library's own names. A user exercise is "this exercise". No user
   text is ever put into `say`.
 - **Server time:** each tool is one indexed read of the snapshot plus the pending commands, and at
   most one insert. The target is well under 300 ms.
 
 ## 7. A separate grant for voice
+
+> **Superseded in 1.9 ([`mcp-one-connector.md`](mcp-one-connector.md)):**
+> - The four tools move to the main connector under `gym: write`, with every limit in §6 and §8.
+> - This connector takes no new grants. Its existing grants work until the cutoff (30 days after
+>   the 1.9 app release), and their write isn't carried over.
 
 - **A second connector**, "Nokaru gym" at `/api/fitness/gym/mcp`. It's its own OAuth resource, so a
   token for one connector is refused at the other (tokens are already bound to their resource).

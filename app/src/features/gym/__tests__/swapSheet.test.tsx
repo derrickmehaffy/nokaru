@@ -202,7 +202,11 @@ describe('the options', () => {
     addGym('Downtown', { isDefault: true });
     await openDay();
     const s = await openSwap('shoulder-press');
-    const ids = within(s).getAllByTestId(/^swap-shoulder-press-/).map((o) => o.props.testID);
+    // The slot's own swaps first, in library order; the lift library's group after them (its own test below)
+    const ids = within(s)
+      .getAllByTestId(/^swap-shoulder-press-/)
+      .map((o) => o.props.testID)
+      .filter((id: string) => !id.includes('-lib-'));
     expect(ids).toEqual(['swap-shoulder-press-db-shoulder-press', 'swap-shoulder-press-high-incline-db-press', 'swap-shoulder-press-standing-db-press']);
   });
 
@@ -212,7 +216,9 @@ describe('the options', () => {
     const s = await openSwap('leg-press');
     const option = within(s).getByTestId('swap-leg-press-goblet-squat');
     expect(within(option).getByText('Goblet squat to a bench')).toBeOnTheScreen();
-    expect(within(option).getByText('Needs: one dumbbell + bench')).toBeOnTheScreen();
+    // And what its weight means (1.9.1): one dumbbell, held at the chest
+    expect(within(option).getByText('Needs: one dumbbell + bench · dumbbell')).toBeOnTheScreen();
+    expect(option.props.accessibilityLabel).toBe('Goblet squat to a bench, Needs: one dumbbell + bench · dumbbell');
     expect(within(option).queryByTestId('swap-image-goblet-squat', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByText('Instead of Leg press')).toBeOnTheScreen();
   });
@@ -375,10 +381,10 @@ describe('no options left', () => {
     await openDay();
     // The estimate is the plan preview's (estimateMinutes): a skipped lift takes its minutes off.
     const before = estimateMinutes(loadDraft()!);
-    expect(screen.getByText(`Full body · ~${before} min · 3 lifts`)).toBeOnTheScreen();
+    expect(screen.getByText(`~${before} min · 3 lifts`)).toBeOnTheScreen();
     const s = await openSwap('leg-press');
     await fireEvent.press(within(s).getByRole('button', { name: 'Skip' }));
-    expect(screen.getByText(`Full body · ~${estimateMinutes(loadDraft()!)} min · 2 lifts`)).toBeOnTheScreen();
+    expect(screen.getByText(`~${estimateMinutes(loadDraft()!)} min · 2 lifts`)).toBeOnTheScreen();
     expect(estimateMinutes(loadDraft()!)).toBeLessThanOrEqual(before);
     expect(screen.getByTestId('skipped-leg-press')).toBeOnTheScreen();
     expect(loadDraft()?.exercises['leg-press']).toMatchObject({ skippedForSession: true, sets: [] });
@@ -407,7 +413,7 @@ describe('no options left', () => {
     expect(loadDraft()).toMatchObject({ busy: [], exercises: { 'leg-press': { exercise: 'box-squat-bw' } } });
     expect(setsLeft(loadDraft()!)).toBe(before);
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${before} sets left. Finish anyway?`)).toBeOnTheScreen();
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(`${before} sets left. End workout anyway?`)).toBeOnTheScreen();
   });
 });
 
@@ -648,5 +654,166 @@ describe('QA polish from #70: "Next:" names the swapped exercise', () => {
     expect(loadDraft()?.order?.at(-1)).toBe('leg-press');
     expect(within(restPanel()).getByText(/Next: Chest press$/)).toBeOnTheScreen();
     expect(await lastNotificationBody()).toBe('Next: Chest press');
+  });
+});
+
+// Owner feedback 2026-12-16: one set of seated leg curls, one lying, within the one slot.
+describe('mixed variants on the card', () => {
+  const SLOT = 'seated-leg-curl';
+  const workingRows = () =>
+    loadDraft()!
+      .exercises[SLOT].sets.map((s, i) => [s, i] as const)
+      .filter(([s]) => !s.warmup)
+      .map(([, i]) => i);
+
+  it('after a set is done, the next set offers the slot variants; Lying is logged as lying, and the review names both', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openDay();
+    await expand(SLOT);
+    const [r1] = workingRows();
+    // Before any set: no choice yet
+    expect(screen.queryByTestId(`variants-${SLOT}-${r1}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r1}`));
+    await expand(SLOT);
+    // Week 1 has one working set here: a second one with "+ set"
+    if (workingRows().length < 2) await fireEvent.press(screen.getByTestId(`add-set-${SLOT}`));
+    const r2 = workingRows()[1];
+    const group = screen.getByTestId(`variants-${SLOT}-${r2}`);
+    // The last variant used is chosen; each choice is a 56 dp radio
+    expect(within(group).getByRole('radio', { name: 'Seated leg curl' })).toHaveProp('accessibilityState', { checked: true });
+    const lying = within(group).getByTestId(`variant-${SLOT}-${r2}-lying-leg-curl`);
+    expect(StyleSheet.flatten(lying.props.style).minHeight).toBeGreaterThanOrEqual(56);
+    const leftBefore = setsLeft(loadDraft()!);
+    await fireEvent.press(lying);
+    expect(loadDraft()!.exercises[SLOT].sets[r2].variant).toBe('lying-leg-curl');
+    // Choosing never changes the count
+    expect(setsLeft(loadDraft()!)).toBe(leftBefore);
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r2}`));
+    await expand(SLOT);
+    expect(screen.getByTestId(`set-variant-${SLOT}-${r2}`)).toHaveTextContent('Lying leg curl');
+    await finishAndSave();
+    const sets = listSessions(db)[0].sets.filter((s) => s.exerciseId === SLOT && s.done && !s.warmup);
+    expect(sets.map((s) => s.swapId ?? s.exerciseId)).toEqual(['seated-leg-curl', 'lying-leg-curl']);
+    expect(await screen.findByText('Seated leg curl + Lying leg curl')).toBeOnTheScreen();
+  });
+
+  it('a set with no variant of its own after a lying set is done as lying: the card shows it and the tap logs it', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openDay();
+    await expand(SLOT);
+    const [r1] = workingRows();
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r1}`));
+    await expand(SLOT);
+    if (workingRows().length < 2) await fireEvent.press(screen.getByTestId(`add-set-${SLOT}`));
+    const r2 = workingRows()[1];
+    await fireEvent.press(screen.getByTestId(`variant-${SLOT}-${r2}-lying-leg-curl`));
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r2}`));
+    await expand(SLOT);
+    // Set 1 unticked: undone, no variant of its own, after a lying set
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r1}`));
+    await expand(SLOT);
+    expect(loadDraft()!.exercises[SLOT].sets[r1]).toMatchObject({ done: false });
+    expect(loadDraft()!.exercises[SLOT].sets[r1].variant).toBeUndefined();
+    expect(within(screen.getByTestId(`variants-${SLOT}-${r1}`)).getByRole('radio', { name: 'Lying leg curl' })).toHaveProp('accessibilityState', { checked: true });
+    await fireEvent.press(screen.getByTestId(`toggle-${SLOT}-${r1}`));
+    expect(loadDraft()!.exercises[SLOT].sets[r1]).toMatchObject({ done: true, variant: 'lying-leg-curl' });
+  });
+});
+
+// The PM, 2026-12-16 (owner at the gym): Chest press couldn't be swapped for a barbell bench press.
+// After the slot's own swaps, the sheet offers catalogue lifts for the same movement and body area.
+describe('swaps from the lift library', () => {
+  const BENCH = 'swap-chest-press-lib-barbell-bench-press';
+  const withBarbell = (safeties: boolean) => ({ ...PRESETS['big-box'], barbell: {}, rack: { safeties } }) as never;
+
+  it('a gym without a barbell and rack lists no barbell bench, but other chest presses from the library', async () => {
+    addGym('Downtown', { isDefault: true });
+    await openDay();
+    const s = await openSwap('chest-press');
+    expect(within(s).queryByTestId(BENCH)).toBeNull();
+    expect(within(s).getByTestId('swap-library')).toBeOnTheScreen();
+    // Same movement and body area only: no rear-shoulder pulls under a row, no shoulder presses here
+    expect(within(s).queryByTestId('swap-chest-press-lib-face-pull')).toBeNull();
+  });
+
+  it('with a barbell and a rack it lists Bench press (barbell); a rack not known to catch the bar asks first, and Yes swaps it in', async () => {
+    const g = addGym('Downtown', { isDefault: true, equipment: withBarbell(false) });
+    await openDay();
+    let s = await openSwap('chest-press');
+    await fireEvent.press(within(s).getByTestId(BENCH));
+    // The rack question (the lift picker's), not a swap yet
+    expect(screen.getByTestId('swap-safeties')).toBeOnTheScreen();
+    expect(loadDraft()!.exercises['chest-press'].exercise).toBe('chest-press');
+    // No: back to the list, nothing taken
+    await fireEvent.press(screen.getByTestId('swap-safeties-no'));
+    s = sheet('chest-press');
+    expect(within(s).getByTestId(BENCH)).toBeOnTheScreen();
+    expect(loadDraft()!.exercises['chest-press'].exercise).toBe('chest-press');
+    // Yes: swapped in, and the rack is marked as catching the bar for the gym and this session
+    await fireEvent.press(within(s).getByTestId(BENCH));
+    await fireEvent.press(screen.getByTestId('swap-safeties-yes'));
+    const d = loadDraft()!;
+    expect(d.exercises['chest-press']).toMatchObject({ exercise: 'barbell-bench-press', status: 'swap' });
+    expect(slotName(d, 'chest-press')).toBe('Bench press (barbell)');
+    expect((d.equipment as { rack?: { safeties?: boolean } }).rack?.safeties).toBe(true);
+    expect((findGym(db, g.clientId)!.equipment as { rack?: { safeties?: boolean } }).rack?.safeties).toBe(true);
+  });
+
+  // QA 2 on #816: a library row says what its weight means too, on screen and spoken
+  it('a library row says what its weight means: barbell bench is "with the bar"', async () => {
+    addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
+    await openDay();
+    const s = await openSwap('chest-press');
+    const row = within(s).getByTestId(BENCH);
+    expect(within(row).getByText(/ · with the bar$/)).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toMatch(/^Bench press \(barbell\), Needs: .* · with the bar$/);
+  });
+
+  it('a rack known to catch the bar: picked at once; the slot keeps its sets, and re-picking the machine goes back', async () => {
+    addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
+    await openDay();
+    const before = loadDraft()!.exercises['chest-press'].sets.length;
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId(BENCH));
+    expect(screen.queryByTestId('swap-safeties')).toBeNull();
+    expect(loadDraft()!.exercises['chest-press']).toMatchObject({ exercise: 'barbell-bench-press' });
+    expect(loadDraft()!.exercises['chest-press'].sets).toHaveLength(before);
+    // Busy right now (the default reason): the machine joins the busy list, as for any swap
+    expect(loadDraft()!.busy).toEqual(['chest-press']);
+    // The card names it
+    await expand('chest-press');
+    expect(screen.getAllByText('Bench press (barbell)').length).toBeGreaterThan(0);
+    // Re-pick: the machine again
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId('swap-chest-press-machine'));
+    expect(loadDraft()!.exercises['chest-press']).toMatchObject({ exercise: 'chest-press', status: 'main' });
+  });
+
+  it('on a caution day its tier note comes first; Add it swaps it in, Pick another reopens the swap sheet', async () => {
+    setReadiness({ tier: 'caution', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
+    addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
+    await openDay();
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId(BENCH));
+    expect(screen.getByTestId('tier-note-body')).toBeOnTheScreen();
+    expect(loadDraft()!.exercises['chest-press'].exercise).toBe('chest-press');
+    await fireEvent.press(screen.getByTestId('tier-note-other'));
+    expect(sheet('chest-press')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId(BENCH));
+    await fireEvent.press(screen.getByTestId('tier-note-add'));
+    expect(loadDraft()!.exercises['chest-press']).toMatchObject({ exercise: 'barbell-bench-press' });
+  });
+
+  it('saved as a swap of the chest press slot: its sets carry swapId barbell-bench-press', async () => {
+    addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
+    await openDay();
+    await openSwap('chest-press');
+    await fireEvent.press(screen.getByTestId(BENCH));
+    await expand('chest-press');
+    await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
+    await finishAndSave();
+    const sets = listSessions(db)[0].sets.filter((x) => x.exerciseId === 'chest-press' && !x.warmup);
+    expect(sets.length).toBeGreaterThan(0);
+    expect(sets.every((x) => x.swapId === 'barbell-bench-press')).toBe(true);
   });
 });

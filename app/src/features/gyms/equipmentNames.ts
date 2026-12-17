@@ -35,6 +35,22 @@ const NAMES: Partial<Record<EquipmentFamily, string>> = {
   dumbbells: 'Dumbbells',
   bench: 'Weight bench',
   bands: 'Resistance bands',
+  // The lift library's families (lift-library.md §2), shortened like the rest
+  barbell: 'Barbell',
+  rack: 'Squat or power rack',
+  smith: 'Smith machine',
+  'ez-bar': 'EZ curl bar',
+  kettlebells: 'Kettlebells',
+  'pullup-bar': 'Pull-up bar',
+  'dip-station': "Dip station / captain's chair",
+  'hack-squat': 'Hack squat machine',
+  'leg-extension': 'Leg extension machine',
+  'calf-raise': 'Calf raise machine',
+  'hip-abductor': 'Hip abductor machine',
+  'hip-adductor': 'Hip adductor machine',
+  'back-extension': 'Back extension bench',
+  'pec-deck': 'Pec deck / rear-delt fly',
+  'preacher-curl': 'Preacher curl bench',
 };
 
 const LABELS = EQUIPMENT_DATA.labels as Readonly<Record<string, { copyKey: string; text: string }>>;

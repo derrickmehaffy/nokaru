@@ -5,6 +5,101 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1] - 2026-12-17
+
+**Before you update:** open the app and let it sync. Edits to old workouts that are still waiting to send from 1.9.0 could put back weights this update changes.
+
+### Changed
+
+- Dumbbell weights now mean one dumbbell. On lifts where you hold two dumbbells, log the weight of one. Your earlier sets on those lifts were logged as the total of both, so this update halves them once to match.
+- Every lift now says what its weight means: per dumbbell, with the bar, stack, plates only, or with the sled.
+
+### Added
+
+- Bench press is now a swap for chest press, under "From the lift library". Picking it asks about rack safeties first.
+- Mix variants within a lift: do one set of seated leg curl and the next lying, using the "Done as" chips. Each variant remembers its own weights, and voice says the variant you're on.
+
+### Fixed
+
+- You can add sets past the plan's number, up to 10 a lift, and a quick double tap can't go past that.
+- A warm-up set can't be turned into an extra working set past that limit.
+- Voice's "Next" is now always the set it will log next, and "do later" moves on from the lift voice is on.
+- Bench sets logged as dumbbell bench before bench press was a swap are moved to barbell bench at the weight logged, instead of being halved.
+- Voice no longer changes a set you already logged on the phone.
+
+## [1.9.0] - 2026-12-15
+
+### Added
+
+- Gym connector stops on 2027-01-14, 30 days after 1.9 (#801)
+- Voice control part 2 on the phone (#792)
+- The plan preview shows the kept lifts Start will add (#797)
+- Tier note every caution or refer day; QA 1's repeat notes (#791)
+- Voice control part 2 on the one connector (#780)
+- Repeats bring added lifts; kept barbell lifts' tier note (#790)
+- Coaching for added lifts; safeties gates read the gym now (#789)
+- Keep an added lift, and kept lifts in every session (#787)
+- Added lifts on the gym day, and the Add a lift row (#775)
+- Side shoulders, forearms, lower back and calves (#769)
+- Kept lifts store and Settings › Gym › Added lifts (#771)
+- The Add a lift picker (#773)
+- Added lifts in the session model (#768)
+- Kept lifts, synced per user (#766)
+- One connector: every tool listed, live tools on main (#765)
+- Lift library catalogue content (#763)
+- Claude access: per-area toggles from the server table (#762)
+- Progress on the cover as tabs, one section at a time (#761)
+- Added lifts in a session's slots (#756)
+- MCP access levels are app toggles, with no ceiling (#755)
+- Equipment families for the lift library (#753)
+- Name gym sessions by plan day and week, not number (#750)
+- Settings in sections, one short home and a screen each (#760)
+- Turn off warm-up sets from the warm-up menu (#749)
+- Profile screen behind the settings name card (#754)
+- Recipes cover: header folds on scroll, only over-by rows (#747)
+- Gym card first on the cover, Resume opens the session (#748)
+- Lift catalogue in the exercise library generator (#744)
+- Setup and sign-in: say what's missing, prefill the email (#746)
+- Move's recent workout rows open their summary (#743)
+- Log a weigh-in from today's weight chip (#739)
+- Recent workouts on move, every kind, tappable (#738)
+- Cooking for 1 or 2 on the recipe page (#735)
+- A summary page for every walk, run, ride and import (#737)
+- Write finished gym sessions to Health Connect (#730)
+- Push-up surface always on, no env flag (#725)
+- Record dates within a year (held until 1.8 is installed) (#245)
+- Water and recipe writes on the connector, one draft-E (#578)
+
+### Fixed
+
+- Voice weight moves the card; voice skip reads Skipped today (#800)
+- Applied voice skips keep counting toward end_workout (#799)
+- Preview orders kept lifts as the gym day; titles keep reps (#798)
+- End_workout counts held lifts; pin #780's voice mutants (#793)
+- A repeat leaves out lifts it didn't do; header counts all (#794)
+- A safeties downgrade mid-session gates the picker at once (#785)
+- Picking a Progress tab stops the log weight focus retries (#786)
+- Log weight's keyboard opens on a cold launch every time (#782)
+- One set reads "1 set" in This week's sets; empty-map test (#783)
+- No keyboard on every return to Weight after a shortcut (#779)
+- Ready-for-qa runs server Jest with an empty ENV_PATH (#781)
+- Labelled fixed stop-signs button, reps buttons name the lift (#752)
+- Log weight refocuses every time; tab row keeps tab in view (#774)
+- Kept lifts refuse plan lifts and fail closed without owner (#772)
+- One-connector follow-ups from QA 3 on #765 (#770)
+- Claude access: gym connector card name; one TalkBack Cancel (#764)
+- Gym title wraps and Busy keeps its label at large text (#751)
+- Back sits top left on every pushed screen (#759)
+- Today at large text, water toast, send, kcal once, steps (#758)
+- Weigh-in sheet guard frees on any failure; synthetic example (#745)
+- Promote-merge says to wait for a pending status; lock nits (#742)
+- Build-info's .git walk honours GIT_CEILING_DIRECTORIES (#741)
+- Build-qa and ready-for-qa take the shared heavy-job lock (#740)
+- One Android build at a time, capped at 8 GB (#736)
+- Gym day's finish is now end workout, out from under the card (#732)
+- An off gym-write switch never keeps its onSince (#731)
+- The push-up row names the surface Claude set (#720)
+
 ## [1.8.0] - 2026-12-05
 
 ### Added
@@ -263,6 +358,8 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.5.0...v1.6.0

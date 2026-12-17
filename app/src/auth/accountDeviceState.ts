@@ -6,7 +6,10 @@
  * - the gym's account state (readiness, draft, trip, …: features/gym/accountState.ts);
  * - an ad-hoc workout in progress and its notification (features/activity/accountState.ts);
  * - the Health Connect connection and its sync state (features/health/healthState.ts). Sign-out
- *   clears that one too (auth/client.ts signOut): the next account must connect itself.
+ *   clears that one too (auth/client.ts signOut): the next account must connect itself. With it
+ *   go "Save gym sessions to Health Connect" and its "mine to write" ids (features/health/gymWrite),
+ *   so the next account never upserts or deletes this account's records. Account delete deletes
+ *   the records this phone wrote first, before this runs (settings/deleteAccount.ts).
  * - the reminders (features/reminders): scheduled ones cancelled, both off again. Sign-out
  *   clears them too, so a signed-out phone never nudges.
  * - the check-in's automatic steps change marker per week (features/checkin/stepsTarget.ts, kv

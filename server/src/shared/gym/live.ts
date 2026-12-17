@@ -7,11 +7,15 @@
 import { z } from 'zod';
 
 import { ClientId, IsoDateTime, MAX_SETS } from '../schemas';
-import { EXERCISE_LIBRARY } from './library';
+import { EQUIPMENT_DATA } from './equipment-data';
+import { EXERCISE_LIBRARY, catalogEntry, isCatalogLift } from './library';
 
 /** At most this many queued sets, exercises, and sets per exercise in a snapshot. */
 export const LIVE_MAX_QUEUE = 60;
-export const LIVE_MAX_EXERCISES = 12;
+/** 6 plan slots and 8 added lifts (mcp-voice-control.md §2). */
+export const LIVE_MAX_EXERCISES = 14;
+/** The most lifts a session may add (the app's MAX_ADDED_LIFTS). */
+export const LIVE_MAX_ADDED = 8;
 export const LIVE_MAX_SETS_PER_EXERCISE = 20;
 /** A snapshot not updated for this long reads as closed (§2). */
 export const LIVE_STALE_MS = 3 * 60 * 60 * 1000;
@@ -20,13 +24,29 @@ const LIBRARY_IDS: ReadonlySet<string> = new Set(
   (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((s) => s.id)])
 );
 
-/** A closed set (security on #520): a library exercise's id, or `user` for one outside the library. */
-export const LiveExerciseId = z.string().refine((id) => id === 'user' || LIBRARY_IDS.has(id), 'Not a library exercise');
+/**
+ * A closed set (security on #520): a library exercise's id (a main exercise, a swap or, since
+ * mcp-voice-control.md §2, a catalogue lift), or `user` for one outside the library.
+ */
+export const LiveExerciseId = z.string().refine((id) => id === 'user' || LIBRARY_IDS.has(id) || isCatalogLift(id), 'Not a library exercise');
+/** A catalogue lift's id: what `add_lift` carries (mcp-voice-control.md §7). */
+export const LiveCatalogId = z.string().max(64).refine((id) => isCatalogLift(id), 'Not a catalogue lift');
+
+/** The command kinds an app applies beyond the three every app applies (mcp-voice-control.md §2). */
+export const LIVE_ACCEPTS = ['finish', 'skip_lift', 'set_weight', 'add_lift'] as const;
+export type LiveAccept = (typeof LIVE_ACCEPTS)[number];
 
 const Reps = z.int().min(0).max(50);
 const Weight = z.number().min(0).max(2000);
 const Unit = z.enum(['lb', 'kg']);
 const SetIndex = z.int().min(0).max(MAX_SETS - 1);
+
+/**
+ * mcp-live-gym.md §2: the variant of the slot's lift the user is actually doing (e.g. lying rather
+ * than seated leg curl), sent only when it differs from `exerciseId`. Spoken in its place; every key
+ * stays `exerciseId`. A library or catalogue lift, never `user`.
+ */
+const LiveVariant = LiveExerciseId.refine((id) => id !== 'user', 'Not a library exercise');
 
 /** One set, by its exercise and index in the session. */
 export const LiveSetRef = z.strictObject({ exerciseId: LiveExerciseId, setIndex: SetIndex });
@@ -41,6 +61,7 @@ export const LiveSnapshot = z.strictObject({
   current: z
     .strictObject({
       exerciseId: LiveExerciseId,
+      variant: LiveVariant.optional(),
       setIndex: SetIndex,
       warmup: z.boolean(),
       setNo: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE),
@@ -49,7 +70,7 @@ export const LiveSnapshot = z.strictObject({
       weight: Weight,
     })
     .nullable(),
-  next: z.strictObject({ exerciseId: LiveExerciseId, sets: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE), reps: Reps, weight: Weight }).nullable(),
+  next: z.strictObject({ exerciseId: LiveExerciseId, variant: LiveVariant.optional(), sets: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE), reps: Reps, weight: Weight }).nullable(),
   restEndsAt: IsoDateTime.nullable(),
   /** The remaining undone sets in the order the phone will offer them (warm-ups included). */
   queue: z.array(LiveSetRef).max(LIVE_MAX_QUEUE),
@@ -57,22 +78,36 @@ export const LiveSnapshot = z.strictObject({
     .array(
       z.strictObject({
         exerciseId: LiveExerciseId,
+        variant: LiveVariant.optional(),
         sets: z.array(z.strictObject({ setIndex: SetIndex, warmup: z.boolean(), reps: Reps, weight: Weight, done: z.boolean() })).max(LIVE_MAX_SETS_PER_EXERCISE),
+        /** mcp-voice-control.md §2: an added lift, skipped today, or a kept lift this gym can't do. */
+        added: z.literal(true).optional(),
+        skipped: z.literal(true).optional(),
+        notSetUp: z.literal(true).optional(),
       })
     )
     .max(LIVE_MAX_EXERCISES),
+  /** mcp-voice-control.md §2: the kinds this app build applies beyond the first three. Missing means none. */
+  accepts: z.array(z.enum(LIVE_ACCEPTS)).max(LIVE_ACCEPTS.length).optional(),
+  /** How many lifts were added this session. */
+  added: z.int().min(0).max(LIVE_MAX_ADDED).optional(),
 });
 export type LiveSnapshot = z.infer<typeof LiveSnapshot>;
 
-export const LIVE_COMMAND_KINDS = ['set_done', 'do_later', 'undo'] as const;
+export const LIVE_COMMAND_KINDS = ['set_done', 'do_later', 'undo', ...LIVE_ACCEPTS] as const;
+export type LiveCommandKindName = (typeof LIVE_COMMAND_KINDS)[number];
 export const LiveCommandKind = z.enum(LIVE_COMMAND_KINDS);
 export const LIVE_REFUSALS = ['already_done', 'changed', 'session_closed', 'not_this_session', 'invalid'] as const;
 export const LiveRefusal = z.enum(LIVE_REFUSALS);
 
 /**
  * A command as stored and as the phone reads it (§3). No free text anywhere. Each kind carries only
- * its own fields: `set_done` the set and its numbers, `undo` the command it reverts, `do_later`
- * nothing more.
+ * its own fields: `set_done` the set and its numbers, `undo` the command it reverts, `do_later` and
+ * `finish` nothing more; `skip_lift` the lift it expects, `set_weight` that lift and the weight,
+ * `add_lift` the catalogue lift (mcp-voice-control.md §8).
+ *
+ * The three newer fields are **absent** unless a kind uses them, never null: an older app's strict
+ * parse of an ordinary command keeps working (it never gets a newer kind: §1).
  */
 export const LiveCommand = z
   .strictObject({
@@ -85,13 +120,24 @@ export const LiveCommand = z
     unit: Unit.nullable(),
     undoes: ClientId.nullable(),
     at: IsoDateTime,
+    expectedExercise: LiveExerciseId.optional(),
+    addExercise: LiveCatalogId.optional(),
+    weightOf: ClientId.optional(),
   })
   .superRefine((c, ctx) => {
-    const setFields = c.expectedSet !== null && c.reps !== null && c.weight !== null && c.unit !== null;
-    const noSetFields = c.expectedSet === null && c.reps === null && c.weight === null && c.unit === null;
-    if (c.kind === 'set_done' && !setFields) ctx.addIssue({ code: 'custom', path: ['expectedSet'], message: 'set_done carries the set, reps, weight and unit' });
-    if (c.kind !== 'set_done' && !noSetFields) ctx.addIssue({ code: 'custom', path: ['expectedSet'], message: 'Only set_done carries a set' });
-    if ((c.kind === 'undo') !== (c.undoes !== null)) ctx.addIssue({ code: 'custom', path: ['undoes'], message: 'undoes goes with undo only' });
+    const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+    if (c.kind === 'set_done') {
+      if (c.expectedSet === null || c.reps === null || c.weight === null || c.unit === null) issue('expectedSet', 'set_done carries the set, reps, weight and unit');
+    } else {
+      if (c.expectedSet !== null || c.reps !== null) issue('expectedSet', 'Only set_done carries a set');
+      if (c.weightOf !== undefined) issue('weightOf', 'weightOf goes with set_done only');
+    }
+    if (c.kind === 'set_weight') {
+      if (c.weight === null || c.unit === null) issue('weight', 'set_weight carries the weight and unit');
+    } else if (c.kind !== 'set_done' && (c.weight !== null || c.unit !== null)) issue('weight', 'Only set_done and set_weight carry a weight');
+    if ((c.kind === 'skip_lift' || c.kind === 'set_weight') !== (c.expectedExercise !== undefined)) issue('expectedExercise', 'expectedExercise goes with skip_lift and set_weight only');
+    if ((c.kind === 'add_lift') !== (c.addExercise !== undefined)) issue('addExercise', 'addExercise goes with add_lift only');
+    if ((c.kind === 'undo') !== (c.undoes !== null)) issue('undoes', 'undoes goes with undo only');
   });
 export type LiveCommand = z.infer<typeof LiveCommand>;
 
@@ -103,20 +149,44 @@ export type LiveCommandResult = z.infer<typeof LiveCommandResult>;
 
 const sameSet = (a: LiveSetRef, b: LiveSetRef) => a.exerciseId === b.exerciseId && a.setIndex === b.setIndex;
 
+/** A command as projectLive reads it. */
+export type ProjectedCommand = Pick<LiveCommand, 'clientId' | 'kind' | 'expectedSet' | 'undoes'> &
+  Partial<Pick<LiveCommand, 'expectedExercise' | 'addExercise' | 'weight' | 'unit'>>;
+
+/** What projectLive answers: the queue, its first set, and the session's pending changes. */
+export interface Projection {
+  queue: LiveSetRef[];
+  current: LiveSetRef | null;
+  /** A `finish` is pending: the workout reads as ended (mcp-voice-control.md §4). */
+  closed: boolean;
+  /** A pending `set_weight` per lift: the weight its undone working sets now have, and the command's id (§6). */
+  weights: Map<string, { weight: number; unit: 'lb' | 'kg'; clientId: string }>;
+}
+
 /**
  * The server's view of the session (§5): the snapshot's queue with the pending commands applied in
  * order. `set_done` takes its set out of the queue; `do_later` moves every queued set of the first
  * entry's exercise to the end; `undo` puts the set the reverted command ticked back at the front.
  * `ticked` maps a `set_done` command's clientId to its set, for undos of commands the phone already
  * applied (and so no longer pending). Pure: the inputs are never changed.
+ *
+ * mcp-voice-control.md: `skip_lift` takes the lift's queued sets out, and its undo puts the lift's
+ * undone sets back at the front (from the snapshot's `exercises`, in set order, leaving out any
+ * already queued); an undo of an `add_lift` takes that lift's queued sets out (§7); `set_weight`
+ * gives the lift a weight; `finish` closes the session. `earlier` holds the phone's already applied
+ * `skip_lift` and `add_lift` commands, for their undos.
  */
 export function projectLive(
-  snapshot: Pick<LiveSnapshot, 'queue'>,
-  pending: ReadonlyArray<Pick<LiveCommand, 'clientId' | 'kind' | 'expectedSet' | 'undoes'>>,
-  ticked: ReadonlyMap<string, LiveSetRef> = new Map()
-): { queue: LiveSetRef[]; current: LiveSetRef | null } {
+  snapshot: Pick<LiveSnapshot, 'queue'> & Partial<Pick<LiveSnapshot, 'exercises'>>,
+  pending: ReadonlyArray<ProjectedCommand>,
+  ticked: ReadonlyMap<string, LiveSetRef> = new Map(),
+  earlier: ReadonlyMap<string, ProjectedCommand> = new Map()
+): Projection {
   let queue = snapshot.queue.map((r) => ({ ...r }));
   const sets = new Map(ticked);
+  const others = new Map(earlier);
+  const weights: Projection['weights'] = new Map();
+  let closed = false;
   for (const c of pending) {
     if (c.kind === 'set_done' && c.expectedSet) {
       const at = queue.findIndex((r) => sameSet(r, c.expectedSet!));
@@ -125,13 +195,37 @@ export function projectLive(
     } else if (c.kind === 'do_later' && queue.length > 0) {
       const lift = queue[0].exerciseId;
       queue = [...queue.filter((r) => r.exerciseId !== lift), ...queue.filter((r) => r.exerciseId === lift)];
+    } else if (c.kind === 'skip_lift' && c.expectedExercise) {
+      queue = queue.filter((r) => r.exerciseId !== c.expectedExercise);
+      others.set(c.clientId, c);
+    } else if (c.kind === 'add_lift') {
+      others.set(c.clientId, c);
+    } else if (c.kind === 'set_weight' && c.expectedExercise && c.weight != null && c.unit != null) {
+      weights.set(c.expectedExercise, { weight: c.weight, unit: c.unit, clientId: c.clientId });
+    } else if (c.kind === 'finish') {
+      closed = true;
     } else if (c.kind === 'undo' && c.undoes) {
       const set = sets.get(c.undoes);
-      if (set && !queue.some((r) => sameSet(r, set))) queue = [{ ...set }, ...queue];
-      sets.delete(c.undoes);
+      const other = others.get(c.undoes);
+      if (set) {
+        if (!queue.some((r) => sameSet(r, set))) queue = [{ ...set }, ...queue];
+        sets.delete(c.undoes);
+      } else if (other?.kind === 'skip_lift' && other.expectedExercise) {
+        const lift = (snapshot.exercises ?? []).find((e) => e.exerciseId === other.expectedExercise);
+        const back = (lift?.sets ?? [])
+          .filter((x) => !x.done)
+          .sort((a, b) => a.setIndex - b.setIndex)
+          .map((x) => ({ exerciseId: other.expectedExercise!, setIndex: x.setIndex }))
+          .filter((r) => !queue.some((q) => sameSet(q, r)));
+        queue = [...back, ...queue];
+        others.delete(c.undoes);
+      } else if (other?.kind === 'add_lift' && other.addExercise) {
+        queue = queue.filter((r) => r.exerciseId !== other.addExercise);
+        others.delete(c.undoes);
+      }
     }
   }
-  return { queue, current: queue[0] ?? null };
+  return { queue, current: queue[0] ?? null, closed, weights };
 }
 
 /** Why a spoken set looks wrong, or null when it looks right (§6; a usability check, not security). */
@@ -154,4 +248,49 @@ export function implausibleSet(input: { reps: number; weight: number; plannedWei
   }
   if (reps < 1 || reps > 30) return 'reps_range';
   return null;
+}
+
+// ——— mcp-voice-control.md §7: finding and adding a library lift by voice ———
+
+type Need = readonly [string, Readonly<Record<string, unknown>>];
+const REQUIREMENTS = EQUIPMENT_DATA.requirements as unknown as Record<string, readonly Need[] | undefined>;
+
+/** Whether a lift needs a rack whose safeties catch the bar (the app's `needsRackSafeties`). */
+export const needsRackSafeties = (id: string): boolean => (REQUIREMENTS[id] ?? []).some(([family, need]) => family === 'rack' && need.safeties === true);
+
+/**
+ * Whether voice may add this lift (§7): never one behind the rack-safeties question or a readiness
+ * tier note. Both gates live only in the app's picker, so these lifts are added on the phone. A
+ * static check on the catalogue: it needs neither the gym's equipment nor the user's tier.
+ */
+export const voiceAddGated = (id: string): boolean => needsRackSafeties(id) || Boolean((catalogEntry(id) as { tierNote?: string } | null)?.tierNote);
+
+/** Lower-case, accents and punctuation folded (the app's picker search). */
+const fold = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/** The longest query `find_lift` takes, and the most lifts it answers. */
+export const FIND_LIFT_MAX_QUERY = 60;
+export const FIND_LIFT_MAX = 5;
+
+const CATALOG = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string; name: string; equipment: string }>).map((l) => ({ id: l.id, name: l.name, hay: `${fold(l.name)} ${fold(l.equipment)}`, folded: fold(l.name) }));
+
+/**
+ * `find_lift` (§7): the catalogue only, by name, as the app's picker matches (every word of the query
+ * in the name or the equipment). A name that starts with the query comes first, then by name. At
+ * most 5 `{ exerciseId, name }`; no user data.
+ */
+export function findLifts(query: string): Array<{ exerciseId: string; name: string }> {
+  const q = fold(query);
+  const words = q.split(' ').filter(Boolean);
+  if (words.length === 0) return [];
+  return CATALOG.filter((l) => words.every((w) => l.hay.includes(w)))
+    .sort((a, b) => Number(b.folded.startsWith(q)) - Number(a.folded.startsWith(q)) || a.name.localeCompare(b.name))
+    .slice(0, FIND_LIFT_MAX)
+    .map((l) => ({ exerciseId: l.id, name: l.name }));
 }

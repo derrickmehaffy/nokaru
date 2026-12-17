@@ -36,6 +36,7 @@ import {
   setAttr,
   toggleFamily,
   unknownFamilies,
+  ATTR_FAMILIES,
   type AttrFamily,
 } from './equipment';
 import { isPlateFamily } from './plates';
@@ -230,7 +231,7 @@ export function EquipmentChecklist({
   );
 }
 
-const isAttrFamily = (f: string): f is AttrFamily => f === 'leg-curl' || f === 'dumbbells' || f === 'bench' || f === 'treadmill';
+const isAttrFamily = (f: string): f is AttrFamily => (ATTR_FAMILIES as readonly string[]).includes(f);
 
 /** One family's attribute row: chips or a stepper, plus "Not sure" (keeps the preset's value, else D10's). */
 function AttrRow({
@@ -270,19 +271,42 @@ function AttrRow({
         {notSure}
       </View>
     );
-  } else if (family === 'dumbbells') {
-    title = gymsCopy['equip.dumbbells.label'];
+  } else if (family === 'calf-raise') {
+    title = gymsCopy['equip.calfRaise.label'];
+    const v = (attrs.variants as string[] | undefined) ?? [];
+    const current = v.length === 2 ? 'both' : v[0];
+    control = (
+      <View accessibilityRole="radiogroup" accessibilityLabel={title} style={styles.chips}>
+        {(['standing', 'seated', 'both'] as const).map((k) => (
+          <Chip key={k} text={gymsCopy[`equip.calfRaise.${k}`]} on={current === k} onPress={() => onSet(k)} />
+        ))}
+        {notSure}
+      </View>
+    );
+  } else if (family === 'rack') {
+    title = gymsCopy['equip.rack.label'];
+    const s = attrs.safeties;
+    control = (
+      <View accessibilityRole="radiogroup" accessibilityLabel={title} style={styles.chips}>
+        <Chip text={gymsCopy['equip.rack.yes']} on={s === true} onPress={() => onSet(true)} />
+        <Chip text={gymsCopy['equip.rack.no']} on={s === false} onPress={() => onSet(false)} />
+        {notSure}
+      </View>
+    );
+  } else if (family === 'dumbbells' || family === 'kettlebells') {
+    const kb = family === 'kettlebells';
+    title = gymsCopy[kb ? 'equip.kettlebells.label' : 'equip.dumbbells.label'];
     const lb = typeof attrs.maxLb === 'number' ? attrs.maxLb : null;
     const shown = lb === null ? null : dumbbellsForDisplay(lb, units);
     // Steps are 5 lb in the stored value; kg users see each step rounded to 2 kg.
-    const base = lb ?? 50;
+    const base = lb ?? (kb ? 35 : 50);
     control = (
       <View style={styles.chips}>
         <Stepper
           title={title}
           text={shown ? `${shown.value} ${shown.unit}` : '—'}
-          less={gymsCopy['equip.dumbbells.less']}
-          more={gymsCopy['equip.dumbbells.more']}
+          less={gymsCopy[kb ? 'equip.kettlebells.less' : 'equip.dumbbells.less']}
+          more={gymsCopy[kb ? 'equip.kettlebells.more' : 'equip.dumbbells.more']}
           canLess={base > DUMBBELLS_MIN_LB}
           canMore={base < DUMBBELLS_MAX_LB}
           onLess={() => onSet(base - DUMBBELLS_STEP_LB)}

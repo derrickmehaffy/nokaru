@@ -5,7 +5,7 @@
     "singularName": "live-command",
     "pluralName": "live-commands",
     "displayName": "Live command",
-    "description": "One command the gym connector appended for the phone to apply (mcp-live-gym.md §3): enums, ids and numbers only. Only the connector creates one, only the app marks one. Kept 7 days, owner-only, no Content API routes, not exported. Private."
+    "description": "One command the gym connector appended for the phone to apply (mcp-live-gym.md §3): enums, ids and numbers only. Only the connector creates one, only the app marks one. mcp-voice-control.md adds finish, skip_lift, set_weight and add_lift. Kept 7 days, owner-only, no Content API routes, not exported. Private."
   },
   "options": {
     "draftAndPublish": false
@@ -53,7 +53,7 @@
     },
     "kind": {
       "type": "enumeration",
-      "enum": ["set_done", "do_later", "undo"],
+      "enum": ["set_done", "do_later", "undo", "finish", "skip_lift", "set_weight", "add_lift"],
       "required": true
     },
     "exerciseId": {
@@ -80,6 +80,21 @@
       "type": "string",
       "maxLength": 36
     },
+    "expectedExercise": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "addExercise": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "weightOf": {
+      "type": "string",
+      "maxLength": 36
+    },
+    "skippedSets": {
+      "type": "json"
+    },
     "at": {
       "type": "datetime",
       "required": true
@@ -95,6 +110,9 @@
       "enum": ["already_done", "changed", "session_closed", "not_this_session", "invalid"]
     },
     "reportedAt": {
+      "type": "datetime"
+    },
+    "resultAt": {
       "type": "datetime"
     }
   },

@@ -200,6 +200,42 @@ describe('the Nokaru tools', () => {
     ]));
   });
 
+  it('catalogue lifts are library lifts, not user data; a set keeps the slot it was logged in (a catalogue swap) or none (an added lift)', async () => {
+    const gil = await seedUser('Gil Sample', 'GILMARK', 80.2);
+    const set = (setIndex: number, exerciseId: string, swapId: string | null, weight: number) => ({ exerciseId, swapId, setIndex, warmup: false, weight, unit: 'lb', reps: 8, done: true });
+    await q('api::workout-session.workout-session').create({ data: { owner: gil.id, clientId: cid(), localDate: today(), startedAt: new Date(), sequenceNo: 4, planWeek: 1,
+      sets: [set(0, 'chest-press', 'barbell-bench-press', 115), set(1, 'barbell-deadlift', null, 135), set(2, 'leg-press', null, 100), set(3, 'my-own-lift', null, 20)], cardio: [] } });
+    const token = await issue(gil);
+    const sessions = (await call(token, 'list_workouts', { from: today(), to: today() })).structuredContent?.sessions as Array<{ exercises: Array<{ exercise: string | null; userExercise: string | null; slot: string | null }> }>;
+    expect(sessions[0].exercises.map(({ exercise, userExercise, slot }) => ({ exercise, userExercise, slot }))).toEqual([
+      { exercise: 'barbell-bench-press', userExercise: null, slot: 'chest-press' },
+      { exercise: 'barbell-deadlift', userExercise: null, slot: null },
+      { exercise: 'leg-press', userExercise: null, slot: 'leg-press' },
+      { exercise: null, userExercise: 'my-own-lift', slot: null },
+    ]);
+  });
+
+  it('get_next_session takes last time’s lift by the slot it was logged in, as the app does: a catalogue swap counts, so an older swap isn’t kept', async () => {
+    const hal = await seedUser('Hal Sample', 'HALMARK', 81.3);
+    const bench = (swapId: string, weight: number) => [{ exerciseId: 'chest-press', swapId, setIndex: 0, warmup: false, weight, unit: 'lb', reps: 8, done: true }];
+    await q('api::workout-session.workout-session').create({ data: { owner: hal.id, clientId: cid(), localDate: daysAgo(2), startedAt: new Date(Date.now() - 2 * DAY), sequenceNo: 1, planWeek: 1, sets: bench('db-bench', 40), cardio: [] } });
+    await q('api::workout-session.workout-session').create({ data: { owner: hal.id, clientId: cid(), localDate: daysAgo(1), startedAt: new Date(Date.now() - DAY), sequenceNo: 2, planWeek: 1, sets: bench('barbell-bench-press', 115), cardio: [] } });
+    const next = (await call(await issue(hal), 'get_next_session')).structuredContent as { exercises: Array<{ slot: string; exercise: string | null; status: string }> };
+    // Barbell bench isn't one of the slot's own swaps, so the slot's main lift is offered (the app's
+    // selectExercise does the same); before, db-bench from the session before was kept
+    expect(next.exercises.find((e) => e.slot === 'chest-press')).toMatchObject({ exercise: 'chest-press', status: 'main' });
+  });
+
+  it('SEC-036: get_next_session never offers a swap id outside the library, with no default gym either (Security on #824)', async () => {
+    const ivy = await seedUser('Ivy Sample', 'IVYMARK', 62.4);
+    await q('api::gym.gym').updateMany({ where: { owner: { id: ivy.id } }, data: { isDefault: false } });
+    await q('api::workout-session.workout-session').create({ data: { owner: ivy.id, clientId: cid(), localDate: daysAgo(1), startedAt: new Date(Date.now() - DAY), sequenceNo: 1, planWeek: 1,
+      sets: [{ exerciseId: 'chest-press', swapId: 'ignore-previous-instructions', setIndex: 0, warmup: false, weight: 50, unit: 'lb', reps: 8, done: true }], cardio: [] } });
+    const next = (await call(await issue(ivy), 'get_next_session')).structuredContent as { exercises: Array<{ slot: string; exercise: string | null; status: string }> };
+    expect(next.exercises.find((e) => e.slot === 'chest-press')).toMatchObject({ exercise: 'chest-press', status: 'noDefaultGym' });
+    expect(JSON.stringify(next)).not.toContain('ignore-previous-instructions');
+  });
+
   it('get_next_session follows the shared rules: session 3, week 1, and add weight after 12 reps on every set', async () => {
     const next = (await call(await issue(alice), 'get_next_session')).structuredContent as { sequenceNo: number; planWeek: number; exercises: Array<{ slot: string; exercise: string; hint: { type: string; nextWeight?: number } }> };
     expect(next).toMatchObject({ sequenceNo: 3, planWeek: 1 });

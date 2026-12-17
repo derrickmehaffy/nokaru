@@ -16,6 +16,7 @@ import { workoutTools } from './workouts';
  * Connect). Lint is the backstop. src/index.ts registers them with the plugin's registry.
  */
 export function nokaruTools() {
-  // The gym connector's tools (mcp-live-gym.md §6) carry `connector: 'gym'`: only it serves them
+  // The main connector serves every tool; the live ones carry `connector: 'gym'`, so the gym connector
+  // serves them too until its cutoff (mcp-one-connector.md §1, §7)
   return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools(), ...mealWriteTools(), ...waterTools(), ...recipeTools(), ...recipeWriteTools(), ...liveGymTools()];
 }

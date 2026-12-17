@@ -7,9 +7,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { OWNED_UIDS, deleteAccountData } from '../../src/lib/account-data';
-import { AREAS, CONSENT_GATED_UIDS, LIVE_COMMAND, LIVE_SESSION, NOT_IN_LEGACY, effectiveAreas, legacyAreas, planAreaChange } from '../../src/lib/mcp-areas';
+import { AREAS, LIVE_COMMAND, LIVE_SESSION, NOT_IN_LEGACY, effectiveAreas, legacyAreas, planAreaChange } from '../../src/lib/mcp-areas';
 import { LIVE_MAX_PENDING, liveWriters, purgeLive } from '../../src/lib/mcp-live';
-import { levelsFromForm, WRITE_OFFER } from '../../src/plugins/end-users-mcp/server/lib/consent-areas';
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { BOTH, HOST, MCP, WRITE_ALL, issueGrant, q, seedUser, type McpUser } from '../helpers/mcp';
@@ -302,20 +301,20 @@ describe('the gym connector (§7)', () => {
     expect(prm.body).toMatchObject({ resource: `http://${HOST}${GYM_MCP}`, resource_name: 'Nokaru gym' });
   });
 
-  it('each connector lists and runs only its own tools', async () => {
+  it('the main connector lists every tool, the live ones included; the gym one only its own (mcp-one-connector.md §1, §4)', async () => {
     const u = await seedUser('Lou Lists');
     const main = await issueGrant(u, { ...WRITE_ALL, gym: 'write' });
     const g = await issueGym(u, 'write');
     const r = await issueGym(u, 'read');
     const mainTools = await toolsAt(MCP, main.raw);
-    expect(mainTools.filter((t) => LIVE_TOOLS.includes(t))).toEqual([]);
-    expect(mainTools).toContain('get_gym');
+    expect(mainTools).toEqual(expect.arrayContaining([...LIVE_TOOLS, 'get_gym', 'set_pushup_rung']));
     expect(await toolsAt(GYM_MCP, g.raw)).toEqual([...LIVE_TOOLS].sort());
-    expect(await toolsAt(GYM_MCP, r.raw)).toEqual(['workout_status']);
-    // Called by name on the wrong connector: unknown, runs nothing
+    // Listed whatever the level: a gym grant at read lists all four, and its log_set is area_off
+    expect(await toolsAt(GYM_MCP, r.raw)).toEqual([...LIVE_TOOLS].sort());
     await put(u, snap());
-    const wrong = await rpcAt(MCP, main.raw, 'tools/call', { name: 'log_set', arguments: { clientId: randomUUID(), reps: 8 } }, 'log_set');
-    expect(wrong.result?.isError === true || Boolean(wrong.error)).toBe(true);
+    const off = await gym(r.raw, 'log_set', { clientId: randomUUID(), reps: 8 });
+    expect(off.result.structuredContent).toMatchObject({ status: 'area_off', area: 'gym' });
+    // A main tool called by name on the gym connector: unknown there, runs nothing
     const other = await gym(g.raw, 'get_gym');
     expect(other.result?.isError === true || Boolean(other.error)).toBe(true);
     expect(await commandsOf(u)).toEqual([]);
@@ -331,11 +330,7 @@ describe('the gym connector (§7)', () => {
     }
   });
 
-  it('a gym grant holds only gym, whatever the consent form or a PATCH posts', async () => {
-    const gymAreas = getStrapi().plugin('end-users-mcp').service('registry').consentAreas('gym');
-    expect(levelsFromForm({ area_gym: 'write', area_meals: 'write', include_health_connect: '1' }, gymAreas, 'allow_custom', WRITE_OFFER)).toEqual({ gym: 'write' });
-    expect(levelsFromForm({ area_meals: 'write' }, gymAreas, 'allow_all', WRITE_OFFER)).toEqual({ gym: 'write' });
-    expect(levelsFromForm({}, gymAreas, 'allow_custom', WRITE_OFFER)).toEqual({ gym: 'none' });
+  it('a gym grant holds only gym, whatever is stored or a PATCH posts', async () => {
     expect(effectiveAreas({ gym: 'write', meals: 'write', health_connect: 'read' }, true, 'gym')).toEqual({ gym: 'write' });
     expect(effectiveAreas(null, true, 'gym')).toEqual({});
 
@@ -345,7 +340,7 @@ describe('the gym connector (§7)', () => {
     const res = await request()
       .patch(`/api/me/connected-apps/${g.documentId}`)
       .set(as(u.token))
-      .send({ areas: { gym: 'write', meals: 'write', weights: 'write' } });
+      .send({ areas: { gym: 'write', meals: 'write', weights: 'write' }, gymLineShown: true });
     expect(res.status).toBe(200);
     expect(res.body.areas).toEqual({ gym: 'write' });
     expect((await q(GRANT).findOne({ where: { id: g.grantId } })).areas).toEqual({ gym: 'write' });
@@ -354,21 +349,37 @@ describe('the gym connector (§7)', () => {
     expect(list.body.apps.find((a: { id: string }) => a.id === g.documentId)).toMatchObject({ connector: 'gym', areas: { gym: 'write' } });
   });
 
-  it('the main connector’s gym write is set_pushup_rung only: the live gym tools stay on the gym connector, and a gym: read grant isn’t raised', async () => {
-    // profile.md `pushupRung`: gym goes up to write on the main connector, for the push-up surface
+  it('gym write on the main connector runs the live tools and set_pushup_rung; at gym read, workout_status is area_off (mcp-one-connector.md §1)', async () => {
     expect(AREAS.gym).toBe('write');
     expect(effectiveAreas({ gym: 'write' }, false, 'main')).toEqual({ gym: 'write' });
-    const plan = planAreaChange({ current: { gym: 'read' }, ceiling: { ...WRITE_ALL, gym: 'read' } as never, requested: {}, preset: 'read_write_all' });
+    // A preset never raises gym above read, and raising it needs the app's Gym line (§3)
+    const plan = planAreaChange({ current: { gym: 'read' }, requested: {}, preset: 'read_write_all' });
     expect(plan.ok && plan.next.gym).toBe('read');
-    expect(planAreaChange({ current: {}, ceiling: { gym: 'read' }, requested: { gym: 'write' } })).toEqual({ ok: false, code: 'reconsent_required' });
-    const mainArea = getStrapi().plugin('end-users-mcp').service('registry').consentAreas('main').find((a: { key: string }) => a.key === 'gym');
-    expect(mainArea.highest).toBe('write');
-    expect(levelsFromForm({}, [mainArea], 'allow_all', WRITE_OFFER)).toEqual({ gym: 'write' });
+    expect(planAreaChange({ current: {}, requested: { gym: 'write' } })).toEqual({ ok: false, code: 'gym_line_required' });
     const u = await seedUser('Main Gym Write');
-    const g = await issueGrant(u, { gym: 'write' });
-    const tools = await toolsAt(MCP, g.raw);
-    expect(tools).toContain('set_pushup_rung');
-    for (const live of ['workout_status', 'log_set', 'do_later', 'undo_last']) expect(tools).not.toContain(live);
+    await put(u, snap());
+    const w = await issueGrant(u, { gym: 'write' });
+    const status = await rpcAt(MCP, w.raw, 'tools/call', { name: 'workout_status', arguments: {} }, 'workout_status');
+    expect(status.result.structuredContent).toMatchObject({ status: 'in_workout' });
+    const logged = await rpcAt(MCP, w.raw, 'tools/call', { name: 'log_set', arguments: { clientId: randomUUID(), reps: 8 } }, 'log_set');
+    expect(logged.result.structuredContent).toMatchObject({ status: 'saved' });
+    expect(await commandsOf(u)).toHaveLength(1);
+    const rung = await rpcAt(MCP, w.raw, 'tools/call', { name: 'set_pushup_rung', arguments: { rung: 'wall' } }, 'set_pushup_rung');
+    expect(rung.result?.isError).toBeFalsy();
+    const r = await issueGrant(u, { gym: 'read' });
+    const presence = await rpcAt(MCP, r.raw, 'tools/call', { name: 'workout_status', arguments: {} }, 'workout_status');
+    expect(presence.result.structuredContent).toEqual({ say: 'Gym changes are off. Turn them on in Nokaru › Settings › Claude access.', status: 'area_off', area: 'gym' });
+    expect(JSON.stringify(presence)).not.toContain('leg');
+  });
+
+  it('undo across the two connectors is nothing_to_undo', async () => {
+    const u = await seedUser('Una Undo');
+    await put(u, snap());
+    const main = await issueGrant(u, { gym: 'write' });
+    const g = await issueGym(u, 'write');
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 })).status).toBe('saved');
+    const undo = await rpcAt(MCP, main.raw, 'tools/call', { name: 'undo_last', arguments: { clientId: randomUUID() } }, 'undo_last');
+    expect(undo.result.structuredContent).toMatchObject({ status: 'nothing_to_undo' });
   });
 
   it('NOT_IN_LEGACY is unchanged and a legacy grant still reads gym, never the live types', async () => {
@@ -379,16 +390,12 @@ describe('the gym connector (§7)', () => {
     expect(await toolsAt(MCP, legacy.raw)).toEqual(expect.arrayContaining(['get_gym', 'list_workouts', 'get_next_session']));
   });
 
-  it('no existing grant has gym write, and the live types are readable only on the gym wording', async () => {
-    expect(CONSENT_GATED_UIDS[LIVE_SESSION]).toEqual([CONSENT_GYM_WORDING_VERSION]);
-    expect(CONSENT_GATED_UIDS[LIVE_COMMAND]).toEqual([CONSENT_GYM_WORDING_VERSION]);
+  it('no wording gate (mcp-one-connector.md §3): a gym grant on another wording reads and logs at gym write', async () => {
     const u = await seedUser('Wren Wording');
     await put(u, snap());
-    // A gym-connector grant on another wording (none, or the main one's) sees the tools but can't read or write
     const older = await issueGym(u, 'write', { consentVersion: 'draft-B-areas-write-2026-12-01' });
-    expect((await gym(older.raw, 'workout_status')).result.isError).toBe(true);
-    expect((await gym(older.raw, 'log_set', { clientId: randomUUID(), reps: 8 })).result.isError).toBe(true);
-    expect(await commandsOf(u)).toEqual([]);
+    expect((await said(older.raw, 'workout_status')).status).toBe('in_workout');
+    expect((await said(older.raw, 'log_set', { clientId: randomUUID(), reps: 8 })).status).toBe('saved');
   });
 });
 
@@ -500,6 +507,71 @@ describe('the tools (§5, §6, §8)', () => {
     const answer = await said(g.raw, 'do_later', { clientId: randomUUID() });
     expect(answer.say).toBe('Moved leg press to later. Next: chest press, 2 sets of 10 at 25 pounds.');
     expect(answer.current).toMatchObject({ exerciseId: 'chest-press', setIndex: 4 });
+  });
+
+  it('app-config answers liveVariant: true, so the app sends variant only to a server that takes it', async () => {
+    expect((await request().get('/api/app-config')).body.liveVariant).toBe(true);
+  });
+
+  it('a variant (1.9.1) is said in place of the slot’s lift; every key stays exerciseId (App 2’s #817)', async () => {
+    const u = await seedUser('Vic Variant');
+    const g = await issueGym(u);
+    const curl = (setIndex: number) => ({ setIndex, warmup: false, reps: 8, weight: 60, done: false });
+    const press = (setIndex: number) => ({ setIndex, warmup: false, reps: 10, weight: 25, done: false });
+    // The leg curl slot, done lying: current, then chest press next
+    await put(
+      u,
+      snap({
+        current: { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', setIndex: 1, warmup: false, setNo: 1, setsInExercise: 2, reps: 8, weight: 60 },
+        next: { exerciseId: 'chest-press', sets: 2, reps: 10, weight: 25 },
+        queue: [ref('seated-leg-curl', 1), ref('seated-leg-curl', 2), ref('chest-press', 4), ref('chest-press', 5)],
+        exercises: [
+          { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', sets: [curl(1), curl(2)] },
+          { exerciseId: 'chest-press', sets: [press(4), press(5)] },
+        ],
+      })
+    ).expect(200);
+    const status = await said(g.raw, 'workout_status');
+    expect(status.say).toBe('Lying leg curl, set 1 of 2: 8 at 60 pounds.');
+    expect(status.current).toMatchObject({ exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', exercise: 'Lying leg curl', setIndex: 1 });
+    await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 });
+    // 9, not 8: the same numbers within a minute ask first (the repeat guard)
+    const last = await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 9 });
+    expect(last.say).toContain('That was the last set of lying leg curl. Next: chest press, 2 sets of 10 at 25 pounds.');
+    expect(last.current).toMatchObject({ exerciseId: 'chest-press', setIndex: 4 });
+
+    // The variant on the lift after: "Next:" names it, and do_later moves the slot's key. A new user
+    // each time: replacing a session refuses its pending commands, and the next answer says so
+    const u2 = await seedUser('Vic Varianttwo');
+    const g2 = await issueGym(u2);
+    await put(
+      u2,
+      snap({
+        current: { exerciseId: 'chest-press', setIndex: 4, warmup: false, setNo: 1, setsInExercise: 2, reps: 10, weight: 25 },
+        next: { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', sets: 2, reps: 8, weight: 60 },
+        queue: [ref('chest-press', 4), ref('chest-press', 5), ref('seated-leg-curl', 1), ref('seated-leg-curl', 2)],
+        exercises: [
+          { exerciseId: 'chest-press', sets: [press(4), press(5)] },
+          { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', sets: [curl(1), curl(2)] },
+        ],
+      })
+    ).expect(200);
+    const later = await said(g2.raw, 'do_later', { clientId: randomUUID() });
+    expect(later.say).toBe('Moved chest press to later. Next: lying leg curl, 2 sets of 8 at 60 pounds.');
+    expect(later.current).toMatchObject({ exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', setIndex: 1 });
+    const again = await said(g2.raw, 'do_later', { clientId: randomUUID() });
+    expect(again.say).toBe('Moved lying leg curl to later. Next: chest press, 2 sets of 10 at 25 pounds.');
+
+    // A variant equal to exerciseId says the lift as before; "user" or free text is 400
+    const u3 = await seedUser('Vic Variantthree');
+    const g3 = await issueGym(u3);
+    await put(u3, snap({ current: { ...snap().current, variant: 'leg-press' } })).expect(200);
+    const same = await said(g3.raw, 'workout_status');
+    expect(same.say).toBe('Leg press, set 1 of 3: 8 at 60 pounds.');
+    expect(same.current).not.toHaveProperty('variant');
+    for (const bad of ['user', 'Lying leg curl']) {
+      await put(u3, snap({ current: { ...snap().current, variant: bad } })).expect(400);
+    }
   });
 
   it('a user exercise is "this exercise", and no user text reaches say', async () => {

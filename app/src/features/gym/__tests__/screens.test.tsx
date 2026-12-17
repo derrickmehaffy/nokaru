@@ -261,11 +261,11 @@ describe('GymDayScreen', () => {
     Storage.setItemSync('gym.stopSignsSeen', '1');
   });
 
-  it('first session: week 1 sets; one calm stop-signs row, no full list', async () => {
+  it('first session: week 1 sets; one calm, labelled stop-signs button, no full list', async () => {
     const db = createDb('memory');
     await render(wrap(<GymDayScreen db={db} />));
-    expect(screen.getByTestId('gym-header').props.children).toBe('Session 1 · Week 1 · Easy start');
-    expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
+    expect(screen.getByTestId('gym-header').props.children).toBe('Full body · Week 1 · Easy start');
+    expect(screen.getByTestId('stop-signs-button')).toBeTruthy();
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
     // Leg press: warm-up set + 1 working set, with an optional 2nd.
     await expand('leg-press');
@@ -279,14 +279,15 @@ describe('GymDayScreen', () => {
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     await expand('leg-press');
     expect(screen.getByTestId('set-leg-press-2')).toBeTruthy();
-    expect(screen.queryByTestId('add-set-leg-press')).toBeNull();
+    // Past the plan's sets, Add a set stays (owner feedback 2026-12-16), named for the next one
+    expect(screen.getByTestId('add-set-leg-press')).toHaveTextContent(copy['lift.optional3rd'], { exact: false });
   });
 
   it('later weeks: 2 sets, optional 3rd; weight prefilled from last session', async () => {
     const db = createDb('memory');
     seed(db, 3, 92.5);
     await render(wrap(<GymDayScreen db={db} />));
-    expect(screen.getByTestId('gym-header').props.children).toBe('Session 4 · Week 2');
+    expect(screen.getByTestId('gym-header').props.children).toBe('Full body · Week 2');
     // chest press: opened first (Start now), so it is the first lift and has a warm-up (warm-up
     // ramp), then its 2 working sets.
     await expand('chest-press');
@@ -294,25 +295,25 @@ describe('GymDayScreen', () => {
     expect(screen.queryByTestId('set-chest-press-3')).toBeNull();
     await expand('chest-press');
     expect(screen.getByTestId('add-set-chest-press')).toBeTruthy();
-    expect(screen.queryByTestId('add-set-shoulder-press')).toBeNull();
+    // The shoulder press has no optional set in the plan, but Add a set is there (owner feedback 2026-12-16)
+    await expand('shoulder-press');
+    expect(screen.getByTestId('add-set-shoulder-press')).toBeTruthy();
     await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('92.5');
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('');
   });
 
-  it('stop signs are one tap away: header icon and the compact row open the sheet', async () => {
+  it('stop signs are one tap away: the top bar\'s labelled button opens the sheet', async () => {
     const db = createDb('memory');
     seed(db, 1);
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
+    expect(screen.queryByTestId('stop-signs-row-open')).toBeNull();
     await fireEvent.press(screen.getByTestId('stop-signs-button'));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('stop-signs-close'));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    // The strip's link is hidden from screen readers (the header icon is their one stop, task COVER).
-    await fireEvent.press(screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true }));
-    expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
   });
 
   it('its readiness check (the "Quick readiness check" link) clears the status bar: its own SafeAreaProvider in the Modal', async () => {
@@ -438,8 +439,9 @@ describe('MoveSummary', () => {
     setReadiness(CLEARED);
     seed(db, 4);
     await render(wrap(<MoveSummary db={db} onStart={onStart} />));
-    expect(screen.getByTestId('move-next').props.children).toBe('Next: Session 5 · Week 2 · Full body');
-    expect(screen.getAllByTestId('move-recent-row')).toHaveLength(3);
+    expect(screen.getByTestId('move-next').props.children).toBe('Next: Full body · Week 2');
+    // Recent workouts: every saved session (up to 7), newest first
+    expect(screen.getAllByTestId('move-recent-row')).toHaveLength(4);
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(onStart).toHaveBeenCalled();
   });
@@ -495,7 +497,7 @@ describe('gate inside the gym day screen', () => {
     await first.unmount();
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
+    expect(screen.getByTestId('stop-signs-button')).toBeTruthy();
   });
 });
 

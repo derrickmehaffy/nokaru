@@ -9,8 +9,10 @@
  * (buildRepeatDraft) once the readiness gate has passed, exactly where a plan session's draft is
  * built (initDraft), so the readiness check, its hold and the stop signs run as for a plan session.
  */
+import { serverHasLiftLibrary } from '@/features/appConfig/appConfig';
+import { liveKeptLifts } from './keptLifts';
 import { router } from 'expo-router';
-import { sessionKind } from '@nokaru/shared';
+import { SLOTS, isCatalogLift, sessionKind } from '@nokaru/shared';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -38,10 +40,14 @@ export interface RepeatRequest {
 /**
  * A saved gym session can be repeated: live, numbered, and with at least one lift that has a done
  * working set (PM: only those are repeated, so with none there is nothing to repeat; an incline walk
- * has no sets at all).
+ * has no sets at all). A plan lift, or an added one while the server takes added lifts.
  */
 export function canRepeat(row: Pick<WorkoutSessionRow, 'sets' | 'sequenceNo' | 'deletedAt'> | null): boolean {
-  return !!row && !row.deletedAt && row.sequenceNo >= 1 && doneSlotsOf(row.sets).size > 0;
+  if (!row || row.deletedAt || row.sequenceNo < 1) return false;
+  if (doneSlotsOf(row.sets).size > 0) return true;
+  // Added lifts count too (the PM, after QA 1 on #790), while the server takes them: without it a
+  // repeat brings none back, so a session of added lifts only would repeat as nothing
+  return serverHasLiftLibrary() && (row.sets ?? []).some((s) => s.done && !s.warmup && isCatalogLift(s.exerciseId) && !(SLOTS as readonly string[]).includes(s.exerciseId));
 }
 
 /** Whether a gym session is in progress on this device (then no repeat is offered). */
@@ -84,7 +90,17 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
   const { lastAt: _byGym, lastUsed: _lastUsed, sequenceNo: next, ...inputs } = startInputs(db, now);
   const sequenceNo = next - 1;
   if (sequenceNo < 1) return null;
-  return createRepeatDraft({ source: source!, fill: req.fill, clientId: newId(), sequenceNo, ...inputs });
+  // Lift library: added and kept lifts only while the server takes them (`slots` never reach one without)
+  const library = serverHasLiftLibrary();
+  return createRepeatDraft({
+    source: source!,
+    fill: req.fill,
+    clientId: newId(),
+    sequenceNo,
+    ...inputs,
+    withAdded: library,
+    kept: library ? liveKeptLifts(db).map((r) => r.exerciseId) : [],
+  });
 }
 
 /** Above this font scale the repeat header drops its date, so it stays one line on the cover (PM). 1.1, not
@@ -92,14 +108,14 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
 export const REPEAT_HEADER_SHORT_ABOVE = 1.1;
 
 /**
- * The gym day's header for a repeat: "Repeat · Session 12 · Dec 1", or "Repeat · Session 12" above
+ * The gym day's header for a repeat: "Repeat of Dec 1", or "Repeat" above
  * 1.1× text (`fontScale`), as other cover titles shed extras at large text. Null for a plan draft.
  */
 export function repeatHeader(d: Pick<GymDraft, 'repeat'>, fontScale = 1): string | null {
   if (!d.repeat) return null;
   return fontScale > REPEAT_HEADER_SHORT_ABOVE
-    ? fmt('gym.header.repeat.short', { n: d.repeat.sequenceNo })
-    : fmt('gym.header.repeat', { n: d.repeat.sequenceNo, date: shortDate(d.repeat.localDate) });
+    ? copy['gym.header.repeat.short']
+    : fmt('gym.header.repeat', { date: shortDate(d.repeat.localDate) });
 }
 
 /** A saved repeat's source as this phone knows it: its number and day. */
@@ -123,5 +139,5 @@ export function repeatSourceOf(db: Db, row: Pick<WorkoutSessionRow, 'repeatOf' |
  */
 export function savedRepeatTitle(row: Pick<WorkoutSessionRow, 'repeatOf' | 'routineId'>, source: RepeatSourceRef | null): string | null {
   if (sessionKind(row) !== 'repeat') return null;
-  return source ? fmt('gym.header.repeat', { n: source.sequenceNo, date: shortDate(source.localDate) }) : copy['gym.saved.repeat.unknown'];
+  return source ? fmt('gym.header.repeat', { date: shortDate(source.localDate) }) : copy['gym.saved.repeat.unknown'];
 }

@@ -28,6 +28,9 @@ module.exports = {
   // server/src/shared is outside the app: babel's injected helpers (@babel/runtime)
   // must resolve from the app's node_modules too (server/node_modules may not exist).
   modulePaths: ['<rootDir>/node_modules'],
+  // One machine runs every session's suites: at most 4 workers, whatever the core count. Override
+  // per run with `npm test -- --maxWorkers=N` (scripts/jest-workers.test.mjs keeps this default).
+  maxWorkers: 4,
   // Test helpers that live next to the tests but are not suites themselves.
   testPathIgnorePatterns: ['/node_modules/', '/__tests__/fakeServer\\.ts$', '/__tests__/migrationHarness\\.ts$', '/__tests__/fakeAuthServer\\.ts$'],
 };

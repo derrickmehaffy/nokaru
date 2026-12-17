@@ -11,7 +11,7 @@ executionOrder:
     - "Log a meal with manual numbers"
     - "Log weight"
     - "Mark a day off, then unmark it"
-    - "Gym day with a swap, a Do later and Finish"
+    - "Gym day with a swap, a Do later and End workout"
     - "Check-in with the dev seed"
     - "Claude access, empty state"
     - "App shortcuts"

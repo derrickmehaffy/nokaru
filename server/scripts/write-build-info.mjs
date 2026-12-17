@@ -48,8 +48,13 @@ const HEX40 = /^[0-9a-f]{40}$/;
 /** Filled in by `git archive` (export-subst); the literal `$Format:%H$` placeholder in a checkout. */
 export const ARCHIVE_FILE = 'commit-archive.txt';
 
-/** The `.git` directory of the checkout holding `cwd` (a worktree's `gitdir:` file is followed), or null. */
+/**
+ * The `.git` directory of the checkout holding `cwd` (a worktree's `gitdir:` file is followed), or null.
+ * Like git, it never climbs into a directory named in GIT_CEILING_DIRECTORIES (colon-separated), so a
+ * copy under a temp dir inside another checkout isn't read as that checkout.
+ */
 const findGitDir = (cwd) => {
+  const ceilings = new Set((process.env.GIT_CEILING_DIRECTORIES ?? '').split(':').filter(Boolean).map((d) => path.resolve(d)));
   let dir = path.resolve(cwd);
   for (let i = 0; i < 6; i += 1) {
     const dotGit = path.join(dir, '.git');
@@ -61,7 +66,7 @@ const findGitDir = (cwd) => {
       // no .git here
     }
     const parent = path.dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir || ceilings.has(parent)) break;
     dir = parent;
   }
   return null;

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useDb } from '@/data/DbProvider';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { GymDayScreen } from '@/features/gym';
 import { repeatRequestOf } from '@/features/gym/repeat';
 import { clearStartRequest, startRequested } from '@/features/gym/sessionStart';
@@ -25,6 +26,8 @@ export default function GymDayRoute() {
   // Read once as the route opens, then cleared: a later link never inherits this tap.
   const [start] = useState(() => startRequested());
   useEffect(() => clearStartRequest(), []);
+  // "Add a lift" only while the server takes added lifts (app-config `liftLibrary`, gym.md "App switch")
+  const liftLibrary = useAppConfig((c) => c.liftLibrary);
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/move'));
   return (
     <GymDayScreen
@@ -41,6 +44,7 @@ export default function GymDayRoute() {
       onOpenGymEquipment={(clientId) => router.push(`/settings/gyms/${clientId}/equipment`)}
       // The optional core and stretch extra: its own route over the gym day, which stays as it is.
       onOpenExtra={() => router.push('/gym/extra?from=day')}
+      canAddLift={liftLibrary}
     />
   );
 }

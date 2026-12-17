@@ -70,6 +70,29 @@ describe('stored, returned and pulled', () => {
     expect((await put(documentId, known)).body.data).toMatchObject({ slots, somethingHurt: hurt });
   });
 
+  it('a PUT without slots keeps stored added entries; an older app’s PUT of the fields it knows does too (1.9)', async () => {
+    const { documentId } = (await create({ slots: [{ exerciseId: 'goblet-squat', order: 1, outcome: 'done' }] })).body.data;
+    // Stored as a 1.9 app would send it, once the catalogue has the lift
+    const withAdded = [{ exerciseId: 'goblet-squat', order: 1, outcome: 'done' }, { exerciseId: 'test-hinge-lift', order: 2, outcome: 'done', added: true }];
+    await getStrapi().db.query('api::workout-session.workout-session').update({ where: { documentId }, data: { slots: withAdded } });
+    expect((await put(documentId, { notes: 'Edited' })).body.data).toMatchObject({ notes: 'Edited', slots: withAdded });
+    const read = await request().get(`${PATH}/${documentId}`).set(as(A.token));
+    expect(read.body.data.slots).toEqual(withAdded);
+  });
+
+  it('an added lift from the catalogue is stored and reads back, done or skipped (1.9, gym.md "Added lifts in slots")', async () => {
+    const added = [
+      { exerciseId: 'goblet-squat', order: 1, outcome: 'done' },
+      { exerciseId: 'barbell-deadlift', order: 2, outcome: 'done', added: true },
+      { exerciseId: 'pullup', order: null, outcome: 'skipped', reason: 'energy', added: true },
+    ];
+    const res = await create({ slots: added });
+    expect(res.status).toBe(201);
+    expect(res.body.data.slots).toMatchObject(added);
+    const read = await request().get(`${PATH}/${res.body.data.documentId}`).set(as(A.token));
+    expect(WorkoutSession.parse(read.body.data).slots).toMatchObject(added);
+  });
+
   it('5. another user’s session is 404, and they never see the fields', async () => {
     const { documentId } = (await create({ slots, somethingHurt: hurt })).body.data;
     expect((await request().get(`${PATH}/${documentId}`).set(as(B.token))).status).toBe(404);
@@ -99,6 +122,11 @@ describe('4. refused (400), nothing stored', () => {
     ['skipped with an order', { slots: [slot({ outcome: 'skipped', reason: 'time', order: 2 })] }, 'slots.0.order'],
     ['a note that is blank after trimming', { somethingHurt: { answer: 'yes', note: '   ' } }, 'somethingHurt.note'],
     [`${MAX_SLOTS + 1} slots`, { slots: Array.from({ length: MAX_SLOTS + 1 }, (_, i) => slot({ exerciseId: `ex-${i}`, outcome: 'skipped', reason: 'time', order: null })) }, 'slots'],
+    // 1.9, gym.md "Added lifts in `slots`": the catalogue is empty until Research's content lands, so every added id is refused here
+    ['an added slot outside the catalogue', { slots: [slot({}), slot({ exerciseId: 'not-a-lift', order: 2, added: true })] }, 'slots.1.exerciseId'],
+    ['an added slot with a plan slot id', { slots: [slot({ exerciseId: 'leg-press', added: true })] }, 'slots.0.exerciseId'],
+    ['an added slot done later', { slots: [slot({ exerciseId: 'not-a-lift', outcome: 'done_later', added: true })] }, 'slots.0.outcome'],
+    ['added that isn’t a boolean', { slots: [slot({ added: 'yes' })] }, 'slots.0.added'],
     ['an unknown answer', { somethingHurt: { answer: 'maybe' } }, 'somethingHurt.answer'],
     ['an unknown area', { somethingHurt: { answer: 'yes', area: 'elbow' } }, 'somethingHurt.area'],
     ['an area with none', { somethingHurt: { answer: 'none', area: 'knee' } }, 'somethingHurt.area'],

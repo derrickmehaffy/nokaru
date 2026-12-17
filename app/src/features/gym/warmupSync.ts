@@ -18,7 +18,7 @@
  * A lift whose warm-up was removed or made a working set (⋯, `warmupsFixed`) is left alone: no row
  * comes back and none is taken away.
  */
-import { exerciseInfo, type SlotId } from './library';
+import { exerciseInfo, liftInfo, type SlotId } from './library';
 import { activeSlot, parseWeight, possibleSlots, slotOrder, type DraftSet, type GymDraft, type SlotDraft } from './draft';
 import type { PlateSetup } from './plates';
 import { warmupPlan, type WarmupPlan } from './warmup';
@@ -89,5 +89,18 @@ export function syncWarmups(
     exercises ??= { ...d.exercises };
     exercises[slot] = { ...x, sets };
   }
-  return exercises ? { ...d, exercises } : d;
+  // Added lifts (lift library): a warm-up when the catalogue says the lift has one, like a slot's
+  // own; never the "first lift" ramp, which belongs to the plan's first lift
+  let added: GymDraft['added'] | null = null;
+  for (const [i, x] of (d.added ?? []).entries()) {
+    if (x.warmupsFixed) continue;
+    const wants = opts.mode === 'auto' && liftInfo(x.id)?.warmupSet === true;
+    const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, null) : [];
+    const sets = reconcileWarmups(x.sets, plan);
+    if (sets === x.sets) continue;
+    added ??= [...d.added!];
+    added[i] = { ...x, sets };
+  }
+  if (!exercises && !added) return d;
+  return { ...d, ...(exercises ? { exercises } : {}), ...(added ? { added } : {}) };
 }

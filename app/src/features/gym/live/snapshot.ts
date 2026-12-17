@@ -19,10 +19,31 @@
  * (a 10th warm-up, or no key left under 60) makes its whole lift unkeyed: that lift is left out of
  * the snapshot's queue and exercises, so voice can't target it, and the rest still publishes.
  */
-import { LiveExerciseId, LiveSnapshot, LIVE_MAX_EXERCISES, LIVE_MAX_QUEUE, LIVE_MAX_SETS_PER_EXERCISE, kgToLb, lbToKg, type LiveSetRef, type WeightUnit } from '@nokaru/shared';
+import { LIVE_ACCEPTS, LiveExerciseId, LiveSnapshot, LIVE_MAX_ADDED, LIVE_MAX_EXERCISES, LIVE_MAX_QUEUE, LIVE_MAX_SETS_PER_EXERCISE, SLOTS, kgToLb, lbToKg, type LiveSetRef, type WeightUnit } from '@nokaru/shared';
 
-import { activeSlot, nextSlotAfter, possibleSlots, setWeight, slotOrder, toggleSetDone, workingSetLeft, type DraftSet, type GymDraft, type SlotDraft } from '../draft';
-import type { SlotId } from '../library';
+import {
+  activeSlot,
+  addedRequired,
+  currentAdded,
+  liveAdded,
+  nextSlotAfter,
+  possibleSlots,
+  requiredWorkingLeft,
+  setWeight,
+  slotOrder,
+  startedNow,
+  toggleSetDone,
+  updateAdded,
+  workingSetLeft,
+  variantOfSet,
+  withCarriedVariant,
+  type DraftExercise,
+  type DraftSet,
+  type GymDraft,
+  type LiftKey,
+  type SlotDraft,
+} from '../draft';
+import { liftInfo, type SlotId } from '../library';
 import { MAX_WEIGHT, weightStep } from '../plan';
 import type { PlateSetup } from '../plates';
 import { nextUndoneSet } from '../reveal';
@@ -43,6 +64,50 @@ export function liveExerciseId(x: Pick<SlotDraft, 'exercise'>, slot: SlotId): st
   return LiveExerciseId.safeParse(id).success ? id : 'user';
 }
 
+// --- lifts: plan slots and added lifts (mcp-voice-control.md §2) -------------------------------------
+
+/** A plan slot's key (else it's an added lift's catalogue id). */
+export const isSlotKey = (key: LiftKey): key is SlotId => (SLOTS as readonly string[]).includes(key);
+
+/** Every lift with rows this session: the slots done here, then every added lift (a skipped one keeps its keys). */
+function keyedLifts(d: GymDraft): LiftKey[] {
+  return [...possibleSlots(d), ...(d.added ?? []).map((a) => a.id)];
+}
+
+/**
+ * Added lifts held out of voice (Security and the PM on #790): a lift with a barbell tier note, on a
+ * caution or refer day, whose note isn't answered on the phone yet (`tierNoted`). It's listed in the
+ * snapshot's `exercises` with its sets (so end_workout counts them), but never queued or current, and
+ * a command naming it is refused: voice can't get around the note.
+ */
+export function heldLifts(d: GymDraft, tier: string | null | undefined): Set<string> {
+  if (tier !== 'caution' && tier !== 'refer') return new Set();
+  return new Set(liveAdded(d).filter((a) => liftInfo(a.id)?.tierNote && !d.tierNoted?.includes(a.id)).map((a) => a.id));
+}
+
+/** The lifts a command may act on: the slots done here, then the added lifts done today (not skipped, not "not set up", not held). */
+export function openLifts(d: GymDraft, held: ReadonlySet<string> = new Set()): LiftKey[] {
+  return [...possibleSlots(d), ...liveAdded(d).filter((a) => !held.has(a.id)).map((a) => a.id)];
+}
+
+/** A lift's sets and weight: a slot's, or an added lift's (any, skipped too); null when there's none. */
+export function liftOf(d: GymDraft, key: LiftKey): DraftExercise | null {
+  if (isSlotKey(key)) return d.exercises[key] ?? null;
+  return d.added?.find((a) => a.id === key) ?? null;
+}
+
+/** The lift as the snapshot names it: a slot's exercise (liveExerciseId), an added lift by its own id. */
+export function liftExerciseId(d: GymDraft, key: LiftKey): string {
+  if (isSlotKey(key)) return liveExerciseId(d.exercises[key], key);
+  return LiveExerciseId.safeParse(key).success ? key : 'user';
+}
+
+/** The draft with a lift's rows replaced (`d` itself when there's no such lift). */
+export function withLiftSets(d: GymDraft, key: LiftKey, sets: DraftSet[]): GymDraft {
+  if (isSlotKey(key)) return { ...d, exercises: { ...d.exercises, [key]: { ...d.exercises[key], sets } } };
+  return updateAdded(d, key, (a) => ({ ...a, sets }));
+}
+
 /** Row `row`'s live key, or -1 while it has none (never published). */
 export function liveSetIndex(sets: readonly DraftSet[], row: number): number {
   return sets[row]?.liveKey ?? -1;
@@ -61,9 +126,10 @@ const firstFree = (taken: Set<number>, from: number, to: number): number | null 
  */
 export function stampLiveKeys(d: GymDraft): GymDraft {
   let exercises: GymDraft['exercises'] | null = null;
+  let added: NonNullable<GymDraft['added']> | null = null;
   let used: NonNullable<NonNullable<GymDraft['live']>['used']> | null = null;
-  for (const slot of possibleSlots(d)) {
-    const x = d.exercises[slot];
+  for (const slot of keyedLifts(d)) {
+    const x = liftOf(d, slot)!;
     const taken = new Set(d.live?.used?.[slot] ?? []);
     const seen = new Set<number>();
     let changed = false;
@@ -88,21 +154,26 @@ export function stampLiveKeys(d: GymDraft): GymDraft {
       return { ...rest, liveKey: key };
     });
     if (!changed) continue;
-    exercises ??= { ...d.exercises };
-    exercises[slot] = { ...x, sets };
+    if (isSlotKey(slot)) {
+      exercises ??= { ...d.exercises };
+      exercises[slot] = { ...(x as SlotDraft), sets };
+    } else {
+      added ??= [...(d.added ?? [])];
+      added = added.map((a) => (a.id === slot ? { ...a, sets } : a));
+    }
     used ??= { ...d.live?.used };
     used[slot] = [...taken].sort((a, b) => a - b);
   }
-  if (!exercises) return d;
-  return { ...d, exercises, live: { ...d.live, used: used! } };
+  if (!used) return d;
+  return { ...d, ...(exercises ? { exercises } : {}), ...(added ? { added } : {}), live: { ...d.live, used } };
 }
 
 /** Every row of the lift has its key (else the lift is left out of the snapshot). */
-export const liftKeyed = (d: GymDraft, slot: SlotId): boolean => d.exercises[slot].sets.every((s) => s.liveKey !== undefined);
+export const liftKeyed = (d: GymDraft, slot: LiftKey): boolean => (liftOf(d, slot)?.sets ?? []).every((s) => s.liveKey !== undefined);
 
 /** The set as the snapshot names it. */
-export function liveRef(d: GymDraft, slot: SlotId, row: number): LiveSetRef {
-  return { exerciseId: liveExerciseId(d.exercises[slot], slot), setIndex: liveSetIndex(d.exercises[slot].sets, row) };
+export function liveRef(d: GymDraft, slot: LiftKey, row: number): LiveSetRef {
+  return { exerciseId: liftExerciseId(d, slot), setIndex: liveSetIndex(liftOf(d, slot)!.sets, row) };
 }
 
 /**
@@ -110,11 +181,11 @@ export function liveRef(d: GymDraft, slot: SlotId, row: number): LiveSetRef {
  * swap since, or a skipped slot, names none), with a row of that index. Two slots both reading as
  * `user` are told apart by the index; if both have it, it's ambiguous (null).
  */
-export function findLiveSet(d: GymDraft, ref: LiveSetRef): { slot: SlotId; row: number } | null {
-  const found: { slot: SlotId; row: number }[] = [];
-  for (const slot of possibleSlots(d)) {
-    const x = d.exercises[slot];
-    if (liveExerciseId(x, slot) !== ref.exerciseId) continue;
+export function findLiveSet(d: GymDraft, ref: LiveSetRef, held: ReadonlySet<string> = new Set()): { slot: LiftKey; row: number } | null {
+  const found: { slot: LiftKey; row: number }[] = [];
+  for (const slot of openLifts(d, held)) {
+    const x = liftOf(d, slot)!;
+    if (liftExerciseId(d, slot) !== ref.exerciseId) continue;
     const row = x.sets.findIndex((r) => r.liveKey !== undefined && r.liveKey === ref.setIndex);
     if (row >= 0) found.push({ slot, row });
   }
@@ -138,30 +209,102 @@ const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MA
 const clampReps = (r: number) => (Number.isFinite(r) ? Math.max(0, Math.min(MAX_REPS, Math.round(r))) : 0);
 
 /**
- * The remaining undone sets in the order the gym day offers them: from the current exercise
- * (activeSlot), each set in its card's order (nextUndoneSet), then what the rest bar's "Next" names
+ * The lift with the latest ticked set (plan slots still in the session, and added lifts with
+ * `withAdded`, not held), when it has a working set left; else null.
+ */
+function lastWorked(d: GymDraft, withAdded: boolean, held: ReadonlySet<string>): LiftKey | null {
+  let best: { key: LiftKey; at: number } | null = null;
+  const consider = (key: LiftKey) => {
+    for (const x of liftOf(d, key)!.sets) {
+      if (x.done && typeof x.doneAt === 'number' && (best === null || x.doneAt > best.at)) best = { key, at: x.doneAt };
+    }
+  };
+  for (const slot of possibleSlots(d)) if (!held.has(slot)) consider(slot);
+  if (withAdded) for (const a of liveAdded(d)) if (!held.has(a.id)) consider(a.id);
+  const found = best as { key: LiftKey; at: number } | null;
+  if (found === null || !workingSetLeft(liftOf(d, found.key)!.sets)) return null;
+  // Put off (Do later) since its last tick: moved on from (QA 2 on #812)
+  if (d.putOff?.slot === found.key && d.putOff.at >= found.at) return null;
+  return found.key;
+}
+
+/**
+ * The remaining undone sets in the order the gym day offers them: from the lift last worked on
+ * while it has a set left (lastWorked), else the current exercise (activeSlot), each set in its card's order (nextUndoneSet), then what the rest bar's "Next" names
  * after it (nextSlotAfter), until nothing is left. Worked on a copy where each set is ticked in turn.
  * As on the screen, warm-ups never hold a lift: they're queued (first, in card order) only while
  * their lift has a working set left, so the unticked warm-ups of a lift whose working sets are all
  * done drop out of the queue. They stay in `exercises`, so a set named by its key can still be ticked.
  */
-export function liveQueue(d: GymDraft): { slot: SlotId; row: number }[] {
-  const out: { slot: SlotId; row: number }[] = [];
+export function liveQueue(d: GymDraft, withAdded = true, held: ReadonlySet<string> = new Set()): { slot: LiftKey; row: number }[] {
+  const out: { slot: LiftKey; row: number }[] = [];
   let sim = d;
   const open = possibleSlots(d);
   const hasUndone = (x: GymDraft, s: SlotId) => workingSetLeft(x.exercises[s].sets);
-  // The current exercise; with every required set done, a lift with an optional set left (as the
-  // bar's "Next" would name it after its last set).
-  let slot: SlotId | null = activeSlot(sim) ?? slotOrder(sim).find((s) => open.includes(s) && hasUndone(sim, s)) ?? null;
-  // Every tick takes one undone set away, so this ends; the cap is a guard only.
-  for (let guard = 0; slot !== null && guard < 200; guard++) {
-    const sets = sim.exercises[slot].sets;
-    const row = workingSetLeft(sets) ? nextUndoneSet(sets, -1) : null;
-    if (row === null) break;
-    out.push({ slot, row });
-    const s = slot;
-    sim = { ...sim, exercises: { ...sim.exercises, [s]: { ...sim.exercises[s], sets: toggleSetDone(sets, row, 0) } } };
-    slot = nextSlotAfter(sim, s, slotOrder(sim).indexOf(s));
+  const tick = (key: LiftKey, row: number) => {
+    sim = withLiftSets(sim, key, toggleSetDone(liftOf(sim, key)!.sets, row, 0));
+  };
+
+  const walkPlan = () => {
+    // The current exercise; with every required set done, a lift with an optional set left (as the
+    // bar's "Next" would name it after its last set).
+    let slot: SlotId | null = activeSlot(sim) ?? slotOrder(sim).find((s) => open.includes(s) && hasUndone(sim, s)) ?? null;
+    // Every tick takes one undone set away, so this ends; the cap is a guard only.
+    for (let guard = 0; slot !== null && guard < 200; guard++) {
+      const sets = sim.exercises[slot].sets;
+      const row = workingSetLeft(sets) ? nextUndoneSet(sets, -1) : null;
+      if (row === null) break;
+      out.push({ slot, row });
+      const s = slot;
+      tick(s, row);
+      slot = nextSlotAfter(sim, s, slotOrder(sim).indexOf(s));
+    }
+  };
+
+  // Added lifts (mcp-voice-control.md §2) come after the plan's, in the order added, as the gym day
+  // offers them (currentAdded): one with a required set left before one with only an optional set.
+  const walkAdded = () => {
+    if (!withAdded) return;
+    const lifts = liveAdded(d).filter((a) => !held.has(a.id));
+    const required = (id: string) => requiredWorkingLeft(liftOf(d, id)!.sets, addedRequired(d, id));
+    const ordered = [...lifts.filter((a) => required(a.id)), ...lifts.filter((a) => !required(a.id))];
+    for (const a of ordered) {
+      for (let guard = 0; guard < 200; guard++) {
+        const sets = liftOf(sim, a.id)!.sets;
+        const row = workingSetLeft(sets) ? nextUndoneSet(sets, -1) : null;
+        if (row === null) break;
+        out.push({ slot: a.id, row });
+        tick(a.id, row);
+      }
+    }
+  };
+
+  // The lift last worked on stays first while it has a set left: one with sets added past its
+  // required ones (Add a set) keeps them next, as the walk below does after each of its sets. So
+  // the "Next" the server reads off this queue after a set is what the next snapshot puts first,
+  // and a log_set logs what was announced (QA 2 on #809; the PM: Option A). Skip moves on (a skipped
+  // lift has no sets left), and so does a tick on another lift (that one is then the last worked).
+  const last = lastWorked(d, withAdded, held);
+  // Start now on another lift is moving on: that one is current, as the walk takes it after a set
+  const chosen = startedNow(d);
+  if (last !== null && (chosen === null || chosen === last)) {
+    for (let guard = 0; guard < 200; guard++) {
+      const sets = liftOf(sim, last)!.sets;
+      const row = workingSetLeft(sets) ? nextUndoneSet(sets, -1) : null;
+      if (row === null) break;
+      out.push({ slot: last, row });
+      tick(last, row);
+    }
+  }
+
+  // With every plan lift's required sets done and an added lift up (the gym day's current card),
+  // the added lifts come first and the plan's optional sets after them.
+  if (withAdded && activeSlot(d) === null && currentAdded(d) !== null) {
+    walkAdded();
+    walkPlan();
+  } else {
+    walkPlan();
+    walkAdded();
   }
   return out;
 }
@@ -174,13 +317,62 @@ export interface SnapshotInput {
   /** The app clock now (a rest that has ended reads as none). */
   now: number;
   platesOf?: PlatesOf;
+  /**
+   * The server takes `accepts` (app-config `voiceControl`, mcp-voice-control.md §9): the snapshot
+   * says which kinds this build applies, and lists the added lifts too. Without it, the plan's slots
+   * only, as an older server's strict schema expects.
+   */
+  voiceControl?: boolean;
+  /** Today's readiness tier: held lifts (heldLifts) stay out of the queue. */
+  tier?: string | null;
+  /**
+   * The server takes `variant` (app-config `liveVariant`, mcp-live-gym.md §2): a mixed slot's set is
+   * named and weighed as the variant the card shows. Off, the lift as before (an older server's strict
+   * schema refuses `variant`), and voice logs it so (ApplyContext `variants`).
+   */
+  variants?: boolean;
 }
 
+/** The kinds this build applies beyond the first three (§2): fixed per build, never per lift. */
+export const APP_ACCEPTS: LiveSnapshot['accepts'] = [...LIVE_ACCEPTS];
+
+/** A plan slot's plates (an added lift has none). */
+const platesFor = (platesOf: PlatesOf | undefined, key: LiftKey) => (isSlotKey(key) ? (platesOf?.(key) ?? null) : null);
+
 /** One set's planned values as shown, in the user's unit. */
-function planned(d: GymDraft, slot: SlotId, row: number, units: WeightUnit, platesOf?: PlatesOf) {
-  const x = d.exercises[slot];
+/**
+ * A plan slot's lift as voice will log set `row` (mixed variants, owner feedback 2026-12-16): a set
+ * with no variant of its own takes the last one used, with its weight (withCarriedVariant), as a tap
+ * and apply.ts's set_done do. Anything else as it is.
+ */
+export function asLogged(d: GymDraft, key: LiftKey, row: number, variants = true): DraftExercise {
+  const x = liftOf(d, key)!;
+  if (!isSlotKey(key)) return x;
+  if (variants) return withCarriedVariant(x as SlotDraft, row);
+  // A server without `variant` names the lift: an undone set on another variant is said and logged as
+  // the lift, at the lift's weight (QA 1 on #817), so what voice says is what's saved
   const s = x.sets[row];
-  return { reps: clampReps(s.reps), weight: clampWeight(convertWeight(setWeight(x, row, platesOf?.(slot) ?? null), x.unit, units)) };
+  if (!s || s.done || s.warmup || !s.variant || s.variant === (x as SlotDraft).exercise) return x;
+  const { variant: _v, weight: _w, adjusted: _a, ...plain } = s;
+  return { ...x, sets: x.sets.map((o, i) => (i === row ? plain : o)) };
+}
+
+/**
+ * The variant voice should name for set `row` (mcp-live-gym.md §2 `variant`): the one the card shows
+ * for it when that isn't the lift the snapshot keys on; absent otherwise (and for a warm-up).
+ */
+export function liveVariant(d: GymDraft, key: LiftKey, row: number, variants = true): { variant: string } | Record<string, never> {
+  if (!variants || !isSlotKey(key)) return {};
+  const x = d.exercises[key];
+  if (!x?.sets[row] || x.sets[row].warmup) return {};
+  const v = variantOfSet(x, row);
+  return v && v !== liftExerciseId(d, key) && v !== 'user' && LiveExerciseId.safeParse(v).success ? { variant: v } : {};
+}
+
+function planned(d: GymDraft, slot: LiftKey, row: number, units: WeightUnit, platesOf?: PlatesOf, variants = false) {
+  const x = asLogged(d, slot, row, variants);
+  const s = x.sets[row];
+  return { reps: clampReps(s.reps), weight: clampWeight(convertWeight(setWeight(x, row, platesFor(platesOf, slot)), x.unit, units)) };
 }
 
 /**
@@ -189,9 +381,11 @@ function planned(d: GymDraft, slot: SlotId, row: number, units: WeightUnit, plat
  */
 export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapshot | null {
   const { units, platesOf } = input;
+  const voice = input.voiceControl === true;
+  const vars = input.variants === true;
   // Keys as publishDraft stores them (it stamps the same way first, so these are the stored ones).
   const d = stampLiveKeys(draft);
-  const order = liveQueue(d)
+  const order = liveQueue(d, voice, heldLifts(d, input.tier))
     .filter((o) => liftKeyed(d, o.slot))
     .slice(0, LIVE_MAX_QUEUE);
   const queue = order.map(({ slot, row }) => liveRef(d, slot, row));
@@ -199,15 +393,17 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
   let current: LiveSnapshot['current'] = null;
   if (order.length > 0) {
     const { slot, row } = order[0];
-    const sets = d.exercises[slot].sets;
+    const sets = liftOf(d, slot)!.sets;
     const s = sets[row];
     const same = sets.filter((o) => o.warmup === s.warmup);
     current = {
       ...queue[0],
+      // Mixed variants: voice names the variant the card shows (its weight is that set's, planned)
+      ...liveVariant(d, slot, row, vars),
       warmup: s.warmup,
       setNo: Math.min(LIVE_MAX_SETS_PER_EXERCISE, same.indexOf(s) + 1),
       setsInExercise: Math.min(LIVE_MAX_SETS_PER_EXERCISE, Math.max(1, same.length)),
-      ...planned(d, slot, row, units, platesOf),
+      ...planned(d, slot, row, units, platesOf, vars),
     };
   }
 
@@ -216,30 +412,43 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
   const other = order.find((o) => o.slot !== order[0]?.slot);
   if (other) {
     const rest = order.filter((o) => o.slot === other.slot);
-    const working = rest.filter((o) => !d.exercises[o.slot].sets[o.row].warmup);
+    const working = rest.filter((o) => !liftOf(d, o.slot)!.sets[o.row].warmup);
     const head = working[0] ?? rest[0];
     next = {
-      exerciseId: liveExerciseId(d.exercises[other.slot], other.slot),
+      exerciseId: liftExerciseId(d, other.slot),
+      ...liveVariant(d, head.slot, head.row, vars),
       sets: Math.min(LIVE_MAX_SETS_PER_EXERCISE, Math.max(1, working.length)),
-      ...planned(d, head.slot, head.row, units, platesOf),
+      ...planned(d, head.slot, head.row, units, platesOf, vars),
     };
   }
 
   const rest = d.rest && d.rest.endAt > input.now ? new Date(d.rest.endAt).toISOString() : null;
 
-  const exercises = slotOrder(d)
-    .filter((slot) => possibleSlots(d).includes(slot) && liftKeyed(d, slot))
+  const listed: LiftKey[] = [
+    ...slotOrder(d).filter((slot) => possibleSlots(d).includes(slot)),
+    // Every added lift, a skipped or "not set up" one too, so voice can say so (§2)
+    ...(voice ? (d.added ?? []).map((a) => a.id) : []),
+  ];
+  const exercises = listed
+    .filter((key) => liftKeyed(d, key))
     .slice(0, LIVE_MAX_EXERCISES)
-    .map((slot) => {
-      const x = d.exercises[slot];
+    .map((key) => {
+      const x = liftOf(d, key)!;
+      const a = isSlotKey(key) ? null : d.added!.find((o) => o.id === key)!;
+      // The variant its next working set is done as (mixed variants), when that isn't the lift
+      const upNext = x.sets.findIndex((s) => !s.done && !s.warmup);
       return {
-        exerciseId: liveExerciseId(x, slot),
+        exerciseId: liftExerciseId(d, key),
+        ...(upNext >= 0 ? liveVariant(d, key, upNext, vars) : {}),
         sets: x.sets.slice(0, LIVE_MAX_SETS_PER_EXERCISE).map((s, row) => ({
           setIndex: liveSetIndex(x.sets, row),
           warmup: s.warmup,
-          ...planned(d, slot, row, units, platesOf),
+          ...planned(d, key, row, units, platesOf, vars),
           done: s.done,
         })),
+        ...(a ? { added: true as const } : {}),
+        ...(a?.skipped ? { skipped: true as const } : {}),
+        ...(a?.notSetUp ? { notSetUp: true as const } : {}),
       };
     });
 
@@ -253,6 +462,7 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
     restEndsAt: rest,
     queue,
     exercises,
+    ...(voice ? { accepts: APP_ACCEPTS, added: Math.min(LIVE_MAX_ADDED, d.added?.length ?? 0) } : {}),
   });
   return parsed.success ? parsed.data : null;
 }

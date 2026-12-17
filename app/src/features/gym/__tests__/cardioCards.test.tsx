@@ -168,7 +168,7 @@ describe('older drafts still load mid-workout with their timers', () => {
     // The gym changed since: the draft's snapshot still decides.
     updateGym(db, g.clientId, { equipment: PRESETS['big-box'] as EquipmentProfileValue });
     await openGymDay();
-    expect(within(screen.getByTestId('warmup-card')).getByText('Warm-up · done 5 min')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('warmup-card')).getByText('Warm-up cardio · done 5 min')).toBeOnTheScreen();
     expect(screen.getByTestId('finisher-card-remaining').props.children).toBe('4:00');
     expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy treadmill');
     expect(loadDraft()).toMatchObject({ clientId: stored.clientId, finisher: stored.finisher, warmup: stored.warmup });
@@ -179,7 +179,7 @@ describe('older drafts still load mid-workout with their timers', () => {
     // A bodyweight default gym now exists; the v1 draft is still the phase 1 plan's big-box.
     createGym(db, { name: 'Home', preset: 'bodyweight', isDefault: true });
     await openGymDay();
-    expect(within(screen.getByTestId('warmup-card')).getByText('Warm-up · done 5 min')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('warmup-card')).getByText('Warm-up cardio · done 5 min')).toBeOnTheScreen();
     expect(cardWords('warmup-card')).toContain('5 min easy bike.');
     expect(cardWords('finisher-card')).toContain('Finisher · 10 min easy bike');
     expect(loadDraft()).toMatchObject({ clientId: V1_DRAFT.clientId, warmup: V1_DRAFT.warmup, finisher: V1_DRAFT.finisher });

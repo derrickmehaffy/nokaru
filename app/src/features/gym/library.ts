@@ -3,7 +3,7 @@
  * copy, server-owned; phase 2, D6). Only lookups and display values live here; the rules (weekOf,
  * setsFor, progressionHint, selectExercise) are the shared ones.
  */
-import { EQUIPMENT_DATA, EXERCISE_LIBRARY, SLOTS } from '@nokaru/shared';
+import { EQUIPMENT_DATA, EXERCISE_LIBRARY, SLOTS, type BodyArea } from '@nokaru/shared';
 
 export type SlotId = (typeof SLOTS)[number];
 
@@ -82,3 +82,134 @@ export const READINESS: typeof EXERCISE_LIBRARY.readiness = EXERCISE_LIBRARY.rea
 
 /** The library's stop-sign ids (each maps to copy, see stopSignKeys). */
 export const STOP_SIGN_IDS: readonly string[] = Object.keys(EXERCISE_LIBRARY.stopSigns);
+
+/**
+ * A catalogue lift as the gym screens read it (lift library, docs/contracts/gym.md "Lift library"):
+ * every lift "Add a lift" offers, the plan's own lifts and swaps included. `slot` is the plan slot
+ * when the id is a slot's main exercise or one of its swaps, else null (a lift only the catalogue has).
+ */
+export interface LiftInfo {
+  id: string;
+  name: string;
+  equipment: string;
+  cues: readonly string[];
+  commonMistake: string;
+  imageId: string;
+  repRange: readonly [number, number];
+  warmupSet: boolean;
+  bodyArea: BodyArea;
+  equipmentFamily: readonly string[];
+  /** A path into READINESS.tierNotes (`tierNotes.barbell-compound`), or null. */
+  tierNote: string | null;
+  /** The first-time starting-weight line, or null where the entry has none. */
+  startingLoad: string | null;
+  stopSigns: readonly string[];
+  slot: SlotId | null;
+  /** The movement ("squat (push, legs)"), or null where the entry has none. */
+  pattern: string | null;
+}
+
+/** The catalogue's fields as read here: every entry has the first group, some the rest. */
+interface CatalogFields {
+  id: string;
+  name: string;
+  equipment: string;
+  cues: readonly string[];
+  commonMistake: string;
+  imageId?: string;
+  repRange?: readonly number[];
+  warmupSet?: boolean;
+  bodyArea: BodyArea;
+  equipmentFamily?: readonly string[];
+  tierNote?: string;
+  startingLoad?: string;
+  stopSigns?: readonly string[];
+  pattern?: string;
+}
+
+const LIFTS = new Map<string, LiftInfo>();
+for (const raw of EXERCISE_LIBRARY.catalog as readonly unknown[]) {
+  const e = raw as CatalogFields;
+  const plan = BY_ID.get(e.id);
+  const range = e.repRange && e.repRange.length === 2 ? (e.repRange as readonly [number, number]) : (plan?.repRange ?? [10, 12]);
+  LIFTS.set(e.id, {
+    id: e.id,
+    name: e.name,
+    equipment: e.equipment,
+    cues: e.cues,
+    commonMistake: e.commonMistake,
+    imageId: e.imageId ?? e.id,
+    repRange: range,
+    warmupSet: e.warmupSet ?? plan?.warmupSet ?? false,
+    bodyArea: e.bodyArea,
+    equipmentFamily: e.equipmentFamily ?? [],
+    tierNote: e.tierNote ?? null,
+    startingLoad: e.startingLoad ?? null,
+    stopSigns: e.stopSigns ?? [],
+    slot: plan?.slot ?? null,
+    pattern: e.pattern ?? null,
+  });
+}
+
+/** A catalogue lift by id, or null for an id the catalogue doesn't have. */
+export function liftInfo(id: string): LiftInfo | null {
+  return LIFTS.get(id) ?? null;
+}
+
+/** Every catalogue lift, in catalogue order. */
+export const ALL_LIFTS: readonly LiftInfo[] = [...LIFTS.values()];
+
+/** An exercise's name: the plan's (a slot or a swap), else the catalogue's, else the id itself. */
+export function liftName(id: string): string {
+  return BY_ID.get(id)?.name ?? LIFTS.get(id)?.name ?? id;
+}
+
+/**
+ * A catalogue lift in the shape the gym day's row and card read (an added lift): its own name, cues
+ * and rep range; never a swap. `slot` is the plan slot when it has one, else its own id (the card
+ * uses it only as a key).
+ */
+export function liftAsExercise(id: string): ExerciseInfo | null {
+  const l = LIFTS.get(id);
+  if (!l) return null;
+  return {
+    id,
+    slot: (l.slot ?? id) as SlotId,
+    isMain: true,
+    name: l.name,
+    equipment: l.equipment,
+    cues: l.cues,
+    commonMistake: l.commonMistake,
+    imageId: l.imageId,
+    repRange: l.repRange,
+    warmupSet: l.warmupSet,
+    reason: null,
+  };
+}
+
+/**
+ * What `id` is when it's done in `slot`'s place: the plan's own exercise or swap, else a catalogue
+ * lift taken as a swap from the swap sheet (the PM, 2026-12-16: bench press for chest press). A
+ * catalogue swap is a swap like any other: it keeps the slot's rep range and warm-up set (its sets
+ * follow the slot), with the lift's own name, equipment, cues and image. Null for an unknown id.
+ */
+export function swapInfo(id: string, slot: SlotId): ExerciseInfo | null {
+  const known = BY_ID.get(id);
+  if (known) return known;
+  const l = LIFTS.get(id);
+  const main = BY_ID.get(slot);
+  if (!l || !main) return null;
+  return {
+    id,
+    slot,
+    isMain: false,
+    name: l.name,
+    equipment: l.equipment,
+    cues: l.cues,
+    commonMistake: l.commonMistake,
+    imageId: l.imageId,
+    repRange: main.repRange,
+    warmupSet: main.warmupSet,
+    reason: null,
+  };
+}

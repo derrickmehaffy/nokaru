@@ -50,6 +50,8 @@ describe('past day', () => {
     const src = fs.readFileSync(require.resolve('../HistoryDayScreen'), 'utf8');
     expect(src).toMatch(/hero: \{ flexDirection: 'row', flexWrap: 'wrap'/);
     expect(src).toMatch(/between: \{ flexDirection: 'row', flexWrap: 'wrap'/);
-    expect(src).toMatch(/accessibilityRole="button"\s+accessibilityLabel="Close"/);
+    // The weigh-in sheet is shared with Today now (progress/WeighInSheet)
+    const sheet = fs.readFileSync(require.resolve('@/features/progress/WeighInSheet'), 'utf8');
+    expect(sheet).toMatch(/accessibilityRole="button"\s+accessibilityLabel="Close"/);
   });
 });

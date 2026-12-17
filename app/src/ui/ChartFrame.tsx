@@ -108,7 +108,6 @@ export function ChartFrame<K extends string>({
                   accessibilityLabel={ranges.optionLabel ? ranges.optionLabel(r) : r.title}
                   accessibilityState={{ checked: on }}
                   onPress={() => ranges.onChange(r.key)}
-                  hitSlop={8}
                   style={[styles.option, on && { backgroundColor: t.surfaceHi }]}
                 >
                   <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{r.label}</Text>
@@ -171,7 +170,8 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   headStacked: { flexDirection: 'column', alignItems: 'flex-start' },
   switch: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, borderRadius: radii.full, padding: 4 },
-  option: { minHeight: 32, minWidth: 44, paddingHorizontal: 12, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+  // 48 dp, the tap target itself (UX deep dive A1: 32 dp plus hitSlop measured 32 to TalkBack)
+  option: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
   toggle: { minHeight: 48, minWidth: 48, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
   list: { gap: 0 },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, flexWrap: 'wrap' },

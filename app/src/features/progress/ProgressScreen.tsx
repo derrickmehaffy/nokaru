@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
 import { emaTrend } from '@nokaru/shared';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
@@ -19,6 +19,7 @@ import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { focusUntilKeyboard } from '@/ui/focusUntilKeyboard';
 import { LiftChart } from './LiftChart';
 import { rangeStart, weekChangeKg, type ChartRange } from './chart';
 import { goalDateRange } from './goalDate';
@@ -57,29 +58,50 @@ export function ProgressScreen() {
   const { t } = useTheme();
   const db = useDb();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
-  // Section chips (cover only): where each group starts in the scroll, measured as it lays out
+  // Tabs on the cover (UX deep dive #10): one section at a time, not ~8 screens of scroll
   const scrollRef = useRef<ScrollViewInstance | null>(null);
-  const offsets = useRef<Partial<Record<SectionId, number>>>({});
-  // A section with nothing in it (Lifts with no workouts, say) lays out 0 tall: its chip is hidden,
-  // so it never lands on the next section (QA 2 on #641)
-  const [empty, setEmpty] = useState<Partial<Record<SectionId, boolean>>>({});
-  const measured = (id: SectionId, e: { nativeEvent: { layout: { y: number; height: number } } }) => {
-    offsets.current[id] = e.nativeEvent.layout.y;
-    const none = e.nativeEvent.layout.height < 1;
-    setEmpty((cur) => (cur[id] === none ? cur : { ...cur, [id]: none }));
+  // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
+  const router = useRouter();
+  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
+  const [tab, setTab] = useState<SectionId>('weight');
+  // The link's arrival picks Weight, whichever tab was open (QA 2 on #761: it landed on Lifts). Set
+  // while rendering, as React does for state that follows a prop: no state set inside an effect.
+  const [seenFocus, setSeenFocus] = useState(shortcutFocus);
+  if (shortcutFocus !== seenFocus) {
+    setSeenFocus(shortcutFocus);
+    if (shortcutFocus) setTab('weight');
+  }
+  const pick = (id: SectionId) => {
+    // Leaving Weight ends the link's focus retries, so none lands after the user moved on (QA 2 on
+    // #782: a tap on Body during the retries once left the keyboard up over Body)
+    stopFocusing.current?.();
+    stopFocusing.current = null;
+    setTab(id);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
-  const jump = (id: SectionId) => {
-    const y = offsets.current[id];
-    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
-  };
+  // A tab with nothing in it yet (Lifts with no workouts, say) lays out 0 tall: it says so
+  const [tabEmpty, setTabEmpty] = useState(false);
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
   const unit = unitWord(units);
   const today = useLocalDate(tz);
-  // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
-  const router = useRouter();
-  const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
+  // The link's arrival focuses the field until the keyboard is up: on a cold launch Android drops a
+  // focus that comes before the window has input focus (QA 2 on #779: 0–2 in 5), so it retries
+  // (focusUntilKeyboard). autoFocus is the first try and is spent once the field has had focus, so a
+  // return to Weight doesn't open the keyboard again (QA 2 on #774). Then the param is cleared, so the
+  // next arrival is a change again however Progress was left (QA 2 on #761); clearing it doesn't stop
+  // the retries, unmounting does.
+  const [autoFocusOnce, setAutoFocusOnce] = useState(shortcutFocus);
+  const weightField = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const stopFocusing = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!shortcutFocus) return;
+    stopFocusing.current?.();
+    stopFocusing.current = focusUntilKeyboard(weightField);
+    router.setParams({ focus: undefined });
+  }, [shortcutFocus, router]);
+  useEffect(() => () => stopFocusing.current?.(), []);
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
   const weights = useLive(() => weighInWindow(db, today), [db, today], ['weight_entries']);
@@ -153,7 +175,9 @@ export function ProgressScreen() {
       ? `Scale today ${bareWeight(latest.weightKg, units)}`
       : `Last weigh-in ${bareWeight(latest.weightKg, units)} · ${shortDate(latest.localDate)}`
     : null;
-  const changeLine = summary.change && profile?.startDate ? `${summary.change} since ${shortDate(profile.startDate)}` : null;
+  // Started today: "since this morning", not "since Dec 7" on Dec 7 (UX deep dive, QA 2 C3)
+  const changeLine =
+    summary.change && profile?.startDate ? `${summary.change} since ${profile.startDate === today ? 'this morning' : shortDate(profile.startDate)}` : null;
 
   const hero = (
     <View style={[styles.hero, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}>
@@ -191,7 +215,9 @@ export function ProgressScreen() {
       <View style={styles.logRow}>
         <View style={[styles.field, { backgroundColor: t.surface2 }]}>
           <TextInput
-            autoFocus={shortcutFocus}
+            ref={weightField}
+            autoFocus={autoFocusOnce}
+            onFocus={() => setAutoFocusOnce(false)}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
             // TalkBack reads the error with the field (RN has no aria-describedby on Android)
             accessibilityHint={error ?? undefined}
@@ -303,7 +329,7 @@ export function ProgressScreen() {
   return (
     <View testID="progress" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title="Progress" eyebrow={dateLabel(now(), tz)} />
-      {wide ? null : <SectionChips hidden={empty} onJump={jump} />}
+      {wide ? null : <SectionTabs selected={tab} onPick={pick} />}
       <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {/* Last month in review, on days 1–7 of a new month (owner decision 2026-12-03) */}
         <MonthReviewTop db={db} today={today} startDate={profile?.startDate ?? null} units={units} />
@@ -331,32 +357,52 @@ export function ProgressScreen() {
           </View>
         ) : (
           <>
-            {/* The section chips jump to these groups (UX audit: ~8 cover screens with no way to jump) */}
-            <View testID="progress-section-weight" style={styles.group} onLayout={(e) => measured('weight', e)}>
-              {hero}
-              {chart}
+            {/* One section at a time on the cover (UX deep dive #10); the inner screen shows them all */}
+            <View
+              key={tab}
+              testID={`progress-section-${tab}`}
+              style={styles.group}
+              onLayout={(e) => {
+                const none = e.nativeEvent.layout.height < 1;
+                setTabEmpty((cur) => (cur === none ? cur : none));
+              }}
+            >
+              {tab === 'weight' ? (
+                <>
+                  {hero}
+                  {chart}
+                  {stairsEl}
+                  <HeldWeighIns />
+                  {list}
+                </>
+              ) : tab === 'body' ? (
+                bodyEl
+              ) : tab === 'food' ? (
+                <>
+                  {consistencyEl}
+                  {nutritionEl}
+                  {waterEl}
+                </>
+              ) : tab === 'activity' ? (
+                <>
+                  {stepsEl}
+                  {activeEl}
+                  {effortEl}
+                </>
+              ) : tab === 'lifts' ? (
+                <>
+                  {musclesEl}
+                  {liftsEl}
+                </>
+              ) : (
+                historyEl
+              )}
             </View>
-            <View testID="progress-section-body" style={styles.group} onLayout={(e) => measured('body', e)}>
-              {bodyEl}
-            </View>
-            {consistencyEl}
-            {stairsEl}
-            {nutritionEl}
-            {waterEl}
-            <View testID="progress-section-activity" style={styles.group} onLayout={(e) => measured('activity', e)}>
-              {stepsEl}
-              {activeEl}
-              {effortEl}
-            </View>
-            <View testID="progress-section-lifts" style={styles.group} onLayout={(e) => measured('lifts', e)}>
-              {musclesEl}
-              {liftsEl}
-            </View>
-            <View testID="progress-section-history" style={styles.group} onLayout={(e) => measured('history', e)}>
-              {historyEl}
-              <HeldWeighIns />
-              {list}
-            </View>
+            {tabEmpty ? (
+              <Text testID="progress-tab-empty" style={[body, { color: t.muted, paddingHorizontal: 4 }]}>
+                {tab === 'lifts' ? 'Lifts show here after your first gym session.' : 'Nothing here yet.'}
+              </Text>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -372,6 +418,7 @@ export function ProgressScreen() {
 export const SECTIONS = [
   { id: 'weight', label: 'Weight' },
   { id: 'body', label: 'Body' },
+  { id: 'food', label: 'Food' },
   { id: 'activity', label: 'Activity' },
   { id: 'lifts', label: 'Lifts' },
   { id: 'history', label: 'History' },
@@ -379,13 +426,22 @@ export const SECTIONS = [
 export type SectionId = (typeof SECTIONS)[number]['id'];
 
 /**
- * One row of chips under the header on the cover: each jumps to its section of the long Progress
- * scroll. Scrolls sideways when the text is large; 48 dp tall, 8 dp apart (rubric T1).
+ * The cover's tabs under the header (UX deep dive #10): one section of Progress at a time. Scrolls
+ * sideways when the text is large; 48 dp tall, 8 dp apart (rubric T1).
  */
-function SectionChips({ hidden, onJump }: { hidden: Partial<Record<SectionId, boolean>>; onJump: (id: SectionId) => void }) {
+function SectionTabs({ selected, onPick }: { selected: SectionId; onPick: (id: SectionId) => void }) {
   const { t } = useTheme();
+  // The selected tab stays in view: at large text the row scrolls, and a tab picked by the "Log
+  // weight" link could sit off-screen (QA 2 on #761: Weight selected, row still at Lifts)
+  const rowRef = useRef<ScrollViewInstance | null>(null);
+  const xs = useRef<Partial<Record<SectionId, number>>>({});
+  useEffect(() => {
+    const x = xs.current[selected];
+    if (x !== undefined) rowRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: true });
+  }, [selected]);
   return (
     <ScrollView
+      ref={rowRef}
       testID="progress-sections"
       horizontal
       showsHorizontalScrollIndicator={false}
@@ -393,21 +449,31 @@ function SectionChips({ hidden, onJump }: { hidden: Partial<Record<SectionId, bo
       // 48 dp on the cover (QA 2 on #641): the row keeps its content's height.
       style={{ flexGrow: 0, flexShrink: 0 }}
       contentContainerStyle={styles.chips}
-      accessibilityLabel="Jump to a section"
+      accessibilityRole="tablist"
+      accessibilityLabel="Progress sections"
     >
-      {SECTIONS.filter((s) => !hidden[s.id]).map((s) => (
-        <Pressable
-          key={s.id}
-          testID={`progress-chip-${s.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={s.label}
-          accessibilityHint="Scrolls to this section"
-          onPress={() => onJump(s.id)}
-          style={({ pressed }) => [styles.chip, { backgroundColor: pressed ? t.surfaceHi : t.surface2, borderColor: t.border }]}
-        >
-          <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{s.label}</Text>
-        </Pressable>
-      ))}
+      {SECTIONS.map((s) => {
+        const on = s.id === selected;
+        return (
+          <Pressable
+            key={s.id}
+            testID={`progress-chip-${s.id}`}
+            accessibilityRole="tab"
+            accessibilityLabel={s.label}
+            accessibilityState={{ selected: on }}
+            onLayout={(e) => {
+              xs.current[s.id] = e.nativeEvent.layout.x;
+            }}
+            onPress={() => onPick(s.id)}
+            style={({ pressed }) => [
+              styles.chip,
+              { backgroundColor: on ? t.surfaceHi : pressed ? t.surfaceHi : t.surface2, borderColor: on ? t.accent : t.border },
+            ]}
+          >
+            <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{s.label}</Text>
+          </Pressable>
+        );
+      })}
     </ScrollView>
   );
 }
