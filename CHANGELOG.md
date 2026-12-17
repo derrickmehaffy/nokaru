@@ -5,6 +5,28 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1] - 2026-12-17
+
+**Before you update:** open the app and let it sync. Edits to old workouts that are still waiting to send from 1.9.0 could put back weights this update changes.
+
+### Changed
+
+- Dumbbell weights now mean one dumbbell. On lifts where you hold two dumbbells, log the weight of one. Your earlier sets on those lifts were logged as the total of both, so this update halves them once to match.
+- Every lift now says what its weight means: per dumbbell, with the bar, stack, plates only, or with the sled.
+
+### Added
+
+- Bench press is now a swap for chest press, under "From the lift library". Picking it asks about rack safeties first.
+- Mix variants within a lift: do one set of seated leg curl and the next lying, using the "Done as" chips. Each variant remembers its own weights, and voice says the variant you're on.
+
+### Fixed
+
+- You can add sets past the plan's number, up to 10 a lift, and a quick double tap can't go past that.
+- A warm-up set can't be turned into an extra working set past that limit.
+- Voice's "Next" is now always the set it will log next, and "do later" moves on from the lift voice is on.
+- Bench sets logged as dumbbell bench before bench press was a swap are moved to barbell bench at the weight logged, instead of being halved.
+- Voice no longer changes a set you already logged on the phone.
+
 ## [1.9.0] - 2026-12-15
 
 ### Added
@@ -336,6 +358,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.6.0...v1.7.0
