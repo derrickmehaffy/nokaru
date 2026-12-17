@@ -47,7 +47,7 @@ Shared: `server/src/shared/gym/plans.ts` exports `TrainingPlanInput`, `TrainingP
 | `templateId` | string ≤ 64, or null | must be a `PLAN_TEMPLATES` id when `source: template`, else null |
 | `weeks` | int 1–24 | |
 | `days` | 1–7 `PlanDay` | in the order they're done; one pass is one week |
-| `weekdays` | null, or one int 0–6 per day | a suggestion only |
+| `weekdays` | null, or one int 0–6 per day | 0 = Sunday … 6 = Saturday (`Date.getDay`); a suggestion only |
 | `lighterWeeks` | int[], unique, each 1–`weeks` | at most 24; scheduled lighter weeks (§2a) |
 | `weekSets` | `{ fromWeek 1–24, setsDelta −3…3 }[]` | at most 24, `fromWeek` unique; how it applies is §2a |
 | `active` | boolean | at most one live active plan per owner (§3) |
@@ -143,6 +143,9 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 ## 4. Templates
 
 `PLAN_TEMPLATES` lives in `server/src/shared/gym/plan-templates.ts`: static and bundled.
+- A template is `{ id, name, summary, equipment, plan }`, where `plan` is a plan's content fields. There are
+  four: the built-in plan and Site's three examples (`full-body-dumbbells-3`, `upper-lower-4`,
+  `two-day-minimal`), built only from library lifts.
 - The first template is the built-in plan as a plan, `beginner-fatloss-machines`: three identical
   days of the six slots, 12 weeks, with no `weekSets` and no `lighterWeeks`. The built-in plan has
   no scheduled lighter weeks: lighter is the user's choice on the day.

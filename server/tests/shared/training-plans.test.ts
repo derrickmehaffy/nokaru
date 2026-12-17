@@ -68,8 +68,9 @@ describe('isPlanLift (§2): a closed set', () => {
 describe('TrainingPlanInput (§2)', () => {
   it('a plain plan parses; every template parses as a plan from that template', () => {
     expect(issues(plan())).toEqual([]);
+    expect(PLAN_TEMPLATES.map((t) => t.id)).toEqual(['beginner-fatloss-machines', 'full-body-dumbbells-3', 'upper-lower-4', 'two-day-minimal']);
     for (const t of PLAN_TEMPLATES) {
-      expect(issues({ clientId: CLIENT, name: t.name, source: 'template', templateId: t.id, weeks: t.weeks, days: t.days, weekdays: null, lighterWeeks: t.lighterWeeks, weekSets: t.weekSets, active: true })).toEqual([]);
+      expect([t.id, issues({ clientId: CLIENT, ...t.plan, source: 'template', templateId: t.id, active: true })]).toEqual([t.id, []]);
     }
   });
 
@@ -192,7 +193,7 @@ describe('setsInWeek (§2a)', () => {
 });
 
 describe('the built-in template (§4)', () => {
-  const template = PLAN_TEMPLATES.find((t) => t.id === 'beginner-fatloss-machines')!;
+  const template = PLAN_TEMPLATES.find((t) => t.id === 'beginner-fatloss-machines')!.plan;
 
   it('is three days of the six slots, 12 weeks, no scheduled lighter weeks or weekSets', () => {
     expect(template.weeks).toBe(12);
