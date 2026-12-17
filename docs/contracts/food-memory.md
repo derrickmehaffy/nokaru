@@ -95,14 +95,18 @@ item, and `fix` a "Fix this" row. `date` is the source row's `updatedAt` day (fo
 
 ## 5. Where it runs
 
-Every place the server turns model output into items:
-- `meal-estimate.ts`: typed, voice and offline text, and the correction and restaurant-portion
-  re-estimates (fixed rows are kept by those anyway);
+Every place the server turns model output into a **new** meal's items:
+- `meal-estimate.ts`: typed, voice and offline text, on create;
 - `POST /api/estimate/photo`, meal and receipt modes, after calibration, so the review screen
   already shows the user's numbers before saving. The photo save (`POST /api/meal-entries/photo`)
   keeps the `memory` the review echoes back (the §4 echo rule), and an offline photo meal estimated
   at sync runs the memory as well;
 - the connector's `log_meal` (it goes through the same estimator).
+
+**Not on a re-estimate** (Server, while building): a "Fix this" correction and turning on the
+restaurant portion are the user asking the model to change the numbers. Putting remembered numbers
+back over them would undo the request. A correction re-estimate only marks the rows it changed
+`corrected` (§4), so the next meal of that food remembers the corrected numbers.
 
 Exact paths (label, barcode, recipe, usual, copy, My foods rows) don't estimate, so they don't
 change.
