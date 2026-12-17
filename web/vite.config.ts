@@ -74,8 +74,14 @@ export default defineConfig(({ mode, command }) => {
     enforce: 'post',
   };
 
+  // Token auth (option A) only for local builds. A hosted build (VITE_API_BASE set) is always cookie
+  // auth (option B), and nothing can turn token mode back on for it.
+  const tokenAuth = apiBase === '';
+  if (!tokenAuth && env.NOKARU_TOKEN_AUTH === '1') throw new Error('Token auth is for local builds only; a build with VITE_API_BASE uses the cookie session.');
+
   return {
     base: command === 'build' ? base : '/',
+    define: { __NOKARU_TOKEN_AUTH__: JSON.stringify(tokenAuth) },
     plugins: [react(), csp],
     resolve: {
       alias: {

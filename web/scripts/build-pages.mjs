@@ -94,7 +94,7 @@ for (const f of walk(out).filter((p) => /\.(js|mjs|html)$/.test(p))) {
   if (/serviceWorker/.test(fs.readFileSync(f, 'utf8'))) problems.push(`${path.relative(out, f)}: mentions serviceWorker`);
 }
 try {
-  execFileSync('node', [path.join(here, 'check-bundle.mjs'), path.join(out, appDir)], { stdio: 'inherit' });
+  execFileSync('node', [path.join(here, 'check-bundle.mjs'), path.join(out, appDir), ...(apiBase ? [apiBase] : [])], { stdio: 'inherit' });
 } catch {
   problems.push('check-bundle.mjs failed on the app');
 }

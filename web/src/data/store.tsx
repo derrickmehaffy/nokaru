@@ -12,7 +12,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MeResponse } from '@nokaru/shared/schemas';
-import { api, AuthError, getToken, pullAll, signIn as apiSignIn, signOut as apiSignOut, type Row } from './api';
+import { api, AuthError, mightBeSignedIn, pullAll, signIn as apiSignIn, signOut as apiSignOut, type Row } from './api';
 import { localToday } from './dates';
 
 /** The per-user collections the web reads and writes (all under /api, Bearer, role Member). */
@@ -64,7 +64,7 @@ const SessionCtx = createContext<Session | null>(null);
 
 function SessionProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
-  const [signedIn, setSignedIn] = useState(() => Boolean(getToken()));
+  const [signedIn, setSignedIn] = useState(mightBeSignedIn);
   const [today, setToday] = useState(localToday);
   useEffect(() => {
     const id = window.setInterval(() => setToday(localToday()), 60_000);

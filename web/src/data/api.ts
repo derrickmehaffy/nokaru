@@ -1,19 +1,23 @@
 /**
- * The web app's only way to the server: relative /api paths on the same origin, which the Vite dev or
- * preview server forwards to a LOCAL Strapi (vite.config.ts refuses any other target). Never
- * production.
+ * The web app's only way to the server.
  *
- * Auth is the app's Bearer flow (auth-endpoints.md): sign in with email and password, take the
- * `set-auth-token` header and send it as Bearer (see getToken for where it's kept). A real web app
- * would use an HttpOnly cookie instead (docs/server-proposal.md §3).
+ * Two ways to hold the session (docs/server-proposal.md §3, Security's decision 2026-12-17):
+ * - **Cookie (every hosted build, option B):** the API sets an HttpOnly cookie at sign-in; the app
+ *   never sees a token. Every call is `fetch(API_BASE + path, { credentials: 'include' })` to the
+ *   exact API origin, and every write sends `X-Nokaru-Web: 1` (the browser sets Origin).
+ * - **Token (local development and the LAN preview only, option A):** the app's Bearer flow against a
+ *   local Strapi through the Vite proxy, kept in sessionStorage. It exists only when the build has
+ *   no VITE_API_BASE: `__NOKARU_TOKEN_AUTH__` is a build-time constant (vite.config.ts), so a hosted
+ *   build has none of this code in it, and scripts/check-bundle.mjs proves that.
  */
 
-const TOKEN_KEY = 'nokaru.web.token';
+/** True only in local builds (no VITE_API_BASE). A constant, so the other mode's code is removed. */
+export const TOKEN_AUTH: boolean = __NOKARU_TOKEN_AUTH__;
 
 /**
  * Where the API is. Unset (local development and the LAN preview): relative `/api`, proxied by Vite
- * to a local Strapi. A built bundle for real hosting sets `VITE_API_BASE` (e.g.
- * https://api.nokaru.app) at build time. Only the public URL is in the bundle, never a secret.
+ * to a local Strapi. A hosted build sets `VITE_API_BASE` (e.g. https://api.nokaru.app) at build time.
+ * Only the public URL is in the bundle, never a secret.
  */
 export const API_BASE: string = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ?? '';
 const url = (path: string) => API_BASE + path;
@@ -33,80 +37,86 @@ export class ApiError extends Error {
 
 export class AuthError extends ApiError {}
 
-/**
- * Where the token lives. Local development and the LAN preview (no VITE_API_BASE, a local server and
- * a throwaway @example.test account): sessionStorage, so a reload on the phone keeps you signed in.
- * Any hosted build (VITE_API_BASE set): memory only, until the HttpOnly cookie session in
- * docs/server-proposal.md §3 exists. Script-readable storage is never used against a real server.
- */
-const PERSIST = API_BASE === '';
-let memoryToken: string | null = null;
+/* ---------- token mode (local only; removed from hosted builds) ---------- */
 
-export function getToken(): string | null {
-  if (!PERSIST) return memoryToken;
+const TOKEN_KEY = 'nokaru.web.token';
+const readToken = (): string | null => {
+  if (!__NOKARU_TOKEN_AUTH__) return null;
   try {
     return sessionStorage.getItem(TOKEN_KEY);
   } catch {
-    return memoryToken;
+    return null;
   }
-}
-
-function setToken(t: string | null): void {
-  memoryToken = t;
-  if (!PERSIST) return;
+};
+const writeToken = (t: string | null): void => {
+  if (!__NOKARU_TOKEN_AUTH__) return;
   try {
     if (t) sessionStorage.setItem(TOKEN_KEY, t);
     else sessionStorage.removeItem(TOKEN_KEY);
   } catch {
-    /* private mode: memory only */
+    /* private mode: nothing kept */
   }
-}
+};
 
-/** The prototype only ever signs in to throwaway local accounts. */
+/**
+ * Whether a session might exist when the page loads. Token mode: a token is stored. Cookie mode: the
+ * app can't see the cookie, so it asks the server (`/api/me`) and a 401 means signed out.
+ */
+export const mightBeSignedIn = (): boolean => (__NOKARU_TOKEN_AUTH__ ? readToken() !== null : true);
+
+/** Local builds sign in only to throwaway accounts. */
 export const TEST_EMAIL = /^[^\s@]+@example\.test$/i;
 
+/** The fetch options every call uses, by mode. */
+function init(method: string, headers: Record<string, string>, body?: string): RequestInit {
+  if (method !== 'GET') headers['x-nokaru-web'] = '1';
+  if (__NOKARU_TOKEN_AUTH__) {
+    const t = readToken();
+    if (t) headers.authorization = `Bearer ${t}`;
+    return { method, headers, body, credentials: 'omit' };
+  }
+  // Cookie mode: the HttpOnly session cookie goes to the exact API origin, and nowhere else.
+  return { method, headers, body, credentials: 'include' };
+}
+
 export async function signIn(email: string, password: string): Promise<void> {
-  if (!TEST_EMAIL.test(email.trim())) {
+  if (__NOKARU_TOKEN_AUTH__ && !TEST_EMAIL.test(email.trim())) {
     throw new AuthError('Use an @example.test account on your local server.', 400);
   }
-  const res = await fetch(url('/api/auth/sign-in/email'), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-nokaru-web': '1' },
-    credentials: 'omit',
-    body: JSON.stringify({ email: email.trim(), password }),
-  });
+  const res = await fetch(url('/api/auth/sign-in/email'), init('POST', { 'content-type': 'application/json' }, JSON.stringify({ email: email.trim(), password })));
   if (res.status === 401 || res.status === 403) throw new AuthError('That email and password didn’t match an approved account.', res.status);
   if (res.status === 429) throw new AuthError('Too many tries. Wait a minute, then try again.', 429);
-  if (!res.ok) throw new AuthError(`The local server answered ${res.status}. Is it running?`, res.status);
+  if (!res.ok) throw new AuthError(`The server answered ${res.status}. Is it running?`, res.status);
   const body = (await res.json().catch(() => ({}))) as { twoFactorRedirect?: boolean };
   if (body.twoFactorRedirect) throw new AuthError('This account has two-step sign-in on. The web version doesn’t do that step yet.', 400);
-  const t = res.headers.get('set-auth-token');
-  if (!t) throw new AuthError('Signed in, but the server sent no token.', 500);
-  setToken(t);
+  if (__NOKARU_TOKEN_AUTH__) {
+    const t = res.headers.get('set-auth-token');
+    if (!t) throw new AuthError('Signed in, but the server sent no token.', 500);
+    writeToken(t);
+  }
 }
 
 export async function signOut(): Promise<void> {
-  const t = getToken();
-  setToken(null);
-  if (t) {
-    await fetch(url('/api/auth/sign-out'), { method: 'POST', headers: { authorization: `Bearer ${t}`, 'x-nokaru-web': '1' }, credentials: 'omit' }).catch(() => undefined);
-  }
+  const req = init('POST', {});
+  writeToken(null);
+  await fetch(url('/api/auth/sign-out'), req).catch(() => undefined);
 }
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/** One authenticated call. Throws ApiError (AuthError on 401) with the server's message and code. */
+/** One call to the API. Throws ApiError (AuthError on 401) with the server's message and code. */
 export async function api<T = unknown>(method: Method, path: string, body?: unknown, opts: { auth?: boolean } = {}): Promise<T> {
   const auth = opts.auth ?? true;
-  const t = getToken();
-  if (auth && !t) throw new AuthError('Not signed in.', 401);
+  if (__NOKARU_TOKEN_AUTH__ && auth && !readToken()) throw new AuthError('Not signed in.', 401);
   const headers: Record<string, string> = {};
-  if (auth && t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
-  // Every write says it's the web app (server-proposal.md §3, the CSRF check for cookie sessions).
-  // The browser sets the exact Origin itself; nothing here can change it.
-  if (method !== 'GET') headers['x-nokaru-web'] = '1';
-  const res = await fetch(url(path), { method, headers, credentials: 'omit', body: body === undefined ? undefined : JSON.stringify(body) });
+  const req = init(method, headers, body === undefined ? undefined : JSON.stringify(body));
+  if (!auth) {
+    // Public reads (recipes, app-config) carry no credential in either mode.
+    delete (req.headers as Record<string, string>).authorization;
+    req.credentials = 'omit';
+  }
+  const res = await fetch(url(path), req);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let json: unknown = null;
@@ -119,7 +129,7 @@ export async function api<T = unknown>(method: Method, path: string, body?: unkn
     const err = (json as { error?: { message?: string; details?: { code?: string; issues?: { path: (string | number)[]; message: string }[] } } } | null)?.error;
     const msg = err?.message ?? `${method} ${path} answered ${res.status}`;
     if (res.status === 401) {
-      setToken(null);
+      writeToken(null);
       throw new AuthError('Your session ended. Sign in again.', 401);
     }
     throw new ApiError(msg, res.status, err?.details?.code ?? null, err?.details?.issues ?? []);
@@ -165,4 +175,17 @@ export function errorText(e: unknown): string {
   }
   if (e instanceof TypeError) return 'Can’t reach the server. Check it’s running.';
   return e instanceof Error ? e.message : 'Something went wrong.';
+}
+
+/** A multipart upload (a photo to estimate). Same credentials and errors as `api()`; the browser sets the boundary. */
+export async function apiForm<T = unknown>(path: string, form: FormData): Promise<T> {
+  if (__NOKARU_TOKEN_AUTH__ && !readToken()) throw new AuthError('Not signed in.', 401);
+  const res = await fetch(url(path), { ...init('POST', {}), body: form });
+  const json = (await res.json().catch(() => null)) as { error?: { message?: string; details?: { code?: string } } } | null;
+  if (res.status === 401) {
+    writeToken(null);
+    throw new AuthError('Your session ended. Sign in again.', 401);
+  }
+  if (!res.ok) throw new ApiError(json?.error?.message ?? `The server answered ${res.status}`, res.status, json?.error?.details?.code ?? null);
+  return json as T;
 }

@@ -76,7 +76,10 @@ quantity, but cover the area completely.
 ## Definition of done (check all of it before you report)
 1. `./node_modules/.bin/tsc --noEmit -p .` from `web/` passes with no errors in your files. If
    another area's file breaks the build mid-flight, say so.
-2. This prints OK (axe clean, no overflow, no console or `/api` errors at 390, 820 and 1440 px):
+2. This prints OK (axe clean, no overflow, no console or `/api` errors at 390, 820 and 1440 px).
+   Browser checks run one at a time under their own lock (PM, 2026-12-17; never heavy.lock):
+   `flock /home/dmehaffy/Documents/Lifestyle/.scratch/web-checks.lock …` around the command below
+   and any other puppeteer script. At most one Chromium at a time.
    `set -a; . /home/dmehaffy/Documents/Lifestyle/.scratch/site/seed.env; set +a; SHOTS=/home/dmehaffy/Documents/Lifestyle/.scratch/site/shots/<area> node scripts/check-pages.mjs <your routes…>`.
    Look at the screenshots it saves (Read the PNGs) and fix anything that looks unfinished or
    cramped. The script opens hash routes, so pass paths like `/food` or `/food/2026-12-10`.

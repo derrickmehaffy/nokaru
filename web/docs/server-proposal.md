@@ -152,7 +152,20 @@ For Security to review. Two options, and the prototype runs option A against a l
 
 **Decided by Security (2026-12-17): option B**, the HttpOnly cookie on the API's own host. Option A
 is for local development only: `sessionStorage` (never `localStorage`), and never
-`credentials: 'include'`. Hosted builds of this prototype keep the token in memory until B exists.
+`credentials: 'include'`.
+
+**How the web builds it** (`src/data/api.ts`):
+- **Hosted builds hold no session token in JavaScript at all:** no reading `set-auth-token`, no
+  `Authorization` header and no in-memory token. The HttpOnly cookie is the only credential, sent
+  with `fetch(…, { credentials: 'include' })` to the exact API origin only, with `X-Nokaru-Web: 1`
+  on every write (the browser sets `Origin`).
+- **Token mode (A) is a build-time constant** (`__NOKARU_TOKEN_AUTH__`), true only when the build
+  has no `VITE_API_BASE`. `vite.config.ts` refuses to enable it for a hosted build, so the token
+  code isn't in a hosted bundle at all. `check-bundle.mjs <dir> <API origin>` proves it: no
+  `set-auth-token`, `sessionStorage` or `Bearer`, `credentials: 'include'` only in the API client's
+  chunk, and `connect-src` exactly the API origin.
+- **The cookie path is built against this contract now,** and tested once Server's web-session
+  route exists. A hosted build can't deploy before that.
 Security's full review is with the PM. A pending server change must land before anything is deployed
 at `/web/`, and nothing deploys without Security's GO.
 
