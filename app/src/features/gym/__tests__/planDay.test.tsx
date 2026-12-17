@@ -160,7 +160,7 @@ it('without trainingPlans, Start is the built-in plan, as before', async () => {
 });
 
 it.each(['db-bench', 'barbell-bench-press', 'db-floor-press'])('a day whose lift is a swap or catalogue lift (%s) starts, renders and resumes, with live voice on the server (QA 2 on #855)', async (id) => {
-  // The server announces live commands: a plan session still publishes no snapshot (voice can't read plan lifts yet)
+  // The server announces live commands: a plan session publishes its snapshot, keyed by its own lifts (planVoice.test.ts)
   useAppConfig.setState({ liveCommands: true });
   db.insert(trainingPlans)
     .values({
