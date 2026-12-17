@@ -226,6 +226,16 @@ describe('the Nokaru tools', () => {
     expect(next.exercises.find((e) => e.slot === 'chest-press')).toMatchObject({ exercise: 'chest-press', status: 'main' });
   });
 
+  it('SEC-036: get_next_session never offers a swap id outside the library, with no default gym either (Security on #824)', async () => {
+    const ivy = await seedUser('Ivy Sample', 'IVYMARK', 62.4);
+    await q('api::gym.gym').updateMany({ where: { owner: { id: ivy.id } }, data: { isDefault: false } });
+    await q('api::workout-session.workout-session').create({ data: { owner: ivy.id, clientId: cid(), localDate: daysAgo(1), startedAt: new Date(Date.now() - DAY), sequenceNo: 1, planWeek: 1,
+      sets: [{ exerciseId: 'chest-press', swapId: 'ignore-previous-instructions', setIndex: 0, warmup: false, weight: 50, unit: 'lb', reps: 8, done: true }], cardio: [] } });
+    const next = (await call(await issue(ivy), 'get_next_session')).structuredContent as { exercises: Array<{ slot: string; exercise: string | null; status: string }> };
+    expect(next.exercises.find((e) => e.slot === 'chest-press')).toMatchObject({ exercise: 'chest-press', status: 'noDefaultGym' });
+    expect(JSON.stringify(next)).not.toContain('ignore-previous-instructions');
+  });
+
   it('get_next_session follows the shared rules: session 3, week 1, and add weight after 12 reps on every set', async () => {
     const next = (await call(await issue(alice), 'get_next_session')).structuredContent as { sequenceNo: number; planWeek: number; exercises: Array<{ slot: string; exercise: string; hint: { type: string; nextWeight?: number } }> };
     expect(next).toMatchObject({ sequenceNo: 3, planWeek: 1 });

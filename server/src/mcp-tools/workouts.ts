@@ -268,7 +268,8 @@ export const workoutTools = () => [
       const exercises = SLOTS.map((slot) => {
         // As the app's lastUsedBySlot: the newest set logged in this slot, by the slot it was logged in
         const usedHere = sessions.flatMap((s) => setsOf(s)).find((x) => slotOfSet(x) === slot);
-        const lastUsed = usedHere ? doneId(usedHere) : null;
+        // SEC-036: only a library lift; a swap outside it reads as none (the slot itself without a gym)
+        const lastUsed = usedHere && inLibrary(doneId(usedHere)) ? doneId(usedHere) : null;
         const selection = equipment?.success ? selectExercise({ equipment: equipment.data, slot, lastUsed }) : { exercise: lastUsed ?? slot, status: 'noDefaultGym' as const };
         if (!selection.exercise) return { slot, exercise: null, status: selection.status, requiredSets: null, optionalSets: null, hint: null };
         const exercise = selection.exercise;
