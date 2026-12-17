@@ -12,6 +12,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
 import { nowIso } from '@/data/clock';
+import { useSettings } from '@/state/settings';
 
 export const PROFILE_KEY = 'auth.profile';
 /** kv key of the one coalesced pending profile patch (state/profilePatch.ts owns it). */
@@ -77,6 +78,10 @@ export function setProfile(raw: unknown, opts: { fromServer?: boolean } = {}): v
   }
   const profile = withPending(parsed.data);
   useProfile.setState({ profile });
+  // The theme follows the profile (settings audit 2026-12-17): a read from the server (sign-in, a
+  // refresh) brings the web's choice to the phone. A change still waiting to be sent is on top, so
+  // the phone's own newer choice wins. The device keeps its copy, so the first frame never flashes.
+  if (opts.fromServer && useSettings.getState().themePreference !== profile.theme) useSettings.getState().setThemePreference(profile.theme);
   try {
     if (opts.fromServer) Storage.setItemSync(PROFILE_SERVER_AT_KEY, nowIso());
     Storage.setItemSync(PROFILE_KEY, JSON.stringify(profile));

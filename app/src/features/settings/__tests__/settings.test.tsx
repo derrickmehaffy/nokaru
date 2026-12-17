@@ -37,6 +37,7 @@ import { DEFAULT_SERVER_URL, SERVER_URL_KEY, setServerUrl } from '@/state/server
 import { setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch, PROFILE_PATCH_KEY, queueProfilePatch } from '@/state/profilePatch';
 import { useSession } from '@/state/session';
+import { useNetwork } from '@/state/network';
 import { checkinCopy } from '@/features/checkin/copy';
 import { settingsCopy } from '@/features/settings/copy';
 import { useSettings } from '@/state/settings';
@@ -256,6 +257,58 @@ describe('appearance', () => {
     expect(screen.getByTestId('scheme')).toHaveTextContent('dark');
     await fireEvent.press(screen.getByRole('radio', { name: 'Light' }));
     expect(screen.getByTestId('scheme')).toHaveTextContent('light');
+  });
+});
+
+describe('appearance follows the profile theme (settings audit 2026-12-17)', () => {
+  // A complete synthetic profile (the shared schema needs every field)
+  const FULL = { documentId: 'prof1', updatedAt: '2026-12-01T12:00:00.000Z', heightCm: 180, birthDate: '1990-01-01', formulaBasis: 'average', activityLevel: 'sedentary', startWeightKg: 80, goalWeightKg: 75, startDate: '2026-12-01', calorieTarget: null, proteinTargetG: null, stepsTarget: null, units: 'metric', timezone: 'UTC', theme: 'dark' };
+  const pendingTheme = () => {
+    const raw = Storage.getItemSync(PROFILE_PATCH_KEY);
+    return raw ? ((JSON.parse(raw) as { patch?: { theme?: string } }).patch?.theme ?? null) : null;
+  };
+  afterEach(() => useNetwork.setState({ online: true }));
+
+  it('a pick changes the device at once and queues the profile theme, offline too', async () => {
+    useNetwork.setState({ online: false });
+    setProfile(FULL, { fromServer: true });
+    await render(
+      <ThemeProvider>
+        <AppearancePicker />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: 'Light' }));
+    expect(useSettings.getState().themePreference).toBe('light');
+    expect(useProfile.getState().profile?.theme).toBe('light');
+    expect(pendingTheme()).toBe('light');
+  });
+
+  it('picking the theme the profile already has queues nothing; no profile, nothing either', async () => {
+    useNetwork.setState({ online: false });
+    setProfile(FULL, { fromServer: true });
+    await render(
+      <ThemeProvider>
+        <AppearancePicker />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: 'Dark' }));
+    expect(pendingTheme()).toBeNull();
+    useProfile.setState({ profile: null });
+    await fireEvent.press(screen.getByRole('radio', { name: 'System' }));
+    expect(useSettings.getState().themePreference).toBe('system');
+    expect(pendingTheme()).toBeNull();
+  });
+
+  it("a read from the server brings the web's choice; the phone's own save doesn't, and a waiting change wins", () => {
+    setProfile({ ...FULL, theme: 'light' }, { fromServer: true });
+    expect(useSettings.getState().themePreference).toBe('light');
+    useSettings.setState({ themePreference: 'dark' });
+    setProfile({ ...FULL, theme: 'system' });
+    expect(useSettings.getState().themePreference).toBe('dark');
+    useNetwork.setState({ online: false });
+    queueProfilePatch({ theme: 'dark' });
+    setProfile({ ...FULL, theme: 'light' }, { fromServer: true });
+    expect(useSettings.getState().themePreference).toBe('dark');
   });
 });
 
