@@ -60,9 +60,17 @@ The web calls the same Better Auth routes as the phone, from a web origin:
 - **The answer of a web sign-in** sets the web cookie (§4) and **no** other session cookie, and has
   no `set-auth-token` header and no `token` in the body. Nothing the page's scripts can read
   carries the session.
-- **Two-step** applies exactly as on the phone (`twoFactorRedirect`, then a verify route). The
-  challenge cookie is the one the phone flow already uses; it's short-lived and can't act as a
-  session. Rate limits and lockout are unchanged.
+- **Two-step** applies exactly as on the phone (`auth-endpoints.md`, "Two-step"). The challenge
+  cookie is the one the phone flow already uses; it's short-lived and can't act as a session. Rate
+  limits and lockout are unchanged. The answers, from a web origin with `credentials: 'include'`:
+  - `sign-in/email` with two-step on: `200 { twoFactorRedirect: true, twoFactorMethods: ["totp"] }`
+    and the challenge cookie (10 minutes); no session yet;
+  - `verify-totp { code }` / `verify-backup-code { code }` right: **200** with the user in the body,
+    the web cookie set, and nothing else (no token, no other session cookie);
+  - a wrong code: **401**; more than 5 tries on one challenge: 400
+    `TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE` (sign in again); 10 wrong codes across challenges: **429**
+    `{ code: "ACCOUNT_TEMPORARILY_LOCKED", retryAfter }`, `retryAfter` in whole seconds left;
+  - a wrong password at sign-in: 401; locked out: 403 `ACCOUNT_LOCKED`, as on the phone.
 
 ## 4. The cookie
 
@@ -108,8 +116,15 @@ These answer **403 `WEB_NOT_ALLOWED`** to a web session, on the server, whatever
 - **Data export,** once it exists.
 
 What a web session **may** do: every per-user content route the phone uses (meals, gym, plans,
-weights and the rest), app-config, and `GET /api/auth/get-session`. "Recent changes by Claude" and
-its undo stay allowed: they're the user's data.
+weights and the rest), app-config, and `GET /api/auth/get-session`. Named, since they're close to
+the list above (Site):
+- `PATCH /api/me/profile` (units, targets, theme) and `GET`/`PUT /api/me/food-profile`: the user's
+  own settings, not the account. "Profile changes through `update-user`" means only Better Auth's
+  `POST /api/auth/update-user` (name, image);
+- `POST /api/estimate/photo` and `POST /api/recipes/import`, with their usual caps;
+- "Recent changes by Claude" (`GET /api/me/claude-changes`) and its undo: the user's data.
+
+The web shows Claude access read-only ("done in the phone app"), as it does the account.
 
 ## 7. Tests (with the server PR)
 
