@@ -123,12 +123,18 @@ function stripServer(p: TrainingPlan): TrainingPlanInput {
  * hosted bundle that still contains the mock's key. A local build keeps the mock until the local
  * server has the type.
  */
-const REAL = !__NOKARU_TOKEN_AUTH__;
+const LOCAL = __NOKARU_TOKEN_AUTH__;
+
+/**
+ * Local builds only: whether the local server has the type. Set by the last list call; until the
+ * server answers, a local build uses the mock. A hosted build never reads it (`!LOCAL` is true).
+ */
+let localServerHasPlans = false;
 
 /** Plans are shown only once the server has the type (training-plans.md: gate on a 2xx, not the flag). */
 async function realList(): Promise<TrainingPlan[]> {
   try {
-    return (await pullAll('training-plans')) as unknown as TrainingPlan[];
+    return ((await pullAll('training-plans')) as unknown as TrainingPlan[]).filter((p) => !p.deletedAt);
   } catch (e) {
     if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
       throw new ApiError('Plans need a newer Nokaru server. They’ll appear here once it has them.', e.status, 'plans_unavailable');
@@ -137,21 +143,48 @@ async function realList(): Promise<TrainingPlan[]> {
   }
 }
 
-export const listPlans = (userId: string): Promise<TrainingPlan[]> => (REAL ? realList() : mockListPlans(userId));
+// Each function returns the real call first on a hosted build (`LOCAL` is false at build time), so
+// the bundler drops the mock calls there; check-bundle fails a hosted bundle that still has them.
 
-export const createPlan = async (userId: string, input: Omit<TrainingPlanInput, 'clientId'> & { clientId?: string }): Promise<TrainingPlan> =>
-  REAL ? (await api<{ data: TrainingPlan }>('POST', '/api/training-plans', { data: { ...input, clientId: input.clientId ?? uuid() } })).data : mockCreatePlan(userId, input);
+export async function listPlans(userId: string): Promise<TrainingPlan[]> {
+  if (!LOCAL) return realList();
+  try {
+    const rows = await realList();
+    localServerHasPlans = true;
+    return rows;
+  } catch (e) {
+    if (!(e instanceof ApiError && e.code === 'plans_unavailable')) throw e;
+    localServerHasPlans = false;
+    return mockListPlans(userId);
+  }
+}
 
-export const updatePlan = async (userId: string, documentId: string, patch: Partial<TrainingPlanInput>): Promise<TrainingPlan> =>
-  REAL ? (await api<{ data: TrainingPlan }>('PUT', `/api/training-plans/${documentId}`, { data: patch })).data : mockUpdatePlan(userId, documentId, patch);
+const realCreate = async (input: Omit<TrainingPlanInput, 'clientId'> & { clientId?: string }) =>
+  (await api<{ data: TrainingPlan }>('POST', '/api/training-plans', { data: { ...input, clientId: input.clientId ?? uuid() } })).data;
+const realPut = async (documentId: string, data: Record<string, unknown>) => (await api<{ data: TrainingPlan }>('PUT', `/api/training-plans/${documentId}`, { data })).data;
 
-export const deletePlan = async (userId: string, documentId: string): Promise<void> => {
-  if (REAL) await api('PUT', `/api/training-plans/${documentId}`, { data: { deletedAt: new Date().toISOString() } });
-  else await mockDeletePlan(userId, documentId);
-};
+export async function createPlan(userId: string, input: Omit<TrainingPlanInput, 'clientId'> & { clientId?: string }): Promise<TrainingPlan> {
+  if (!LOCAL) return realCreate(input);
+  return localServerHasPlans ? realCreate(input) : mockCreatePlan(userId, input);
+}
 
-export const restorePlan = async (userId: string, documentId: string): Promise<TrainingPlan> =>
-  REAL ? (await api<{ data: TrainingPlan }>('PUT', `/api/training-plans/${documentId}`, { data: { deletedAt: null } })).data : mockRestorePlan(userId, documentId);
+export async function updatePlan(userId: string, documentId: string, patch: Partial<TrainingPlanInput>): Promise<TrainingPlan> {
+  if (!LOCAL) return realPut(documentId, patch);
+  return localServerHasPlans ? realPut(documentId, patch) : mockUpdatePlan(userId, documentId, patch);
+}
+
+export async function deletePlan(userId: string, documentId: string): Promise<void> {
+  if (!LOCAL || localServerHasPlans) {
+    await realPut(documentId, { deletedAt: new Date().toISOString() });
+    return;
+  }
+  await mockDeletePlan(userId, documentId);
+}
+
+export async function restorePlan(userId: string, documentId: string): Promise<TrainingPlan> {
+  if (!LOCAL) return realPut(documentId, { deletedAt: null });
+  return localServerHasPlans ? realPut(documentId, { deletedAt: null }) : mockRestorePlan(userId, documentId);
+}
 
 /* ---------- hooks ---------- */
 
