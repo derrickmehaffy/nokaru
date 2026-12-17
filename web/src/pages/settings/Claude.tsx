@@ -249,10 +249,13 @@ function ConnectorUrl({ url }: { url: string }) {
       <Button
         icon="copy"
         onClick={() =>
-          void navigator.clipboard?.writeText(url).then(
-            () => toast('Address copied'),
-            () => toast('Couldn’t copy. Select the address instead.'),
-          )
+          // The clipboard API needs a secure context; on plain http it's missing, so say so.
+          navigator.clipboard
+            ? void navigator.clipboard.writeText(url).then(
+                () => toast('Address copied'),
+                () => toast('Couldn’t copy. Select the address instead.'),
+              )
+            : toast('Couldn’t copy. Select the address instead.')
         }
       >
         Copy

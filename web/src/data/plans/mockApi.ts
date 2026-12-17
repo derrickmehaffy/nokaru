@@ -1,5 +1,5 @@
 /**
- * A MOCK of `/api/training-plans` (server-proposal.md §4), kept in this browser's localStorage per
+ * A MOCK of `/api/training-plans` (docs/contracts/training-plans.md, #830), kept in this browser's localStorage per
  * signed-in user. It follows the same rules the server will:
  * - the body is validated with TrainingPlanInput, and errors come back as ApiError with issues;
  * - clientId is unique (a duplicate is a 409), writes bump `revision`, delete is a tombstone;
@@ -12,7 +12,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../api';
 import { useMe, useSession, uuid } from '../store';
-import { MAX_PLANS, TrainingPlanInput, type TrainingPlan } from './contract';
+import { MAX_PLANS, REVISION_FIELDS, TrainingPlanInput, type TrainingPlan } from './contract';
 
 const keyFor = (userId: string) => `nokaru.web.mock.training-plans.${userId}`;
 const latency = () => new Promise((ok) => setTimeout(ok, 120));
@@ -62,7 +62,9 @@ export async function updatePlan(userId: string, documentId: string, patch: Part
   const { clientId: _ignored, ...rest } = patch;
   const merged = check({ ...stripServer(cur), ...rest });
   const now = new Date().toISOString();
-  const contentChanged = JSON.stringify({ ...stripServer(cur), active: false }) !== JSON.stringify({ ...merged, active: false });
+  // #830 §3: only weeks, days, lighterWeeks and weekSets bump the revision, compared after validation.
+  const before = stripServer(cur);
+  const contentChanged = REVISION_FIELDS.some((k) => JSON.stringify(before[k]) !== JSON.stringify(merged[k]));
   const row: TrainingPlan = { ...cur, ...merged, updatedAt: now, revision: cur.revision + (contentChanged ? 1 : 0) };
   save(
     userId,

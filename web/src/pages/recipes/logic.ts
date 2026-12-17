@@ -6,6 +6,7 @@
  * - food-profile ranking: app/src/features/foodProfile/ranking.ts (food-profile.md §5)
  * - today's targets: app/src/features/today/logic.ts `dailyTargets`
  */
+import { uuid } from '../../data/store';
 import {
   CALORIE_FLOOR,
   computeTargets,
@@ -422,7 +423,7 @@ export interface RecipeFields {
 export type FieldKey = 'title' | 'servings' | 'prepMinutes' | 'ingredients' | 'steps' | 'calories' | 'protein';
 export type Draft = Omit<UserRecipeInput, 'clientId'>;
 
-const rowId = () => crypto.randomUUID();
+const rowId = () => uuid();
 export const newIngredient = (qty = '', name = ''): IngredientField => ({ id: rowId(), qty, name });
 export const newStep = (text = ''): StepField => ({ id: rowId(), text });
 

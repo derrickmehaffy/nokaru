@@ -1,6 +1,6 @@
 /**
- * Training plans: the PROPOSED contract (web/docs/server-proposal.md §4), written as the zod schema
- * the server would validate with. This is a mock until Server builds it: the web stores plans in
+ * Training plans: the contract in docs/contracts/training-plans.md (Server's #830, which supersedes
+ * web/docs/server-proposal.md §4), written as the zod schema the server validates with. This is a mock until Server builds it: the web stores plans in
  * localStorage through mockApi.ts, behind the same functions the real API will have
  * (`/api/training-plans`, a per-user collection under sync.md).
  *
@@ -9,6 +9,8 @@
  */
 import { z } from 'zod';
 import { EXERCISE_LIBRARY, isCatalogLift } from '@nokaru/shared/gym/library';
+import { UNSAFE_TEXT } from '@nokaru/shared/schemas';
+import { PLAN_TEMPLATES } from './templates';
 
 /** A short stable key for a day or a lift inside one plan (kept across edits, so sessions can point at it). */
 export const PlanKey = z.string().regex(/^[a-z0-9-]{1,16}$/, 'A key: 1–16 of a-z, 0-9 and -');
@@ -17,6 +19,15 @@ const MAIN_AND_SWAPS = new Set<string>(EXERCISE_LIBRARY.exercises.flatMap((e) =>
 
 /** Any lift the library defines: a main exercise, a swap or a catalogue lift. Never free text. */
 export const isPlanLift = (id: string): boolean => MAIN_AND_SWAPS.has(id) || isCatalogLift(id);
+
+/** User text (plan, day and lift note): trimmed, no control or bidi characters, as user recipes (#830 §2). */
+const userText = (max: number, min = 0) =>
+  z
+    .string()
+    .trim()
+    .min(min)
+    .max(max)
+    .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
 
 export const MAX_PLANS = 20;
 export const MAX_DAYS = 7;
@@ -47,7 +58,7 @@ export const PlanLift = z
     warmup: z.boolean(),
     progression: Progression,
     startWeight: StartWeight.nullable(),
-    note: z.string().trim().max(200).nullable(),
+    note: userText(200).nullable(),
   })
   .refine((l) => l.repMax >= l.repMin, { message: 'The top of the rep range is below the bottom', path: ['repMax'] })
   .refine((l) => l.sets + l.optionalSets <= MAX_SETS_PER_LIFT, { message: `At most ${MAX_SETS_PER_LIFT} sets`, path: ['optionalSets'] });
@@ -56,7 +67,7 @@ export type PlanLift = z.infer<typeof PlanLift>;
 export const PlanDay = z
   .object({
     key: PlanKey,
-    name: z.string().trim().min(1).max(40),
+    name: userText(40, 1),
     lifts: z.array(PlanLift).min(1).max(MAX_LIFTS_PER_DAY),
     warmupMin: z.int().min(0).max(30),
     finisherMin: z.int().min(0).max(60),
@@ -73,7 +84,7 @@ export const PlanSource = z.enum(['scratch', 'template', 'copy']);
 export const TrainingPlanInput = z
   .object({
     clientId: z.uuid({ version: 'v4' }),
-    name: z.string().trim().min(1).max(60),
+    name: userText(60, 1),
     source: PlanSource,
     /** The template it started from (`source: "template"`), else null. */
     templateId: z.string().max(64).nullable(),
@@ -91,8 +102,17 @@ export const TrainingPlanInput = z
   .refine((p) => new Set(p.days.map((d) => d.key)).size === p.days.length, { message: 'Two days share a key', path: ['days'] })
   .refine((p) => new Set(p.days.flatMap((d) => d.lifts.map((l) => l.key))).size === p.days.flatMap((d) => d.lifts).length, { message: 'Two lifts share a key', path: ['days'] })
   .refine((p) => p.weekdays === null || p.weekdays.length === p.days.length, { message: 'One weekday per day', path: ['weekdays'] })
-  .refine((p) => p.lighterWeeks.every((w) => w <= p.weeks), { message: 'A lighter week is past the end of the plan', path: ['lighterWeeks'] });
+  .refine((p) => p.lighterWeeks.every((w) => w <= p.weeks), { message: 'A lighter week is past the end of the plan', path: ['lighterWeeks'] })
+  .refine((p) => new Set(p.lighterWeeks).size === p.lighterWeeks.length, { message: 'A lighter week is listed twice', path: ['lighterWeeks'] })
+  .refine((p) => new Set(p.weekSets.map((w) => w.fromWeek)).size === p.weekSets.length, { message: 'Two ramp steps start the same week', path: ['weekSets'] })
+  .refine((p) => (p.source === 'template' ? PLAN_TEMPLATES.some((t) => t.id === p.templateId) : p.templateId === null), {
+    message: 'A template plan names its template; other plans have none',
+    path: ['templateId'],
+  });
 export type TrainingPlanInput = z.infer<typeof TrainingPlanInput>;
+
+/** The fields whose change bumps `revision` (#830 §3): what a session holds. Name, weekdays and active don't. */
+export const REVISION_FIELDS = ['weeks', 'days', 'lighterWeeks', 'weekSets'] as const;
 
 /** As stored: the input plus the synced fields and the server's revision counter. */
 export interface TrainingPlan extends TrainingPlanInput {
@@ -124,7 +144,10 @@ export function setsInWeek(plan: Pick<TrainingPlanInput, 'weekSets' | 'lighterWe
   return { required, optional: Math.min(optional, MAX_SETS_PER_LIFT - required) };
 }
 
-/** Which day and week come next: one pass through `days` is a week. Sessions are this plan's, oldest first. */
+/**
+ * Which day and week come next: one pass through `days` is a week. `doneOnPlan` counts this plan's
+ * live sessions that have at least one done working set (#830 §5: empty sessions don't advance it).
+ */
 export function nextPlanDay(plan: Pick<TrainingPlanInput, 'days' | 'weeks'>, doneOnPlan: number): { week: number; dayIndex: number; beyondPlan: boolean } {
   const per = plan.days.length;
   const week = Math.floor(doneOnPlan / per) + 1;

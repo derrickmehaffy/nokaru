@@ -39,6 +39,8 @@ const RULES = [
   [/serviceWorker/, 'service worker'],
   [/\beval\s*\(|new Function\s*\(/, 'eval / new Function'],
   [/localStorage\.(setItem|getItem)\([^)]*token/i, 'token in localStorage'],
+  // Secure-context only: undefined on the http LAN preview. Use uuid() from data/store.tsx.
+  [/crypto\.randomUUID\s*\(/, 'crypto.randomUUID (use uuid() from data/store)'],
 ];
 // href/src set from an expression: allowed only for a fixed same-origin path or a hash link.
 const URL_ATTR = /\b(href|src)=\{([^}]*)\}/g;
@@ -49,7 +51,10 @@ for (const f of walk(src).filter((p) => /\.(ts|tsx)$/.test(p))) {
   lines.forEach((line, i) => {
     if (/\/\/\s*safe-url:/.test(line)) return;
     const where = `${path.relative(path.resolve(here, '..'), f)}:${i + 1}`;
-    for (const [re, what] of RULES) if (re.test(line) && !/^\s*(\*|\/\/)/.test(line)) problems.push(`${where}: ${what}`);
+    for (const [re, what] of RULES) {
+      if (what.startsWith('crypto.randomUUID') && path.relative(src, f) === path.join('data', 'store.tsx')) continue;
+      if (re.test(line) && !/^\s*(\*|\/\/)/.test(line)) problems.push(`${where}: ${what}`);
+    }
     if (/credentials:\s*['"]include['"]/.test(line) && !/^\s*(\*|\/\/)/.test(line) && path.relative(src, f) !== path.join('data', 'api.ts')) problems.push(`${where}: credentials: 'include' outside the API client`);
     for (const m of line.matchAll(URL_ATTR)) if (!SAFE_URL.test(m[2])) problems.push(`${where}: ${m[1]} set from an expression (${m[2].trim().slice(0, 60)})`);
   });
