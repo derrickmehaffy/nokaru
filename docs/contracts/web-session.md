@@ -18,14 +18,18 @@ the API must answer on a custom domain under `nokaru.app` (for example `api.noka
 `*.strapiapp.com` host the cookie would be cross-site, and browsers drop it. Until that domain
 exists, `/web/` can't deploy; the server change itself is safe to ship before it.
 
+Because every host under `nokaru.app` is same-site with the API, **no `nokaru.app` subdomain may
+serve user-supplied content** (Security). A page there could send the cookie along.
+
 ## 1. Web origins
 
 - **`WEB_ORIGINS` = `['https://nokaru.app']`**, a constant in `server/src/lib/site.ts` next to
   `SITE_ORIGIN`. It's not an environment variable: there's nothing to switch on at deploy.
 - A web origin is trusted **only** for the routes in §3 and §5. It doesn't join `TRUSTED_ORIGINS`,
   so it gets no say over the phone's or the connector page's cookies.
-- **CORS:** the web origins are allowed with credentials, and `X-Nokaru-Web` joins the allowed
-  request headers. `set-auth-token` is **not** exposed to a web origin.
+- **CORS:** the web origins are allowed with credentials, each by exact match, answered with
+  `Access-Control-Allow-Origin: <that origin>` and `Vary: Origin` (never `*`). `X-Nokaru-Web` joins
+  the allowed request headers. `set-auth-token` is **not** exposed to a web origin.
 
 ## 2. The session
 
@@ -43,13 +47,15 @@ exists, `/web/` can't deploy; the server change itself is safe to ship before it
   - **7 days at most** from `createdAt`, whatever the use.
 
   An ended web session is revoked (its row deleted) and answers 401, and its cookie is cleared.
-- **The rules follow the session, not how it's carried** (QA 3). The lifetimes and §6 are checked
-  on the session row, on every route that resolves one (`get-session` included). So a web
-  session's token, if it ever reached a client as a Bearer, still gets 403 `WEB_NOT_ALLOWED` on a §6
-  route and still ends after 12 h idle or 7 days.
+- **The rules follow the session, not how it's carried** (QA 3, Security). The lifetimes and §6 are
+  checked on the session row, on every route that resolves one (`get-session` included).
+- **A web session is usable only through the web cookie.** Its token sent as a Bearer (it should
+  never reach a client, §3) answers **401**, on every route. So no credential can carry a web
+  session past §5 and §6.
 - **Listed in the app** (`GET /api/me/sessions`) with `kind: 'web'` and `device` as
   `Web · <browser>` (for example `Web · Firefox on Linux`). It can be revoked from the app like any
-  other. The list gains `kind` for every item.
+  other. The list gains `kind` for every item. The browser part of the label comes from the
+  user agent, cut to 40 characters, printable ASCII only.
 
 ## 3. Signing in and out from the web
 
@@ -64,9 +70,11 @@ The web calls the same Better Auth routes as the phone, from a web origin:
 | `GET /api/auth/get-session` | allowed: answers the web session |
 | any other `/api/auth/*` | **403 `WEB_NOT_ALLOWED`** |
 
-- **The answer of a web sign-in** sets the web cookie (§4) and **no** other session cookie, and has
-  no `set-auth-token` header and no `token` in the body. Nothing the page's scripts can read
-  carries the session.
+- **No answer to a web session carries its token** (Security). The answers of a web sign-in and of a
+  web two-step verify set the web cookie (§4) and **no** other session cookie, and have no
+  `set-auth-token` header and no `token` in the body. `get-session` for a web session answers the
+  user and the session **without `session.token`** (and without `set-auth-token`). Nothing the
+  page's scripts can read carries the session.
 - **A two-step challenge keeps the kind it was started with** (QA 3): the challenge records whether
   `sign-in/email` came from a web origin. A verify must come from the same kind of origin: a
   challenge started from the web and verified with no `Origin` (or the server's own), or started
@@ -86,13 +94,16 @@ The web calls the same Better Auth routes as the phone, from a web origin:
 
 ## 4. The cookie
 
-- **Name `__Host-nokaru.web`**: `Secure; HttpOnly; SameSite=Lax; Path=/`, no `Domain`, so it's
-  host-only and the `__Host-` prefix makes the browser refuse any other form. (`__Host-` requires
+- **Name `__Host-nokaru.web`**: `Secure; HttpOnly; SameSite=Strict; Path=/`, no `Domain`, so it's
+  host-only and the `__Host-` prefix makes the browser refuse any other form. `Strict` (Security):
+  `nokaru.app` and the API host are same-site, so the web's own `fetch` sends it, and no
+  cross-site navigation ever does. (`__Host-` requires
   `Path=/`; the server reads it only under `/api`.) Its value is the session token, signed.
 - **Max-Age** is the time left to the 7-day limit. The 12-hour idle limit is the server's, not the
   cookie's.
-- It's a name nothing else reads: Better Auth's own routes, the connector's authorize and consent
-  pages, and the phone never see it as a session.
+- **Only the content API (§5), `get-session` and sign-out read it.** Better Auth's other routes,
+  `/mcp`, the connector's OAuth authorize, consent and token routes, and the Strapi admin ignore it:
+  to them a request with only the web cookie is signed out.
 - **Sign-out** (`POST /api/auth/sign-out` with the web cookie) follows the write rules of §5: it
   needs `X-Nokaru-Web: 1` and a web `Origin`, or 403 and nothing is revoked. It deletes the session row and answers
   `Set-Cookie: __Host-nokaru.web=; Max-Age=0; …`. A web cookie for a session that's already gone
@@ -112,16 +123,19 @@ On the content API (the end-users strategy), in this order:
      `ORIGIN_NOT_TRUSTED`. (Strapi parses form bodies, so the header is what stops a cross-site
      form.)
    - **reads:** with an `Origin`, it must be in `WEB_ORIGINS`, or 403 `ORIGIN_NOT_TRUSTED`.
-   `SameSite=Lax` sends the cookie on a cross-site top-level `GET`, and a read without `Origin`
-   passes. That's safe only while **no `GET` under `/api` changes anything**: a review of any new
-   route checks it.
+   A read without `Origin` passes. With `SameSite=Strict` no cross-site request carries the cookie,
+   but the rule stands on its own: **no `GET` under `/api` changes anything**, and a review of any
+   new route checks it.
 3. **Better Auth's own session cookie** (the connector's authorize-page cookie) from a web origin:
    **403 `ORIGIN_NOT_TRUSTED`**, so that cookie never acts for `/web/`. Its other rules are
    unchanged.
 
 ## 6. App-only actions: refused for a web session
 
-These answer **403 `WEB_NOT_ALLOWED`** to a web session, on the server, whatever the web shows:
+**`/api/auth/*` and `/api/me/*` are deny by default for a web session** (Security): only the routes
+named as allowed (§3, and "may" below) answer it; every other one, including any added later,
+answers **403 `WEB_NOT_ALLOWED`**. A guard test lists every route under both prefixes and fails on
+one that's in neither list. The refused ones today:
 
 - **Account:** password, email, two-step (enable, disable, backup codes), profile changes through
   `update-user`, and `DELETE /api/me` (account deletion).
@@ -142,7 +156,8 @@ the list above (Site):
 - `POST /api/estimate/photo` and `POST /api/recipes/import`, with their usual caps;
 - "Recent changes by Claude" (`GET /api/me/claude-changes`) and its undo: the user's data.
 
-The web shows Claude access read-only ("done in the phone app"), as it does the account.
+The web shows **no Claude access data**: it calls none of those routes and says the setting is in
+the phone app, as it does for the account (Security: Claude access stays app-only).
 
 ## 7. Tests (with the server PR)
 
@@ -170,7 +185,6 @@ Each item above, through the HTTP API:
 - exact origins: each origin §2 names as not a web origin makes no `web` session on sign-in, and a
   write with it is 403;
 - a validly signed web cookie for an `app` session (made by a test helper): 401, cleared;
-- a web session's token sent as a Bearer: 403 `WEB_NOT_ALLOWED` on a §6 route;
 - two-step mixes: a web challenge verified with no `Origin`, and a phone challenge verified from
   the web origin, each 403 with no session;
 - the positive paths: a web session with the header and `Origin` creates and updates a meal and
@@ -178,7 +192,15 @@ Each item above, through the HTTP API:
 - lifetimes on `get-session` too: after the idle and the 7-day limits it's 401, the cookie is
   cleared and the row is gone; the sign-in cookie's `Max-Age` is at most 7 days and shrinks with
   the session's age;
-- sign-out without the header or with another `Origin`: 403, the session still live.
+- sign-out without the header or with another `Origin`: 403, the session still live;
+- no token reaches the web: the sign-in, verify and `get-session` answers for a web session carry no
+  `token`, no `session.token` and no `set-auth-token`;
+- a web session's token as a Bearer: 401 on a content route, a §6 route and `get-session`;
+- the deny-by-default guard: every route under `/api/auth` and `/api/me` is classified, and an
+  unclassified one fails the test;
+- the cookie is `SameSite=Strict`; a request with only the web cookie is signed out on `/mcp`, the
+  OAuth authorize and consent routes, and the admin;
+- CORS answers `Vary: Origin`; the device label is cut to 40 printable characters.
 
 ## 8. For the app (App 1)
 
