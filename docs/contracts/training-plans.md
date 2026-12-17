@@ -302,7 +302,10 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
     workout is open (that is presence, gym write on the main connector). Its description says that a
     workout already open on the phone keeps its own sets.
 - **No plan writes on the connector** in this build. Later ones are gym write, with the same labelling.
-- **Voice** (live tools): a short addendum to mcp-voice-control.md in PR 4.
+- **Voice** (live tools): the addendum is in mcp-voice-control.md §2. The live snapshot gains an
+  optional `customPlan: true`, and `LIVE_MAX_EXERCISES` goes to 22 (14 day lifts + 8 added). Both
+  ship in PR 3 with the flag, since the phone needs them to run a custom plan; `add_lift`'s change
+  is PR 4.
   - `skip_lift` and `end_workout` count a custom plan's lifts as its plan lifts.
   - `add_lift` refuses a lift already in the day.
   - User text is never spoken as an instruction: names are read as names.

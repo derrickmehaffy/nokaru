@@ -63,6 +63,17 @@ Two existing bounds change, and both changes are backward compatible:
 
 Today the snapshot lists only the plan slots. With `accepts` set, the app lists added lifts too, in `exercises` and `queue` (App 1, after #775).
 
+**Training plans** ([`training-plans.md`](training-plans.md) §8, server PR 3, additive):
+- `customPlan`: `true`, optional. The session runs a custom plan, so its plan lifts are the day's,
+  not the built-in slots. Only an app that saw `trainingPlans` sends it.
+- **`LIVE_MAX_EXERCISES` goes from 14 to 22:** a custom plan's largest day (14 lifts) plus 8 added.
+  An older app still cuts at 14, which stays valid.
+- In a `customPlan` session:
+  - `skip_lift` and `end_workout` count the day's lifts as plan lifts: every `exercises[]` entry
+    without `added`, as today;
+  - `add_lift` refuses a lift already in the session (snapshot or pending), as today, but not a
+    built-in slot id that isn't in today's day (server PR 4).
+
 ## 3. `start_workout`: a start request
 
 The server has no push channel, and there's no open session to send a command to. So "start" is a request the phone picks up the next time it's opened. A start by voice must never skip the readiness check, the stop signs or the gym choice.
