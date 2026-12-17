@@ -12,6 +12,7 @@
  * It never changes afterwards.
  */
 import type { BetterAuthPlugin } from 'better-auth';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 
 import { PLUGIN_PATH } from '../plugins/end-users-mcp/server/config';
 
@@ -30,8 +31,75 @@ export const kindOfRequest = (): SessionKind => {
   return 'app';
 };
 
+export const WEB_IDLE_MS = 12 * 60 * 60 * 1000;
+export const WEB_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** A web session's lifetimes (§2): 12 hours idle, 7 days at most. */
+export const webSessionLive = (row: { createdAt: string | Date; lastActiveAt?: string | Date | null }, now = Date.now()): boolean => {
+  const created = new Date(row.createdAt).getTime();
+  const active = row.lastActiveAt ? new Date(row.lastActiveAt).getTime() : created;
+  return now - created < WEB_MAX_MS && now - active < WEB_IDLE_MS;
+};
+
+type Strapiish = { db: { query(uid: string): { findOne(q: unknown): Promise<unknown>; delete(q: unknown): Promise<unknown> } }; requestContext?: { get?: () => unknown } };
+const strapiOf = () => (globalThis as { strapi?: Strapiish }).strapi;
+
+/** The raw session tokens a request carries: the Bearer, and every Better Auth session-token cookie. */
+const carriedTokens = (headers: Headers | undefined): string[] => {
+  if (!headers) return [];
+  const out: string[] = [];
+  const auth = (headers.get('authorization') ?? '').trim().split(/\s+/);
+  if (auth.length === 2 && auth[0].toLowerCase() === 'bearer') out.push(auth[1]);
+  for (const part of (headers.get('cookie') ?? '').split(';')) {
+    const at = part.indexOf('=');
+    if (at > 0 && /(^|\.)session_token$/.test(part.slice(0, at).trim())) out.push(part.slice(at + 1).trim());
+  }
+  return out
+    .map((v) => {
+      try {
+        return decodeURIComponent(v).split('.')[0];
+      } catch {
+        return '';
+      }
+    })
+    .filter((t) => t !== '');
+};
+
 export const webSessionFields = (): BetterAuthPlugin => ({
   id: 'nokaru-web-session',
+  hooks: {
+    before: [
+      {
+        // §2, a backstop for Better Auth's own endpoints, and for the engine's session lookup, which
+        // goes through them (Security on #856): a web session's token on any carrier is refused unless
+        // the web-session middleware marked the request as the web path, and an expired one is
+        // revoked first, wherever it's sent. Fails closed: no request context is no mark
+        matcher: () => true,
+        handler: createAuthMiddleware(async (ctx) => {
+          const tokens = carriedTokens(ctx.headers);
+          if (tokens.length === 0) return;
+          const strapi = strapiOf();
+          if (!strapi) throw APIError.from('UNAUTHORIZED', { code: 'UNAUTHORIZED', message: 'Not signed in' });
+          const state = (strapi.requestContext?.get?.() as { state?: Record<string, unknown> } | undefined)?.state;
+          const onWebPath = state?.nokaruWeb === true || state?.nokaruWebSession === true;
+          for (const token of tokens) {
+            const row = (await strapi.db.query(SESSION_UID).findOne({ where: { token }, select: ['id', 'kind', 'createdAt', 'lastActiveAt'] })) as {
+              id: number;
+              kind?: string | null;
+              createdAt: string | Date;
+              lastActiveAt?: string | Date | null;
+            } | null;
+            if (row?.kind !== 'web') continue;
+            if (!webSessionLive(row)) {
+              await strapi.db.query(SESSION_UID).delete({ where: { id: row.id } });
+              throw APIError.from('UNAUTHORIZED', { code: 'UNAUTHORIZED', message: 'Not signed in' });
+            }
+            if (!onWebPath) throw APIError.from('UNAUTHORIZED', { code: 'UNAUTHORIZED', message: 'Not signed in' });
+          }
+        }),
+      },
+    ],
+  },
   schema: {
     session: {
       fields: {

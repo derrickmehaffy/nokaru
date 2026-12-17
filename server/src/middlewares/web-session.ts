@@ -124,6 +124,10 @@ const rawToken = (signed: string): string | null => {
   return dot > 0 ? decoded.slice(0, dot) : null;
 };
 
+/** Every Better Auth session-token cookie the request carries (`strapi.session_token`, `__Secure-…`). */
+export const sessionTokenCookies = (cookies: Map<string, string>): string[] =>
+  [...cookies.entries()].filter(([name]) => /(^|\.)session_token$/.test(name)).map(([, v]) => v);
+
 const bearerOf = (ctx: Ctx): string | null => {
   const parts = (header(ctx, 'authorization') ?? '').trim().split(/\s+/);
   return parts.length === 2 && parts[0].toLowerCase() === 'bearer' ? parts[1] : null;
@@ -209,6 +213,8 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
       return refuse(ctx, 401, 'UNAUTHORIZED', 'Not signed in', true);
     }
 
+    // The web path: the session-lookup backstop lets a web session through only with this mark
+    ctx.state.nokaruWeb = true;
     if (path === '/api/auth/sign-out') {
       const live = signed ? await sessionOf(signed) : null;
       if (live && live.row && kindOf(live.row) === 'web') await engine().revokeSession(live.userId, live.id);
@@ -331,6 +337,14 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const fromWeb = isWebOrigin(originHeader);
     const isAuth = path.startsWith('/api/auth/');
 
+    // §2: a web session counts only as __Host-nokaru.web through this middleware. Its token on any
+    // other carrier (a Bearer, or Better Auth's own session cookie under any prefix) is 401 on every
+    // /api route, /api/auth and the connector included (QA 3 and Security on #856)
+    const bearer = bearerOf(ctx);
+    for (const carried of [...(bearer ? [bearer] : []), ...sessionTokenCookies(cookies)]) {
+      if ((await bearerKind(carried)) === 'web') return refuse(ctx, 401, 'UNAUTHORIZED', 'Not signed in', isAuth || path.startsWith(`${PLUGIN_PATH}/`));
+    }
+
     // The connector's routes never read the web cookie (§4)
     if (path.startsWith(`${PLUGIN_PATH}/`)) {
       if (signed !== undefined) {
@@ -342,13 +356,6 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     }
 
     if (isAuth && fromWeb) return webAuth(ctx, path, cookies, next);
-
-    // A web session as a Bearer, anywhere and whatever cookie rides along: 401 (§2). This middleware
-    // adds its own Bearer only after the cookie's checks, so it never takes one from a client
-    const bearer = bearerOf(ctx);
-    if (bearer && (await bearerKind(bearer)) === 'web') {
-      return refuse(ctx, 401, 'UNAUTHORIZED', 'Not signed in', isAuth);
-    }
 
     if (isAuth) {
       // Not from the web: a two-step challenge the web started can't be finished here (§3)
@@ -379,6 +386,8 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     } else if (!fromWeb || header(ctx, 'x-nokaru-web') !== '1') {
       return refuse(ctx, 403, 'ORIGIN_NOT_TRUSTED', 'Origin not trusted', false);
     }
+    // Past CSRF: the web path. The session-lookup backstop lets a web session through only with this mark
+    ctx.state.nokaruWebSession = true;
     const live = await liveWeb(signed);
     if (!live) {
       ctx.append('Set-Cookie', clearCookie(WEB_COOKIE));
@@ -401,7 +410,6 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const kept = cookieHeaderWithout(header(ctx, 'cookie'), (n) => isWebCookieName(n) || isSessionCookieName(n));
     if (kept) ctx.request.headers.cookie = kept;
     else delete ctx.request.headers.cookie;
-    ctx.state.nokaruWebSession = true;
     return next();
   };
 };

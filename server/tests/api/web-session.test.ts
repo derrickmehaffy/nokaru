@@ -210,6 +210,46 @@ describe('the content API with the web cookie', () => {
   });
 });
 
+describe('a web session on another carrier (QA 3 and Security on #856)', () => {
+  const COOKIE_NAMES = ['strapi.session_token', '__Secure-strapi.session_token'];
+
+  it('as Better Auth’s session cookie, under either name: 401 on /api/me/sessions, content, get-session, change-password, update-user and the connector', async () => {
+    for (const name of COOKIE_NAMES) {
+      const { user, cookie } = await webUser();
+      const as = <R extends { set(k: string, v: string): R }>(r: R): R => r.set('Cookie', `${name}=${cookie}`);
+      expect([name, (await as(request().get('/api/me/sessions'))).status]).toEqual([name, 401]);
+      expect([name, (await as(request().get(meal.path))).status]).toEqual([name, 401]);
+      expect([name, (await as(request().post(meal.path)).set('Origin', serverOrigin()).send({ data: meal.input() })).status]).toEqual([name, 401]);
+      expect([name, (await as(request().get('/api/auth/get-session'))).status]).toEqual([name, 401]);
+      expect([name, (await as(request().post('/api/auth/change-password')).set('Origin', serverOrigin()).send({ currentPassword: TEST_PASSWORD, newPassword: 'another-horse-battery-2' })).status]).toEqual([name, 401]);
+      expect([name, (await as(request().post('/api/auth/update-user')).set('Origin', serverOrigin()).send({ name: 'X' })).status]).toEqual([name, 401]);
+      expect([name, (await as(request().get('/api/fitness/authorize'))).status]).toEqual([name, 401]);
+      // Nothing changed: the password still signs in
+      expect((await request().post('/api/auth/sign-in/email').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
+    }
+  });
+
+  it('after 12 hours idle, on Better Auth’s cookie too: 401 and the row is gone', async () => {
+    const { cookie } = await webUser();
+    await getStrapi().db.query(SESSION).update({ where: { token: decodeURIComponent(cookie).split('.')[0] }, data: { lastActiveAt: new Date(Date.now() - 13 * 3600 * 1000) } });
+    expect((await request().get(meal.path).set('Cookie', `strapi.session_token=${cookie}`)).status).toBe(401);
+  });
+
+  it('the backstop: the engine’s session lookup refuses a web session outside the web path (no request context)', async () => {
+    const { cookie } = await webUser();
+    const engine = getStrapi().plugin('end-users').service('engine').get() as { lookupSession(h: Headers): Promise<{ session: unknown }> };
+    expect((await engine.lookupSession(new Headers({ authorization: `Bearer ${cookie}` }))).session).toBeNull();
+    // An app session is untouched
+    const app = await createUser({ role: 'Member' });
+    expect((await engine.lookupSession(new Headers({ authorization: `Bearer ${app.token}` }))).session).not.toBeNull();
+    // An expired web session is revoked by the lookup itself
+    const old = await webUser();
+    await getStrapi().db.query(SESSION).update({ where: { token: decodeURIComponent(old.cookie).split('.')[0] }, data: { lastActiveAt: new Date(Date.now() - 13 * 3600 * 1000) } });
+    await engine.lookupSession(new Headers({ authorization: `Bearer ${old.cookie}` }));
+    expect(await rowOfSigned(old.cookie)).toBeNull();
+  });
+});
+
 describe('app-only routes are refused for a web session (deny by default)', () => {
   const REFUSED: Array<[string, string]> = [
     ['GET', '/api/me/sessions'],
