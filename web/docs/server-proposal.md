@@ -76,7 +76,7 @@ the marketing site, with hash routes after it. The base stays build-time config 
 | CORS origin to allow | `https://nokaru.app` | `https://app.nokaru.app` |
 | Links from the home page | relative (`/web/`) | absolute |
 | Risk today | low: the marketing site is static, with no third-party script and a strict CSP | lowest |
-| What the API trusts | **changes the premise:** the production API already trusts `https://nokaru.app` as an origin *because* no script runs there (`site/scripts/check-static.mjs` fails the build otherwise). An app at `/web/` runs script on that origin, so Security must re-review that trust (e.g. trust only the API calls the app makes, or move the app) | keeps the premise: the marketing origin stays script-free, and only the app's own origin is added |
+| Server change | **pending server change** (Security's review, with the PM) before anything is deployed here | not needed |
 
 ### Content Security Policy for the app
 
@@ -153,8 +153,8 @@ For Security to review. Two options, and the prototype runs option A against a l
 **Decided by Security (2026-12-17): option B**, the HttpOnly cookie on the API's own host. Option A
 is for local development only: `sessionStorage` (never `localStorage`), and never
 `credentials: 'include'`. Hosted builds of this prototype keep the token in memory until B exists.
-Security's full review (private; it describes how production trusts origins) is with the PM, including
-a server prerequisite that must land before anything is deployed at `/web/`.
+Security's full review is with the PM. A pending server change must land before anything is deployed
+at `/web/`, and nothing deploys without Security's GO.
 
 ### Web-side hardening (done on `web/app`)
 
@@ -172,7 +172,7 @@ a server prerequisite that must land before anything is deployed at `/web/`.
 
 ### The Pages pipeline is now part of the trust boundary
 
-Anyone who can deploy Pages can run script on an origin the API trusts. Before `/web/` deploys:
+Anyone who can deploy Pages can run script on the app's origin. Before `/web/` deploys:
 - deploy only from `main`, through a workflow with SHA-pinned actions;
 - use a protected `github-pages` environment;
 - the owner verifies `nokaru.app` as a domain on the GitHub account (Settings › Pages), so a
@@ -345,5 +345,5 @@ stored. A test pins that every template parses as `TrainingPlanInput`.
   keyset rules, so one day or week can be read without a full pull.
 - **A dev-only `npm run user:seed -- <email>`** that signs up, verifies and approves an
   `@example.test` account in one step, refused outside development.
-- **`docs/dev-environment.md`:** the local server trusts `http://localhost:<port>` as its origin,
+- **`docs/dev-environment.md`:** the local server accepts `http://localhost:<port>` as its origin,
   not `http://127.0.0.1:<port>`.

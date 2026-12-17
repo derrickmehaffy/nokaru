@@ -71,7 +71,7 @@ export async function signIn(email: string, password: string): Promise<void> {
   }
   const res = await fetch(url('/api/auth/sign-in/email'), {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-nokaru-web': '1' },
     credentials: 'omit',
     body: JSON.stringify({ email: email.trim(), password }),
   });
@@ -89,7 +89,7 @@ export async function signOut(): Promise<void> {
   const t = getToken();
   setToken(null);
   if (t) {
-    await fetch(url('/api/auth/sign-out'), { method: 'POST', headers: { authorization: `Bearer ${t}` }, credentials: 'omit' }).catch(() => undefined);
+    await fetch(url('/api/auth/sign-out'), { method: 'POST', headers: { authorization: `Bearer ${t}`, 'x-nokaru-web': '1' }, credentials: 'omit' }).catch(() => undefined);
   }
 }
 
@@ -103,6 +103,9 @@ export async function api<T = unknown>(method: Method, path: string, body?: unkn
   const headers: Record<string, string> = {};
   if (auth && t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
+  // Every write says it's the web app (server-proposal.md §3, the CSRF check for cookie sessions).
+  // The browser sets the exact Origin itself; nothing here can change it.
+  if (method !== 'GET') headers['x-nokaru-web'] = '1';
   const res = await fetch(url(path), { method, headers, credentials: 'omit', body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 204) return undefined as T;
   const text = await res.text();
