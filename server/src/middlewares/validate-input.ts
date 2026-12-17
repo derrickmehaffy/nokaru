@@ -536,9 +536,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
         if (stored) failIssues(activityIssues({ ...stored, ...kept }));
       }
-      // training-plans.md §2: the whole-plan rules on the plan as it will be stored, so a PUT of one
-      // field (templateId, weeks) can't break the pair, the keys or the day cap
-      if (config.uid === PLAN && PLAN_RULE_FIELDS.some((key) => sent.has(key))) {
+      // training-plans.md §2: the whole-plan rules on the plan as it will be stored, on every PUT
+      // (Security on #833), so a PUT of one field (templateId, weeks) can't break the pair, the keys
+      // or the day cap
+      if (config.uid === PLAN) {
         const stored = await ownRow(ctx, [...PLAN_RULE_FIELDS]);
         if (stored) checkPlan({ ...stored, ...kept });
       }

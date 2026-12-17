@@ -204,7 +204,7 @@ export const TrainingPlanPatch = PlanFields.omit({ clientId: true }).partial();
  * check takes (its update is `.partial()`, which a refined schema can't do), running `planIssues`
  * itself on a create and on a PUT merged with the stored row.
  */
-export const TrainingPlanFieldsSchema = PlanFields;
+export const TrainingPlanFieldsSchema = PlanCreateFields;
 
 /** A stored plan, as the server answers it. */
 export const TrainingPlan = PlanCreateFields.extend({

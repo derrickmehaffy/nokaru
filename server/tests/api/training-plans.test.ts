@@ -99,8 +99,8 @@ describe('refused (400), naming the field, never the value', () => {
       expect(JSON.stringify(res.body)).not.toContain('secret-value');
       expect(JSON.stringify(res.body)).not.toContain('ignore-previous-instructions');
     }
-    // 10 lifts of 4 + 1 and a warm-up: 60 sets in week 1, past it once weekSets adds one
-    const ids = ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press', 'goblet-squat', 'db-row', 'db-bench', 'leg-extension'];
+    // 8 lifts of 4 + 1 and two warm-up rows each: 56 in week 1, past 60 once weekSets adds one
+    const ids = ['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press', 'goblet-squat', 'db-row'];
     const big = [{ key: 'a', name: 'Big', lifts: ids.map((id, i) => lift(`l${i}`, id, { sets: 4, optionalSets: 1, warmup: true })), warmupMin: 0, finisherMin: 0 }];
     expect((await create(A, input({ days: big }))).status).toBe(201);
     const over = await create(A, input({ days: big, weekSets: [{ fromWeek: 3, setsDelta: 1 }] }));
@@ -116,6 +116,13 @@ describe('refused (400), naming the field, never the value', () => {
     expect((await put(A, id, { source: 'template', templateId: 'beginner-fatloss-machines' })).status).toBe(200);
     expect((await put(A, id, { weeks: 4 })).status).toBe(400);
     expect((await row(id)).weeks).toBe(8);
+  });
+
+  it('a rename keeps the plan active and its lighter weeks and weekSets (no defaults on a PUT, QA 3 on #833)', async () => {
+    const u = await fresh();
+    const { body } = await create(u, input({ active: true, lighterWeeks: [4], weekSets: [{ fromWeek: 2, setsDelta: 1 }] }));
+    expect((await put(u, body.data.documentId, { name: 'Renamed' })).status).toBe(200);
+    expect(await row(body.data.documentId)).toMatchObject({ name: 'Renamed', active: true, lighterWeeks: [4], weekSets: [{ fromWeek: 2, setsDelta: 1 }], revision: 1 });
   });
 
   it('a PUT ignores clientId and revision', async () => {
