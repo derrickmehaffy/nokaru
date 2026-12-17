@@ -1084,7 +1084,12 @@ export function createRepeatDraft(args: {
       ex[slot] = { exercise: null, status: 'allBusy', weightText: '', unit: 'lb', sets: [], skippedForSession: true };
       continue;
     }
-    const sel = selectExercise({ equipment, slot, busy: [], lastUsed: pick });
+    // A lift-library swap (barbell bench for chest press; QA 2 on 1.9.2) comes back while today's gym
+    // can do it: selectExercise only knows the slot's own candidates. A lift behind the safeties
+    // gate needs the gym's rack marked as catching the bar (the rack question's Yes is kept on the
+    // gym), else the usual pick, as before.
+    const library = pick !== slot && isCatalogLift(pick) && !candidatesFor(slot).some((c) => c.id === pick) && canDo(equipment, pick);
+    const sel: Selection = library ? { exercise: pick, status: 'swap' } : selectExercise({ equipment, slot, busy: [], lastUsed: pick });
     ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, plan);
   }
   // The slots it did, in program order relative to each other: no order of its own (as a plan
