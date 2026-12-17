@@ -105,7 +105,10 @@ it('a run that fails part way changes nothing, and the rerun halves each set exa
   const third = await session(u.id, '2026-12-07', [set('db-fly', 20)]);
   const db = getStrapi().db;
   const real = db.query.bind(db);
-  let updates = 0;
+  // Throws on this test's own second row: earlier tests' sessions are walked too (lower ids), so a
+  // count of updates would land the throw somewhere else (QA 3 on #814).
+  let thrown = false;
+  let firstWritten = false;
   const spy = jest.spyOn(db, 'query').mockImplementation(((uid: string) => {
     const repo = real(uid as never);
     if (uid !== SESSION) return repo;
@@ -113,9 +116,14 @@ it('a run that fails part way changes nothing, and the rerun halves each set exa
       get(target, key) {
         if (key === 'update') {
           return async (...args: unknown[]) => {
-            updates += 1;
-            if (updates === 2) throw new Error('connection lost');
-            return (target.update as (...a: unknown[]) => unknown)(...args);
+            const where = (args[0] as { where?: { id?: unknown } } | undefined)?.where;
+            if (where?.id === second.id) {
+              thrown = true;
+              throw new Error('connection lost');
+            }
+            const done = await (target.update as (...a: unknown[]) => Promise<unknown>)(...args);
+            if (where?.id === first.id) firstWritten = true;
+            return done;
           };
         }
         const value = Reflect.get(target, key);
@@ -128,7 +136,8 @@ it('a run that fails part way changes nothing, and the rerun halves each set exa
   } finally {
     spy.mockRestore();
   }
-  expect(updates).toBe(2);
+  expect(thrown).toBe(true);
+  expect(firstWritten).toBe(true);
   // Rolled back: the first session's update is undone, and no marker says it ran.
   expect(await weights(first.id)).toEqual([40]);
   expect(await weights(second.id)).toEqual([30]);
