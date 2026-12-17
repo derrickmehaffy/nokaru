@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(() => setClock(null));
 
 const seedPlan = (clientId: string, extra: Record<string, unknown> = {}) =>
-  server.seed('training-plans', { clientId, name: 'Example plan', source: 'template', templateId: 'two-day-minimal', ...content, active: false, revision: 1, ...extra });
+  server.seed('training-plans', { ...content, clientId, name: 'Example plan', source: 'template', templateId: 'two-day-minimal', active: false, revision: 1, ...extra });
 const planRequests = () => server.requests.filter((r) => r.path.startsWith('/api/training-plans'));
 const PLAN_FIELDS = ['planId', 'planDay', 'planRevision', 'planWeekNo'];
 
