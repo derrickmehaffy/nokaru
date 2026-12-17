@@ -77,6 +77,18 @@ export async function deletePlan(userId: string, documentId: string): Promise<vo
   save(userId, load(userId).map((p) => (p.documentId === documentId ? { ...p, deletedAt: now, active: false, updatedAt: now } : p)));
 }
 
+/** Undo after a delete: the same row back, keeping its id and revision (sync.md: `deletedAt: null`). */
+export async function restorePlan(userId: string, documentId: string): Promise<TrainingPlan> {
+  await latency();
+  const all = load(userId);
+  const cur = all.find((p) => p.documentId === documentId);
+  if (!cur) throw new ApiError('Not Found', 404);
+  if (all.filter((p) => !p.deletedAt).length >= MAX_PLANS) throw new ApiError(`At most ${MAX_PLANS} plans`, 400, 'too_many_plans');
+  const row: TrainingPlan = { ...cur, deletedAt: null, updatedAt: new Date().toISOString() };
+  save(userId, all.map((p) => (p.documentId === documentId ? row : p)));
+  return row;
+}
+
 function stripServer(p: TrainingPlan): TrainingPlanInput {
   const { documentId: _d, updatedAt: _u, deletedAt: _x, revision: _r, ...input } = p;
   return input;
@@ -97,7 +109,7 @@ export function usePlanWrites() {
   const qc = useQueryClient();
   const userId = useMe().data?.user.documentId ?? '';
   const invalidate = () => qc.invalidateQueries({ queryKey: KEY });
-  const create = useMutation({ mutationFn: (input: Omit<TrainingPlanInput, 'clientId'>) => createPlan(userId, input), onSettled: invalidate });
+  const create = useMutation({ mutationFn: (input: Omit<TrainingPlanInput, 'clientId'> & { clientId?: string }) => createPlan(userId, input), onSettled: invalidate });
   const update = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Partial<TrainingPlanInput> }) => updatePlan(userId, id, patch),
     onMutate: async ({ id, patch }) => {
@@ -110,5 +122,6 @@ export function usePlanWrites() {
     onSettled: invalidate,
   });
   const remove = useMutation({ mutationFn: (id: string) => deletePlan(userId, id), onSettled: invalidate });
-  return { create, update, remove };
+  const restore = useMutation({ mutationFn: (id: string) => restorePlan(userId, id), onSettled: invalidate });
+  return { create, update, remove, restore };
 }
