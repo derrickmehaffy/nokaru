@@ -140,8 +140,8 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type ExerciseInfo, type SlotId } from './library';
-import { notHere, pickBusy, skipForSession, swapTo } from './swap';
+import { liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
+import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
@@ -1027,7 +1027,8 @@ function GymDay({
   // "Keep {lift} in your next sessions?" after a pick from the picker (never for a kept lift at start)
   const [keepAsk, setKeepAsk] = useState<string | null>(null);
   // The barbell tier note before a first-ever add on a caution or refer day (lift-library.md §3.3)
-  const [tierNoteFor, setTierNoteFor] = useState<{ id: string; opts: { addEquipment?: boolean; rackSafeties?: boolean } } | null>(null);
+  // `swap`: the note for a catalogue lift taken from the swap sheet (Add it swaps it in; Pick another reopens the sheet)
+  const [tierNoteFor, setTierNoteFor] = useState<{ id: string; opts: { addEquipment?: boolean; rackSafeties?: boolean }; swap?: { slot: SlotId; reason: SwapReason } } | null>(null);
   // The "Stop adding this" toast's Undo: the kept row it removed, while that toast is the one up
   const stopKeepToastFor = useRef<{ seq: number; row: KeptLiftRow; id: string } | null>(null);
   // "Skip it today" on a tier note: its toast's Undo brings the lift back (QA 1 on #790)
@@ -1423,6 +1424,33 @@ function GymDay({
     closeSwap();
     update((d) => (reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last)));
   };
+  // A catalogue lift from the swap sheet (the PM, 2026-12-16: bench press for chest press). The rack
+  // question's Yes marks the gym's rack and this session's copy, as the lift picker does (#773); a
+  // lift with a tier note on a caution or refer day shows its note first, as from the picker.
+  const doSwapCatalogue = (slot: SlotId, id: string, reason: SwapReason, rackSafeties: boolean) => {
+    if (rackSafeties) {
+      const live = findGym(db, draftRef.current.gymClientId);
+      if (live) {
+        try {
+          updateGym(db, live.clientId, { equipment: withRackSafeties(live.equipment, live.preset ?? null) });
+          bumpGymEdits((n) => n + 1);
+        } catch {
+          useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
+        }
+      }
+      update((d) => ({ ...d, equipment: withRackSafeties(d.equipment, null) }));
+    }
+    update((d) => markTierNoted(swapToCatalogue(d, slot, id, reason === 'busy', last), id));
+  };
+  const swapCatalogue = (slot: SlotId, id: string, reason: SwapReason, opts: { rackSafeties?: boolean }) => {
+    closeSwap();
+    const tier = readiness?.tier;
+    if (liftInfo(id)?.tierNote && (tier === 'caution' || tier === 'refer')) {
+      setTierNoteFor({ id, opts, swap: { slot, reason } });
+      return;
+    }
+    doSwapCatalogue(slot, id, reason, opts.rackSafeties === true);
+  };
   // Not at this gym, Remove: the gym loses the family (one local write plus its op), and so
   // does this session's snapshot, the one live edit an open session takes (§3.1).
   const swapRemove = (slot: SlotId, family: EquipmentFamily) => {
@@ -1758,7 +1786,7 @@ function GymDay({
     const voiceSkip = Object.entries(draft.live?.skips ?? {}).find(([, k]) => k.slot === e.slot && !k.undone);
     if (voiceSkip && draft.exercises[e.slot].skippedForSession) {
       const [id, k] = voiceSkip;
-      const name = (k.before?.exercise ? exerciseInfo(k.before.exercise)?.name : undefined) ?? e.name;
+      const name = (k.before?.exercise ? swapInfo(k.before.exercise, e.slot)?.name : undefined) ?? e.name;
       return <SkippedSlotRow key={e.id} slot={e.slot} machine={name} onUndo={() => update((d) => undoVoiceSkips(d, [id]))} />;
     }
     return (
@@ -2450,7 +2478,8 @@ function GymDay({
                   onPress={() => {
                     const p = tierNoteFor;
                     setTierNoteFor(null);
-                    addPicked(p.id, p.opts);
+                    if (p.swap) doSwapCatalogue(p.swap.slot, p.id, p.swap.reason, p.opts.rackSafeties === true);
+                    else addPicked(p.id, p.opts);
                   }}
                 />
               );
@@ -2461,8 +2490,10 @@ function GymDay({
                   primary={readiness?.tier === 'refer'}
                   label={copy['tierNote.barbell.other']}
                   onPress={() => {
+                    const p = tierNoteFor;
                     setTierNoteFor(null);
-                    setLiftPickerOpen(true);
+                    if (p.swap) setSwapFor(p.swap.slot);
+                    else setLiftPickerOpen(true);
                   }}
                 />
               );
@@ -2604,6 +2635,8 @@ function GymDay({
           gymName={gym ? gym.name : null}
           onClose={closeSwap}
           onPick={(exercise, reason) => swapPick(swapFor, exercise, reason)}
+          equipment={gateEquip}
+          onPickCatalogue={(id, reason, opts) => swapCatalogue(swapFor, id, reason, opts)}
           onRemove={(family) => swapRemove(swapFor, family)}
           onAddGym={(family) => swapAddGym(swapFor, family)}
           onSkip={() => swapSkip(swapFor)}
@@ -3503,7 +3536,7 @@ function ExerciseRow({
   const { t } = useTheme();
   const e = lift ?? SLOT_EXERCISES[index];
   const variantId = x.exercise ?? e.id;
-  const swap = x.exercise && x.exercise !== e.id ? (exerciseInfo(x.exercise) ?? undefined) : undefined;
+  const swap = x.exercise && x.exercise !== e.id ? (swapInfo(x.exercise, e.slot) ?? undefined) : undefined;
   const name = swap ? swap.name : e.name;
   const requiredSets = required ?? setsFor({ planWeek: week, exercise: e.id, lighterWeek: false }).requiredSets;
   const doneN = x.sets.filter((s) => s.done && !s.warmup).length;
@@ -3948,7 +3981,7 @@ function MachineCard({
     n <= 2 ? copy['lift.optional2nd'] : n === 3 ? copy['lift.optional3rd'] : fmt('lift.optionalNth', { nth: ordinal(n) });
   const optionalLabel = optionalName(working + 1);
   // The pick when it isn't the slot's main exercise (a swap, or last time's choice).
-  const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
+  const swap = draft.exercise && draft.exercise !== e.id ? (swapInfo(draft.exercise, e.slot) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [capNote, setCapNote] = useState(false);
   const [editingWeight, setEditingWeight] = useState(false);
