@@ -43,6 +43,7 @@ import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
+import { WorkoutLayoutRow } from '@/features/gym/WorkoutLayoutRow';
 import { MusicButtonsRow } from '@/features/gym/MusicButtonsRow';
 import { TickVibrateRow } from '@/features/gym/TickVibrateRow';
 import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
@@ -454,6 +455,7 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         {/* The lifts kept from "Add a lift" (lift library; only with app-config liftLibrary) */}
         <AddedLiftsRow />
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
+        <WorkoutLayoutRow />
         <OnePageRow />
         <WarmupSetsRow />
         <BodyFigureRow />

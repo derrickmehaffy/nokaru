@@ -13,6 +13,7 @@ import {
   type LayoutChangeEvent,
   Modal,
   type NativeScrollEvent,
+  PanResponder,
   type NativeSyntheticEvent,
   PixelRatio,
   Pressable,
@@ -177,6 +178,9 @@ import { useProfileToday } from './profileDate';
 import { holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
 import { useOnePage } from './onePage';
+import { isSwipe, lastVoiceSet, nextPageAfter, pageIndex, samePage, swipePages, swipeStep, type PageKey } from './swipePages';
+import { stateWord, SwipeNav, SwipeNextButton, SwipeStrip, SwipeVoiceLine, WrapRow } from './SwipeParts';
+import { useWorkoutLayout } from './workoutLayout';
 import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
@@ -1037,6 +1041,21 @@ function GymDay({
   // Task ONEPAGE: "One exercise at a time" (a device setting), and this visit's "Show all".
   const onePage = useOnePage();
   const [showAll, setShowAll] = useState(false);
+  // Workout layout Swipe (a device setting; the folded screen only): one lift a page. `swipePage` is
+  // the page shown, pinned once shown, so the page never moves under you (a voice set on another
+  // lift, a rest ending); only a swipe, ‹ ›, a segment, Next or Do later moves it. Null: not yet pinned.
+  const layout = useWorkoutLayout();
+  const swipeOn = !wide && layout === 'swipe';
+  const swipeRef = useRef(swipeOn);
+  useEffect(() => {
+    swipeRef.current = swipeOn;
+  }, [swipeOn]);
+  const [swipePage, setSwipePage] = useState<PageKey | null>(null);
+  // The newest voice set already seen (or from before this visit): only newer ones get "Go to it".
+  const [voiceSeenAt, setVoiceSeenAt] = useState<number>(() => lastVoiceSet(draft)?.at ?? 0);
+  const swipeTitle = useRef<ComponentRef<typeof Text>>(null);
+  // Bumped when a page change should move the screen reader's focus to its place line
+  const [swipeFocus, setSwipeFocus] = useState(0);
 
   // --- rest timer --------------------------------------------------------
   // Out-of-screen alerts (Rest done, the background countdown, the on-time ask) and the
@@ -1484,6 +1503,11 @@ function GymDay({
     const nextPick = pick === slot ? null : pick;
     setPick(nextPick);
     update((d) => doLater(d, slot));
+    // Swipe: the page moves to the end with the lift, and the lift now current is shown
+    if (swipeRef.current) {
+      setSwipeFocus((n) => n + 1);
+      setSwipePage(null);
+    }
     const d = draftRef.current;
     revealCard(nextPick !== null && possibleSlots(d).includes(nextPick) ? nextPick : activeSlot(d));
     // From the ⋯ menu or the swap sheet, after the sheet hands the focus back to ⋯ (its 100 ms).
@@ -1516,6 +1540,54 @@ function GymDay({
   const moreName = moreFor ? slotName(draft, moreFor.slot) : '';
   // The open card's ⋯: the screen reader's focus goes back to it when its menu or swap sheet closes.
   const moreButton = useRef<ComponentRef<typeof View>>(null);
+
+  // --- Swipe: the pages, the one shown, and getting around ----------------------------------------
+  const pages = useMemo(() => (swipeOn ? swipePages(draft, copy['swipe.wrap']) : []), [swipeOn, draft]);
+  // Before a page is pinned, what the list would open: a pick, else the current lift, else the added
+  // lift up now, else Wrap up.
+  const derivedPage = ((): PageKey => {
+    if (addedPick !== null && liveAdded(draft).some((a) => a.id === addedPick)) return { kind: 'added', id: addedPick };
+    if (pick !== null && possibleSlots(draft).includes(pick)) return { kind: 'slot', slot: pick };
+    const cur = activeSlot(draft);
+    if (cur !== null) return { kind: 'slot', slot: cur };
+    const ca = currentAdded(draft);
+    return ca ? { kind: 'added', id: ca.id } : { kind: 'wrap' };
+  })();
+  // Pinned on first show, so a voice set (or a rest ending) never moves the page under you
+  if (swipeOn && !saved && swipePage === null) setSwipePage(derivedPage);
+  if (!swipeOn && swipePage !== null) setSwipePage(null);
+  const shownAt = swipeOn ? pageIndex(pages, swipePage ?? derivedPage) : 0;
+  const goTo = useCallback((key: PageKey) => {
+    setSwipeFocus((n) => n + 1);
+    setSwipePage(key);
+    if (key.kind === 'slot') {
+      setPick(key.slot);
+      setAddedPick(null);
+    } else if (key.kind === 'added') setAddedPick(key.id);
+  }, []);
+  // A new page's place ("Seated row, lift 3 of 7") takes the screen reader's focus
+  useEffect(() => {
+    if (swipeFocus === 0) return;
+    const id = setTimeout(() => {
+      if (swipeTitle.current) AccessibilityInfo.sendAccessibilityEvent(swipeTitle.current, 'focus');
+    }, CARD_FOCUS_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [swipeFocus]);
+  // A horizontal swipe on the page: left for the next page, right for the previous one. Vertical
+  // moves stay the page's scroll.
+  const swipePan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => isSwipe(g.dx, g.dy),
+        onPanResponderTerminationRequest: () => true,
+        onPanResponderRelease: (_, g) => {
+          const step = swipeStep(g.dx);
+          const to = step === 0 ? undefined : pages[shownAt + step];
+          if (to) goTo(to.key);
+        },
+      }),
+    [pages, shownAt, goTo],
+  );
 
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
@@ -1554,8 +1626,13 @@ function GymDay({
   const notSetUpList = (draft.added ?? []).filter((a) => a.notSetUp && !a.skipped);
   const slotPicked = pick !== null && open.includes(pick);
   const pickedAdded = addedPick !== null && addedList.some((a) => a.id === addedPick) ? addedPick : null;
-  const openAddedId = pickedAdded ?? (!slotPicked && current === null ? (currentAdded(draft)?.id ?? null) : null);
-  const expanded = openAddedId ? null : slotPicked ? pick : current;
+  // Swipe: the page shown decides which card is open (pinned, so voice or a rest never changes it)
+  const swipeSlot = swipeOn && swipePage?.kind === 'slot' && open.includes(swipePage.slot) ? swipePage.slot : null;
+  const swipeAdded = swipeOn && swipePage?.kind === 'added' && addedList.some((a) => a.id === swipePage.id) ? swipePage.id : null;
+  const openAddedId = swipeOn && swipePage
+    ? swipeAdded
+    : (pickedAdded ?? (!slotPicked && current === null ? (currentAdded(draft)?.id ?? null) : null));
+  const expanded = swipeOn && swipePage ? swipeSlot : openAddedId ? null : slotPicked ? pick : current;
 
   // The same estimate as the plan preview (estimateMinutes): the lifts possible here, their sets.
   const headerSub = fmt('gym.header.sub', { min: estimateMinutes(draft), n: lifts, liftWord: liftWord(lifts) });
@@ -2280,6 +2357,99 @@ function GymDay({
     return '';
   })();
 
+  // --- Swipe: the pages, the one shown, and getting around ----------------------------------------
+  const shownPage = swipeOn ? pages[shownAt] : null;
+  const voiceSet = swipeOn ? lastVoiceSet(draft) : null;
+  // A voice set on the page shown is seen there
+  if (shownPage && voiceSet && voiceSet.at > voiceSeenAt && samePage(voiceSet.key, shownPage.key)) setVoiceSeenAt(voiceSet.at);
+  let swipeColumn: ReactElement | null = null;
+  if (shownPage) {
+    const key = shownPage.key;
+    const lifts = pages.slice(0, -1);
+    const nextOn = shownPage.state === 'done' ? nextPageAfter(pages, shownAt) : null;
+    const nextButton = nextOn ? <SwipeNextButton key="swipe-next" to={nextOn} onPress={() => goTo(nextOn.key)} /> : null;
+    let content: ReactElement | (ReactElement | null)[] | null;
+    if (key.kind === 'slot') {
+      const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === key.slot);
+      // The card is the open one; should another be open (a Start now elsewhere), its row opens this
+      // Called from a map, as the list calls it: a direct call trips the compiler's refs rule (skippedRow's Undo)
+      content = [exIdx].map((i) => skippedRow(i) ?? (expanded === key.slot ? [card, nextButton] : exerciseRow(i)))[0];
+    } else if (key.kind === 'added') {
+      const a = addedList.find((x) => x.id === key.id);
+      content = openAddedId === key.id ? [addedCard, nextButton] : a ? addedRow(a) : null;
+    } else {
+      // Wrap up: every lift with its state (a tap goes back), Add a lift, the finisher, End workout
+      const working = (sets: readonly DraftSet[]) => sets.filter((x) => !x.warmup);
+      let done = 0;
+      let left = 0;
+      const detail = (p: (typeof pages)[number]) => {
+        const sets = p.key.kind === 'slot' ? draft.exercises[p.key.slot].sets : (liveAdded(draft).find((a) => p.key.kind === 'added' && a.id === p.key.id)?.sets ?? []);
+        const w = working(sets);
+        const n = w.filter((x) => x.done).length;
+        if (p.state !== 'skipped') {
+          done += n;
+          left += w.filter((x) => !x.done).length;
+        }
+        return p.state === 'skipped' ? stateWord('skipped') : `${n} of ${w.length}`;
+      };
+      const rows = lifts.map((p, i) => <WrapRow key={`wrap-${i}`} testID={`swipe-wrap-${i}`} page={p} detail={detail(p)} onPress={() => goTo(p.key)} />);
+      const skipped = lifts.filter((p) => p.state === 'skipped').length;
+      content = [
+        <Text key="wrap-stats" testID="swipe-wrap-stats" maxFontSizeMultiplier={1.6} style={[label, { color: t.muted }]}>
+          {fmt('swipe.wrap.stats', { done, doneWord: plural(done, 'set', 'sets'), left, leftWord: plural(left, 'set', 'sets') }) +
+            (skipped > 0 ? fmt('swipe.wrap.skipped', { k: skipped }) : '')}
+        </Text>,
+        ...rows,
+        ...notSetUpList.map((a) => notSetUpRow(a)),
+        addLiftRow,
+        finisherRow,
+        extraRow,
+        finishButton,
+        <Fragment key="wrap-finish">{finishBlock}</Fragment>,
+      ];
+    }
+    const voiceLine =
+      voiceSet && voiceSet.at > voiceSeenAt && !samePage(voiceSet.key, key) ? (
+        <SwipeVoiceLine name={voiceSet.name} setIndex={voiceSet.setIndex} warmup={voiceSet.warmup} onGo={() => goTo(voiceSet.key)} />
+      ) : null;
+    const pageId = key.kind === 'slot' ? key.slot : key.kind === 'added' ? `added-${key.id}` : 'wrap';
+    swipeColumn = (
+      <View testID="gym-swipe" style={{ flex: 1 }}>
+        <View style={[{ gap: 6, paddingBottom: 4 }, column]}>
+          <SwipeStrip ref={swipeTitle} pages={pages} at={shownAt} onJump={(i) => goTo(pages[i].key)} />
+          {voiceLine}
+        </View>
+        <View style={{ flex: 1 }} {...swipePan.panHandlers}>
+          {/* A new page starts at the top (keyed on it); room for the rest dock under the last item */}
+          <ScrollView
+            key={pageId}
+            testID="gym-day-list"
+            {...cardScrollProps}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[{ paddingHorizontal: 16, paddingTop: 4, gap: 8, paddingBottom: (draft.rest ? dockRoom : 0) + 24 }, column]}
+          >
+            {shownAt === 0 ? [gymSection, <Fragment key="swipe-warmup">{warmupRow}</Fragment>, recoveryLine] : null}
+            {key.kind === 'wrap' ? (
+              <Text accessibilityRole="header" style={[title, { color: t.text }]}>
+                {copy['swipe.wrap']}
+              </Text>
+            ) : null}
+            {content}
+          </ScrollView>
+          {restDock}
+        </View>
+        <View style={column}>
+          <SwipeNav
+            prev={pages[shownAt - 1] ?? null}
+            next={pages[shownAt + 1] ?? null}
+            onPrev={() => pages[shownAt - 1] && goTo(pages[shownAt - 1].key)}
+            onNext={() => pages[shownAt + 1] && goTo(pages[shownAt + 1].key)}
+          />
+        </View>
+      </View>
+    );
+  }
+
   return (
     // The frame, not the list, clears the navigation bar (as #534's frames): on the cover the list
     // ran under the bar, so at first open the "Up next" row sat under it and a tap there went Home.
@@ -2368,6 +2538,8 @@ function GymDay({
               {paneFooter}
             </View>
           </View>
+        ) : swipeColumn ? (
+          swipeColumn
         ) : (
           <View testID="gym-column" style={{ flex: 1 }}>
             {/* Every card and row is a direct child of the content container, so
