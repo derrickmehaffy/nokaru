@@ -22,8 +22,13 @@ export const PLAN_NAME_MAX = 60;
 export const PLAN_DAY_NAME_MAX = 40;
 export const PLAN_NOTE_MAX = 200;
 
-/** One warm-up set per lift with `warmup: true` (the app's `warmupSet`), counted in the day cap. */
-export const PLAN_WARMUP_SETS = 1;
+/**
+ * The most warm-up rows the phone gives one lift (app warmupSync.ts): warm-up 1 and the ramp,
+ * warm-up 2. It gives them to every `warmup: true` lift and to the session's first lift, whatever its
+ * flag, so the day cap counts this many per flagged lift, plus this many once when any lift isn't
+ * flagged (it may be the one started first).
+ */
+export const PLAN_WARMUP_SETS = 2;
 
 const LIBRARY_IDS: ReadonlySet<string> = new Set(
   (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((w) => w.id)])
@@ -120,13 +125,23 @@ const PlanFields = z.object({
   templateId: z.string().max(64).nullable(),
   weeks: Week,
   days: z.array(PlanDay).min(1).max(MAX_PLAN_DAYS),
-  weekdays: z.array(z.int().min(0).max(6)).nullable().optional(),
-  lighterWeeks: z.array(Week).max(MAX_PLAN_WEEKS).superRefine(uniqueBy((w) => w, 'Each week once')).default([]),
-  weekSets: z.array(WeekSets).max(MAX_PLAN_WEEKS).superRefine(uniqueBy((w) => w.fromWeek, 'Each fromWeek once')).default([]),
-  active: z.boolean().default(false),
+  weekdays: z.array(z.int().min(0).max(6)).max(MAX_PLAN_DAYS).nullable().optional(),
+  lighterWeeks: z.array(Week).max(MAX_PLAN_WEEKS).superRefine(uniqueBy((w) => w, 'Each week once')),
+  weekSets: z.array(WeekSets).max(MAX_PLAN_WEEKS).superRefine(uniqueBy((w) => w.fromWeek, 'Each fromWeek once')),
+  active: z.boolean(),
+});
+/**
+ * A create's fields: the three a client may leave out get their defaults. A PUT is built from
+ * `PlanFields` instead, with no defaults: zod 4's `.partial()` still fills a default in for an absent
+ * key, which would turn a rename into "not active, no lighter weeks" (QA 3 on #833).
+ */
+const PlanCreateFields = PlanFields.extend({
+  lighterWeeks: PlanFields.shape.lighterWeeks.default([]),
+  weekSets: PlanFields.shape.weekSets.default([]),
+  active: PlanFields.shape.active.default(false),
 });
 
-type PlanShape = Pick<z.infer<typeof PlanFields>, 'weeks' | 'days' | 'lighterWeeks' | 'weekSets'> & { source: string; templateId: string | null; weekdays?: number[] | null };
+type PlanShape = Pick<z.infer<typeof PlanCreateFields>, 'weeks' | 'days' | 'lighterWeeks' | 'weekSets'> & { source: string; templateId: string | null; weekdays?: number[] | null };
 
 /**
  * The rules across fields (§2), for a whole plan: a create, or a PUT merged with the stored row.
@@ -163,33 +178,37 @@ export function planIssues(plan: PlanShape, templateIds: ReadonlySet<string> = P
   return out;
 }
 
-/** A day's sets in a week, at its most (not lighter), warm-ups included: what the day cap checks. */
+/**
+ * A day's sets in a week, at its most (not lighter), warm-ups included: what the day cap checks. Two
+ * per `warmup: true` lift, and two more when any lift isn't flagged (the phone warms up the first
+ * lift started, whatever its flag; PLAN_WARMUP_SETS).
+ */
 export const daySets = (plan: Pick<PlanShape, 'weeks' | 'weekSets' | 'lighterWeeks'>, day: Pick<PlanDay, 'lifts'>, week: number): number =>
   day.lifts.reduce((n, lift) => {
     const s = setsInWeek({ ...plan, lighterWeeks: [] }, lift, week, { lighter: false });
     return n + s.requiredSets + s.optionalSets + (lift.warmup ? PLAN_WARMUP_SETS : 0);
-  }, 0);
+  }, day.lifts.some((l) => !l.warmup) ? PLAN_WARMUP_SETS : 0);
 
 /**
  * `TrainingPlanInput`: what a client sends on create. The template pair, the keys and the day cap
  * need the whole plan, so they're `planIssues` (which the server also runs on a PUT, on the merged
  * plan). `TrainingPlanPatch` is a PUT's own fields, each checked alone.
  */
-export const TrainingPlanInput = PlanFields.superRefine((plan, ctx) => {
+export const TrainingPlanInput = PlanCreateFields.superRefine((plan, ctx) => {
   for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
 });
 export type TrainingPlanInput = z.input<typeof TrainingPlanInput>;
 export const TrainingPlanPatch = PlanFields.omit({ clientId: true }).partial();
 
 /** A stored plan, as the server answers it. */
-export const TrainingPlan = PlanFields.extend({
+export const TrainingPlan = PlanCreateFields.extend({
   documentId: z.string(),
   revision: z.int().min(1),
   updatedAt: z.string(),
   deletedAt: z.string().nullable(),
 });
 export type TrainingPlan = z.infer<typeof TrainingPlan>;
-export type TrainingPlanFields = z.infer<typeof PlanFields>;
+export type TrainingPlanFields = z.infer<typeof PlanCreateFields>;
 
 // --- §2a: the sets of one lift in one week -------------------------------------------------------
 
