@@ -83,7 +83,8 @@ key**. Anything else (a moved, added or renamed row) has no stored row, so a sen
 - `corrected` is **server-only** (Security): whatever a request sends, the server keeps the stored
   row's value, as it keeps `removedItems`. No request can give an item `corrected: true`.
 - `memory` is **server-owned** and **strictly validated** on input: exactly the §4 shape, `from` from
-  the list, a real date, numbers in the item bounds; anything else is a 400. On an update, the
+  the list, a real date, numbers in the item bounds, and an optional `proof` (43 characters);
+  anything else is a **400**. On an update, the
   stored row's note stands: an echo keeps it, **leaving it out keeps it** (as `corrected`, so an
   older app's save doesn't lose it), and a changed one is dropped. `memory` is never a source (§2).
 - **A create with no stored row** (the photo save, any JSON create): an echoed note is never trusted
@@ -97,6 +98,18 @@ key**. Anything else (a moved, added or renamed row) has no stored row, so a sen
   - an offline photo meal is estimated at the save, so its notes are the server's own.
 
   The app echoes the preview's rows as it received them, `proof` included (App 2).
+- **`proof` on each write** (QA 3):
+  - **a create** accepts it, checks it, and removes it: a valid one keeps the note (without it), and
+    any other drops the note;
+  - **an update** ignores it: the stored row's note stands or goes by the echo rule above, and a
+    proof is never stored or used to add a note to a row.
+- **The signature** (Security): HMAC-SHA256 with a key of its own, derived from the end-users secret
+  (`HMAC(secret, 'nokaru/food-memory-proof/v1')`), over a canonical, versioned JSON array:
+  `['food-memory', 1, ownerId, foodKey, calories, proteinG, from, date, estimate.calories,
+  estimate.proteinG]`. Compared in constant time, and never logged.
+- **A proof doesn't expire.** It's bound to the user, the row's food and its exact numbers, and the
+  note it signs, so it can only ever keep the same note on the same numbers for the same user. A
+  note's `date` is its source's, not the preview's.
 - `memoryDeclined` is the only one a client sets.
 - **A hand edit of a memory row** (its numbers changed by the user, not by "Use estimate") becomes
   `fixed: 'hand'` as usual and **drops its `memory` note**.
@@ -188,13 +201,16 @@ change.
 - the photo save: the note its own preview signed is kept, stored without `proof`; a changed
   `from` or `estimate`, other numbers, no `proof`, or another user's preview's note is dropped; a
   JSON create's unsigned note is dropped;
+- `proof` on a create is removed after the check (never stored); on an update it's ignored and adds
+  no note; a malformed `proof` is a 400;
 - `memoryDeclined`: with other numbers it's a hand edit; it sticks on a row that had a note; it's
   dropped on a row that never had one; an update that leaves out `memory` keeps the stored note;
 - the cap: a My food older than 2,000 newer meal entries still wins;
 - a "Fix this" correction and the restaurant-portion toggle apply no memory, even with a matching
   hand-fixed source;
 - `update_meal` on a one-item memory row drops `memory` and makes the row `fixed: 'hand'`;
-- a request sending `corrected: true` on any row never stores it; an invalid `memory` is dropped;
+- a request sending `corrected: true` on any row never stores it; a malformed `memory` (a wrong
+  shape, an unknown key, a bad date or bounds) is a 400;
 - usuals as a source on the connector follow the `meals` area; the undo of a Claude `update_meal`
   restores the item's `fixed`;
 - the read cap: with more rows than the cap in the window, only the newest are read, and no extra
