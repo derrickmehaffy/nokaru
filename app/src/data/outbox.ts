@@ -123,7 +123,8 @@ const clashes = (entity: PushEntity, a: Record<string, unknown>, b: Record<strin
 /** Keys a create never carries: an update holding one stays its own op after a pending create. */
 export const UPDATE_ONLY: Partial<Record<PushEntity, readonly string[]>> = {
   meal_entries: ['correction'],
-  workout_sessions: ['setHeartRates', 'cardioEnrichment'],
+  // ifSetsRev: Edit sets' precondition (gym.md workout-sessions `setsRev`), on a PUT only
+  workout_sessions: ['setHeartRates', 'cardioEnrichment', 'ifSetsRev'],
   user_recipes: ['reestimate'],
 };
 
@@ -304,8 +305,11 @@ function writeOp(tx: Db, input: OutboxOp, payload: Record<string, unknown>, stam
     if (last.op === 'update' && clashes(entity, last.payload ?? {}, payload)) return void append();
     // An update-only key never folds into a create (the server ignores it there).
     if (last.op === 'create' && UPDATE_ONLY[entity]?.some((k) => k in payload)) return void append();
+    // A sets precondition stays the oldest queued one: a later edit was made on top of this one,
+    // which the server hasn't seen yet, so the base the server checks is still the first edit's
+    const keepBase = last.payload && 'ifSetsRev' in last.payload && 'ifSetsRev' in payload ? { ifSetsRev: last.payload.ifSetsRev } : {};
     tx.update(outbox)
-      .set({ payload: { ...last.payload, ...payload }, ...rearm })
+      .set({ payload: { ...last.payload, ...payload, ...keepBase }, ...rearm })
       .where(eq(outbox.id, last.id))
       .run();
     return;

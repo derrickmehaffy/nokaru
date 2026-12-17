@@ -26,6 +26,7 @@ import { GYM_HR_AT_KEY } from './hrRereads';
 import { resetLiveState } from './live/session';
 import { clearRecoveryDay } from './recoveryDay';
 import { clearBodyFigure } from './bodyFigureSetting';
+import { clearStaleEdits } from './staleEdits';
 
 export function clearGymAccountState(): void {
   setReadiness(null);
@@ -44,6 +45,8 @@ export function clearGymAccountState(): void {
   clearRecoveryDay();
   // The muscle figure's body (P5): it says something about the person, so it goes with the account.
   clearBodyFigure();
+  // An Edit sets save the server refused as stale holds the user's sets
+  clearStaleEdits();
   useGymChoice.getState().clear();
   useGymPickerReturn.getState().clear();
   // The tables were just wiped: the Move summary re-reads (it isn't a live query).

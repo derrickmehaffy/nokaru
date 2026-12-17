@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSleepNights, serverHasUserRecipes } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -46,6 +46,8 @@ import { dayOffs, outbox, syncState, type EntityName } from './schema';
 import { checkInCarryOver } from '../features/checkin/merge';
 import { dailyStepsCarryOver } from '../features/health/merge';
 import { activitySessions } from '../features/activity/schema';
+import { workoutSessions, type WorkoutSet } from '../features/gym/schema';
+import { keepStaleEdit } from '../features/gym/staleEdits';
 
 /** Features register re-key follow-ups here (re-exported; it lives in rekeyMap.ts). */
 export { onRekey, type RekeyHook } from './rekeyMap';
@@ -181,7 +183,15 @@ const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => b
   // distanceSource: GPS distance (activity.md §1a); effort: a session's rating (session-effort.md §3);
   // repeatOf, routineId, routineName: a repeat or routine session (gym-repeats.md §4, §6).
   // A pull without a key keeps the local value
-  workout_sessions: { effort: serverHasSessionEffort, repeatOf: serverHasGymRepeats, routineId: serverHasGymRepeats, routineName: serverHasGymRepeats },
+  // setsRev (read) and ifSetsRev (sent): Edit sets' precondition (gym.md workout-sessions), app-config setsPrecondition
+  workout_sessions: {
+    effort: serverHasSessionEffort,
+    repeatOf: serverHasGymRepeats,
+    routineId: serverHasGymRepeats,
+    routineName: serverHasGymRepeats,
+    setsRev: serverHasSetsPrecondition,
+    ifSetsRev: serverHasSetsPrecondition,
+  },
   activity_sessions: { distanceSource: serverHasGpsDistance, effort: serverHasSessionEffort },
   // Source: where a recipe came from (recipe-import.md §1). Off, a recipe keeps its Source on this phone only.
   // addedBy: Claude added it (mcp-recipes.md §4); a server without the tools refuses the key in fields[]
@@ -213,6 +223,11 @@ function serverData(entity: EntityName, data: Record<string, unknown>): Record<s
  */
 function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
   let out = serverData(entity, data);
+  // A session's setsRev is the server's (gym.md workout-sessions): read, never sent
+  if (entity === 'workout_sessions' && 'setsRev' in out) {
+    out = { ...out };
+    delete out.setsRev;
+  }
   const flagged = FLAGGED_FIELDS[entity];
   if (flagged && Object.keys(flagged).some((k) => k in out && flaggedOff(entity, k))) {
     out = { ...out };
@@ -978,6 +993,11 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
         body: json({ data: pushData(entity, data) }),
       });
     } catch (e) {
+      // Edit sets on sets that changed since (gym.md workout-sessions `setsRev`): keep the user's
+      // edit for the review to offer, and take the newer sets
+      if (entity === 'workout_sessions' && o.op === 'update' && e instanceof ApiError && e.status === 409 && e.code === 'stale_sets') {
+        return await resolveStaleSets(db, api, o, base, run);
+      }
       const taken = entity === 'activity_sessions' && o.op === 'update' && e instanceof ApiError && e.kind === 'conflict' ? alreadyExists(entity, e) : null;
       if (taken?.field === 'hcRecordId' && typeof o.payload.hcRecordId === 'string') return await resolveActivityMerge(db, api, o, base, run, taken.documentId);
       throw e;
@@ -986,6 +1006,50 @@ async function sendOp(db: Db, api: Api, queued: OpRow, opts: SyncOptions, run: R
   } catch (e) {
     return failOp(db, o, e, opts);
   }
+}
+
+/**
+ * 409 `stale_sets` on a session's PUT (gym.md workout-sessions): the sets changed on the server
+ * after Edit sets opened (Claude's past-set tools, an undo, another phone). Nothing was written.
+ * The user's sets are kept for the review (staleEdits.ts: Review or Keep mine), the op loses
+ * `sets` and `ifSetsRev` (anything else it carries, a note or an effort, still goes), and the
+ * phone takes the server's sets and revision. Never sent again as they were: that would be the
+ * silent overwrite the precondition is there to stop.
+ */
+async function resolveStaleSets(db: Db, api: Api, o: OpRow, base: string, run: Run): Promise<Outcome> {
+  // The row as the server has it now, read as resolveConflict reads one (by clientId, one row)
+  const q = encode([
+    ['filters[clientId][$eq]', o.clientId],
+    ['pagination[start]', '0'],
+    ['pagination[limit]', '1'],
+    ['pagination[withCount]', 'false'],
+    ...fieldParams('workout_sessions'),
+  ]);
+  const srv = (await call<Many>(run, api, `${base}?${q}`)).data[0] ?? null;
+  const cur = db.select().from(outbox).where(eq(outbox.id, o.id)).get();
+  const mine = (cur ?? o).payload?.sets;
+  if (Array.isArray(mine)) keepStaleEdit(o.clientId, { sets: mine as WorkoutSet[], at: nowIso() });
+  const outcome = db.transaction((tx) => {
+    const now = tx.select().from(outbox).where(eq(outbox.id, o.id)).get();
+    let out: Outcome = 'acked';
+    if (now) {
+      const { sets: _s, ifSetsRev: _r, ...rest } = now.payload ?? {};
+      if (Object.keys(rest).length === 0) tx.delete(outbox).where(eq(outbox.id, o.id)).run();
+      else {
+        tx.update(outbox).set({ payload: rest }).where(eq(outbox.id, o.id)).run();
+        out = 'requeued';
+      }
+    }
+    // Only the sets and their revision: what's left of the op is still to send
+    if (srv && Array.isArray(srv.sets)) {
+      tx.update(workoutSessions)
+        .set({ sets: srv.sets as WorkoutSet[], setsRev: typeof srv.setsRev === 'number' ? srv.setsRev : null })
+        .where(eq(workoutSessions.clientId, o.clientId))
+        .run();
+    }
+    return out;
+  });
+  return outcome;
 }
 
 /**
@@ -1216,7 +1280,11 @@ function finishPut(
       const rest = diffKeys(cur.payload, JSON.parse(sent.payload) as Record<string, unknown>, { strict: true });
       if (Object.keys(rest).length === 0) tx.delete(outbox).where(eq(outbox.id, opId)).run();
       else {
-        tx.update(outbox).set({ payload: rest }).where(eq(outbox.id, opId)).run();
+        // Edits made on top of this save while it was in flight: their sets were built on ours, so
+        // their precondition is the revision this save just made (gym.md workout-sessions `setsRev`)
+        const sentBase = (JSON.parse(sent.payload) as Record<string, unknown>).ifSetsRev;
+        const rebased = entity === 'workout_sessions' && sentBase !== undefined && 'sets' in rest && typeof srv.setsRev === 'number' ? { ...rest, ifSetsRev: srv.setsRev } : rest;
+        tx.update(outbox).set({ payload: rebased }).where(eq(outbox.id, opId)).run();
         outcome = 'requeued';
       }
     } else if (cur) {
