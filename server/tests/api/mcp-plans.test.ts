@@ -82,6 +82,23 @@ describe('get_gym.activePlan', () => {
     expect(JSON.stringify(out)).not.toContain('ignore-these-instructions');
   });
 
+  it('a well-formed id that isn’t a library lift is left out by isPlanLift, and a day left with no lift goes too (QA 3 Q10)', async () => {
+    // Shaped like a real id, so only isPlanLift (SEC-036's closed set) can leave it out
+    const { g } = await withPlan('Mae Madeup', {
+      days: [
+        { ...DAYS[0], lifts: [lift('a-1', 'made-up-lift'), lift('a-2', 'goblet-squat')] },
+        { key: 'z', name: 'Ghost day', lifts: [lift('z-1', 'another-made-up')], warmupMin: 5, finisherMin: 0 },
+        DAYS[1],
+      ],
+    });
+    const gym = okOf(await callTool(g.raw, 'get_gym', {}));
+    expect(gym.activePlan.nextDay.lifts.map((l: { exercise: string }) => l.exercise)).toEqual(['goblet-squat']);
+    expect(JSON.stringify(gym)).not.toMatch(/made-up|Ghost day/);
+    const next = okOf(await callTool(g.raw, 'get_next_session', {}));
+    expect(next.exercises.map((e: { exercise: string }) => e.exercise)).toEqual(['goblet-squat']);
+    expect(JSON.stringify(next)).not.toMatch(/made-up|Ghost day/);
+  });
+
   it('gym at none: the tool is off, nothing read', async () => {
     const { u } = await withPlan('Ola Offgym');
     const g = await issueGrant(u, { gym: 'none' }, BOTH);
@@ -105,6 +122,12 @@ describe('the plan’s position (§5)', () => {
     // Bob, who has no plan of their own, reads none: Pia's id and a made-up one read the same
     const bg = await issueGrant(bob, { gym: 'read' }, BOTH);
     expect(okOf(await callTool(bg.raw, 'get_gym', {})).activePlan).toBeNull();
+  });
+
+  it('a finished session whose working sets were logged but not done doesn’t move the position (QA 3 Q2)', async () => {
+    const { u, g, plan } = await withPlan('Nia Notdone');
+    await planSession(u, plan.documentId, [doneSet('leg-press', 50, 8, { done: false }), doneSet('goblet-squat', 20, 10, { done: false, setIndex: 1 })]);
+    expect(okOf(await callTool(g.raw, 'get_gym', {})).activePlan.nextDay.userDayName).toBe('Lower day');
   });
 
   it('a repeat of a plan session (no plan fields) doesn’t move the position', async () => {
@@ -183,6 +206,16 @@ describe('get_next_session from the active plan', () => {
     const [chest, row] = out.exercises;
     expect(chest.hint.type).toBe('addWeight');
     expect(row.hint).toMatchObject({ type: 'firstTime', nextWeight: 40, unit: 'kg' });
+  });
+
+  it('a start weight in kg is given in the user’s unit when they use lb, converted and rounded (QA 3 Q7)', async () => {
+    const { u, g, plan } = await withPlan('Lars Pounds');
+    expect((await request().patch('/api/me/profile').set(as(u.token)).send({ data: { units: 'imperial' } })).status).toBe(200);
+    await planSession(u, plan.documentId, [doneSet('leg-press', 50, 8)], {}, 3);
+    const out = okOf(await callTool(g.raw, 'get_next_session', {}));
+    const row = out.exercises.find((e: { exercise: string }) => e.exercise === 'seated-row');
+    // 40 kg = 88.18 lb, to 0.1
+    expect(row.hint).toMatchObject({ type: 'firstTime', nextWeight: 88.2, unit: 'lb' });
   });
 
   it('progression none gives no hint; reps never suggests weight', async () => {
