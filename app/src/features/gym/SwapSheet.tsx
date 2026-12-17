@@ -31,7 +31,7 @@ import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt } from './copy';
 import { hasDoneSet, type GymDraft } from './draft';
-import { exerciseInfo, type LiftInfo, type SlotId } from './library';
+import { liftName, type LiftInfo, type SlotId } from './library';
 import { safetiesGated } from './liftPicker';
 import { catalogueSwapsFor, familiesToAsk, swapOptions } from './swap';
 import { weightBasisOf, weightBasisText } from './weightBasis';
@@ -111,7 +111,7 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, on
       </View>
     </Pressable>
   );
-  const machine = exerciseInfo(slot)!.name;
+  const machine = liftName(slot);
   // Once a set is logged here, the slot stays on what was done: Wait or Do later only.
   const logged = hasDoneSet(draft.exercises[slot]);
 

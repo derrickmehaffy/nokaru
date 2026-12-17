@@ -52,7 +52,7 @@ import { GymsToastView } from '@/features/gyms/GymsList';
 import { useGymsNotice } from '@/features/gyms/notice';
 import { useHoursChipText } from '@/features/gyms/HoursChip';
 import { useAddGymDraft } from '@/state/addGymDraft';
-import { useAppConfig, serverHasLiftLibrary } from '@/features/appConfig/appConfig';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
@@ -65,7 +65,6 @@ import {
   clearDraft,
   cardioDone,
   creditRunningCardio,
-  createDraft,
   doLater,
   dropStaleStartNow,
   hasLoggedSet,
@@ -148,11 +147,12 @@ import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exac
 import { PlanPreview } from './PlanPreview';
 import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
+import { dayExercises, planRestSeconds } from './planDraft';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
-import { keepLift, keptRowFor, liveKeptLifts, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
+import { keepLift, keptRowFor, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
 import {
@@ -165,7 +165,7 @@ import {
   weightStepText,
 } from './plan';
 import { sessionTitle } from './sessionTitle';
-import { estimateMinutes, rowWeight, startInputs } from './preview';
+import { estimateMinutes, rowWeight, startDraft, startInputs } from './preview';
 import { firstTimeLine, hintLine, lastLine, lastLineFit } from './progress';
 import { MEASURE_WIDTH } from './lineFit';
 import { END_VIBRATION, extendRest, newRest, remainingMs, shortenRest } from './timer';
@@ -206,6 +206,12 @@ import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRo
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 
 const TICK_MS = 250;
+
+/**
+ * When a card-into-view request (revealCard) expires. Only taps call it, never render: a helper, so
+ * the compiler doesn't read a row's Start now (which reaches revealCard) as a render-time clock read.
+ */
+const cardTopUntil = (): number => Date.now() + CARD_TOP_WAIT_MS;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
 
@@ -227,11 +233,9 @@ export function initDraft(db: Db, repeat: RepeatRequest | null = null): GymDraft
     saveDraft(again);
     return again;
   }
-  // The same inputs the plan preview reads (startInputs), so Start opens what it showed.
-  const { lastAt: _byGym, ...inputs } = startInputs(db, clockNow());
-  // Kept lifts (lift library) only while the server takes added lifts: `slots` never reach one without
-  const kept = serverHasLiftLibrary() ? liveKeptLifts(db).map((r) => r.exerciseId) : [];
-  const draft = createDraft({ clientId: newId(), ...inputs, kept });
+  // The same inputs and builder the plan preview uses (startDraft), so Start opens what it showed:
+  // the active custom plan's next day, else the built-in plan's next session.
+  const draft = startDraft(db, newId(), startInputs(db, clockNow()));
   saveDraft(draft);
   return draft;
 }
@@ -747,7 +751,7 @@ function GymDay({
     }
     const g = geom.current;
     const cardY = exId ? g.card[exId] : undefined;
-    const slot = SLOT_EXERCISES.find((x) => x.id === exId)?.slot;
+    const slot = dayExercises(d).find((x) => x.id === exId)?.slot;
     if (!exId || !slot || cardY === undefined || g.height <= 0) return;
     const sets = d.exercises[slot].sets;
     const active = sets.findIndex((x) => !x.done);
@@ -840,6 +844,9 @@ function GymDay({
   }, [revealWeight]);
 
   const [draft, setDraftState] = useState<GymDraft>(() => initDraft(db, repeat));
+  // The day's lifts in plan order: a custom plan's day (planDraft.ts), else the six built-in slots
+  const dayPlan = draft.plan;
+  const DAY = useMemo(() => dayExercises({ plan: dayPlan }), [dayPlan]);
   // The session has its gym now: a "This session" pick is consumed (after render, since the
   // Move card underneath listens to it).
   useEffect(() => useGymChoice.getState().clear(), []);
@@ -975,7 +982,7 @@ function GymDay({
   const platesButton = useRef<ComponentRef<typeof View>>(null);
   const platesSetupOf = (slot: SlotId) => {
     const x = draft.exercises[slot];
-    const id = x.exercise ?? SLOT_EXERCISES.find((s) => s.slot === slot)?.id;
+    const id = x.exercise ?? DAY.find((s) => s.slot === slot)?.id;
     return id ? plateSetupFor(gymPlates, id, x.unit) : null;
   };
   const gymHours = useHoursChipText(gym);
@@ -1127,7 +1134,10 @@ function GymDay({
     draft,
     draftRef,
     update,
-    open: !saved,
+    // Voice runs the built-in day and its added lifts only: a custom plan's lifts aren't slot keys to
+    // the snapshot until it learns `customPlan` (mcp-voice-control.md §2, a follow-up), so a plan
+    // session publishes nothing (QA 2 on #855: the snapshot read a plan lift as a missing added lift).
+    open: !saved && draft.plan === undefined,
     platesOf: platesSetupOf,
     onRest: restStarted,
     onRestEnded: restEnded,
@@ -1256,13 +1266,14 @@ function GymDay({
   }, [saved, restEnd, warmupEnd, finisherEnd, wake, endRest, update]);
 
   // --- sets ----------------------------------------------------------------
-  const week = weekOf(draft.sequenceNo).planWeek;
+  // A custom plan's own week (its target and reps-in-reserve line), else the built-in plan's
+  const week = draft.plan ? draft.plan.weekNo : weekOf(draft.sequenceNo).planWeek;
 
   const patchExercise = (id: SlotId, fn: (e: SlotDraft) => SlotDraft) =>
     update((d) => ({ ...d, exercises: { ...d.exercises, [id]: fn(d.exercises[id]) } }));
 
   const toggleSet = (exIdx: number, setIdx: number) => {
-    const e = SLOT_EXERCISES[exIdx];
+    const e = DAY[exIdx];
     const cur = draftRef.current.exercises[e.slot].sets[setIdx];
     const nowDone = !cur.done;
     const at = clockNow();
@@ -1294,7 +1305,8 @@ function GymDay({
       // The rest remembers where it started, so "Next" follows later edits (nextSlotAfter).
       const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
       // A warm-up's rest is shorter: 45 s after warm-up 1, 60 s after the ramp (warmup.ts).
-      const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : undefined;
+      // A custom plan's lift rests its own time (planRestSeconds); the built-in plan's is 90 s.
+      const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : planRestSeconds(draftRef.current, e.slot);
       startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after, seconds);
     }
   };
@@ -1372,7 +1384,7 @@ function GymDay({
       sets: doneSetCount(d),
       warmups: doneWarmupCount(d),
       // A repeat's left-out lifts weren't skipped today: they were never in it
-      skipped: SLOT_EXERCISES.filter((e) => !possibleSlots(d).includes(e.slot) && !leftOutOfRepeat(d, e.slot)).length,
+      skipped: DAY.filter((e) => !possibleSlots(d).includes(e.slot) && !leftOutOfRepeat(d, e.slot)).length,
       clientId: d.clientId,
     });
     // Last, after all of the save's cleanup: the host may leave for the session's review
@@ -1529,8 +1541,8 @@ function GymDay({
   const cardTitle = useRef<ComponentRef<typeof Text>>(null);
   /** The card to bring into view once it's laid out (task QW). */
   const revealCard = (slot: SlotId | null) => {
-    const ex = slot ? SLOT_EXERCISES.find((x) => x.slot === slot) : undefined;
-    pendingCardTop.current = ex ? { exId: ex.id, until: Date.now() + CARD_TOP_WAIT_MS } : null;
+    // A card's id is its slot's key (a built-in slot's main lift, or a plan day's lift)
+    pendingCardTop.current = slot ? { exId: slot, until: cardTopUntil() } : null;
   };
   const startNowAt = (slot: SlotId) => {
     update((d) => chooseStartNow(d, slot));
@@ -1698,7 +1710,10 @@ function GymDay({
   );
   // A repeat's header drops its date above 1.1× text (one line on the cover); the spoken label keeps it.
   const headerSpoken = repeatHeader(draft) ?? undefined;
+  // A custom plan's day: its name (user text, shown as written) and the plan's own week (sessionTitle)
+  const planHeader = draft.plan ? sessionTitle(draft) : null;
   const headerText =
+    planHeader ??
     repeatHeader(draft, fontScale) ??
     (week === 1
       ? copy['gym.header.week1']
@@ -1871,7 +1886,7 @@ function GymDay({
   );
   // A slot not possible here (or skipped for this session): its own collapsed row, dimmed (never red).
   const skippedRow = (exIdx: number) => {
-    const e = SLOT_EXERCISES[exIdx];
+    const e = DAY[exIdx];
     if (open.includes(e.slot)) return null;
     // Skipped by voice (and not brought back): "Skipped today" with Undo, never "not possible here"
     const voiceSkip = Object.entries(draft.live?.skips ?? {}).find(([, k]) => k.slot === e.slot && !k.undone);
@@ -1893,16 +1908,17 @@ function GymDay({
   // A row of an exercise with a required set left is Start now (the whole 64 dp row); any other
   // row (all done: the optional set) opens without changing what's current.
   const exerciseRow = (exIdx: number, selected?: boolean) => {
-    const e = SLOT_EXERCISES[exIdx];
+    const e = DAY[exIdx];
     const startable = e.slot !== expanded && requiredSetLeft(draft, e.slot);
     return (
       <ExerciseRow
         key={e.id}
         index={exIdx}
+        lift={draft.plan ? e : undefined}
         week={week}
         required={draftRequired(draft, e.slot)}
         draft={draft.exercises[e.slot]}
-        later={movedLater(order, e.slot)}
+        later={movedLater(order, e.slot, DAY)}
         selected={selected}
         startable={startable}
         largeText={largeText || narrowPanes}
@@ -1917,8 +1933,8 @@ function GymDay({
   };
 
   // The open exercise's card (the one expanded in the list, or the right pane at 600 dp and up).
-  const cardIdx = expanded ? SLOT_EXERCISES.findIndex((x) => x.slot === expanded) : -1;
-  const cardEx = cardIdx >= 0 ? SLOT_EXERCISES[cardIdx] : null;
+  const cardIdx = expanded ? DAY.findIndex((x) => x.slot === expanded) : -1;
+  const cardEx = cardIdx >= 0 ? DAY[cardIdx] : null;
   const cardVariant = cardEx ? (draft.exercises[cardEx.slot].exercise ?? cardEx.id) : null;
   const card =
     cardEx && cardVariant ? (
@@ -1926,6 +1942,8 @@ function GymDay({
         key={cardEx.id}
         testID={wide ? `pane-machine-${cardEx.id}` : undefined}
         index={cardIdx}
+        lift={draft.plan ? cardEx : undefined}
+        planTarget={draft.plan !== undefined}
         week={week}
         required={draftRequired(draft, cardEx.slot)}
         sessionFull={sessionSetCount(draft) >= MAX_SETS}
@@ -2350,7 +2368,7 @@ function GymDay({
           largeText={largeText}
           onToggle={() => setFoldOpen((o) => !o)}
         />
-        {foldOpen ? folded.map((s) => exerciseRow(SLOT_EXERCISES.findIndex((x) => x.slot === s))) : null}
+        {foldOpen ? folded.map((s) => exerciseRow(DAY.findIndex((x) => x.slot === s))) : null}
       </Fragment>
     );
 
@@ -2419,7 +2437,7 @@ function GymDay({
     const nextButton = nextOn ? <SwipeNextButton key="swipe-next" to={nextOn} onPress={() => goTo(nextOn.key)} /> : null;
     let content: ReactElement | (ReactElement | null)[] | null;
     if (key.kind === 'slot') {
-      const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === key.slot);
+      const exIdx = DAY.findIndex((x) => x.slot === key.slot);
       // The card is the open one; should another be open (a Start now elsewhere), its row opens this
       // Called from a map, as the list calls it: a direct call trips the compiler's refs rule (skippedRow's Undo)
       content = [exIdx].map((i) => skippedRow(i) ?? (expanded === key.slot ? [card, nextButton] : exerciseRow(i)))[0];
@@ -2560,7 +2578,7 @@ function GymDay({
               {warmupRow}
               {recoveryLine}
               {order.map((slot) => {
-                const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
+                const exIdx = DAY.findIndex((x) => x.slot === slot);
                 return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
               })}
               {addedList.map((a) => addedRow(a, a.id === openAddedId))}
@@ -2608,7 +2626,7 @@ function GymDay({
                   exercise is expanded (gym density A); the others are one row each. A slot not possible
                   here (or skipped for this session) is its own collapsed row. */}
               {order.flatMap((slot) => {
-                const exIdx = SLOT_EXERCISES.findIndex((x) => x.slot === slot);
+                const exIdx = DAY.findIndex((x) => x.slot === slot);
                 const skipped = skippedRow(exIdx);
                 if (skipped) return pageOnly ? [] : [skipped];
                 // Task QW: the finished lifts fold into one row above the open card.
@@ -3509,8 +3527,8 @@ function ExtraRow({ onPress, stacked = false }: { onPress: () => void; stacked?:
  * Whether Do later moved `slot` behind the others: a slot that comes later in the program sits
  * before it in the day's order. (Nothing moved: program order, so never.)
  */
-function movedLater(order: SlotId[], slot: SlotId): boolean {
-  const program = (s: SlotId) => SLOT_EXERCISES.findIndex((x) => x.slot === s);
+function movedLater(order: SlotId[], slot: SlotId, day: readonly ExerciseInfo[] = SLOT_EXERCISES): boolean {
+  const program = (s: SlotId) => day.findIndex((x) => x.slot === s);
   const at = order.indexOf(slot);
   return order.slice(0, at).some((s) => program(s) > program(slot));
 }
@@ -4068,6 +4086,7 @@ function MachineCard({
   warmupMoreRef,
   lift,
   badge,
+  planTarget = false,
   changedByVoice = false,
   variants,
   variantOf,
@@ -4092,6 +4111,8 @@ function MachineCard({
   changedByVoice?: boolean;
   /** An added lift (lift library): the catalogue lift this card shows instead of the slot at `index`. */
   lift?: ExerciseInfo;
+  /** A custom plan's lift: the target line gives its own sets and rep range (`lift`'s), no built-in week. */
+  planTarget?: boolean;
   /** "Added" or "Kept", in words under the name (an added lift). */
   badge?: string;
   /** The active set's tick (the first set not done), for the screen reader's focus at first open. */
@@ -4186,8 +4207,11 @@ function MachineCard({
   // The same line the plan preview shows (hintLine): null for a first time.
   const hintShown = hintLine({ last, variantId, holdIncrease, suggested });
   const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
-  const target =
-    week === 1 ? copy['lift.target.week1'] : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
+  const target = planTarget
+    ? fmt('lift.target.plan', { sets: plan.requiredSets, setsWord: plural(plan.requiredSets, 'set', 'sets'), min: e.repRange[0], max: e.repRange[1] })
+    : week === 1
+      ? copy['lift.target.week1']
+      : fmt('lift.target', { sets: plan.requiredSets, rir, setsWord: plural(plan.requiredSets, 'set', 'sets') });
   // Named by the set it is (P11: after Go lighter, week 2's next set is the 2nd, not the 3rd).
   const optionalName = (n: number) =>
     n <= 2 ? copy['lift.optional2nd'] : n === 3 ? copy['lift.optional3rd'] : fmt('lift.optionalNth', { nth: ordinal(n) });
