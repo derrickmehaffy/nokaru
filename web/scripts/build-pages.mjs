@@ -111,7 +111,10 @@ else {
     else if (u.startsWith('/') && !u.startsWith(base)) problems.push(`app index.html path outside ${base}: ${u}`);
   }
 }
-const allowedHosts = new Set(['www.w3.org', 'reactjs.org', 'react.dev', 'tanstack.com', 'github.com', 'zod.dev', 'nokaru.app']);
+// Hosts that appear only as text in the bundle, never loaded (and the CSP's connect-src, img-src and
+// script-src would block any load): library docs URLs, zod's $schema id, and the exercise library's
+// readiness "learn more" link (EXERCISE_LIBRARY.readiness).
+const allowedHosts = new Set(['www.w3.org', 'reactjs.org', 'react.dev', 'tanstack.com', 'github.com', 'zod.dev', 'nokaru.app', 'json-schema.org', 'eparmedx.com']);
 if (apiBase) allowedHosts.add(new URL(apiBase).host);
 for (const f of walk(path.join(out, appDir)).filter((p) => /\.(js|css|html)$/.test(p))) {
   const text = fs.readFileSync(f, 'utf8');

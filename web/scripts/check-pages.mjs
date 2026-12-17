@@ -14,7 +14,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:5181';
 const out = process.env.SHOTS ?? path.resolve(here, '../../../../../.scratch/site/shots');
 const { SEED_EMAIL: email, SEED_PASSWORD: password } = process.env;
-if (!/^http:\/\/(127\.0\.0\.1|localhost|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(base)) throw new Error('local dev server only');
+if (!/^http:\/\/(127\.0\.0\.1|localhost|10\.\d+\.\d+\.\d+)(:\d+)?(\/[a-z0-9-]+)?$/.test(base)) throw new Error('local dev server only');
 if (!email?.endsWith('@example.test') || !password) throw new Error('SEED_EMAIL (@example.test) and SEED_PASSWORD are needed');
 const routes = process.argv.slice(2).length ? process.argv.slice(2) : ['/'];
 fs.mkdirSync(out, { recursive: true });

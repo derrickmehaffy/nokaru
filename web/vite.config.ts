@@ -98,7 +98,7 @@ export default defineConfig(({ mode, command }) => {
       // Split vendor code so the app's own chunks stay small and cache well.
       rolldownOptions: {
         output: {
-          advancedChunks: {
+          codeSplitting: {
             groups: [
               { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
               { name: 'tanstack', test: /node_modules[\\/]@tanstack[\\/]/ },
