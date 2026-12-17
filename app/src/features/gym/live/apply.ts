@@ -54,6 +54,7 @@ import { platesPerSide } from '../plates';
 import { skipForSession } from '../swap';
 import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
+import { planRestSeconds } from '../planDraft';
 import { asLogged, convertWeight, findLiveSet, heldLifts, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
 
 export interface ApplyContext {
@@ -228,7 +229,8 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   // its "next" is the same lift or the one after, and no slot is named.
   const after_ = isSlotKey(d, slot) ? { afterSlot: slot, afterIndex: slotOrder(next).indexOf(slot) } : undefined;
   const label = after_ ? nextLabelAfter(next, after_.afterSlot, after_.afterIndex) : nextLabelAfterAdded(next, slot);
-  const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : undefined;
+  // A custom plan lift rests its own time (planRestSeconds), as a tap and Log as planned do (QA 2 on #860)
+  const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : planRestSeconds(next, slot);
   const running = next.rest;
   const runningStart = running ? running.endAt - running.durationMs : -Infinity;
   // The rest runs on the rest timer's clock: `at` is placed on it by its distance from now.

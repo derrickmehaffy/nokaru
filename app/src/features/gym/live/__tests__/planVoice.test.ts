@@ -20,14 +20,14 @@ const NOW = T0 + 30 * 60_000;
 const ctx = { now: NOW, canAddLift: true };
 const resultOf = (out: ReturnType<typeof applyLiveCommands>, n: number) => out.posts.find((p) => p.clientId === uuid(n))?.result;
 
-const lift = (key: string, exerciseId: string) => ({ key, exerciseId, sets: 2, optionalSets: 0, repMin: 8, repMax: 12, restSec: 90, warmup: false, progression: 'double' as const });
+const lift = (key: string, exerciseId: string, restSec = 90) => ({ key, exerciseId, sets: 2, optionalSets: 0, repMin: 8, repMax: 12, restSec, warmup: false, progression: 'double' as const });
 const PLAN: RunnablePlan = {
   clientId: 'p1',
   documentId: 'plandoc1',
   name: 'Example plan',
   revision: 1,
   weeks: 4,
-  days: [{ key: 'a', name: 'Day A', warmupMin: 5, finisherMin: 0, lifts: [lift('a-bench', 'db-bench'), lift('a-bridge', 'glute-bridge'), lift('a-legs', 'leg-press')] }],
+  days: [{ key: 'a', name: 'Day A', warmupMin: 5, finisherMin: 0, lifts: [lift('a-bench', 'db-bench', 50), lift('a-bridge', 'glute-bridge'), lift('a-legs', 'leg-press')] }],
   lighterWeeks: [],
   weekSets: [],
   weekdays: null,
@@ -85,6 +85,17 @@ describe('commands on a plan session', () => {
     expect(resultOf(out, 1)).toEqual({ status: 'applied' });
     const bench = out.draft.exercises['db-bench' as SlotId];
     expect(bench.sets.some((s) => s.done)).toBe(true);
+  });
+
+  it('a working set logged by voice rests the plan lift’s restSec, as a tap does (QA 2 on #860)', () => {
+    const d = planDraft();
+    const snap = buildSnapshot(d, { version: 1, units: 'lb', now: NOW, voiceControl: true })!;
+    const bench = d.exercises['db-bench' as SlotId];
+    const row = bench.sets.findIndex((s) => !s.warmup);
+    const ref = snap.queue.find((q) => q.exerciseId === 'db-bench' && q.setIndex === snap.exercises[0].sets[row].setIndex)!;
+    const out = applyLiveCommands(d, [setDone(1, ref, { weight: 40, at: new Date(NOW - 5_000).toISOString() })], { ...ctx, wallNow: NOW });
+    expect(resultOf(out, 1)).toEqual({ status: 'applied' });
+    expect(out.draft.rest?.durationMs).toBe(50_000);
   });
 
   it('skips and re-weighs the current plan lift', () => {
