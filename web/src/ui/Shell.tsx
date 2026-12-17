@@ -4,12 +4,14 @@ import { useLoadState, useMe } from '../data/store';
 import { Icon, Mark, type IconName } from './Icon';
 import { Loading } from './kit';
 import { SignIn } from './SignIn';
+import { CommandPalette, openPalette } from './CommandPalette';
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean; phone?: boolean }[] = [
   { to: '/', label: 'Today', icon: 'today', end: true, phone: true },
   { to: '/food', label: 'Food', icon: 'food', phone: true },
   { to: '/recipes', label: 'Recipes', icon: 'recipes' },
   { to: '/move', label: 'Move', icon: 'move', phone: true },
+  { to: '/plans', label: 'Plans', icon: 'plan' },
   { to: '/history', label: 'History', icon: 'history' },
   { to: '/progress', label: 'Progress', icon: 'progress', phone: true },
 ];
@@ -80,6 +82,12 @@ export function Shell() {
           </li>
         </ul>
         <div className="nav-extra">
+          <button type="button" className="nav-link nav-search" onClick={openPalette} aria-keyshortcuts="Control+K Meta+K">
+            <span className="pill">
+              <Icon name="search" />
+            </span>
+            <span className="label">Search or log</span>
+          </button>
           <Link to="/settings" className="nav-link">
             <span className="pill">
               <Icon name="settings" />
@@ -94,9 +102,13 @@ export function Shell() {
           ) : null}
         </div>
       </nav>
+      <button type="button" className="icon-btn palette-fab" onClick={openPalette} aria-label="Search or log">
+        <Icon name="search" size={20} />
+      </button>
       <main id="main" className="main" tabIndex={-1}>
         <Outlet />
       </main>
+      <CommandPalette />
     </div>
   );
 }
