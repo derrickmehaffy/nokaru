@@ -97,3 +97,47 @@ it('without a cutoff, or before it, nothing runs and no marker is written', asyn
   expect(await marker().get({})).toBeFalsy();
   expect(await weights(s.id)).toEqual([40]);
 });
+
+it('a run that fails part way changes nothing, and the rerun halves each set exactly once (QA 3 on #814)', async () => {
+  const u = await seedUser('Hal Partial');
+  const first = await session(u.id, '2026-12-05', [set('db-bench', 40)]);
+  const second = await session(u.id, '2026-12-06', [set('db-curl', 30)]);
+  const third = await session(u.id, '2026-12-07', [set('db-fly', 20)]);
+  const db = getStrapi().db;
+  const real = db.query.bind(db);
+  let updates = 0;
+  const spy = jest.spyOn(db, 'query').mockImplementation(((uid: string) => {
+    const repo = real(uid as never);
+    if (uid !== SESSION) return repo;
+    return new Proxy(repo, {
+      get(target, key) {
+        if (key === 'update') {
+          return async (...args: unknown[]) => {
+            updates += 1;
+            if (updates === 2) throw new Error('connection lost');
+            return (target.update as (...a: unknown[]) => unknown)(...args);
+          };
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }) as never);
+  try {
+    await expect(halveTwoDumbbellWeights(getStrapi(), AFTER, CUTOFF)).rejects.toThrow('connection lost');
+  } finally {
+    spy.mockRestore();
+  }
+  expect(updates).toBe(2);
+  // Rolled back: the first session's update is undone, and no marker says it ran.
+  expect(await weights(first.id)).toEqual([40]);
+  expect(await weights(second.id)).toEqual([30]);
+  expect(await marker().get({})).toBeFalsy();
+
+  expect(await halveTwoDumbbellWeights(getStrapi(), AFTER, CUTOFF)).toMatchObject({ ran: true });
+  expect(await weights(first.id)).toEqual([20]);
+  expect(await weights(second.id)).toEqual([15]);
+  expect(await weights(third.id)).toEqual([10]);
+  expect(await halveTwoDumbbellWeights(getStrapi(), AFTER, CUTOFF)).toEqual({ ran: false, reason: 'already_done' });
+  expect(await weights(first.id)).toEqual([20]);
+});

@@ -4,8 +4,8 @@
  * machine's is the plates only. The owner's earlier entries logged a two-dumbbell lift as the total
  * of both dumbbells, so those sets are halved once, here.
  *
- * Runs once per database (a marker in the core store), under a lock every instance shares, and only
- * once the cutoff below has passed. Logs counts only, never a weight.
+ * Runs once per database (a marker in the core store, written in the same transaction as every
+ * halved row), under a lock every instance shares, and only once the cutoff below has passed. Logs counts only, never a weight.
  */
 import type { Core } from '@strapi/strapi';
 
@@ -70,30 +70,37 @@ export async function halveTwoDumbbellWeights(strapi: Core.Strapi, now = new Dat
   const cutoff = ms(cutoffIso);
   if (cutoff === null) return { ran: false, reason: 'no_cutoff' };
   if (now.getTime() < cutoff) return { ran: false, reason: 'before_cutoff' };
-  return withSharedLock(strapi, 'gym:dumbbell-halving-migration', async () => {
-    if (await doneStore(strapi).get()) return { ran: false, reason: 'already_done' } as const;
-    let sessions = 0;
-    let sets = 0;
-    let after = 0;
-    for (;;) {
-      const page = (await strapi.db.query(SESSION).findMany({
-        where: { id: { $gt: after }, deletedAt: null },
-        select: ['id', 'sets', 'startedAt', 'createdAt'],
-        orderBy: { id: 'asc' },
-        limit: 200,
-      })) as Array<{ id: number; sets: unknown; startedAt: unknown; createdAt: unknown }>;
-      if (page.length === 0) break;
-      for (const row of page) {
-        const { sets: next, halved } = halveSets(row.sets, ms(row.startedAt) ?? ms(row.createdAt), cutoff);
-        if (halved === 0) continue;
-        await strapi.db.query(SESSION).update({ where: { id: row.id }, data: { sets: next, updatedAt: new Date() } });
-        sessions += 1;
-        sets += halved;
+  const result = await withSharedLock(strapi, 'gym:dumbbell-halving-migration', () =>
+    // One transaction for the whole walk and its marker: a throw, a restart or a dropped connection
+    // part way rolls every row back, so the next run starts again from the totals and nothing is
+    // ever halved twice (QA 3 on #814). The queries and the store join it (Strapi's transaction
+    // context); it's the owner's data only, a few hundred rows at most.
+    strapi.db.transaction(async (): Promise<HalvingResult> => {
+      if (await doneStore(strapi).get()) return { ran: false, reason: 'already_done' };
+      let sessions = 0;
+      let sets = 0;
+      let after = 0;
+      for (;;) {
+        const page = (await strapi.db.query(SESSION).findMany({
+          where: { id: { $gt: after }, deletedAt: null },
+          select: ['id', 'sets', 'startedAt', 'createdAt'],
+          orderBy: { id: 'asc' },
+          limit: 200,
+        })) as Array<{ id: number; sets: unknown; startedAt: unknown; createdAt: unknown }>;
+        if (page.length === 0) break;
+        for (const row of page) {
+          const { sets: next, halved } = halveSets(row.sets, ms(row.startedAt) ?? ms(row.createdAt), cutoff);
+          if (halved === 0) continue;
+          await strapi.db.query(SESSION).update({ where: { id: row.id }, data: { sets: next, updatedAt: new Date() } });
+          sessions += 1;
+          sets += halved;
+        }
+        after = page[page.length - 1].id;
       }
-      after = page[page.length - 1].id;
-    }
-    await doneStore(strapi).set({ value: { at: new Date().toISOString(), sessions, sets } });
-    strapi.log.info(`[migration] halved ${sets} two-dumbbell sets in ${sessions} workout sessions`);
-    return { ran: true, sessions, sets } as const;
-  });
+      await doneStore(strapi).set({ value: { at: new Date().toISOString(), sessions, sets } });
+      return { ran: true, sessions, sets };
+    }),
+  );
+  if (result.ran) strapi.log.info(`[migration] halved ${result.sets} two-dumbbell sets in ${result.sessions} workout sessions`);
+  return result;
 }

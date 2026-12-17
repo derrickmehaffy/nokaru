@@ -65,7 +65,7 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `swapId` | string 1–64, or null/absent | the exercise done instead |
 | `setIndex` | integer 0–59 | the set's position within its exercise |
 | `warmup` | boolean | |
-| `weight` | number 0–2000 | 0 for bodyweight. Since 1.9.1 (owner decision, 2026-12-16): a dumbbell lift's weight is that of **one** dumbbell, a barbell's the total with the bar, a stack machine's the pin. The owner's earlier two-dumbbell sets were logged as the total of both; the server halves them once (`server/src/lib/dumbbell-halving.ts`: the two-dumbbell lifts, sets logged before `DUMBBELL_HALVING_CUTOFF`) |
+| `weight` | number 0–2000 | 0 for bodyweight. Since 1.9.1 (owner decision, 2026-12-16): a dumbbell lift's weight is that of **one** dumbbell, a barbell's the total with the bar, a stack machine's the pin. The owner's earlier two-dumbbell sets were logged as the total of both; the server halves them once (`server/src/lib/dumbbell-halving.ts`: the two-dumbbell lifts, sets logged before `DUMBBELL_HALVING_CUTOFF`, in one transaction with its marker, so a failed run changes nothing and a rerun never halves twice). A plate-loaded machine's weight is in Plates below. **Not covered:** a phone on 1.9.0 or older keeps logging two-dumbbell totals after the cutoff (the owner moves to 1.9.1 at the promotion); an edit to an earlier session's sets queued offline before the phone pulled the halved row sends the old totals back for that session (sets are sent whole, and the last write wins); tombstoned sessions are skipped, and the app never revives one |
 | `unit` | `lb` or `kg` | the unit the weight was entered in. The server doesn't convert it |
 | `reps` | integer 0–50, or null | null when not logged yet |
 | `done` | boolean | |
@@ -613,10 +613,13 @@ in a **new top-level gym field**, not in `equipment`. Every family in `Equipment
   with the strict `GymPlates` and drops it if invalid (SEC-035).
 - **Storage:** an optional json attribute `plates` on `gym`, re-parsed with `GymPlates` on read. It's
   additive, so no migration is needed.
-- **The logged weight is the plates only**, not the sled (owner decision 2026-12-16, from 1.9.1;
-  this replaces the PM's 2026-12-01 "total including the sled" rule). Per side = `weight / 2`, and
-  `base` is shown for reference only. Progression stays on its 5 lb / 2.5 kg grid. When a target
-  isn't loadable, the app shows "Closest you can load" at or below it, and never snaps silently.
+- **The logged weight** (PM, 2026-12-16, from 1.9.1): when the gym gives the machine's sled
+  (`base` > 0), it's the total, including the sled, as before. Per side = `(total − base) / 2`.
+  When the sled is unknown (`base` 0), it's the plates only, and per side = `weight / 2`.
+  Progression stays on its 5 lb / 2.5 kg grid. When a target isn't loadable, the app shows
+  "Closest you can load" at or below it, and never snaps silently. **Exception:** when the target is
+  below a known sled, the app shows "Lightest you can load: {sled} ({n} over)", and Use sets the
+  sled weight (PM ruling; app display only, with no server effect).
 - **Earlier plate-loaded entries are not migrated:** their sled weights are unknown, and the
   history already mixes three machines.
 - **Not in v1:** barbells (the library has no barbell lifts), and plate counts per size.
