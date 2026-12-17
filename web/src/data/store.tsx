@@ -12,7 +12,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MeResponse } from '@nokaru/shared/schemas';
-import { api, AuthError, mightBeSignedIn, pullAll, signIn as apiSignIn, signOut as apiSignOut, verifyTwoStep as apiVerifyTwoStep, type Row } from './api';
+import { api, AuthError, hasWebSession, mightBeSignedIn, pullAll, signIn as apiSignIn, signOut as apiSignOut, verifyTwoStep as apiVerifyTwoStep, type Row } from './api';
 import { localToday } from './dates';
 import { clearLocalAppData } from './localData';
 
@@ -57,6 +57,8 @@ const rowsKey = (type: Collection) => ['rows', type] as const;
 
 interface Session {
   signedIn: boolean;
+  /** Cookie mode, on load: still asking the server whether the web cookie is a live session. */
+  checking: boolean;
   /** `'code'`: two-step sign-in is on; finish with `verifyTwoStep`. */
   signIn: (email: string, password: string) => Promise<'done' | 'code'>;
   verifyTwoStep: (code: string, kind: 'totp' | 'backup') => Promise<void>;
@@ -69,6 +71,18 @@ const SessionCtx = createContext<Session | null>(null);
 function SessionProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const [signedIn, setSignedIn] = useState(mightBeSignedIn);
+  const [checking, setChecking] = useState(!__NOKARU_TOKEN_AUTH__);
+  useEffect(() => {
+    if (__NOKARU_TOKEN_AUTH__) return;
+    let live = true;
+    hasWebSession()
+      // Unreachable or a 5xx: try the data anyway, so the page shows the error and its Retry.
+      .then((yes) => live && setSignedIn((was) => was || yes), () => live && setSignedIn(true))
+      .finally(() => live && setChecking(false));
+    return () => {
+      live = false;
+    };
+  }, []);
   const [today, setToday] = useState(localToday);
   useEffect(() => {
     const id = window.setInterval(() => setToday(localToday()), 60_000);
@@ -108,7 +122,7 @@ function SessionProvider({ children }: { children: ReactNode }) {
     qc.clear();
     setSignedIn(false);
   }, [qc]);
-  const value = useMemo(() => ({ signedIn, signIn, verifyTwoStep, signOut, today }), [signedIn, signIn, verifyTwoStep, signOut, today]);
+  const value = useMemo(() => ({ signedIn, checking, signIn, verifyTwoStep, signOut, today }), [signedIn, checking, signIn, verifyTwoStep, signOut, today]);
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }
 
@@ -152,11 +166,12 @@ export function useRows<T = Record<string, unknown>>(type: Collection): (T & Row
 
 /** Whether the first load of these collections (and `me`) is still running, or failed. */
 export function useLoadState(types: readonly Collection[] = COLLECTIONS): { status: Status; error: string | null; retry: () => void } {
-  const { signedIn } = useSession();
+  const { signedIn, checking } = useSession();
   const qc = useQueryClient();
   const me = useMe();
   const qs = useQueries({ queries: types.map((t) => ({ queryKey: rowsKey(t), queryFn: () => pullAll(t), enabled: signedIn })) });
   const retry = () => void qc.invalidateQueries();
+  if (checking && !signedIn) return { status: 'loading', error: null, retry };
   if (!signedIn) return { status: 'signed-out', error: null, retry };
   const err = me.error ?? qs.find((q) => q.error)?.error ?? null;
   if (err) return { status: 'error', error: err instanceof Error ? err.message : String(err), retry };

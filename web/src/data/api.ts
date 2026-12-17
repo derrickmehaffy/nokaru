@@ -60,9 +60,23 @@ const writeToken = (t: string | null): void => {
 
 /**
  * Whether a session might exist when the page loads. Token mode: a token is stored. Cookie mode: the
- * app can't see the cookie, so it asks the server (`/api/me`) and a 401 means signed out.
+ * app can't see the HttpOnly cookie, so it starts signed out and asks `hasWebSession()` once.
  */
-export const mightBeSignedIn = (): boolean => (__NOKARU_TOKEN_AUTH__ ? readToken() !== null : true);
+export const mightBeSignedIn = (): boolean => (__NOKARU_TOKEN_AUTH__ ? readToken() !== null : false);
+
+/**
+ * Cookie mode, on load: whether the web cookie names a live session (web-session.md §3, `get-session`).
+ * No cookie answers 200 with `null`, an ended one 401; either is signed out. Content routes can't tell
+ * us this: with no cookie Strapi answers them 403 like any unauthenticated call. Throws when the
+ * server can't be reached or answers anything else, so the caller can't mistake that for signed out.
+ */
+export async function hasWebSession(): Promise<boolean> {
+  const res = await fetch(url('/api/auth/get-session'), init('GET', {}));
+  if (res.status === 401) return false;
+  if (!res.ok) throw new ApiError(`The server answered ${res.status}. Try again.`, res.status);
+  const body = (await res.json().catch(() => null)) as { session?: unknown } | null;
+  return Boolean(body && body.session);
+}
 
 /** Local builds sign in only to throwaway accounts. */
 export const TEST_EMAIL = /^[^\s@]+@example\.test$/i;
