@@ -84,7 +84,8 @@ it('lists each kept lift by its catalogue name and body area, oldest kept first'
   await renderRouter(routes, { initialUrl: '/settings/added-lifts' });
   expect(screen.getAllByTestId('added-lift-row').map((r) => r.props.children[0].props.accessibilityLabel)).toEqual([
     'Glute bridge, Glutes and hips',
-    'Seated dumbbell shoulder press, Shoulders',
+    // What its weight means where that doesn't depend on the gym (1.9.1): one of the two dumbbells
+    'Seated dumbbell shoulder press, Shoulders · per dumbbell',
   ]);
   expect(screen.queryByTestId('added-lifts-empty')).toBeNull();
 });

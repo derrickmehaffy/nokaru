@@ -140,6 +140,7 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
+import { weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
@@ -1846,6 +1847,8 @@ function GymDay({
         cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         onBusyLater={() => laterAndMove(cardEx.slot)}
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
+        basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
+        basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
@@ -1918,6 +1921,8 @@ function GymDay({
         key={openAdded.id}
         testID={wide ? `pane-machine-${openAdded.id}` : undefined}
         lift={openAddedEx}
+        basis={weightBasisText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
+        basisShort={weightBasisCardText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
         badge={addedBadge(openAdded)}
         index={0}
         week={week}
@@ -2642,6 +2647,7 @@ function GymDay({
           onSkip={() => swapSkip(swapFor)}
           onLater={() => swapLater(swapFor)}
           returnFocusRef={moreButton}
+          plates={gymPlatesOf(gym)}
         />
       ) : null}
       {platesFor && platesSetupOf(platesFor) ? (
@@ -3875,7 +3881,13 @@ function MachineCard({
   lift,
   badge,
   changedByVoice = false,
+  basis,
+  basisShort,
 }: {
+  /** What the weight number means ("per dumbbell", "stack"; weightBasis.ts), under the label and said with it. */
+  basis?: string | null;
+  /** The words shown for it on the card, where room is short ("plates only"); default `basis`. */
+  basisShort?: string | null;
   /** A voice set_weight changed the weight: "Changed by Claude" under it until the next tick (mcp-voice-control.md §6). */
   changedByVoice?: boolean;
   /** An added lift (lift library): the catalogue lift this card shows instead of the slot at `index`. */
@@ -4025,13 +4037,25 @@ function MachineCard({
   const setupOpen = setupPick?.variant === variantId ? setupPick.open : false;
   const setupWords = setupOpen ? copy['lift.howTo.expanded'] : seen ? copy['lift.howTo.collapsed'] : copy['lift.howTo.collapsed.first'];
 
+  // What the number means (1.9.1) is said with the label; its own line is for the eye. On a plate-loaded
+  // machine it goes under Plates (the label's place keeps label, Plates, then it).
+  const basisLine = basis ? (
+    <Text testID={`weight-basis-${e.id}`} importantForAccessibility="no" style={[label, { color: t.muted }]}>
+      {basisShort ?? basis}
+    </Text>
+  ) : null;
+  // A plate-loaded lift above 1×: "plates only, not the sled" no longer fits beside the 56 dp field with
+  // the label and Plates (QA 2 on #816), so it takes its own full-width line under the row
+  const basisOwnLine = !!onOpenPlates && !!basis && fontScale > 1;
   const weightLabel = (
     <Text
       testID={`weight-label-${e.id}`}
-      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) })}
+      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) }) + (basis ? `, ${basis}` : '')}
       style={[label, { color: t.muted }, onOpenPlates ? null : stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
     >
       {fmt('lift.weight', { unit: draft.unit })}
+      {basisLine && !onOpenPlates ? <Text>{'\n'}</Text> : null}
+      {onOpenPlates ? null : basisLine}
     </Text>
   );
 
@@ -4216,6 +4240,7 @@ function MachineCard({
                 {copy['plates.button']}
               </Text>
             </Pressable>
+            {basisOwnLine ? null : basisLine}
           </View>
         ) : (
           weightLabel
@@ -4283,6 +4308,11 @@ function MachineCard({
             </View>
           </Pressable>
         </Stepper>
+        {basisOwnLine ? (
+          <View testID={`weight-basis-line-${e.id}`} style={{ width: '100%' }}>
+            {basisLine}
+          </View>
+        ) : null}
       </View>
       {changedByVoice ? <Muted testID={`weight-by-voice-${e.id}`}>{copy['live.changedWeight']}</Muted> : null}
       {capNote ? (

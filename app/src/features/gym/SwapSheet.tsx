@@ -20,7 +20,7 @@
  */
 import { useState, type ComponentRef, type RefObject } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import type { EquipmentFamily, EquipmentProfileValue } from '@nokaru/shared';
+import type { EquipmentFamily, EquipmentProfileValue, GymPlates } from '@nokaru/shared';
 
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
 import { FAMILY_LABELS } from '@/features/gyms/equipment';
@@ -34,6 +34,7 @@ import { hasDoneSet, type GymDraft } from './draft';
 import { exerciseInfo, type LiftInfo, type SlotId } from './library';
 import { safetiesGated } from './liftPicker';
 import { catalogueSwapsFor, familiesToAsk, swapOptions } from './swap';
+import { weightBasisOf, weightBasisText } from './weightBasis';
 import { GYM_TARGET, GymButton } from './ui';
 
 export type SwapReason = 'busy' | 'missing';
@@ -59,12 +60,17 @@ export interface SwapSheetProps {
   onLater?: () => void;
   /** The control that opened it (the card's ⋯): the screen reader's focus goes back there on close. */
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** The gym's plates (null: none listed): whether a machine's weight is a stack or plates (weightBasis.ts). */
+  plates?: GymPlates | null;
 }
 
 /** "Leg press machine" in the middle of a sentence: "Remove leg press machine from …". */
 const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, onPickCatalogue, onRemove, onAddGym, onSkip, onLater, returnFocusRef }: SwapSheetProps) {
+export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, onPickCatalogue, onRemove, onAddGym, onSkip, onLater, returnFocusRef, plates = null }: SwapSheetProps) {
+  // "Needs: dumbbells + bench · per dumbbell": what each option's weight means too (1.9.1)
+  const needsLine = (id: string, equipmentText: string) =>
+    [fmt('lift.swap.needs', { equipment: equipmentText }), weightBasisText(weightBasisOf(id, plates))].filter(Boolean).join(' · ');
   const { t } = useTheme();
   const [reason, setReason] = useState<SwapReason>('busy');
   const [kept, setKept] = useState(false);
@@ -85,7 +91,7 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, on
       key={key}
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${name}, ${fmt('lift.swap.needs', { equipment: equipmentText })}`}
+      accessibilityLabel={`${name}, ${needsLine(key, equipmentText)}`}
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: GYM_TARGET,
@@ -101,7 +107,7 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, on
     >
       <View style={{ flex: 1 }}>
         <Text style={[body, { color: t.text }]}>{name}</Text>
-        <Text style={[label, { color: t.muted }]}>{fmt('lift.swap.needs', { equipment: equipmentText })}</Text>
+        <Text style={[label, { color: t.muted }]}>{needsLine(key, equipmentText)}</Text>
       </View>
     </Pressable>
   );
