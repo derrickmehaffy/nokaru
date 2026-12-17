@@ -50,6 +50,9 @@ export const copy = {
   // Phase 2 brief §3.4: counts the lifts possible at this gym ({liftWord} from liftWord()).
   'gym.header.sub': '~{min} min · {n} {liftWord}',
   'gym.header.week1': 'Full body · Week 1 · Easy start',
+  // A custom training plan's day (training-plans.md §7): its user-written name and the plan's week
+  'gym.header.plan': '{day} · Week {w}',
+  'gym.header.plan.beyond': '{day} · Week {w}+',
 
   // Warm-up
   // UI/UX deep dive #2: "Warm-up cardio", so it isn't confused with the warm-up sets.
@@ -70,6 +73,8 @@ export const copy = {
   // Strength logger
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
+  // A custom plan's lift (training-plans.md §2): its own sets and rep range
+  'lift.target.plan': '{sets} {setsWord} · {min}–{max} reps',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
   // App copy, PM-approved: the plan preview's first time, by the exercise's load (firstTimeLine).
   'lift.firstTime.loaded': 'Pick a weight you could lift about 15 times',
@@ -451,6 +456,9 @@ export const copy = {
     "The gym plan is on hold until you've checked with a doctor. Everyday movement still counts.",
   // added
   'move.next.card': 'Next: Full body · Week {w}',
+  // The active custom plan's next day (training-plans.md §7): its user-written name and the plan's week
+  'move.next.plan': 'Next: {day} · Week {w}',
+  'move.next.plan.beyond': 'Next: {day} · Week {w}+',
   'move.start': 'Start',
   'move.held.cleared': "I've checked with my doctor, start the plan",
   'move.resume': 'Resume workout',

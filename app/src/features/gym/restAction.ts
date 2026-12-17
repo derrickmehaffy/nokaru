@@ -20,6 +20,7 @@
  * restActionHandler.ts, the background task in restActionTask.ts.
  */
 import * as Crypto from 'expo-crypto';
+import { planRestSeconds } from './planDraft';
 import Storage from 'expo-sqlite/kv-store';
 
 import {
@@ -319,7 +320,7 @@ export function logPlannedTick(d: GymDraft | null, p: PendingRestAction | null, 
   sets = sets.map((s, i) => (i === at.row ? after : s));
   let next: GymDraft = { ...d, exercises: { ...d.exercises, [at.slot]: { ...x, sets } } };
   const afterRest = { afterSlot: at.slot, afterIndex: slotOrder(next).indexOf(at.slot) };
-  const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : undefined;
+  const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : planRestSeconds(next, at.slot);
   const rest = newRest(ctx.wallNow, nextLabelAfter(next, at.slot, afterRest.afterIndex), seconds, afterRest);
   const tick: NotifTick = { id: p.nonce, slot: at.slot, setKey: p.setKey, before, after, restEndAt: rest.endAt };
   next = { ...next, rest, notif: { seq: (d.notif?.seq ?? 0) + 1, ticks: [...(d.notif?.ticks ?? []), tick].slice(-60) } };
