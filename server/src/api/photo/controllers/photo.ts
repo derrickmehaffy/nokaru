@@ -5,7 +5,7 @@ import createError from 'http-errors';
 import { z } from 'zod';
 
 import { aiFakeOn } from '../../../lib/ai-fake';
-import { APP_ACCESS, withFoodMemory } from '../../../lib/food-memory';
+import { APP_ACCESS, verifiedNotes, withFoodMemory, withProofs } from '../../../lib/food-memory';
 import { dateWindow, inDateWindow } from '../../../lib/date-window';
 import { ImageError, normalize, readUpload, thumbnail, type EncodedImage, type UploadedFile } from '../../../lib/image';
 import { limitAmountGuesses } from '../../../lib/item-merge';
@@ -119,9 +119,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
 
   /** A preview call: limits are 429, a failed estimate 502. */
   /** food-memory.md §1, §5: a photo estimate's rows with the user's own numbers, totals re-summed. */
-  const remembered = async <E extends { items: MealItem[]; calories?: number | null; proteinG?: number | null }>(ownerId: number, estimate: E): Promise<E> => {
-    const { items, matched } = await withFoodMemory(strapi, ownerId, estimate.items, APP_ACCESS);
+  const remembered = async <E extends { items: MealItem[]; calories?: number | null; proteinG?: number | null }>(ownerId: number, estimate: E, sign = true): Promise<E> => {
+    const { items: found, matched } = await withFoodMemory(strapi, ownerId, estimate.items, APP_ACCESS);
     if (matched.length === 0) return estimate;
+    // §4: each note signed, so the save can tell it came from this preview
+    const items = sign ? withProofs(strapi, ownerId, found) : found;
     const totals = totalsOf(items);
     return { ...estimate, items, ...('calories' in estimate ? { calories: totals.calories } : {}), ...('proteinG' in estimate ? { proteinG: totals.proteinG } : {}) };
   };
@@ -278,8 +280,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // portion-questions.md §1: only the estimator sets amountGuess, so the client's items (a
       // preview the app sends back) carry none; this route's own estimate below may set them
       if (Array.isArray(data.items)) data.items = limitAmountGuesses(data.items as Array<{ calories: number; fixed?: string | null }>, { none: true });
-      // food-memory.md §4: `corrected` is server-only; the review's echoed `memory` stays
-      if (Array.isArray(data.items)) data.items = (data.items as Array<Record<string, unknown>>).map(({ corrected: _c, ...rest }) => rest);
+      // food-memory.md §4: `corrected` is server-only, and the review's echoed `memory` is kept only
+      // where the match reproduces it (PM on #857: never trusted as sent)
+      if (Array.isArray(data.items)) {
+        const items = (data.items as Array<Record<string, unknown>>).map(({ corrected: _c, ...rest }) => rest);
+        data.items = await verifiedNotes(strapi, ownerId, items as unknown as MealItem[]);
+      }
       // A receipt is never uploaded (photo.md "Receipt photos"): its meal is a plain JSON create
       if (data.photoKind != null) fail(400, 'invalid_data', 'A receipt meal is saved without its photo');
 
@@ -345,7 +351,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           } else if (r.estimate.kind === 'meal') {
             // S2: calibrated (calories only); the factor is kept on the entry for the review's note
             // food-memory.md §5: an offline photo meal estimated here gets the memory too
-            const meal = await remembered(ownerId, calibrated(r.estimate, String(data.description)));
+            const meal = await remembered(ownerId, calibrated(r.estimate, String(data.description)), false);
             Object.assign(data, {
               items: meal.items,
               ...totalsOf(meal.items),

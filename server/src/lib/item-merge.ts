@@ -1,4 +1,4 @@
-import type { MemoryNote } from '../shared/food-memory';
+import { foodKey, type MemoryNote } from '../shared/food-memory';
 import { scaleNutrients } from '../shared/label';
 import { NUTRIENT_KEYS, type FoodUnit, type ItemFixed, type Nutrients } from '../shared/schemas';
 
@@ -58,7 +58,11 @@ const same = (a: string, b: string) => a.trim() === b.trim();
  */
 export function mergeItems(sent: Item[], stored: Item[] | null | undefined): Item[] {
   const pool = Array.isArray(stored) ? stored.map((item) => ({ item, used: false })) : [];
-  return sent.map((s) => {
+  return sent.map((s, index) => {
+    // food-memory.md §4: the food-memory fields follow the row at the same index with the same name
+    // key (PM on #857); a moved, added or renamed row has none
+    const twinRow = Array.isArray(stored) ? stored[index] : undefined;
+    const twin = twinRow && foodKey(twinRow.name) !== null && foodKey(twinRow.name) === foodKey(s.name) ? twinRow : undefined;
     const slot = pool.find((p) => !p.used && same(p.item.name, s.name) && same(p.item.portion, s.portion));
     if (slot) slot.used = true;
     const match = slot?.item;
@@ -72,7 +76,7 @@ export function mergeItems(sent: Item[], stored: Item[] | null | undefined): Ite
 
     // food-memory.md §4, "Use estimate": the row goes back to the model's own numbers, declined. It's
     // not a hand edit, so the model's guess never becomes a hand correction (App 2 on #857)
-    const estimate = match?.memory?.estimate;
+    const estimate = twin?.memory?.estimate;
     const usesEstimate = s.memoryDeclined === true && !!estimate && estimate.calories === s.calories && estimate.proteinG === s.proteinG;
 
     let fixed: ItemFixed | null | undefined;
@@ -94,10 +98,13 @@ export function mergeItems(sent: Item[], stored: Item[] | null | undefined): Ite
     // the row keeps those numbers (a hand edit, or "Use estimate", drops it). `corrected` is
     // server-only: the stored row's, whatever was sent, while the row isn't fixed. `memoryDeclined` is
     // the client's: sent → what was sent; left out → the match's
-    if (sameNumbers && !usesEstimate && match?.memory && (s.memory === undefined || sameNote(s.memory, match.memory))) out.memory = match.memory;
-    const declined = s.memoryDeclined !== undefined ? s.memoryDeclined : match?.memoryDeclined;
-    if (declined === true || usesEstimate) out.memoryDeclined = true;
-    if (match?.corrected === true && fixed == null && sameNumbers) out.corrected = true;
+    const twinNumbers = !!twin && twin.calories === out.calories && twin.proteinG === out.proteinG;
+    if (twinNumbers && !usesEstimate && twin?.memory && (s.memory === undefined || sameNote(s.memory, twin.memory))) out.memory = twin.memory;
+    // Sticks once set on a row that had a note; dropped on one that never had one
+    const couldDecline = !!twin && (!!twin.memory || twin.memoryDeclined === true);
+    const declined = s.memoryDeclined !== undefined ? s.memoryDeclined : twin?.memoryDeclined;
+    if (couldDecline && (declined === true || usesEstimate)) out.memoryDeclined = true;
+    if (twin?.corrected === true && fixed == null && twinNumbers) out.corrected = true;
 
     return out;
   });

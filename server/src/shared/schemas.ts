@@ -132,6 +132,8 @@ export const MealItem = z
         from: z.enum(['food', 'edit', 'label', 'usual', 'fix']),
         date: z.iso.date(),
         estimate: z.strictObject({ calories: z.int().min(0).max(20_000), proteinG: z.number().min(0).max(2_000) }),
+        /** The server's signature on a photo preview's note, checked on the save and never stored. */
+        proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
       })
       .nullable()
       .optional(),

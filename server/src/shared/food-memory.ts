@@ -42,8 +42,8 @@ const singular = (w: string): string => {
 
 /**
  * §3: a food's name as its sorted, unique tokens, joined by a space; `null` when nothing is left.
- * Lowercase, accents and punctuation folded, numbers, amount words, fillers and descriptors dropped,
- * each word singular.
+ * Lowercase, accents and punctuation folded, amount words, fillers and descriptors dropped, each word
+ * singular; numbers kept.
  */
 export function foodKey(name: string | null | undefined): string | null {
   if (typeof name !== 'string') return null;
@@ -51,11 +51,12 @@ export function foodKey(name: string | null | undefined): string | null {
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    .replace(/(\d)([a-z])/g, '$1 $2')
     .replace(/[^a-z0-9]+/g, ' ');
   const tokens = new Set<string>();
   for (const raw of folded.split(' ')) {
-    if (raw === '' || /^\d/.test(raw) || FILLERS.has(raw) || UNIT_WORDS.has(raw)) continue;
+    // Numbers stay tokens (PM on #857): "7 grain bread" isn't "grain bread". The amount comes from
+    // the portion and quantity, never from the name
+    if (raw === '' || FILLERS.has(raw) || UNIT_WORDS.has(raw)) continue;
     const w = singular(raw);
     if (DESCRIPTORS.has(w)) continue;
     tokens.add(w);
@@ -82,6 +83,9 @@ export interface MemorySource {
   from: MemoryFrom;
   /** The source row's `updatedAt`, for "newest wins" and the note's date. */
   updatedAt: Date | string;
+  /** The row's id and the item's index in it: the tie-break after `updatedAt` (PM on #857). */
+  rowId?: number;
+  index?: number;
   item: Pick<MemoryItem, 'name' | 'portion' | 'calories' | 'proteinG' | 'quantity' | 'unit'>;
 }
 
@@ -90,6 +94,8 @@ export interface MemoryEntry {
   from: MemoryFrom;
   date: string;
   updatedAt: number;
+  index: number;
+  rowId: number;
   calories: number;
   proteinG: number;
   quantity: number | null;
@@ -104,9 +110,14 @@ const amountOf = (item: Pick<MemoryItem, 'portion' | 'quantity' | 'unit'>): { qu
   return parsed ? { quantity: parsed.quantity, unit: parsed.unit as FoodUnitName } : null;
 };
 
+/** Within one level: the later `updatedAt`, then the later index, then the higher row id. */
+const newer = (a: { updatedAt: number; index: number; rowId: number }, b: { updatedAt: number; index: number; rowId: number }) =>
+  a.updatedAt !== b.updatedAt ? a.updatedAt > b.updatedAt : a.index !== b.index ? a.index > b.index : a.rowId > b.rowId;
+
 /**
  * §2: for each food key, the strongest source's numbers (the lower level), and within a level the
- * newest. Sources the caller may not read are never passed in.
+ * newest by `newer`, so the order the rows come in never matters. Sources the caller may not read
+ * are never passed in.
  */
 export function buildFoodMemory(sources: Iterable<MemorySource>): FoodMemory {
   const memory: FoodMemory = new Map();
@@ -116,12 +127,15 @@ export function buildFoodMemory(sources: Iterable<MemorySource>): FoodMemory {
     const at = new Date(s.updatedAt).getTime();
     if (!Number.isFinite(at)) continue;
     const was = memory.get(key);
-    if (was && (MEMORY_LEVEL[was.from] < MEMORY_LEVEL[s.from] || (MEMORY_LEVEL[was.from] === MEMORY_LEVEL[s.from] && was.updatedAt >= at))) continue;
+    const here = { updatedAt: at, index: s.index ?? 0, rowId: s.rowId ?? 0 };
+    if (was && (MEMORY_LEVEL[was.from] < MEMORY_LEVEL[s.from] || (MEMORY_LEVEL[was.from] === MEMORY_LEVEL[s.from] && !newer(here, was)))) continue;
     const amount = amountOf(s.item);
     memory.set(key, {
       from: s.from,
       date: new Date(at).toISOString().slice(0, 10),
       updatedAt: at,
+      index: here.index,
+      rowId: here.rowId,
       calories: s.item.calories,
       proteinG: s.item.proteinG,
       quantity: amount?.quantity ?? null,

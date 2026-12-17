@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
 import type { Core } from '@strapi/strapi';
 
 import {
@@ -5,6 +7,7 @@ import {
   FOOD_MEMORY_MAX_ROWS,
   applyFoodMemory,
   buildFoodMemory,
+  foodKey,
   type FoodMemory,
   type MemoryItem,
   type MemorySource,
@@ -31,14 +34,16 @@ export interface MemoryAccess {
 }
 export const APP_ACCESS: MemoryAccess = { foods: true, usuals: true };
 
-type Row = { items?: unknown; updatedAt: string | Date };
-type FoodRow = { name: string; servingSize: string; kcalPerServing: number; proteinPerServing: number; updatedAt: string | Date };
+type Row = { id: number; items?: unknown; updatedAt: string | Date };
+type FoodRow = { id: number; name: string; servingSize: string; kcalPerServing: number; proteinPerServing: number; updatedAt: string | Date };
 
 const itemsOf = (v: unknown): MemoryItem[] => (Array.isArray(v) ? (v.filter((i) => i && typeof i === 'object') as MemoryItem[]) : []);
 
 /**
- * §2: the sources, owner-first, at most `FOOD_MEMORY_MAX_ROWS` rows in all, newest first:
- * - My foods (live) when `access.foods`;
+ * §2: the sources, owner-first:
+ * - My foods (live) when `access.foods`, read apart: at most their own cap (300), never counted
+ *   toward the rows cap, so a heavy logger never loses the strongest source (PM on #857);
+ * And at most `FOOD_MEMORY_MAX_ROWS` meal entries and usuals in all (rows, the newest first):
  * - meal items fixed by hand or from a label, and "Fix this" rows, from the last 180 days; a row
  *   whose numbers came from the memory isn't a source unless the user fixed it since;
  * - usuals' fixed items (live, kind usual) when `access.usuals`, from the last 180 days.
@@ -51,42 +56,44 @@ export async function loadFoodMemory(strapi: Core.Strapi, ownerId: number, acces
   if (access.foods) {
     const foods = (await strapi.db.query(FOOD).findMany({
       where: { owner: { id: ownerId }, deletedAt: null },
-      select: ['name', 'servingSize', 'kcalPerServing', 'proteinPerServing', 'updatedAt'],
+      select: ['id', 'name', 'servingSize', 'kcalPerServing', 'proteinPerServing', 'updatedAt'],
       orderBy: { updatedAt: 'desc' },
-      limit: Math.min(MAX_FOODS, budget),
+      limit: MAX_FOODS,
     })) as FoodRow[];
-    budget -= foods.length;
     for (const f of foods) {
-      sources.push({ from: 'food', updatedAt: f.updatedAt, item: { name: f.name, portion: f.servingSize, calories: f.kcalPerServing, proteinG: f.proteinPerServing } });
+      sources.push({ from: 'food', updatedAt: f.updatedAt, rowId: f.id, index: 0, item: { name: f.name, portion: f.servingSize, calories: f.kcalPerServing, proteinG: f.proteinPerServing } });
     }
   }
 
   if (access.usuals && budget > 0) {
     const usuals = (await strapi.db.query(SAVED).findMany({
       where: { owner: { id: ownerId }, deletedAt: null, updatedAt: { $gte: since }, $or: [{ kind: 'usual' }, { kind: null }] },
-      select: ['items', 'updatedAt'],
+      select: ['id', 'items', 'updatedAt'],
       orderBy: { updatedAt: 'desc' },
       limit: Math.min(MAX_USUALS, budget),
     })) as Row[];
     budget -= usuals.length;
     for (const u of usuals) {
-      for (const i of itemsOf(u.items)) if (i.fixed === 'hand' || i.fixed === 'label') sources.push({ from: 'usual', updatedAt: u.updatedAt, item: i });
+      itemsOf(u.items).forEach((i, index) => {
+        if (i.fixed === 'hand' || i.fixed === 'label') sources.push({ from: 'usual', updatedAt: u.updatedAt, rowId: u.id, index, item: i });
+      });
     }
   }
 
   if (budget > 0) {
     const meals = (await strapi.db.query(MEAL).findMany({
       where: { owner: { id: ownerId }, deletedAt: null, updatedAt: { $gte: since } },
-      select: ['items', 'updatedAt'],
+      select: ['id', 'items', 'updatedAt'],
       orderBy: { updatedAt: 'desc' },
       limit: budget,
     })) as Row[];
     for (const m of meals) {
-      for (const i of itemsOf(m.items)) {
-        if (i.fixed === 'hand') sources.push({ from: 'edit', updatedAt: m.updatedAt, item: i });
-        else if (i.fixed === 'label') sources.push({ from: 'label', updatedAt: m.updatedAt, item: i });
-        else if (i.corrected === true && !i.memory) sources.push({ from: 'fix', updatedAt: m.updatedAt, item: i });
-      }
+      itemsOf(m.items).forEach((i, index) => {
+        const at = { updatedAt: m.updatedAt, rowId: m.id, index };
+        if (i.fixed === 'hand') sources.push({ from: 'edit', ...at, item: i });
+        else if (i.fixed === 'label') sources.push({ from: 'label', ...at, item: i });
+        else if (i.corrected === true && !i.memory) sources.push({ from: 'fix', ...at, item: i });
+      });
     }
   }
   return buildFoodMemory(sources);
@@ -117,4 +124,47 @@ export async function withFoodMemory<T extends MemoryItem>(
     strapi.log.warn(`[food-memory] skipped: ${error instanceof Error ? error.name : 'error'}`);
     return { items, matched: [] };
   }
+}
+
+/**
+ * food-memory.md §4: a note the server issued on a preview (the photo review) carries `proof`, an
+ * HMAC over the user, the row's food and numbers and the note. Bound to the user and the row, so it
+ * can't be moved to another row, another user, or other numbers.
+ */
+const proofOf = (secret: string, ownerId: number, item: MemoryItem, note: { from: string; date: string; estimate: { calories: number; proteinG: number } }): string =>
+  createHmac('sha256', secret)
+    .update(['food-memory', ownerId, foodKey(item.name) ?? '', item.calories, item.proteinG, note.from, note.date, note.estimate.calories, note.estimate.proteinG].join('|'))
+    .digest('base64url');
+
+const secretOf = (strapi: Core.Strapi) => String(strapi.plugin('end-users').config('secret') ?? '');
+
+/** A preview's rows with each server-made note signed (the photo review's answer). */
+export function withProofs<T extends MemoryItem>(strapi: Core.Strapi, ownerId: number, items: T[]): T[] {
+  const secret = secretOf(strapi);
+  return items.map((item) => {
+    const note = item.memory as { from: string; date: string; estimate: { calories: number; proteinG: number } } | undefined;
+    return note ? ({ ...item, memory: { ...note, proof: proofOf(secret, ownerId, item, note) } } as T) : item;
+  });
+}
+
+/**
+ * food-memory.md §4: a create's `memory` notes (the photo save echoing its review, any create) are
+ * never trusted as sent (PM on #857). A note is kept only with a valid `proof` from the server's own
+ * preview for this user and these numbers; anything else is dropped and the row stays as sent. The
+ * proof is never stored.
+ */
+export async function verifiedNotes<T extends MemoryItem>(strapi: Core.Strapi, ownerId: number, items: T[]): Promise<T[]> {
+  if (!items.some((i) => i.memory)) return items;
+  const secret = secretOf(strapi);
+  return items.map((item) => {
+    const note = item.memory as { from: string; date: string; estimate: { calories: number; proteinG: number }; proof?: string } | null | undefined;
+    if (!note) return item;
+    const { memory: _m, ...rest } = item;
+    if (!note.proof || item.fixed || !secret) return rest as T;
+    const want = proofOf(secret, ownerId, item, note);
+    const ok = want.length === note.proof.length && timingSafeEqual(Buffer.from(want), Buffer.from(note.proof));
+    if (!ok) return rest as T;
+    const { proof: _p, ...kept } = note;
+    return { ...rest, memory: kept } as T;
+  });
 }

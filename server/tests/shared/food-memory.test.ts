@@ -11,16 +11,21 @@ const src = (from: MemorySource['from'], updatedAt: string, i: ReturnType<typeof
 describe('foodKey (§3)', () => {
   it('folds case, accents, punctuation, numbers, amount words, fillers and descriptors; singular; sorted', () => {
     expect(foodKey('Greek Yogurt Cup')).toBe('greek yogurt');
-    expect(foodKey('200g greek yogurt')).toBe('greek yogurt');
     expect(foodKey('Crème brûlée')).toBe('brulee creme');
-    expect(foodKey('2 boiled eggs')).toBe('boiled egg');
+    expect(foodKey('jalapeño')).toBe(foodKey('jalapeno'));
+    expect(foodKey('boiled eggs')).toBe('boiled egg');
     expect(foodKey('a cup of plain oats')).toBe('oat');
     expect(foodKey('Original oat bars')).toBe('bar oat');
     expect(foodKey('berries')).toBe('berry');
     expect(foodKey('tomatoes')).toBe('tomato');
-    expect(foodKey('hummus')).toBe('hummus');
-    expect(foodKey('100 g')).toBeNull();
+    for (const word of ['hummus', 'couscous', 'asparagus', 'swiss']) expect(foodKey(word)).toBe(word);
+    expect(foodKey('of the')).toBeNull();
     expect(foodKey('')).toBeNull();
+  });
+
+  it('numbers stay tokens: "7 grain bread" isn’t "grain bread" (PM on #857)', () => {
+    expect(foodKey('7 grain bread')).toBe('7 bread grain');
+    expect(foodKey('7 grain bread')).not.toBe(foodKey('grain bread'));
   });
 
   it('is strict: a different word is a different food', () => {
@@ -40,6 +45,19 @@ describe('buildFoodMemory (§2)', () => {
     expect(memory.get('bar oat')).toMatchObject({ from: 'edit', date: '2026-12-05', calories: 210, proteinG: 6 });
     const withFood = buildFoodMemory([src('food', '2026-01-01T00:00:00Z', item('oat bar', '1 bar (40 g)', 180, 4)), src('edit', '2026-12-05T00:00:00Z', item('oat bar', '1 bar', 210, 6))]);
     expect(withFood.get('bar oat')).toMatchObject({ from: 'food', calories: 180 });
+  });
+});
+
+describe('the tie-break within a level (PM on #857)', () => {
+  it('the later updatedAt, then the later index, then the higher row id, in either order', () => {
+    const at = '2026-12-05T00:00:00Z';
+    const a: MemorySource = { from: 'edit', updatedAt: at, rowId: 1, index: 0, item: item('oat bar', '1 bar', 200, 5) };
+    const b: MemorySource = { from: 'edit', updatedAt: at, rowId: 1, index: 2, item: item('oat bar', '1 bar', 210, 6) };
+    const c: MemorySource = { from: 'edit', updatedAt: at, rowId: 7, index: 0, item: item('oat bar', '1 bar', 220, 7) };
+    expect(buildFoodMemory([a, b]).get('bar oat')?.calories).toBe(210);
+    expect(buildFoodMemory([b, a]).get('bar oat')?.calories).toBe(210);
+    expect(buildFoodMemory([a, c]).get('bar oat')?.calories).toBe(220);
+    expect(buildFoodMemory([c, a]).get('bar oat')?.calories).toBe(220);
   });
 });
 
@@ -77,6 +95,13 @@ describe('applyFoodMemory (§1, §3)', () => {
     expect(items).toEqual(noMatch);
     // The rice units, the two ratios, the pot, and the one-token-apart bar
     expect(nearMisses).toBe(5);
+  });
+
+  it('the scale bounds are inclusive: exactly 10× and 0.1× match, 10.01× doesn’t', () => {
+    const at = (g: number) => applyFoodMemory([item('greek yogurt', `${g} g`, 1, 1, { quantity: g, unit: 'g' })], memory).matched.length;
+    expect(at(1500)).toBe(1);
+    expect(at(15)).toBe(1);
+    expect(at(1501.5)).toBe(0);
   });
 
   it('never replaces a fixed row, a declined row or a row already carrying a note', () => {

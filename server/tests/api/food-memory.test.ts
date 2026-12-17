@@ -216,3 +216,142 @@ describe('the connector (§6)', () => {
     expect(kept.items.map((i) => i.fixed ?? null)).toEqual([null, null]);
   });
 });
+
+describe('the PM’s decisions on #857', () => {
+  it('row identity: reordered rows drop their corrected and memory (same index and name key only)', async () => {
+    const u = await seedUser('Rho Reorder');
+    await pastMeal(u, [HAND_YOGURT]);
+    modelItems = [item('Greek yogurt', '200 g', 150, 9, { quantity: 200, unit: 'g' }), item('Toast', '2 slices', 160, 6)] as never;
+    const created = await logTyped(u, 'Yogurt and toast');
+    const id = created.body.data.documentId;
+    await q(MEAL).update({ where: { documentId: id }, data: { items: [created.body.data.items[0], { ...created.body.data.items[1], corrected: true }] } });
+    const stored = ((await q(MEAL).findOne({ where: { documentId: id } })) as { items: Array<Record<string, unknown>> }).items;
+    const swapped = await request().put(`${MEALS}/${id}`).set(as(u.token)).send({ data: { items: [stored[1], stored[0]] } });
+    expect(swapped.status).toBe(200);
+    expect(swapped.body.data.items.map((i: Record<string, unknown>) => [i.name, i.memory ?? null, i.corrected ?? null])).toEqual([
+      ['Toast', null, null],
+      ['Greek yogurt', null, null],
+    ]);
+  });
+
+  it('an update that leaves out memory keeps the stored note', async () => {
+    const u = await seedUser('Kai Keepnote');
+    await pastMeal(u, [HAND_YOGURT]);
+    const created = await logTyped(u);
+    const { memory: _m, ...row } = created.body.data.items[0];
+    const res = await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(u.token)).send({ data: { items: [row] } });
+    expect(res.body.data.items[0].memory).toEqual(created.body.data.items[0].memory);
+  });
+
+  it('memoryDeclined: other numbers are a hand edit; it sticks on a noted row; it’s dropped on a row that never had a note', async () => {
+    const u = await seedUser('Dex Declined');
+    await pastMeal(u, [HAND_YOGURT]);
+    const a = await logTyped(u);
+    const other = await request().put(`${MEALS}/${a.body.data.documentId}`).set(as(u.token)).send({ data: { items: [{ ...a.body.data.items[0], calories: 175, memoryDeclined: true }] } });
+    expect(other.body.data.items[0]).toMatchObject({ calories: 175, fixed: 'hand', memoryDeclined: true });
+    expect(other.body.data.items[0].memory).toBeUndefined();
+    // Sticks: a later save that leaves it out keeps it
+    const again = await request().put(`${MEALS}/${a.body.data.documentId}`).set(as(u.token)).send({ data: { items: [{ ...other.body.data.items[0], memoryDeclined: undefined }] } });
+    expect(again.body.data.items[0].memoryDeclined).toBe(true);
+    // A row that never had a note
+    const plain = await request().post(MEALS).set(as(u.token)).send({ data: { clientId: randomUUID(), eatenAt: new Date().toISOString(), localDate: today(), slot: 'lunch', description: 'Apple', calories: 50, proteinG: 0, items: [item('Apple', '1 piece', 50, 0)], source: 'manual' } });
+    const sent = await request().put(`${MEALS}/${plain.body.data.documentId}`).set(as(u.token)).send({ data: { items: [{ ...plain.body.data.items[0], memoryDeclined: true }] } });
+    expect(sent.body.data.items[0].memoryDeclined).toBeUndefined();
+  });
+
+  it('the photo save keeps the note its own preview signed, and drops a forged or moved one; the proof is never stored', async () => {
+    const u = await seedUser('Fay Forged');
+    await pastMeal(u, [HAND_YOGURT]);
+    photoAnswer = { kind: 'meal', items: [item('Greek yogurt', '200 g', 150, 9, { quantity: 200, unit: 'g' })], calories: 150, proteinG: 9, confidence: 'high', notes: null } as unknown as PhotoEstimate;
+    const jpeg = await solidJpeg(64, 64);
+    const preview = await request().post('/api/estimate/photo').set(as(u.token)).field('mode', 'meal').attach('image', jpeg, 'p.jpg');
+    const reviewed = preview.body.data.items[0];
+    expect(reviewed.memory.proof).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const save = (items: unknown[], calories = 160, proteinG = 20) =>
+      request()
+        .post('/api/meal-entries/photo')
+        .set(as(u.token))
+        .field('mode', 'meal')
+        .field('data', JSON.stringify({ clientId: randomUUID(), eatenAt: new Date().toISOString(), localDate: today(), slot: 'lunch', description: 'Yogurt', calories, proteinG, items, source: 'photo' }))
+        .attach('image', jpeg, 'p.jpg');
+    const stored = async (res: { body: { data: { documentId: string } } }) => ((await q(MEAL).findOne({ where: { documentId: res.body.data.documentId } })) as { items: Array<Record<string, unknown>> }).items[0];
+    const kept = await save([reviewed]);
+    expect(kept.status).toBe(201);
+    const { proof: _p, ...note } = reviewed.memory;
+    expect((await stored(kept)).memory).toEqual(note);
+    // Forged: any field changed, numbers changed, no proof, or another user's proof
+    const other = await seedUser('Oz Otheruser');
+    await pastMeal(other, [HAND_YOGURT]);
+    const theirs = (await request().post('/api/estimate/photo').set(as(other.token)).field('mode', 'meal').attach('image', jpeg, 'p.jpg')).body.data.items[0];
+    for (const [rowItems, kcal] of [
+      [[{ ...reviewed, memory: { ...reviewed.memory, from: 'food' } }], 160],
+      [[{ ...reviewed, memory: { ...reviewed.memory, estimate: { calories: 99, proteinG: 9 } } }], 160],
+      [[{ ...reviewed, calories: 170 }], 170],
+      [[{ ...reviewed, memory: note }], 160],
+      [[theirs], 160],
+    ] as Array<[unknown[], number]>) {
+      const res = await save(rowItems, kcal);
+      expect(res.status).toBe(201);
+      expect((await stored(res)).memory).toBeUndefined();
+    }
+  });
+
+  it('a JSON create’s forged note is dropped too', async () => {
+    const u = await seedUser('Jo Json');
+    await pastMeal(u, [HAND_YOGURT]);
+    const res = await request().post(MEALS).set(as(u.token)).send({ data: { clientId: randomUUID(), eatenAt: new Date().toISOString(), localDate: today(), slot: 'lunch', description: 'Yogurt', calories: 160, proteinG: 20, items: [item('Greek yogurt', '200 g', 160, 20, { quantity: 200, unit: 'g', memory: { from: 'edit', date: today(), estimate: { calories: 150, proteinG: 9 } } })], source: 'manual' } });
+    expect(res.status).toBe(201);
+    expect(res.body.data.items[0].memory).toBeUndefined();
+  });
+
+  it('turning on the restaurant portion re-estimates with no memory, even with a matching hand-fixed source', async () => {
+    const u = await seedUser('Ria Restaurant');
+    const created = await logTyped(u);
+    await pastMeal(u, [HAND_YOGURT]);
+    const res = await request().put(`${MEALS}/${created.body.data.documentId}`).set(as(u.token)).send({ data: { restaurantPortion: true } });
+    expect(res.status).toBe(200);
+    expect(res.body.data.items[0]).toMatchObject({ calories: 150, proteinG: 9 });
+    expect(res.body.data.items[0].memory).toBeUndefined();
+  });
+
+  it('update_meal on a one-item memory row drops the note and fixes it by hand', async () => {
+    const u = await seedUser('Una Updated');
+    await pastMeal(u, [HAND_YOGURT]);
+    const created = await logTyped(u);
+    const raw = (await issueGrant(u, { meals: 'write' }, BOTH)).raw;
+    okOf(await callTool(raw, 'update_meal', { documentId: created.body.data.documentId, calories: 170 }));
+    const row = (await q(MEAL).findOne({ where: { documentId: created.body.data.documentId } })) as { items: Array<Record<string, unknown>> };
+    expect(row.items[0]).toMatchObject({ calories: 170, fixed: 'hand' });
+    expect(row.items[0].memory).toBeUndefined();
+  });
+
+  it('the cap: a My food older than 2,000 newer meal entries still wins (it’s read apart)', async () => {
+    const u = await seedUser('Cap Capper');
+    await q(FOOD).create({ data: { owner: u.id, clientId: randomUUID(), name: 'Greek yogurt', servingSize: '200 g', kcalPerServing: 130, proteinPerServing: 20, source: 'manual' } });
+    const table = getStrapi().db.metadata.get(FOOD).tableName;
+    await getStrapi().db.connection(table).update({ updated_at: new Date(Date.now() - 170 * DAY) });
+    const rows = Array.from({ length: 2001 }, () => ({ owner: u.id, clientId: randomUUID(), eatenAt: new Date().toISOString(), localDate: today(), slot: 'snack', description: 'x', items: [item('Water', '1 cup', 0, 0)], calories: 0, proteinG: 0, source: 'manual' }));
+    for (let i = 0; i < rows.length; i += 200) await q(MEAL).createMany({ data: rows.slice(i, i + 200) });
+    expect((await logTyped(u)).body.data.items[0]).toMatchObject({ calories: 130, proteinG: 20, memory: { from: 'food' } });
+  }, 180_000);
+});
+
+describe('the loader’s gates and sources (mutation gaps)', () => {
+  it('loadFoodMemory reads My foods only with foods, usuals only with usuals', async () => {
+    const { loadFoodMemory } = await import('../../src/lib/food-memory');
+    const u = await seedUser('Gil Gates');
+    await q(FOOD).create({ data: { owner: u.id, clientId: randomUUID(), name: 'Oat bar', servingSize: '1 bar', kcalPerServing: 180, proteinPerServing: 4, source: 'manual' } });
+    await q(SAVED).create({ data: { owner: u.id, clientId: randomUUID(), name: 'Bowl', items: [item('Greek yogurt', '100 g', 90, 9, { quantity: 100, unit: 'g', fixed: 'hand' })], calories: 90, proteinG: 9, kind: 'usual' } });
+    const keys = async (access: { foods: boolean; usuals: boolean }) => [...(await loadFoodMemory(getStrapi(), u.id, access)).keys()].sort();
+    expect(await keys({ foods: true, usuals: true })).toEqual(['bar oat', 'greek yogurt']);
+    expect(await keys({ foods: false, usuals: true })).toEqual(['greek yogurt']);
+    expect(await keys({ foods: true, usuals: false })).toEqual(['bar oat']);
+    expect(await keys({ foods: false, usuals: false })).toEqual([]);
+  });
+
+  it('a "Fix this" row whose numbers came from the memory is no source', async () => {
+    const u = await seedUser('Mo Memoryfix');
+    await pastMeal(u, [item('Greek yogurt', '100 g', 555, 55, { quantity: 100, unit: 'g', corrected: true, memory: { from: 'edit', date: '2026-01-01', estimate: { calories: 1, proteinG: 1 } } })]);
+    expect((await logTyped(u)).body.data.items[0].memory).toBeUndefined();
+  });
+});
