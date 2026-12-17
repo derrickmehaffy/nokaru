@@ -20,6 +20,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ChangesScreen } from '../ChangesScreen';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { waterEntries } from '@/features/water/schema';
+import { workoutSessions } from '@/features/gym/schema';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
@@ -462,5 +463,128 @@ describe('the push-up surface (profile.md, pushupRung)', () => {
     await undoIt('p3');
     expect(await screen.findByTestId('claude-change-note-p3')).toBeOnTheScreen();
     expect(mockRefreshAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe('past-session set edits (mcp-past-sets.md §4; Security on #826)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false, pastSetChanges: false }));
+  const ws = (exerciseId: string, setIndex: number, o: Record<string, unknown> = {}) => ({
+    exerciseId,
+    setIndex,
+    warmup: false,
+    weight: 100,
+    unit: 'lb',
+    reps: 10,
+    done: true,
+    ...o,
+  });
+  const session = (documentId: string, sets: unknown[], deletedAt: string | null = null) =>
+    db
+      .insert(workoutSessions)
+      .values({
+        clientId: `c-${documentId}`,
+        documentId,
+        updatedAt: '2026-12-01T11:40:00.000Z',
+        deletedAt,
+        localDate: '2026-11-28',
+        startedAt: '2026-11-28T18:00:00.000Z',
+        endedAt: '2026-11-28T18:50:00.000Z',
+        sequenceNo: 7,
+        planWeek: 3,
+        sets,
+        cardio: [],
+      } as never)
+      .run();
+  const item = (id: string, tool: string, pastSet: unknown, p: Partial<Change> = {}) =>
+    ({ ...change(id, { tool, type: 'workout_set', documentId: 'doc-s1', clientId: 'call-1', ...p }), pastSet }) as unknown as Change;
+
+  it('asks for them only while the server lists them, beside gym in one include', async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=workout_sets'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, pastSetChanges: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Cworkout_sets'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: false, pastSetChanges: false });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+  });
+
+  it("each names the lift, the set and the day from the phone's copy of the session, found by its documentId only", async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    // Leg press: a warm-up (0), then working sets 1..3 (shifted by one warm-up); chest press as the dumbbell bench
+    session('doc-s1', [
+      ws('leg-press', 0, { warmup: true }),
+      ws('leg-press', 1),
+      ws('leg-press', 2),
+      ws('leg-press', 3),
+      ws('chest-press', 1, { swapId: 'db-bench' }),
+    ]);
+    list = [
+      item('p1', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 2, warmup: false }),
+      item('p2', 'add_past_set', { action: 'add', exerciseId: 'chest-press', setIndex: 1, warmup: false }),
+      item('p3', 'remove_past_set', { action: 'remove', exerciseId: 'leg-press', setIndex: 4, warmup: false }),
+      item('p4', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 0, warmup: true }),
+      // Written before the server kept which set: the day only
+      item('p5', 'update_past_set', null),
+      // A session this phone doesn't have: the tool's line only
+      item('p6', 'add_past_set', null, { documentId: 'not-here' }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Edited a set in a past workout · Leg press, set 2 · Nov 28/);
+    // The set as stored now: the swap's name
+    expect(screen.getByTestId('claude-change-p2')).toHaveTextContent(/^Added a set to a past workout · Dumbbell .*, set 1 · Nov 28/);
+    // A removed set isn't there any more: no number
+    expect(screen.getByTestId('claude-change-p3')).toHaveTextContent(/^Removed a set from a past workout · Leg press · Nov 28/);
+    expect(screen.getByTestId('claude-change-p4')).toHaveTextContent(/^Edited a set in a past workout · Leg press, warm-up · Nov 28/);
+    expect(screen.getByTestId('claude-change-p5')).toHaveTextContent(/^Edited a set in a past workout · Nov 28/);
+    expect(screen.getByTestId('claude-change-p6')).toHaveTextContent(/^Added a set to a past workout20 min ago/);
+    // The call's clientId (call-1) never stands in for the session's
+    expect(screen.getByTestId('claude-change-undo-p1')).toBeOnTheScreen();
+  });
+
+  it('Undo asks in its own words, naming the set, then undoes and pulls the session back', async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    session('doc-s1', [ws('leg-press', 1), ws('leg-press', 2)]);
+    list = [item('p1', 'add_past_set', { action: 'add', exerciseId: 'leg-press', setIndex: 2, warmup: false })];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-change-undo-p1'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the set Claude added\?Leg press, set 2 · Nov 28/);
+    await fireEvent.press(screen.getByTestId('claude-undo-confirm-ok'));
+    expect(await screen.findByTestId('claude-change-note-p1')).toHaveTextContent('Undone');
+    expect(calls).toContain('POST /api/me/claude-changes/p1/undo');
+    // Through normal sync: the server wrote the sets back, the phone pulls them
+    await waitFor(() => expect(mockSyncAll).toHaveBeenCalled());
+  });
+
+  it("the other confirms, and no Undo says why: edited since, or the workout deleted", async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    session('doc-s1', [ws('leg-press', 1)]);
+    session('doc-gone', [ws('leg-press', 1)], NOW.toString());
+    list = [
+      item('p1', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 1, warmup: false }),
+      item('p2', 'remove_past_set', { action: 'remove', exerciseId: 'leg-press', setIndex: 2, warmup: false }),
+      item('p3', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 1, warmup: false }, { undoable: false }),
+      item('p4', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 1, warmup: false }, { undoable: false, documentId: 'doc-gone' }),
+    ];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-change-undo-p1'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/^Put the set back as it was\?/);
+    await fireEvent.press(screen.getByText('Cancel'));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-p2'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/^Bring back the set Claude removed\?/);
+    await fireEvent.press(screen.getByText('Cancel'));
+    expect(screen.getByTestId('claude-change-note-p3')).toHaveTextContent('Changed since, so it can’t be undone here.');
+    expect(screen.getByTestId('claude-change-note-p4')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  });
+
+  it('a malformed pastSet reads as none: the row stays, with the day only', async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    session('doc-s1', [ws('leg-press', 1)]);
+    list = [item('p1', 'update_past_set', { action: 'drop-table', exerciseId: 'leg-press', setIndex: 1, warmup: false })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Edited a set in a past workout · Nov 28/);
   });
 });

@@ -26,7 +26,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   };
 
   /** What `include` may name (comma-separated, each once). */
-  const INCLUDES = ['gym', 'water', 'recipes', 'pushup_rung'];
+  const INCLUDES = ['gym', 'water', 'recipes', 'pushup_rung', 'workout_sets'];
 
   return {
     /**
@@ -42,7 +42,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const include = ctx.query.include;
       const names = include === undefined ? [] : typeof include === 'string' ? include.split(',') : null;
       if (!names || names.some((n) => !INCLUDES.includes(n)) || new Set(names).size !== names.length) {
-        throw new errors.ValidationError('include takes gym, water, recipes and pushup_rung, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+        throw new errors.ValidationError('include takes gym, water, recipes, pushup_rung and workout_sets, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
       }
       ctx.body = await listChanges(strapi, userId, {
         before: ctx.query.before,
@@ -51,6 +51,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         water: names.includes('water'),
         recipes: names.includes('recipes'),
         pushupRung: names.includes('pushup_rung'),
+        workoutSets: names.includes('workout_sets'),
       });
     },
 
