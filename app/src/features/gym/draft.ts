@@ -29,6 +29,7 @@ import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
+import { emptyBarWeight } from './weightBasis';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
 import { startWeightText } from './progress';
@@ -786,14 +787,19 @@ function freshSets(slot: SlotId, planWeek: number, working?: number, lighter = f
 
 /**
  * The weight pre-fill for `exercise` from `last` (nearestLast: same gym first, then anywhere):
- * the progression's suggestion (startWeight), the same one the card's hint shows.
+ * the progression's suggestion (startWeight), the same one the card's hint shows. With no history a
+ * barbell lift starts at the empty bar in `unit` (QA 2 on 1.9.1); anything else starts blank.
  */
 export function prefill(
   last: Record<string, LastWeight>,
   exercise: string,
   holdIncrease = false,
+  unit: WeightUnit = 'lb',
 ): { weightText: string; unit: WeightUnit | null } {
-  return startWeightText(last[exercise], exercise, holdIncrease);
+  const w = startWeightText(last[exercise], exercise, holdIncrease);
+  if (w.weightText !== '') return w;
+  const bar = emptyBarWeight(exercise, unit);
+  return bar > 0 ? { weightText: formatWeight(bar), unit } : w;
 }
 
 /**
@@ -1150,7 +1156,7 @@ export function changeGym(
       continue;
     }
     const fill = (from: Record<string, LastWeight>) =>
-      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease);
+      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease, cur.unit);
     const untouched = a.prevLast !== undefined && cur.weightText === fill(a.prevLast).weightText;
     const fresh = fill(a.last);
     ex[slot] = untouched
@@ -1833,7 +1839,7 @@ export function chooseVariant(x: SlotDraft, i: number, id: string, last: Record<
   let next: DraftSet = explicit ? { ...base, variant: id } : base;
   if (earlier) next = { ...next, weight: earlier.weight!, adjusted: true };
   else if (!isLift) {
-    const w = parseWeight(prefill(last, id, holdIncrease).weightText);
+    const w = parseWeight(prefill(last, id, holdIncrease, x.unit).weightText);
     if (w > 0) next = { ...next, weight: w, adjusted: true };
   }
   return { ...x, sets: x.sets.map((p, j) => (j === i ? next : p)) };

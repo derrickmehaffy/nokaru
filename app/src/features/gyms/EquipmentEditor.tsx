@@ -290,7 +290,8 @@ function AttrRow({
       <View accessibilityRole="radiogroup" accessibilityLabel={title} style={styles.chips}>
         <Chip text={gymsCopy['equip.rack.yes']} on={s === true} onPress={() => onSet(true)} />
         <Chip text={gymsCopy['equip.rack.no']} on={s === false} onPress={() => onSet(false)} />
-        {notSure}
+        {/* Not sure is a stored answer here (safeties unset), so it shows as picked */}
+        <Chip key="notSure" text={gymsCopy['equip.attr.notSure']} on={s !== true && s !== false} onPress={() => onSet('notSure')} />
       </View>
     );
   } else if (family === 'dumbbells' || family === 'kettlebells') {

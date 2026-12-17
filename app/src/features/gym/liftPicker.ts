@@ -113,7 +113,7 @@ export function gateEquipment(session: EquipmentProfileValue, gymClientId: strin
  * "not sure" fallback), then an adjustable bench or a variant the lift needs is set.
  *
  * **Safeties are never set here** (Security on #773): a rack is added with the editor's fallback
- * (`safeties: false`) and an existing rack keeps its value. Only `rackSafeties: true`, the user's
+ * (safeties unset: "Not sure") and an existing rack keeps its value. Only `rackSafeties: true`, the user's
  * explicit Yes to the rack question, marks the rack as catching the bar (adding the rack if needed).
  */
 export function withEquipmentFor(

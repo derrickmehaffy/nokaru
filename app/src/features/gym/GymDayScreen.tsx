@@ -145,7 +145,7 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
+import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
@@ -1870,7 +1870,7 @@ function GymDay({
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
           patchExercise(cardEx.slot, (x) => {
-            const nextW = stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT);
+            const nextW = stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT, emptyBarWeight(x.exercise, x.unit));
             return { ...x, weightText: formatWeight(nextW) };
           })
         }
@@ -1956,7 +1956,7 @@ function GymDay({
         suggested={draft.suggested === true}
         onWeightText={(text) => patchAdded(openAdded.id, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
-          patchAdded(openAdded.id, (x) => ({ ...x, weightText: formatWeight(stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT)) }))
+          patchAdded(openAdded.id, (x) => ({ ...x, weightText: formatWeight(stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT, emptyBarWeight(x.id, x.unit))) }))
         }
         onOpenMore={() => setAddedMoreFor(openAdded.id)}
         moreRef={moreButton}
@@ -2112,7 +2112,7 @@ function GymDay({
         onStepWeight={(dir) =>
           patchWarmup((s, x) => ({
             ...s,
-            weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)), dir, x.unit, MAX_WEIGHT),
+            weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)), dir, x.unit, MAX_WEIGHT, emptyBarWeight(x.exercise, x.unit)),
           }))
         }
         onTypeWeight={(weight) => patchWarmup((s) => ({ ...s, weight }))}
@@ -2150,7 +2150,7 @@ function GymDay({
         unit={setSlot.unit}
         lift={parseWeight(setSlot.weightText)}
         onStep={(dir) =>
-          patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, stepWeight(setWeight(x, setIdx), dir, x.unit, MAX_WEIGHT)) }))
+          patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, stepWeight(setWeight(x, setIdx), dir, x.unit, MAX_WEIGHT, emptyBarWeight(variantOfSet(x, setIdx), x.unit))) }))
         }
         onType={(weight) => patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, weight) }))}
         onUseAfter={
