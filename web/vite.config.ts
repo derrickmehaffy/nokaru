@@ -56,7 +56,12 @@ export default defineConfig(({ mode, command }) => {
             "style-src-attr 'unsafe-inline'",
             "img-src 'self' data: blob:",
             "font-src 'self'",
-            `connect-src 'self'${apiBase ? ` ${apiBase}` : ''}`,
+            // Exactly the API: the hosted build's API origin, or this origin's /api proxy locally.
+            `connect-src ${apiBase || "'self'"}`,
+            "worker-src 'none'",
+            "frame-src 'none'",
+            "media-src 'none'",
+            "manifest-src 'self'",
             "base-uri 'self'",
             "form-action 'none'",
             "object-src 'none'",
@@ -65,6 +70,8 @@ export default defineConfig(({ mode, command }) => {
         injectTo: 'head-prepend',
       },
     ],
+    // The CSP must be the first element in <head> (Security review, 2026-12-17).
+    enforce: 'post',
   };
 
   return {

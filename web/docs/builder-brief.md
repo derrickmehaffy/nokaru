@@ -84,6 +84,7 @@ quantity, but cover the area completely.
    puppeteer, or a small node script calling the same API) and either reverted or left as plausible
    synthetic data. Use only the seeded account in seed.env, and never print its password.
 4. Keyboard: every action is reachable with Tab, Enter and Space; panels close with Esc.
+5. `node scripts/check-bundle.mjs` passes (Security, 2026-12-17): no `dangerouslySetInnerHTML`, no user value in `href`/`src`, no navigation to a computed URL, no `credentials: 'include'`, no service worker. Use `Link` for in-app links.
 
 ## Report (your final message, under 500 words)
 What you built (routes and features), what you verified and how, anything not done or rough, and

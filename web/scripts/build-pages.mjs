@@ -74,6 +74,31 @@ try {
 const liveUrls = ['/', '/privacy/', '/open-source/', '/open-in-app/'];
 for (const u of liveUrls) if (!fs.existsSync(path.join(out, u, 'index.html'))) problems.push(`marketing URL ${u} is missing`);
 
+// Outside /web/ the output stays script-free (Security, 2026-12-17): no script, iframe or event
+// handler, nothing registers a service worker, and the only files there are the site's own (so the
+// app build wrote nothing outside its folder).
+const siteSet = new Set(siteFiles);
+for (const f of walk(out)) {
+  const rel = path.relative(out, f);
+  if (rel === appDir || rel.startsWith(`${appDir}/`)) continue;
+  if (!siteSet.has(rel)) problems.push(`a file outside ${base} that the site didn't build: ${rel}`);
+  if (/\.html?$/.test(rel)) {
+    const html = fs.readFileSync(f, 'utf8');
+    if (/<script\b/i.test(html)) problems.push(`${rel}: <script> outside ${base}`);
+    if (/<i?frame\b/i.test(html)) problems.push(`${rel}: frame outside ${base}`);
+    if (/\son[a-z]+\s*=/i.test(html)) problems.push(`${rel}: event handler attribute outside ${base}`);
+  }
+  if (/\.(js|mjs)$/.test(rel)) problems.push(`${rel}: script file outside ${base}`);
+}
+for (const f of walk(out).filter((p) => /\.(js|mjs|html)$/.test(p))) {
+  if (/serviceWorker/.test(fs.readFileSync(f, 'utf8'))) problems.push(`${path.relative(out, f)}: mentions serviceWorker`);
+}
+try {
+  execFileSync('node', [path.join(here, 'check-bundle.mjs'), path.join(out, appDir)], { stdio: 'inherit' });
+} catch {
+  problems.push('check-bundle.mjs failed on the app');
+}
+
 const appIndex = path.join(out, appDir, 'index.html');
 if (!fs.existsSync(appIndex)) problems.push(`no ${base}index.html`);
 else {

@@ -150,8 +150,35 @@ For Security to review. Two options, and the prototype runs option A against a l
 - **App-only actions refused for web sessions,** server-side and not just hidden: password, email,
   two-step, account deletion and Claude access levels, until Security agrees otherwise.
 
-**Recommendation:** B for anything beyond the owner, A only for local development. Security
-decides.
+**Decided by Security (2026-12-17): option B**, the HttpOnly cookie on the API's own host. Option A
+is for local development only: `sessionStorage` (never `localStorage`), and never
+`credentials: 'include'`. Hosted builds of this prototype keep the token in memory until B exists.
+Security's full review (private; it describes how production trusts origins) is with the PM, including
+a server prerequisite that must land before anything is deployed at `/web/`.
+
+### Web-side hardening (done on `web/app`)
+
+- **CSP** meta as the first element in `<head>`, with `connect-src` exactly the API origin and
+  `worker-src 'none'; frame-src 'none'; media-src 'none'; manifest-src 'self'` added.
+- **No framing:** the app refuses to render when `window.top !== window.self`.
+- `<meta name="referrer" content="no-referrer">` and `noindex` on `/web/`.
+- **No `dangerouslySetInnerHTML`,** no user value in `href`/`src`, no navigation to a computed URL,
+  no service worker and no `credentials: 'include'`: `scripts/check-bundle.mjs` enforces all of
+  these on the source and the built bundle.
+- **The combined Pages output stays script-free outside `/web/`** (no script, frame or event
+  handler, nothing registers a service worker, and the app writes nothing outside `/web/`):
+  `scripts/build-pages.mjs` fails otherwise. The site's own `check-static.mjs` still runs in the
+  site build.
+
+### The Pages pipeline is now part of the trust boundary
+
+Anyone who can deploy Pages can run script on an origin the API trusts. Before `/web/` deploys:
+- deploy only from `main`, through a workflow with SHA-pinned actions;
+- use a protected `github-pages` environment;
+- the owner verifies `nokaru.app` as a domain on the GitHub account (Settings › Pages), so a
+  dropped CNAME can't be taken over.
+
+The workflow itself is CI's to write; nothing on `web/app` deploys.
 
 ---
 

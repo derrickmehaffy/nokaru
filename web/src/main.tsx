@@ -9,7 +9,19 @@ import { router } from './router';
 import { ThemeProvider } from './theme';
 import { ToastProvider } from './ui/kit';
 
-createRoot(document.getElementById('root')!).render(
+// Never render inside a frame: a meta CSP can't set frame-ancestors and GitHub Pages can't send
+// X-Frame-Options, so the app refuses itself (clickjacking; Security review 2026-12-17).
+const framed = (() => {
+  try {
+    return window.top !== window.self;
+  } catch {
+    return true;
+  }
+})();
+
+if (framed) {
+  document.getElementById('root')!.textContent = 'Nokaru can’t be shown inside another page. Open it in its own tab.';
+} else createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>
       <StoreProvider>
