@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AVOID_SCOPES, CUISINES, DAIRY, EQUIPMENT, FOOD_PROFILE_LIMITS, foldText, LUNCH_REPEATS, BATCH_STYLES, PROTEINS, RATINGS, SPICE_LEVELS, TEXTURES, WEEKNIGHT_MINUTES } from '@nokaru/shared/food-profile';
-import { Button, ConfirmButton, Empty, Field, Input, Loading, useToast } from '../../ui/kit';
+import { Button, Empty, Field, Input, Loading, useToast } from '../../ui/kit';
 import { PageHead } from '../../ui/parts';
 import { api } from '../../data/api';
 import { useAppConfig } from '../../data/store';
@@ -14,9 +14,7 @@ const C = {
   notSafety: "This isn't for allergies: Nokaru can't check ingredients for those.",
   save: 'Save answers',
   saved: 'Saved',
-  clear: 'Clear my answers',
-  clearConfirm: 'Clear answers',
-  cleared: 'Answers cleared',
+  clearInApp: 'To clear all your answers, use the phone app: Settings › Food you like › Clear my answers.',
   avoidPlaceholder: 'A food, e.g. okra',
   avoidTooMany: "That's the most you can add (20).",
   avoidDuplicate: 'Already on your list.',
@@ -122,19 +120,6 @@ function FoodForm({ stored }: { stored: Answers | null }) {
       setBusy(false);
     }
   };
-  const clear = async () => {
-    setBusy(true);
-    try {
-      await api('DELETE', '/api/me/food-profile');
-      await qc.invalidateQueries({ queryKey: KEY });
-      toast(C.cleared);
-    } catch (err) {
-      fail(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const chips = (k: 'cuisines' | 'textures' | 'equipment', values: readonly string[], legend: string) => (
     <fieldset className="set-chips">
       <legend className="set-legend">{legend}</legend>
@@ -268,12 +253,9 @@ function FoodForm({ stored }: { stored: Answers | null }) {
         <Button type="submit" tone="primary" busy={busy} disabled={!changed.length}>
           {C.save}
         </Button>
-        {stored ? (
-          <ConfirmButton confirmLabel={C.clearConfirm} busy={busy} onConfirm={() => void clear()}>
-            {C.clear}
-          </ConfirmButton>
-        ) : null}
       </div>
+      {/* A web session can't clear the profile (DELETE is refused, web-session.md §6): editing stays here. */}
+      {stored ? <p className="muted t-caption set-mt">{C.clearInApp}</p> : null}
     </form>
   );
 }
