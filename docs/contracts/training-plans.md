@@ -47,7 +47,7 @@ Shared: `server/src/shared/gym/plans.ts` exports `TrainingPlanInput`, `TrainingP
 | `templateId` | string ≤ 64, or null | must be a `PLAN_TEMPLATES` id when `source: template`, else null |
 | `weeks` | int 1–24 | |
 | `days` | 1–7 `PlanDay` | in the order they're done; one pass is one week |
-| `weekdays` | null, or one int 0–6 per day | a suggestion only |
+| `weekdays` | null, or one int 0–6 per day (at most 7) | 0 = Sunday … 6 = Saturday (`Date.getDay`); a suggestion only |
 | `lighterWeeks` | int[], unique, each 1–`weeks` | at most 24; scheduled lighter weeks (§2a) |
 | `weekSets` | `{ fromWeek 1–24, setsDelta −3…3 }[]` | at most 24, `fromWeek` unique; how it applies is §2a |
 | `active` | boolean | at most one live active plan per owner (§3) |
@@ -60,8 +60,11 @@ Shared: `server/src/shared/gym/plans.ts` exports `TrainingPlanInput`, `TrainingP
 - `lifts` 1–14 `PlanLift`;
 - `warmupMin` 0–30 and `finisherMin` 0–60;
 - **the day cap:** in **every** week 1–`weeks`, after §2a, the day's required plus optional sets,
-  plus one warm-up set per lift with `warmup: true`, are at most `MAX_SETS` (60). Validation
-  computes every week; past it the plan is 400 with the issue on `days[i]`.
+  plus its warm-up rows at most, are at most `MAX_SETS` (60). The phone gives a lift up to two
+  warm-up rows (warm-up 1 and the ramp, app `warmupSync.ts`): to every `warmup: true` lift, and to
+  the first lift started whatever its flag. So the cap counts 2 per flagged lift, plus 2 when any
+  lift isn't flagged (QA 3 on #833). Validation computes every week; past it the plan is 400 with
+  the issue on `days[i]`.
 
 **`PlanLift`:**
 - `key` (`^[a-z0-9-]{1,16}$`), unique in the plan and kept across edits;
@@ -93,6 +96,8 @@ no dates, so `date_out_of_range` doesn't apply.
 ### 2a. `setsInWeek(plan, lift, week, { lighter })`
 
 The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this order:
+0. **The week:** a `week` past `weeks` is read as `weeks` (§5), before anything else. So everything
+   below, a scheduled lighter last week included, holds for every session past the plan's end.
 1. **Base:**
    - the lift's latest `byWeek` entry with `fromWeek ≤ week`, if any. It **replaces** the base, and
      the plan's `weekSets` then doesn't apply to this lift;
@@ -105,7 +110,6 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
    phone (the draft's `lighter`, as the built-in plan has today), it removes one required set (at
    least 1) and every optional set, as `setsFor` does (A3, A4). A lighter week changes sets only,
    never weight.
-4. **Past `weeks`:** `week` is clamped to `weeks` (§5).
 
 ## 3. Server rules (each with a test)
 
@@ -142,9 +146,15 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 ## 4. Templates
 
 `PLAN_TEMPLATES` lives in `server/src/shared/gym/plan-templates.ts`: static and bundled.
+- A template is `{ id, name, summary, equipment, plan }`, where `plan` is a plan's content fields. There are
+  four: the built-in plan and Site's three examples (`full-body-dumbbells-3`, `upper-lower-4`,
+  `two-day-minimal`), built only from library lifts.
 - The first template is the built-in plan as a plan, `beginner-fatloss-machines`: three identical
   days of the six slots, 12 weeks, with no `weekSets` and no `lighterWeeks`. The built-in plan has
   no scheduled lighter weeks: lighter is the user's choice on the day.
+- Each lift's rep range is `repMin: 8, repMax: 12`, the progression rule's lines (back off under 8,
+  add weight at 12), so the template's hints are the built-in plan's exactly (§6). The library's
+  displayed range for these lifts is 10–12; that's the target shown, not the rule.
 - Each lift has `sets: 2` and `optionalSets: 1`, or `optionalSets: 0` for the shoulder press
   (`ALWAYS_TWO`), and `byWeek: [{ fromWeek: 1, sets: 1, optionalSets: 1 }, { fromWeek: 2, sets: 2,
   optionalSets: <as the lift> }]`.

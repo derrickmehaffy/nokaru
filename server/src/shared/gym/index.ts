@@ -5,3 +5,5 @@ export * from './rules';
 export * from './muscles';
 export * from './live';
 export * from './weightBasis';
+export * from './plans';
+export * from './plan-templates';
