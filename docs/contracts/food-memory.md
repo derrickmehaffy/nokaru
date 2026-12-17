@@ -35,7 +35,9 @@ Built on demand at estimate time from the caller's **own** live rows (owner-scop
   My foods have no window while they're live.
 - **Within one level, the most recent wins** (`updatedAt`). Across levels, the order above.
 - **Not a source:** plain model estimates (remembering the model's own guess would freeze its
-  mistakes), tombstoned rows, other users' rows, leftovers.
+  mistakes), tombstoned rows, other users' rows, leftovers. **A row whose numbers came from the
+  memory** (`memory` set) is not a source either unless the user later fixed it by hand, so the
+  memory never feeds on itself (App 2).
 - **Per-unit numbers come from the source item** (its numbers over its own amount). No other
   entry's free text (description, `correction`, portion text) is ever carried over.
 
@@ -65,9 +67,19 @@ yogurt cup" gives 160 kcal / 20 g. A remembered "rice", 1 cup, and a new "100g r
 
 ## 4. The item fields
 
-`MealItem` (`server/src/shared/schemas.ts`) gains three optional fields. A client sends them back as
-it received them (they're the user's own data), and older apps that strip them keep correct numbers
-with no note:
+`MealItem` (`server/src/shared/schemas.ts`) gains three optional fields. Older apps that strip them
+keep correct numbers with no note.
+
+**Who sets what** (App 2 on #857):
+- `memory` and `corrected` are **server-owned**. On a write, a client may echo a row's stored value,
+  and the server keeps it. A value the stored row doesn't have, or a changed one, is dropped (the
+  stored one stands, or none).
+- `memoryDeclined` is the only one a client sets.
+- **A hand edit of a memory row** (its numbers changed by the user, not by "Use estimate") becomes
+  `fixed: 'hand'` as usual and **drops its `memory` note**.
+- **"Use estimate"** is a row sent with `memoryDeclined: true` and numbers equal to its stored
+  `memory.estimate`. The server clears `memory`, and does **not** mark the row `fixed: 'hand'`:
+  otherwise the model's guess would become a hand correction and a source.
 
 | Field | Set by | Meaning |
 |---|---|---|
@@ -84,7 +96,9 @@ Every place the server turns model output into items:
 - `meal-estimate.ts`: typed, voice and offline text, and the correction and restaurant-portion
   re-estimates (fixed rows are kept by those anyway);
 - `POST /api/estimate/photo`, meal and receipt modes, after calibration, so the review screen
-  already shows the user's numbers before saving;
+  already shows the user's numbers before saving. The photo save (`POST /api/meal-entries/photo`)
+  keeps the `memory` the review echoes back (the §4 echo rule), and an offline photo meal estimated
+  at sync runs the memory as well;
 - the connector's `log_meal` (it goes through the same estimator).
 
 Exact paths (label, barcode, recipe, usual, copy, My foods rows) don't estimate, so they don't
@@ -119,6 +133,10 @@ change.
   ignored, leftovers not a source;
 - fixed rows, label-exact entries, rows with numbers the user sent, and `memoryDeclined` rows never
   replaced;
+- the §4 rules: an echoed `memory` or `corrected` is kept, and a new or changed one is dropped; a
+  hand edit of a memory row drops `memory` and is `fixed: 'hand'`; "Use estimate" clears `memory`,
+  sets `memoryDeclined` and is **not** `fixed: 'hand'`; a memory row is no source until fixed by hand;
+- the photo save keeps the echoed `memory`, and an offline photo meal at sync gets the memory;
 - the three paths: a typed meal, a photo meal and a receipt, and `log_meal` each use a hand-fixed
   number from an earlier meal; a correction re-estimate marks `corrected` only on changed rows;
 - `memory` carries only `from`, `date` and the model's numbers; no other entry's text in any answer;
