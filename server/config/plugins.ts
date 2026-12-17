@@ -6,6 +6,7 @@ import { accountSecurity } from '../src/auth/account-security';
 import { emailSendLimits } from '../src/auth/email-send-limits';
 import { authRateLimitStorage } from '../src/auth/rate-limit-storage';
 import { sessionPrivacy } from '../src/auth/session-privacy';
+import { webSessionFields } from '../src/auth/web-session';
 import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
 import { publicUrlFrom } from '../src/lib/public-url';
@@ -69,6 +70,8 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
           // gets the same 200 and no email; signing in with any code for it is INVALID_OTP
           emailOTP({ otpLength: 6, expiresIn: 600, disableSignUp: true }),
           sessionPrivacy(),
+          // The web session's kind and idle time (docs/contracts/web-session.md §2)
+          webSessionFields(),
           accountSecurity(),
           emailSendLimits({ dailyCeiling: env.int('EMAIL_SEND_DAILY_CEILING', 500) }),
         ],

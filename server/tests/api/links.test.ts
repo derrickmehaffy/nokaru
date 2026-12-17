@@ -55,7 +55,8 @@ describe('trusted origins are the server’s own and TRUSTED_ORIGINS', () => {
     const user = await createUser({ role: 'Member' });
     const signIn = (from: string) =>
       request().post('/api/auth/sign-in/email').set('Cookie', 'strapi.session_token=x').set('Origin', from).send({ email: user.email, password: TEST_PASSWORD });
-    for (const other of ['https://elsewhere.example.test', 'https://nokaru.app', 'http://nokaru.app', 'https://www.nokaru.app', 'https://nokaru.app.example.test']) {
+    // https://nokaru.app is the web app's origin (web-session.md): its own rules are tests/api/web-session.test.ts
+    for (const other of ['https://elsewhere.example.test', 'http://nokaru.app', 'https://www.nokaru.app', 'https://nokaru.app.example.test']) {
       const res = await signIn(other);
       expect(res.status).toBe(403);
       expect(res.body).toMatchObject({ code: 'INVALID_ORIGIN' });

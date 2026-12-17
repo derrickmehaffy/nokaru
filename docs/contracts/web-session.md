@@ -49,9 +49,16 @@ serve user-supplied content** (Security). A page there could send the cookie alo
   An ended web session is revoked (its row deleted) and answers 401, and its cookie is cleared.
 - **The rules follow the session, not how it's carried** (QA 3, Security). The lifetimes and §6 are
   checked on the session row, on every route that resolves one (`get-session` included).
-- **A web session is usable only through the web cookie.** Its token sent as a Bearer (it should
-  never reach a client, §3) answers **401**, on every route. So no credential can carry a web
-  session past §5 and §6.
+- **A web session is usable only through the web cookie.** Its token on **any other carrier** (a
+  Bearer, or Better Auth's own session cookie under any name or prefix; it should never reach a
+  client, §3) answers **401** on every route under `/api`, `/api/auth` and the connector included
+  (QA 3 and Security on #856). So no credential can carry a web session past §5 and §6.
+- **Backstops** (Security on #856), so this doesn't rest on the middleware alone:
+  - the engine's session lookup (the content-API strategy, the two-step check, the sessions list,
+    the connector's pages) refuses a `web` session unless the request is on the web path, and
+    fails closed (no request context is refused);
+  - a Better Auth hook does the same for Better Auth's own endpoints, and revokes an expired web
+    session wherever it's sent.
 - **Listed in the app** (`GET /api/me/sessions`) with `kind: 'web'` and `device` as
   `Web · <browser>` (for example `Web · Firefox on Linux`). It can be revoked from the app like any
   other. The list gains `kind` for every item. The browser part of the label comes from the
@@ -216,6 +223,10 @@ Each item above, through the HTTP API:
   `/api/me` route is classified, and one route of every plugin family (the end-users account
   routes, upload, i18n…) answers a web session 403 `WEB_NOT_ALLOWED`; `/api/auth` answers only
   §3's routes (the refused ones sampled above);
+- a web session's token as Better Auth's session cookie (`strapi.session_token`,
+  `__Secure-strapi.session_token`): 401 on `/api/me/sessions`, a content read and write,
+  `get-session`, `change-password`, `update-user` and the connector, also after 12 h idle; the
+  backstops refuse it with the middleware's check removed, and revoke an expired one;
 - a web session's token as a Bearer **with a web cookie riding along** (its own, or another web
   session's): 401 on `/api/auth` (`change-password`, `update-user`) and on a content route;
 - the cookie is `SameSite=Strict`; a request with only the web cookie is signed out on `/mcp`, the

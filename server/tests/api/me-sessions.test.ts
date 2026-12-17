@@ -28,7 +28,9 @@ it('lists the live sessions, current flagged, with a device label, and no token 
   expect(rows.find((r) => r.current)?.device).toBe('the Nokaru app on Android 16 (SM-F966)');
   expect(rows.map((r) => r.device)).toContain('Chrome on Linux');
   for (const row of rows) {
-    expect(Object.keys(row).sort()).toEqual(['createdAt', 'current', 'device', 'expiresAt', 'id', 'lastActiveAt']);
+    expect(Object.keys(row).sort()).toEqual(['createdAt', 'current', 'device', 'expiresAt', 'id', 'kind', 'lastActiveAt']);
+    // web-session.md §2: sessions signed in without the web origin are app sessions
+    expect(row.kind).toBe('app');
   }
   expect(JSON.stringify(res.body)).not.toContain(phone.split('.')[0]);
 });
