@@ -172,6 +172,14 @@ const KeptLiftCreate = KeptLiftInput.strict().refine((v) => Date.parse(v.addedAt
 });
 const KeptLiftUpdate = z.object({}).strict();
 
+/**
+ * Training plans (training-plans.md §2): the web builds and edits them; this phone only switches which
+ * one is active. So a create is never valid here, and an update carries `active` and nothing else (the
+ * server turns the owner's other plans off in the same write, §3).
+ */
+const TrainingPlanCreate = z.never();
+const TrainingPlanUpdate = z.object({ active: z.boolean() }).strict();
+
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
   meal_entries: { create: MealCreate, update: updateOf(MealCreate).extend({ correction: Correction.nullable().optional() }).strict() },
   weight_entries: { create: WeightCreate, update: updateOf(WeightCreate) },
@@ -188,6 +196,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   sleep_nights: { create: SleepNightCreate, update: SleepNightUpdate },
   body_measurements: { create: BodyCreate, update: BodyUpdate },
   kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
+  training_plans: { create: TrainingPlanCreate, update: TrainingPlanUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */
