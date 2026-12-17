@@ -152,9 +152,156 @@ decides.
 
 ## 4. Plans: the API contract
 
-*(Written after the plan-model research; see below.)*
+**For Server, to build on main as normal PRs, with QA and Security review.** The web builds against
+a typed mock of exactly this (`web/src/data/plans/contract.ts`, `mockApi.ts`, `templates.ts`), so
+the UI and the server can be built in parallel. When the server ships, `contract.ts` moves to
+`server/src/shared/gym/plans.ts` and the mock's four functions become `api()` calls.
 
----
+### 4.1 What exists today (why a new type)
+
+There is **no per-user plan**. The plan is one built-in program, bundled as shared code
+(`EXERCISE_LIBRARY.program`, `rules.ts`: 12 weeks, 3 sessions a week, the same six slots each time).
+The server stores only logged sessions (`workout-sessions`: `sequenceNo`, `planWeek` 1–12, `sets`,
+`slots`, `cardio`, …), kept lifts and gyms. Plan slot ids (`SLOTS`) are hard-wired through the app's
+draft, review, "last used", the MCP `get_next_session` and the voice tools. The `routines` type in
+`docs/reference/routines.md` was never built; `routineId`/`routineName` exist on sessions only as a
+snapshot label.
+
+### 4.2 The `training-plans` collection
+
+`/api/training-plans`, Bearer, role **Member**, following **every rule in `sync.md`**:
+- the owner is the caller;
+- `clientId` makes the create idempotent, and a duplicate is 409;
+- keyset pull, and a tombstone for delete (`DELETE` answers 403);
+- another user's row is 404, and Pending or anonymous callers get 403;
+- registered in `PER_USER_UIDS` (roles, export, account deletion, the tombstone purge);
+- `UID_AREA`: **gym** (so the Claude connector's Gym level governs it, read only at first).
+
+Shared schemas: `TrainingPlanInput`, `TrainingPlan`.
+
+| Field | Type | Rules |
+|---|---|---|
+| `clientId` | uuid v4 | fixed at create |
+| `name` | string 1–60 | trimmed |
+| `source` | `scratch`, `template` or `copy` | |
+| `templateId` | string ≤ 64 or null | a `PLAN_TEMPLATES` id when `source: template` |
+| `weeks` | int 1–24 | |
+| `days` | 1–7 `PlanDay` | the order they're done in; one pass is one week |
+| `weekdays` | null, or one int 0–6 per day | a suggestion only, never enforced |
+| `lighterWeeks` | int[] (each 1–`weeks`) | one set fewer per lift, no optional sets |
+| `weekSets` | `{ fromWeek 1–24, setsDelta −3…3 }[]` | the ramp (the built-in plan's week 1 is −1) |
+| `active` | boolean | the plan the phone runs; at most one per user (below) |
+| `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
+| `revision` | int, server | starts at 1, +1 on every content change (not on `active` alone) |
+
+`PlanDay`: `key` (`[a-z0-9-]{1,16}`, unique in the plan), `name` 1–40, `lifts` 1–14 `PlanLift`,
+`warmupMin` 0–30, `finisherMin` 0–60. At most 60 sets a day (required plus optional).
+
+`PlanLift`:
+- `key`: unique in the plan, kept across edits;
+- `exerciseId`: a library lift (main, swap or catalogue; `isPlanLift`), never free text, and not
+  twice in one day;
+- `sets` 1–10, plus `optionalSets` 0–3, and the two together at most 10 (`MAX_SETS_PER_LIFT`);
+- `repMin` and `repMax`, each 1–50, with `repMax ≥ repMin`;
+- `restSec` 15–600, `warmup` (boolean), and `progression`: `double`, `reps` or `none`;
+- `startWeight`: `{ weight 0–2000, unit kg|lb }` or null, **in the lift's weight basis** (the
+  owner's 2026-12-16 convention: one dumbbell for two-dumbbell lifts, the bar included, the pin on
+  a stack, plates only when the sled is unknown, the total with the sled when it's known);
+- `note`: ≤ 200, or null.
+
+**Rules (server-side, each with a test):**
+- **Validation** is the zod schema above. Errors name the field, never the value.
+  `date_out_of_range` doesn't apply (no dates).
+- **At most 20 live plans** per owner (`MAX_PLANS`). Over that, on create or on a restore
+  (`deletedAt: null`), is 400 `too_many_plans`.
+- **One active plan.** A create or `PUT` with `active: true` sets `active: false` on the owner's
+  other live plans in the same step, **under the owner's lock** (`owner-lock.ts`, as kept lifts).
+  Tests on SQLite and Postgres: parallel activations leave exactly one active.
+- **Tombstoning the active plan** deactivates it. With no active plan, the phone runs the built-in
+  plan, exactly as today.
+- **`revision`** is the server's. A client-sent `revision` is ignored.
+
+### 4.3 Templates
+
+`PLAN_TEMPLATES` in `server/src/shared/gym/plan-templates.ts`: static and bundled, like the library.
+The first one is the built-in plan expressed as a plan (`beginner-fatloss-machines`: three
+identical days, 12 weeks, `weekSets` week 1 at −1). Starting from a template copies it into a new
+`training-plans` row (`source: template`). There's no template endpoint, and no template is
+stored. A test pins that every template parses as `TrainingPlanInput`.
+
+### 4.4 Sessions done on a plan
+
+`workout-sessions` gains four optional, nullable fields (additive; older apps ignore them):
+
+| Field | Rule |
+|---|---|
+| `planId` | the plan's `documentId`; owner-scoped like `repeatOf`, so it's never checked on write and a foreign id simply finds nothing on read |
+| `planDay` | the day's `key` |
+| `planRevision` | the revision it was done on (the review can say "plan changed since") |
+| `planWeekNo` | that plan's week, 1–24 |
+
+- **Together or not at all:** all four set, or all null. 400 `plan_fields_mismatch` otherwise.
+  A session is never a plan session **and** a repeat or routine.
+- **`planWeek` keeps its meaning** (the built-in plan's week, 1–12), so older apps parse every
+  pulled session. A custom-plan session copies the built-in `planWeek` of the `sequenceNo` it takes.
+- **Numbering, as `gym-repeats.md` §2:** a custom-plan session is **off the built-in plan**. It
+  takes the current highest built-in plan `sequenceNo` (1 before any), never +1. So the built-in
+  plan never advances, on new apps or old ones, and switching back resumes it where it was.
+  `isPlanSession` becomes "no `repeatOf`, no `routineId` and no `planId`".
+- **The plan's own position** is counted from its sessions: `nextPlanDay(plan, n)`, where `n` is the
+  number of live sessions with that `planId`. One pass through `days` is a week, and past `weeks`
+  the plan repeats its last week ("Week 12+" style).
+
+### 4.5 What happens to the phone, its current plan and an open session
+
+- **Shipped apps (1.9 and older)** know nothing of plans. They keep running the built-in plan, and
+  see custom-plan sessions in History as ordinary sessions (they're whole `workout-sessions`). The web
+  says plainly: "Your phone runs this plan from Nokaru <version>. Until then it keeps the starter
+  plan."
+- **The app version that supports plans** gates on app-config **`trainingPlans: true`** (always
+  sent once the server has the type, with no env var) and runs the active plan:
+  - the next session is `nextPlanDay`;
+  - set counts come from `setsInWeek`, and rest and rep ranges from the plan;
+  - progression uses `progressionHint` with the lift's rep range (the `repRange` option proposed in
+    `routines.md`).
+- **An open session is never changed.** The phone's draft (and any live snapshot) keeps the sets it
+  started with. Plan edits and activations apply from the **next Start**. The web shows "A workout
+  is open on your phone. Changes apply from your next session." when the live session endpoint
+  says one is open.
+- **Editing the active plan mid-way:** day and lift `key`s are stable, so history still points at
+  the right day. Removing days changes the position only through `n % days.length`, never by
+  rewriting old sessions. `planRevision` records what each session was done on.
+- **History, PBs and "last used"** stay per exercise id, across plans, as today.
+
+### 4.6 The Claude connector, voice and older shapes
+
+- **Read:** `get_gym` gains `activePlan: { name, week, nextDay: { name, lifts: [{ exerciseId, name, sets, reps }] } }`
+  under the gym area, read-only. There's no plan write on the connector in this build.
+- **`get_next_session`** answers from the active plan when there is one. `slotInWeek` becomes the
+  day's position in the plan's week.
+- **Voice tools** (`mcp-live-gym.md`, `mcp-voice-control.md`) key lifts by exercise id. A custom
+  plan's lifts are its "plan lifts" for `skip_lift` and `end_workout` counting, and `add_lift`
+  refuses a lift already in the plan's day. This needs a short addendum to `mcp-voice-control.md`,
+  owned by Server.
+- **Privacy:** plans are new user data (workout programming, no health values). Site adds a privacy
+  line before the release that ships it.
+
+### 4.7 Abuse and limits
+
+- Payload at most 20 plans × 7 days × 14 lifts. The largest valid plan is about 40 KB of JSON:
+  keep the default body limit.
+- Writes count against the usual per-user write rate. There's no AI call and no cost.
+- Exercise ids are a closed set, so nothing user-typed reaches another user's screen. Names and
+  notes are the owner's own and are rendered as text.
+
+### 4.8 Suggested PR order (Server)
+
+1. **shared:** `plans.ts` (schema, `setsInWeek`, `nextPlanDay`, `isPlanLift`) and `plan-templates.ts`, with tests;
+2. **server:** the `training-plans` type, its rules and app-config `trainingPlans: true`;
+3. **server:** the session plan fields and the numbering rule, with backward-compatibility tests
+   (an older app's pull parses a custom-plan session; the built-in plan doesn't advance);
+4. **mcp:** `get_gym.activePlan`, `get_next_session`, and the voice addendum;
+5. **app:** run the active plan (App 1), behind `trainingPlans`.
 
 ## 5. Smaller server asks
 

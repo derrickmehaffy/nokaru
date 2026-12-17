@@ -4,9 +4,8 @@
  * production.
  *
  * Auth is the app's Bearer flow (auth-endpoints.md): sign in with email and password, take the
- * `set-auth-token` header and send it as Bearer. The token lives in sessionStorage so a reload keeps
- * you signed in on this tab; closing the tab forgets it. A real web app would use an HttpOnly cookie
- * instead (docs/server-proposal.md).
+ * `set-auth-token` header and send it as Bearer (see getToken for where it's kept). A real web app
+ * would use an HttpOnly cookie instead (docs/server-proposal.md §3).
  */
 
 const TOKEN_KEY = 'nokaru.web.token';
@@ -34,20 +33,32 @@ export class ApiError extends Error {
 
 export class AuthError extends ApiError {}
 
+/**
+ * Where the token lives. Local development and the LAN preview (no VITE_API_BASE, a local server and
+ * a throwaway @example.test account): sessionStorage, so a reload on the phone keeps you signed in.
+ * Any hosted build (VITE_API_BASE set): memory only, until the HttpOnly cookie session in
+ * docs/server-proposal.md §3 exists. Script-readable storage is never used against a real server.
+ */
+const PERSIST = API_BASE === '';
+let memoryToken: string | null = null;
+
 export function getToken(): string | null {
+  if (!PERSIST) return memoryToken;
   try {
     return sessionStorage.getItem(TOKEN_KEY);
   } catch {
-    return null;
+    return memoryToken;
   }
 }
 
 function setToken(t: string | null): void {
+  memoryToken = t;
+  if (!PERSIST) return;
   try {
     if (t) sessionStorage.setItem(TOKEN_KEY, t);
     else sessionStorage.removeItem(TOKEN_KEY);
   } catch {
-    /* private mode: memory only for this page */
+    /* private mode: memory only */
   }
 }
 
