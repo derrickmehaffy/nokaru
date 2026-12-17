@@ -1,3 +1,4 @@
+import type { MemoryNote } from '../shared/food-memory';
 import { scaleNutrients } from '../shared/label';
 import { NUTRIENT_KEYS, type FoodUnit, type ItemFixed, type Nutrients } from '../shared/schemas';
 
@@ -21,6 +22,12 @@ export type Item = {
   perServing?: PerServing;
   /** The estimator guessed the amount (portion-questions.md §1): only ever `true`; `null` clears it on a PUT. */
   amountGuess?: true | null;
+  /** food-memory.md §4: the user's own numbers were used; server-owned (a write may only echo it). */
+  memory?: MemoryNote | null;
+  /** food-memory.md §4: "Use estimate"; the only memory field a client sets. */
+  memoryDeclined?: true | null;
+  /** food-memory.md §4: a "Fix this" re-estimate changed this row; server-only. */
+  corrected?: true | null;
 };
 
 export type PerServing = { kcal: number; proteinG: number; nutrients?: Nutrients };
@@ -63,8 +70,14 @@ export function mergeItems(sent: Item[], stored: Item[] | null | undefined): Ite
     const unit = amountSent ? s.unit : match?.unit;
     if (quantity != null && unit != null) Object.assign(out, { quantity, unit });
 
+    // food-memory.md §4, "Use estimate": the row goes back to the model's own numbers, declined. It's
+    // not a hand edit, so the model's guess never becomes a hand correction (App 2 on #857)
+    const estimate = match?.memory?.estimate;
+    const usesEstimate = s.memoryDeclined === true && !!estimate && estimate.calories === s.calories && estimate.proteinG === s.proteinG;
+
     let fixed: ItemFixed | null | undefined;
     if (s.fixed !== undefined) fixed = s.fixed;
+    else if (usesEstimate) fixed = match?.fixed;
     else if (match) fixed = match.calories === s.calories && match.proteinG === s.proteinG ? match.fixed : 'hand';
     if (fixed != null) out.fixed = fixed;
 
@@ -77,9 +90,21 @@ export function mergeItems(sent: Item[], stored: Item[] | null | undefined): Ite
     const sameNumbers = !!match && match.calories === out.calories && match.proteinG === out.proteinG;
     if (fixed == null && sameNumbers && match?.amountGuess === true && s.amountGuess !== null) out.amountGuess = true;
 
+    // food-memory.md §4. `memory` is server-owned: kept only as the stored row has it, and only while
+    // the row keeps those numbers (a hand edit, or "Use estimate", drops it). `corrected` is
+    // server-only: the stored row's, whatever was sent, while the row isn't fixed. `memoryDeclined` is
+    // the client's: sent → what was sent; left out → the match's
+    if (sameNumbers && !usesEstimate && match?.memory && (s.memory === undefined || sameNote(s.memory, match.memory))) out.memory = match.memory;
+    const declined = s.memoryDeclined !== undefined ? s.memoryDeclined : match?.memoryDeclined;
+    if (declined === true || usesEstimate) out.memoryDeclined = true;
+    if (match?.corrected === true && fixed == null && sameNumbers) out.corrected = true;
+
     return out;
   });
 }
+
+const sameNote = (a: MemoryNote | null | undefined, b: MemoryNote | null | undefined): boolean =>
+  !!a && !!b && a.from === b.from && a.date === b.date && a.estimate?.calories === b.estimate?.calories && a.estimate?.proteinG === b.estimate?.proteinG;
 
 /** Drops null and absent new fields, so a stored row only carries what is set (create, model output). */
 export const tidyItem = (item: Item): Item => {
@@ -90,6 +115,10 @@ export const tidyItem = (item: Item): Item => {
   if (hasNutrients(item.nutrients)) out.nutrients = item.nutrients;
   if (item.perServing) out.perServing = item.perServing;
   if (item.amountGuess === true) out.amountGuess = true;
+  // food-memory.md §4: a create keeps a note the review echoed (the photo save) and a decline; a
+  // client never sets `corrected` (the server sets it on a re-estimate, after this)
+  if (item.memory && item.fixed == null) out.memory = item.memory;
+  if (item.memoryDeclined === true) out.memoryDeclined = true;
   return out;
 };
 

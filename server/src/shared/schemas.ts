@@ -123,6 +123,22 @@ export const MealItem = z
      * never `false`; an answered or edited row drops the key. On an update `null` clears it.
      */
     amountGuess: z.literal(true).nullable().optional(),
+    /**
+     * food-memory.md §4: the user's own numbers were used. Server-owned: a write may echo the stored
+     * note, and anything else is dropped. Strict: only these keys and bounds (Security on #857).
+     */
+    memory: z
+      .strictObject({
+        from: z.enum(['food', 'edit', 'label', 'usual', 'fix']),
+        date: z.iso.date(),
+        estimate: z.strictObject({ calories: z.int().min(0).max(20_000), proteinG: z.number().min(0).max(2_000) }),
+      })
+      .nullable()
+      .optional(),
+    /** food-memory.md §4: "Use estimate": only the literal `true`; `null` clears it. */
+    memoryDeclined: z.literal(true).nullable().optional(),
+    /** food-memory.md §4: server-only; whatever a request sends, the stored value stands. */
+    corrected: z.literal(true).nullable().optional(),
   })
   .refine((i) => (i.quantity != null) === (i.unit != null), {
     message: 'quantity and unit come together',

@@ -1,0 +1,120 @@
+import type { Core } from '@strapi/strapi';
+
+import {
+  FOOD_MEMORY_DAYS,
+  FOOD_MEMORY_MAX_ROWS,
+  applyFoodMemory,
+  buildFoodMemory,
+  type FoodMemory,
+  type MemoryItem,
+  type MemorySource,
+} from '../shared/food-memory';
+
+/**
+ * Food memory on the server (docs/contracts/food-memory.md): the caller's own sources, read
+ * owner-first, then the shared pass. Nothing is stored apart from the item fields; no food name or
+ * description is ever logged, only counts.
+ */
+
+const MEAL = 'api::meal-entry.meal-entry';
+const SAVED = 'api::saved-meal.saved-meal';
+const FOOD = 'api::my-food.my-food';
+const DAY = 24 * 60 * 60 * 1000;
+/** The usuals and foods read count toward the cap too: at most these many each. */
+const MAX_USUALS = 200;
+const MAX_FOODS = 300;
+
+/** Which sources the caller may read (§6): the app reads all; the connector by its grant's areas. */
+export interface MemoryAccess {
+  foods: boolean;
+  usuals: boolean;
+}
+export const APP_ACCESS: MemoryAccess = { foods: true, usuals: true };
+
+type Row = { items?: unknown; updatedAt: string | Date };
+type FoodRow = { name: string; servingSize: string; kcalPerServing: number; proteinPerServing: number; updatedAt: string | Date };
+
+const itemsOf = (v: unknown): MemoryItem[] => (Array.isArray(v) ? (v.filter((i) => i && typeof i === 'object') as MemoryItem[]) : []);
+
+/**
+ * §2: the sources, owner-first, at most `FOOD_MEMORY_MAX_ROWS` rows in all, newest first:
+ * - My foods (live) when `access.foods`;
+ * - meal items fixed by hand or from a label, and "Fix this" rows, from the last 180 days; a row
+ *   whose numbers came from the memory isn't a source unless the user fixed it since;
+ * - usuals' fixed items (live, kind usual) when `access.usuals`, from the last 180 days.
+ */
+export async function loadFoodMemory(strapi: Core.Strapi, ownerId: number, access: MemoryAccess, now = new Date()): Promise<FoodMemory> {
+  const since = new Date(now.getTime() - FOOD_MEMORY_DAYS * DAY);
+  const sources: MemorySource[] = [];
+  let budget = FOOD_MEMORY_MAX_ROWS;
+
+  if (access.foods) {
+    const foods = (await strapi.db.query(FOOD).findMany({
+      where: { owner: { id: ownerId }, deletedAt: null },
+      select: ['name', 'servingSize', 'kcalPerServing', 'proteinPerServing', 'updatedAt'],
+      orderBy: { updatedAt: 'desc' },
+      limit: Math.min(MAX_FOODS, budget),
+    })) as FoodRow[];
+    budget -= foods.length;
+    for (const f of foods) {
+      sources.push({ from: 'food', updatedAt: f.updatedAt, item: { name: f.name, portion: f.servingSize, calories: f.kcalPerServing, proteinG: f.proteinPerServing } });
+    }
+  }
+
+  if (access.usuals && budget > 0) {
+    const usuals = (await strapi.db.query(SAVED).findMany({
+      where: { owner: { id: ownerId }, deletedAt: null, updatedAt: { $gte: since }, $or: [{ kind: 'usual' }, { kind: null }] },
+      select: ['items', 'updatedAt'],
+      orderBy: { updatedAt: 'desc' },
+      limit: Math.min(MAX_USUALS, budget),
+    })) as Row[];
+    budget -= usuals.length;
+    for (const u of usuals) {
+      for (const i of itemsOf(u.items)) if (i.fixed === 'hand' || i.fixed === 'label') sources.push({ from: 'usual', updatedAt: u.updatedAt, item: i });
+    }
+  }
+
+  if (budget > 0) {
+    const meals = (await strapi.db.query(MEAL).findMany({
+      where: { owner: { id: ownerId }, deletedAt: null, updatedAt: { $gte: since } },
+      select: ['items', 'updatedAt'],
+      orderBy: { updatedAt: 'desc' },
+      limit: budget,
+    })) as Row[];
+    for (const m of meals) {
+      for (const i of itemsOf(m.items)) {
+        if (i.fixed === 'hand') sources.push({ from: 'edit', updatedAt: m.updatedAt, item: i });
+        else if (i.fixed === 'label') sources.push({ from: 'label', updatedAt: m.updatedAt, item: i });
+        else if (i.corrected === true && !i.memory) sources.push({ from: 'fix', updatedAt: m.updatedAt, item: i });
+      }
+    }
+  }
+  return buildFoodMemory(sources);
+}
+
+/**
+ * §1: the model's items with the user's own numbers where a food matches. Answers the items and
+ * which rows matched (index, from, date). A failure to read the memory never fails the estimate: the
+ * model's items stand.
+ */
+export async function withFoodMemory<T extends MemoryItem>(
+  strapi: Core.Strapi,
+  ownerId: number,
+  items: T[],
+  access: MemoryAccess
+): Promise<{ items: T[]; matched: Array<{ index: number; from: string; date: string }> }> {
+  if (items.length === 0) return { items, matched: [] };
+  try {
+    const memory = await loadFoodMemory(strapi, ownerId, access);
+    if (memory.size === 0) return { items, matched: [] };
+    const result = applyFoodMemory(items, memory);
+    // Counts only, never a food (§3)
+    if (result.matched.length > 0 || result.nearMisses > 0) {
+      strapi.log.info(`[food-memory] matched=${result.matched.length} nearMisses=${result.nearMisses} items=${items.length}`);
+    }
+    return { items: result.items, matched: result.matched };
+  } catch (error) {
+    strapi.log.warn(`[food-memory] skipped: ${error instanceof Error ? error.name : 'error'}`);
+    return { items, matched: [] };
+  }
+}
