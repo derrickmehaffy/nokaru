@@ -79,7 +79,8 @@ function session(seq: number, sets: WorkoutSet[], over: Partial<SessionDraftInpu
 
 /**
  * The session repeated below: chest press (as db-bench) saved BEFORE leg press, seated row as the
- * cable row, three working sets of leg press with its warm-up, lat pulldown and the rest skipped.
+ * cable row, three working sets of leg press with its warm-up (the third, ticked, is week 3's optional
+ * one), lat pulldown and the rest skipped.
  */
 const SOURCE_SETS: WorkoutSet[] = [
   set('chest-press', 1, { swapId: 'db-bench', weight: 30 }),
@@ -87,7 +88,7 @@ const SOURCE_SETS: WorkoutSet[] = [
   set('leg-press', 0, { warmup: true, weight: 60 }),
   set('leg-press', 1, { weight: 120 }),
   set('leg-press', 2, { weight: 130 }),
-  set('leg-press', 3, { weight: 130, reps: null, done: false }),
+  set('leg-press', 3, { weight: 130 }),
   set('seated-row', 1, { swapId: 'cable-row', weight: 50 }),
 ];
 const SOURCE = { clientId: UUID(99), sequenceNo: 7, localDate: '2026-12-01', sets: SOURCE_SETS };
@@ -136,7 +137,7 @@ describe('building the repeat draft', () => {
     expect(d.order).toBeUndefined();
   });
 
-  it('each slot gets its own working-set count (an unticked one counts), and the warm-up set by the usual rule', () => {
+  it('each slot gets its own working-set count (a ticked optional one counts), and the warm-up set by the usual rule', () => {
     const d = build();
     expect(working(d, 'leg-press')).toBe(3);
     expect(working(d, 'chest-press')).toBe(2);
@@ -214,6 +215,26 @@ describe('building the repeat draft', () => {
       expect(d.exercises[slot as SlotId]).toMatchObject({ exercise: null, sets: [], skippedForSession: true });
     }
     expect(d.exercises['leg-press' as SlotId].exercise).toBe('leg-press');
+  });
+
+  it('an optional set added and never ticked is left out; an unticked required set still comes back (PM after #828)', () => {
+    // Session 7 is week 3: leg press and chest press need 2 working sets, seated row 2 (+1 optional)
+    const sets: WorkoutSet[] = [
+      set('leg-press', 1, { weight: 120 }),
+      set('leg-press', 2, { weight: 130 }),
+      // The optional third, added and left unticked
+      set('leg-press', 3, { weight: 130, reps: null, done: false }),
+      set('chest-press', 1, { weight: 40 }),
+      // The second required set, never ticked
+      set('chest-press', 2, { weight: 40, reps: null, done: false }),
+    ];
+    const { plan } = repeatPlanOf({ ...SOURCE, sets }, 'same');
+    expect(plan.sets).toEqual({ 'leg-press': 2, 'chest-press': 2 });
+    expect(plan.setWeights?.['leg-press'].weights).toEqual([120, 130]);
+    const d = build({ source: { ...SOURCE, sets }, fill: 'same' });
+    expect(working(d, 'leg-press')).toBe(2);
+    expect(working(d, 'chest-press')).toBe(2);
+    expect(toSessionInput(d, NOW).sets.filter((s) => s.exerciseId === 'leg-press' && !s.warmup).map((s) => s.weight)).toEqual([120, 130]);
   });
 
   it('canRepeat: needs at least one lift with a done working set (else the button is hidden)', () => {
