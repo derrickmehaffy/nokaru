@@ -613,11 +613,12 @@ in a **new top-level gym field**, not in `equipment`. Every family in `Equipment
   with the strict `GymPlates` and drops it if invalid (SEC-035).
 - **Storage:** an optional json attribute `plates` on `gym`, re-parsed with `GymPlates` on read. It's
   additive, so no migration is needed.
-- **The logged weight is the total**, including the sled (PM, 2026-12-01). Per side =
-  `(total − base) / 2`. Progression stays on its 5 lb / 2.5 kg grid. When a target isn't loadable,
-  the app shows "Closest you can load" at or below it, and never snaps silently. **Exception:**
-  when the target is below the sled itself, the app shows "Lightest you can load: {sled} ({n}
-  over)", and Use sets the sled weight (PM ruling; app display only, with no server effect).
+- **The logged weight is the plates only**, not the sled (owner decision 2026-12-16, from 1.9.1;
+  this replaces the PM's 2026-12-01 "total including the sled" rule). Per side = `weight / 2`, and
+  `base` is shown for reference only. Progression stays on its 5 lb / 2.5 kg grid. When a target
+  isn't loadable, the app shows "Closest you can load" at or below it, and never snaps silently.
+- **Earlier plate-loaded entries are not migrated:** their sled weights are unknown, and the
+  history already mixes three machines.
 - **Not in v1:** barbells (the library has no barbell lifts), and plate counts per size.
 
 **Design review.**
