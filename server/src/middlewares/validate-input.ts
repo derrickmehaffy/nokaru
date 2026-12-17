@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import createError from 'http-errors';
 import { z } from 'zod';
 
 import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window';
@@ -146,6 +147,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     ...(config.uid === MEAL ? { correction: Correction.nullable().optional() } : {}),
     // activity.md §2: heart-rate patches, write-only, applied to the stored arrays
     ...(config.uid === SESSION ? WorkoutSessionPatches : {}),
+    // gym.md `setsRev`: the sets revision the client last saw, write-only, checked with `sets` only
+    ...(config.uid === SESSION ? { ifSetsRev: z.int().min(0).max(1_000_000_000).optional() } : {}),
     // user-recipes.md §3: write-only, read by recipe-estimate, never stored
     ...(config.uid === USER_RECIPE ? { reestimate: z.literal(true).optional() } : {}),
   });
@@ -470,6 +473,9 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
+      // gym.md `setsRev`: never stored; checked below only when `sets` is sent
+      const ifSetsRev = kept.ifSetsRev as number | undefined;
+      delete kept.ifSetsRev;
       await checkDates(ctx, kept, false);
       // activity.md §2: a top-level enrichment without the totalKcal key keeps the stored total
       if ((config.uid === ACTIVITY || config.uid === SESSION) && mayKeepTotal(kept.enrichment)) {
@@ -562,6 +568,21 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           refuse('heart_rate_patch_with_arrays', 'setHeartRates', 'Heart-rate patches are sent without sets and cardio');
         }
         return lockedSession(ctx, async () => {
+          // gym.md `setsRev`: a PUT that sends `sets` moves the revision; with `ifSetsRev` it must match
+          // the stored one, read under this lock, or nothing is written (409 stale_sets). A heart-rate
+          // patch, cardio or anything else leaves it alone, so the phone's own patch never makes a
+          // later save stale
+          if (sent.has('sets')) {
+            const row = await ownRow(ctx, ['setsRev']);
+            const current = Number(row?.setsRev ?? 0) || 0;
+            // Only on the caller's own row: another id goes on to its 404, never a 409 that would say it exists
+            if (row && ifSetsRev !== undefined && ifSetsRev !== current) {
+              const stale = createError(409, 'This workout changed since', { details: { code: 'stale_sets', field: 'sets', setsRev: current } });
+              stale.name = 'ConflictError';
+              throw stale;
+            }
+            if (row) kept.setsRev = current + 1;
+          }
           await applyHeartRatePatches(ctx, kept);
           if (Array.isArray(kept.cardio) || Array.isArray(kept.sets)) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
           clearEasedWarmups(kept);
