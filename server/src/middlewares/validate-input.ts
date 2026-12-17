@@ -539,7 +539,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       // training-plans.md §2: the whole-plan rules on the plan as it will be stored, on every PUT
       // (Security on #833), so a PUT of one field (templateId, weeks) can't break the pair, the keys
       // or the day cap
-      if (config.uid === PLAN) {
+      // A tombstone always goes through (sync.md), whatever the stored plan holds
+      if (config.uid === PLAN && (kept.deletedAt === undefined || kept.deletedAt === null)) {
         const stored = await ownRow(ctx, [...PLAN_RULE_FIELDS]);
         if (stored) checkPlan({ ...stored, ...kept });
       }

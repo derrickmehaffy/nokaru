@@ -91,7 +91,11 @@ no dates, so `date_out_of_range` doesn't apply.
 - `revision` is ignored (§3);
 - `source` and `templateId` are checked as a pair against the stored row merged with what was sent,
   so a `PUT` of `templateId` alone can't break the pair;
-- the day cap and `lighterWeeks` (each at most `weeks`) are checked on the merged plan.
+- the day cap and `lighterWeeks` (each at most `weeks`) are checked on the merged plan;
+- the whole-plan rules run again in the type's rules, on the row re-read under the owner's lock (QA 3
+  on #838), so two parallel one-field PUTs (`weeks`, then `lighterWeeks`) can't together store a plan
+  neither would pass alone;
+- a tombstone (`deletedAt` set) always goes through, whatever the stored plan holds (sync.md).
 
 ### 2a. `setsInWeek(plan, lift, week, { lighter })`
 
