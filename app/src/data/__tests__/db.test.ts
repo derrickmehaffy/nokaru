@@ -50,6 +50,7 @@ describe('local database', () => {
         'saved_meals',
         'sleep_nights',
         'sync_state',
+        'training_plans',
         'user_recipes',
         'water_entries',
         'weight_entries',
