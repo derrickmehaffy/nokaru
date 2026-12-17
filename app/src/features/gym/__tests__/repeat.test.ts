@@ -196,7 +196,7 @@ describe('building the repeat draft', () => {
     const libSource = { ...SOURCE, sets: libSets };
     const gymWith = (rack: Record<string, unknown> | null): GymRow => {
       // The big-box preset with a barbell (it has none), and the rack as given
-      const equipment = { ...(JSON.parse(JSON.stringify(PRESETS['big-box'])) as Record<string, unknown>), barbell: {} };
+      const equipment: Record<string, unknown> = { ...(JSON.parse(JSON.stringify(PRESETS['big-box'])) as Record<string, unknown>), barbell: {} };
       if (rack) equipment.rack = rack;
       else delete equipment.rack;
       return { clientId: 'g-big', equipment } as unknown as GymRow;
