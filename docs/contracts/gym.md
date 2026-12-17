@@ -56,7 +56,23 @@ Shared schemas in `@nokaru/shared`: `WorkoutSessionInput` (what the app sends), 
 | `repeatOf` | uuid, or null/absent | P14 phase 2: the `clientId` of the session this repeats ([`gym-repeats.md`](gym-repeats.md)). Stored without a lookup; a `PUT` that omits it keeps it |
 | `routineId`, `routineName` | uuid and string 1–60, or null/absent | P14 phase 2: the saved routine this session came from, and a snapshot of its name ([`gym-repeats.md`](gym-repeats.md)). Set together; a `PUT` that omits them keeps them |
 | `planId`, `planDay`, `planRevision`, `planWeekNo` | string, string, int, int, or null/absent | **Proposed** ([`training-plans.md`](training-plans.md) §5): the custom plan, day, revision and week the session was done on. All four or none, never with `repeatOf` or `routineId`; a `PUT` that omits them keeps them; `planId` is stored without a lookup and read owner-first. A custom-plan session takes the highest built-in `sequenceNo`, as an off-plan session does |
+| `setsRev` | integer ≥ 0, server | the sets revision: +1 on every write that changes `sets` (an app `PUT` that sends `sets`, the connector's past-set tools, their undo), never on a heart-rate patch, cardio, notes or effort. A row from before it reads 0. A client-sent `setsRev` is ignored. See "Stale saves" below |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
+
+### Stale saves (`ifSetsRev`)
+
+A whole-`sets` `PUT` from a phone's stale copy would overwrite a newer edit (the connector's past-set
+tools, another phone), since the last write wins. So a `PUT` that sends `sets` may also send
+**`ifSetsRev`**: the `setsRev` the client's copy was built on (write-only, never stored).
+- It's checked under the session's arrays lock, in the same step as the write. When it differs from
+  the stored `setsRev`, nothing is written: **409** with
+  `error.details = { code: 'stale_sets', field: 'sets', setsRev: <current> }` and no set data. The app
+  pulls the session, and the user re-applies the edit on the newer sets.
+- Sent without `sets`, it's ignored. Left out, the last write wins, as before: shipped apps are
+  unchanged.
+- Every answer carries the row's current `setsRev`, so after its own save the app moves a queued
+  edit's base forward.
+- App-config answers `setsPrecondition: true`, so the app sends it only to a server that checks it.
 
 ### `WorkoutSet`
 
