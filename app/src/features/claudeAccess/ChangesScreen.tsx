@@ -22,6 +22,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleType } from '@/theme/type';
 import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange } from './api';
 import { breakableHost, relativeWhen, shortDay } from './copy';
+import { pastSetEntry } from './pastSet';
 import { errorKind } from '@/features/meal/logSafe';
 
 export const changesCopy = {
@@ -42,6 +43,13 @@ export const changesCopy = {
   delete_recipe: 'Deleted a recipe',
   // The push-up ladder's surface (profile.md, pushupRung)
   set_pushup_rung: 'Changed your push-up surface',
+  // A past workout's sets (mcp-past-sets.md §4): the row adds the lift, set and day from the phone
+  add_past_set: 'Added a set to a past workout',
+  update_past_set: 'Edited a set in a past workout',
+  remove_past_set: 'Removed a set from a past workout',
+  past_set_other: 'Changed a past workout',
+  pastSetN: 'set {n}',
+  pastSetWarmup: 'warm-up',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
   gym_log_set: 'Logged a set by voice',
   gym_do_later: 'Moved a lift to later',
@@ -77,6 +85,9 @@ export const changesCopy = {
   confirm_update_recipe: 'Put the recipe back as it was?',
   confirm_delete_recipe: 'Bring back the recipe Claude deleted?',
   confirm_set_pushup_rung: 'Put your push-up surface back as it was?',
+  confirm_add_past_set: 'Remove the set Claude added?',
+  confirm_update_past_set: 'Put the set back as it was?',
+  confirm_remove_past_set: 'Bring back the set Claude removed?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -92,19 +103,24 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   update_recipe: 'update_recipe',
   delete_recipe: 'delete_recipe',
   set_pushup_rung: 'set_pushup_rung',
+  add_past_set: 'add_past_set',
+  update_past_set: 'update_past_set',
+  remove_past_set: 'remove_past_set',
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
-export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung'>, units: 'imperial' | 'metric'): string | null {
+export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet'>, units: 'imperial' | 'metric'): string | null {
   return localEntry(db, c, units).detail;
 }
 
 /** The local row for a change: its words, and whether it's there, deleted, or not on this phone. */
 export function localEntry(
   db: Db,
-  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung'>,
+  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet'>,
   units: 'imperial' | 'metric',
 ): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
+  // A past workout's set (mcp-past-sets.md §4): found by the session's documentId only
+  if (c.type === 'workout_set') return pastSetEntry(db, c);
   const state = (row: { deletedAt: string | null } | undefined) => (!row ? 'unknown' : row.deletedAt ? 'deleted' : 'live');
   const ids = <T extends { clientId: unknown; documentId: unknown }>(t: T) => {
     const conds = [];
@@ -251,7 +267,7 @@ export function ChangesScreen() {
             // A gym item has no entry on the phone to look up and no Undo here (untick it on the gym
             // day): its words and its status only, never a number or an exercise (§8a)
             const gym = c.type === 'gym';
-            const what = gym ? gymWhat(c) : changesCopy[TOOL[c.tool] ?? 'other'];
+            const what = gym ? gymWhat(c) : changesCopy[TOOL[c.tool] ?? (c.type === 'workout_set' ? 'past_set_other' : 'other')];
             const { detail, state } = gym ? { detail: null, state: 'unknown' as const } : localEntry(db, c, units);
             const when = relativeWhen(c.at, now());
             const meta = [when, c.byClient].filter(Boolean).join(' · ');
