@@ -68,10 +68,22 @@ describe('the empty bar', () => {
 
 // QA 2 on #827: warm-ups were still suggested below the bar (20 × 8 → 30 × 4 at 45 working)
 describe('barbell warm-ups', () => {
-  it('are never suggested below the empty bar: a light barbell lift warms up once, with the bar', () => {
-    expect(warmupPlan(45, 'lb', null, 45)).toEqual([{ step: 1, weight: 45, reps: 8 }]);
+  // The PM on #827: at or below the bar, one empty-bar warm-up; none when it would equal the working weight
+  it('are never suggested below the empty bar, collapse into one at the bar, and none at the bar itself', () => {
+    expect(warmupPlan(45, 'lb', null, 45)).toEqual([]);
+    expect(warmupPlan(40, 'lb', null, 45)).toEqual([]);
     expect(warmupPlan(50, 'lb', null, 45)).toEqual([{ step: 1, weight: 45, reps: 8 }]);
-    expect(warmupPlan(20, 'kg', null, 20)).toEqual([{ step: 1, weight: 20, reps: 8 }]);
+    expect(warmupPlan(65, 'lb', null, 45)).toEqual([{ step: 1, weight: 45, reps: 8 }]);
+    expect(warmupPlan(20, 'kg', null, 20)).toEqual([]);
+    expect(warmupPlan(30, 'kg', null, 20)).toEqual([{ step: 1, weight: 20, reps: 8 }]);
+    // Never two warm-ups at the bar: the second only once it clears the first by the ramp
+    for (let w = 50; w <= 300; w += 5) {
+      const plan = warmupPlan(w, 'lb', null, 45).map((p) => p.weight);
+      expect(plan.every((p) => p >= 45 && p < w)).toBe(true);
+      expect(new Set(plan).size).toBe(plan.length);
+    }
+    // No weight yet: one warm-up with no weight, as before
+    expect(warmupPlan(0, 'lb', null, 45)).toEqual([{ step: 1, weight: 0, reps: 8 }]);
     // Heavy enough: as before
     expect(warmupPlan(135, 'lb', null, 45)).toEqual(warmupPlan(135, 'lb', null));
     expect(warmupPlan(135, 'lb', null, 45).map((w) => w.weight)).toEqual([65, 100]);
@@ -105,12 +117,18 @@ describe('barbell warm-ups', () => {
 });
 
 describe('barbell warm-up rows', () => {
-  it('an added barbell lift at 50 lb gets one warm-up (the bar), not a 25 → 35 ramp', () => {
-    const d = addLift(draft(barbellGym({ safeties: true })), 'barbell-deadlift');
-    const at50: GymDraft = { ...d, added: d.added!.map((a) => ({ ...a, weightText: '50' })) };
-    const synced = syncWarmups(at50, { mode: 'auto' }).added![0];
-    expect(synced.sets.filter((s) => s.warmup)).toHaveLength(1);
-    expect(setWeight(synced, synced.sets.findIndex((s) => s.warmup))).toBe(45);
+  const atWeight = (id: string, weightText: string) => {
+    const d = addLift(draft(barbellGym({ safeties: true })), id);
+    return syncWarmups({ ...d, added: d.added!.map((a) => ({ ...a, weightText })) }, { mode: 'auto' }).added![0];
+  };
+  const warmups = (a: ReturnType<typeof atWeight>) => a.sets.flatMap((s, i) => (s.warmup ? [setWeight(a, i)] : []));
+
+  it('every barbell lift: 65 lb gets one warm-up at the bar (not 30 → 45), 45 lb none, 135 the usual ramp', () => {
+    for (const id of ['barbell-deadlift', 'barbell-back-squat', 'barbell-row', 'barbell-overhead-press']) {
+      expect(warmups(atWeight(id, '65'))).toEqual([45]);
+      expect(warmups(atWeight(id, '45'))).toEqual([]);
+      expect(warmups(atWeight(id, '135'))).toEqual([65, 100]);
+    }
   });
 });
 
