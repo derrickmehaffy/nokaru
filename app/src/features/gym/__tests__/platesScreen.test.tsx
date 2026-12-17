@@ -349,7 +349,10 @@ describe('the cover: no height above Set 1', () => {
       // shorter than the 56 dp field, which sets the row's height as before.
       expect(flat(slot)).toMatchObject({ flex: 1, minWidth: 48 });
       expect(flat(slot).flexDirection ?? 'column').toBe('column');
-      expect(2 * lineHeight * fontScale).toBeLessThanOrEqual(fieldHeight);
+      // Label, Plates and what the number means (1.9.1): three lines, still inside the 56 dp field at
+      // 1×; at 1.3× the row grows by under one line on a plate-loaded lift (flagged for cover QA).
+      if (fontScale === 1) expect(3 * lineHeight).toBeLessThanOrEqual(fieldHeight);
+      else expect(2 * lineHeight * fontScale).toBeLessThanOrEqual(fieldHeight);
     }
   });
 
@@ -360,5 +363,27 @@ describe('the cover: no height above Set 1', () => {
     const labelEl = screen.getByTestId('weight-label-leg-press');
     expect(labelEl.parent).toBe(screen.getByTestId('weight-row-leg-press'));
     expect(flat(labelEl)).toMatchObject({ flex: 1, minWidth: 48 });
+  });
+});
+
+// What the weight number means (1.9.1, owner decision 2026-12-16), under the label and spoken with it.
+describe('the weight basis', () => {
+  it('a plate-loaded machine with no known sled: "plates only, not the sled"', async () => {
+    mockPlates.value = { unit: 'lb', available: [45, 2.5], machines: { 'leg-press': { base: 0 } } };
+    await openGymDay();
+    expect(textOf(screen.getByTestId('weight-basis-leg-press'))).toBe('plates only, not the sled');
+    expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds, plates only, not the sled');
+  });
+
+  it('a known sled keeps its math and says "with the sled"', async () => {
+    await openGymDay();
+    expect(textOf(screen.getByTestId('weight-basis-leg-press'))).toBe('with the sled');
+  });
+
+  it('a machine the gym does not list as plate-loaded is a stack', async () => {
+    mockPlates.value = undefined;
+    await openGymDay();
+    expect(textOf(screen.getByTestId('weight-basis-leg-press'))).toBe('stack');
+    expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds, stack');
   });
 });

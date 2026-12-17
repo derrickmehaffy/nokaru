@@ -361,7 +361,8 @@ describe.each([
     if (fontScale === 1) expect(flat(warm).minWidth).toBeGreaterThanOrEqual(60);
     else expect(flat(warm).width).toBe('100%');
     expect(screen.getByTestId('toggle-leg-press-0').props.accessibilityLabel).toBe('Leg press Warm-up set');
-    expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds');
+    // What the number means (1.9.1): a machine the gym doesn't list as plate-loaded is a stack
+    expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds, stack');
   });
 
   it('the card: the name on up to two lines, Busy beside ⋯ (48 dp, the same action)', async () => {

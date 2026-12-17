@@ -9,6 +9,7 @@ import { body, caption, fonts, label } from '@/theme/type';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { restoreKept, stopKeeping, useKeptLifts, type KeptLiftRow } from './keptLifts';
+import { weightBasisOf, weightBasisText } from './weightBasis';
 
 const AREA_LABEL: Record<BodyArea, string> = {
   legs: 'Legs',
@@ -75,7 +76,10 @@ export function AddedLiftsScreen() {
             </Text>
           ) : null}
           {kept.map((row) => {
-            const { name, area } = keptLiftLabel(row.exerciseId);
+            const { name, area: bodyArea } = keptLiftLabel(row.exerciseId);
+            // What its weight means (1.9.1), where it doesn't depend on the gym: "Chest · per dumbbell"
+            const basis = weightBasisText(weightBasisOf(row.exerciseId, undefined));
+            const area = [bodyArea, basis].filter(Boolean).join(' · ') || null;
             return (
               <View key={row.clientId} testID="added-lift-row" style={[styles.row, stacked && styles.rowStacked]}>
                 <View accessible accessibilityLabel={area ? `${name}, ${area}` : name} style={stacked ? styles.namesStacked : styles.names}>

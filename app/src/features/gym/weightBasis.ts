@@ -1,0 +1,52 @@
+/**
+ * What a lift's weight number means (1.9.1, owner decision 2026-12-16), said under the weight:
+ * - two-dumbbell lifts: ONE dumbbell ("per dumbbell"); one-dumbbell lifts: that dumbbell ("dumbbell").
+ *   The lists are shared with the server's one-time halving (`@nokaru/shared` weightBasis).
+ * - barbell, EZ bar, Smith machine: the total with the bar ("with the bar").
+ * - a plate-loaded machine (the gym lists it under plates): the plates, not the sled ("plates only,
+ *   not the sled"); one with a known sled keeps the plate helper's sled math ("with the sled").
+ * - any other machine or cable: the pin ("stack").
+ * Bodyweight, band and assisted lifts, kettlebells and the machines that may be either (hack squat,
+ * calf raise, back extension) say nothing: no meaning is guessed.
+ */
+import { dumbbellBasis, exerciseLoad, PLATE_FAMILIES, type GymPlates, type PlateFamily } from '@nokaru/shared';
+
+import { familiesNeededBy } from '@/features/gyms/equipment';
+import { copy } from './copy';
+
+export type WeightBasis = 'per_dumbbell' | 'dumbbell' | 'with_bar' | 'plates_only' | 'with_sled' | 'stack';
+
+const BAR_FAMILIES: readonly string[] = ['barbell', 'ez-bar', 'smith'];
+/** Machines whose weight is a pin in a stack, unless the gym lists them as plate-loaded. */
+const STACK_FAMILIES: readonly string[] = [
+  ...PLATE_FAMILIES,
+  'cable',
+  'leg-extension',
+  'hip-abductor',
+  'hip-adductor',
+  'pec-deck',
+  'preacher-curl',
+];
+const isPlateFamily = (f: string): f is PlateFamily => (PLATE_FAMILIES as readonly string[]).includes(f);
+
+/**
+ * The meaning of `exerciseId`'s weight at a gym with `plates` (null: none listed), or null to say
+ * nothing. `plates` undefined: no gym (Settings › Added lifts), so a machine says nothing either,
+ * since stack or plates depends on the gym.
+ */
+export function weightBasisOf(exerciseId: string, plates: GymPlates | null | undefined): WeightBasis | null {
+  if (exerciseLoad(exerciseId) !== 'external') return null;
+  const db = dumbbellBasis(exerciseId);
+  if (db) return db === 'per_dumbbell' ? 'per_dumbbell' : 'dumbbell';
+  const fams = familiesNeededBy(exerciseId) as readonly string[];
+  if (fams.some((f) => BAR_FAMILIES.includes(f))) return 'with_bar';
+  if (plates === undefined) return null;
+  const plate = fams.find(isPlateFamily);
+  const machine = plate ? plates?.machines[plate] : undefined;
+  if (machine) return machine.base > 0 ? 'with_sled' : 'plates_only';
+  if (fams.some((f) => STACK_FAMILIES.includes(f))) return 'stack';
+  return null;
+}
+
+/** The words under the weight ("per dumbbell"), or null. */
+export const weightBasisText = (b: WeightBasis | null): string | null => (b ? copy[`weight.basis.${b}`] : null);

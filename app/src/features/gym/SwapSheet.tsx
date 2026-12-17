@@ -16,7 +16,7 @@
  */
 import { useState, type ComponentRef, type RefObject } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import type { EquipmentFamily } from '@nokaru/shared';
+import type { EquipmentFamily, GymPlates } from '@nokaru/shared';
 
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
 import { FAMILY_LABELS } from '@/features/gyms/equipment';
@@ -29,6 +29,7 @@ import { copy, fmt } from './copy';
 import { hasDoneSet, type GymDraft } from './draft';
 import { exerciseInfo, type SlotId } from './library';
 import { familiesToAsk, swapOptions } from './swap';
+import { weightBasisOf, weightBasisText } from './weightBasis';
 import { GYM_TARGET, GymButton } from './ui';
 
 export type SwapReason = 'busy' | 'missing';
@@ -47,12 +48,17 @@ export interface SwapSheetProps {
   onLater?: () => void;
   /** The control that opened it (the card's ⋯): the screen reader's focus goes back there on close. */
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** The gym's plates (null: none listed): whether a machine's weight is a stack or plates (weightBasis.ts). */
+  plates?: GymPlates | null;
 }
 
 /** "Leg press machine" in the middle of a sentence: "Remove leg press machine from …". */
 const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onAddGym, onSkip, onLater, returnFocusRef }: SwapSheetProps) {
+export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onAddGym, onSkip, onLater, returnFocusRef, plates = null }: SwapSheetProps) {
+  // "Needs: dumbbells + bench · per dumbbell": what each option's weight means too (1.9.1)
+  const needsLine = (id: string, equipment: string) =>
+    [fmt('lift.swap.needs', { equipment }), weightBasisText(weightBasisOf(id, plates))].filter(Boolean).join(' · ');
   const { t } = useTheme();
   const [reason, setReason] = useState<SwapReason>('busy');
   const [kept, setKept] = useState(false);
@@ -148,7 +154,7 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
                 key={o.id}
                 testID={`swap-${slot}-${o.isMain ? 'machine' : o.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={`${o.name}, ${fmt('lift.swap.needs', { equipment: o.equipment })}`}
+                accessibilityLabel={`${o.name}, ${needsLine(o.id, o.equipment)}`}
                 onPress={() => onPick(o.id, reason)}
                 style={({ pressed }) => ({
                   minHeight: GYM_TARGET,
@@ -164,7 +170,7 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
               >
                 <View style={{ flex: 1 }}>
                   <Text style={[body, { color: t.text }]}>{o.name}</Text>
-                  <Text style={[label, { color: t.muted }]}>{fmt('lift.swap.needs', { equipment: o.equipment })}</Text>
+                  <Text style={[label, { color: t.muted }]}>{needsLine(o.id, o.equipment)}</Text>
                 </View>
               </Pressable>
             ))

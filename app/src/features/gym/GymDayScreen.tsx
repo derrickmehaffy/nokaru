@@ -140,6 +140,7 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
+import { weightBasisOf, weightBasisText } from './weightBasis';
 import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type ExerciseInfo, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
@@ -1818,6 +1819,7 @@ function GymDay({
         cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         onBusyLater={() => laterAndMove(cardEx.slot)}
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
+        basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
@@ -1890,6 +1892,7 @@ function GymDay({
         key={openAdded.id}
         testID={wide ? `pane-machine-${openAdded.id}` : undefined}
         lift={openAddedEx}
+        basis={weightBasisText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
         badge={addedBadge(openAdded)}
         index={0}
         week={week}
@@ -2605,6 +2608,7 @@ function GymDay({
           onSkip={() => swapSkip(swapFor)}
           onLater={() => swapLater(swapFor)}
           returnFocusRef={moreButton}
+          plates={gymPlatesOf(gym)}
         />
       ) : null}
       {platesFor && platesSetupOf(platesFor) ? (
@@ -3838,7 +3842,10 @@ function MachineCard({
   lift,
   badge,
   changedByVoice = false,
+  basis,
 }: {
+  /** What the weight number means ("per dumbbell", "stack"; weightBasis.ts), under the label and said with it. */
+  basis?: string | null;
   /** A voice set_weight changed the weight: "Changed by Claude" under it until the next tick (mcp-voice-control.md §6). */
   changedByVoice?: boolean;
   /** An added lift (lift library): the catalogue lift this card shows instead of the slot at `index`. */
@@ -3988,13 +3995,22 @@ function MachineCard({
   const setupOpen = setupPick?.variant === variantId ? setupPick.open : false;
   const setupWords = setupOpen ? copy['lift.howTo.expanded'] : seen ? copy['lift.howTo.collapsed'] : copy['lift.howTo.collapsed.first'];
 
+  // What the number means (1.9.1) is said with the label; its own line is for the eye. On a plate-loaded
+  // machine it goes under Plates (the label's place keeps label, Plates, then it).
+  const basisLine = basis ? (
+    <Text testID={`weight-basis-${e.id}`} importantForAccessibility="no" style={[label, { color: t.muted }]}>
+      {basis}
+    </Text>
+  ) : null;
   const weightLabel = (
     <Text
       testID={`weight-label-${e.id}`}
-      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) })}
+      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) }) + (basis ? `, ${basis}` : '')}
       style={[label, { color: t.muted }, onOpenPlates ? null : stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
     >
       {fmt('lift.weight', { unit: draft.unit })}
+      {basisLine && !onOpenPlates ? <Text>{'\n'}</Text> : null}
+      {onOpenPlates ? null : basisLine}
     </Text>
   );
 
@@ -4179,6 +4195,7 @@ function MachineCard({
                 {copy['plates.button']}
               </Text>
             </Pressable>
+            {basisLine}
           </View>
         ) : (
           weightLabel

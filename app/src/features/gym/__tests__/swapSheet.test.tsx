@@ -212,7 +212,9 @@ describe('the options', () => {
     const s = await openSwap('leg-press');
     const option = within(s).getByTestId('swap-leg-press-goblet-squat');
     expect(within(option).getByText('Goblet squat to a bench')).toBeOnTheScreen();
-    expect(within(option).getByText('Needs: one dumbbell + bench')).toBeOnTheScreen();
+    // And what its weight means (1.9.1): one dumbbell, held at the chest
+    expect(within(option).getByText('Needs: one dumbbell + bench · dumbbell')).toBeOnTheScreen();
+    expect(option.props.accessibilityLabel).toBe('Goblet squat to a bench, Needs: one dumbbell + bench · dumbbell');
     expect(within(option).queryByTestId('swap-image-goblet-squat', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByText('Instead of Leg press')).toBeOnTheScreen();
   });
