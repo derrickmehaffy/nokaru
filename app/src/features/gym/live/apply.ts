@@ -73,6 +73,11 @@ export interface ApplyContext {
   /** Today's readiness tier: a held lift (heldLifts) can't be named by a command. */
   tier?: string | null;
   /**
+   * The server takes the snapshot's `variant` (app-config `liveVariant`): a set is logged as the
+   * variant the snapshot named. Off, as the lift the snapshot named (its exercise, at its weight).
+   */
+  variants?: boolean;
+  /**
    * The session's gym as it is now (its row's equipment; null when there's no row). The safeties gate
    * reads it as the picker does (gateEquipment, #785/#789): a downgrade since Start applies at once,
    * a gone gym fails closed.
@@ -193,7 +198,7 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   const { slot, row } = at;
   // A plan slot's set with no variant of its own is done as the last one used, at its weight: the
   // snapshot named and weighed it that way (asLogged), so the spoken set is logged as heard
-  const x = asLogged(d, slot, row);
+  const x = asLogged(d, slot, row, ctx.variants === true);
   const before = x.sets[row];
   if (before.done) return { draft: d, result: refused('already_done') };
   const plates = platesFor(ctx, slot);
@@ -210,14 +215,15 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   let sets = weight === shown ? x.sets : withSetWeight(x.sets, row, weight);
   // A plan slot's set logs as the variant the card shows for it (mixed variants, owner feedback
   // 2026-12-16): the last one used, unless the set has its own. The weight said stays as said.
-  const variant = isSlotKey(slot) && !before.warmup ? variantOfSet(x as SlotDraft, row) : null;
+  // Off (an older server): none; asLogged gave the set back as the lift
+  const variant = isSlotKey(slot) && !before.warmup && ctx.variants === true ? variantOfSet(x as SlotDraft, row) : null;
   sets = tickSet(sets, row, doneAt, weight);
   const tagged = variant && variant !== (x as SlotDraft).exercise ? { variant } : {};
   const after: DraftSet = { ...sets[row], ...tagged, reps: c.reps!, byVoice: true };
   sets = sets.map((s, i) => (i === row ? after : s));
   let next = withLiftSets(d, slot, sets);
   // The next set takes the variant just used, as after a tap
-  if (isSlotKey(slot)) next = { ...next, exercises: { ...next.exercises, [slot]: carryVariantToNext(next.exercises[slot], ctx.last ?? {}, next.holdIncrease) } };
+  if (isSlotKey(slot) && ctx.variants === true) next = { ...next, exercises: { ...next.exercises, [slot]: carryVariantToNext(next.exercises[slot], ctx.last ?? {}, next.holdIncrease) } };
   // The rest starts at `at`, as if tapped then; one already over is skipped. A rest already
   // running that started later (a tap since) stays. After an added lift's set, as the tap path:
   // its "next" is the same lift or the one after, and no slot is named.

@@ -5,7 +5,7 @@
  */
 import { ClientId, type LiveSnapshot } from '@nokaru/shared';
 
-import { serverHasLiveCommands, serverHasVoiceControl } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasLiveVariant, serverHasVoiceControl } from '@/features/appConfig/appConfig';
 import { loadDraft, saveDraft, type GymDraft, type LiveResult } from '../draft';
 import { liveApi, type LiveApi } from './api';
 import { applyLiveCommands, type ApplyContext, type ApplyOutcome } from './apply';
@@ -113,7 +113,8 @@ export function publishDraft(d: GymDraft, input: Omit<SnapshotInput, 'version'>)
   const version = nextVersion(stamped);
   // With voice control part 2 on the server, the snapshot says what this build applies and lists the
   // added lifts (mcp-voice-control.md §2, §9); an older server's strict schema would refuse that.
-  const snapshot = buildSnapshot(stamped, { ...input, version, voiceControl: serverHasVoiceControl() });
+  // A mixed slot's `variant` only to a server that says it takes it (app-config `liveVariant`); an older one refuses it
+  const snapshot = buildSnapshot(stamped, { ...input, version, voiceControl: serverHasVoiceControl(), variants: serverHasLiveVariant() });
   if (!snapshot) return d;
   const key = snapshotKey(snapshot);
   if (lastKey.get(d.clientId) === key) {
@@ -144,7 +145,8 @@ export async function pollLive(session: string, current: () => GymDraft, ctx: ()
   }
   const d = current();
   if (d.clientId !== session || raw.length === 0) return null;
-  const out = applyLiveCommands(d, raw, ctx());
+  // Sets are logged as the snapshot named them: as their variant only when the server takes `variant`
+  const out = applyLiveCommands(d, raw, { ...ctx(), variants: serverHasLiveVariant() });
   enqueueResults(out.posts);
   return out;
 }
