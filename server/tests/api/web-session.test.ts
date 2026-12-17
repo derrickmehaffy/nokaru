@@ -56,7 +56,12 @@ const web = (method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string, 
 /** Every string and key in a JSON value. */
 const walk = (v: unknown, out: { keys: string[]; strings: string[] } = { keys: [], strings: [] }) => {
   if (Array.isArray(v)) v.forEach((x) => walk(x, out));
-  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) (out.keys.push(k), walk(x, out));
+  else if (v && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      out.keys.push(k);
+      walk(x, out);
+    }
+  }
   else if (typeof v === 'string') out.strings.push(v);
   return out;
 };
@@ -232,6 +237,65 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     for (const [method, path] of REFUSED) {
       const res = await web(method.toLowerCase() as never, path, cookie).send({});
       expect([method, path, res.status, res.body.error?.details?.code]).toEqual([method, path, 403, 'WEB_NOT_ALLOWED']);
+    }
+  });
+
+  // §6: every family of the project's own APIs is listed here, decided as open to the web. A new
+  // family fails this test until someone decides it (Security on #850)
+  const WEB_FAMILIES = [
+    'activity-sessions',
+    'app-config',
+    'body-measurements',
+    'check-ins',
+    'daily-steps',
+    'day-offs',
+    'estimate',
+    'foods',
+    'gyms',
+    'health',
+    'kept-lifts',
+    'links',
+    'meal-entries',
+    'my-foods',
+    'notices',
+    'recipes',
+    'saved-meals',
+    'sleep-nights',
+    'training-plans',
+    'user-recipes',
+    'water-entries',
+    'weight-entries',
+    'workout-sessions',
+  ];
+
+  it('the whole route table is classified: every project API family is in the web list, every plugin route is refused', async () => {
+    const families = new Set<string>();
+    for (const api of Object.values(getStrapi().apis as Record<string, { routes?: Record<string, { routes?: Array<{ path: string }> }> }>)) {
+      for (const router of Object.values(api.routes ?? {})) for (const r of router.routes ?? []) families.add(r.path.split('/')[1]);
+    }
+    families.delete('me');
+    expect([...families].sort()).toEqual([...WEB_FAMILIES].sort());
+
+    // Every plugin's content routes are refused to a web session (one request per plugin family)
+    const { cookie } = await webUser();
+    const pluginFamilies = new Map<string, [string, string]>();
+    for (const [name, plugin] of Object.entries(getStrapi().plugins as Record<string, { routes?: Record<string, { type?: string; prefix?: string; routes?: Array<{ method: string; path: string }> }> }>)) {
+      for (const router of Object.values(plugin.routes ?? {})) {
+        if (router.type !== 'content-api') continue;
+        for (const r of router.routes ?? []) {
+          const prefix = router.prefix ?? `/${name}`;
+          const full = `/api${prefix}${r.path}`.replace(/:[^/]+\*?/g, 'x');
+          const family = full.split('/')[2];
+          if (family === 'auth' || family === 'fitness') continue; // §3 and the connector, tested on their own
+          if (!pluginFamilies.has(family)) pluginFamilies.set(family, [r.method, full]);
+        }
+      }
+    }
+    expect(pluginFamilies.size).toBeGreaterThan(0);
+    for (const [family, [method, path]] of pluginFamilies) {
+      expect(WEB_FAMILIES).not.toContain(family);
+      const res = await web(method.toLowerCase() as never, path, cookie).send({});
+      expect([path, res.status]).toEqual([path, 403]);
     }
   });
 
