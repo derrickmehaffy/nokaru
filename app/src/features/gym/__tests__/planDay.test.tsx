@@ -159,6 +159,30 @@ it('without trainingPlans, Start is the built-in plan, as before', async () => {
   expect(possibleSlots(d)).toContain('leg-press');
 });
 
+it.each(['db-bench', 'barbell-bench-press', 'db-floor-press'])('a day whose lift is a swap or catalogue lift (%s) starts, renders and resumes, with live voice on the server (QA 2 on #855)', async (id) => {
+  // The server announces live commands: a plan session still publishes no snapshot (voice can't read plan lifts yet)
+  useAppConfig.setState({ liveCommands: true });
+  db.insert(trainingPlans)
+    .values({
+      clientId: 'p2', documentId: 'plandoc2', updatedAt: new Date(T0).toISOString(), deletedAt: null, name: 'Example plan', source: 'scratch', templateId: null, weeks: 4,
+      days: [{ key: 'a', name: 'Day A', warmupMin: 5, finisherMin: 0, lifts: [lift('a-one', id)] }],
+      weekdays: null, lighterWeeks: [], weekSets: [], active: true, revision: 1,
+    } as never)
+    .run();
+  const view = await renderDay();
+  const d = loadDraft()!;
+  expect(Object.keys(d.exercises)).toEqual([id]);
+  // The barbell bench needs rack safeties, which this gym's rack isn't marked with: "Not set up" (skip)
+  if (id === 'barbell-bench-press') expect(d.exercises[id as SlotId]).toMatchObject({ exercise: null, status: 'skip' });
+  else {
+    expect(possibleSlots(d)).toEqual([id]);
+    await expand(id);
+  }
+  await view.unmount();
+  await renderDay();
+  expect(loadDraft()!.plan).toMatchObject({ planId: 'plandoc2' });
+});
+
 it('Finish saves the plan fields; the next Start is the plan’s next day; the built-in plan never moves', async () => {
   insertPlan();
   db.insert(workoutSessions)
@@ -171,7 +195,7 @@ it('Finish saves the plan fields; the next Start is the plan’s next day; the b
   const row = db.select().from(workoutSessions).all().find((r) => r.clientId === clientId)!;
   expect(row).toMatchObject({ planId: 'plandoc1', planDay: 'a', planRevision: 2, planWeekNo: 1, sequenceNo: 5 });
   expect(nextSequenceNo(db)).toBe(6);
-  view.unmount();
+  await view.unmount();
   clearDraft();
   await renderDay();
   expect(loadDraft()!.plan).toMatchObject({ dayKey: 'b' });

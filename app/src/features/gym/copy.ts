@@ -456,6 +456,9 @@ export const copy = {
     "The gym plan is on hold until you've checked with a doctor. Everyday movement still counts.",
   // added
   'move.next.card': 'Next: Full body · Week {w}',
+  // The active custom plan's next day (training-plans.md §7): its user-written name and the plan's week
+  'move.next.plan': 'Next: {day} · Week {w}',
+  'move.next.plan.beyond': 'Next: {day} · Week {w}+',
   'move.start': 'Start',
   'move.held.cleared': "I've checked with my doctor, start the plan",
   'move.resume': 'Resume workout',
