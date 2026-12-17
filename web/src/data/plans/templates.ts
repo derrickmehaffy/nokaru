@@ -68,7 +68,7 @@ function builtIn(): PlanTemplate {
     plan: {
       name: 'Nokaru starter plan',
       weeks: 12,
-      days: [1, 2, 3].map((d) => day(`d${d}`, `Day ${d}`, make(d), 5, 10)),
+      days: [1, 2, 3].map((d) => day(`day-${d}`, `Session ${d}`, make(d), 5, 10)),
       weekdays: [1, 3, 5],
       lighterWeeks: [],
       weekSets: [],
