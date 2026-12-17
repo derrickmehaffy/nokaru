@@ -8,7 +8,7 @@ import { PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
-import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasClaudeFoodChanges, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
 import { parseAreaTable, parseLevels, type AreaRow, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
@@ -52,7 +52,9 @@ export interface ConnectedApps {
 /** GET /api/me/connected-apps: live grants, most recently used first. A malformed app is dropped. */
 export async function fetchConnectedApps(): Promise<ConnectedApps> {
   if (demo && inDemo()) return demo.demoFetch();
-  const body = await apiFetch('/api/me/connected-apps', { schema: ListSchema });
+  // `include=foods` (mcp-food-tools.md §1): this app caps every preset at the area's presetHighest, so
+  // the server may list the foods area to it (a shipped app's "Read only" would raise it)
+  const body = await apiFetch('/api/me/connected-apps?include=foods', { schema: ListSchema });
   const apps: ConnectedApp[] = [];
   for (const a of body.apps) {
     const r = ConnectedAppSchema.safeParse(a);
@@ -105,7 +107,8 @@ export type AccessResult =
 export async function setAccess(id: string, body: { areas?: Levels; preset?: Preset; gymLineShown?: true }): Promise<AccessResult> {
   if (demo && inDemo()) return demo.demoSetAccess(id, body);
   try {
-    const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}`, {
+    // `include=foods`: the server takes a change to the foods area only from an app that asked (mcp-food-tools.md §1)
+    const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}?include=foods`, {
       method: 'PATCH',
       body: JSON.stringify(body),
       schema: z.object({ areas: z.unknown() }).passthrough(),
@@ -160,7 +163,8 @@ const ChangeSchema = z.object({
   // 'water': a drink logged by log_water (mcp-write.md req. 22), only when the app asks (?include=water)
   // 'pushup_rung': the push-up surface set by Claude (profile.md pushupRung), only with ?include=pushup_rung
   // 'workout_set': a past session's set added, changed or removed (mcp-past-sets.md §4), only with ?include=workout_sets
-  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set']),
+  // 'saved_meal' / 'my_food': a usual or leftover, or a My food, changed by Claude (mcp-food-tools.md §5), only with ?include=saved_meals,my_foods
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set', 'saved_meal', 'my_food']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
@@ -213,6 +217,8 @@ export async function fetchClaudeChanges(before?: string): Promise<{ changes: Cl
     ...(serverHasPushupRung() ? ['pushup_rung'] : []),
     // Past-session set edits (mcp-past-sets.md §4): only while the server lists and undoes them
     ...(serverHasPastSetChanges() ? ['workout_sets'] : []),
+    // Usuals and My foods changed by Claude (mcp-food-tools.md §5): only while the server lists them
+    ...(serverHasClaudeFoodChanges() ? ['saved_meals', 'my_foods'] : []),
   ].join(',');
   const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });

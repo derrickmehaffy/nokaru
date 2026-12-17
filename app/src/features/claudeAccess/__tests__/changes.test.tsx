@@ -12,7 +12,8 @@ import { setClock } from '@/data/clock';
 import { createMemoryDb } from '@/data/db.memory';
 import type { Db } from '@/data/db';
 import { DbProvider } from '@/data/DbProvider';
-import { dayOffs, mealEntries } from '@/data/schema';
+import { dayOffs, mealEntries, savedMeals } from '@/data/schema';
+import { myFoods } from '@/features/foods/schema';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { setServerUrl } from '@/state/serverUrl';
@@ -387,6 +388,54 @@ describe('your own recipes (mcp-recipes.md §4)', () => {
     await undoIt('r7');
     expect(await screen.findByTestId('claude-change-note-r7')).toBeOnTheScreen();
     expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('usuals and My foods (mcp-food-tools.md §5)', () => {
+  afterEach(() => useAppConfig.setState({ claudeFoodChanges: false, liveCommands: false }));
+
+  it('asks for them only while the server lists them, beside gym in one include', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ claudeFoodChanges: true, liveCommands: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Csaved_meals%2Cmy_foods'));
+  });
+
+  it('each names the usual or the food from the phone, and Undo asks in its own words', async () => {
+    useAppConfig.setState({ claudeFoodChanges: true });
+    db.insert(savedMeals).values({ clientId: 's1', documentId: 'doc-s1', updatedAt: '2026-12-01T11:40:00.000Z', name: 'Oat bowl', description: 'Oats and berries', items: [], calories: 300, proteinG: 10, kind: 'usual' } as never).run();
+    db.insert(myFoods).values({ clientId: 'f1', documentId: 'doc-f1', updatedAt: '2026-12-01T11:40:00.000Z', name: 'Seed crackers', servingSize: '4 crackers', kcalPerServing: 120, proteinPerServing: 3, source: 'manual' } as never).run();
+    db.insert(myFoods).values({ clientId: 'f2', documentId: 'doc-f2', updatedAt: '2026-12-01T11:40:00.000Z', deletedAt: NOW.toString(), name: 'Bean dip', servingSize: '2 tbsp', kcalPerServing: 60, proteinPerServing: 3, source: 'manual' } as never).run();
+    list = [
+      change('s1', { tool: 'save_usual', type: 'saved_meal' }),
+      change('f1', { tool: 'update_food', type: 'my_food' }),
+      change('f2', { tool: 'delete_food', type: 'my_food' }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-s1')).toHaveTextContent(/^Saved a usual/);
+    expect(screen.getByTestId('claude-change-s1')).toHaveTextContent(/Oat bowl/);
+    expect(screen.getByTestId('claude-change-f1')).toHaveTextContent(/^Edited a food in My foods/);
+    expect(screen.getByTestId('claude-change-f1')).toHaveTextContent(/Seed crackers/);
+    expect(screen.getByTestId('claude-change-f2')).toHaveTextContent(/^Deleted a food from My foods/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-s1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the usual Claude saved\?Oat bowl/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-f2'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Bring back the food Claude deleted\?Bean dip/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await undoIt('f1');
+    expect(await screen.findByTestId('claude-change-note-f1')).toHaveTextContent('Undone');
+  });
+
+  it('a usual or food not on this phone reads as no entry, never as a day off', async () => {
+    db.insert(dayOffs).values({ clientId: 'doc-x', documentId: 'doc-x', updatedAt: NOW.toString(), localDate: '2026-11-28', note: null } as never).run();
+    list = [change('x', { tool: 'update_usual', type: 'saved_meal', documentId: 'doc-x' }), change('y', { tool: 'create_food', type: 'my_food', documentId: 'doc-x' })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-x')).toHaveTextContent(/^Edited a usual/);
+    expect(screen.getByTestId('claude-change-x')).not.toHaveTextContent(/Nov 28/);
+    expect(screen.getByTestId('claude-change-y')).not.toHaveTextContent(/Nov 28/);
   });
 });
 

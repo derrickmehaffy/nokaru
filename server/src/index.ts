@@ -26,6 +26,7 @@ import { assertOffFakeAllowed, offFakeOn } from './lib/off-fake';
 import { offContact } from './services/off';
 import { accountDeleteMiddleware } from './middlewares/document/account-delete';
 import { clientIdConflictMiddleware } from './middlewares/document/client-id-conflict';
+import { installWebSessionGuard } from './auth/web-session-guard';
 import { setsRevDefaultMiddleware } from './middlewares/document/sets-rev-default';
 import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
@@ -94,6 +95,8 @@ export default {
   },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    // web-session.md §2: the engine's session lookup lets a web session through only on the web path
+    installWebSessionGuard(strapi);
     // SEC-001: the X-Forwarded-For hop count holds whatever a deploy's config override did
     enforceProxyHops(strapi.server.app as unknown as ProxyApp, process.env.PROXY_MAX_IPS, strapi.log);
     // Which variable the public URL came from: the name only, never the value
