@@ -101,6 +101,23 @@
       "type": "integer",
       "default": 0,
       "min": 0
+    },
+    "planId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "planDay": {
+      "type": "string",
+      "maxLength": 16
+    },
+    "planRevision": {
+      "type": "integer",
+      "min": 1
+    },
+    "planWeekNo": {
+      "type": "integer",
+      "min": 1,
+      "max": 24
     }
   },
   "indexes": [

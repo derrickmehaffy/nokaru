@@ -72,7 +72,7 @@ const clearEasedWarmups = (row: Record<string, unknown>) => {
   });
 };
 /** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
-const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
+const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo'] as const;
 const PLAN = 'api::training-plan.training-plan';
 /** training-plans.md §2: the fields the whole-plan rules read, on a create or a PUT merged with the stored row. */
 const PLAN_RULE_FIELDS = ['source', 'templateId', 'weekdays', ...PLAN_CONTENT_FIELDS] as const;
@@ -545,7 +545,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       // training-plans.md §2: the whole-plan rules on the plan as it will be stored, on every PUT
       // (Security on #833), so a PUT of one field (templateId, weeks) can't break the pair, the keys
       // or the day cap
-      if (config.uid === PLAN) {
+      // A tombstone always goes through (sync.md), whatever the stored plan holds
+      if (config.uid === PLAN && (kept.deletedAt === undefined || kept.deletedAt === null)) {
         const stored = await ownRow(ctx, [...PLAN_RULE_FIELDS]);
         if (stored) checkPlan({ ...stored, ...kept });
       }
