@@ -34,12 +34,19 @@ exists, `/web/` can't deploy; the server change itself is safe to ship before it
   the session is created, never changed, and never taken from the request body or a header the
   client chooses.
 - **A session is `web` when** it's created by a sign-in route of §3 whose request `Origin` is
-  exactly one of `WEB_ORIGINS`. No other way makes one.
+  exactly one of `WEB_ORIGINS`: the same scheme, host and port, compared as a string, with no
+  prefix, suffix or subdomain match. `http://nokaru.app`, `https://www.nokaru.app`,
+  `https://nokaru.app.example.test` and `https://nokaru.app:8443` are not web origins. No other way
+  makes a web session.
 - **Lifetimes, enforced by the server on every request:**
   - **12 hours idle:** `lastActiveAt` (written at most every 5 minutes) older than 12 h ends it;
   - **7 days at most** from `createdAt`, whatever the use.
 
   An ended web session is revoked (its row deleted) and answers 401, and its cookie is cleared.
+- **The rules follow the session, not how it's carried** (QA 3). The lifetimes and §6 are checked
+  on the session row, on every route that resolves one (`get-session` included). So a web
+  session's token, if it ever reached a client as a Bearer, still gets 403 `WEB_NOT_ALLOWED` on a §6
+  route and still ends after 12 h idle or 7 days.
 - **Listed in the app** (`GET /api/me/sessions`) with `kind: 'web'` and `device` as
   `Web · <browser>` (for example `Web · Firefox on Linux`). It can be revoked from the app like any
   other. The list gains `kind` for every item.
@@ -60,6 +67,11 @@ The web calls the same Better Auth routes as the phone, from a web origin:
 - **The answer of a web sign-in** sets the web cookie (§4) and **no** other session cookie, and has
   no `set-auth-token` header and no `token` in the body. Nothing the page's scripts can read
   carries the session.
+- **A two-step challenge keeps the kind it was started with** (QA 3): the challenge records whether
+  `sign-in/email` came from a web origin. A verify must come from the same kind of origin: a
+  challenge started from the web and verified with no `Origin` (or the server's own), or started
+  from the phone and verified from a web origin, gets **403 `WEB_NOT_ALLOWED`** and no session. So
+  neither side can turn the other's challenge into its own kind of session.
 - **Two-step** applies exactly as on the phone (`auth-endpoints.md`, "Two-step"). The challenge
   cookie is the one the phone flow already uses; it's short-lived and can't act as a session. Rate
   limits and lockout are unchanged. The answers, from a web origin with `credentials: 'include'`:
@@ -81,7 +93,8 @@ The web calls the same Better Auth routes as the phone, from a web origin:
   cookie's.
 - It's a name nothing else reads: Better Auth's own routes, the connector's authorize and consent
   pages, and the phone never see it as a session.
-- **Sign-out** (`POST /api/auth/sign-out` with the web cookie) deletes the session row and answers
+- **Sign-out** (`POST /api/auth/sign-out` with the web cookie) follows the write rules of §5: it
+  needs `X-Nokaru-Web: 1` and a web `Origin`, or 403 and nothing is revoked. It deletes the session row and answers
   `Set-Cookie: __Host-nokaru.web=; Max-Age=0; …`. A web cookie for a session that's already gone
   answers 200 and clears it too, so the web can always finish signing out.
 
@@ -91,12 +104,17 @@ On the content API (the end-users strategy), in this order:
 
 1. **The web cookie and a Bearer token together:** if they're for **different** sessions, 400
    `SESSION_MISMATCH`, whatever the route. For the same session, the Bearer decides, as today.
-2. **The web cookie** counts only if its session is `web`, live (§2) and the request passes CSRF:
+2. **The web cookie** counts only if its session is `web`, live (§2) and the request passes CSRF. A
+   validly signed `__Host-nokaru.web` whose session is `app` or `connector` is refused with 401 and
+   cleared, never accepted:
    - **writes** (`POST`, `PUT`, `PATCH`, `DELETE`): `X-Nokaru-Web: 1` **and** an `Origin` exactly
      in `WEB_ORIGINS`. A missing or `null` `Origin`, another origin, or no header: 403
      `ORIGIN_NOT_TRUSTED`. (Strapi parses form bodies, so the header is what stops a cross-site
      form.)
    - **reads:** with an `Origin`, it must be in `WEB_ORIGINS`, or 403 `ORIGIN_NOT_TRUSTED`.
+   `SameSite=Lax` sends the cookie on a cross-site top-level `GET`, and a read without `Origin`
+   passes. That's safe only while **no `GET` under `/api` changes anything**: a review of any new
+   route checks it.
 3. **Better Auth's own session cookie** (the connector's authorize-page cookie) from a web origin:
    **403 `ORIGIN_NOT_TRUSTED`**, so that cookie never acts for `/web/`. Its other rules are
    unchanged.
@@ -145,7 +163,22 @@ Each item above, through the HTTP API:
 - `GET /api/me/sessions` from the phone lists the web session as `kind: 'web'`, `Web · <browser>`,
   and revoking it there ends it;
 - CORS: a preflight from `https://nokaru.app` with `X-Nokaru-Web` passes; `set-auth-token` isn't
-  exposed.
+  exposed. From any other origin, a preflight or a credentialed request gets no
+  `Access-Control-Allow-Origin` for it and no `Access-Control-Allow-Credentials`;
+- §3 refusals from a web origin: `sign-in/email-otp`, and sign-up, password reset and change-email
+  (the "any other" row), each 403;
+- exact origins: each origin §2 names as not a web origin makes no `web` session on sign-in, and a
+  write with it is 403;
+- a validly signed web cookie for an `app` session (made by a test helper): 401, cleared;
+- a web session's token sent as a Bearer: 403 `WEB_NOT_ALLOWED` on a §6 route;
+- two-step mixes: a web challenge verified with no `Origin`, and a phone challenge verified from
+  the web origin, each 403 with no session;
+- the positive paths: a web session with the header and `Origin` creates and updates a meal and
+  reads it back, lists "Recent changes by Claude" and undoes one, and reads app-config;
+- lifetimes on `get-session` too: after the idle and the 7-day limits it's 401, the cookie is
+  cleared and the row is gone; the sign-in cookie's `Max-Age` is at most 7 days and shrinks with
+  the session's age;
+- sign-out without the header or with another `Origin`: 403, the session still live.
 
 ## 8. For the app (App 1)
 
