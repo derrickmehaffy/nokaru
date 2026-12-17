@@ -41,6 +41,13 @@ const Weight = z.number().min(0).max(2000);
 const Unit = z.enum(['lb', 'kg']);
 const SetIndex = z.int().min(0).max(MAX_SETS - 1);
 
+/**
+ * mcp-live-gym.md §2: the variant of the slot's lift the user is actually doing (e.g. lying rather
+ * than seated leg curl), sent only when it differs from `exerciseId`. Spoken in its place; every key
+ * stays `exerciseId`. A library or catalogue lift, never `user`.
+ */
+const LiveVariant = LiveExerciseId.refine((id) => id !== 'user', 'Not a library exercise');
+
 /** One set, by its exercise and index in the session. */
 export const LiveSetRef = z.strictObject({ exerciseId: LiveExerciseId, setIndex: SetIndex });
 export type LiveSetRef = z.infer<typeof LiveSetRef>;
@@ -54,6 +61,7 @@ export const LiveSnapshot = z.strictObject({
   current: z
     .strictObject({
       exerciseId: LiveExerciseId,
+      variant: LiveVariant.optional(),
       setIndex: SetIndex,
       warmup: z.boolean(),
       setNo: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE),
@@ -62,7 +70,7 @@ export const LiveSnapshot = z.strictObject({
       weight: Weight,
     })
     .nullable(),
-  next: z.strictObject({ exerciseId: LiveExerciseId, sets: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE), reps: Reps, weight: Weight }).nullable(),
+  next: z.strictObject({ exerciseId: LiveExerciseId, variant: LiveVariant.optional(), sets: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE), reps: Reps, weight: Weight }).nullable(),
   restEndsAt: IsoDateTime.nullable(),
   /** The remaining undone sets in the order the phone will offer them (warm-ups included). */
   queue: z.array(LiveSetRef).max(LIVE_MAX_QUEUE),
@@ -70,6 +78,7 @@ export const LiveSnapshot = z.strictObject({
     .array(
       z.strictObject({
         exerciseId: LiveExerciseId,
+        variant: LiveVariant.optional(),
         sets: z.array(z.strictObject({ setIndex: SetIndex, warmup: z.boolean(), reps: Reps, weight: Weight, done: z.boolean() })).max(LIVE_MAX_SETS_PER_EXERCISE),
         /** mcp-voice-control.md §2: an added lift, skipped today, or a kept lift this gym can't do. */
         added: z.literal(true).optional(),

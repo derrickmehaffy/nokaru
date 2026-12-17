@@ -86,6 +86,9 @@ export const copy = {
   'lift.finish.confirm': '{n} {setsWord} left. End workout anyway?',
   // added
   'lift.optional2nd': '2nd set (optional)',
+  // App copy, new for sign-off (owner feedback 2026-12-16): one slot's sets on different variants
+  'lift.variant.doneAs': 'Done as',
+  'lift.variant.a11y': '{set} done as',
   // Owner feedback 2026-12-16: sets past the plan's (4th, 5th …), optional like the 3rd.
   'lift.optionalNth': '{nth} set (optional)',
   // Add a set at its ceiling: said calmly where the button was.
@@ -94,6 +97,15 @@ export const copy = {
   'lift.set': 'Set {n}',
   'lift.warmupSet': 'Warm-up set',
   'lift.weight': 'Weight · {unit}',
+  // App copy, new for sign-off (owner decision 2026-12-16): what the weight number means, under it
+  'weight.basis.per_dumbbell': 'per dumbbell',
+  'weight.basis.dumbbell': 'dumbbell',
+  'weight.basis.with_bar': 'with the bar',
+  'weight.basis.plates_only': 'plates only, not the sled',
+  'weight.basis.with_sled': 'with the sled',
+  'weight.basis.stack': 'stack',
+  // On the card, where there's room for less (PM 2026-12-17, QA 2 on #816): the spoken label keeps the full words
+  'weight.basis.plates_only.short': 'plates only',
   'lift.reps': 'Reps',
   // App copy, new for sign-off (deep dive, small gym items): the reps − / + buttons, spoken with the
   // lift and the count ("Leg press, Set 2, 10 reps. Fewer reps").
@@ -115,6 +127,8 @@ export const copy = {
   'lift.swap.reason.busy': 'Busy right now',
   'lift.swap.reason.missing': 'Not at this gym',
   'lift.swap.needs': 'Needs: {equipment}',
+  // App copy, new for sign-off (the PM, 2026-12-16): the swap sheet's catalogue group
+  'lift.swap.library': 'From the lift library',
   'lift.swap.later': 'Do later',
   'lift.swap.none': 'Nothing else free here right now. Skip this one for today.',
   'lift.swap.skip': 'Skip',

@@ -124,6 +124,11 @@ import {
   updateAdded,
   type AddedLift,
   doAddedAnyway,
+  carryVariantToNext,
+  chooseVariant,
+  slotVariants,
+  variantOfSet,
+  withCarriedVariant,
   sessionSetCount,
 } from './draft';
 import { GymChip, type Anchor } from './GymChip';
@@ -141,8 +146,9 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { exerciseInfo, liftAsExercise, liftInfo, rirFor, SLOT_EXERCISES, type ExerciseInfo, type SlotId } from './library';
-import { notHere, pickBusy, skipForSession, swapTo } from './swap';
+import { weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
+import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
+import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
@@ -1031,7 +1037,8 @@ function GymDay({
   // "Keep {lift} in your next sessions?" after a pick from the picker (never for a kept lift at start)
   const [keepAsk, setKeepAsk] = useState<string | null>(null);
   // The barbell tier note before a first-ever add on a caution or refer day (lift-library.md §3.3)
-  const [tierNoteFor, setTierNoteFor] = useState<{ id: string; opts: { addEquipment?: boolean; rackSafeties?: boolean } } | null>(null);
+  // `swap`: the note for a catalogue lift taken from the swap sheet (Add it swaps it in; Pick another reopens the sheet)
+  const [tierNoteFor, setTierNoteFor] = useState<{ id: string; opts: { addEquipment?: boolean; rackSafeties?: boolean }; swap?: { slot: SlotId; reason: SwapReason } } | null>(null);
   // The "Stop adding this" toast's Undo: the kept row it removed, while that toast is the one up
   const stopKeepToastFor = useRef<{ seq: number; row: KeptLiftRow; id: string } | null>(null);
   // "Skip it today" on a tier note: its toast's Undo brings the lift back (QA 1 on #790)
@@ -1262,8 +1269,16 @@ function GymDay({
     // A set keeps what was lifted once ticked (a done set never changes by itself); unticked (and
     // never changed on its own), it follows its default again: the lift's weight, or a warm-up's
     // suggestion from it.
-    const lifted = setWeight(draftRef.current.exercises[e.slot], setIdx, platesSetupOf(e.slot));
-    patchExercise(e.slot, (x) => ({ ...x, sets: tickSet(x.sets, setIdx, at, lifted) }));
+    // Mixed variants (owner feedback 2026-12-16): a set ticked with no variant of its own is done as the
+    // one the card shows for it (the last used, with its weight), and the next set then takes it too
+    const hold = draftRef.current.holdIncrease;
+    const carried = (x: SlotDraft) => (nowDone ? withCarriedVariant(x, setIdx, last, hold) : x);
+    const lifted = setWeight(carried(draftRef.current.exercises[e.slot]), setIdx, platesSetupOf(e.slot));
+    patchExercise(e.slot, (x) => {
+      const c = carried(x);
+      const ticked = { ...c, sets: tickSet(c.sets, setIdx, at, lifted) };
+      return nowDone ? carryVariantToNext(ticked, last, hold) : ticked;
+    });
     // One light pulse for a working set ticked by tap: never a warm-up or an untick. Voice and
     // "Log as planned" ticks don't come through here (no touch to confirm), nor do SessionEdit's.
     if (nowDone && !cur.warmup) setTickHaptic();
@@ -1441,6 +1456,33 @@ function GymDay({
   const swapPick = (slot: SlotId, exercise: string, reason: SwapReason) => {
     closeSwap();
     update((d) => (reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last)));
+  };
+  // A catalogue lift from the swap sheet (the PM, 2026-12-16: bench press for chest press). The rack
+  // question's Yes marks the gym's rack and this session's copy, as the lift picker does (#773); a
+  // lift with a tier note on a caution or refer day shows its note first, as from the picker.
+  const doSwapCatalogue = (slot: SlotId, id: string, reason: SwapReason, rackSafeties: boolean) => {
+    if (rackSafeties) {
+      const live = findGym(db, draftRef.current.gymClientId);
+      if (live) {
+        try {
+          updateGym(db, live.clientId, { equipment: withRackSafeties(live.equipment, live.preset ?? null) });
+          bumpGymEdits((n) => n + 1);
+        } catch {
+          useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
+        }
+      }
+      update((d) => ({ ...d, equipment: withRackSafeties(d.equipment, null) }));
+    }
+    update((d) => markTierNoted(swapToCatalogue(d, slot, id, reason === 'busy', last), id));
+  };
+  const swapCatalogue = (slot: SlotId, id: string, reason: SwapReason, opts: { rackSafeties?: boolean }) => {
+    closeSwap();
+    const tier = readiness?.tier;
+    if (liftInfo(id)?.tierNote && (tier === 'caution' || tier === 'refer')) {
+      setTierNoteFor({ id, opts, swap: { slot, reason } });
+      return;
+    }
+    doSwapCatalogue(slot, id, reason, opts.rackSafeties === true);
   };
   // Not at this gym, Remove: the gym loses the family (one local write plus its op), and so
   // does this session's snapshot, the one live edit an open session takes (§3.1).
@@ -1835,7 +1877,7 @@ function GymDay({
     const voiceSkip = Object.entries(draft.live?.skips ?? {}).find(([, k]) => k.slot === e.slot && !k.undone);
     if (voiceSkip && draft.exercises[e.slot].skippedForSession) {
       const [id, k] = voiceSkip;
-      const name = (k.before?.exercise ? exerciseInfo(k.before.exercise)?.name : undefined) ?? e.name;
+      const name = (k.before?.exercise ? swapInfo(k.before.exercise, e.slot)?.name : undefined) ?? e.name;
       return <SkippedSlotRow key={e.id} slot={e.slot} machine={name} onUndo={() => update((d) => undoVoiceSkips(d, [id]))} />;
     }
     return (
@@ -1895,6 +1937,8 @@ function GymDay({
         cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         onBusyLater={() => laterAndMove(cardEx.slot)}
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
+        basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
+        basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
@@ -1918,6 +1962,9 @@ function GymDay({
           }))
         }
         onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
+        variants={slotVariants(draft, cardEx.slot).map((id) => ({ id, name: liftName(id) }))}
+        variantOf={(setIdx) => variantOfSet(draft.exercises[cardEx.slot], setIdx)}
+        onVariant={(setIdx, id) => patchExercise(cardEx.slot, (x) => chooseVariant(x, setIdx, id, last, draftRef.current.holdIncrease))}
         warmupWeights={draft.exercises[cardEx.slot].sets.map((s) => (s.warmup ? warmupWeightOf(cardEx.slot, s) : 0))}
         setWeights={draft.exercises[cardEx.slot].sets.map((_, i) => setWeight(draft.exercises[cardEx.slot], i, platesSetupOf(cardEx.slot)))}
         onAdjustWarmup={(setIdx) => {
@@ -1967,6 +2014,8 @@ function GymDay({
         key={openAdded.id}
         testID={wide ? `pane-machine-${openAdded.id}` : undefined}
         lift={openAddedEx}
+        basis={weightBasisText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
+        basisShort={weightBasisCardText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
         badge={addedBadge(openAdded)}
         index={0}
         week={week}
@@ -2622,7 +2671,8 @@ function GymDay({
                   onPress={() => {
                     const p = tierNoteFor;
                     setTierNoteFor(null);
-                    addPicked(p.id, p.opts);
+                    if (p.swap) doSwapCatalogue(p.swap.slot, p.id, p.swap.reason, p.opts.rackSafeties === true);
+                    else addPicked(p.id, p.opts);
                   }}
                 />
               );
@@ -2633,8 +2683,10 @@ function GymDay({
                   primary={readiness?.tier === 'refer'}
                   label={copy['tierNote.barbell.other']}
                   onPress={() => {
+                    const p = tierNoteFor;
                     setTierNoteFor(null);
-                    setLiftPickerOpen(true);
+                    if (p.swap) setSwapFor(p.swap.slot);
+                    else setLiftPickerOpen(true);
                   }}
                 />
               );
@@ -2776,11 +2828,14 @@ function GymDay({
           gymName={gym ? gym.name : null}
           onClose={closeSwap}
           onPick={(exercise, reason) => swapPick(swapFor, exercise, reason)}
+          equipment={gateEquip}
+          onPickCatalogue={(id, reason, opts) => swapCatalogue(swapFor, id, reason, opts)}
           onRemove={(family) => swapRemove(swapFor, family)}
           onAddGym={(family) => swapAddGym(swapFor, family)}
           onSkip={() => swapSkip(swapFor)}
           onLater={() => swapLater(swapFor)}
           returnFocusRef={moreButton}
+          plates={gymPlatesOf(gym)}
         />
       ) : null}
       {platesFor && platesSetupOf(platesFor) ? (
@@ -3675,7 +3730,7 @@ function ExerciseRow({
   const { t } = useTheme();
   const e = lift ?? SLOT_EXERCISES[index];
   const variantId = x.exercise ?? e.id;
-  const swap = x.exercise && x.exercise !== e.id ? (exerciseInfo(x.exercise) ?? undefined) : undefined;
+  const swap = x.exercise && x.exercise !== e.id ? (swapInfo(x.exercise, e.slot) ?? undefined) : undefined;
   const name = swap ? swap.name : e.name;
   const requiredSets = required ?? setsFor({ planWeek: week, exercise: e.id, lighterWeek: false }).requiredSets;
   const doneN = x.sets.filter((s) => s.done && !s.warmup).length;
@@ -4014,7 +4069,25 @@ function MachineCard({
   lift,
   badge,
   changedByVoice = false,
+  variants,
+  variantOf,
+  onVariant,
+  basis,
+  basisShort,
 }: {
+  /**
+   * Mixed variants (owner feedback 2026-12-16): the slot's variants (slotVariants) with names; with two
+   * or more, the next set to do offers them once a working set is done ("Done as").
+   */
+  variants?: readonly { id: string; name: string }[];
+  /** What set `i` is (or will be) done as (variantOfSet). */
+  variantOf?: (setIdx: number) => string | null;
+  /** Set `i` done as `id` (chooseVariant). */
+  onVariant?: (setIdx: number, id: string) => void;
+  /** What the weight number means ("per dumbbell", "stack"; weightBasis.ts), under the label and said with it. */
+  basis?: string | null;
+  /** The words shown for it on the card, where room is short ("plates only"); default `basis`. */
+  basisShort?: string | null;
   /** A voice set_weight changed the weight: "Changed by Claude" under it until the next tick (mcp-voice-control.md §6). */
   changedByVoice?: boolean;
   /** An added lift (lift library): the catalogue lift this card shows instead of the slot at `index`. */
@@ -4120,7 +4193,7 @@ function MachineCard({
     n <= 2 ? copy['lift.optional2nd'] : n === 3 ? copy['lift.optional3rd'] : fmt('lift.optionalNth', { nth: ordinal(n) });
   const optionalLabel = optionalName(working + 1);
   // The pick when it isn't the slot's main exercise (a swap, or last time's choice).
-  const swap = draft.exercise && draft.exercise !== e.id ? (exerciseInfo(draft.exercise) ?? undefined) : undefined;
+  const swap = draft.exercise && draft.exercise !== e.id ? (swapInfo(draft.exercise, e.slot) ?? undefined) : undefined;
   const cues = swap ? swap.cues : e.cues;
   const [capNote, setCapNote] = useState(false);
   const [editingWeight, setEditingWeight] = useState(false);
@@ -4164,13 +4237,25 @@ function MachineCard({
   const setupOpen = setupPick?.variant === variantId ? setupPick.open : false;
   const setupWords = setupOpen ? copy['lift.howTo.expanded'] : seen ? copy['lift.howTo.collapsed'] : copy['lift.howTo.collapsed.first'];
 
+  // What the number means (1.9.1) is said with the label; its own line is for the eye. On a plate-loaded
+  // machine it goes under Plates (the label's place keeps label, Plates, then it).
+  const basisLine = basis ? (
+    <Text testID={`weight-basis-${e.id}`} importantForAccessibility="no" style={[label, { color: t.muted }]}>
+      {basisShort ?? basis}
+    </Text>
+  ) : null;
+  // A plate-loaded lift above 1×: "plates only, not the sled" no longer fits beside the 56 dp field with
+  // the label and Plates (QA 2 on #816), so it takes its own full-width line under the row
+  const basisOwnLine = !!onOpenPlates && !!basis && fontScale > 1;
   const weightLabel = (
     <Text
       testID={`weight-label-${e.id}`}
-      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) })}
+      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) }) + (basis ? `, ${basis}` : '')}
       style={[label, { color: t.muted }, onOpenPlates ? null : stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
     >
       {fmt('lift.weight', { unit: draft.unit })}
+      {basisLine && !onOpenPlates ? <Text>{'\n'}</Text> : null}
+      {onOpenPlates ? null : basisLine}
     </Text>
   );
 
@@ -4355,6 +4440,7 @@ function MachineCard({
                 {copy['plates.button']}
               </Text>
             </Pressable>
+            {basisOwnLine ? null : basisLine}
           </View>
         ) : (
           weightLabel
@@ -4422,6 +4508,11 @@ function MachineCard({
             </View>
           </Pressable>
         </Stepper>
+        {basisOwnLine ? (
+          <View testID={`weight-basis-line-${e.id}`} style={{ width: '100%' }}>
+            {basisLine}
+          </View>
+        ) : null}
       </View>
       {changedByVoice ? <Muted testID={`weight-by-voice-${e.id}`}>{copy['live.changedWeight']}</Muted> : null}
       {capNote ? (
@@ -4541,6 +4632,56 @@ function MachineCard({
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />
+            {(() => {
+              // Mixed variants: a set done as another of the slot's variants says which (owner feedback 2026-12-16)
+              if (s.warmup || !variants || variants.length < 2 || !variantOf) return null;
+              const v = variantOf(i);
+              const vName = variants.find((o) => o.id === v)?.name;
+              // On the next working set to do (a warm-up left unticked never holds it), once one is done
+              const lead = !s.done && i === draft.sets.findIndex((p) => !p.done && !p.warmup) && draft.sets.some((p) => p.done && !p.warmup) && onVariant;
+              if (lead) {
+                return (
+                  <View testID={`variants-${e.id}-${i}`} accessibilityRole="radiogroup" accessibilityLabel={fmt('lift.variant.a11y', { set: baseName })} style={{ width: '100%', gap: 4 }}>
+                    <Text style={[label, { color: t.muted }]}>{copy['lift.variant.doneAs']}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {variants.map((o) => {
+                        const on = o.id === v;
+                        return (
+                          <Pressable
+                            key={o.id}
+                            testID={`variant-${e.id}-${i}-${o.id}`}
+                            accessibilityRole="radio"
+                            accessibilityLabel={o.name}
+                            accessibilityState={{ checked: on }}
+                            onPress={() => onVariant(i, o.id)}
+                            style={{
+                              minHeight: GYM_TARGET,
+                              paddingHorizontal: 14,
+                              borderRadius: radii.full,
+                              borderWidth: on ? 2 : 1,
+                              borderColor: on ? t.accent : t.border,
+                              backgroundColor: on ? t.surfaceHi : t.surface,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                            }}
+                          >
+                            {on ? <Icon name="check" size={18} color={t.text} /> : null}
+                            <Text style={[body, { color: t.text }]}>{o.name}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                );
+              }
+              // Any other set done as a variant that isn't the lift's: its name under the row
+              return vName && v !== draft.exercise ? (
+                <Text testID={`set-variant-${e.id}-${i}`} style={[label, { color: t.muted, width: '100%' }]}>
+                  {vName}
+                </Text>
+              ) : null;
+            })()}
           </View>
         );
       })}

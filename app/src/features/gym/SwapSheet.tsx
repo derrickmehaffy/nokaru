@@ -6,6 +6,10 @@
  *  - Not at this gym asks "Remove {family} from {gym}?" (Remove / Keep), first asking
  *    which one when the exercise needs two families. With no gym for this session it
  *    offers "Set up your gym so Nokaru remembers this." instead.
+ *  - After the slot's own swaps, "From the lift library": catalogue lifts for the same movement
+ *    and body area (catalogueSwapsFor; the PM, 2026-12-16: bench press for chest press). One that
+ *    needs a rack with safeties this gym isn't known to have asks the rack question first, as the
+ *    lift picker does; only Yes takes it (and marks the rack), No or Not sure goes back to the list.
  *  - With no options left: "Nothing else free here right now. Skip this one for today."
  *    with Skip and Wait.
  *
@@ -16,7 +20,7 @@
  */
 import { useState, type ComponentRef, type RefObject } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import type { EquipmentFamily } from '@nokaru/shared';
+import type { EquipmentFamily, EquipmentProfileValue, GymPlates } from '@nokaru/shared';
 
 import { gfmt, gymsCopy } from '@/features/gyms/copy';
 import { FAMILY_LABELS } from '@/features/gyms/equipment';
@@ -27,8 +31,10 @@ import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { copy, fmt } from './copy';
 import { hasDoneSet, type GymDraft } from './draft';
-import { exerciseInfo, type SlotId } from './library';
-import { familiesToAsk, swapOptions } from './swap';
+import { exerciseInfo, type LiftInfo, type SlotId } from './library';
+import { safetiesGated } from './liftPicker';
+import { catalogueSwapsFor, familiesToAsk, swapOptions } from './swap';
+import { weightBasisOf, weightBasisText } from './weightBasis';
 import { GYM_TARGET, GymButton } from './ui';
 
 export type SwapReason = 'busy' | 'missing';
@@ -40,6 +46,13 @@ export interface SwapSheetProps {
   gymName: string | null;
   onClose: () => void;
   onPick: (exercise: string, reason: SwapReason) => void;
+  /**
+   * The equipment the safeties gate reads (the screen's gateEquip); the draft's own copy when absent.
+   * Catalogue lifts are listed against it.
+   */
+  equipment?: EquipmentProfileValue;
+  /** A catalogue lift picked; `rackSafeties` is the user's Yes to the rack question. Absent: none listed. */
+  onPickCatalogue?: (id: string, reason: SwapReason, opts: { rackSafeties?: boolean }) => void;
   onRemove: (family: EquipmentFamily) => void;
   onAddGym: (family: EquipmentFamily) => void;
   onSkip: () => void;
@@ -47,12 +60,17 @@ export interface SwapSheetProps {
   onLater?: () => void;
   /** The control that opened it (the card's ⋯): the screen reader's focus goes back there on close. */
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** The gym's plates (null: none listed): whether a machine's weight is a stack or plates (weightBasis.ts). */
+  plates?: GymPlates | null;
 }
 
 /** "Leg press machine" in the middle of a sentence: "Remove leg press machine from …". */
 const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onAddGym, onSkip, onLater, returnFocusRef }: SwapSheetProps) {
+export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, onPickCatalogue, onRemove, onAddGym, onSkip, onLater, returnFocusRef, plates = null }: SwapSheetProps) {
+  // "Needs: dumbbells + bench · per dumbbell": what each option's weight means too (1.9.1)
+  const needsLine = (id: string, equipmentText: string) =>
+    [fmt('lift.swap.needs', { equipment: equipmentText }), weightBasisText(weightBasisOf(id, plates))].filter(Boolean).join(' · ');
   const { t } = useTheme();
   const [reason, setReason] = useState<SwapReason>('busy');
   const [kept, setKept] = useState(false);
@@ -60,6 +78,39 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
   const [family, setFamily] = useState<EquipmentFamily | null>(null);
   const asked = families.length === 1 ? families[0] : family;
   const options = swapOptions(draft, slot);
+  const gateEquip = equipment ?? draft.equipment;
+  const library = onPickCatalogue ? catalogueSwapsFor(draft, slot, gateEquip) : [];
+  // The rack question for a catalogue lift that needs safeties (the lift picker's, #773)
+  const [safety, setSafety] = useState<LiftInfo | null>(null);
+  const pickLibrary = (l: LiftInfo) => {
+    if (safetiesGated(gateEquip, l.id)) return setSafety(l);
+    onPickCatalogue?.(l.id, reason, {});
+  };
+  const optionRow = (key: string, testID: string, name: string, equipmentText: string, onPress: () => void) => (
+    <Pressable
+      key={key}
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${needsLine(key, equipmentText)}`}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: GYM_TARGET,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        borderRadius: radii.md,
+        backgroundColor: t.surface2,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <View style={{ flex: 1 }}>
+        <Text style={[body, { color: t.text }]}>{name}</Text>
+        <Text style={[label, { color: t.muted }]}>{needsLine(key, equipmentText)}</Text>
+      </View>
+    </Pressable>
+  );
   const machine = exerciseInfo(slot)!.name;
   // Once a set is logged here, the slot stays on what was done: Wait or Do later only.
   const logged = hasDoneSet(draft.exercises[slot]);
@@ -83,6 +134,24 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
           {onLater ? (
             <GymButton testID="swap-later" icon="schedule" label={copy['lift.swap.later']} onPress={onLater} />
           ) : null}
+        </View>
+      ) : safety ? (
+        <View testID="swap-safeties" style={{ gap: 12 }}>
+          <Text style={[body, { color: t.text }]}>{fmt('picker.safeties.ask', { lift: safety.name })}</Text>
+          <Text accessibilityRole="header" style={[body, { color: t.text }]}>
+            {gymsCopy['equip.rack.label']}
+          </Text>
+          <GymButton
+            testID="swap-safeties-yes"
+            label={gymsCopy['equip.rack.yes']}
+            onPress={() => {
+              setSafety(null);
+              onPickCatalogue?.(safety.id, reason, { rackSafeties: true });
+            }}
+          />
+          {/* No or Not sure: not taken; back to the list, where the slot's own swaps are */}
+          <GymButton testID="swap-safeties-no" label={gymsCopy['equip.rack.no']} onPress={() => setSafety(null)} />
+          <GymButton testID="swap-safeties-notSure" label={gymsCopy['equip.attr.notSure']} onPress={() => setSafety(null)} />
         </View>
       ) : (
         <View testID={`swap-sheet-${slot}`} style={{ gap: 12 }}>
@@ -134,41 +203,25 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, onRemove, onA
             </View>
           ) : null}
 
+          {options.map((o) => optionRow(o.id, `swap-${slot}-${o.isMain ? 'machine' : o.id}`, o.name, o.equipment, () => onPick(o.id, reason)))}
+          {library.length > 0 ? (
+            <View testID="swap-library" style={{ gap: 8 }}>
+              <Text accessibilityRole="header" style={[label, { color: t.muted }]}>
+                {copy['lift.swap.library']}
+              </Text>
+              {library.map((l) => optionRow(l.id, `swap-${slot}-lib-${l.id}`, l.name, l.equipment, () => pickLibrary(l)))}
+            </View>
+          ) : null}
           {options.length === 0 ? (
+            // The plan's own swaps are all taken: Skip and Wait stay, the line only when the library has none either
             <View testID="swap-none" style={{ gap: 8 }}>
-              <Text style={[body, { color: t.text }]}>{copy['lift.swap.none']}</Text>
+              {library.length === 0 ? <Text style={[body, { color: t.text }]}>{copy['lift.swap.none']}</Text> : null}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <GymButton testID="swap-skip" label={copy['lift.swap.skip']} onPress={onSkip} style={{ flexGrow: 1 }} />
                 <GymButton testID="swap-wait" label={copy['lift.swap.wait']} onPress={onClose} style={{ flexGrow: 1 }} />
               </View>
             </View>
-          ) : (
-            options.map((o) => (
-              <Pressable
-                key={o.id}
-                testID={`swap-${slot}-${o.isMain ? 'machine' : o.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${o.name}, ${fmt('lift.swap.needs', { equipment: o.equipment })}`}
-                onPress={() => onPick(o.id, reason)}
-                style={({ pressed }) => ({
-                  minHeight: GYM_TARGET,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  paddingVertical: 8,
-                  paddingHorizontal: 12,
-                  borderRadius: radii.md,
-                  backgroundColor: t.surface2,
-                  opacity: pressed ? 0.8 : 1,
-                })}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[body, { color: t.text }]}>{o.name}</Text>
-                  <Text style={[label, { color: t.muted }]}>{fmt('lift.swap.needs', { equipment: o.equipment })}</Text>
-                </View>
-              </Pressable>
-            ))
-          )}
+          ) : null}
           {reason === 'busy' && onLater ? (
             <GymButton testID="swap-later" icon="schedule" label={copy['lift.swap.later']} onPress={onLater} />
           ) : null}

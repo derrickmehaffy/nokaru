@@ -67,7 +67,9 @@ export type LiveStatus =
 
 export interface LiveCurrent {
   exerciseId: string;
-  /** The library's name, or null for a user exercise ("this exercise"). */
+  /** The variant being done, when the phone says it differs from `exerciseId` (§2). */
+  variant?: string;
+  /** The library's name (of the variant when there is one), or null for a user exercise ("this exercise"). */
   exercise: string | null;
   setIndex: number;
   warmup: boolean;
@@ -81,6 +83,7 @@ export interface LiveCurrent {
 
 export interface LiveNext {
   exerciseId: string;
+  variant?: string;
   exercise: string | null;
   sets: number;
   reps: number | null;
@@ -120,6 +123,10 @@ const object = (exerciseId: string) => {
   const name = libraryName(exerciseId);
   return name ? lowerFirst(name) : 'this exercise';
 };
+/** The lift to name: the variant being done when the phone sent one (§2), else the slot's lift. Keys stay `exerciseId`. */
+const spoken = (v: { exerciseId: string; variant?: string }) => v.variant ?? v.exerciseId;
+/** `variant` and the name to say, for a view built from the snapshot. */
+const named = (exerciseId: string, variant: string | undefined) => (variant && variant !== exerciseId ? { variant, exercise: libraryName(variant) } : { exercise: libraryName(exerciseId) });
 const unitWord = (unit: 'lb' | 'kg', n: number) => (unit === 'lb' ? (n === 1 ? 'pound' : 'pounds') : n === 1 ? 'kilogram' : 'kilograms');
 const num = (n: number) => String(Math.round(n * 100) / 100);
 /** "8 at 60 pounds", or "8 reps" at body weight. */
@@ -128,7 +135,7 @@ const setPhrase = (reps: number | null, weight: number | null, unit: 'lb' | 'kg'
   return weight ? `${reps} at ${num(weight)} ${unitWord(unit, weight)}` : `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
 };
 const setLabel = (c: LiveCurrent) => (c.setNo === null ? 'the next set' : c.warmup ? `warm-up ${c.setNo}` : c.setsInExercise ? `set ${c.setNo} of ${c.setsInExercise}` : `set ${c.setNo}`);
-const exercisePhrase = (n: LiveNext) => `${object(n.exerciseId)}, ${n.sets} ${n.sets === 1 ? 'set' : 'sets'}${n.reps !== null ? ` of ${setPhrase(n.reps, n.weight, n.unit)}` : ''}`;
+const exercisePhrase = (n: LiveNext) => `${object(spoken(n))}, ${n.sets} ${n.sets === 1 ? 'set' : 'sets'}${n.reps !== null ? ` of ${setPhrase(n.reps, n.weight, n.unit)}` : ''}`;
 
 export const SAY = {
   noSession: 'You’re not in a workout. Start it in the app first.',
@@ -296,7 +303,7 @@ function detailOf(snapshot: LiveSnapshot, ref: LiveSetRef, weights: Weights = ne
     const changed = !set.warmup && !set.done ? weights.get(ref.exerciseId) : undefined;
     return {
       exerciseId: ref.exerciseId,
-      exercise: libraryName(ref.exerciseId),
+      ...named(ref.exerciseId, ex.variant),
       setIndex: ref.setIndex,
       warmup: set.warmup,
       setNo: same.findIndex((s) => s.setIndex === set.setIndex) + 1,
@@ -308,7 +315,7 @@ function detailOf(snapshot: LiveSnapshot, ref: LiveSetRef, weights: Weights = ne
   }
   const c = snapshot.current;
   if (c && c.exerciseId === ref.exerciseId && c.setIndex === ref.setIndex) {
-    return { exerciseId: c.exerciseId, exercise: libraryName(c.exerciseId), setIndex: c.setIndex, warmup: c.warmup, setNo: c.setNo, setsInExercise: c.setsInExercise, reps: c.reps, weight: c.weight, unit: snapshot.units };
+    return { exerciseId: c.exerciseId, ...named(c.exerciseId, c.variant), setIndex: c.setIndex, warmup: c.warmup, setNo: c.setNo, setsInExercise: c.setsInExercise, reps: c.reps, weight: c.weight, unit: snapshot.units };
   }
   return { exerciseId: ref.exerciseId, exercise: libraryName(ref.exerciseId), setIndex: ref.setIndex, warmup: false, setNo: null, setsInExercise: null, reps: null, weight: null, unit: snapshot.units };
 }
@@ -328,7 +335,8 @@ function nextOf(snapshot: LiveSnapshot, queue: LiveSetRef[], weights: Weights = 
   const rest = queue.filter((r) => sameGroup(snapshot, r, first)).map((r) => detailOf(snapshot, r, weights));
   const working = rest.filter((d) => !d.warmup);
   const head = working[0] ?? rest[0];
-  return { exerciseId: first.exerciseId, exercise: libraryName(first.exerciseId), sets: Math.max(1, working.length), reps: head.reps, weight: head.weight, unit: snapshot.units };
+  const variant = snapshot.exercises[groupOf(snapshot, first)]?.variant ?? (snapshot.next?.exerciseId === first.exerciseId ? snapshot.next.variant : undefined);
+  return { exerciseId: first.exerciseId, ...named(first.exerciseId, variant), sets: Math.max(1, working.length), reps: head.reps, weight: head.weight, unit: snapshot.units };
 }
 
 interface View {
@@ -427,7 +435,7 @@ async function refusalNews(strapi: Core.Strapi, userId: number, grantId: number,
 }
 
 /** "Goblet squat to a bench, set 2 of 3: 8 at 60 pounds." */
-const currentSentence = (c: LiveCurrent) => `${Subject(c.exerciseId)}, ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit)}.`;
+const currentSentence = (c: LiveCurrent) => `${Subject(spoken(c))}, ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit)}.`;
 
 const join = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(' ');
 
@@ -593,7 +601,7 @@ function afterSentence(view: View, before: LiveCurrent): string {
   if (sameGroup(view.snapshot, before, c)) return `Next: ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit)}.`;
   // The lift that's now current, as "dumbbell row, 3 sets of 10 at 25 pounds"
   const next = nextOf(view.snapshot, [before, ...view.queue]) ?? toNext(view, c);
-  return `That was the last set of ${object(before.exerciseId)}. Next: ${exercisePhrase(next)}.`;
+  return `That was the last set of ${object(spoken(before))}. Next: ${exercisePhrase(next)}.`;
 }
 /**
  * The lift `c` heads, as "next": its working sets' count, and the first working set's reps and weight
@@ -606,7 +614,7 @@ const toNext = (view: View, c: LiveCurrent): LiveNext => {
     .map((r) => detailOf(view.snapshot, r, view.weights))
     .filter((d) => !d.warmup);
   const head = working[0] ?? c;
-  return { exerciseId: c.exerciseId, exercise: c.exercise, sets: Math.max(1, working.length), reps: head.reps, weight: head.weight, unit: c.unit };
+  return { exerciseId: c.exerciseId, ...(c.variant ? { variant: c.variant } : {}), exercise: c.exercise, sets: Math.max(1, working.length), reps: head.reps, weight: head.weight, unit: c.unit };
 };
 
 export interface LogSetInput {
@@ -689,7 +697,7 @@ async function doLater(strapi: Core.Strapi, grant: AccessGrant, input: { clientI
     const after = (await viewOf(strapi, grant.userId, at)) as View;
     const c = after.current;
     const next = !c ? null : sameGroup(after.snapshot, c, current) ? 'It’s the only lift left.' : `Next: ${exercisePhrase(toNext(after, c))}.`;
-    return answer(after, 'saved', join(`Moved ${object(current.exerciseId)} to later.`, next));
+    return answer(after, 'saved', join(`Moved ${object(spoken(current))} to later.`, next));
   });
 }
 
@@ -721,7 +729,7 @@ async function undoLast(strapi: Core.Strapi, grant: AccessGrant, input: { client
     if (target.kind === 'skip_lift') return answer(after, 'saved', `${Subject(target.expectedExercise ?? 'user')} is back in today’s workout; ${SAY.phoneBehind}.`, { undid: target.clientId });
     if (target.kind === 'add_lift') return answer(after, 'saved', `Took ${object(target.addExercise ?? 'user')} out of today’s workout; ${SAY.phoneBehind}.`, { undid: target.clientId });
     const set = detailOf(after.snapshot, { exerciseId: target.exerciseId as string, setIndex: Number(target.setIndex) }, after.weights);
-    return answer(after, 'saved', `Took back ${object(set.exerciseId)}, ${setLabel(set)}; it’s to do again, and ${SAY.phoneBehind}.`, { undid: target.clientId });
+    return answer(after, 'saved', `Took back ${object(spoken(set))}, ${setLabel(set)}; it’s to do again, and ${SAY.phoneBehind}.`, { undid: target.clientId });
   });
 }
 
@@ -837,9 +845,9 @@ async function skipLift(strapi: Core.Strapi, grant: AccessGrant, input: { client
     // A lift outside the library has no closed id to name it by: skipped on the phone
     if (current.exerciseId === 'user') return answer(view, 'on_phone', 'Skip this exercise on your phone.');
     if (workingSetLogged(view, current.exerciseId)) {
-      return answer(view, 'already_logged', `You’ve logged a set of ${object(current.exerciseId)}, so it stays in today’s workout. I can move it to later.`);
+      return answer(view, 'already_logged', `You’ve logged a set of ${object(spoken(current))}, so it stays in today’s workout. I can move it to later.`);
     }
-    if (input.confirm !== true) return answer(view, 'needs_confirmation', `Skip ${object(current.exerciseId)} for today? It counts as skipped in your plan.`);
+    if (input.confirm !== true) return answer(view, 'needs_confirmation', `Skip ${object(spoken(current))} for today? It counts as skipped in your plan.`);
     // Its undone working sets now, so end_workout still counts them once the phone has applied the
     // skip and stopped listing the lift (QA 3 on #793)
     const lift = view.snapshot.exercises.find((e) => e.exerciseId === current.exerciseId);
@@ -848,7 +856,7 @@ async function skipLift(strapi: Core.Strapi, grant: AccessGrant, input: { client
     await append(strapi, grant, view, input.clientId, { kind: 'skip_lift', expectedExercise: current.exerciseId, skippedSets }, at);
     const after = (await viewOf(strapi, grant.userId, at)) as View;
     const c = after.current;
-    return answer(after, 'saved', join(`Skipped ${object(current.exerciseId)}.`, c ? `Next: ${exercisePhrase(toNext(after, c))}.` : 'That was the last lift.'));
+    return answer(after, 'saved', join(`Skipped ${object(spoken(current))}.`, c ? `Next: ${exercisePhrase(toNext(after, c))}.` : 'That was the last lift.'));
   });
 }
 
@@ -876,7 +884,7 @@ async function setNextWeight(strapi: Core.Strapi, grant: AccessGrant, input: Set
     }
     await append(strapi, grant, view, input.clientId, { kind: 'set_weight', expectedExercise: current.exerciseId, weight: input.weight, unit }, at);
     const after = (await viewOf(strapi, grant.userId, at)) as View;
-    return answer(after, 'saved', `${Subject(current.exerciseId)} is now ${num(input.weight)} ${unitWord(unit, input.weight)} for the sets left; ${SAY.phoneBehind}.`);
+    return answer(after, 'saved', `${Subject(spoken(current))} is now ${num(input.weight)} ${unitWord(unit, input.weight)} for the sets left; ${SAY.phoneBehind}.`);
   });
 }
 
