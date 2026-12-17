@@ -52,7 +52,8 @@ export function hintFor(last: LastWeight | undefined, variantId?: string, opts: 
     increment: { value: weightStep(unit), unit },
     previousTopWeight: last?.previousTop ?? null,
     load,
-    repRange,
+    // Only a custom plan lift passes its range: the built-in call stays exactly as before
+    ...(opts.repRange ? { repRange: opts.repRange } : {}),
   });
   if (!last) return hint;
   // `reps` (a custom plan lift): never more weight or less help; the same weight, aiming for the top
