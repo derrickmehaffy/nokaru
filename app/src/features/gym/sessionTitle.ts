@@ -7,6 +7,8 @@
  * - **Repeat ("Do this again"):** "Repeat of Dec 1", the day it repeats. Just "Repeat" when that
  *   session isn't on this phone (gym-repeats.md §3), or with `short` (large text).
  * - **Routine:** its saved name (`routineName`, a snapshot on the session).
+ * - **Custom plan's day** (a draft's `plan`, training-plans.md §7): the day's user-written name and
+ *   the plan's own week, "Day A · Week 2" ("Week 12+" past the plan's end).
  *
  * One function for every place that names a session: the gym day's header, the plan preview,
  * Today's card, Move's card, and the Recent workouts list (App 2).
@@ -21,6 +23,8 @@ export interface TitleSource {
   repeatOf?: string | null;
   routineId?: string | null;
   routineName?: string | null;
+  /** A custom plan's day (a draft's DraftPlan): its name and week name the session. */
+  plan?: { dayName: string; weekNo: number; beyondPlan: boolean };
 }
 
 /** The repeated session, as this phone knows it (repeatSourceOf, or a draft's `repeat`). */
@@ -29,6 +33,7 @@ export interface RepeatOf {
 }
 
 export function sessionTitle(s: TitleSource, opts: { source?: RepeatOf | null; short?: boolean; easyStart?: boolean } = {}): string {
+  if (s.plan) return fmt(s.plan.beyondPlan ? 'gym.header.plan.beyond' : 'gym.header.plan', { day: s.plan.dayName, w: s.plan.weekNo });
   const kind = sessionKind(s);
   const w = weekLabel(s.sequenceNo);
   const plan = opts.easyStart && w === '1' ? copy['gym.header.week1'] : fmt('gym.header', { w });

@@ -50,6 +50,9 @@ export const copy = {
   // Phase 2 brief §3.4: counts the lifts possible at this gym ({liftWord} from liftWord()).
   'gym.header.sub': '~{min} min · {n} {liftWord}',
   'gym.header.week1': 'Full body · Week 1 · Easy start',
+  // A custom training plan's day (training-plans.md §7): its user-written name and the plan's week
+  'gym.header.plan': '{day} · Week {w}',
+  'gym.header.plan.beyond': '{day} · Week {w}+',
 
   // Warm-up
   // UI/UX deep dive #2: "Warm-up cardio", so it isn't confused with the warm-up sets.
@@ -70,6 +73,8 @@ export const copy = {
   // Strength logger
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
+  // A custom plan's lift (training-plans.md §2): its own sets and rep range
+  'lift.target.plan': '{sets} {setsWord} · {min}–{max} reps',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
   // App copy, PM-approved: the plan preview's first time, by the exercise's load (firstTimeLine).
   'lift.firstTime.loaded': 'Pick a weight you could lift about 15 times',
@@ -451,6 +456,9 @@ export const copy = {
     "The gym plan is on hold until you've checked with a doctor. Everyday movement still counts.",
   // added
   'move.next.card': 'Next: Full body · Week {w}',
+  // The active custom plan's next day (training-plans.md §7): its user-written name and the plan's week
+  'move.next.plan': 'Next: {day} · Week {w}',
+  'move.next.plan.beyond': 'Next: {day} · Week {w}+',
   'move.start': 'Start',
   'move.held.cleared': "I've checked with my doctor, start the plan",
   'move.resume': 'Resume workout',
@@ -998,6 +1006,32 @@ export const copy = {
   'extra.end.moveSkipped': '{name} · skipped',
   'extra.end.back.day': 'Back to the gym day',
   'extra.end.back.move': 'Back to Move',
+
+  // App copy, new for sign-off: custom training plans on the phone (training-plans.md §7). Plan and
+  // day names are the user's own text: always their own Text, never put into these strings.
+  'plans.title': 'Your plan',
+  'plans.builtIn': 'Built-in plan',
+  'plans.builtIn.sub': "Nokaru's 12-week machine plan",
+  'plans.inUse': 'In use',
+  'plans.cantRun': 'Update Nokaru to use this plan',
+  'plans.view': 'View plan',
+  'plans.note': 'A switch applies from your next workout. A workout already open keeps its sets.',
+  'plans.web': 'Plans are built and edited on the web.',
+  'plans.switched': 'Plan switched. It applies from your next workout.',
+  'plans.gone': "This plan isn't on this phone any more.",
+  'plans.off': 'Training plans are not available yet.',
+  'plans.week': 'Week {week} of {weeks}',
+  'plans.week.prev': 'Previous week',
+  'plans.week.next': 'Next week',
+  'plans.lighter': 'Lighter week: one set fewer on each lift, no optional sets',
+  'plans.next': 'Next workout, week {week}',
+  'plans.beyond': 'Past the last week: the plan stays on week {week}.',
+  'plans.day': 'Day {n}',
+  'plans.sets': '{n} {setsWord}',
+  'plans.optional': '+ {n} optional',
+  'plans.reps': '{min}–{max} reps',
+  'plans.repsOne': '{n} reps',
+  'plans.rest': '{rest} rest',
 
   // The desk break (gym-extras.md §2, option A without the ladder or a count): a short walk, then
   // optional extras. Never logged. It's about moving and feeling looser, never what it fixes

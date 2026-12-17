@@ -8,6 +8,8 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy } from '../copy';
 import { GymDayScreen, KEEP_AWAKE_TAG } from '../GymDayScreen';
 import { MoveSummary } from '../MoveSummary';
+import { trainingPlans } from '../trainingPlansSchema';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
@@ -444,6 +446,22 @@ describe('MoveSummary', () => {
     expect(screen.getAllByTestId('move-recent-row')).toHaveLength(4);
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(onStart).toHaveBeenCalled();
+  });
+
+  it('with an active custom plan, the next card names the plan’s next day (QA 2 on #855)', async () => {
+    const db = createDb('memory');
+    setReadiness(CLEARED);
+    useAppConfig.setState({ trainingPlans: true });
+    const lift = { key: 'a-row', exerciseId: 'seated-row', sets: 2, optionalSets: 0, repMin: 8, repMax: 12, restSec: 90, warmup: false, progression: 'double' };
+    db.insert(trainingPlans)
+      .values({
+        clientId: 'p1', documentId: 'plandoc1', updatedAt: new Date(T0).toISOString(), deletedAt: null, name: 'Example plan', source: 'scratch', templateId: null, weeks: 4,
+        days: [{ key: 'a', name: 'Pull day', warmupMin: 5, finisherMin: 0, lifts: [lift] }], weekdays: null, lighterWeeks: [], weekSets: [], active: true, revision: 1,
+      } as never)
+      .run();
+    await render(wrap(<MoveSummary db={db} onStart={jest.fn()} />));
+    expect(screen.getByTestId('move-next').props.children).toBe('Next: Pull day · Week 1');
+    resetAppConfig();
   });
 });
 

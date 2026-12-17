@@ -26,14 +26,19 @@ import { canDo, hasFamily, selectExercise, SLOTS, type EquipmentFamily, type Equ
 import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { LastWeight } from './data';
 import { hasDoneSet, inSessionIds, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
-import { ALL_LIFTS, candidatesFor, liftInfo, type ExerciseInfo, type LiftInfo, type SlotId } from './library';
+import { ALL_LIFTS, candidatesFor, exerciseInfo, liftAsExercise, liftInfo, type ExerciseInfo, type LiftInfo, type SlotId } from './library';
+import { draftSlots, planCandidates } from './planDraft';
 import { needsRackSafeties, withRackSafeties } from './liftPicker';
+
+/** A slot's own candidates: a custom plan day's lift's (planCandidates), else the built-in slot's. */
+const ownCandidates = (d: GymDraft, slot: SlotId): ExerciseInfo[] =>
+  d.plan ? planCandidates(d, slot).flatMap((id) => exerciseInfo(id) ?? liftAsExercise(id) ?? []) : [...candidatesFor(slot)];
 
 /** What the sheet offers for a slot. */
 export function swapOptions(d: GymDraft, slot: SlotId): ExerciseInfo[] {
   if (hasDoneSet(d.exercises[slot])) return [];
   const cur = d.exercises[slot].exercise;
-  return candidatesFor(slot).filter((c) => c.id !== cur && canDo(d.equipment, c.id));
+  return ownCandidates(d, slot).filter((c) => c.id !== cur && canDo(d.equipment, c.id));
 }
 
 const patternBase = (p: string | null) => (p ?? '').split(' (')[0].trim();
@@ -58,9 +63,10 @@ export function catalogueSwapsFor(d: GymDraft, slot: SlotId, equipment: Equipmen
   const main = liftInfo(slot);
   const base = patternBase(main?.pattern ?? null);
   if (!main || !base) return [];
-  const fixed = new Set(candidatesFor(slot).map((c) => c.id));
+  const fixed = new Set(ownCandidates(d, slot).map((c) => c.id));
   const inSession = inSessionIds(d);
-  const plan = new Set<string>(SLOTS as readonly string[]);
+  // The day's own lifts: the built-in slots, or a custom plan day's lifts
+  const plan = new Set<string>(d.plan ? draftSlots(d) : (SLOTS as readonly string[]));
   return ALL_LIFTS.filter(
     (l) =>
       !fixed.has(l.id) &&

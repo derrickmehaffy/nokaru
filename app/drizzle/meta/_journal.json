@@ -218,6 +218,13 @@
       "when": 1797511229986,
       "tag": "0030_sets_rev",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797527602862,
+      "tag": "0031_training_plans",
+      "breakpoints": true
     }
   ]
 }

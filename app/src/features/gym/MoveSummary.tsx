@@ -54,6 +54,8 @@ import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
 import { EXTRA_MINUTES } from './extra';
 import { nextSequenceNo, useSessionsVersion } from './data';
+import { activePlan, planPosition } from './trainingPlans';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { isOpenDraft, loadDraft } from './draft';
 import { sessionTitle } from './sessionTitle';
 import { GymChip, type Anchor } from './GymChip';
@@ -286,6 +288,14 @@ export function MoveSummary({
   const readiness = useReadiness();
   const today = useProfileToday();
   const { next, resuming, gyms, gym, trip, chipText, version, bumpGym } = useNextSessionGym(db, today, refreshKey);
+  // The active custom plan's next day, as Start will open it (QA 2 on #855: the card said the built-in
+  // plan). Re-read with the card's other reads: a session saved, a return to the tab, the flag.
+  const plansOn = useAppConfig((s) => s.trainingPlans);
+  const planNext = useMemo(() => {
+    const plan = plansOn ? activePlan(db) : null;
+    return plan ? { position: planPosition(db, plan) } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys
+  }, [db, plansOn, version, refreshKey]);
   const units = useProfile((p) => p.profile?.units) ?? 'imperial';
   // Recent workouts: gym sessions with their gym and a repeat's source, and ad-hoc workouts
   const recent = useMemo(
@@ -388,7 +398,9 @@ export function MoveSummary({
     main = (
       <>
         <Text testID="move-next" style={[title, { color: t.text }]}>
-          {fmt('move.next.card', { w: weekLabel(next) })}
+          {planNext
+            ? fmt(planNext.position.beyondPlan ? 'move.next.plan.beyond' : 'move.next.plan', { day: planNext.position.day.name, w: planNext.position.week })
+            : fmt('move.next.card', { w: weekLabel(next) })}
         </Text>
         <GymChip
           text={chipText}
