@@ -22,22 +22,29 @@ import {
   currentKey,
   doAddedAnyway,
   doLater,
+  doPlanLiftAnyway,
   doneSetCount,
   elapsedMinutes,
   exOf,
   FINISHER_MINUTES,
   inSessionIds,
+  isPlanKey,
   isSlot,
   liftLabel,
   markKept,
-  MAX_ADDED_LIFTS,
+  maxAddedLifts,
+  PLAN_KEY_PREFIX,
+  planLiftOf,
+  planSwapOptions,
   planWeekOf,
   removeAddedLift,
   setsLeft,
   skipAddedLift,
+  skipPlanLift,
   skipSlot,
   slotOrder,
   swapOptions,
+  swapPlanLift,
   swapTo,
   tick,
   toSessionInput,
@@ -104,8 +111,14 @@ function WorkoutView({ m, draft, setDraft }: { m: MoveData; draft: GymDraft; set
 
   const slots = slotOrder(draft);
   const added = draft.added ?? [];
-  const allKeys = [...slots, ...added.map((a) => a.id)];
+  const planKeys = (draft.plan?.lifts ?? []).map((l) => PLAN_KEY_PREFIX + l.key);
+  // A plan day shows the plan's lifts instead of the six built-in slots (which are all off).
+  const allKeys = [...(draft.plan ? planKeys : slots), ...added.map((a) => a.id)];
   const workable = (k: string) => {
+    if (isPlanKey(k)) {
+      const l = planLiftOf(draft, k);
+      return Boolean(l && !l.skipped && !l.notSetUp);
+    }
     if (isSlot(k)) return draft.exercises[k].exercise !== null && !draft.exercises[k].skippedForSession;
     const a = added.find((x) => x.id === k);
     return Boolean(a && !a.skipped && !a.notSetUp);
@@ -240,11 +253,28 @@ function WorkoutView({ m, draft, setDraft }: { m: MoveData; draft: GymDraft; set
   const doneCount = doneSetCount(draft);
   const left = setsLeft(draft);
   const elapsed = now - Date.parse(draft.startedAt);
-  const week = planWeekOf(draft);
+  const week = draft.plan ? draft.plan.planWeekNo : planWeekOf(draft);
   const gymLabel = draft.gymName ?? 'No gym set';
-  const addedFull = added.length >= MAX_ADDED_LIFTS;
+  const addedFull = added.length >= maxAddedLifts(draft);
 
   const card = (k: string) => {
+    const pl = planLiftOf(draft, k);
+    if (pl) {
+      return (
+        <LiftCard
+          key={k}
+          d={draft}
+          k={k}
+          current={k === big}
+          last={last}
+          plates={plates}
+          update={update}
+          onTick={onTick}
+          onSwap={planSwapOptions(draft, k).length > 0 ? () => setSwapFor(k) : undefined}
+          onSkip={!pl.sets.some((s) => s.done) ? () => setSkipFor(k) : undefined}
+        />
+      );
+    }
     const slot = isSlot(k) ? draft.exercises[k] : null;
     const a = slot ? null : added.find((x) => x.id === k)!;
     return (
@@ -267,9 +297,36 @@ function WorkoutView({ m, draft, setDraft }: { m: MoveData; draft: GymDraft; set
 
   /** A lift that isn't the large one: its line, and a click makes it the one to do. */
   const row = (k: string) => {
+    const pl = planLiftOf(draft, k);
     const slot = isSlot(k) ? draft.exercises[k] : null;
-    const a = slot ? null : added.find((x) => x.id === k)!;
+    const a = slot || pl ? null : added.find((x) => x.id === k)!;
     const name = liftLabel(draft, k);
+    if (pl?.skipped) {
+      return (
+        <li key={k} className="mv-row is-off">
+          <span>{fmt('lift.skip.today', { machine: name })}</span>
+          <Button tone="ghost" onClick={() => update((d) => skipPlanLift(d, k, null))}>
+            Bring back
+          </Button>
+        </li>
+      );
+    }
+    if (pl?.notSetUp) {
+      return (
+        <li key={k} className="mv-row is-off">
+          <span>
+            {name} · {fmt('lift.notSetUp', { gym: draft.gymName ?? copy['picker.gym.none'] })}
+            <span className="t-caption muted mv-block">{copy['lift.notSetUp.sub']}</span>
+          </span>
+          <span className="toolbar">
+            {planSwapOptions(draft, k).length > 0 ? <Button onClick={() => setSwapFor(k)}>Swap</Button> : null}
+            <Button tone="ghost" onClick={() => update((d) => doPlanLiftAnyway(d, k))}>
+              {copy['lift.notSetUp.anyway']}
+            </Button>
+          </span>
+        </li>
+      );
+    }
     if (slot && slot.exercise === null) {
       return (
         <li key={k} className="mv-row is-off">
@@ -372,9 +429,10 @@ function WorkoutView({ m, draft, setDraft }: { m: MoveData; draft: GymDraft; set
   return (
     <div className="mv-page">
       <PageHead
-        title={`Week ${week} · Session ${draft.sequenceNo}`}
+        title={draft.plan ? `${draft.plan.planName} · ${draft.plan.dayName}` : `Week ${week} · Session ${draft.sequenceNo}`}
         sub={
           <>
+            {draft.plan ? `Week ${week}${draft.plan.beyondPlan ? ' (the plan’s last week, again)' : ''} · ` : ''}
             {gymLabel} · started {formatTime(draft.startedAt)} · <span className="num">{clock(elapsed)}</span>
           </>
         }
@@ -474,15 +532,16 @@ function WorkoutView({ m, draft, setDraft }: { m: MoveData; draft: GymDraft; set
 
       <SwapPanel draft={draft} slot={swapFor} onClose={() => setSwapFor(null)} onPick={(id) => {
         if (!swapFor) return;
-        update((d) => swapTo(d, swapFor as never, id, last));
+        update((d) => (isPlanKey(swapFor) ? swapPlanLift(d, swapFor, id, last) : swapTo(d, swapFor as never, id, last)));
         setSwapFor(null);
         toast(`Swapped to ${liftName(id)}`);
       }} />
 
-      <SkipPanel id={skipFor} onClose={() => setSkipFor(null)} onSkip={(reason) => {
+      <SkipPanel id={skipFor} name={skipFor ? liftLabel(draft, skipFor) : ''} onClose={() => setSkipFor(null)} onSkip={(reason) => {
         if (!skipFor) return;
-        update((d) => skipAddedLift(d, skipFor, reason));
-        toast(`${liftName(skipFor)} skipped today`);
+        const label = liftLabel(draft, skipFor);
+        update((d) => (isPlanKey(skipFor) ? skipPlanLift(d, skipFor, reason) : skipAddedLift(d, skipFor, reason)));
+        toast(`${label} skipped today`);
         setSkipFor(null);
       }} />
 
@@ -651,7 +710,7 @@ function EffortPicker({ value, onChange }: { value: number | null; onChange: (v:
 }
 
 function SwapPanel({ draft, slot, onClose, onPick }: { draft: GymDraft; slot: string | null; onClose: () => void; onPick: (id: string) => void }) {
-  const options = slot && isSlot(slot) ? swapOptions(draft, slot) : [];
+  const options = slot && isSlot(slot) ? swapOptions(draft, slot) : slot && isPlanKey(slot) ? planSwapOptions(draft, slot) : [];
   return (
     <Panel open={slot !== null} onClose={onClose} title={slot ? `Instead of ${liftLabel(draft, slot)}` : 'Swap'}>
       {options.length === 0 ? (
@@ -672,13 +731,13 @@ function SwapPanel({ draft, slot, onClose, onPick }: { draft: GymDraft; slot: st
   );
 }
 
-function SkipPanel({ id, onClose, onSkip }: { id: string | null; onClose: () => void; onSkip: (r: SkipReasonValue) => void }) {
+function SkipPanel({ id, name, onClose, onSkip }: { id: string | null; name: string; onClose: () => void; onSkip: (r: SkipReasonValue) => void }) {
   const [reason, setReason] = useState<SkipReasonValue>('equipment_busy');
   return (
     <Panel
       open={id !== null}
       onClose={onClose}
-      title={id ? `Skip ${liftName(id)} today` : 'Skip'}
+      title={id ? `Skip ${name} today` : 'Skip'}
       footer={
         <>
           <Button onClick={onClose}>{copy['lift.finish.no']}</Button>

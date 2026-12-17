@@ -8,10 +8,12 @@
 import {
   exerciseLoad,
   highestPlanSequenceNo,
+  isPlanSession,
   progressionHint,
   topWorkingWeight,
   type ProgressionHint,
   type WeightUnit,
+  weekOf,
 } from '@nokaru/shared/gym';
 import { SLOTS } from '@nokaru/shared/gym/equipment';
 import type { Gym, WorkoutSession, WorkoutSet } from '@nokaru/shared/schemas';
@@ -173,7 +175,8 @@ function easierOnGrid(weight: number, unit: WeightUnit, assisted: boolean): numb
 }
 
 /** The next-session hint for one variant, put on the plate grid (#210). */
-export function hintFor(last: LastWeight | undefined, variantId: string): ProgressionHint {
+/** `repRange`: a plan lift's own (training-plans.md §6); absent, the rule's 8–12. */
+export function hintFor(last: LastWeight | undefined, variantId: string, repRange?: { min: number; max: number }): ProgressionHint {
   const unit = last?.unit ?? 'lb';
   const load = exerciseLoad(variantId);
   const hint = progressionHint({
@@ -181,6 +184,7 @@ export function hintFor(last: LastWeight | undefined, variantId: string): Progre
     increment: { value: weightStep(unit), unit },
     previousTopWeight: last?.previousTop ?? null,
     load,
+    ...(repRange ? { repRange } : {}),
   });
   if (!last) return hint;
   if (hint.type === 'addWeight' && hint.unit === last.unit) return { ...hint, nextWeight: stepWeight(last.weight, 1, unit) };
@@ -192,20 +196,20 @@ export function hintFor(last: LastWeight | undefined, variantId: string): Progre
 const raisesWeight = (h: ProgressionHint) => h.type === 'addWeight' || h.type === 'reduceAssist';
 
 /** The weight a new session starts a variant at: the hint's when it changes it, else last time's; null with no history. */
-export function startWeight(last: LastWeight | undefined, variantId: string): { weight: number; unit: WeightUnit } | null {
+export function startWeight(last: LastWeight | undefined, variantId: string, repRange?: { min: number; max: number }): { weight: number; unit: WeightUnit } | null {
   if (!last) return null;
-  const hint = hintFor(last, variantId);
+  const hint = hintFor(last, variantId, repRange);
   if ((hint.type === 'backOff' || raisesWeight(hint)) && 'nextWeight' in hint) return { weight: hint.nextWeight, unit: hint.unit };
   return { weight: last.weight, unit: last.unit };
 }
 
-export function startWeightText(last: LastWeight | undefined, variantId: string): { weightText: string; unit: WeightUnit | null } {
-  const w = startWeight(last, variantId);
+export function startWeightText(last: LastWeight | undefined, variantId: string, repRange?: { min: number; max: number }): { weightText: string; unit: WeightUnit | null } {
+  const w = startWeight(last, variantId, repRange);
   return w ? { weightText: formatWeight(w.weight), unit: w.unit } : { weightText: '', unit: null };
 }
 
 /** Why today's weight is what it is, or the first-time line (the card's line under the lift's name). */
-export function todayLine(last: LastWeight | undefined, variantId: string): string {
+export function todayLine(last: LastWeight | undefined, variantId: string, repRange?: { min: number; max: number }): string {
   const load = exerciseLoad(variantId);
   if (!last) {
     if (load === 'bodyweight') return fmt('lift.firstTime.bodyweight', { lo: 10, hi: 12 });
@@ -213,13 +217,16 @@ export function todayLine(last: LastWeight | undefined, variantId: string): stri
     if (load === 'band') return fmt('lift.firstTime.band');
     return fmt('lift.firstTime.loaded');
   }
-  const hint = hintFor(last, variantId);
+  const hint = hintFor(last, variantId, repRange);
+  const { min, max } = repRange ?? { min: 8, max: 12 };
+  const top = Math.min(max + 3, 50);
   const w = (n: number, u: WeightUnit) => `${formatWeight(n)} ${u}`;
-  if (hint.type === 'addWeight') return fmt('lift.today.addWeight.to', { weight: w(hint.nextWeight, hint.unit) });
-  if (hint.type === 'reduceAssist') return fmt('lift.today.reduceAssist.to', { weight: w(hint.nextWeight, hint.unit) });
-  if (hint.type === 'backOff') return fmt('lift.today.backOff', { weight: w(hint.nextWeight, hint.unit) });
-  if (hint.type === 'repsTo12' || hint.type === 'harder' || hint.type === 'unassisted') return fmt(hint.copyKey);
-  if (hint.type === 'repsTo15') return fmt('hint.repsTo15').replace('Next time: ', 'Today: ');
+  if (hint.type === 'addWeight') return fmt('lift.today.addWeight.to', { weight: w(hint.nextWeight, hint.unit), max });
+  if (hint.type === 'reduceAssist') return fmt('lift.today.reduceAssist.to', { weight: w(hint.nextWeight, hint.unit), max });
+  if (hint.type === 'backOff') return fmt('lift.today.backOff', { weight: w(hint.nextWeight, hint.unit), min });
+  if (hint.type === 'repsTo12') return fmt('hint.repsTo12', { max });
+  if (hint.type === 'harder' || hint.type === 'unassisted') return fmt(hint.copyKey);
+  if (hint.type === 'repsTo15') return fmt('hint.repsTo15', { top }).replace('Next time: ', 'Today: ');
   return fmt('plan.today.same', { weight: w(last.weight, last.unit) });
 }
 
@@ -230,4 +237,23 @@ export function lastLine(last: LastWeight | undefined): string | null {
   const load = exerciseLoad(last.sets[0]?.swapId ?? last.sets[0]?.exerciseId ?? '');
   if (load === 'bodyweight' || load === 'band') return `Last time: ${reps} reps`;
   return `Last time: ${formatWeight(last.weight)} ${last.unit} × ${reps}`;
+}
+
+/* ---------- training-plans.md §5: a custom plan's position ---------- */
+
+/**
+ * `n`: the owner's live, finished sessions on that plan with at least one done working set. The rows
+ * are the signed-in user's own (the sync pull), so another user's session can't count.
+ */
+export function planSessionsDone(rows: readonly SessionRow[], planId: string): number {
+  return rows.filter((s) => s.planId === planId && !s.deletedAt && Boolean(s.endedAt) && (s.sets ?? []).some((x) => x.done && !x.warmup)).length;
+}
+
+/** A custom-plan session's number and week (§5): the highest built-in session's, or 1 and week 1 before any. */
+export function planSessionNumbering(rows: readonly SessionRow[]): { sequenceNo: number; planWeek: number } {
+  const strength = rows.filter((s) => !s.deletedAt);
+  const top = highestPlanSequenceNo(strength);
+  if (top === 0) return { sequenceNo: 1, planWeek: 1 };
+  const row = strength.find((s) => isPlanSession(s) && s.sequenceNo === top);
+  return { sequenceNo: top, planWeek: row?.planWeek ?? weekOf(top).planWeek };
 }

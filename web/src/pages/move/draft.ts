@@ -9,6 +9,7 @@ import { canDo, isCatalogLift, MAX_SETS_PER_LIFT, PRESETS, selectExercise, setsF
 import { SLOTS } from '@nokaru/shared/gym/equipment';
 import { EQUIPMENT_DATA } from '@nokaru/shared/gym/equipment-data';
 import type { SlotOutcome, WorkoutSessionInput } from '@nokaru/shared/schemas';
+import { setsInWeek, type PlanDay, type PlanLift } from '@nokaru/shared/gym/plans';
 import { liftInfo } from '../../data/gym';
 import type { SkipReasonValue } from './copy';
 import {
@@ -31,6 +32,9 @@ const SLOT_IDS = SLOTS as readonly SlotId[];
 
 /** At most this many added lifts in one session (draft.ts MAX_ADDED_LIFTS). */
 export const MAX_ADDED_LIFTS = 8;
+/** `slots` holds at most 20 entries (MAX_SLOTS): on a plan day the plan's lifts come first. */
+const MAX_SLOT_ENTRIES = 20;
+export const maxAddedLifts = (d: Pick<GymDraft, 'plan'>) => Math.min(MAX_ADDED_LIFTS, MAX_SLOT_ENTRIES - (d.plan?.lifts.length ?? 0));
 /** At most this many sets in one session (MAX_SETS in @nokaru/shared/schemas). */
 export const MAX_SESSION_SETS = 60;
 export const WARMUP_MINUTES = 5;
@@ -75,6 +79,40 @@ export interface AddedLift extends DraftExercise {
   skipReason?: SkipReasonValue;
 }
 
+/**
+ * One lift of a custom plan's day (training-plans.md §5). Its draft key is `plan:<lift key>`, so it
+ * can't collide with a slot id or an added lift's exercise id.
+ */
+export interface PlanLiftDraft extends DraftExercise {
+  key: string;
+  exerciseId: string;
+  /** Done as another lift (saved as the sets' `swapId`, the slot's outcome `swapped`). */
+  doneAs?: string;
+  required: number;
+  optional: number;
+  repMin: number;
+  repMax: number;
+  restSec: number;
+  progression: PlanLift['progression'];
+  note?: string | null;
+  skipped?: true;
+  skipReason?: SkipReasonValue;
+  /** This gym can't do it (as an added lift's): skipped with equipment_missing unless done anyway. */
+  notSetUp?: true;
+}
+
+/** The custom plan a session is done on: the four saved fields, and what the screen shows. */
+export interface PlanSessionDraft {
+  planId: string;
+  planDay: string;
+  planRevision: number;
+  planWeekNo: number;
+  planName: string;
+  dayName: string;
+  beyondPlan: boolean;
+  lifts: PlanLiftDraft[];
+}
+
 export interface CardioTimer {
   endAt: number | null;
   startedAt: number | null;
@@ -109,11 +147,21 @@ export interface GymDraft {
   focus?: string;
   effort: number | null;
   notes: string;
+  /** Set when the session is a day of the user's active custom plan (frozen at Start, §7). */
+  plan?: PlanSessionDraft;
+  /** A plan session's `planWeek`: the highest built-in session's (§5), not derived from the number. */
+  planWeek?: number;
 }
 
 /* ---------- lookups ---------- */
 
 export const isSlot = (key: string): key is SlotId => (SLOT_IDS as readonly string[]).includes(key);
+export const PLAN_KEY_PREFIX = 'plan:';
+export const isPlanKey = (key: string) => key.startsWith(PLAN_KEY_PREFIX);
+export const planLiftOf = (d: Pick<GymDraft, 'plan'>, key: string): PlanLiftDraft | null =>
+  isPlanKey(key) ? (d.plan?.lifts.find((l) => PLAN_KEY_PREFIX + l.key === key) ?? null) : null;
+/** Plan lifts done today: not skipped, and not one this gym can't do. */
+export const livePlanLifts = (d: Pick<GymDraft, 'plan'>): PlanLiftDraft[] => (d.plan?.lifts ?? []).filter((l) => !l.skipped && !l.notSetUp);
 export const planWeekOf = (d: Pick<GymDraft, 'sequenceNo'>) => weekOf(d.sequenceNo).planWeek;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const idle = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: null });
@@ -121,22 +169,33 @@ const idle = (): CardioTimer => ({ endAt: null, startedAt: null, doneMinutes: nu
 /** The exercise a lift is done as: the slot's pick, or the added lift's own id. */
 export function exerciseOf(d: GymDraft, key: string): string | null {
   if (isSlot(key)) return d.exercises[key].exercise;
+  if (isPlanKey(key)) {
+    const l = planLiftOf(d, key);
+    return l ? (l.doneAs ?? l.exerciseId) : null;
+  }
   return d.added?.find((a) => a.id === key)?.id ?? null;
 }
 
 export function exOf(d: GymDraft, key: string): DraftExercise | null {
   if (isSlot(key)) return d.exercises[key];
+  if (isPlanKey(key)) return planLiftOf(d, key);
   return d.added?.find((a) => a.id === key) ?? null;
 }
 
 export function withEx(d: GymDraft, key: string, f: (x: DraftExercise) => DraftExercise): GymDraft {
   if (isSlot(key)) return { ...d, exercises: { ...d.exercises, [key]: f(d.exercises[key]) as SlotDraft } };
+  if (isPlanKey(key)) {
+    if (!d.plan || !planLiftOf(d, key)) return d;
+    return { ...d, plan: { ...d.plan, lifts: d.plan.lifts.map((l) => (PLAN_KEY_PREFIX + l.key === key ? (f(l) as PlanLiftDraft) : l)) } };
+  }
   if (!d.added?.some((a) => a.id === key)) return d;
   return { ...d, added: d.added.map((a) => (a.id === key ? (f(a) as AddedLift) : a)) };
 }
 
 /** The plan's sets for a lift this week (setsFor: a slot by its slot, an added lift by its id). */
 export function prescription(d: GymDraft, key: string) {
+  const l = planLiftOf(d, key);
+  if (l) return { requiredSets: l.required, optionalSets: l.optional, maxSets: l.required + l.optional };
   return setsFor({ planWeek: planWeekOf(d), exercise: key, lighterWeek: false });
 }
 
@@ -157,7 +216,8 @@ export const liveAdded = (d: Pick<GymDraft, 'added'>): AddedLift[] => (d.added ?
 /** Every lift the day can work on, in order: the plan's slots, then the added lifts. */
 export function liveKeys(d: GymDraft): string[] {
   const open = possibleSlots(d);
-  return [...slotOrder(d).filter((s) => open.includes(s)), ...liveAdded(d).map((a) => a.id)];
+  const plan = livePlanLifts(d).map((l) => PLAN_KEY_PREFIX + l.key);
+  return [...slotOrder(d).filter((s) => open.includes(s)), ...plan, ...liveAdded(d).map((a) => a.id)];
 }
 
 const requiredLeft = (x: DraftExercise, required: number) => x.sets.some((s) => !s.done && !s.warmup && s.setIndex <= required);
@@ -333,9 +393,9 @@ export function chooseVariant(x: SlotDraft, i: number, id: string, last: Record<
 
 /* ---------- building a session ---------- */
 
-function freshSets(exercise: string, required: number, withWarmup: boolean, weight: number, unit: WeightUnit): DraftSet[] {
+function freshSets(exercise: string, required: number, withWarmup: boolean, weight: number, unit: WeightUnit, repsPrefill?: number): DraftSet[] {
   const info = liftInfo(exercise);
-  const reps = info?.repRange[0] ?? 10;
+  const reps = repsPrefill ?? info?.repRange[0] ?? 10;
   const sets: DraftSet[] = [];
   if (withWarmup) {
     for (const step of warmupSteps(weight, unit)) sets.push(step === 2 ? { setIndex: 0, warmup: true, reps: WARMUP_2_REPS, done: false, step: 2 } : { setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
@@ -393,6 +453,130 @@ export function createDraft(args: {
   return d;
 }
 
+/**
+ * A day of the user's active custom plan (training-plans.md §5, §7): the six built-in slots are off,
+ * and the day's lifts take their sets from `setsInWeek`, reps from the plan's range and rest from the
+ * lift. The plan is frozen here; later edits apply from the next Start.
+ *
+ * App-side calls kept in one place (agreed with App 1): reps pre-fill at `repMin`; warm-up rows on a
+ * lift marked `warmup`, and on the day's first lift when it isn't (the phone warms up the first lift).
+ */
+export function createPlanDraft(args: {
+  clientId: string;
+  sequenceNo: number;
+  planWeek: number;
+  localDate: string;
+  now: number;
+  gym: GymRow | null;
+  last: Record<string, LastWeight>;
+  kept: readonly string[];
+  defaultUnit: WeightUnit;
+  plan: { documentId: string; name: string; revision: number; weeks: number; weekSets: { fromWeek: number; setsDelta: number }[]; lighterWeeks: number[] };
+  day: PlanDay;
+  week: number;
+  beyondPlan: boolean;
+}): GymDraft {
+  const equipment = clone((args.gym?.equipment ?? PRESETS['big-box']) as EquipmentProfileValue);
+  const exercises = {} as Record<SlotId, SlotDraft>;
+  for (const slot of SLOT_IDS) exercises[slot] = { exercise: null, status: 'skip', weightText: '', unit: args.defaultUnit, sets: [] };
+  const lifts = args.day.lifts.map((lift, i): PlanLiftDraft => {
+    const p = setsInWeek(args.plan, lift, args.week);
+    const hist = args.last[lift.exerciseId];
+    // 'reps' and 'none' never suggest more weight (§6): they start at last time's.
+    const w = hist
+      ? lift.progression === 'double'
+        ? startWeightText(hist, lift.exerciseId, { min: lift.repMin, max: lift.repMax })
+        : { weightText: formatWeight(hist.weight), unit: hist.unit }
+      : lift.startWeight ? { weightText: formatWeight(lift.startWeight.weight), unit: lift.startWeight.unit } : { weightText: '', unit: null };
+    const unit = w.unit ?? args.defaultUnit;
+    const warm = lift.warmup || i === 0;
+    return {
+      key: lift.key,
+      exerciseId: lift.exerciseId,
+      required: p.requiredSets,
+      optional: p.optionalSets,
+      repMin: lift.repMin,
+      repMax: lift.repMax,
+      restSec: lift.restSec,
+      progression: lift.progression,
+      note: lift.note ?? null,
+      weightText: w.weightText,
+      unit,
+      sets: freshSets(lift.exerciseId, p.requiredSets, warm, Number.parseFloat(w.weightText) || 0, unit, lift.repMin),
+      ...(canDo(equipment, lift.exerciseId) ? {} : { notSetUp: true as const }),
+    };
+  });
+  let d: GymDraft = {
+    v: 'web1',
+    clientId: args.clientId,
+    sequenceNo: args.sequenceNo,
+    localDate: args.localDate,
+    startedAt: new Date(args.now).toISOString(),
+    gymId: args.gym?.documentId ?? null,
+    gymName: args.gym?.name ?? null,
+    equipment,
+    exercises,
+    warmup: idle(),
+    finisher: idle(),
+    rest: null,
+    effort: null,
+    notes: '',
+    planWeek: args.planWeek,
+    plan: {
+      planId: args.plan.documentId,
+      planDay: args.day.key,
+      planRevision: args.plan.revision,
+      planWeekNo: args.week,
+      planName: args.plan.name,
+      dayName: args.day.name,
+      beyondPlan: args.beyondPlan,
+      lifts,
+    },
+  };
+  for (const id of args.kept) d = addLift(d, id, { kept: true, notSetUp: !canDo(equipment, id), last: args.last, defaultUnit: args.defaultUnit });
+  return d;
+}
+
+/** Skip a plan lift for today with a reason, or bring it back (null). Only before any set is ticked. */
+export function skipPlanLift(d: GymDraft, key: string, reason: SkipReasonValue | null): GymDraft {
+  const l = planLiftOf(d, key);
+  if (!l || (reason && hasDoneSet(l))) return d;
+  return withEx(d, key, (x) => {
+    const { skipped: _s, skipReason: _r, ...rest } = x as PlanLiftDraft;
+    return reason ? { ...rest, skipped: true as const, skipReason: reason } : rest;
+  });
+}
+
+/** A plan lift this gym can't do, done anyway. */
+export function doPlanLiftAnyway(d: GymDraft, key: string): GymDraft {
+  return withEx(d, key, (x) => {
+    const { notSetUp: _n, ...rest } = x as PlanLiftDraft;
+    return rest;
+  });
+}
+
+/** Swaps for a plan lift, before any set is ticked: a built-in slot's swaps when the lift is one, else none. */
+export function planSwapOptions(d: GymDraft, key: string): string[] {
+  const l = planLiftOf(d, key);
+  if (!l || hasDoneSet(l) || !isSlot(l.exerciseId)) return [];
+  const cur = l.doneAs ?? l.exerciseId;
+  return [l.exerciseId, ...candidatesFor(l.exerciseId)].filter((id, i, a) => a.indexOf(id) === i && id !== cur && canDo(d.equipment, id) && !inSessionIds(d).has(id));
+}
+
+/** The plan lift is done as `exercise` (back to itself clears the swap); the sets stay, the weight is its own pre-fill. */
+export function swapPlanLift(d: GymDraft, key: string, exercise: string, last: Record<string, LastWeight>): GymDraft {
+  const l = planLiftOf(d, key);
+  if (!l || hasDoneSet(l)) return d;
+  const w = startWeightText(last[exercise], exercise, { min: l.repMin, max: l.repMax });
+  const sets = l.sets.map((s) => {
+    if (s.warmup) return s;
+    const { weight: _w, adjusted: _a, ...rest } = s;
+    return rest;
+  });
+  const { doneAs: _d, notSetUp: _n, ...rest } = l;
+  return withEx(d, key, () => syncRamp({ ...rest, sets, weightText: w.weightText, unit: w.unit ?? l.unit, ...(exercise !== l.exerciseId ? { doneAs: exercise } : {}) } as PlanLiftDraft));
+}
+
 /** Every exercise id in today's session: the picker hides them. */
 export function inSessionIds(d: GymDraft): Set<string> {
   const ids = new Set<string>();
@@ -400,6 +584,10 @@ export function inSessionIds(d: GymDraft): Set<string> {
     ids.add(slot);
     const pick = d.exercises[slot].exercise;
     if (pick) ids.add(pick);
+  }
+  for (const l of d.plan?.lifts ?? []) {
+    ids.add(l.exerciseId);
+    if (l.doneAs) ids.add(l.doneAs);
   }
   for (const a of d.added ?? []) ids.add(a.id);
   return ids;
@@ -409,7 +597,7 @@ export function inSessionIds(d: GymDraft): Set<string> {
 export function addLift(d: GymDraft, id: string, opts: { kept?: boolean; notSetUp?: boolean; last: Record<string, LastWeight>; defaultUnit: WeightUnit }): GymDraft {
   const info = liftInfo(id);
   if (!info || !isCatalogLift(id) || isSlot(id)) return d;
-  if (inSessionIds(d).has(id) || (d.added?.length ?? 0) >= MAX_ADDED_LIFTS) return d;
+  if (inSessionIds(d).has(id) || (d.added?.length ?? 0) >= maxAddedLifts(d)) return d;
   const { requiredSets } = setsFor({ planWeek: planWeekOf(d), exercise: id, lighterWeek: false });
   const w = startWeightText(opts.last[id], id);
   const unit = w.unit ?? opts.defaultUnit;
@@ -510,7 +698,8 @@ export function tick(d: GymDraft, key: string, i: number, now: number): GymDraft
   if (!x || !s) return d;
   let next = withEx(d, key, (e) => tickSet(e, i, now));
   if (!s.done) {
-    const ms = restSecondsAfter(s) * 1000;
+    const own = !s.warmup ? planLiftOf(d, key)?.restSec : undefined;
+    const ms = (own ?? restSecondsAfter(s)) * 1000;
     next = { ...next, rest: { endAt: now + ms, durationMs: ms, after: key } };
     // A slot's next set takes the variant just used, so the card shows what the next tick logs
     if (isSlot(key)) {
@@ -559,7 +748,7 @@ export const elapsedMinutes = (t: CardioTimer, now: number) => (t.startedAt ? Ma
 /* ---------- saving: app/src/features/gym/draft.ts toSessionInput, data.ts saveSession ---------- */
 
 /** The added lifts' `slots` entries: done ordered by first done set; else skipped with its reason. */
-export function addedSlotOutcomes(d: Pick<GymDraft, 'added'>): SlotOutcome[] {
+export function addedSlotOutcomes(d: Pick<GymDraft, 'added'>, orderFrom = 0): SlotOutcome[] {
   const all = d.added ?? [];
   const firstDone = (a: AddedLift) => {
     const times = a.sets.filter((s) => s.done && !s.warmup).map((s) => (Number.isFinite(s.doneAt) ? s.doneAt! : Number.MAX_SAFE_INTEGER));
@@ -569,11 +758,25 @@ export function addedSlotOutcomes(d: Pick<GymDraft, 'added'>): SlotOutcome[] {
     .filter((a) => !a.skipped && !a.notSetUp && firstDone(a) !== null)
     .map((a, i) => ({ id: a.id, at: firstDone(a)!, i }))
     .sort((x, y) => x.at - y.at || x.i - y.i);
-  const order = new Map(done.map((x, k) => [x.id, k + 1]));
+  const order = new Map(done.map((x, k) => [x.id, orderFrom + k + 1]));
   return all.map((a): SlotOutcome => {
     const n = order.get(a.id);
     if (n !== undefined) return { exerciseId: a.id, added: true, outcome: 'done', order: n };
     return { exerciseId: a.id, added: true, outcome: 'skipped', reason: a.notSetUp ? 'equipment_missing' : (a.skipReason ?? 'other') };
+  });
+}
+
+/**
+ * A plan session's `slots` (training-plans.md §5): one per plan lift, `order` its 1-based place in the
+ * day, never `added`. Done as itself: `done`; as another lift: `swapped`; else `skipped` with the
+ * reason given, `equipment_missing` when the gym can't do it, or `other` when left undone.
+ */
+export function planSlotOutcomes(plan: PlanSessionDraft): SlotOutcome[] {
+  return plan.lifts.map((l, i): SlotOutcome => {
+    const done = !l.skipped && !l.notSetUp && l.sets.some((s) => s.done && !s.warmup);
+    if (done && l.doneAs) return { exerciseId: l.exerciseId, outcome: 'swapped', reason: 'preference', order: i + 1 };
+    if (done) return { exerciseId: l.exerciseId, outcome: 'done', order: i + 1 };
+    return { exerciseId: l.exerciseId, outcome: 'skipped', reason: l.notSetUp ? 'equipment_missing' : (l.skipReason ?? 'other') };
   });
 }
 
@@ -628,8 +831,9 @@ export function toSessionInput(d: GymDraft, now: number, opts: { effort: boolean
     const x = d.exercises[slot];
     push(slot, x.exercise && x.exercise !== slot ? x.exercise : null, x, true);
   }
+  for (const l of livePlanLifts(d)) push(l.exerciseId, l.doneAs ?? null, l, false);
   for (const a of liveAdded(d)) push(a.id, null, a, false);
-  const slots = addedSlotOutcomes(d);
+  const slots = d.plan ? [...planSlotOutcomes(d.plan), ...addedSlotOutcomes(d, d.plan.lifts.length)] : addedSlotOutcomes(d);
   const cardio: WorkoutSessionInput['cardio'] = [];
   for (const kind of ['warmup', 'finisher'] as const) {
     const t = d[kind];
@@ -643,12 +847,13 @@ export function toSessionInput(d: GymDraft, now: number, opts: { effort: boolean
     startedAt: d.startedAt,
     endedAt: new Date(now).toISOString(),
     sequenceNo: d.sequenceNo,
-    planWeek: weekOf(d.sequenceNo).planWeek,
+    planWeek: d.planWeek ?? weekOf(d.sequenceNo).planWeek,
     sets: capSets(sets),
     cardio,
     notes: notes === '' ? null : notes.slice(0, 500),
     ...(d.gymId ? { gymId: d.gymId } : {}),
     ...(slots.length > 0 ? { slots } : {}),
+    ...(d.plan ? { planId: d.plan.planId, planDay: d.plan.planDay, planRevision: d.plan.planRevision, planWeekNo: d.plan.planWeekNo } : {}),
     ...(opts.effort && d.effort !== null ? { effort: d.effort } : {}),
   };
 }

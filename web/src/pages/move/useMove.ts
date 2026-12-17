@@ -7,8 +7,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isCatalogLift, type WeightUnit } from '@nokaru/shared/gym';
 import type { ActivitySession, Gym, KeptLift, WorkoutSession } from '@nokaru/shared/schemas';
 import { useAppConfig, useLoadState, useMe, useRows, useSession, uuid } from '../../data/store';
-import { clearDraft, createDraft, loadDraft, saveDraft, type GymDraft } from './draft';
-import { lastUsedBySlot, lastWeights, nextSequenceNo, pickGym, type GymRow, type SessionRow } from './rules';
+import { nextPlanDay } from '@nokaru/shared/gym/plans';
+import { usePlans } from '../../data/plans/mockApi';
+import type { TrainingPlan } from '../../data/plans/contract';
+import { clearDraft, createDraft, createPlanDraft, loadDraft, saveDraft, type GymDraft } from './draft';
+import { lastUsedBySlot, lastWeights, nextSequenceNo, pickGym, planSessionNumbering, planSessionsDone, type GymRow, type SessionRow } from './rules';
 
 export type KeptRow = KeptLift & { documentId: string; updatedAt: string };
 export type ActivityRow = ActivitySession & { documentId: string; updatedAt: string };
@@ -30,12 +33,20 @@ export function useMoveData() {
   const userId = me?.user?.documentId ?? null;
   const nextSeq = useMemo(() => nextSequenceNo(sessions, config.gymRepeats === true), [sessions, config.gymRepeats]);
   const defaultGym = useMemo(() => pickGym(gyms, sessions), [gyms, sessions]);
+  // training-plans.md §7: the active custom plan runs from the next Start, once the server has the session fields.
+  const plans = usePlans();
+  const activePlan: TrainingPlan | null = config.trainingPlans === true ? ((plans.data ?? []).find((p) => p.active && !p.deletedAt) ?? null) : null;
+  const planNext = useMemo(() => {
+    if (!activePlan) return null;
+    const n = planSessionsDone(sessions, activePlan.documentId);
+    return { ...nextPlanDay(activePlan, n), n, ...planSessionNumbering(sessions) };
+  }, [activePlan, sessions]);
   /** Kept lifts a session appends, oldest kept first; catalogue ids only (keptLifts.ts liveKeptLifts). */
   const kept = useMemo(
     () => (liftLibrary ? [...keptRows].filter((r) => isCatalogLift(r.exerciseId)).sort((a, b) => (a.addedAt < b.addedAt ? -1 : a.addedAt > b.addedAt ? 1 : 0)) : []),
     [keptRows, liftLibrary],
   );
-  return { sessions, gyms, keptRows, kept, activities, me, config, today, load, liftLibrary, effortOn, defaultUnit, userId, nextSeq, defaultGym };
+  return { sessions, gyms, keptRows, kept, activities, me, config, today, load, liftLibrary, effortOn, defaultUnit, userId, nextSeq, defaultGym, activePlan, planNext };
 }
 
 export type MoveData = ReturnType<typeof useMoveData>;
@@ -43,6 +54,23 @@ export type MoveData = ReturnType<typeof useMoveData>;
 /** The next session as Start would build it, for a gym (in memory: preview.ts previewPlan). */
 export function buildDraft(m: MoveData, gym: GymRow | null, clientId: string): GymDraft {
   const gymId = gym?.documentId ?? null;
+  if (m.activePlan && m.planNext) {
+    return createPlanDraft({
+      clientId,
+      sequenceNo: m.planNext.sequenceNo,
+      planWeek: m.planNext.planWeek,
+      localDate: m.today,
+      now: Date.now(),
+      gym,
+      last: lastWeights(m.sessions, gymId),
+      kept: m.kept.map((k) => k.exerciseId),
+      defaultUnit: m.defaultUnit,
+      plan: m.activePlan,
+      day: m.planNext.day,
+      week: m.planNext.week,
+      beyondPlan: m.planNext.beyondPlan,
+    });
+  }
   return createDraft({
     clientId,
     sequenceNo: m.nextSeq,

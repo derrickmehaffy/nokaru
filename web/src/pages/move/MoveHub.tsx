@@ -11,7 +11,7 @@ import { formatTime, relativeDay } from '../../data/dates';
 import { Button, ButtonLink, ConfirmButton, Empty, Loading, Select, useToast } from '../../ui/kit';
 import { PageHead } from '../../ui/parts';
 import { ACTIVITY_LABEL, copy, fmt, setsWord } from './copy';
-import { doneSetCount, isSlot, planWeekOf, setWeight, slotOrder, type GymDraft } from './draft';
+import { doneSetCount, isSlot, PLAN_KEY_PREFIX, planLiftOf, planWeekOf, prescription, setWeight, slotOrder, type GymDraft } from './draft';
 import { ActivityPanel } from './ActivityPanel';
 import { formatWeight, isStrength, sessionsNewestFirst, type GymRow } from './rules';
 import { buildDraft, useGymDraft, useMoveData, type MoveData } from './useMove';
@@ -80,7 +80,7 @@ function InProgress({ draft, onResume, onDiscard }: { draft: GymDraft; onResume:
     <section className="card mv-hero" aria-labelledby="mv-ip-h">
       <p className="t-section">In progress</p>
       <h2 id="mv-ip-h" className="t-headline">
-        Week {planWeekOf(draft)} · Session {draft.sequenceNo}
+        {draft.plan ? `${draft.plan.planName} · ${draft.plan.dayName}` : `Week ${planWeekOf(draft)} · Session ${draft.sequenceNo}`}
       </h2>
       <p className="muted">
         {draft.gymName ?? 'No gym set'} · started {formatTime(draft.startedAt)} · <span className="num">{done}</span> working {setsWord(done)} done
@@ -100,18 +100,33 @@ function InProgress({ draft, onResume, onDiscard }: { draft: GymDraft; onResume:
 function NextSession({ m, gym, onGym, onStart }: { m: MoveData; gym: GymRow | null; onGym: (id: string | null) => void; onStart: () => void }) {
   const preview = useMemo(() => buildDraft(m, gym, 'preview'), [m, gym]);
   const plates = gym ? (gym.plates ?? null) : undefined;
-  const keys = [...slotOrder(preview), ...(preview.added ?? []).map((a) => a.id)];
+  const planKeys = (preview.plan?.lifts ?? []).map((l) => PLAN_KEY_PREFIX + l.key);
+  const keys = [...(preview.plan ? planKeys : slotOrder(preview)), ...(preview.added ?? []).map((a) => a.id)];
   const live = m.gyms.filter((x) => !(x as { deletedAt?: string | null }).deletedAt);
   const emptyGym = gym && Object.keys(gym.equipment ?? {}).length === 0;
   return (
     <section className="card mv-hero" aria-labelledby="mv-next-h">
       <p className="t-section">Next session</p>
-      <h2 id="mv-next-h" className="t-headline">
-        {fmt('move.next.card', { w: planWeekOf(preview) })}
-      </h2>
-      <p className="muted">
-        Session {preview.sequenceNo} · about 50 min · {gym ? `at ${gym.name}` : 'no gym set'}
-      </p>
+      {preview.plan ? (
+        <>
+          <h2 id="mv-next-h" className="t-headline">
+            {preview.plan.dayName}
+          </h2>
+          <p className="muted">
+            {preview.plan.planName} · week {preview.plan.planWeekNo}
+            {preview.plan.beyondPlan ? ' (its last week, again)' : ''} · {gym ? `at ${gym.name}` : 'no gym set'}
+          </p>
+        </>
+      ) : (
+        <>
+          <h2 id="mv-next-h" className="t-headline">
+            {fmt('move.next.card', { w: planWeekOf(preview) })}
+          </h2>
+          <p className="muted">
+            Session {preview.sequenceNo} · about 50 min · {gym ? `at ${gym.name}` : 'no gym set'}
+          </p>
+        </>
+      )}
       {live.length > 1 ? (
         <div className="field mv-gym-pick">
           <label htmlFor="mv-gym">Gym</label>
@@ -144,9 +159,10 @@ function NextSession({ m, gym, onGym, onStart }: { m: MoveData; gym: GymRow | nu
           </thead>
           <tbody>
             {keys.map((k) => {
+              const pl = planLiftOf(preview, k);
               const slot = isSlot(k) ? preview.exercises[k] : null;
-              const a = slot ? null : preview.added!.find((x) => x.id === k)!;
-              const ex = slot ? slot.exercise : k;
+              const a = slot || pl ? null : preview.added!.find((x) => x.id === k)!;
+              const ex = slot ? slot.exercise : pl ? pl.exerciseId : k;
               if (!ex) {
                 return (
                   <tr key={k}>
@@ -156,16 +172,18 @@ function NextSession({ m, gym, onGym, onStart }: { m: MoveData; gym: GymRow | nu
                   </tr>
                 );
               }
-              const x = (slot ?? a)!;
+              const x = (slot ?? pl ?? a)!;
               const first = x.sets.findIndex((s) => !s.warmup);
               const w = first >= 0 ? setWeight(x, first) : 0;
               const basis = weightBasisText(weightBasisOf(ex, plates));
-              const p = setsFor({ planWeek: planWeekOf(preview), exercise: k, lighterWeek: false });
+              const p = pl ? prescription(preview, k) : setsFor({ planWeek: planWeekOf(preview), exercise: k, lighterWeek: false });
+              const reps = pl ? [pl.repMin, pl.repMax] : (liftInfo(ex)?.repRange ?? [10, 12]);
               const warm = x.sets.filter((s) => s.warmup).length;
               return (
                 <tr key={k}>
                   <td>
                     <span className="mv-plan-name">{liftName(ex)}</span>
+                    {pl?.notSetUp ? <span className="chip accent">{fmt('lift.notSetUp', { gym: gym?.name ?? copy['picker.gym.none'] })}</span> : null}
                     {a ? <span className="chip accent">{a.notSetUp ? fmt('lift.notSetUp', { gym: gym?.name ?? copy['picker.gym.none'] }) : copy['lift.added.kept.badge']}</span> : null}
                     {slot && ex !== k ? <span className="t-caption muted mv-block">Instead of {liftName(k)}</span> : null}
                     <span className="t-caption muted mv-block">{liftInfo(ex)?.equipment}</span>
@@ -173,7 +191,7 @@ function NextSession({ m, gym, onGym, onStart }: { m: MoveData; gym: GymRow | nu
                   <td>
                     <span className="num mv-nowrap">
                       {p.requiredSets}
-                      {p.optionalSets ? `–${p.maxSets}` : ''} × {(liftInfo(ex)?.repRange ?? [10, 12]).join('–')}
+                      {p.optionalSets ? `–${p.maxSets}` : ''} × {reps[0] === reps[1] ? reps[0] : reps.join('–')}
                     </span>
                     {warm ? <span className="t-caption muted mv-block">+ {warm} warm-up{warm > 1 ? 's' : ''}</span> : null}
                   </td>

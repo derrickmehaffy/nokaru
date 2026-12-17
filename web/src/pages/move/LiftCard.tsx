@@ -15,8 +15,10 @@ import {
   chooseVariant,
   editSetReps,
   editSetWeight,
+  exerciseOf,
   exOf,
   isSlot,
+  planLiftOf,
   planWeekOf,
   prescription,
   removeLastSet,
@@ -36,9 +38,11 @@ export type Update = (f: (d: GymDraft) => GymDraft) => void;
 /** "2 sets · 10–12 reps · stop with 2–3 left" (copy lift.target). */
 export function targetLine(d: GymDraft, key: string): string {
   const p = prescription(d, key);
-  const ex = (isSlot(key) ? d.exercises[key].exercise : key) ?? key;
-  const [lo, hi] = liftInfo(ex)?.repRange ?? [10, 12];
-  const rir = EXERCISE_LIBRARY.program.volumeRamp[planWeekOf(d) <= 1 ? 0 : 1].rir.replace('-', '–');
+  const ex = exerciseOf(d, key) ?? key;
+  const pl = planLiftOf(d, key);
+  const [lo, hi] = pl ? [pl.repMin, pl.repMax] : (liftInfo(ex)?.repRange ?? [10, 12]);
+  const week = d.plan ? d.plan.planWeekNo : planWeekOf(d);
+  const rir = EXERCISE_LIBRARY.program.volumeRamp[week <= 1 ? 0 : 1].rir.replace('-', '–');
   const sets = p.optionalSets > 0 ? `${p.requiredSets}–${p.maxSets}` : String(p.requiredSets);
   return fmt('lift.target', { sets, setsWord: setsWord(p.maxSets), lo, hi, rir });
 }
@@ -149,8 +153,10 @@ export function LiftCard({
 }) {
   const x = exOf(d, k)!;
   const slot = isSlot(k) ? (d.exercises[k] as SlotDraft) : null;
-  const added = slot ? null : (x as AddedLift);
-  const exercise = slot ? slot.exercise! : k;
+  const pl = planLiftOf(d, k);
+  const added = slot || pl ? null : (x as AddedLift);
+  const exercise = slot ? slot.exercise! : pl ? (pl.doneAs ?? pl.exerciseId) : k;
+  const range = pl ? { min: pl.repMin, max: pl.repMax } : undefined;
   const info = liftInfo(exercise);
   const name = liftName(exercise);
   const p = prescription(d, k);
@@ -162,7 +168,7 @@ export function LiftCard({
   const canAdd = working.length < MAX_SETS_PER_LIFT;
   const lastSet = x.sets[x.sets.length - 1];
   const canRemove = lastSet && !lastSet.warmup && !lastSet.done && lastSet.setIndex > p.requiredSets;
-  const plannedFor = slot && slot.exercise !== k ? `Instead of ${liftName(k)}` : null;
+  const plannedFor = slot && slot.exercise !== k ? `Instead of ${liftName(k)}` : pl?.doneAs ? `Instead of ${liftName(pl.exerciseId)}` : null;
   const headingId = `lift-${k}`;
 
   return (
@@ -177,6 +183,7 @@ export function LiftCard({
             {targetLine(d, k)}
             {plannedFor ? ` · ${plannedFor}` : ''}
           </p>
+          {pl?.note ? <p className="mv-lift-note muted">{pl.note}</p> : null}
         </div>
         <div className="mv-lift-tags">
           {added ? <span className="chip accent">{added.kept ? copy['lift.added.kept.badge'] : copy['lift.added.badge']}</span> : null}
@@ -185,7 +192,7 @@ export function LiftCard({
           </span>
         </div>
       </header>
-      <p className="mv-lift-today">{todayLine(last[exercise], exercise)}</p>
+      <p className="mv-lift-today">{pl?.progression === 'none' && last[exercise] ? copy['lift.today.noHint'] : todayLine(last[exercise], exercise, range)}</p>
       {lastLine(last[exercise]) ? <p className="mv-lift-last muted">{lastLine(last[exercise])}</p> : null}
 
       <ol className="mv-sets" aria-label={`${name} sets`}>
@@ -268,7 +275,7 @@ export function LiftCard({
       </ol>
 
       <div className="mv-lift-foot">
-        <Button icon="plus" disabled={!canAdd} onClick={() => update((dd) => withEx(dd, k, (e2) => addWorkingSet(e2, info?.repRange[0] ?? 10)))}>
+        <Button icon="plus" disabled={!canAdd} onClick={() => update((dd) => withEx(dd, k, (e2) => addWorkingSet(e2, pl ? pl.repMin : (info?.repRange[0] ?? 10))))}>
           Add a set
         </Button>
         {canRemove ? (
