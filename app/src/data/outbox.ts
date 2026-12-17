@@ -40,6 +40,7 @@ import { userRecipes } from '../features/recipes/mine/schema';
 import { sleepNights } from '../features/health/sleep/schema';
 import { bodyMeasurements } from '../features/progress/body/schema';
 import { keptLifts } from '../features/gym/keptLiftsSchema';
+import { trainingPlans } from '../features/gym/trainingPlansSchema';
 import { validateInput } from './inputValidators';
 import { bumpOutbox } from '../state/syncStatus';
 import {
@@ -71,6 +72,7 @@ export const PUSH_ENTITIES: readonly PushEntity[] = [
   'sleep_nights',
   'body_measurements',
   'kept_lifts',
+  'training_plans',
 ];
 
 export const ENTITY_TABLES = {
@@ -89,6 +91,7 @@ export const ENTITY_TABLES = {
   sleep_nights: sleepNights,
   body_measurements: bodyMeasurements,
   kept_lifts: keptLifts,
+  training_plans: trainingPlans,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];
 

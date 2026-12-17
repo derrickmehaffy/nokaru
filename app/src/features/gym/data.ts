@@ -124,7 +124,7 @@ export function listSessions(db: Db, limit = 3): WorkoutSessionRow[] {
 }
 
 /** A strength session: at least one DONE working (non-warm-up) set (gym vectors, A1). */
-const strengthWhere = and(
+export const strengthWhere = and(
   isNull(workoutSessions.deletedAt),
   sql`exists (select 1 from json_each(${workoutSessions.sets}) where coalesce(json_extract(value, '$.warmup'), 0) = 0 and json_extract(value, '$.done') = 1)`,
 );
@@ -138,14 +138,14 @@ const strengthWhere = and(
  * devices that both logged session N offline simply continue from N + 1.
  *
  * With the server's `gymRepeats` (gym-repeats.md §2), only plan sessions count (shared
- * highestPlanSequenceNo): a repeat or routine session never advances the plan, even if one were
- * ever numbered above the plan. Without it, phase 1's rule: every strength session counts, and a
+ * highestPlanSequenceNo): a repeat, routine or custom-plan session (training-plans.md §5) never
+ * advances the built-in plan, even if one were ever numbered above the plan. Without it, phase 1's rule: every strength session counts, and a
  * repeat (which reuses the highest number) gives the same answer.
  */
 export function nextSequenceNo(db: Db): number {
   if (serverHasGymRepeats()) {
     const rows = db
-      .select({ sequenceNo: workoutSessions.sequenceNo, repeatOf: workoutSessions.repeatOf, routineId: workoutSessions.routineId })
+      .select({ sequenceNo: workoutSessions.sequenceNo, repeatOf: workoutSessions.repeatOf, routineId: workoutSessions.routineId, planId: workoutSessions.planId })
       .from(workoutSessions)
       .where(strengthWhere)
       .all();
