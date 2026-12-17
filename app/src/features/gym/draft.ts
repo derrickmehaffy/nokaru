@@ -7,6 +7,7 @@ import Storage from 'expo-sqlite/kv-store';
 
 import { isoWithOffset } from '@/data/clock';
 import {
+  MAX_SETS_PER_LIFT,
   PRESETS,
   SLOTS,
   exerciseLoad,
@@ -155,6 +156,8 @@ export function tickSet(sets: DraftSet[], index: number, at: number, shown: numb
  */
 export function addWorkingSet(x: SlotDraft, reps: number): SlotDraft {
   const working = x.sets.filter((s) => !s.warmup);
+  // The lift's ceiling holds here too, so a double tap on Add a set can't pass it (Security on #809)
+  if (working.length >= MAX_SETS_PER_LIFT) return x;
   const above = working[working.length - 1];
   const own = above?.adjusted && typeof above.weight === 'number' ? { weight: above.weight, adjusted: true as const } : {};
   return { ...x, sets: [...x.sets, { setIndex: working.length + 1, warmup: false, reps, done: false, ...own }] };
@@ -1324,7 +1327,6 @@ export function sanitizeWeightText(raw: string): { text: string; capped: boolean
   return { text, capped };
 }
 
-/** Working sets shown but not ticked done, in slots done this session (skipped ones don't count). */
 /** Every set the session would save (its done-or-possible plan slots and its added lifts). */
 export function sessionSetCount(draft: GymDraft): number {
   let n = 0;
@@ -1333,6 +1335,7 @@ export function sessionSetCount(draft: GymDraft): number {
   return n;
 }
 
+/** Working sets shown but not ticked done, in slots done this session (skipped ones don't count). */
 export function setsLeft(draft: GymDraft): number {
   let n = 0;
   for (const slot of possibleSlots(draft)) {
