@@ -4,7 +4,7 @@
  * plan and day name here is synthetic.
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -263,6 +263,8 @@ describe('the plan, read-only', () => {
     await fireEvent.press(screen.getByTestId('plan-week-next'));
     expect(screen.getByTestId('plan-week')).toHaveTextContent(/^Week 4 of 4/);
     expect(screen.getByTestId('plan-lighter')).toHaveTextContent('Lighter week: one set fewer on each lift, no optional sets');
+    // Under the week row, never in it: the ‹ › buttons don't move on a lighter week (QA 2 on #854)
+    expect(within(screen.getByTestId('plan-stepper')).queryByTestId('plan-lighter')).toBeNull();
     expect(detail('a1')).toHaveTextContent(/2 sets · 8–12 reps/);
     expect(detail('a2')).toHaveTextContent(/3 sets · 10 reps/);
     expect(screen.getByTestId('plan-week-next')).toBeDisabled();

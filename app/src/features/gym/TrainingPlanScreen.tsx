@@ -71,18 +71,20 @@ function PlanView({ plan, position }: { plan: RunnablePlan; position: { dayIndex
         </View>
       ) : null}
 
-      <View style={[styles.stepper, { backgroundColor: t.surface }]}>
+      {/* The lighter-week line sits under the row, never in it: the ‹ › buttons stay where the thumb
+          left them from week to week (QA 2 on #854: the line pushed them ~90 px down) */}
+      <View testID="plan-stepper" style={[styles.stepper, { backgroundColor: t.surface }]}>
         <StepButton icon="chevron_left" label={copy['plans.week.prev']} testID="plan-week-prev" disabled={week <= 1} onPress={() => setWeek((w) => Math.max(1, w - 1))} />
         <View style={styles.weekText} accessible accessibilityLiveRegion="polite" testID="plan-week">
           <Text style={[body, { color: t.text, fontFamily: fonts.body600, textAlign: 'center' }]}>{fmt('plans.week', { week, weeks: plan.weeks })}</Text>
-          {lighter ? (
-            <Text testID="plan-lighter" style={[caption, { color: t.muted, textAlign: 'center' }]}>
-              {copy['plans.lighter']}
-            </Text>
-          ) : null}
         </View>
         <StepButton icon="chevron_right" label={copy['plans.week.next']} testID="plan-week-next" disabled={week >= plan.weeks} onPress={() => setWeek((w) => Math.min(plan.weeks, w + 1))} />
       </View>
+      {lighter ? (
+        <Text testID="plan-lighter" accessibilityLiveRegion="polite" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>
+          {copy['plans.lighter']}
+        </Text>
+      ) : null}
 
       {plan.days.map((day, i) => (
         <View key={day.key} testID={`plan-day-${i}`} style={[styles.card, { backgroundColor: t.surface }]}>
