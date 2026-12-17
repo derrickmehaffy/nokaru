@@ -114,10 +114,10 @@ export function WeekGrid({ plan }: { plan: PlanShape }) {
                   </th>
                   {weeks.map((w) => {
                     const s = setsInWeek(plan, l, w);
-                    const changed = s.required !== l.sets || s.optional !== l.optionalSets;
+                    const changed = s.requiredSets !== l.sets || s.optionalSets !== l.optionalSets;
                     return (
                       <td key={w} className={`r${plan.lighterWeeks.includes(w) ? ' lighter' : ''}${changed ? ' changed' : ''}`}>
-                        {cell(s.required, s.optional)}
+                        {cell(s.requiredSets, s.optionalSets)}
                       </td>
                     );
                   })}
@@ -174,7 +174,7 @@ export function WeekList({ plan }: { plan: PlanShape }) {
                       <li key={l.key}>
                         <span className="main-col">{liftName(l.exerciseId)}</span>
                         <span className="figure">
-                          {setsText(s.required, s.optional)} × {repsText(l)}
+                          {setsText(s.requiredSets, s.optionalSets)} × {repsText(l)}
                         </span>
                       </li>
                     );

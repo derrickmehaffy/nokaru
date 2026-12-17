@@ -105,8 +105,8 @@ export function weekTotals(p: PlanShape): { week: number; required: number; opti
     for (const d of p.days)
       for (const l of d.lifts) {
         const s = setsInWeek(p, l, week);
-        required += s.required;
-        optional += s.optional;
+        required += s.requiredSets;
+        optional += s.optionalSets;
       }
     return { week, required, optional, lighter: p.lighterWeeks.includes(week) };
   });
@@ -116,7 +116,7 @@ export function dayTotals(p: PlanShape, day: PlanDay, week: number): { required:
   return day.lifts.reduce(
     (acc, l) => {
       const s = setsInWeek(p, l, week);
-      return { required: acc.required + s.required, optional: acc.optional + s.optional };
+      return { required: acc.required + s.requiredSets, optional: acc.optional + s.optionalSets };
     },
     { required: 0, optional: 0 },
   );

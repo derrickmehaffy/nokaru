@@ -163,7 +163,7 @@ export function setsInWeek(
   lift: Pick<PlanLift, 'sets' | 'optionalSets' | 'byWeek'>,
   week: number,
   opts: { lighter?: boolean } = {},
-): { required: number; optional: number } {
+): { requiredSets: number; optionalSets: number; maxSets: number } {
   const w = plan.weeks ? Math.min(week, plan.weeks) : week;
   const own = [...(lift.byWeek ?? [])].sort((a, b) => a.fromWeek - b.fromWeek).filter((x) => x.fromWeek <= w).at(-1);
   let required: number;
@@ -182,14 +182,14 @@ export function setsInWeek(
     required = Math.max(1, required - 1);
     optional = 0;
   }
-  return { required, optional };
+  return { requiredSets: required, optionalSets: optional, maxSets: required + optional };
 }
 
 /** The day's sets in a week, warm-ups included (one per `warmup: true` lift): the day cap counts this. */
 export const daySetsInWeek = (plan: Pick<TrainingPlanInput, 'weekSets' | 'lighterWeeks'> & { weeks?: number }, day: Pick<PlanDay, 'lifts'>, week: number): number =>
   day.lifts.reduce((n, l) => {
     const s = setsInWeek(plan, l, week);
-    return n + s.required + s.optional + (l.warmup ? 1 : 0);
+    return n + s.requiredSets + s.optionalSets + (l.warmup ? 1 : 0);
   }, 0);
 
 /**
