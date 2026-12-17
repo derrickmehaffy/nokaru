@@ -1,0 +1,138 @@
+# Web session (the web app at `/web/`)
+
+Status: **draft**, for review by Security, Site and App 1. Nothing is built against it yet.
+
+Owner: Server session. Source: Security's web app review §2 (option B, decided 2026-12-17) and
+`web/docs/server-proposal.md` §3 on `web/app`.
+
+The web app holds its session in an **HttpOnly cookie that the page's scripts can't read**. The
+cookie is a **web session**: a kind of its own, with shorter lifetimes, accepted only from the web
+origin, and refused for the actions only the phone may take. Everything else in
+`auth-endpoints.md` is unchanged: the phone keeps its Bearer token, and the connector's authorize
+page keeps its own cookie.
+
+## 0. Deploy prerequisite (not a server change)
+
+The cookie is set by the API's own host and has to be **same-site** with `https://nokaru.app`, so
+the API must answer on a custom domain under `nokaru.app` (for example `api.nokaru.app`). From a
+`*.strapiapp.com` host the cookie would be cross-site, and browsers drop it. Until that domain
+exists, `/web/` can't deploy; the server change itself is safe to ship before it.
+
+## 1. Web origins
+
+- **`WEB_ORIGINS` = `['https://nokaru.app']`**, a constant in `server/src/lib/site.ts` next to
+  `SITE_ORIGIN`. It's not an environment variable: there's nothing to switch on at deploy.
+- A web origin is trusted **only** for the routes in §3 and §5. It doesn't join `TRUSTED_ORIGINS`,
+  so it gets no say over the phone's or the connector page's cookies.
+- **CORS:** the web origins are allowed with credentials, and `X-Nokaru-Web` joins the allowed
+  request headers. `set-auth-token` is **not** exposed to a web origin.
+
+## 2. The session
+
+- **Kind.** Every session gets a server-set `kind`: `app` (the default, as today), `connector`
+  (signed in on the connector's authorize page) or `web`. It's stored on the session row, set when
+  the session is created, never changed, and never taken from the request body or a header the
+  client chooses.
+- **A session is `web` when** it's created by a sign-in route of §3 whose request `Origin` is
+  exactly one of `WEB_ORIGINS`. No other way makes one.
+- **Lifetimes, enforced by the server on every request:**
+  - **12 hours idle:** `lastActiveAt` (written at most every 5 minutes) older than 12 h ends it;
+  - **7 days at most** from `createdAt`, whatever the use.
+
+  An ended web session is revoked (its row deleted) and answers 401, and its cookie is cleared.
+- **Listed in the app** (`GET /api/me/sessions`) with `kind: 'web'` and `device` as
+  `Web · <browser>` (for example `Web · Firefox on Linux`). It can be revoked from the app like any
+  other. The list gains `kind` for every item.
+
+## 3. Signing in and out from the web
+
+The web calls the same Better Auth routes as the phone, from a web origin:
+
+| Route | From a web origin |
+|---|---|
+| `POST /api/auth/sign-in/email` | allowed: creates a `web` session, or the two-step challenge |
+| `POST /api/auth/two-factor/verify-totp`, `…/verify-backup-code` | allowed: completes a web sign-in started from a web origin; the session is `web` |
+| `POST /api/auth/sign-in/email-otp` | **not allowed** (403): the web signs in with a password |
+| `POST /api/auth/sign-out` | allowed: revokes the web session and clears the cookie (§4) |
+| `GET /api/auth/get-session` | allowed: answers the web session |
+| any other `/api/auth/*` | **403 `WEB_NOT_ALLOWED`** |
+
+- **The answer of a web sign-in** sets the web cookie (§4) and **no** other session cookie, and has
+  no `set-auth-token` header and no `token` in the body. Nothing the page's scripts can read
+  carries the session.
+- **Two-step** applies exactly as on the phone (`twoFactorRedirect`, then a verify route). The
+  challenge cookie is the one the phone flow already uses; it's short-lived and can't act as a
+  session. Rate limits and lockout are unchanged.
+
+## 4. The cookie
+
+- **Name `__Host-nokaru.web`**: `Secure; HttpOnly; SameSite=Lax; Path=/`, no `Domain`, so it's
+  host-only and the `__Host-` prefix makes the browser refuse any other form. (`__Host-` requires
+  `Path=/`; the server reads it only under `/api`.) Its value is the session token, signed.
+- **Max-Age** is the time left to the 7-day limit. The 12-hour idle limit is the server's, not the
+  cookie's.
+- It's a name nothing else reads: Better Auth's own routes, the connector's authorize and consent
+  pages, and the phone never see it as a session.
+- **Sign-out** (`POST /api/auth/sign-out` with the web cookie) deletes the session row and answers
+  `Set-Cookie: __Host-nokaru.web=; Max-Age=0; …`. A web cookie for a session that's already gone
+  answers 200 and clears it too, so the web can always finish signing out.
+
+## 5. Which credential counts, and CSRF
+
+On the content API (the end-users strategy), in this order:
+
+1. **The web cookie and a Bearer token together:** if they're for **different** sessions, 400
+   `SESSION_MISMATCH`, whatever the route. For the same session, the Bearer decides, as today.
+2. **The web cookie** counts only if its session is `web`, live (§2) and the request passes CSRF:
+   - **writes** (`POST`, `PUT`, `PATCH`, `DELETE`): `X-Nokaru-Web: 1` **and** an `Origin` exactly
+     in `WEB_ORIGINS`. A missing or `null` `Origin`, another origin, or no header: 403
+     `ORIGIN_NOT_TRUSTED`. (Strapi parses form bodies, so the header is what stops a cross-site
+     form.)
+   - **reads:** with an `Origin`, it must be in `WEB_ORIGINS`, or 403 `ORIGIN_NOT_TRUSTED`.
+3. **Better Auth's own session cookie** (the connector's authorize-page cookie) from a web origin:
+   **403 `ORIGIN_NOT_TRUSTED`**, so that cookie never acts for `/web/`. Its other rules are
+   unchanged.
+
+## 6. App-only actions: refused for a web session
+
+These answer **403 `WEB_NOT_ALLOWED`** to a web session, on the server, whatever the web shows:
+
+- **Account:** password, email, two-step (enable, disable, backup codes), profile changes through
+  `update-user`, and `DELETE /api/me` (account deletion).
+- **Sessions:** `GET /api/me/sessions`, `DELETE /api/me/sessions/:id`,
+  `POST /api/me/sessions/revoke-others`, and Better Auth's own session routes. (Signing itself out
+  is §3.)
+- **Claude access:** every `/api/me/connected-apps*` route and `PUT /api/me/mcp-sharing`. The
+  connector's authorize and consent pages read only Better Auth's own cookie, so a web session can
+  never approve a connector grant.
+- **Data export,** once it exists.
+
+What a web session **may** do: every per-user content route the phone uses (meals, gym, plans,
+weights and the rest), app-config, and `GET /api/auth/get-session`. "Recent changes by Claude" and
+its undo stay allowed: they're the user's data.
+
+## 7. Tests (with the server PR)
+
+Each item above, through the HTTP API:
+- a sign-in from `https://nokaru.app` makes a `web` session: the cookie set as in §4, no
+  `set-auth-token`, no token in the body, no Better Auth session cookie; from no `Origin` it's
+  `app`;
+- two-step from the web: the challenge, then verify, gives a `web` session;
+- the 12-hour idle and 7-day limits (time moved in the test), each answering 401 and clearing the
+  cookie;
+- CSRF: a write without the header, with a `null`, missing or other `Origin`, and a
+  `form-urlencoded` POST with the cookie and no header: each 403; a read with another `Origin`: 403;
+- the web cookie with a Bearer for another session: 400 `SESSION_MISMATCH`;
+- Better Auth's own session cookie from `https://nokaru.app` on a content write: 403;
+- every route of §6 with a web session: 403 `WEB_NOT_ALLOWED`; the connector's consent with only
+  the web cookie doesn't see a signed-in user;
+- sign-out revokes the row and clears the cookie; a second sign-out still answers 200;
+- `GET /api/me/sessions` from the phone lists the web session as `kind: 'web'`, `Web · <browser>`,
+  and revoking it there ends it;
+- CORS: a preflight from `https://nokaru.app` with `X-Nokaru-Web` passes; `set-auth-token` isn't
+  exposed.
+
+## 8. For the app (App 1)
+
+The sessions screen may show `kind`: `web` as "Web · <browser>". Nothing else changes for the
+phone, and no flag is needed: an older app ignores the field.
