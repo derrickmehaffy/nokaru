@@ -180,6 +180,12 @@ export const TrainingPlanInput = PlanFields.superRefine((plan, ctx) => {
 });
 export type TrainingPlanInput = z.input<typeof TrainingPlanInput>;
 export const TrainingPlanPatch = PlanFields.omit({ clientId: true }).partial();
+/**
+ * The plan's fields as one plain object schema, with no whole-plan rules: what the server's input
+ * check takes (its update is `.partial()`, which a refined schema can't do), running `planIssues`
+ * itself on a create and on a PUT merged with the stored row.
+ */
+export const TrainingPlanFieldsSchema = PlanFields;
 
 /** A stored plan, as the server answers it. */
 export const TrainingPlan = PlanFields.extend({
