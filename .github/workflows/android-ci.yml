@@ -101,7 +101,10 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: npm test -- --ci
+      # 15 s a test, not Jest's 5 s: on this job's cold transform cache a suite's first render through
+      # expo-router can take ~7 s (barcodeResult on #828, activity importCard on #831). Warm, they take
+      # well under a second; the required Node jobs keep the default.
+      - run: npm test -- --ci --testTimeout=15000
 
   # The native Expo modules' JVM unit tests (app/modules/*/android/src/test), e.g. the rest
   # countdown's notification spec. They need an Android Gradle build, so: npm ci, a prebuild and
