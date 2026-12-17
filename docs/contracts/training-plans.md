@@ -47,7 +47,7 @@ Shared: `server/src/shared/gym/plans.ts` exports `TrainingPlanInput`, `TrainingP
 | `templateId` | string ≤ 64, or null | must be a `PLAN_TEMPLATES` id when `source: template`, else null |
 | `weeks` | int 1–24 | |
 | `days` | 1–7 `PlanDay` | in the order they're done; one pass is one week |
-| `weekdays` | null, or one int 0–6 per day | 0 = Sunday … 6 = Saturday (`Date.getDay`); a suggestion only |
+| `weekdays` | null, or one int 0–6 per day (at most 7) | 0 = Sunday … 6 = Saturday (`Date.getDay`); a suggestion only |
 | `lighterWeeks` | int[], unique, each 1–`weeks` | at most 24; scheduled lighter weeks (§2a) |
 | `weekSets` | `{ fromWeek 1–24, setsDelta −3…3 }[]` | at most 24, `fromWeek` unique; how it applies is §2a |
 | `active` | boolean | at most one live active plan per owner (§3) |
@@ -60,8 +60,11 @@ Shared: `server/src/shared/gym/plans.ts` exports `TrainingPlanInput`, `TrainingP
 - `lifts` 1–14 `PlanLift`;
 - `warmupMin` 0–30 and `finisherMin` 0–60;
 - **the day cap:** in **every** week 1–`weeks`, after §2a, the day's required plus optional sets,
-  plus one warm-up set per lift with `warmup: true`, are at most `MAX_SETS` (60). Validation
-  computes every week; past it the plan is 400 with the issue on `days[i]`.
+  plus its warm-up rows at most, are at most `MAX_SETS` (60). The phone gives a lift up to two
+  warm-up rows (warm-up 1 and the ramp, app `warmupSync.ts`): to every `warmup: true` lift, and to
+  the first lift started whatever its flag. So the cap counts 2 per flagged lift, plus 2 when any
+  lift isn't flagged (QA 3 on #833). Validation computes every week; past it the plan is 400 with
+  the issue on `days[i]`.
 
 **`PlanLift`:**
 - `key` (`^[a-z0-9-]{1,16}$`), unique in the plan and kept across edits;

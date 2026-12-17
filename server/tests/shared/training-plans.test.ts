@@ -8,6 +8,7 @@ import {
   DEFAULT_REP_RANGE,
   MAX_SETS,
   PLAN_TEMPLATES,
+  PLAN_WARMUP_SETS,
   SLOTS,
   TrainingPlanInput,
   TrainingPlanPatch,
@@ -125,16 +126,27 @@ describe('TrainingPlanInput (§2)', () => {
   });
 
   it('the day cap counts every week after weekSets, warm-ups included: fine in week 1, refused when a later week passes 60', () => {
-    // 10 lifts of 4 + 1 optional and a warm-up: 60 in week 1; +1 required from week 3 makes 70
-    const ids = [...SLOTS, 'goblet-squat', 'db-row', 'db-bench', 'leg-extension'];
+    // 8 lifts of 4 + 1 optional and two warm-up rows each: 40 + 16 = 56 in week 1; +1 required from week 3 makes 64
+    const ids = [...SLOTS, 'goblet-squat', 'db-row'];
     const lifts = ids.map((exerciseId, i) => lift({ key: `l${i}`, exerciseId, sets: 4, optionalSets: 1, warmup: true }));
     const day = { key: 'a', name: 'Big', lifts, warmupMin: 0, finisherMin: 0 };
     expect(issues(plan({ days: [day] }))).toEqual([]);
     expect(issues(plan({ days: [day], weekSets: [{ fromWeek: 3, setsDelta: 1 }] }))).toContain('days.0');
-    // Without the warm-ups the same day fits with the delta
+    // Without the flags the same day fits with the delta: 48 sets, plus two for the first lift started
     const cold = { ...day, lifts: lifts.map((l) => ({ ...l, warmup: false })) };
     expect(issues(plan({ days: [cold], weekSets: [{ fromWeek: 3, setsDelta: 1 }] }))).toEqual([]);
     expect(MAX_SETS).toBe(60);
+    expect(PLAN_WARMUP_SETS).toBe(2);
+  });
+
+  it('a day with no warm-up flag still counts the first lift’s two warm-up rows (QA 3 on #833)', () => {
+    const ids = [...SLOTS, 'goblet-squat', 'db-row', 'db-bench', 'leg-extension', 'db-curl', 'barbell-deadlift'];
+    // 12 lifts of 5: exactly 60 sets, and the phone warms up the first lift started: 62
+    const lifts = ids.map((exerciseId, i) => lift({ key: `l${i}`, exerciseId, sets: 5, optionalSets: 0, warmup: false }));
+    expect(issues(plan({ days: [{ key: 'a', name: 'X', lifts, warmupMin: 0, finisherMin: 0 }] }))).toContain('days.0');
+    // 58 sets and the two: 60 fits
+    lifts[0].sets = 3;
+    expect(issues(plan({ days: [{ key: 'a', name: 'X', lifts, warmupMin: 0, finisherMin: 0 }] }))).toEqual([]);
   });
 
   it('errors name the field, never the value', () => {
@@ -142,6 +154,17 @@ describe('TrainingPlanInput (§2)', () => {
     const parsed = TrainingPlanInput.safeParse(plan({ name: secret }));
     expect(parsed.success).toBe(false);
     expect(JSON.stringify(parsed.error?.issues)).not.toContain('with-a-value');
+  });
+
+  it('a create fills in the defaults; TrainingPlanPatch fills in nothing (a rename stays a rename, QA 3 on #833)', () => {
+    const { lighterWeeks: _l, weekSets: _w, active: _a, ...bare } = plan();
+    expect(TrainingPlanInput.parse(bare)).toMatchObject({ lighterWeeks: [], weekSets: [], active: false });
+    expect(Object.keys(TrainingPlanPatch.parse({ name: 'New name' }))).toEqual(['name']);
+    expect(TrainingPlanPatch.parse({ weeks: 6, active: true })).toEqual({ weeks: 6, active: true });
+  });
+
+  it('weekdays is at most one per possible day, so a patch parsed alone is bounded (Security on #833)', () => {
+    expect(TrainingPlanPatch.safeParse({ weekdays: [0, 1, 2, 3, 4, 5, 6, 0] }).success).toBe(false);
   });
 
   it('TrainingPlanPatch has no clientId and every field optional; planIssues runs on a merged plan', () => {
