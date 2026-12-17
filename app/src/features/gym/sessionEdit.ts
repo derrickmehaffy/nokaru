@@ -19,6 +19,7 @@ import { exerciseLoad, MAX_SETS, SLOTS } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { enqueue } from '@/data/outbox';
+import { serverHasSetsPrecondition } from '@/features/appConfig/appConfig';
 import { notifySessionsChanged } from './data';
 import { exerciseInfo, liftName } from './library';
 import { MAX_WEIGHT } from './plan';
@@ -48,6 +49,12 @@ export interface SessionEdit {
   removed: string[];
   /** Added sets so far (for their keys). */
   added: number;
+  /**
+   * The server's revision of the sets the edit opened on (the row's `setsRev`), sent with the save
+   * as `ifSetsRev` so a save on sets that changed since is refused, not written over them (gym.md
+   * workout-sessions). Null: the phone hasn't read one (an older server): the save goes without.
+   */
+  baseSetsRev?: number | null;
 }
 
 /** A lift in the edit: its sets in setIndex order (warm-ups and working sets as saved). */
@@ -66,7 +73,7 @@ const variantOf = (s: Pick<WorkoutSet, 'exerciseId' | 'swapId'>) => s.swapId ?? 
 const defaultRepsOf = (variant: string) => exerciseInfo(variant)?.repRange[0] ?? 10;
 
 /** The edit of a saved session's sets, nothing changed yet. */
-export function startEdit(row: Pick<WorkoutSessionRow, 'sets'>): SessionEdit {
+export function startEdit(row: Pick<WorkoutSessionRow, 'sets'> & Partial<Pick<WorkoutSessionRow, 'setsRev'>>): SessionEdit {
   const saved = row.sets ?? [];
   const orig: Record<string, WorkoutSet> = {};
   const sets = saved.map((s, i): EditSet => {
@@ -86,7 +93,7 @@ export function startEdit(row: Pick<WorkoutSessionRow, 'sets'>): SessionEdit {
       warmup: s.warmup,
     };
   });
-  return { sets, orig, removed: [], added: 0 };
+  return { sets, orig, removed: [], added: 0, baseSetsRev: row.setsRev ?? null };
 }
 
 /** The lifts in program order (then any this app doesn't know), as the review lists them. */
@@ -259,7 +266,11 @@ export async function saveSessionEdit(db: Db, clientId: string, edit: SessionEdi
   const row = sessionById(db, clientId);
   if (!row?.endedAt || !editChanged(edit)) return false;
   const sets = editedSets(edit, row.sets ?? [], row.endedAt);
-  await enqueue(db, { entity: 'workout_sessions', clientId: row.clientId, op: 'update', payload: { sets } });
+  // The precondition (gym.md workout-sessions `setsRev`): only to a server that checks it, for a
+  // session it already has, and with a revision this phone read. Without it: the last save wins.
+  const base = edit.baseSetsRev;
+  const ifSetsRev = serverHasSetsPrecondition() && row.documentId && typeof base === 'number' ? { ifSetsRev: base } : {};
+  await enqueue(db, { entity: 'workout_sessions', clientId: row.clientId, op: 'update', payload: { sets, ...ifSetsRev } });
   // Move's summary and the gym day's "last time" read sessions on this signal (saveSession sends it too)
   notifySessionsChanged();
   return true;
