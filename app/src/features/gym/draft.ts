@@ -1084,12 +1084,8 @@ export function createRepeatDraft(args: {
       ex[slot] = { exercise: null, status: 'allBusy', weightText: '', unit: 'lb', sets: [], skippedForSession: true };
       continue;
     }
-    // A lift-library swap (barbell bench for chest press; QA 2 on 1.9.2) comes back while today's gym
-    // can do it: selectExercise only knows the slot's own candidates. A lift behind the safeties
-    // gate needs the gym's rack marked as catching the bar (the rack question's Yes is kept on the
-    // gym), else the usual pick, as before.
-    const library = pick !== slot && isCatalogLift(pick) && !candidatesFor(slot).some((c) => c.id === pick) && canDo(equipment, pick);
-    const sel: Selection = library ? { exercise: pick, status: 'swap' } : selectExercise({ equipment, slot, busy: [], lastUsed: pick });
+    // A lift-library swap (barbell bench for chest press; QA 2 on 1.9.2) comes back while today's gym can do it
+    const sel = pickFor(equipment, slot, [], pick);
     ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, plan);
   }
   // The slots it did, in program order relative to each other: no order of its own (as a plan
@@ -1182,6 +1178,24 @@ function withRepeatVariants(d: GymDraft, plan: RepeatPlan, last: Record<string, 
   return { ...d, exercises };
 }
 
+/**
+ * selectExercise, keeping a lift-library swap: `lastUsed` a catalogue lift that isn't one of the
+ * slot's own candidates (barbell bench for chest press), which selectExercise doesn't know, stays
+ * while `equipment` can do it and it isn't busy (QA 2 on 1.9.2). A lift behind the safeties gate
+ * needs the rack marked as catching the bar (the rack question's Yes is kept on the gym). Anything
+ * else: selectExercise, as before.
+ */
+function pickFor(equipment: EquipmentProfileValue, slot: SlotId, busy: readonly string[], lastUsed: string | null): Selection {
+  const library =
+    lastUsed !== null &&
+    lastUsed !== slot &&
+    isCatalogLift(lastUsed) &&
+    !candidatesFor(slot).some((c) => c.id === lastUsed) &&
+    !busy.includes(lastUsed) &&
+    canDo(equipment, lastUsed);
+  return library ? { exercise: lastUsed, status: 'swap' } : selectExercise({ equipment, slot, busy: [...busy], lastUsed });
+}
+
 /** Whether a slot has a set ticked done: it then never changes exercise, loses sets or re-picks. */
 export function hasDoneSet(e: Pick<SlotDraft, 'sets'>): boolean {
   return e.sets.some((s) => s.done);
@@ -1202,7 +1216,8 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
     const cur = d.exercises[slot];
     if (cur.skippedForSession) continue;
     if (hasDoneSet(cur)) continue;
-    const sel = selectExercise({ equipment: d.equipment, slot, busy: d.busy, lastUsed: cur.exercise });
+    // The current pick stays while still possible, a lift-library swap included (pickFor)
+    const sel = pickFor(d.equipment, slot, d.busy, cur.exercise);
     if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
     if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
     ex[slot] = slotFor(slot, sel, planWeek, opts.last ?? {}, d.holdIncrease, d.repeat, d.lighter === true);
@@ -1252,7 +1267,9 @@ export function changeGym(
       continue;
     }
     const lastUsed = d.repeat ? (d.repeat.picks[slot] ?? null) : (a.lastUsed[slot] ?? null);
-    const sel = selectExercise({ equipment, slot, busy: [], lastUsed });
+    // A repeat's lift-library swap is re-checked at the new gym as at the start (pickFor); a plan
+    // session's last-used picks at that gym go through selectExercise, as createDraft does.
+    const sel = d.repeat ? pickFor(equipment, slot, [], lastUsed) : selectExercise({ equipment, slot, busy: [], lastUsed });
     if (sel.exercise === null || sel.exercise !== cur.exercise) {
       ex[slot] = slotFor(slot, sel, planWeek, a.last, d.holdIncrease, d.repeat, d.lighter === true);
       continue;
