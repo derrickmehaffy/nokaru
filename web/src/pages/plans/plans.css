@@ -658,9 +658,16 @@ table.pl-grid tbody tr:hover th.pl-grid-lift {
 }
 .pl-ramp li {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 8px;
   align-items: center;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+/* The sets choice gets its own full-width line, so "1 set fewer" never gets cut off. */
+.pl-ramp li > .input {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 .pl-inline {
   display: flex;
