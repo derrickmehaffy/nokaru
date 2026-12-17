@@ -536,11 +536,13 @@ describe('the tools (§5, §6, §8)', () => {
     expect(last.say).toContain('That was the last set of lying leg curl. Next: chest press, 2 sets of 10 at 25 pounds.');
     expect(last.current).toMatchObject({ exerciseId: 'chest-press', setIndex: 4 });
 
-    // The variant on the lift after: "Next:" names it, and do_later moves the slot's key
+    // The variant on the lift after: "Next:" names it, and do_later moves the slot's key. A new user
+    // each time: replacing a session refuses its pending commands, and the next answer says so
+    const u2 = await seedUser('Vic Varianttwo');
+    const g2 = await issueGym(u2);
     await put(
-      u,
+      u2,
       snap({
-        sessionClientId: randomUUID(),
         current: { exerciseId: 'chest-press', setIndex: 4, warmup: false, setNo: 1, setsInExercise: 2, reps: 10, weight: 25 },
         next: { exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', sets: 2, reps: 8, weight: 60 },
         queue: [ref('chest-press', 4), ref('chest-press', 5), ref('seated-leg-curl', 1), ref('seated-leg-curl', 2)],
@@ -550,19 +552,21 @@ describe('the tools (§5, §6, §8)', () => {
         ],
       })
     ).expect(200);
-    const later = await said(g.raw, 'do_later', { clientId: randomUUID() });
+    const later = await said(g2.raw, 'do_later', { clientId: randomUUID() });
     expect(later.say).toBe('Moved chest press to later. Next: lying leg curl, 2 sets of 8 at 60 pounds.');
     expect(later.current).toMatchObject({ exerciseId: 'seated-leg-curl', variant: 'lying-leg-curl', setIndex: 1 });
-    const again = await said(g.raw, 'do_later', { clientId: randomUUID() });
+    const again = await said(g2.raw, 'do_later', { clientId: randomUUID() });
     expect(again.say).toBe('Moved lying leg curl to later. Next: chest press, 2 sets of 10 at 25 pounds.');
 
     // A variant equal to exerciseId says the lift as before; "user" or free text is 400
-    await put(u, snap({ sessionClientId: randomUUID(), current: { ...snap().current, variant: 'leg-press' } })).expect(200);
-    const same = await said(g.raw, 'workout_status');
+    const u3 = await seedUser('Vic Variantthree');
+    const g3 = await issueGym(u3);
+    await put(u3, snap({ current: { ...snap().current, variant: 'leg-press' } })).expect(200);
+    const same = await said(g3.raw, 'workout_status');
     expect(same.say).toBe('Leg press, set 1 of 3: 8 at 60 pounds.');
     expect(same.current).not.toHaveProperty('variant');
     for (const bad of ['user', 'Lying leg curl']) {
-      await put(u, snap({ sessionClientId: randomUUID(), current: { ...snap().current, variant: bad } })).expect(400);
+      await put(u3, snap({ current: { ...snap().current, variant: bad } })).expect(400);
     }
   });
 
