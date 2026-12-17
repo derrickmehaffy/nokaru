@@ -232,6 +232,36 @@ describe('races, with only the database lock (both lock copies off)', () => {
     expect(await liveCount(u)).toBe(MAX_PLANS);
   });
 
+  it('two parallel one-field PUTs never store a plan neither would pass alone (QA 3 on #838)', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      const u = await fresh();
+      // weeks 8, lighter week 4: { weeks: 5 } passes alone, and so does { lighterWeeks: [7] }; together they don't
+      const id = (await create(u, input({ weeks: 8, lighterWeeks: [4] }))).body.data.documentId;
+      const answers = await Promise.all([put(u, id, { weeks: 5 }), put(u, id, { lighterWeeks: [7] })]);
+      expect(answers.filter((r) => r.status === 200).length).toBeGreaterThanOrEqual(1);
+      const stored = await row(id);
+      expect((stored.lighterWeeks as number[]).every((w) => w <= (stored.weeks as number))).toBe(true);
+    }
+  });
+
+  it('the rules run again under the lock: a write past validate-input that breaks the merged plan is refused', async () => {
+    const u = await fresh();
+    const id = (await create(u, input({ weeks: 8, lighterWeeks: [4] }))).body.data.documentId;
+    // As if a parallel PUT had already shortened the plan between validate-input's read and the lock
+    await getStrapi().db.query(PLAN).update({ where: { documentId: id }, data: { weeks: 5 } });
+    await expect(getStrapi().documents(PLAN as never).update({ documentId: id, data: { lighterWeeks: [7] } } as never)).rejects.toMatchObject({ details: { issues: [expect.objectContaining({ path: ['lighterWeeks', 0] })] } });
+    expect((await row(id)).lighterWeeks).toEqual([4]);
+  });
+
+  it('a tombstone always goes through, even for a stored plan the rules would refuse', async () => {
+    const u = await fresh();
+    const id = (await create(u, input())).body.data.documentId;
+    // Written past the API: weeks under its lighter week
+    await getStrapi().db.query(PLAN).update({ where: { documentId: id }, data: { weeks: 2, lighterWeeks: [6] } });
+    expect((await put(u, id, { name: 'Renamed' })).status).toBe(400);
+    expect((await put(u, id, { deletedAt: new Date().toISOString() })).status).toBe(200);
+  });
+
   it('parallel activations, including a create with active: true, leave exactly one active', async () => {
     const u = await fresh();
     const ids = [];

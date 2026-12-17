@@ -8,7 +8,7 @@ import { PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
-import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasPushupRung } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
 import { parseAreaTable, parseLevels, type AreaRow, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
@@ -159,7 +159,8 @@ const ChangeSchema = z.object({
   // 'recipe': the user's own recipe, added, edited or deleted by Claude (mcp-recipes.md §4), only with ?include=recipes
   // 'water': a drink logged by log_water (mcp-write.md req. 22), only when the app asks (?include=water)
   // 'pushup_rung': the push-up surface set by Claude (profile.md pushupRung), only with ?include=pushup_rung
-  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung']),
+  // 'workout_set': a past session's set added, changed or removed (mcp-past-sets.md §4), only with ?include=workout_sets
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
@@ -179,6 +180,17 @@ const ChangeSchema = z.object({
     .nullable()
     .optional()
     .catch(undefined),
+  /**
+   * Past-set items only (mcp-past-sets.md §4): what was done to which set. Ids only, no numbers:
+   * `exerciseId` the stored set's own (the slot, or an added lift's id), `setIndex` the set's own
+   * after an add or update and its old one for a remove. Null on rows from before the server kept it
+   * (the row then reads as a generic past-workout change); a malformed value reads as null too.
+   */
+  pastSet: z
+    .object({ action: z.enum(['add', 'update', 'remove']), exerciseId: z.string().min(1).max(64), setIndex: z.number().int().min(0).max(59), warmup: z.boolean() })
+    .nullable()
+    .optional()
+    .catch(null),
 });
 export type ClaudeChange = z.infer<typeof ChangeSchema>;
 /** The server's page size cap (requirement 22). */
@@ -199,6 +211,8 @@ export async function fetchClaudeChanges(before?: string): Promise<{ changes: Cl
     ...(serverHasMcpWater() ? ['water'] : []),
     // The push-up surface Claude set (profile.md pushupRung): only asked for while the server has it
     ...(serverHasPushupRung() ? ['pushup_rung'] : []),
+    // Past-session set edits (mcp-past-sets.md §4): only while the server lists and undoes them
+    ...(serverHasPastSetChanges() ? ['workout_sets'] : []),
   ].join(',');
   const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
