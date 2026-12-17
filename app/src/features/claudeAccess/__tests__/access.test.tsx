@@ -172,7 +172,7 @@ beforeEach(() => {
       const table = server.table!;
       let next: Levels = { ...cur };
       if (body!.preset === 'read_only' || body!.preset === 'read_write_all') {
-        for (const r of table) if (!r.health) next[r.id] = body!.preset === 'read_only' ? (r.highest === 'none' ? 'none' : 'read') : r.presetHighest;
+        for (const r of table) if (!r.health) next[r.id] = body!.preset === 'read_only' ? (RANK[r.presetHighest] < RANK.read ? r.presetHighest : 'read') : r.presetHighest;
       }
       for (const [k, l] of Object.entries((body!.areas ?? {}) as Levels)) {
         const r = table.find((x) => x.id === k);
@@ -308,6 +308,32 @@ describe('Settings › Claude access, one connector', () => {
     await fireEvent.press(screen.getByTestId('claude-option-read_only'));
     await waitFor(() => expect(patches()).toEqual([{ areas: { meals: 'read', weights: 'read', gym: 'read' }, preset: 'read_only' }]));
     expect(screen.queryByTestId('claude-raise-confirm')).toBeNull();
+  });
+
+  it('My foods (mcp-food-tools.md §1): asked for with include=foods, off by default, never raised by a preset, raised only by hand', async () => {
+    const FOODS: AreaRow = { id: 'foods', label: 'My foods', highest: 'write', presetHighest: 'none', health: false, readLine: 'See your foods.', writeLine: 'Add and change your foods.' };
+    server.table = [...TABLE, FOODS];
+    server.apps = [app('g1', START)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-area-foods')).toBeOnTheScreen();
+    expect(server.calls[0]).toMatchObject({ method: 'GET', path: '/api/me/connected-apps', search: '?include=foods' });
+    expect(checked('claude-area-foods-none')).toBe(true);
+    await fireEvent.press(screen.getByTestId('claude-option-read_write_all'));
+    const confirm = await screen.findByTestId('claude-raise-confirm');
+    expect(within(confirm).queryByTestId('claude-raise-foods')).toBeNull();
+    await fireEvent.press(screen.getByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]!.areas).not.toHaveProperty('foods');
+    await waitFor(() => expect(checked('claude-option-read_write_all')).toBe(true));
+    expect(checked('claude-area-foods-none')).toBe(true);
+    await fireEvent.press(screen.getByTestId('claude-area-foods-read'));
+    expect(screen.getByTestId('claude-raise-foods')).toHaveTextContent('See your foods.', { exact: false });
+    await fireEvent.press(await screen.findByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches().at(-1)).toEqual({ areas: { foods: 'read' } }));
+    expect(server.calls.filter((c) => c.method === 'PATCH').every((c) => c.search === '?include=foods')).toBe(true);
+    await waitFor(() => expect(checked('claude-area-foods-read')).toBe(true));
+    // Set by hand, the levels no longer match a preset
+    expect(checked('claude-option-read_write_all')).toBe(false);
   });
 
   it('a new area in the server table gets its toggle, off, with no app release', async () => {
