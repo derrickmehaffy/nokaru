@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 
 import { purgeTombstones } from '../src/lib/account-data';
 import { sweepGymCutoff } from '../src/lib/mcp-one-connector';
+import { halveTwoDumbbellWeights } from '../src/lib/dumbbell-halving';
 import { sweepExpiredLeftovers } from '../src/lib/leftovers';
 import { purgeChanges } from '../src/lib/mcp-changes';
 import { purgeLive } from '../src/lib/mcp-live';
@@ -23,6 +24,8 @@ import { purgeAttempts } from '../src/lib/shared-attempts';
  *   window, hourly (SEC-065, lib/rate-limit-purge.ts).
  * - sweepGymCutoff: past the gym connector's cutoff, its grants are ended with a `cutoff` history row
  *   (mcp-one-connector.md §7); a token check ends one on its own too.
+ * - halveTwoDumbbellWeights: 1.9.1's one-time halving of two-dumbbell sets logged as a total
+ *   (lib/dumbbell-halving.ts), hourly in case the server booted before its cutoff; a no-op once done.
  * - sweepExpiredLeftovers: every owner's expired leftovers are tombstoned (meal-finetune.md §G);
  *   each owner's reads sweep their own as well.
  */
@@ -34,6 +37,13 @@ export default {
       strapi.log.info(`[cron] purged ${total} tombstones older than 90 days`);
     },
     options: { rule: '17 3 * * *', tz: 'UTC' },
+  },
+  // 1.9.1: the one-time dumbbell halving, if the server booted before its cutoff (a no-op once done)
+  halveTwoDumbbellWeights: {
+    task: async ({ strapi }: { strapi: Core.Strapi }) => {
+      await halveTwoDumbbellWeights(strapi);
+    },
+    options: { rule: '41 * * * *', tz: 'UTC' },
   },
   sweepGymCutoff: {
     task: async ({ strapi }: { strapi: Core.Strapi }) => {

@@ -2174,15 +2174,19 @@ function GymDay({
           {menuWarmups.flatMap((idx, k) => {
             const n = k + 1;
             const two = menuWarmups.length > 1;
+            // At the lift's ceiling, a warm-up can't become one more working set (Security on #811)
+            const full = draft.exercises[warmupMenuFor].sets.filter((s) => !s.warmup).length >= MAX_SETS_PER_LIFT;
             return [
-              <MenuItem
-                key={`working-${n}`}
-                testID={`warmup-working-${warmupMenuFor}-${n}`}
-                icon="fitness_center"
-                text={two ? fmt('warmups.more.working.n', { n }) : copy['warmups.more.working']}
-                hint={copy['warmups.more.working.hint']}
-                onPress={() => warmupAction(warmupMenuFor, idx, 'working')}
-              />,
+              full ? null : (
+                <MenuItem
+                  key={`working-${n}`}
+                  testID={`warmup-working-${warmupMenuFor}-${n}`}
+                  icon="fitness_center"
+                  text={two ? fmt('warmups.more.working.n', { n }) : copy['warmups.more.working']}
+                  hint={copy['warmups.more.working.hint']}
+                  onPress={() => warmupAction(warmupMenuFor, idx, 'working')}
+                />
+              ),
               <MenuItem
                 key={`remove-${n}`}
                 testID={`warmup-remove-${warmupMenuFor}-${n}`}
