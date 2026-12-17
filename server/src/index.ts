@@ -18,6 +18,7 @@ import { nokaruTools } from './mcp-tools';
 import { needsLine, toolAreaOff } from './lib/mcp-tool-areas';
 import { ONE_CONNECTOR_WORDING, startingLevels } from './lib/mcp-areas';
 import { cutOffGymGrant, gymCutoffPassed, migrateToOneConnector } from './lib/mcp-one-connector';
+import { halveTwoDumbbellWeights } from './lib/dumbbell-halving';
 import { assertEmailConfig } from './lib/email-config';
 import { aiFakeOn, assertAiFakeAllowed, installAiFake } from './lib/ai-fake';
 import { assertOffFakeAllowed, offFakeOn } from './lib/off-fake';
@@ -126,6 +127,8 @@ export default {
     await ensureRoles(strapi);
     // mcp-one-connector.md §7: once per database, main grants' gym is lowered (never raised)
     await migrateToOneConnector(strapi);
+    // 1.9.1: once per database, past its cutoff, two-dumbbell sets logged as a total are halved
+    await halveTwoDumbbellWeights(strapi);
     await seedRecipes(strapi);
     await applyIngredientRenames(strapi);
     // Local development only (NODE_ENV, SEED_DEV_ADMIN and a local database all required)
