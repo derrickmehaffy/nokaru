@@ -22,6 +22,7 @@ import { exerciseInfo, liftInfo, type SlotId } from './library';
 import { activeSlot, parseWeight, possibleSlots, slotOrder, type DraftSet, type GymDraft, type SlotDraft } from './draft';
 import type { PlateSetup } from './plates';
 import { warmupPlan, type WarmupPlan } from './warmup';
+import { emptyBarWeight } from './weightBasis';
 import type { WarmupMode } from './warmupSetting';
 
 /** The first lift actually started (see above), or null when nothing is left to start. */
@@ -83,7 +84,7 @@ export function syncWarmups(
     // A warm-up removed or made a working set (⋯): the lift's rows stay as the user left them.
     if (x.exercise === null || x.warmupsFixed) continue;
     const wants = opts.mode === 'auto' && (exerciseInfo(slot)?.warmupSet === true || slot === first);
-    const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, opts.platesOf?.(slot) ?? null) : [];
+    const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, opts.platesOf?.(slot) ?? null, emptyBarWeight(x.exercise, x.unit)) : [];
     const sets = reconcileWarmups(x.sets, plan);
     if (sets === x.sets) continue;
     exercises ??= { ...d.exercises };
@@ -95,7 +96,7 @@ export function syncWarmups(
   for (const [i, x] of (d.added ?? []).entries()) {
     if (x.warmupsFixed) continue;
     const wants = opts.mode === 'auto' && liftInfo(x.id)?.warmupSet === true;
-    const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, null) : [];
+    const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, null, emptyBarWeight(x.id, x.unit)) : [];
     const sets = reconcileWarmups(x.sets, plan);
     if (sets === x.sets) continue;
     added ??= [...d.added!];

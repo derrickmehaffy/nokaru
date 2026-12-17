@@ -215,9 +215,14 @@ describe('Equipment editor', () => {
       await fireEvent.press(box(l));
     }
     expect(screen.getAllByTestId(/^attr-/).map((n) => n.props.testID)).toEqual(['attr-calf-raise', 'attr-rack', 'attr-kettlebells']);
-    // Not sure about safeties is No, so barbell squats and presses stay off until someone says so
+    // A new rack's safeties are Not sure (unset), shown picked (QA 2 on 1.9.1); No and Yes aren't
     const rack = screen.getByTestId('attr-rack');
-    expect(within(rack).getByRole('radio', { name: 'No' }).props.accessibilityState).toMatchObject({ checked: true });
+    const checked = (name: string) => within(rack).getByRole('radio', { name }).props.accessibilityState.checked;
+    expect([checked('Yes'), checked('No'), checked('Not sure')]).toEqual([false, false, true]);
+    await fireEvent.press(within(rack).getByRole('radio', { name: 'No' }));
+    expect([checked('Yes'), checked('No'), checked('Not sure')]).toEqual([false, true, false]);
+    await fireEvent.press(within(rack).getByRole('radio', { name: 'Not sure' }));
+    expect([checked('Yes'), checked('No'), checked('Not sure')]).toEqual([false, false, true]);
     await fireEvent.press(within(rack).getByRole('radio', { name: 'Yes' }));
     expect(within(screen.getByTestId('attr-kettlebells')).getByText('35 lb')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Heavier, Heaviest kettlebell' }));

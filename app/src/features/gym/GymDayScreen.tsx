@@ -146,7 +146,7 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
+import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
@@ -1003,7 +1003,7 @@ function GymDay({
   }, [draft, warmMode, gymPlates, saved, update]);
   // A warm-up's weight as shown and saved: its own, else the suggestion (plates included).
   const warmupWeightOf = (slot: SlotId, s: DraftSet) =>
-    warmupSetWeight(s, parseWeight(draft.exercises[slot].weightText), draft.exercises[slot].unit, platesSetupOf(slot));
+    warmupSetWeight(s, parseWeight(draft.exercises[slot].weightText), draft.exercises[slot].unit, platesSetupOf(slot), emptyBarWeight(draft.exercises[slot].exercise, draft.exercises[slot].unit));
   // The warm-up sheet: which lift's which warm-up (by its step, so the row is found again after edits).
   const [warmupFor, setWarmupFor] = useState<{ slot: SlotId; step: 1 | 2 } | null>(null);
   const warmupButton = useRef<ComponentRef<typeof View>>(null);
@@ -1947,7 +1947,7 @@ function GymDay({
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
           patchExercise(cardEx.slot, (x) => {
-            const nextW = stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT);
+            const nextW = stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT, emptyBarWeight(x.exercise, x.unit));
             return { ...x, weightText: formatWeight(nextW) };
           })
         }
@@ -2033,7 +2033,7 @@ function GymDay({
         suggested={draft.suggested === true}
         onWeightText={(text) => patchAdded(openAdded.id, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
-          patchAdded(openAdded.id, (x) => ({ ...x, weightText: formatWeight(stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT)) }))
+          patchAdded(openAdded.id, (x) => ({ ...x, weightText: formatWeight(stepWeight(parseWeight(x.weightText), dir < 0 ? -1 : 1, x.unit, MAX_WEIGHT, emptyBarWeight(x.id, x.unit))) }))
         }
         onOpenMore={() => setAddedMoreFor(openAdded.id)}
         moreRef={moreButton}
@@ -2044,7 +2044,7 @@ function GymDay({
           }))
         }
         onToggle={(setIdx) => toggleAdded(openAdded.id, setIdx)}
-        warmupWeights={openAdded.sets.map((s) => (s.warmup ? warmupSetWeight(s, parseWeight(openAdded.weightText), openAdded.unit, null) : 0))}
+        warmupWeights={openAdded.sets.map((s) => (s.warmup ? warmupSetWeight(s, parseWeight(openAdded.weightText), openAdded.unit, null, emptyBarWeight(openAdded.id, openAdded.unit)) : 0))}
         setWeights={openAdded.sets.map((_, i) => setWeight(openAdded, i, null))}
         activeTickRef={activeTick}
         onCardLayout={onCardLayout}
@@ -2189,7 +2189,7 @@ function GymDay({
         onStepWeight={(dir) =>
           patchWarmup((s, x) => ({
             ...s,
-            weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)), dir, x.unit, MAX_WEIGHT),
+            weight: stepWeight(warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot), emptyBarWeight(x.exercise, x.unit)), dir, x.unit, MAX_WEIGHT, emptyBarWeight(x.exercise, x.unit)),
           }))
         }
         onTypeWeight={(weight) => patchWarmup((s) => ({ ...s, weight }))}
@@ -2206,7 +2206,7 @@ function GymDay({
           patchWarmup((s, x) => ({
             ...s,
             // Its weight is kept as shown, so a reps change never moves it.
-            weight: warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot)),
+            weight: warmupSetWeight(s, parseWeight(x.weightText), x.unit, platesSetupOf(warmupFor.slot), emptyBarWeight(x.exercise, x.unit)),
             reps: Math.max(0, Math.min(50, s.reps + dir)),
           }))
         }
@@ -2227,7 +2227,7 @@ function GymDay({
         unit={setSlot.unit}
         lift={parseWeight(setSlot.weightText)}
         onStep={(dir) =>
-          patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, stepWeight(setWeight(x, setIdx), dir, x.unit, MAX_WEIGHT)) }))
+          patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, stepWeight(setWeight(x, setIdx), dir, x.unit, MAX_WEIGHT, emptyBarWeight(variantOfSet(x, setIdx), x.unit))) }))
         }
         onType={(weight) => patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetWeight(x.sets, setIdx, weight) }))}
         onUseAfter={
