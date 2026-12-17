@@ -11,7 +11,9 @@ import {
   carryVariantToNext,
   chooseVariant,
   createDraft,
+  createRepeatDraft,
   lastDoneVariant,
+  repeatPlanOf,
   setsLeft,
   slotVariants,
   tickSet,
@@ -180,5 +182,66 @@ describe('saved and synced (the outbox op) and the next session', () => {
     const w = lastWeights(db);
     expect(w['seated-leg-curl']?.weight).toBe(60);
     expect(w['lying-leg-curl']?.weight).toBe(45);
+  });
+});
+
+describe('Do this again with mixed variants (PM after #818)', () => {
+  const ws = (id: string | null, setIndex: number, weight: number) => ({
+    exerciseId: SLOT,
+    ...(id ? { swapId: id } : {}),
+    setIndex,
+    warmup: false,
+    weight,
+    unit: 'lb' as const,
+    reps: 10,
+    done: true,
+  });
+  // Seated 80, lying 60, seated 85: the slot's own sets either side of a lying one
+  const source = { clientId: 'src-1', sequenceNo: 3, localDate: '2026-11-28', sets: [ws(null, 1, 80), ws('lying-leg-curl', 2, 60), ws(null, 3, 85)] };
+  const repeat = (fill: 'next' | 'same', equipment: object = PRESETS['big-box'], lastW: Record<string, LastWeight> = {}) =>
+    createRepeatDraft({ source, fill, clientId: UUID, sequenceNo: 4, localDate: '2026-11-29', now: T, gym: gymRow(equipment), last: lastW });
+  const variantsOf = (d: GymDraft) => working(d.exercises[SLOT]).map((i) => variantOfSet(d.exercises[SLOT], i));
+
+  it('the plan keeps each working set’s variant and weight, only for a slot done as more than one', () => {
+    expect(repeatPlanOf(source, 'same').plan.variants).toEqual({
+      [SLOT]: [
+        { id: SLOT, weight: 80, unit: 'lb' },
+        { id: 'lying-leg-curl', weight: 60, unit: 'lb' },
+        { id: SLOT, weight: 85, unit: 'lb' },
+      ],
+    });
+    const plain = { ...source, sets: [ws(null, 1, 80), ws(null, 2, 85)] };
+    expect(repeatPlanOf(plain, 'same').plan.variants).toBeUndefined();
+  });
+
+  it('each set is done as that variant again, and ticking the lying one doesn’t carry it to the next set', () => {
+    let d = repeat('next', PRESETS['big-box'], { 'lying-leg-curl': last(55) });
+    expect(variantsOf(d)).toEqual([SLOT, 'lying-leg-curl', SLOT]);
+    // Suggest next: the lying set takes its own suggestion
+    expect(d.exercises[SLOT].sets[working(d.exercises[SLOT])[1]].weight).toBeGreaterThan(0);
+    const [a, b] = working(d.exercises[SLOT]);
+    d = tick(d, a, 80);
+    d = tick(d, b, 60);
+    expect(variantsOf(d)).toEqual([SLOT, 'lying-leg-curl', SLOT]);
+    // Saved as the variants done: seated (no swap), lying, seated
+    const input = toSessionInput(d, T);
+    expect(input.sets.filter((s) => s.exerciseId === SLOT && !s.warmup).map((s) => s.swapId ?? null)).toEqual([null, 'lying-leg-curl', null]);
+  });
+
+  it('Same as last time: each set takes its own weight from that session', () => {
+    const d = repeat('same');
+    const x = d.exercises[SLOT];
+    expect(x.weightText).toBe('85');
+    expect(working(x).map((i) => x.sets[i].weight ?? Number(x.weightText))).toEqual([80, 60, 85]);
+    const input = toSessionInput(d, T);
+    expect(input.sets.filter((s) => s.exerciseId === SLOT && !s.warmup).map((s) => s.weight)).toEqual([80, 60, 85]);
+  });
+
+  it('a gym with no lying curl today: every set is seated, with no stray variant', () => {
+    const eq = JSON.parse(JSON.stringify(PRESETS['big-box']));
+    eq['leg-curl'] = { ...eq['leg-curl'], variants: ['seated'] };
+    const d = repeat('next', eq);
+    expect(slotVariants(d, SLOT)).not.toContain('lying-leg-curl');
+    expect(variantsOf(d)).toEqual([SLOT, SLOT, SLOT]);
   });
 });
