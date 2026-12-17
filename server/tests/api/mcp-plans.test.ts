@@ -102,9 +102,24 @@ describe('the plan’s position (§5)', () => {
     const out = okOf(await callTool(g.raw, 'get_gym', {}));
     expect(out.activePlan.nextDay.userDayName).toBe('Upper day');
     expect(out.activePlan.week).toBe(1);
-    // Bob, who has no plan of his own, reads none: Pia's id and a made-up one read the same
+    // Bob, who has no plan of their own, reads none: Pia's id and a made-up one read the same
     const bg = await issueGrant(bob, { gym: 'read' }, BOTH);
     expect(okOf(await callTool(bg.raw, 'get_gym', {})).activePlan).toBeNull();
+  });
+
+  it('a repeat of a plan session (no plan fields) doesn’t move the position', async () => {
+    const { u, g, plan } = await withPlan('Rory Repeat');
+    const first = (await planSession(u, plan.documentId, [doneSet('leg-press', 50, 8)])) as { documentId: string };
+    await planSession(u, plan.documentId, [doneSet('leg-press', 50, 8)], { planId: null, planDay: null, planRevision: null, planWeekNo: null, repeatOf: first.documentId }, 1);
+    expect(okOf(await callTool(g.raw, 'get_gym', {})).activePlan.nextDay.userDayName).toBe('Upper day');
+  });
+
+  it('a tombstoned plan is never read, even if stored active (SEC on #844)', async () => {
+    const { g, plan } = await withPlan('Tess Tombstone');
+    // Past the API, which stores a tombstone inactive: readers must skip it anyway
+    await q(PLAN).update({ where: { documentId: plan.documentId }, data: { deletedAt: new Date(), active: true } });
+    expect(okOf(await callTool(g.raw, 'get_gym', {})).activePlan).toBeNull();
+    expect(okOf(await callTool(g.raw, 'get_next_session', {})).plan ?? null).toBeNull();
   });
 
   it('wraps the days into weeks and stays on the last week past `weeks`', async () => {
@@ -232,5 +247,19 @@ describe('add_lift in a custom-plan session (mcp-voice-control.md §2)', () => {
   it('without customPlan a built-in slot is still refused', async () => {
     const g = await open('Bill Builtin', {});
     expect(await add(g.raw, 'leg-press')).toBe('already_added');
+  });
+});
+
+describe('list_workouts', () => {
+  it('says kind custom for a custom-plan session, and plan for a built-in one', async () => {
+    const { u, plan } = await withPlan('Kit Kinds');
+    await planSession(u, plan.documentId, [doneSet('leg-press', 50, 8)], {}, 2);
+    await planSession(u, plan.documentId, [doneSet('leg-press', 50, 8)], { planId: null, planDay: null, planRevision: null, planWeekNo: null }, 3);
+    const g = await issueGrant(u, { gym: 'read' }, BOTH);
+    const out = okOf(await callTool(g.raw, 'list_workouts', { from: shift(today(), -5), to: today() })) as { sessions: Array<{ date: string; kind: string }> };
+    expect(out.sessions.map((x) => [x.date, x.kind])).toEqual([
+      [shift(today(), -2), 'custom'],
+      [shift(today(), -3), 'plan'],
+    ]);
   });
 });
