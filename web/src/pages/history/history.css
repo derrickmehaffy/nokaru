@@ -1,0 +1,501 @@
+/* History: the day list, calendar, day, gym session and activity pages. */
+
+.hist-main {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.hist-aside {
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+}
+.hist-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.hist-filters .seg {
+  flex-wrap: wrap;
+}
+
+/* the table */
+.hist-table-card {
+  padding: 4px 8px;
+  overflow-x: auto;
+}
+@media (max-width: 1199px) {
+  .hist-table td,
+  .hist-table th {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+  .hist-table .cell-note {
+    display: none;
+  }
+}
+.hist-table th {
+  padding: 4px 8px;
+}
+.hist-table th.r .sort-btn {
+  margin-left: auto;
+}
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+}
+.sort-btn:hover {
+  color: var(--text);
+}
+.sort-mark {
+  display: inline-block;
+  width: 10px;
+}
+.hist-tr {
+  cursor: pointer;
+}
+.hist-tr td {
+  height: 48px;
+}
+.hist-tr.is-off td {
+  color: var(--muted);
+}
+.hist-tr.is-today td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.hist-date {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}
+.hist-date:hover {
+  text-decoration: underline;
+}
+.cell-note {
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+tr.spacer td {
+  padding: 0;
+  border: 0;
+}
+tr.spacer:hover td {
+  background: none !important;
+}
+
+/* phone rows */
+.hist-rows > li {
+  display: block;
+  padding: 0;
+}
+.hist-phone-row {
+  display: grid;
+  gap: 2px;
+  padding: 12px 4px;
+  min-height: 44px;
+}
+.hist-phone-date {
+  color: var(--muted);
+}
+
+/* aside */
+.hist-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.hist-note {
+  margin: 12px 0 0;
+}
+.hist-weeks td,
+.hist-weeks th {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+/* calendar */
+.cal-card {
+  display: grid;
+  gap: 8px;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cal-nav {
+  width: 44px;
+  height: 44px;
+}
+.cal-summary {
+  margin: 0;
+  text-align: center;
+}
+table.cal {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 4px;
+  table-layout: fixed;
+}
+table.cal th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 0;
+}
+table.cal td {
+  padding: 0;
+  vertical-align: top;
+}
+.cal-day {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: start;
+  min-height: 52px;
+  padding: 6px;
+  border-radius: var(--r-sm);
+  background: var(--surface2);
+  color: var(--text);
+  text-decoration: none;
+}
+a.cal-day:hover {
+  background: var(--surface-hi);
+}
+.cal-day.is-today {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.cal-day.is-off {
+  background: transparent;
+  border: 1px dashed var(--border);
+}
+.cal-day.is-future {
+  background: transparent;
+  color: var(--muted);
+}
+.cal-n {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.cal-kcal {
+  font-size: 12px;
+  color: var(--muted);
+  align-self: end;
+}
+.cal-marks {
+  display: flex;
+  gap: 4px;
+  min-height: 8px;
+}
+.cal-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.cal-dot.gym {
+  background: var(--accent);
+}
+.cal-dot.off {
+  background: transparent;
+  border: 1.5px solid var(--muted);
+}
+.legend .cal-dot {
+  margin-right: 6px;
+}
+@media (min-width: 760px) {
+  .cal-day {
+    min-height: 84px;
+    padding: 8px 10px;
+  }
+  .cal-n {
+    font-size: 14px;
+  }
+  .cal-kcal {
+    font-size: 14px;
+  }
+}
+@media (max-width: 420px) {
+  .cal-kcal {
+    display: none;
+  }
+}
+
+/* day, session, activity */
+.day-nav {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 500;
+}
+.back-link:hover {
+  color: var(--text);
+}
+.eyebrow {
+  margin-bottom: -12px;
+}
+.facts {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.facts > div:last-child {
+  border-bottom: 0;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+  text-align: right;
+}
+.facts dd .num {
+  font-size: 17px;
+  font-weight: 600;
+}
+.slot-head {
+  margin: 4px 0 0;
+}
+.meal-row .figure small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.stack {
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+  min-width: 0;
+}
+.hero-kcal {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* the gym session */
+.lift {
+  display: grid;
+  gap: 8px;
+}
+.lift + .lift {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.lift-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lift-head h3 {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.lift-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.sets {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sets > li {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.sets > li:last-child {
+  border-bottom: 0;
+}
+.sets .set-label {
+  color: var(--muted);
+  font-size: 13px;
+}
+.sets .set-text {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.sets .not-done .set-text {
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-weight: 400;
+}
+.sets .set-hr {
+  grid-column: 2 / -1;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chip.pb {
+  color: var(--gold);
+  border: 1px solid currentColor;
+  background: transparent;
+}
+
+/* the sets edit */
+.edit-sets {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.edit-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.edit-set:last-child {
+  border-bottom: 0;
+}
+.edit-set .set-label {
+  width: 64px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.edit-set .stepper input {
+  width: 56px;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.edit-bar {
+  position: sticky;
+  bottom: calc(var(--nav-bottom) + 8px);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+}
+@media (min-width: 600px) {
+  .edit-bar {
+    bottom: 16px;
+  }
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--input-border);
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.chip-btn[aria-pressed='true'] {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.row2 {
+  display: grid;
+  gap: 12px;
+}
+@media (min-width: 520px) {
+  .row2 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.muscle-bars {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.muscle-bars li {
+  display: grid;
+  gap: 4px;
+}
+.muscle-bars .mb-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.muscle-bars .mb-track {
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--track);
+  overflow: hidden;
+}
+.muscle-bars .mb-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--seg3);
+}
+
+.hist-table td .chip {
+  white-space: normal;
+}
