@@ -16,11 +16,12 @@ import { withSharedLock } from './owner-lock';
 const SESSION = 'api::workout-session.workout-session';
 
 /**
- * Sets logged before this instant are halved; later ones already use the new convention. The PM sets
- * it to the 1.9.1 promotion time. While it's null, or still in the future, nothing runs and no marker
- * is written, so the migration runs on the first boot or hourly sweep after it.
+ * Sets logged before this instant are halved; later ones already use the new convention. Set for 1.9.1
+ * (PM, 2026-12-17): no dumbbell set is logged between it and installing 1.9.1. While it's null, or
+ * still in the future, nothing runs and no marker is written, so the migration runs on the first boot
+ * or hourly sweep after it.
  */
-export const DUMBBELL_HALVING_CUTOFF: string | null = null;
+export const DUMBBELL_HALVING_CUTOFF: string | null = '2026-12-17T02:00:00Z';
 
 /** The two-dumbbell lifts (shared/gym/weightBasis.ts): the only sets this halves. */
 const TWO = new Set(TWO_DUMBBELL_LIFTS);
