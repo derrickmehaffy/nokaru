@@ -1817,7 +1817,10 @@ export function chooseVariant(x: SlotDraft, i: number, id: string, last: Record<
   const { variant: _v, weight: _w, adjusted: _a, ...base } = s;
   const isLift = id === x.exercise;
   const earlier = [...x.sets.slice(0, i)].reverse().find((p) => p.done && !p.warmup && (p.variant ?? x.exercise) === id && typeof p.weight === 'number');
-  let next: DraftSet = isLift ? base : { ...base, variant: id };
+  // Back to the lift's own exercise after another variant: said explicitly, or the set would fall
+  // back to the last one used (variantOfSet) and the card and voice would still name that one
+  const explicit = !isLift || (lastDoneVariant(x) ?? x.exercise) !== id;
+  let next: DraftSet = explicit ? { ...base, variant: id } : base;
   if (earlier) next = { ...next, weight: earlier.weight!, adjusted: true };
   else if (!isLift) {
     const w = parseWeight(prefill(last, id, holdIncrease).weightText);

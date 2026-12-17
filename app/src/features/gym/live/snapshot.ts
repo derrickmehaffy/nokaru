@@ -34,6 +34,8 @@ import {
   toggleSetDone,
   updateAdded,
   workingSetLeft,
+  variantOfSet,
+  withCarriedVariant,
   type DraftExercise,
   type DraftSet,
   type GymDraft,
@@ -293,8 +295,30 @@ export const APP_ACCEPTS: LiveSnapshot['accepts'] = [...LIVE_ACCEPTS];
 const platesFor = (platesOf: PlatesOf | undefined, key: LiftKey) => (isSlotKey(key) ? (platesOf?.(key) ?? null) : null);
 
 /** One set's planned values as shown, in the user's unit. */
+/**
+ * A plan slot's lift as voice will log set `row` (mixed variants, owner feedback 2026-12-16): a set
+ * with no variant of its own takes the last one used, with its weight (withCarriedVariant), as a tap
+ * and apply.ts's set_done do. Anything else as it is.
+ */
+export function asLogged(d: GymDraft, key: LiftKey, row: number): DraftExercise {
+  const x = liftOf(d, key)!;
+  return isSlotKey(key) ? withCarriedVariant(x as SlotDraft, row) : x;
+}
+
+/**
+ * The variant voice should name for set `row` (mcp-live-gym.md §2 `variant`): the one the card shows
+ * for it when that isn't the lift the snapshot keys on; absent otherwise (and for a warm-up).
+ */
+export function liveVariant(d: GymDraft, key: LiftKey, row: number): { variant: string } | Record<string, never> {
+  if (!isSlotKey(key)) return {};
+  const x = d.exercises[key];
+  if (!x?.sets[row] || x.sets[row].warmup) return {};
+  const v = variantOfSet(x, row);
+  return v && v !== liftExerciseId(d, key) && v !== 'user' && LiveExerciseId.safeParse(v).success ? { variant: v } : {};
+}
+
 function planned(d: GymDraft, slot: LiftKey, row: number, units: WeightUnit, platesOf?: PlatesOf) {
-  const x = liftOf(d, slot)!;
+  const x = asLogged(d, slot, row);
   const s = x.sets[row];
   return { reps: clampReps(s.reps), weight: clampWeight(convertWeight(setWeight(x, row, platesFor(platesOf, slot)), x.unit, units)) };
 }
@@ -321,6 +345,8 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
     const same = sets.filter((o) => o.warmup === s.warmup);
     current = {
       ...queue[0],
+      // Mixed variants: voice names the variant the card shows (its weight is that set's, planned)
+      ...liveVariant(d, slot, row),
       warmup: s.warmup,
       setNo: Math.min(LIVE_MAX_SETS_PER_EXERCISE, same.indexOf(s) + 1),
       setsInExercise: Math.min(LIVE_MAX_SETS_PER_EXERCISE, Math.max(1, same.length)),
@@ -337,6 +363,7 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
     const head = working[0] ?? rest[0];
     next = {
       exerciseId: liftExerciseId(d, other.slot),
+      ...liveVariant(d, head.slot, head.row),
       sets: Math.min(LIVE_MAX_SETS_PER_EXERCISE, Math.max(1, working.length)),
       ...planned(d, head.slot, head.row, units, platesOf),
     };
@@ -355,8 +382,11 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
     .map((key) => {
       const x = liftOf(d, key)!;
       const a = isSlotKey(key) ? null : d.added!.find((o) => o.id === key)!;
+      // The variant its next working set is done as (mixed variants), when that isn't the lift
+      const upNext = x.sets.findIndex((s) => !s.done && !s.warmup);
       return {
         exerciseId: liftExerciseId(d, key),
+        ...(upNext >= 0 ? liveVariant(d, key, upNext) : {}),
         sets: x.sets.slice(0, LIVE_MAX_SETS_PER_EXERCISE).map((s, row) => ({
           setIndex: liveSetIndex(x.sets, row),
           warmup: s.warmup,

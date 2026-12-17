@@ -84,7 +84,12 @@ describe('a mixed slot', () => {
     expect(d.exercises[SLOT].sets[s2]).toMatchObject({ variant: 'lying-leg-curl', weight: 40 });
     if (s3 !== undefined) {
       d = choose(d, s2, 'seated-leg-curl');
-      expect(d.exercises[SLOT].sets[s2].variant).toBeUndefined();
+      // Back to the lift after lying: it sticks (not the last one used), and saves as the lift
+      expect(variantOfSet(d.exercises[SLOT], s2)).toBe('seated-leg-curl');
+      d = tick(d, s2, 60);
+      const saved = toSessionInput(d, T).sets.filter((x) => x.exerciseId === SLOT && x.done && !x.warmup);
+      expect(saved.map((x) => x.swapId ?? x.exerciseId)).toEqual(['lying-leg-curl', 'seated-leg-curl']);
+      expect(saved[1].swapId).toBeUndefined();
     }
   });
 

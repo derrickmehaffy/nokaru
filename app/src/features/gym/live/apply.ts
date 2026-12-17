@@ -55,7 +55,7 @@ import { platesPerSide } from '../plates';
 import { skipForSession } from '../swap';
 import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
-import { convertWeight, findLiveSet, heldLifts, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
+import { asLogged, convertWeight, findLiveSet, heldLifts, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
 
 export interface ApplyContext {
   /** The app clock now: doneAt is never later. */
@@ -191,7 +191,9 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   const at = findLiveSet(d, c.expectedSet!, heldOf(d, ctx));
   if (!at) return { draft: d, result: refused('changed') };
   const { slot, row } = at;
-  const x = liftOf(d, slot)!;
+  // A plan slot's set with no variant of its own is done as the last one used, at its weight: the
+  // snapshot named and weighed it that way (asLogged), so the spoken set is logged as heard
+  const x = asLogged(d, slot, row);
   const before = x.sets[row];
   if (before.done) return { draft: d, result: refused('already_done') };
   const plates = platesFor(ctx, slot);
