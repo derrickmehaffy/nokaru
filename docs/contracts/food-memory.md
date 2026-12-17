@@ -71,9 +71,12 @@ yogurt cup" gives 160 kcal / 20 g. A remembered "rice", 1 cup, and a new "100g r
 keep correct numbers with no note.
 
 **Who sets what** (App 2 on #857):
-- `memory` and `corrected` are **server-owned**. On a write, a client may echo a row's stored value,
-  and the server keeps it. A value the stored row doesn't have, or a changed one, is dropped (the
-  stored one stands, or none).
+- `corrected` is **server-only** (Security): whatever a request sends, the server keeps the stored
+  row's value, as it keeps `removedItems`. No request can give an item `corrected: true`.
+- `memory` is **server-owned** and **strictly validated** on input (exactly the §4 shape, `from` from
+  the list, a real date, numbers in the item bounds). A client may echo a row's stored value, and
+  the server keeps it. A value the stored row doesn't have, or a changed one, is dropped. `memory`
+  is never a source (§2).
 - `memoryDeclined` is the only one a client sets.
 - **A hand edit of a memory row** (its numbers changed by the user, not by "Use estimate") becomes
   `fixed: 'hand'` as usual and **drops its `memory` note**.
@@ -106,17 +109,22 @@ change.
 
 ## 6. The connector
 
-- **My foods are a source for `log_meal` only when the grant's `foods` area is at `read` or
-  above.** Otherwise that source is skipped, with **no hint that it exists**: no `from: 'food'`,
-  and no different wording.
+- **Each source follows the grant's area for its data** (Security): My foods only with `foods` at
+  `read` or above; usuals only with `meals` at `read` or above (the area saved meals belong to;
+  `log_meal` needs `meals` write, so it always holds there, and the check stays explicit). A source
+  the grant can't read is skipped, with **no hint that it exists**: no `from: 'food'` or
+  `from: 'usual'`, and no different wording.
 - `log_meal`'s answer names the items that used the user's numbers, with `from` and `date` (never
   another entry's text), so Claude can say so. `update_meal` can change them as any edit.
 - **`update_meal` on a one-item entry** that changes `calories` or `proteinG` marks that item
   `fixed: 'hand'` with the new numbers, as the app's edit does. So a correction made through Claude
-  feeds the memory too.
+  feeds the memory too. **Undoing that change** restores the items as they were, the item's previous
+  `fixed` included (the change's snapshot keeps `items`).
 
 ## 7. Privacy
 
+- **Bounded:** one estimate reads at most 2,000 rows in all (the newest first, in the window), and
+  the memory never makes an extra model call.
 - Only the caller's own rows, read owner-first. Nothing is stored apart from the item fields of §4
   (v1 computes the memory on demand: no new type, nothing new to export or delete).
 - Food names and descriptions are never logged, only counts.
@@ -143,4 +151,9 @@ change.
 - the connector: My foods used only with `foods` at `read` or above, and with `foods` at `none` the
   answer and the numbers are as if no My food existed; `update_meal` on a one-item entry sets
   `fixed: 'hand'`, and on a two-item entry doesn't;
-- the near-miss log line holds counts only.
+- the near-miss log line holds counts only;
+- a request sending `corrected: true` on any row never stores it; an invalid `memory` is dropped;
+- usuals as a source on the connector follow the `meals` area; the undo of a Claude `update_meal`
+  restores the item's `fixed`;
+- the read cap: with more rows than the cap in the window, only the newest are read, and no extra
+  model call is made.
