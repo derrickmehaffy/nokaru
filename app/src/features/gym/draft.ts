@@ -29,6 +29,7 @@ import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
+import { emptyBarWeight } from './weightBasis';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
 import { startWeightText } from './progress';
@@ -101,11 +102,16 @@ export function workingSetWeight(s: DraftSet, lift: number): number {
 }
 
 /** Set `index`'s weight, warm-up or working (a warm-up's default is its suggestion, plates included). */
-export function setWeight(x: Pick<SlotDraft, 'sets' | 'weightText' | 'unit'>, index: number, plates: PlateSetup | null = null): number {
+export function setWeight(
+  x: Pick<SlotDraft, 'sets' | 'weightText' | 'unit'> & { exercise?: string | null; id?: string },
+  index: number,
+  plates: PlateSetup | null = null,
+): number {
   const s = x.sets[index];
   if (!s) return 0;
   const lift = parseWeight(x.weightText);
-  return s.warmup ? warmupSetWeight(s, lift, x.unit, plates) : workingSetWeight(s, lift);
+  // The lift: a slot's exercise, or an added lift's id (a warm-up never goes below its empty bar)
+  return s.warmup ? warmupSetWeight(s, lift, x.unit, plates, emptyBarWeight(x.exercise ?? x.id, x.unit)) : workingSetWeight(s, lift);
 }
 
 const clampWeight = (w: number) => (Number.isFinite(w) ? Math.max(0, Math.min(MAX_WEIGHT, Math.round(w * 100) / 100)) : 0);
@@ -792,14 +798,19 @@ function freshSets(slot: SlotId, planWeek: number, working?: number, lighter = f
 
 /**
  * The weight pre-fill for `exercise` from `last` (nearestLast: same gym first, then anywhere):
- * the progression's suggestion (startWeight), the same one the card's hint shows.
+ * the progression's suggestion (startWeight), the same one the card's hint shows. With no history a
+ * barbell lift starts at the empty bar in `unit` (QA 2 on 1.9.1); anything else starts blank.
  */
 export function prefill(
   last: Record<string, LastWeight>,
   exercise: string,
   holdIncrease = false,
+  unit: WeightUnit = 'lb',
 ): { weightText: string; unit: WeightUnit | null } {
-  return startWeightText(last[exercise], exercise, holdIncrease);
+  const w = startWeightText(last[exercise], exercise, holdIncrease);
+  if (w.weightText !== '') return w;
+  const bar = emptyBarWeight(exercise, unit);
+  return bar > 0 ? { weightText: formatWeight(bar), unit } : w;
 }
 
 /**
@@ -1219,7 +1230,7 @@ export function changeGym(
       continue;
     }
     const fill = (from: Record<string, LastWeight>) =>
-      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease);
+      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease, cur.unit);
     const untouched = a.prevLast !== undefined && cur.weightText === fill(a.prevLast).weightText;
     const fresh = fill(a.last);
     ex[slot] = untouched
@@ -1469,7 +1480,7 @@ export function toSessionInput(
         })(),
         setIndex: s.warmup ? w++ : s.setIndex + shift,
         warmup: s.warmup,
-        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, plates) : workingSetWeight(s, weight),
+        weight: s.warmup ? warmupSetWeight(s, weight, d.unit, plates, emptyBarWeight(swapId ?? exerciseId, d.unit)) : workingSetWeight(s, weight),
         unit: d.unit,
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
@@ -1515,9 +1526,9 @@ export function toSessionInput(
  * A warm-up row's weight: its own (adjusted, or what was lifted when ticked), else the suggestion
  * from the lift's weight (a draft from before the ramp has none: it is worked out here).
  */
-export function warmupSetWeight(s: DraftSet, working: number, unit: WeightUnit, plates: PlateSetup | null = null): number {
+export function warmupSetWeight(s: DraftSet, working: number, unit: WeightUnit, plates: PlateSetup | null = null, floor = 0): number {
   if (typeof s.weight === 'number' && Number.isFinite(s.weight)) return Math.max(0, Math.min(MAX_WEIGHT, s.weight));
-  return suggestedWarmupWeight(s.step === 2 ? 2 : 1, working, unit, plates);
+  return suggestedWarmupWeight(s.step === 2 ? 2 : 1, working, unit, plates, floor);
 }
 
 export const PLANNED_MINUTES = { warmup: WARMUP_MINUTES, finisher: FINISHER_MINUTES } as const;
@@ -1902,7 +1913,7 @@ export function chooseVariant(x: SlotDraft, i: number, id: string, last: Record<
   let next: DraftSet = explicit ? { ...base, variant: id } : base;
   if (earlier) next = { ...next, weight: earlier.weight!, adjusted: true };
   else if (!isLift) {
-    const w = parseWeight(prefill(last, id, holdIncrease).weightText);
+    const w = parseWeight(prefill(last, id, holdIncrease, x.unit).weightText);
     if (w > 0) next = { ...next, weight: w, adjusted: true };
   }
   return { ...x, sets: x.sets.map((p, j) => (j === i ? next : p)) };

@@ -55,8 +55,12 @@ describe('equipment model', () => {
     expect(setAttr({}, 'kettlebells', 900, null).kettlebells).toEqual({ maxLb: 200 });
     expect(setAttr({}, 'calf-raise', 'seated', null)['calf-raise']).toEqual({ variants: ['seated'] });
     expect(setAttr({}, 'calf-raise', 'both', null)['calf-raise']).toEqual({ variants: ['standing', 'seated'] });
-    // "Not sure" about safeties is no: the back squat and bench press stay off until someone says so
-    expect(setAttr({}, 'rack', 'notSure', null).rack).toEqual({ safeties: false });
+    // "Not sure" about safeties leaves them unset (QA 2 on 1.9.1), from Yes or No alike; the gates
+    // read only safeties: true, so the back squat and bench press still ask the rack question
+    expect(setAttr({}, 'rack', 'notSure', null).rack).toEqual({});
+    expect(setAttr({ rack: { safeties: true } }, 'rack', 'notSure', null).rack).toEqual({});
+    expect(setAttr({ rack: { safeties: false } }, 'rack', 'notSure', 'hotel').rack).toEqual({});
+    expect(toggleFamily({}, 'rack', true, null).rack).toEqual({});
     expect(toggleFamily({}, 'kettlebells', true, null).kettlebells).toEqual({ maxLb: 35 });
     expect(toggleFamily({}, 'barbell', true, null).barbell).toEqual({});
   });
@@ -90,7 +94,7 @@ describe('equipment model', () => {
       dumbbells: { maxLb: 50 },
       bench: { adjustable: false },
       treadmill: { maxInclinePct: 12 },
-      rack: { safeties: false },
+      rack: {},
       kettlebells: { maxLb: 35 },
       'calf-raise': { variants: ['standing', 'seated'] },
     });
