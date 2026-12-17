@@ -67,7 +67,13 @@ import { offContact } from '../../../services/off';
  * - `voiceControl`: this server takes the snapshot's `accepts` and serves start requests
  *   (mcp-voice-control.md §9), so the app sends `accepts` and asks for a start request only with it;
  * - `liveVariant`: this server takes the snapshot's optional `variant` (mcp-live-gym.md §2), so the
- *   app sends `variant` only with it (an older server's strict snapshot schema would 400 it).
+ *   app sends `variant` only with it (an older server's strict snapshot schema would 400 it);
+ * - `pastSetChanges`: `GET /api/me/claude-changes?include=workout_sets` lists Claude's past-session
+ *   set edits, with Undo (mcp-past-sets.md §4), so the app may ask for them;
+ * - `setsPrecondition`: a session PUT with `sets` takes `ifSetsRev` and answers 409 `stale_sets` when
+ *   the sets changed since (gym.md `setsRev`), so the app may send it;
+ * - `trainingPlans`: this server has the training-plans type and takes a session's plan fields
+ *   (training-plans.md §5, §12 PR 3), so a plan-supporting app may run the active plan and send them.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -101,6 +107,9 @@ export default {
       liftLibrary: true,
       voiceControl: true,
       liveVariant: true,
+      pastSetChanges: true,
+      setsPrecondition: true,
+      trainingPlans: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),

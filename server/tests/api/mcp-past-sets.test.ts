@@ -254,6 +254,93 @@ it('the dumbbell halving never touches a set added here: it ran once, and its ma
   expect((await stored(s.id)).sets.map((x) => x.weight)).toEqual([6, 5.5, 5.5]);
 });
 
+// mcp-past-sets.md §4: Claude's past-set edits in "Recent changes by Claude", with undo (App 1, Security on #826)
+describe('Recent changes by Claude: list and undo', () => {
+  const changes = (u: McpUser, include = 'workout_sets') => request().get(`/api/me/claude-changes?include=${include}`).set(as(u.token));
+  const undo = (u: McpUser, id: number) => request().post(`/api/me/claude-changes/${id}/undo`).set(as(u.token));
+  const ofSession = async (u: McpUser, documentId: string) =>
+    ((await changes(u)).body.changes as Array<{ id: number; type: string; documentId: string; tool: string; undoable: boolean; undoneAt: string | null; pastSet: unknown }>).filter((c) => c.documentId === documentId);
+
+  it('listed only with include=workout_sets, each with what it touched (ids only)', async () => {
+    const u = await seedUser('Lia Listed');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id);
+    okOf(await call('add_past_set', { sessionId: s.documentId, exercise: 'barbell-bench-press', set: 1, reps: 8, weight: 32.5 }, raw));
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    okOf(await call('remove_past_set', { sessionId: s.documentId, exercise: 'barbell-bench-press', set: 3, confirm: true }, raw));
+    const without = await changes(u, 'gym,water');
+    expect(without.status).toBe(200);
+    expect(without.body.changes.some((c: { type: string }) => c.type === 'workout_set')).toBe(false);
+    const listed = await ofSession(u, s.documentId);
+    expect(listed.map((c) => [c.tool, c.pastSet])).toEqual([
+      ['remove_past_set', { action: 'remove', exerciseId: 'chest-press', setIndex: 3, warmup: false }],
+      ['update_past_set', { action: 'update', exerciseId: 'db-row', setIndex: 0, warmup: false }],
+      ['add_past_set', { action: 'add', exerciseId: 'chest-press', setIndex: 1, warmup: false }],
+    ]);
+    // Only the newest is undoable: each later edit moved the session's updatedAt
+    expect(listed.map((c) => c.undoable)).toEqual([true, false, false]);
+    // Ids only: no weight, reps or text in the list
+    const text = JSON.stringify(listed);
+    expect(text).not.toContain('32.5');
+    expect(text).not.toMatch(/weight|reps/);
+  });
+
+  it('undo writes the sets back, moves updatedAt, and works once', async () => {
+    const u = await seedUser('Ugo Undo');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id);
+    const before = await stored(s.id);
+    okOf(await call('add_past_set', { sessionId: s.documentId, exercise: 'barbell-bench-press', set: 1, reps: 8, weight: 32.5 }, raw));
+    const [change] = await ofSession(u, s.documentId);
+    const edited = await stored(s.id);
+    const res = await undo(u, change.id);
+    expect(res.status).toBe(200);
+    expect(res.body.change).toMatchObject({ id: change.id, type: 'workout_set', undoable: false, pastSet: { action: 'add' } });
+    const after = await stored(s.id);
+    expect(after.sets).toEqual(before.sets);
+    expect(new Date(after.updatedAt).getTime()).toBeGreaterThan(new Date(edited.updatedAt).getTime());
+    const again = await undo(u, change.id);
+    expect(again.status).toBe(409);
+    expect(again.body.error.details.code).toBe('already_undone');
+  });
+
+  it('changed_since after the app saved the session; not_found for a tombstoned session or another user’s change', async () => {
+    const u = await seedUser('Cass Changed');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id);
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    const [change] = await ofSession(u, s.documentId);
+    // The app saved the session with different sets (a notes-only save wouldn't block the undo: §4)
+    const now = (await stored(s.id)).sets;
+    expect((await request().put(`/api/workout-sessions/${s.documentId}`).set(as(u.token)).send({ data: { sets: now.map((x, i) => (i === 0 ? { ...x, reps: 6 } : x)) } })).status).toBe(200);
+    const stale = await undo(u, change.id);
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.details.code).toBe('changed_since');
+    expect((await ofSession(u, s.documentId))[0].undoable).toBe(false);
+
+    const t = await session(u.id);
+    okOf(await call('update_past_set', { sessionId: t.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    const [other] = await ofSession(u, t.documentId);
+    const stranger = await seedUser('Stan Stranger');
+    expect((await undo(stranger, other.id)).status).toBe(404);
+    await q(SESSION).update({ where: { id: t.id }, data: { deletedAt: new Date() } });
+    expect((await undo(u, other.id)).status).toBe(404);
+    expect((await stored(t.id)).sets[3].reps).toBe(12);
+  });
+
+  it('a row written before pastSet existed lists pastSet: null', async () => {
+    const u = await seedUser('Ola Oldrow');
+    const s = await session(u.id);
+    await q(CHANGE).create({ data: { owner: u.id, grantId: null, tool: 'update_past_set', type: 'workout_set', entryDocumentId: s.documentId, entryClientId: randomUUID(), byClient: 'claude.ai', snapshot: { sets: [] }, entryUpdatedAt: s.updatedAt } });
+    const [row] = await ofSession(u, s.documentId);
+    expect(row).toMatchObject({ type: 'workout_set', pastSet: null, undoable: true });
+  });
+
+  it('app-config answers pastSetChanges: true', async () => {
+    expect((await request().get('/api/app-config')).body.pastSetChanges).toBe(true);
+  });
+});
+
 // Follow-ups from QA 3 and Security on #826: the clientId guards one at a time (M7, M8), the heart
 // rate in answers (M9), and an edit racing the app's heart-rate patch on the same session
 describe('follow-ups from #826', () => {
@@ -303,5 +390,88 @@ describe('follow-ups from #826', () => {
         expect((await stored(s.id)).sets[2]).toMatchObject({ setIndex: 2, reps: 12, hr });
       }
     });
+  });
+});
+
+// mcp-past-sets.md §4 (QA 2 on #842): undoable follows the session's sets, not its updatedAt
+describe('undo follows the sets (QA 2 on #842)', () => {
+  const changes = (u: McpUser) => request().get('/api/me/claude-changes?include=workout_sets').set(as(u.token));
+  const undo = (u: McpUser, id: number) => request().post(`/api/me/claude-changes/${id}/undo`).set(as(u.token));
+
+  it('undoing a later change makes the earlier one undoable again', async () => {
+    const u = await seedUser('Una Again');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id);
+    const original = (await stored(s.id)).sets;
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 14 }, raw));
+    const [later, earlier] = (await changes(u)).body.changes.filter((c: { documentId: string }) => c.documentId === s.documentId);
+    expect([later.undoable, earlier.undoable]).toEqual([true, false]);
+    expect((await undo(u, later.id)).status).toBe(200);
+    const relisted = (await changes(u)).body.changes.filter((c: { documentId: string }) => c.documentId === s.documentId);
+    expect(relisted.find((c: { id: number }) => c.id === earlier.id).undoable).toBe(true);
+    expect((await undo(u, earlier.id)).status).toBe(200);
+    expect((await stored(s.id)).sets).toEqual(original);
+  });
+
+  it('an app save that leaves the sets as they were (notes) doesn’t block the undo', async () => {
+    const u = await seedUser('Nat Notesave');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id);
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    expect((await request().put(`/api/workout-sessions/${s.documentId}`).set(as(u.token)).send({ data: { notes: 'Felt fine' } })).status).toBe(200);
+    const [change] = (await changes(u)).body.changes.filter((c: { documentId: string }) => c.documentId === s.documentId);
+    expect(change.undoable).toBe(true);
+    expect((await undo(u, change.id)).status).toBe(200);
+    expect((await stored(s.id)).sets[3].reps).toBe(11);
+  });
+
+  it('the undo moves setsRev, so a phone save built before it is refused (QA 3 on #846, S5)', async () => {
+    const u = await seedUser('Rex Revundo');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id);
+    const rev = async () => ((await q(SESSION).findOne({ where: { id: s.id }, select: ['setsRev'] })) as { setsRev: number | null }).setsRev;
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    expect(await rev()).toBe(1);
+    const [change] = (await changes(u)).body.changes.filter((c: { documentId: string }) => c.documentId === s.documentId);
+    expect((await undo(u, change.id)).status).toBe(200);
+    expect(await rev()).toBe(2);
+    // The phone's Edit sets was opened after the edit, on revision 1
+    const now = (await stored(s.id)).sets;
+    const stale = await request().put(`/api/workout-sessions/${s.documentId}`).set(as(u.token)).send({ data: { sets: now, ifSetsRev: 1 } });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.details.setsRev).toBe(2);
+  });
+
+  it('the undo copies a newer heart rate only between done sets (QA 3 on #846, S11)', async () => {
+    const u = await seedUser('Nia Notdone');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const lifts = twoLifts().map((x) => (x.exerciseId === 'chest-press' && x.setIndex === 2 ? { ...x, done: false } : x));
+    const s = await session(u.id, {}, lifts);
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 12 }, raw));
+    // A heart rate lands on the set that was never done (past the API, which only patches done sets)
+    const hr = { avg: 111, max: 131, recoveryDrop: 17 };
+    const now = (await stored(s.id)).sets.map((x) => (x.exerciseId === 'chest-press' && x.setIndex === 2 ? { ...x, hr } : x));
+    await q(SESSION).update({ where: { id: s.id }, data: { sets: now } });
+    const [change] = (await changes(u)).body.changes.filter((c: { documentId: string }) => c.documentId === s.documentId);
+    expect(change.undoable).toBe(true);
+    expect((await undo(u, change.id)).status).toBe(200);
+    const after = (await stored(s.id)).sets;
+    expect(after.find((x) => x.exerciseId === 'chest-press' && x.setIndex === 2)).toMatchObject({ done: false, hr: null });
+    // The done set with a heart rate from before still has it
+    expect(after.find((x) => x.exerciseId === 'chest-press' && x.setIndex === 1)?.hr).toEqual({ avg: 101, max: 121, recoveryDrop: 13 });
+  });
+
+  it('a heart-rate read after the edit doesn’t block the undo, and is kept by it', async () => {
+    const u = await seedUser('Hal Heartkeep');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id);
+    okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'barbell-bench-press', set: 2, reps: 11 }, raw));
+    const hr = { avg: 115, max: 140, recoveryDrop: 22 };
+    expect((await request().put(`/api/workout-sessions/${s.documentId}`).set(as(u.token)).send({ data: { setHeartRates: [{ exerciseId: 'chest-press', setIndex: 2, hr }] } })).status).toBe(200);
+    const [change] = (await changes(u)).body.changes.filter((c: { documentId: string }) => c.documentId === s.documentId);
+    expect(change.undoable).toBe(true);
+    expect((await undo(u, change.id)).status).toBe(200);
+    expect((await stored(s.id)).sets[2]).toMatchObject({ reps: 9, hr });
   });
 });

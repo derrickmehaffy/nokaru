@@ -312,8 +312,10 @@ export function createFakeServer() {
     if (nested.populate !== undefined) violate(`${method} ${path} sent populate`);
     const fields = Object.values((nested.fields as Tree | undefined) ?? {}) as string[];
     if (fields.length === 0) violate(`${method} ${path} sent no fields[]`);
+    // A stored session without a setsRev reads 0 (gym.md workout-sessions) on a server that has it
+    const withRev = (r: ServerRow): ServerRow => (type === 'workout-sessions' && server.setsPrecondition && r.setsRev === undefined ? { ...r, setsRev: 0 } : r);
     const respond = (data: ServerRow | ServerRow[], meta: Record<string, unknown> = {}) => ({
-      data: Array.isArray(data) ? data.map((r) => project(r, fields)) : project(data, fields),
+      data: Array.isArray(data) ? data.map((r) => project(withRev(r), fields)) : project(withRev(data), fields),
       meta,
     });
 
@@ -375,7 +377,8 @@ export function createFakeServer() {
       checkGymWrite(type, { ...row, ...data }, false);
       checkSessionGym(type, data);
       // activity.md §2: the heart-rate patch, applied onto the stored sets and blocks (write-only)
-      if (type === 'workout-sessions' && ('setHeartRates' in data || 'cardioEnrichment' in data)) {
+      const patched = type === 'workout-sessions' && ('setHeartRates' in data || 'cardioEnrichment' in data);
+      if (patched) {
         if ('sets' in data || 'cardio' in data) {
           throw new ApiError('invalid', { status: 400, message: 'heart_rate_patch_with_arrays', issues: [{ path: ['setHeartRates'], message: 'heart_rate_patch_with_arrays' }] });
         }
@@ -402,6 +405,24 @@ export function createFakeServer() {
         if (taken) {
           const details = { code: 'already_exists', field: 'hcRecordId', documentId: taken.documentId, clientId: taken.clientId };
           throw new ApiError('conflict', { status: 409, message: 'already_exists', body: { error: { status: 409, name: 'ConflictError', message: 'already_exists', details } } });
+        }
+      }
+      if (type === 'workout-sessions') {
+        if ('setsRev' in data) {
+          violations.push(`PUT ${path} sent the server's setsRev`);
+          delete data.setsRev;
+        }
+        if ('ifSetsRev' in data && !server.setsPrecondition) violations.push(`PUT ${path} sent ifSetsRev to a server without it`);
+        const base = data.ifSetsRev;
+        delete data.ifSetsRev;
+        if (server.setsPrecondition && 'sets' in data) {
+          const current = typeof row.setsRev === 'number' ? row.setsRev : 0;
+          if (typeof base === 'number' && base !== current) {
+            const details = { code: 'stale_sets', field: 'sets', setsRev: current };
+            throw new ApiError('conflict', { status: 409, message: 'stale_sets', body: { error: { status: 409, name: 'ConflictError', message: 'stale_sets', details } } });
+          }
+          // Not for a heart-rate patch (turned into sets above): only a real sets write bumps it
+          if (!patched) data.setsRev = current + 1;
         }
       }
       if (type === 'meal-entries' && 'correction' in data) return respond(applyCorrection(row, data));
@@ -485,6 +506,13 @@ export function createFakeServer() {
     },
     /** Emulate server #84: a second live row per owner and natural key is 409 already_exists. */
     enforceNaturalKeys: false,
+    /**
+     * Emulate the sets precondition (gym.md workout-sessions): a session's `setsRev` (0 when unset)
+     * goes up with every write that changes `sets` (not a heart-rate patch); a PUT with `sets` and an
+     * `ifSetsRev` that isn't the current one is 409 `stale_sets`, writing nothing. Off: `ifSetsRev`
+     * or `setsRev` in a body is a violation (an older server refuses the unknown key).
+     */
+    setsPrecondition: false,
     api,
     requests,
     /** PUT bodies that contained clientId/owner. Tests assert this stays empty. */
@@ -530,7 +558,9 @@ export function createFakeServer() {
     edit(type: string, documentId: string, data: Record<string, unknown>): ServerRow {
       const row = table(type).find((r) => r.documentId === documentId);
       if (!row) throw new Error(`fakeServer: no ${type} ${documentId}`);
-      Object.assign(row, data, { updatedAt: stamp() });
+      // Claude's past-set tools or another phone: a sets write moves the revision
+      const rev = type === 'workout-sessions' && 'sets' in data && server.setsPrecondition ? { setsRev: (typeof row.setsRev === 'number' ? row.setsRev : 0) + 1 } : {};
+      Object.assign(row, data, rev, { updatedAt: stamp() });
       applyGymDefault(type, row);
       return clone(row);
     },

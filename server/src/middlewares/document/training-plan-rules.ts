@@ -2,7 +2,11 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../../lib/owner-lock';
-import { MAX_PLANS, PLAN_CONTENT_FIELDS } from '../../shared/gym/plans';
+import { MAX_PLANS, PLAN_CONTENT_FIELDS, planIssues } from '../../shared/gym/plans';
+
+/** The fields the whole-plan rules read (training-plans.md §2). */
+const PLAN_RULE_FIELDS = ['source', 'templateId', 'weekdays', ...PLAN_CONTENT_FIELDS] as const;
+const listOf = (v: unknown) => (Array.isArray(v) ? v : []);
 
 const PLAN = 'api::training-plan.training-plan';
 
@@ -92,9 +96,23 @@ export const trainingPlanRulesMiddleware =
         if (!isCreate) {
           stored = (await strapi.db.query(PLAN).findOne({
             where: { documentId: context.params.documentId },
-            select: ['id', 'deletedAt', 'active', 'revision', ...PLAN_CONTENT_FIELDS],
+            select: ['id', 'deletedAt', 'active', 'revision', ...PLAN_RULE_FIELDS],
           })) as Stored | null;
           if (!stored) return next();
+          // The whole-plan rules again, on the row as read under the lock (QA 3 on #838): validate-input
+          // checks the merged plan before the lock, so two parallel one-field PUTs (templateId, then
+          // source) could each pass there and together store a plan neither would pass alone. A tombstone
+          // always goes through, whatever the stored plan holds
+          const merged = { ...stored, ...data } as Record<string, unknown>;
+          const issues = planIssues({
+            ...merged,
+            source: String(merged.source ?? ''),
+            templateId: (merged.templateId as string | null | undefined) ?? null,
+            days: listOf(merged.days),
+            lighterWeeks: listOf(merged.lighterWeeks),
+            weekSets: listOf(merged.weekSets),
+          } as never);
+          if (issues.length > 0 && !present(data.deletedAt)) throw new errors.ValidationError('Invalid input', { issues: issues.map((i) => ({ ...i, code: 'custom' })) });
         }
 
         // revision: the server's, whatever was sent

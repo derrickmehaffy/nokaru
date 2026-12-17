@@ -46,6 +46,7 @@ import {
 import type { WorkoutSessionRow } from './schema';
 import { labelSlop, MenuItem, SET_LABEL_MIN, SetName } from './SetRowParts';
 import { SetWeightSheet } from './SetWeightSheet';
+import { dropStaleEdit } from './staleEdits';
 import { GymButton, MIN_TARGET, Stepper } from './ui';
 
 const setOfIn = (e: Edit, key: string) => e.sets.find((s) => s.key === key)!;
@@ -109,6 +110,8 @@ export function SessionEdit({
     saving.current = true;
     try {
       await saveSessionEdit(db, row.clientId, edit);
+      // Redone on the newer sets: a refused edit's offer is dealt with (staleEdits.ts)
+      dropStaleEdit(row.clientId);
       onClose();
     } catch {
       setFailed(true);

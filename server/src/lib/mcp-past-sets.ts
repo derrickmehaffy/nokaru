@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { Core } from '@strapi/strapi';
 
 import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
@@ -29,6 +31,31 @@ const CHANGE = 'api::mcp-change.mcp-change';
 const CHANGE_TYPE = 'workout_set';
 
 export const NO_SUCH_SESSION = 'No such session.';
+/**
+ * A fingerprint of a session's sets with each set's `hr` left out (mcp-past-sets.md §4): the same
+ * sets, in the same order with the same fields, give the same string, whatever key order they were
+ * stored in, and a field set to null reads as absent. A heart-rate read never changes it.
+ */
+export function setsFingerprint(sets: unknown): string {
+  const sorted = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sorted);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(
+        Object.keys(v as object)
+          .filter((k) => k !== 'hr' && (v as Record<string, unknown>)[k] !== undefined && (v as Record<string, unknown>)[k] !== null)
+          .sort()
+          .map((k) => [k, sorted((v as Record<string, unknown>)[k])])
+      );
+    }
+    return v ?? null;
+  };
+  return createHash('sha256')
+    .update(JSON.stringify(sorted(Array.isArray(sets) ? sets : [])))
+    .digest('hex');
+}
+
+/** One user's past-set edits and their undo take this lock (before the session's arrays lock). */
+export const pastSetUserLock = (userId: number) => `mcp-write:${CHANGE_TYPE}:${userId}`;
 const TAKEN = 'That clientId was already used. Send a new one; nothing was saved.';
 const notAllowed = () => new ToolError('Not allowed: this connection can’t change workouts. The user can allow it in the app, under Settings › Claude access.', 'not_allowed');
 
@@ -142,11 +169,23 @@ function checked(sets: PastSet[]): PastSet[] {
   return sets;
 }
 
-type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date };
+type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null };
+
+/**
+ * What an edit touched, for "Recent changes by Claude" (mcp-past-sets.md §4): ids only, never a
+ * number. `exerciseId` is the stored set's own (the slot, or an added lift's id), `setIndex` the
+ * set's own after an add or update, and its old one for a remove.
+ */
+export interface PastSetTouched {
+  action: 'add' | 'update' | 'remove';
+  exerciseId: string;
+  setIndex: number;
+  warmup: boolean;
+}
 
 type Plan =
   | { kind: 'ask'; say: string }
-  | { kind: 'write'; sets: PastSet[]; say: string }
+  | { kind: 'write'; sets: PastSet[]; say: string; touched: PastSetTouched }
   | { kind: 'refuse'; message: string };
 
 function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan {
@@ -195,7 +234,12 @@ function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan
   // In the array where the app would show it: before the set it goes before, else after the exercise's last
   const anchor = insertBefore ? sets.indexOf(insertBefore) : sets.indexOf(all[all.length - 1]) + 1;
   const out = [...shifted.slice(0, anchor), made, ...shifted.slice(anchor)];
-  return { kind: 'write', sets: checked(out), say: `Added ${setName(warmup, position)} to ${objectName(input.exercise)}: ${setPhrase(made.reps, made.weight, unit)}.` };
+  return {
+    kind: 'write',
+    sets: checked(out),
+    say: `Added ${setName(warmup, position)} to ${objectName(input.exercise)}: ${setPhrase(made.reps, made.weight, unit)}.`,
+    touched: { action: 'add', exerciseId: made.exerciseId, setIndex: made.setIndex, warmup },
+  };
 }
 
 /** The set `n` of its kind, or a refusal. */
@@ -229,7 +273,12 @@ function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string)
     if (!target.done) Object.assign(changed, { done: true, doneAt: endedAt });
   }
   const out = sets.map((s) => (s === target ? changed : s));
-  return { kind: 'write', sets: checked(out), say: `Changed ${name} of ${objectName(input.exercise)} to ${setPhrase(changed.reps, changed.weight, unit)}.` };
+  return {
+    kind: 'write',
+    sets: checked(out),
+    say: `Changed ${name} of ${objectName(input.exercise)} to ${setPhrase(changed.reps, changed.weight, unit)}.`,
+    touched: { action: 'update', exerciseId: changed.exerciseId, setIndex: changed.setIndex, warmup: changed.warmup },
+  };
 }
 
 function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
@@ -240,14 +289,19 @@ function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
   // The app's canRemove: a slot keeps at least one set
   if (sets.filter((s) => s.exerciseId === target.exerciseId).length <= 1) return { kind: 'refuse', message: 'That’s the exercise’s only set, so it stays. The user can change the session in the app. Nothing was saved.' };
   if (input.confirm !== true) return { kind: 'ask', say: `Remove ${name} of ${objectName(input.exercise)} (${setPhrase(target.reps, target.weight, target.unit)})? Ask the user, then call again with confirm.` };
-  return { kind: 'write', sets: checked(sets.filter((s) => s !== target)), say: `Removed ${name} of ${objectName(input.exercise)}.` };
+  return {
+    kind: 'write',
+    sets: checked(sets.filter((s) => s !== target)),
+    say: `Removed ${name} of ${objectName(input.exercise)}.`,
+    touched: { action: 'remove', exerciseId: target.exerciseId, setIndex: target.setIndex, warmup: target.warmup },
+  };
 }
 
 // ——— The writers ———
 
 const shiftDate = (localDate: string, days: number): string => new Date(Date.parse(`${localDate}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt'];
+const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev'];
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): PastSetWriters {
   const must = () => {
@@ -286,7 +340,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   async function edit(tool: PastSetTool, input: PastSetTarget, plan: (sets: PastSet[], endedAt: string) => Plan): Promise<PastSetAnswer> {
     must();
     const found = await find(input);
-    const userKey = `mcp-write:${CHANGE_TYPE}:${grant.userId}`;
+    const userKey = pastSetUserLock(grant.userId);
     const rowKey = rowLockKey(SESSION, 'arrays', found.documentId);
     const releaseUser = await acquireLocalLock(userKey);
     let releaseRow: (() => void) | null = null;
@@ -332,7 +386,11 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         if (result.kind === 'ask') return answer(session, 'needs_confirmation', result.say);
 
         // The Document Service, as the app's PUT ends up: `updatedAt` moves, so every phone pulls it
-        const updated = (await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: result.sets } as never })) as unknown as Session | null;
+        // gym.md `setsRev`: a write that changes the sets moves it, so a phone's stale save is refused
+        const updated = (await strapi.documents(SESSION as never).update({
+          documentId: session.documentId,
+          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1 } as never,
+        })) as unknown as Session | null;
         if (!updated) throw new ToolError(NO_SUCH_SESSION, 'not_found');
         await strapi.db.query(CHANGE).create({
           data: {
@@ -343,7 +401,10 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
             entryDocumentId: session.documentId,
             entryClientId: input.clientId,
             byClient: grant.clientHost || null,
-            snapshot: { sets: session.sets },
+            // §4: the sets before (what undo restores) and what the edit touched (ids only, for the list)
+            // `after`: the sets' fingerprint right after the edit, heart rate left out; undo is allowed
+            // while the session still holds those sets (§4)
+            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets) },
             entryUpdatedAt: updated.updatedAt,
           },
         });

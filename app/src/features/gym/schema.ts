@@ -64,6 +64,14 @@ export const workoutSessions = sqliteTable(
      */
     routineId: text('routineId'),
     routineName: text('routineName'),
+    /**
+     * The server's revision of `sets` (gym.md workout-sessions, `setsRev`): bumped by every write that
+     * changes the sets (an app save, Claude's past-set tools, an undo), never by a heart-rate patch.
+     * Server-owned: never sent; requested only while the server announces `setsPrecondition`.
+     * Edit sets sends the one it opened on as `ifSetsRev`, so a save made on stale sets is refused
+     * (409 `stale_sets`) instead of overwriting a newer change. Null: not read from the server yet.
+     */
+    setsRev: integer('setsRev'),
   },
   (t) => [
     index('workout_sessions_sequenceNo_idx').on(t.sequenceNo),

@@ -25,6 +25,8 @@ export const LocalDate = z
 
 export const IsoDateTime = z.iso.datetime({ offset: true });
 export const DocumentId = z.string().min(1).max(64);
+/** training-plans.md §5: a plan's documentId on a session, as Strapi makes them (never an object or an operator). */
+export const PlanDocumentId = z.string().regex(/^[a-z0-9]{1,64}$/, 'A documentId');
 export const ClientId = z.uuid({ version: 'v4' });
 
 /** An IANA timezone this runtime knows (`America/Chicago`). */
@@ -1056,9 +1058,21 @@ export const WorkoutSessionInput = z.object({
   /** P14 phase 2: the saved routine's clientId, with a snapshot of its name; set together. */
   routineId: Nullable(ClientId),
   routineName: Nullable(RoutineName),
+  /**
+   * training-plans.md §5, additive: the custom plan the session was done on, its day, revision and
+   * week. All four or none; never with `repeatOf` or `routineId`. `planId` is a plain documentId
+   * string, never looked up on write and read owner-first.
+   */
+  planId: Nullable(PlanDocumentId),
+  planDay: Nullable(z.string().regex(/^[a-z0-9-]{1,16}$/, 'Lowercase letters, digits and hyphens, 1–16')),
+  planRevision: Nullable(z.int().min(1).max(1_000_000)),
+  planWeekNo: Nullable(z.int().min(1).max(24)),
 });
 
-export type SessionRepeatIssueCode = 'routine_name_mismatch' | 'repeat_and_routine' | 'repeat_of_self';
+/** training-plans.md §5: the session plan fields, set together. */
+export const SESSION_PLAN_FIELDS = ['planId', 'planDay', 'planRevision', 'planWeekNo'] as const;
+
+export type SessionRepeatIssueCode = 'routine_name_mismatch' | 'repeat_and_routine' | 'repeat_of_self' | 'plan_fields_mismatch';
 
 /**
  * gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored (a create's
@@ -1069,9 +1083,22 @@ export function sessionRepeatIssues(row: {
   repeatOf?: unknown;
   routineId?: unknown;
   routineName?: unknown;
+  planId?: unknown;
+  planDay?: unknown;
+  planRevision?: unknown;
+  planWeekNo?: unknown;
 }): Array<{ path: string[]; message: string; code: SessionRepeatIssueCode }> {
   const out: ReturnType<typeof sessionRepeatIssues> = [];
   const set = (v: unknown) => v !== null && v !== undefined;
+  // training-plans.md §5: the plan fields all four or none, and never on a repeat or a routine session
+  const planSet = SESSION_PLAN_FIELDS.filter((key) => set(row[key]));
+  if (planSet.length > 0 && planSet.length < SESSION_PLAN_FIELDS.length) {
+    const missing = SESSION_PLAN_FIELDS.find((key) => !set(row[key]))!;
+    out.push({ path: [missing], message: 'planId, planDay, planRevision and planWeekNo come together', code: 'plan_fields_mismatch' });
+  }
+  if (planSet.length > 0 && (set(row.repeatOf) || set(row.routineId))) {
+    out.push({ path: ['planId'], message: 'A plan session is not a repeat or a routine session', code: 'plan_fields_mismatch' });
+  }
   if (set(row.routineId) !== set(row.routineName)) {
     out.push({ path: [set(row.routineId) ? 'routineName' : 'routineId'], message: 'routineId and routineName come together', code: 'routine_name_mismatch' });
   }
@@ -1085,7 +1112,14 @@ export function sessionRepeatIssues(row: {
 }
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
-export const WorkoutSession = WorkoutSessionInput.extend(Synced);
+export const WorkoutSession = WorkoutSessionInput.extend({
+  ...Synced,
+  /**
+   * gym.md `setsRev`, server-owned: +1 on every write that changes `sets` (an app PUT with `sets`, the
+   * connector's past-set tools, their undo), never on a heart-rate patch. A row from before it reads 0.
+   */
+  setsRev: z.int().min(0).nullable().optional(),
+});
 export type WorkoutSession = z.infer<typeof WorkoutSession>;
 
 /** At most this many live gyms per owner ("My gyms"). */

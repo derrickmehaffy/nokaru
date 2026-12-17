@@ -12,8 +12,11 @@ import { EXERCISE_LIBRARY, catalogEntry, isCatalogLift } from './library';
 
 /** At most this many queued sets, exercises, and sets per exercise in a snapshot. */
 export const LIVE_MAX_QUEUE = 60;
-/** 6 plan slots and 8 added lifts (mcp-voice-control.md §2). */
-export const LIVE_MAX_EXERCISES = 14;
+/**
+ * A day's lifts and 8 added (mcp-voice-control.md §2): 14 lifts is a custom plan's largest day
+ * (training-plans.md §2, `MAX_DAY_LIFTS`), so 22; the built-in plan's 6 slots fit well within.
+ */
+export const LIVE_MAX_EXERCISES = 22;
 /** The most lifts a session may add (the app's MAX_ADDED_LIFTS). */
 export const LIVE_MAX_ADDED = 8;
 export const LIVE_MAX_SETS_PER_EXERCISE = 20;
@@ -91,6 +94,11 @@ export const LiveSnapshot = z.strictObject({
   accepts: z.array(z.enum(LIVE_ACCEPTS)).max(LIVE_ACCEPTS.length).optional(),
   /** How many lifts were added this session. */
   added: z.int().min(0).max(LIVE_MAX_ADDED).optional(),
+  /**
+   * training-plans.md §8: the session runs a custom plan, so its plan lifts are the day's (not the
+   * built-in slots). Sent only by an app that saw `trainingPlans`; absent is the built-in plan.
+   */
+  customPlan: z.literal(true).optional(),
 });
 export type LiveSnapshot = z.infer<typeof LiveSnapshot>;
 

@@ -127,11 +127,41 @@ before the cutoff. A test runs the migration after an edit and checks nothing ch
     - `tool`;
     - `entryDocumentId` = the session's `documentId`;
     - `entryClientId` = the call's `clientId`;
-    - `snapshot` = `{ sets }` as they were before (private, kept 30 days);
+    - `snapshot` = `{ sets, pastSet }` (private, kept 30 days): the sets as they were before, and what
+      the edit touched, `{ action: 'add'|'update'|'remove', exerciseId, setIndex, warmup }`. That is
+      ids only: `exerciseId` is the stored set's own (the slot, or an added lift's id), and
+      `setIndex` the set's own after an add or update, its old one for a remove;
     - `entryUpdatedAt` = the session's `updatedAt` after.
-  - The row is not in "Recent changes by Claude" yet: `GET /api/me/claude-changes` lists only the types an
-    app asks for, and none asks for this one. App undo is a follow-up. Until then `POST …/undo`
-    answers `not_found`, and the user fixes it in Edit sets.
+- **"Recent changes by Claude"** (App 1, owner-approved parity with every other Claude change):
+  - `GET /api/me/claude-changes?include=workout_sets` lists these rows, and only with that include, so
+    older apps never get them. Each item is the usual change item:
+    - `type: "workout_set"`;
+    - `documentId` = the session's;
+    - `clientId` = the call's;
+    - `undoable`, `undoneAt`;
+    - `pastSet`: the touched set above, or `null` on a row written before this field (from #826).
+  - App-config answers `pastSetChanges: true`, so the app asks for the include only when the server
+    knows it.
+  - **`undoable`**: within the 30 days, not undone, the session live, **and** its sets still the
+    ones right after the edit. The snapshot keeps `after`, a fingerprint of the sets with each set's
+    `hr` left out (keys sorted, a null field read as absent). So (QA 2 on #842):
+    - a later change to the session makes an older row `undoable: false`;
+    - undoing that later change makes it undoable again;
+    - a heart-rate read never blocks it.
+
+    A row from before `after` existed uses the session's `updatedAt`, as every other type.
+- **Undo:** `POST /api/me/claude-changes/:id/undo` on a `workout_set` row.
+  - It takes the user's past-set lock and then the session's arrays lock, in one transaction, as the
+    edits do.
+  - A session that's gone, tombstoned or not the caller's, or a row that isn't theirs: 404
+    `not_found`.
+  - Undone before: 409 `already_undone`. The session changed since: 409 `changed_since`.
+  - Otherwise it writes the sets from before the edit back through the Document Service, so
+    `updatedAt` moves and phones pull them, and it sets `undoneAt`. The undo is audited as any other.
+  - A heart rate read since the edit is kept on each done set that is in both, by
+    `(exerciseId, setIndex)`.
+  - The undo, and every past-set edit, moves the session's `setsRev` (gym.md "Stale saves"), so a
+    phone's stale save after it is refused, not silently applied.
 - **The same `clientId` again:**
   - From the same user and grant: answers `status: "saved"` with the exercise as stored now, and
     writes nothing.
