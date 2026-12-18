@@ -194,7 +194,7 @@ describe('log_meal at the user’s monthly AI cap (#287, real ledger)', () => {
 });
 
 describe('update_meal (req. 12, 13)', () => {
-  it('a hand edit: totals kept as sent, items untouched, no longer exact, the marker and an exact snapshot; no model call, no ledger row', async () => {
+  it('a hand edit: totals kept as sent, the one item fixed by hand (food-memory.md §6), no longer exact, the marker and an exact snapshot; no model call, no ledger row', async () => {
     const u = await seedUser('Edit Meal');
     const meal = await mealOf(u, { estimateExact: true });
     const { raw, grantId } = await issueGrant(u, WRITE_ALL);
@@ -202,7 +202,7 @@ describe('update_meal (req. 12, 13)', () => {
     const out = okOf(await callTool(raw, 'update_meal', { documentId: meal.documentId, calories: 350, proteinG: 20.5, description: 'Big soup' }));
     expect(out).toMatchObject({ documentId: meal.documentId, status: 'updated', calories: 350, proteinG: 20.5 });
     const after = await q(MEAL).findOne({ where: { id: meal.id } });
-    expect(after).toMatchObject({ calories: 350, proteinG: 20.5, description: 'Big soup', estimateExact: false, lastEditedBy: 'mcp', byClient: 'claude.ai', items: meal.items });
+    expect(after).toMatchObject({ calories: 350, proteinG: 20.5, description: 'Big soup', estimateExact: false, lastEditedBy: 'mcp', byClient: 'claude.ai', items: [{ ...meal.items[0], calories: 350, proteinG: 20.5, fixed: 'hand' }] });
     const change = await q(CHANGE).findOne({ where: { entryDocumentId: meal.documentId, tool: 'update_meal' } });
     expect(change).toMatchObject({ grantId, type: 'meal' });
     expect(change.snapshot).toMatchObject({ calories: 300, proteinG: 12, description: 'Soup', slot: 'lunch', estimateExact: true, deletedAt: null, lastEditedBy: null });

@@ -5,6 +5,7 @@ import createError from 'http-errors';
 import { z } from 'zod';
 
 import { aiFakeOn } from '../../../lib/ai-fake';
+import { APP_ACCESS, verifiedNotes, withFoodMemory, withProofs } from '../../../lib/food-memory';
 import { dateWindow, inDateWindow } from '../../../lib/date-window';
 import { ImageError, normalize, readUpload, thumbnail, type EncodedImage, type UploadedFile } from '../../../lib/image';
 import { limitAmountGuesses } from '../../../lib/item-merge';
@@ -14,7 +15,7 @@ import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
 import { awaitInFlight, isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
 import { DEFAULT_PHOTO_MEAL_FACTOR, MAX_PHOTO_MEAL_FACTOR, MIN_PHOTO_MEAL_FACTOR, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../../shared/photo-calibration';
-import { MealEntryInput, PhotoMode, type LabelValues, type PhotoEstimate, type RecipePhotoEstimate } from '../../../shared/schemas';
+import { MealEntryInput, PhotoMode, type LabelValues, type MealItem, type PhotoEstimate, type RecipePhotoEstimate } from '../../../shared/schemas';
 import { RECIPE_MAX_TOKENS, type RecipePhotoEstimator, type RecipePhotoResult } from '../../../services/estimator/recipe-photo';
 import { consumeRate } from '../../../lib/shared-attempts';
 
@@ -117,6 +118,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     result === 'saved' || (result === 'in_flight' && (await awaitInFlight(strapi, MEAL, clientId)) === 'saved');
 
   /** A preview call: limits are 429, a failed estimate 502. */
+  /** food-memory.md §1, §5: a photo estimate's rows with the user's own numbers, totals re-summed. */
+  const remembered = async <E extends { items: MealItem[]; calories?: number | null; proteinG?: number | null }>(ownerId: number, estimate: E, sign = true): Promise<E> => {
+    const { items: found, matched } = await withFoodMemory(strapi, ownerId, estimate.items, APP_ACCESS);
+    if (matched.length === 0) return estimate;
+    // §4: each note signed, so the save can tell it came from this preview
+    const items = sign ? withProofs(strapi, ownerId, found) : found;
+    const totals = totalsOf(items);
+    return { ...estimate, items, ...('calories' in estimate ? { calories: totals.calories } : {}), ...('proteinG' in estimate ? { proteinG: totals.proteinG } : {}) };
+  };
+
   const preview = async (ctx: Ctx, mode: PhotoEstimateInput['mode']): Promise<PhotoEstimate> => {
     // photo.md "Receipt photos": an auto photo may answer a receipt only for an app that says it
     // understands one (older parsers don't know the kind)
@@ -146,10 +157,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     const done = result as PhotoEstimateResult;
     if (done.status === 'failed') fail(502, done.error, 'The photo could not be estimated');
     const estimate = (done as Extract<PhotoEstimateResult, { status: 'ok' }>).estimate;
-    // S2: a meal (asked for, or what an auto photo turned out to be) is calibrated; never a label or scale
-    if (estimate.kind === 'meal') return calibrated(estimate, note?.success ? note.data || undefined : undefined);
+    // S2: a meal (asked for, or what an auto photo turned out to be) is calibrated; never a label or scale.
+    // food-memory.md §5: then the user's own numbers, so the review already shows them
+    if (estimate.kind === 'meal') return remembered(ownerId, calibrated(estimate, note?.success ? note.data || undefined : undefined));
     // A receipt names the dish: no calibration factor, only the display range (photo.md "Receipt photos")
-    if (estimate.kind === 'receipt') return { ...estimate, range: calibrateMealPhoto(estimate.items, { factor: 1, confidence: estimate.confidence }).range };
+    if (estimate.kind === 'receipt') return remembered(ownerId, { ...estimate, range: calibrateMealPhoto(estimate.items, { factor: 1, confidence: estimate.confidence }).range });
     return estimate;
   };
 
@@ -268,6 +280,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // portion-questions.md §1: only the estimator sets amountGuess, so the client's items (a
       // preview the app sends back) carry none; this route's own estimate below may set them
       if (Array.isArray(data.items)) data.items = limitAmountGuesses(data.items as Array<{ calories: number; fixed?: string | null }>, { none: true });
+      // food-memory.md §4: `corrected` is server-only, and the review's echoed `memory` is kept only
+      // where the match reproduces it (PM on #857: never trusted as sent)
+      if (Array.isArray(data.items)) {
+        const items = (data.items as Array<Record<string, unknown>>).map(({ corrected: _c, ...rest }) => rest);
+        data.items = await verifiedNotes(strapi, ownerId, items as unknown as MealItem[]);
+      }
       // A receipt is never uploaded (photo.md "Receipt photos"): its meal is a plain JSON create
       if (data.photoKind != null) fail(400, 'invalid_data', 'A receipt meal is saved without its photo');
 
@@ -332,7 +350,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
             Object.assign(data, { estimateStatus: 'failed', estimateError: r.error, items, ...own, notes: null });
           } else if (r.estimate.kind === 'meal') {
             // S2: calibrated (calories only); the factor is kept on the entry for the review's note
-            const meal = calibrated(r.estimate, String(data.description));
+            // food-memory.md §5: an offline photo meal estimated here gets the memory too
+            const meal = await remembered(ownerId, calibrated(r.estimate, String(data.description)), false);
             Object.assign(data, {
               items: meal.items,
               ...totalsOf(meal.items),
