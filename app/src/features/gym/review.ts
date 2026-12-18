@@ -17,6 +17,7 @@ import { doneWorkingSets } from './setCount';
 import { liftName, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
+import { liftText } from '@/units/lift';
 
 export const reviewCopy = {
   title: 'Gym session',
@@ -36,11 +37,11 @@ export const reviewCopy = {
   'set.warmup': 'Warm‑up',
   'set.n': 'Set {n}',
   'set.notDone': 'not done',
-  'set.text': '{weight} {unit} × {reps}',
+  'set.text': '{weight} × {reps}',
   'set.bodyweight': 'BW × {reps}',
-  'set.bodyweightPlus': 'BW + {weight} {unit} × {reps}',
+  'set.bodyweightPlus': 'BW + {weight} × {reps}',
   'set.band': 'Band × {reps}',
-  'set.help': '{weight} {unit} of help × {reps}',
+  'set.help': '{weight} of help × {reps}',
   'set.noHelp': 'No help × {reps}',
   'head.count': '{done} of {total}',
   'head.a11y': '{n}. {name}, {done} of {total} sets done',
@@ -126,16 +127,16 @@ function setText(s: WorkoutSet, exerciseId: string): string {
   // Added weight on a bodyweight move (a vest, a dumbbell held): say it, never drop it (QA)
   if (load === 'bodyweight') {
     return s.weight > 0
-      ? rfmt('set.bodyweightPlus', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps })
+      ? rfmt('set.bodyweightPlus', { weight: liftText(s.weight, s.unit), reps: s.reps })
       : rfmt('set.bodyweight', { reps: s.reps });
   }
   if (load === 'band') return rfmt('set.band', { reps: s.reps });
   if (load === 'assisted') {
     return s.weight === 0
       ? rfmt('set.noHelp', { reps: s.reps })
-      : rfmt('set.help', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps });
+      : rfmt('set.help', { weight: liftText(s.weight, s.unit), reps: s.reps });
   }
-  return rfmt('set.text', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps });
+  return rfmt('set.text', { weight: liftText(s.weight, s.unit), reps: s.reps });
 }
 
 /** Whole minutes between two instants, at least 1 (as the "Session saved" card counts). */

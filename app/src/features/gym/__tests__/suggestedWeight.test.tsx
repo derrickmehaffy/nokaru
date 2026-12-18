@@ -13,6 +13,7 @@ import type { WeightUnit } from '@nokaru/shared';
 import { createDb, type Db } from '@/data/db';
 import { syncState } from '@/data/schema';
 import { createGym } from '@/features/gyms/data';
+import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from '../copy';
@@ -73,6 +74,7 @@ beforeEach(() => {
   readiness('start');
 });
 afterEach(() => {
+  useProfile.setState({ profile: null });
   jest.useRealTimers();
   Storage.removeItemSync(DRAFT_KEY);
 });
@@ -176,7 +178,7 @@ describe('the weight field starts at the suggestion', () => {
     await openDay();
     expect(weightOf('leg-press')).toBe('42.5');
     // 41 to 42.5 is not the normal step: the line names today's weight (PM: never "Up 1.5 kg").
-    expect(line('leg-press')).toEqual({ shown: 'Up to 42.5 kg: 12 on every set', said: 'Up to 42.5 kilograms: 12 on every set' });
+    expect(line('leg-press')).toEqual({ shown: 'Up to 42.5 kg (93.7 lb): 12 on every set', said: 'Up to 42.5 kilograms, 93.7 pounds: 12 on every set' });
   });
 
   // PM rule: the normal step (5 lb, 2.5 kg, or one help step) says the change; a snap to the grid
@@ -184,8 +186,8 @@ describe('the weight field starts at the suggestion', () => {
   it.each<[string, WeightUnit, number, string, string, string]>([
     ['up, lb, the normal step', 'lb', 100, '105', 'Up 5 lb from last time: 12 on every set', 'Up 5 pounds from last time: 12 on every set'],
     ['up, lb, snapped', 'lb', 102, '105', 'Up to 105 lb: 12 on every set', 'Up to 105 pounds: 12 on every set'],
-    ['up, kg, the normal step', 'kg', 40, '42.5', 'Up 2.5 kg from last time: 12 on every set', 'Up 2.5 kilograms from last time: 12 on every set'],
-    ['up, kg, snapped', 'kg', 41, '42.5', 'Up to 42.5 kg: 12 on every set', 'Up to 42.5 kilograms: 12 on every set'],
+    ['up, kg, the normal step', 'kg', 40, '42.5', 'Up 2.5 kg (5.5 lb) from last time: 12 on every set', 'Up 2.5 kilograms, 5.5 pounds from last time: 12 on every set'],
+    ['up, kg, snapped', 'kg', 41, '42.5', 'Up to 42.5 kg (93.7 lb): 12 on every set', 'Up to 42.5 kilograms, 93.7 pounds: 12 on every set'],
   ])('%s', async (_name, unit, from, field, shown, said) => {
     train(sets('leg-press', from, [12, 12], unit));
     await openDay();
@@ -204,8 +206,8 @@ describe('the weight field starts at the suggestion', () => {
   it.each<[string, WeightUnit, number, string, string, string]>([
     ['less help, lb, the normal step', 'lb', 30, '25', '5 lb less help: 12 on every set', '5 pounds less help: 12 on every set'],
     ['less help, lb, snapped', 'lb', 32, '30', 'Help down to 30 lb: 12 on every set', 'Help down to 30 pounds: 12 on every set'],
-    ['less help, kg, the normal step', 'kg', 20, '17.5', '2.5 kg less help: 12 on every set', '2.5 kilograms less help: 12 on every set'],
-    ['less help, kg, snapped', 'kg', 21, '20', 'Help down to 20 kg: 12 on every set', 'Help down to 20 kilograms: 12 on every set'],
+    ['less help, kg, the normal step', 'kg', 20, '17.5', '2.5 kg (5.5 lb) less help: 12 on every set', '2.5 kilograms, 5.5 pounds less help: 12 on every set'],
+    ['less help, kg, snapped', 'kg', 21, '20', 'Help down to 20 kg (44.1 lb): 12 on every set', 'Help down to 20 kilograms, 44.1 pounds: 12 on every set'],
   ])('%s', async (_name, unit, from, field, shown, said) => {
     train([{ exerciseId: 'lat-pulldown', swapId: 'assisted-pullup', setIndex: 1, warmup: false, weight: from, unit, reps: 12, done: true }]);
     await openDay();
@@ -217,8 +219,8 @@ describe('the weight field starts at the suggestion', () => {
   it.each<[WeightUnit, number, number, string, string]>([
     ['lb', 85, 90, 'Down to 85 lb: under 8 reps after the last increase', 'Down to 85 pounds: under 8 reps after the last increase'],
     ['lb', 87, 92, 'Down to 85 lb: under 8 reps after the last increase', 'Down to 85 pounds: under 8 reps after the last increase'],
-    ['kg', 40, 42.5, 'Down to 40 kg: under 8 reps after the last increase', 'Down to 40 kilograms: under 8 reps after the last increase'],
-    ['kg', 41, 43.5, 'Down to 40 kg: under 8 reps after the last increase', 'Down to 40 kilograms: under 8 reps after the last increase'],
+    ['kg', 40, 42.5, 'Down to 40 kg (88.2 lb): under 8 reps after the last increase', 'Down to 40 kilograms, 88.2 pounds: under 8 reps after the last increase'],
+    ['kg', 41, 43.5, 'Down to 40 kg (88.2 lb): under 8 reps after the last increase', 'Down to 40 kilograms, 88.2 pounds: under 8 reps after the last increase'],
   ])('back-off, %s, from %s: always names today\'s weight', async (unit, earlier, top, shown, said) => {
     train(sets('leg-press', earlier, [12, 12], unit));
     train(sets('leg-press', top, [7, 6], unit));
@@ -289,6 +291,8 @@ function spokenWords(): string[] {
 describe('spoken units: never "lb" or "kg" in what the screen reader says', () => {
   /** A mid-session day: done rows, rows still to do (their weight on the right), the open card with its hint, the cap note. */
   async function midSession(unit: WeightUnit) {
+    // A lifter in kg uses a metric profile here: this checks words, not a second unit (lift.test.ts)
+    useProfile.setState({ profile: unit === 'kg' ? ({ units: 'metric' } as never) : null });
     const w = unit === 'lb' ? 100 : 40;
     train([
       ...sets('leg-press', w, [12, 12], unit),

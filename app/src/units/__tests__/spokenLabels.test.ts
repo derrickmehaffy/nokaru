@@ -18,6 +18,8 @@ const DISPLAY_HELPERS = [
   'weightText', 'weightFigureOrBoth', 'lengthText', 'signedWeight', 'formatMeasure', 'weightOther', 'signedWeightOther',
   // Units PR 2 (#906): water, distance, the profile's height
   'formatAmount', 'distanceText', 'heightText', 'systemFigure',
+  // Units PR 3: gym lift weights
+  'liftText',
 ];
 
 function sourceFiles(dir: string): string[] {

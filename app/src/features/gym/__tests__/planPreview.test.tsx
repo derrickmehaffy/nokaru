@@ -231,7 +231,7 @@ describe('the preview is the draft Start creates', () => {
 
   it.each<[WeightUnit, number, string, string]>([
     ['lb', 100, 'Same as last time: 100 lb', 'Same as last time: 100 pounds.'],
-    ['kg', 40, 'Same as last time: 40 kg', 'Same as last time: 40 kilograms.'],
+    ['kg', 40, 'Same as last time: 40 kg (88.2 lb)', 'Same as last time: 40 kilograms, 88.2 pounds.'],
   ])('not increasing, %s: "Same as last time" with the weight, said once', (unit, w, why, said) => {
     train(sets('chest-press', w, [12, 10], unit));
     const r = lift(previewRows(previewPlan(db)), 'chest-press');
@@ -259,7 +259,7 @@ describe('the preview is the draft Start creates', () => {
 
   it.each<[WeightUnit, number, string]>([
     ['lb', 30, 'Same as last time: 30 lb of help'],
-    ['kg', 15, 'Same as last time: 15 kg of help'],
+    ['kg', 15, 'Same as last time: 15 kg (33.1 lb) of help'],
     ['lb', 0, 'Same as last time: no help'],
   ])('assisted, not changing (%s %s): the same help', (unit, w, why) => {
     train(sets('lat-pulldown', w, w === 0 ? [12] : [12, 10], unit, 'assisted-pullup'));
@@ -302,8 +302,8 @@ describe('the preview is the draft Start creates', () => {
   it('kg: the weight in kg, snapped to the grid, and the line names it', () => {
     train(sets('leg-press', 41, [12, 12], 'kg'));
     const rows = previewRows(previewPlan(db));
-    expect(lift(rows, 'leg-press')).toMatchObject({ weight: '42.5 kg', why: 'Up to 42.5 kg: 12 on every set' });
-    expect(lift(rows, 'leg-press').label).toContain('42.5 kilograms. Up to 42.5 kilograms: 12 on every set.');
+    expect(lift(rows, 'leg-press')).toMatchObject({ weight: '42.5 kg (93.7 lb)', why: 'Up to 42.5 kg (93.7 lb): 12 on every set' });
+    expect(lift(rows, 'leg-press').label).toContain('42.5 kilograms, 93.7 pounds. Up to 42.5 kilograms, 93.7 pounds: 12 on every set.');
   });
 });
 
