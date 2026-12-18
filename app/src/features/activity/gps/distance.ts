@@ -7,6 +7,10 @@
  * A fix is a position the platform reported. Only the service ever holds one, in memory: JS sees
  * totals and an accuracy state, never a coordinate (Security §11.3).
  */
+import { formatMeasure } from '@nokaru/shared';
+
+import { showBothUnits } from '@/features/preferences/prefs';
+
 import type { ActivityType } from '../timer';
 
 /** The outdoor types that can track distance with GPS (§Scope). */
@@ -108,9 +112,12 @@ export function recentSpeed(samples: TotalSample[]): number | null {
 
 const M_PER_MI = 1609.344;
 
-/** "1.84 mi" / "2.96 km". */
-export function distanceText(m: number, units: 'imperial' | 'metric'): string {
-  return units === 'metric' ? `${(m / 1000).toFixed(2)} km` : `${(m / M_PER_MI).toFixed(2)} mi`;
+/**
+ * "1.84 mi" / "2.96 km" (the shared module, preferences.md §3); with Show both "1.84 mi (2.96 km)".
+ * Show both defaults to the synced preference at the time of the call.
+ */
+export function distanceText(m: number, units: 'imperial' | 'metric', showBoth: boolean = showBothUnits()): string {
+  return formatMeasure('distance', m, { units, showBoth });
 }
 
 /**

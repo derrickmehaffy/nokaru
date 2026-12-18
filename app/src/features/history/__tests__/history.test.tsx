@@ -223,16 +223,16 @@ describe('A past day', () => {
     await logWater(db, { ml: 1000, tz: TZ, at: Date.parse('2026-11-26T09:00:00-08:00') }); // another day
     await renderRouter(routes, { initialUrl: `/history/${WED}` });
     await screen.findByTestId('history-day');
-    expect(screen.getByRole('button', { name: 'Water: 24 oz' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Water: 24 fluid ounces' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('history-day-water'));
     expect(await screen.findByText('Water on Wed, Nov 25')).toBeOnTheScreen();
-    expect(screen.getByText('9:00 AM · 16 oz')).toBeOnTheScreen();
-    expect(screen.getByText('3:30 PM · 8 oz')).toBeOnTheScreen();
+    expect(screen.getByText('9:00 AM · 16 fl oz')).toBeOnTheScreen();
+    expect(screen.getByText('3:30 PM · 8 fl oz')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId(`water-day-remove-${second}`));
-    expect(await screen.findByText('8 oz of water removed')).toBeOnTheScreen();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 16 oz' })).toBeOnTheScreen());
+    expect(await screen.findByText('8 fl oz of water removed')).toBeOnTheScreen();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 16 fluid ounces' })).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 24 oz' })).toBeOnTheScreen());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 24 fluid ounces' })).toBeOnTheScreen());
   });
 
   it('a day with no water shows "—", and its list says so', async () => {

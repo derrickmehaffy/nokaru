@@ -42,10 +42,10 @@ describe('units', () => {
   it('stores ml to one decimal and shows oz to one decimal or whole ml', () => {
     expect([toMl(8, 'oz'), toMl(16.9, 'oz'), toMl(26, 'oz'), toMl(250, 'ml')]).toEqual([236.6, 499.8, 768.9, 250]);
     expect([fromMl(236.6, 'oz'), fromMl(499.8, 'oz'), fromMl(1892.7, 'oz'), fromMl(499.8, 'ml')]).toEqual([8, 16.9, 64, 500]);
-    expect(formatAmount(1892.7, 'oz')).toBe('64 oz');
-    expect(formatAmount(1900, 'ml')).toBe('1,900 ml');
-    expect(spokenAmount(236.6, 'oz')).toBe('8 ounces');
-    expect(spokenAmount(500, 'ml')).toBe('500 millilitres');
+    expect(formatAmount(1892.7, 'oz')).toBe('64 fl oz');
+    expect(formatAmount(1900, 'ml')).toBe('1.9 L');
+    expect(spokenAmount(236.6, 'oz')).toBe('8 fluid ounces');
+    expect(spokenAmount(500, 'ml')).toBe('500 milliliters');
     expect(halfOf(toMl(26, 'oz'))).toBe(384.5);
   });
 });
@@ -53,7 +53,7 @@ describe('units', () => {
 describe('settings: goal and My containers (device-local)', () => {
   beforeEach(() => resetWaterSettingsForTests());
 
-  it('seeds Glass and Bottle and a 64 oz goal (250 / 500 ml and 1.9 L for metric)', () => {
+  it('seeds Glass and Bottle and a 64 fl oz goal (250 / 500 ml and 1.9 L for metric)', () => {
     expect(getWaterSettings('oz')).toEqual(defaults('oz'));
     expect(defaults('oz').containers.map((c) => [c.name, fromMl(c.ml, 'oz')])).toEqual([
       ['Glass', 8],

@@ -79,8 +79,8 @@ describe('Settings › Profile', () => {
     await open();
     expect(rowValue('profile-height')).toHaveTextContent('191 cm', { exact: false });
     expect(rowValue('profile-birth')).toHaveTextContent('Nov 2003', { exact: false });
-    expect(rowValue('profile-goal')).toHaveTextContent('54 kg', { exact: false });
-    expect(rowValue('profile-start')).toHaveTextContent('72 kg', { exact: false });
+    expect(rowValue('profile-goal')).toHaveTextContent('54.0 kg', { exact: false });
+    expect(rowValue('profile-start')).toHaveTextContent('72.0 kg', { exact: false });
     expect(rowValue('profile-current')).toHaveTextContent('No weigh-ins yet', { exact: false });
     expect(screen.getByRole('radio', { name: 'In between (average)' })).toBeChecked();
     expect(screen.getByRole('radio', { name: /^Mostly sitting/ })).toBeChecked();
@@ -94,8 +94,8 @@ describe('Settings › Profile', () => {
     await act(async () => {
       queueProfilePatch({ units: 'imperial' });
     });
-    await waitFor(() => expect(rowValue('profile-height')).toHaveTextContent('6′ 3″', { exact: false }));
-    expect(rowValue('profile-goal')).toHaveTextContent('119 lb', { exact: false });
+    await waitFor(() => expect(rowValue('profile-height')).toHaveTextContent('6 ft 3 in', { exact: false }));
+    expect(rowValue('profile-goal')).toHaveTextContent('119.0 lb', { exact: false });
     expect(rowValue('profile-start')).toHaveTextContent('158.7 lb', { exact: false });
   });
 
@@ -133,7 +133,7 @@ describe('Settings › Profile', () => {
     await fireEvent.changeText(field, '125');
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(pending()?.goalWeightKg).toBeCloseTo(56.699, 3));
-    await waitFor(() => expect(rowValue('profile-goal')).toHaveTextContent('125 lb', { exact: false }));
+    await waitFor(() => expect(rowValue('profile-goal')).toHaveTextContent('125.0 lb', { exact: false }));
   });
 
   it('changes the body basis alone when the target is computed', async () => {
@@ -172,7 +172,7 @@ describe('Settings › Profile', () => {
     await waitFor(() => expect(rowValue('profile-current')).toHaveTextContent('69.8 kg', { exact: false }));
     expect(rowValue('profile-current')).toHaveTextContent('Log a weigh-in on Progress', { exact: false });
     // The starting weight stays the setup baseline
-    expect(rowValue('profile-start')).toHaveTextContent('72 kg', { exact: false });
+    expect(rowValue('profile-start')).toHaveTextContent('72.0 kg', { exact: false });
     await fireEvent.press(rowValue('profile-current'));
     expect(await screen.findByText('Progress, focus weight')).toBeOnTheScreen();
     expect(pending()).toBeNull();
