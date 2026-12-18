@@ -79,6 +79,17 @@ describe('the profile answer and PATCH (§2)', () => {
     expect(Object.keys(replaced.body.preferencesUpdatedAt)).toEqual(['showBothUnits']);
   });
 
+  it('the Profile schema reads a later key or an off-list value without failing (App 2 on #894); input stays strict', async () => {
+    const { Profile, ProfilePatchInput } = await import('../../src/shared/schemas');
+    const u = await seedUser('Fwd Forward');
+    const profile = await me(u);
+    const later = Profile.safeParse({ ...profile, preferences: { showBothUnits: true, futureKey: 1, gymDayLayout: 'grid' }, preferencesUpdatedAt: { futureKey: 'x' } });
+    expect(later.success).toBe(true);
+    expect(later.success && later.data.preferences?.showBothUnits).toBe(true);
+    expect(later.success && later.data.preferences?.gymDayLayout).toBeUndefined();
+    expect(ProfilePatchInput.safeParse({ preferences: { futureKey: 1 } }).success).toBe(false);
+  });
+
   it('app-config answers preferences: true', async () => {
     expect((await request().get('/api/app-config')).body.preferences).toBe(true);
   });
@@ -103,6 +114,20 @@ describe('the connector (§5)', () => {
     const { showBothUnits: _d, ...waterBefore } = before.water;
     expect(targets).toEqual(targetsBefore);
     expect(water).toEqual(waterBefore);
+  });
+});
+
+describe('the connector reads showBothUnits alone (§5, Security on #894)', () => {
+  it('the profile reader refuses the preferences object and answers only the derived boolean', async () => {
+    const { ownedReaders } = await import('../../src/lib/owned');
+    const u = await seedUser('Rdr Reader');
+    await patch(u, { preferences: { showBothUnits: true, gymDayLayout: 'swipe' } });
+    const read = ownedReaders(getStrapi())({ userId: u.id, userDocumentId: u.documentId, includeHealthConnect: false, areas: { meals: 'read' } });
+    await expect(read.profile(['preferences'])).rejects.toThrow(/not available/);
+    const row = (await read.profile(['units', 'showBothUnits'])) as Record<string, unknown>;
+    expect(row).toMatchObject({ units: 'metric', showBothUnits: true });
+    expect(row).not.toHaveProperty('preferences');
+    expect(JSON.stringify(row)).not.toContain('swipe');
   });
 });
 

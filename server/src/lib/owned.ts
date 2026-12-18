@@ -172,7 +172,7 @@ export async function listAllOwned<T extends Record<string, unknown>>(strapi: Co
 }
 
 /** Profile fields any grant may read: preferences the tools need for dates and units, not targets. */
-export const PROFILE_PREFERENCES = ['timezone', 'units', 'preferences'];
+export const PROFILE_PREFERENCES = ['timezone', 'units', 'showBothUnits'];
 
 /**
  * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
@@ -351,7 +351,14 @@ export const ownedReaders =
           const area = ofArea(f);
           if (area && !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
         }
-        return getOwnProfile(strapi, grant.userDocumentId, fields);
+        // preferences.md §5 (Security on #894): `showBothUnits` is derived here from the stored
+        // preferences; the object itself is never readable, so a later key can't reach a tool
+        const wantsShowBoth = fields.includes('showBothUnits');
+        const stored = fields.filter((f) => f !== 'showBothUnits');
+        const row = await getOwnProfile(strapi, grant.userDocumentId, wantsShowBoth ? [...stored, 'preferences'] : stored);
+        if (!wantsShowBoth || !row) return row;
+        const { preferences, ...rest } = row;
+        return { ...rest, showBothUnits: !!preferences && typeof preferences === 'object' && (preferences as { showBothUnits?: unknown }).showBothUnits === true };
       },
       library: (fields) => readLibrary(strapi, reader, fields),
       libraryRecipe: async (documentId, fields) => (await readLibrary(strapi, reader, fields, documentId))[0] ?? null,

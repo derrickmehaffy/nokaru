@@ -1482,6 +1482,23 @@ export const PreferencesPatch = z.strictObject({
 /** preferences.md §2: when the server last wrote each key (server-set, read-only). */
 export const PreferencesUpdatedAt = z.record(z.string(), IsoDateTime);
 
+/**
+ * The profile **answer**'s `preferences` (App 2 on #894): lenient, so a key a later server adds, or a
+ * value off a list, never fails an older app's parse of the whole profile (it would stop sending
+ * profile changes). Unknown keys pass through untouched; a bad value under a known key reads as not
+ * set. Input stays strict: {@link Preferences} and {@link PreferencesPatch}.
+ */
+export const PreferencesAnswer = z.looseObject({
+  showBothUnits: PREFERENCE_VALUES.showBothUnits.optional().catch(undefined),
+  gymDayLayout: PREFERENCE_VALUES.gymDayLayout.optional().catch(undefined),
+  warmupSets: PREFERENCE_VALUES.warmupSets.optional().catch(undefined),
+  tickVibrate: PREFERENCE_VALUES.tickVibrate.optional().catch(undefined),
+  musicButtons: PREFERENCE_VALUES.musicButtons.optional().catch(undefined),
+  checkInLine: PREFERENCE_VALUES.checkInLine.optional().catch(undefined),
+});
+/** The answer's per-key times, as leniently: any string under any key. */
+export const PreferencesUpdatedAtAnswer = z.record(z.string(), z.string());
+
 /** A calorie target, when set, is at least the floor for the formula basis (1,500 / 1,200 / 1,350). */
 const calorieTargetAboveFloor = (
   p: { formulaBasis: 'male' | 'female' | 'average'; calorieTarget?: number | null },
@@ -1571,9 +1588,12 @@ export const Profile = ProfileFields.extend({
    * Optional so older fixtures still compile.
    */
   pushupRungBy: z.literal('mcp').nullable().optional(),
-  /** preferences.md §2: always sent by the server (`{}` when none is set); optional for older fixtures. */
-  preferences: Preferences.optional(),
-  preferencesUpdatedAt: PreferencesUpdatedAt.optional(),
+  /**
+   * preferences.md §2: always sent by the server (`{}` when none is set); optional for older
+   * fixtures. Lenient (App 2 on #894): a later key or value never fails an older app's parse.
+   */
+  preferences: PreferencesAnswer.optional().catch(undefined),
+  preferencesUpdatedAt: PreferencesUpdatedAtAnswer.optional().catch(undefined),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);
