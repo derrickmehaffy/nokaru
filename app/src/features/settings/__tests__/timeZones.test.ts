@@ -4,7 +4,7 @@
  * Node's IANA data; every name shown still passes this runtime's Intl.DateTimeFormat.
  */
 import BUNDLED from '../timeZones.json';
-import { isZoneName, searchZones, zoneList } from '../TimeZoneSheet';
+import { isZoneName, SEARCH_ALIASES, searchZones, zoneList } from '../TimeZoneSheet';
 
 describe('the bundled list', () => {
   it('is sorted, unique, IANA names only (no offsets), with UTC and the common zones', () => {
@@ -43,5 +43,30 @@ describe('the search', () => {
 
   it('every bundled name is usable in this runtime', () => {
     expect(BUNDLED.filter((z) => !isZoneName(z))).toEqual([]);
+  });
+});
+
+describe('search aliases (QA 2 on #916)', () => {
+  it.each([
+    ['kolkata', 'Asia/Calcutta'],
+    ['Kyiv', 'Europe/Kiev'],
+    ['ho chi minh', 'Asia/Saigon'],
+    ['kathmandu', 'Asia/Katmandu'],
+    ['yangon', 'Asia/Rangoon'],
+    ['nuuk', 'America/Godthab'],
+    ['indiana/indianapolis', 'America/Indianapolis'],
+  ])('"%s" finds %s, the id that is shown and saved', (q, id) => {
+    expect(searchZones(BUNDLED, q, [])).toContain(id);
+  });
+
+  it('every alias key is a bundled id, and its current name is not (else the alias is not needed)', () => {
+    for (const [old, now] of Object.entries(SEARCH_ALIASES)) {
+      expect(BUNDLED).toContain(old);
+      expect(BUNDLED).not.toContain(now);
+    }
+  });
+
+  it('the old names still match as before', () => {
+    expect(searchZones(BUNDLED, 'calcutta', [])).toEqual(['Asia/Calcutta']);
   });
 });
