@@ -132,8 +132,8 @@ The marketing pages are at `http://<this machine's LAN IP>:5182/`, and the app a
 | `node scripts/check-pages.mjs <routes…>` | signs in, opens each route at 390, 820 and 1440 px: axe, overflow, console and `/api` errors, screenshots |
 | `node scripts/build-pages.mjs` | the one-site build and its checks |
 
-When several sessions share one machine, run browser checks one at a time and builds under the
-shared heavy lock (see `docs/superpowers/sessions/COMMON.md`).
+When several people or sessions share one machine, run browser checks one at a time and keep
+builds from running in parallel with other heavy jobs.
 
 ## What's mocked or missing
 
