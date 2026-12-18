@@ -52,8 +52,13 @@ already mark them, so there's no new field (Site).
 ## 3. The templates
 
 Order: beginner, then intermediate, then advanced, then `maintain-2`. The built-in plan stays first
-(`training-plans.md` §4). **The four existing ids are unchanged**, since user plans reference them as
-`templateId`. The 16 new `plan` objects are Research's, as drafted.
+(`training-plans.md` §4). **20 templates in all: the four on main and 16 new.**
+- **The four on main, ids unchanged** (user plans reference them as `templateId`):
+  `beginner-fatloss-machines` (the built-in plan: `builtIn()` takes its id from the library's
+  `program.id`, so it isn't a literal in the file), `full-body-dumbbells-3`, `upper-lower-4` and
+  `two-day-minimal`. Each gains its metadata row below; its `plan` is unchanged (apart from the
+  summary fix below).
+- **The 16 new** are every other row; their `plan` objects are Research's, as drafted.
 
 | id | level | split | focus | gear | next |
 |---|---|---|---|---|---|
@@ -113,7 +118,8 @@ A rule holds when **every** `all` criterion holds and **at least one** `any` cri
 | intermediate → advanced | `trainingWeeks ≥ 52`; `plansDone ≥ 2` (level intermediate, minConsistency 0.8) | `medianRate < 0.25`; `stalledShare ≥ 0.5` |
 
 The signals are Research §4.1's, from data Nokaru already stores. `medianRate` is the median main-lift
-`rate` on the last finished plan, in equipment steps a week, so 0.25 is one step every 4 weeks.
+`rate` on the **last finished intermediate plan** (Research §4.2; never `maintain-2` or a beginner
+plan), in equipment steps a week, so 0.25 is one step every 4 weeks.
 `stalledShare` is the share of main lifts that are `stalled`.
 
 **The wording is shared too:** `moveUpLabel(c: Criterion): string`, next to the table, so the phone
@@ -126,8 +132,8 @@ and the web say the same thing (Site).
 | `consistency ≥ x` (other) | "Did at least x% of your planned sessions over the last 8 weeks" |
 | `plansDone ≥ 1`, beginner | "Finished a beginner plan" |
 | `plansDone ≥ n`, intermediate, minConsistency 0.8 | "Finished n intermediate plans, each with at least 80% of sessions done" |
-| `stalledShare ≥ 0.5` | "Half or more of your main lifts have held at the same weight for 4 sessions" |
-| `medianRate < 0.25` | "Your main lifts went up less than one step every 4 weeks on your last plan" |
+| `stalledShare ≥ 0.5` | "Half or more of your main lifts haven't gone up over their last 4 sessions" |
+| `medianRate < 0.25` | "Your main lifts went up less than one step every 4 weeks on your last intermediate plan" |
 
 The offer is a suggestion with the reason in plain words, never automatic, and the user can stay
 where they are (Research §4.2).
@@ -141,7 +147,10 @@ where they are (Research §4.2).
 - `level`, `branch` and `notFor` parse (enums, `minutes` only 30, `notFor` ≤ 80 characters); every
   advanced template has `notFor`.
 - `daysPerWeek` equals `plan.days.length` for every template.
-- Order: the built-in plan first, then by level as §3; the four existing ids are unchanged.
+- Order: the built-in plan first, then by level as §3; 20 templates; the four existing ids
+  (`beginner-fatloss-machines`, `full-body-dumbbells-3`, `upper-lower-4`, `two-day-minimal`) are
+  present and unchanged; **every template, the built-in plan included, has `level`, `branch` and
+  `next`** (none is optional).
 - No template uses `ab-wheel`.
 - `MOVE_UP` matches §4's table, and `moveUpLabel` gives §4's wording for every criterion in it.
 - The metadata isn't copied: a plan made from a template has none of `level`, `branch`, `next` or
