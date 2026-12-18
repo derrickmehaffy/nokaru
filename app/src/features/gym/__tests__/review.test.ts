@@ -68,7 +68,7 @@ it('lists the slots in program order (sets saved out of order too), each set as 
   const b = r.items[2];
   expect(b.kind === 'exercise' && [b.name, b.swappedFrom, b.done, b.total]).toEqual([name(swap), name(B), 2, 3]);
   // A machine (or dumbbell) move ticked with no weight is "0 lb", never "BW" (QA on #216)
-  expect(b.kind === 'exercise' && b.sets.map((s) => s.text)).toEqual(['25 kg × 11', '0 lb × 12', 'not done']);
+  expect(b.kind === 'exercise' && b.sets.map((s) => s.text)).toEqual(['55.1 lb (25 kg) × 11', '0 lb × 12', 'not done']);
   const d = r.items[4];
   expect(d.kind === 'exercise' && d.sets[0].text).toBe('92.5 lb × 10');
   expect(r.items[6]).toEqual({ kind: 'skipped', slot: F, name: name(F) });
@@ -123,7 +123,7 @@ it('BW only for a real bodyweight move; Band for a band move; help for the assis
   expect(text('lat-pulldown', 'assisted-pullup', { weight: 0, reps: 6 })).toBe('No help × 6');
   // Machines: the weight as entered, 0 included
   expect(text('leg-press', undefined, { weight: 0, reps: 10 })).toBe('0 lb × 10');
-  expect(text('leg-press', undefined, { weight: 92.5, unit: 'kg', reps: 10 })).toBe('92.5 kg × 10');
+  expect(text('leg-press', undefined, { weight: 92.5, unit: 'kg', reps: 10 })).toBe('203.9 lb (92.5 kg) × 10');
 });
 
 it('a bodyweight move with added weight says it ("BW + 10 lb × 10"); "Warm‑up" never breaks (QA)', () => {
