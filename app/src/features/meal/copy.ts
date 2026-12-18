@@ -22,3 +22,16 @@ export const RECENT_COPY = {
   /** Spoken for a chip: what a tap does, then the meal. */
   a11y: (description: string, kcal: string | null) => `Log again: ${description}${kcal ? `, ${kcal} kcal` : ''}`,
 } as const;
+
+/** A row whose numbers came from the user's own earlier ones (docs/contracts/food-memory.md). App copy, new for sign-off. */
+export const MEMORY_COPY = {
+  /** Under the row: where the numbers came from. `day` is "Dec 12"; My foods has no date. */
+  line: (from: string, day: string) => (from === 'food' ? 'Using your numbers from My foods' : `Using your numbers from ${day}`),
+  use: 'Use estimate',
+  /** Spoken for the button: the item first, then what the estimate is. */
+  takeA11y: (item: string, kcal: number) => `${item}: use the estimate, ${kcal} kcal, instead of your numbers`,
+  /** Said once it's in. */
+  used: (item: string) => `${item} uses the estimate now`,
+  /** Under a meal on Today, while some of its items use the user's numbers. */
+  onToday: (n: number) => (n === 1 ? '1 item uses your numbers' : `${n} items use your numbers`),
+} as const;

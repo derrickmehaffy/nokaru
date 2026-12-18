@@ -5,6 +5,23 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.2] - 2026-12-17
+
+### Added
+
+- A swipe layout for the gym day: one lift a page, with a progress strip, ‹ › buttons and a Wrap up page. Turn it on in Settings › Gym › Workout layout; List stays the default. It's for the folded screen; the unfolded screen keeps its two panes (#818)
+- Changes Claude makes to the sets of a past workout now show in Changes by Claude, and you can undo them there (#826, #841, #842)
+- If a past workout's sets changed somewhere else since you opened Edit sets, for example because Claude edited them, your save no longer writes over them. A card shows the newer sets and lets you edit again, keep yours or dismiss (#845, #846)
+- Groundwork for training plans: plans you build sync to the phone. Following a plan on the gym day comes in a later update (#833, #838, #844, #851)
+
+### Fixed
+
+- Barbell lifts start at the empty bar and never go below it, and barbell warm-ups never drop below the bar or repeat it (#827)
+- "Not sure" for a rack's safeties now shows as Not sure in your gym's equipment (#827)
+- "Do this again" now repeats the workout as you did it: each set's variant (for example seated and lying leg curl in one slot), lifts you swapped in from the lift library such as barbell bench, and only the optional sets you ticked. A swapped-in lift also stays when you change gyms or mark another machine Not at this gym (#828, #831, #837, #839)
+- Long lift names on the swipe buttons wrap instead of being cut off (#828)
+- Claude can now see lifts from the lift library in your workout history and next session (#824)
+
 ## [1.9.1] - 2026-12-17
 
 **Before you update:** open the app and let it sync. Edits to old workouts that are still waiting to send from 1.9.0 could put back weights this update changes.
@@ -358,6 +375,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.2]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.7.0...v1.8.0

@@ -140,7 +140,9 @@ export default {
     await ensureRoles(strapi);
     // mcp-one-connector.md §7: once per database, main grants' gym is lowered (never raised)
     await migrateToOneConnector(strapi);
-    // 1.9.1: once per database, past its cutoff, two-dumbbell sets logged as a total are halved
+    // 1.9.1: once per database, past its cutoff, two-dumbbell sets logged as a total are halved. Boot
+    // only: the cutoff has passed, so the first boot runs it and the marker makes every later one a
+    // no-op (the hourly cron for a pre-cutoff boot is gone)
     await halveTwoDumbbellWeights(strapi);
     await seedRecipes(strapi);
     await applyIngredientRenames(strapi);

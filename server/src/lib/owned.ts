@@ -321,6 +321,8 @@ export interface MealAnswer {
   calories?: number | null;
   proteinG?: number | null;
   estimateStatus?: string | null;
+  /** food-memory.md §6: the rows (1-based) that used the user's own numbers, where from and when. */
+  yourNumbers?: Array<{ item: number; from: 'food' | 'edit' | 'label' | 'usual' | 'fix'; date: string }>;
 }
 
 export const ownedReaders =

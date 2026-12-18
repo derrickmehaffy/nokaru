@@ -5,7 +5,9 @@ import { errors } from '@strapi/utils';
 
 import type { EstimateInput, EstimateResult, Estimator } from '../services/estimator';
 import type { MealItem } from '../shared/schemas';
+import { APP_ACCESS, withFoodMemory } from '../lib/food-memory';
 import { withSharedLock } from '../lib/owner-lock';
+import { changedRows, foodKey } from '../shared/food-memory';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
 import { awaitInFlight, isRefusal, reserve, settle } from '../services/ledger';
 import { totalsOf } from './validate-input';
@@ -109,6 +111,22 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
   };
 };
 
+/**
+ * food-memory.md §4: after a "Fix this" re-estimate, `corrected` on the rows whose numbers it changed,
+ * and kept on rows marked before that it left as they were. Never on a fixed row.
+ */
+export const markCorrected = (before: MealItem[], after: MealItem[]): MealItem[] => {
+  const changed = changedRows(before, after);
+  const wasMarked = new Map(before.filter((i) => i.corrected === true).map((i) => [foodKey(i.name), i] as const));
+  return after.map((item, i) => {
+    const { corrected: _c, memory: _m, ...rest } = item as MealItem & { corrected?: unknown; memory?: unknown };
+    if (rest.fixed) return rest as MealItem;
+    const kept = wasMarked.get(foodKey(item.name));
+    const same = !!kept && kept.calories === item.calories && kept.proteinG === item.proteinG;
+    return changed.has(i) || same ? ({ ...rest, corrected: true } as MealItem) : (rest as MealItem);
+  });
+};
+
 const estimating = (strapi: Core.Strapi) => {
   return async (ctx: Ctx, next: () => Promise<void>) => {
     const data = ctx.request.body?.data;
@@ -120,6 +138,8 @@ const estimating = (strapi: Core.Strapi) => {
     // trigger on a label entry is refused instead.)
     if (isCreate && data.estimateExact === true) return next();
     let input: EstimateInput | null = null;
+    // food-memory.md §4: the stored items before a "Fix this" re-estimate, to mark what it changed
+    let correctedFrom: MealItem[] | null = null;
     // A hand-edited label entry that is re-estimated becomes an AI estimate (its label stays stored)
     let fromLabel = false;
 
@@ -169,6 +189,7 @@ const estimating = (strapi: Core.Strapi) => {
       fromLabel = current.source === 'label';
       const correction = sent ?? current.correction ?? undefined;
       const items = Array.isArray(current.items) ? current.items : [];
+      if (corrects) correctedFrom = items;
       input = {
         description: text,
         servings: count,
@@ -221,6 +242,16 @@ const estimating = (strapi: Core.Strapi) => {
     await settle(strapi, reservation, model, result.usage);
 
     applyEstimate(data, result, isCreate);
+    if (result.status !== 'failed' && Array.isArray(data.items)) {
+      if (isCreate) {
+        // food-memory.md §1, §5: a new meal's model-made rows take the user's own numbers
+        const remembered = await withFoodMemory(strapi, owner.id, data.items as MealItem[], APP_ACCESS);
+        data.items = remembered.items;
+        Object.assign(data, totalsOf(remembered.items as Array<{ calories: number; proteinG: number }>));
+      } else if (correctedFrom) {
+        data.items = markCorrected(correctedFrom, data.items as MealItem[]);
+      }
+    }
     // meal-finetune.md §C: the re-estimated numbers are the model's now; `estimateExact` stays false
     if (fromLabel && result.status !== 'failed') data.source = 'ai';
     // A re-estimate's numbers are the text model's: no photo factor on them (camera contract S2)

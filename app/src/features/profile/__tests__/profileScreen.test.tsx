@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 import type { Profile } from '@nokaru/shared';
 
@@ -11,7 +11,7 @@ import { setDbChangeSource } from '@/data/live';
 import { logWeight } from '@/features/progress/logic';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
-import { clearProfilePatch, useProfilePatch } from '@/state/profilePatch';
+import { clearProfilePatch, queueProfilePatch, useProfilePatch } from '@/state/profilePatch';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 jest.mock('expo-network', () => ({
@@ -87,14 +87,16 @@ describe('Settings › Profile', () => {
     expect(screen.getByTestId('profile-targets-note')).toHaveTextContent('Your daily targets follow these.');
   });
 
-  it('switches the units, and every row follows', async () => {
+  it('has no units toggle (Settings › Appearance & units now), and every row follows a units change', async () => {
     await open();
-    await fireEvent.press(within(screen.getByTestId('profile-units')).getByRole('radio', { name: 'Imperial units' }));
-    await waitFor(() => expect(pending()).toEqual({ units: 'imperial' }));
+    expect(screen.queryByTestId('profile-units')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Imperial units' })).toBeNull();
+    await act(async () => {
+      queueProfilePatch({ units: 'imperial' });
+    });
     await waitFor(() => expect(rowValue('profile-height')).toHaveTextContent('6′ 3″', { exact: false }));
     expect(rowValue('profile-goal')).toHaveTextContent('119 lb', { exact: false });
     expect(rowValue('profile-start')).toHaveTextContent('158.7 lb', { exact: false });
-    expect(await screen.findByText('Saved on this phone. It syncs when you’re online.')).toBeOnTheScreen();
   });
 
   it('edits the height, and refuses one out of range', async () => {
@@ -153,7 +155,6 @@ describe('Settings › Profile', () => {
     await open();
     await fireEvent.press(screen.getByRole('radio', { name: 'In between (average)' }));
     await fireEvent.press(screen.getByRole('radio', { name: /^Mostly sitting/ }));
-    await fireEvent.press(within(screen.getByTestId('profile-units')).getByRole('radio', { name: 'Metric units' }));
     expect(pending()).toBeNull();
     expect(screen.queryByTestId('toast')).toBeNull();
   });
