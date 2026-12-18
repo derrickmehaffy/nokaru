@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 
 import { AREAS, HEALTH_AREAS, ONE_CONNECTOR_WORDING, UID_AREA, effectiveAreas, legacyAreas, startingLevels, unmappedUids } from '../../src/lib/mcp-areas';
 import { AreaDenied, listOwned } from '../../src/lib/owned';
-import { TOOL_AREAS, offRead, offWrite } from '../../src/lib/mcp-tool-areas';
+import { HIDDEN_AT_NONE, TOOL_AREAS, offRead, offWrite } from '../../src/lib/mcp-tool-areas';
 import { nokaruTools } from '../../src/mcp-tools';
 import { hashToken } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -83,7 +83,8 @@ afterAll(async () => {
 });
 
 /** Every tool is listed on the main connector, whatever the levels (mcp-one-connector.md §4). */
-const ALL_TOOLS = Object.keys(TOOL_AREAS).sort();
+/** Every tool listed at foods none: all but My foods' (mcp-food-tools.md §1). */
+const ALL_TOOLS = Object.keys(TOOL_AREAS).filter((n) => !HIDDEN_AT_NONE[n]).sort();
 
 describe('the area table', () => {
   it('every per-user type is mapped to an area (req. 5)', () => {

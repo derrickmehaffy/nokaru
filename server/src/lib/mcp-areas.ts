@@ -37,9 +37,9 @@ export const AREAS = {
   targets: 'read',
   health_connect: 'read',
   hurt_reports: 'read',
-  // "My foods" (my-foods.md §2): no connector tool reads them yet, so no grant has them; when one
-  // does, it needs its own consent (security, on #273)
-  foods: 'read',
+  // "My foods" (mcp-food-tools.md §1): list, create, change and delete them, and log one. Opt-in:
+  // set only in the app's Settings, never by a preset, and offered only to an app that asks
+  foods: 'write',
   // body-measurements.md §3: health-sensitive, read only; no tool reads it and the consent screen
   // doesn't offer it until one does, so no grant has it yet
   body: 'read',
@@ -175,7 +175,7 @@ export const unmappedUids = (): string[] => PER_USER_UIDS.filter((uid) => !UID_A
 export function startingLevels(): Areas {
   const out: Areas = {};
   for (const area of Object.keys(AREAS) as Area[]) out[area] = 'none';
-  for (const row of AREA_TABLE) if (!row.health) out[row.id] = 'read';
+  for (const row of AREA_TABLE) if (!row.health && !OPT_IN_AREAS.includes(row.id)) out[row.id] = 'read';
   return out;
 }
 
@@ -186,6 +186,13 @@ export type AreaChange = { area: Area; from: Level; to: Level };
 export type ChangePlan =
   | { ok: true; next: Areas; changes: AreaChange[]; raises: AreaChange[] }
   | { ok: false; code: 'invalid_areas' | 'gym_line_required' };
+
+/**
+ * Areas the app turns on one by one and only when it asks for them (mcp-food-tools.md §1, App 1 on
+ * #858): a shipped app's "Read only" preset raises every area the server lists, so these are listed
+ * (and changeable) only for a request with `?include=<area>`, and no preset ever raises them.
+ */
+export const OPT_IN_AREAS: readonly Area[] = ['foods'];
 
 /** The presets the app offers (mcp-one-connector.md §3). They never touch a health area. */
 export const PRESETS = ['read_only', 'read_write_all'] as const;
@@ -200,7 +207,7 @@ export type Preset = (typeof PRESETS)[number];
 export function presetHighestOn(connector: Connector, area: Area): Level | null {
   const highest = highestOn(connector, area);
   if (!highest) return null;
-  if (HEALTH_AREAS.includes(area)) return 'none';
+  if (HEALTH_AREAS.includes(area) || OPT_IN_AREAS.includes(area)) return 'none';
   if (area === 'gym') return 'read';
   return highest;
 }
@@ -225,13 +232,15 @@ export function planAreaChange(input: {
   gymLineShown?: boolean;
   /** The grant's connector: its areas and highest levels. Default: the main one. */
   connector?: Connector;
+  /** The opt-in areas this request asked for (`?include=foods`); a change to any other is refused. */
+  optIn?: readonly Area[];
 }): ChangePlan {
   const connector = input.connector ?? 'main';
   const table = CONNECTOR_AREAS[connector];
   const target: Areas = { ...input.current };
   if (input.preset) {
     for (const area of Object.keys(table) as Area[]) {
-      if (HEALTH_AREAS.includes(area) || !offeredOn(connector, area)) continue;
+      if (HEALTH_AREAS.includes(area) || OPT_IN_AREAS.includes(area) || !offeredOn(connector, area)) continue;
       target[area] = input.preset === 'read_only' ? 'read' : (presetHighestOn(connector, area) as Level);
     }
   }
@@ -244,6 +253,9 @@ export function planAreaChange(input: {
     // An area the app has no toggle for (`foods`, `body`: no tool reads them yet) can't be turned
     // on; turning it off is always fine
     if (!offeredOn(connector, key) && value !== 'none') return { ok: false, code: 'invalid_areas' };
+    // An opt-in area changes only from a request that asked for it (mcp-food-tools.md §1); resending
+    // its current level is no change
+    if (OPT_IN_AREAS.includes(key) && !(input.optIn ?? []).includes(key) && value !== levelOf(input.current, key)) return { ok: false, code: 'invalid_areas' };
     target[key] = value;
   }
   const changes: AreaChange[] = [];
@@ -269,6 +281,8 @@ export function ceilingForOlderApps(connector: Connector, current: Areas): Areas
   if (connector === 'gym') return { ...GYM_CONNECTOR_AREAS };
   const out: Areas = {};
   for (const area of Object.keys(AREAS) as Area[]) out[area] = AREAS[area];
+  // An older app never offers an opt-in area (mcp-food-tools.md §1)
+  for (const area of OPT_IN_AREAS) out[area] = 'none';
   out.gym = RANK[levelOf(current, 'gym')] >= RANK.read ? 'read' : 'none';
   return out;
 }
@@ -296,6 +310,8 @@ export const AREA_TABLE: ReadonlyArray<{ id: Area; label: string; readLine: stri
   { id: 'water', label: 'Water', readLine: 'See your water log and goal.', writeLine: 'Log water for you.', health: false },
   { id: 'targets', label: 'Targets and settings', readLine: 'See your targets, units and time zone.', writeLine: null, health: false },
   { id: 'recipes', label: 'Recipes', readLine: 'See your own recipes and the recipe library.', writeLine: 'Create, change and delete your own recipes.', health: false },
+  // mcp-food-tools.md §1: opt-in, listed only with `?include=foods`
+  { id: 'foods', label: 'My foods', readLine: 'See your My foods.', writeLine: 'Add, change and delete your My foods, and log one as a meal.', health: false },
   {
     id: 'health_connect',
     label: 'Health Connect',
@@ -312,9 +328,12 @@ export function offeredOn(connector: Connector, area: Area): boolean {
   return connector !== 'main' || AREA_TABLE.some((row) => row.id === area);
 }
 
-/** The area table on a connector, as the GET answers it: each row with its highest and preset levels. */
-export function areaTableOn(connector: Connector) {
-  return AREA_TABLE.filter((row) => highestOn(connector, row.id)).map((row) => {
+/**
+ * The area table on a connector, as the GET answers it: each row with its highest and preset levels.
+ * An opt-in area's row only when the request asked for it (`optIn`).
+ */
+export function areaTableOn(connector: Connector, optIn: readonly Area[] = []) {
+  return AREA_TABLE.filter((row) => highestOn(connector, row.id) && (!OPT_IN_AREAS.includes(row.id) || optIn.includes(row.id))).map((row) => {
     const highest = highestOn(connector, row.id) as Level;
     return { id: row.id, label: row.label, highest, presetHighest: presetHighestOn(connector, row.id) as Level, health: row.health, readLine: row.readLine, writeLine: highest === 'write' ? row.writeLine : null };
   });

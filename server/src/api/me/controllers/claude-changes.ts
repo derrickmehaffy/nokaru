@@ -26,7 +26,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   };
 
   /** What `include` may name (comma-separated, each once). */
-  const INCLUDES = ['gym', 'water', 'recipes', 'pushup_rung', 'workout_sets'];
+  const INCLUDES = ['gym', 'water', 'recipes', 'pushup_rung', 'workout_sets', 'saved_meals', 'my_foods'];
 
   return {
     /**
@@ -42,7 +42,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const include = ctx.query.include;
       const names = include === undefined ? [] : typeof include === 'string' ? include.split(',') : null;
       if (!names || names.some((n) => !INCLUDES.includes(n)) || new Set(names).size !== names.length) {
-        throw new errors.ValidationError('include takes gym, water, recipes, pushup_rung and workout_sets, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+        throw new errors.ValidationError('include takes gym, water, recipes, pushup_rung, workout_sets, saved_meals and my_foods, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
       }
       ctx.body = await listChanges(strapi, userId, {
         before: ctx.query.before,
@@ -52,12 +52,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         recipes: names.includes('recipes'),
         pushupRung: names.includes('pushup_rung'),
         workoutSets: names.includes('workout_sets'),
+        // mcp-food-tools.md §5
+        savedMeals: names.includes('saved_meals'),
+        myFoods: names.includes('my_foods'),
       });
     },
 
     /**
-     * POST /api/me/claude-changes/:id/undo → 200 `{ change }`; 409 `changed_since` or
-     * `already_undone` (in `error.details.code`); 404 for anything that isn't the caller's live change.
+     * POST /api/me/claude-changes/:id/undo → 200 `{ change }`; 409 `changed_since`, `already_undone`
+     * or `leftover_expired` (in `error.details.code`; mcp-food-tools.md §2); 404 for anything that isn't
+     * the caller's live change. Undoing a delete at the cap answers the cap's own 400.
      */
     async undo(ctx: Ctx) {
       const userId = await signedIn(ctx);
@@ -66,7 +70,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       } catch (error) {
         if (!(error instanceof UndoRefused)) throw error;
         if (error.code === 'not_found') throw new errors.NotFoundError('Not found');
-        const message = error.code === 'changed_since' ? 'The entry was changed after this' : 'This change was already undone';
+        const message =
+          error.code === 'changed_since' ? 'The entry was changed after this' : error.code === 'leftover_expired' ? 'That leftover has expired, so this can’t be undone' : 'This change was already undone';
         const conflict = createError(409, message, { details: { code: error.code } });
         conflict.name = 'ConflictError';
         throw conflict;
