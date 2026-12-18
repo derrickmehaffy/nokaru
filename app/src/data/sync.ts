@@ -230,7 +230,7 @@ function serverData(entity: EntityName, data: Record<string, unknown>): Record<s
  * `perServing` is server-owned and never sent; `food` and `nutrients` only to a server that
  * announces `myFoods` (an older one would drop them, or a stricter one refuse them).
  */
-function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
+export function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
   let out = serverData(entity, data);
   // A session's setsRev is the server's (gym.md workout-sessions): read, never sent
   if (entity === 'workout_sessions' && 'setsRev' in out) {
@@ -248,7 +248,8 @@ function pushData(entity: EntityName, data: Record<string, unknown>): Record<str
   out.items = (out.items as Record<string, unknown>[]).map((it) => {
     if (!it || typeof it !== 'object') return it;
     // amountGuess (portion-questions.md §3) only to a server that announces amountQuestions
-    const { perServing: _p, food, nutrients, amountGuess, ...rest } = it;
+    // `corrected` is the server's alone (food-memory.md §4): never sent, whatever a row holds
+    const { perServing: _p, corrected: _c, food, nutrients, amountGuess, ...rest } = it;
     const guess = amountQuestions && amountGuess !== undefined ? { amountGuess } : {};
     return myFoods ? { ...rest, ...(food != null ? { food } : {}), ...(nutrients != null ? { nutrients } : {}), ...guess } : { ...rest, ...guess };
   });

@@ -4,7 +4,8 @@
  * Origin; 12 h idle and 7 days; a web session works only through its cookie; app-only routes are
  * refused (deny by default under /api/me and /api/auth); sign-out; two-step; CORS; the app's list.
  */
-import { ME_ROUTES_ALLOWED, WEB_COOKIE, WEB_CHALLENGE_COOKIE } from '../../src/middlewares/web-session';
+import { installWebSessionGuard } from '../../src/auth/web-session-guard';
+import { ME_ROUTES_ALLOWED, sessionTokenCookies, WEB_COOKIE, WEB_CHALLENGE_COOKIE } from '../../src/middlewares/web-session';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
 import { TYPES } from '../helpers/fixtures';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -233,6 +234,56 @@ describe('a web session on another carrier (QA 3 and Security on #856)', () => {
     const { cookie } = await webUser();
     await getStrapi().db.query(SESSION).update({ where: { token: decodeURIComponent(cookie).split('.')[0] }, data: { lastActiveAt: new Date(Date.now() - 13 * 3600 * 1000) } });
     expect((await request().get(meal.path).set('Cookie', `strapi.session_token=${cookie}`)).status).toBe(401);
+  });
+
+  it('every value of every session-token cookie is checked: a name sent twice, web second, is 401 (QA 3 on #856)', async () => {
+    expect(sessionTokenCookies('strapi.session_token=a; x=1; strapi.session_token=b; __Secure-strapi.session_token=c')).toEqual(['a', 'b', 'c']);
+    const { cookie } = await webUser();
+    const app = await createUser({ role: 'Member' });
+    const both = `strapi.session_token=${encodeURIComponent(app.token)}; strapi.session_token=${cookie}`;
+    expect((await request().get(meal.path).set('Cookie', both)).status).toBe(401);
+    expect((await request().get('/api/me/sessions').set('Cookie', both)).status).toBe(401);
+  });
+
+  it('a refused lookup carries no cookies, even when the lookup made some (QA 3 on #856)', async () => {
+    // A stand-in engine whose lookup refreshed the session's cookies, guarded as the real one is
+    const engine = {
+      lookupSession: async () => ({ session: { id: 'doc-1', userId: 'user-1' }, setCookies: ['strapi.session_token=refreshed'] }),
+      revokeSession: async () => undefined,
+    };
+    const fake = {
+      plugin: () => ({ service: () => ({ get: () => engine }) }),
+      db: { query: () => ({ findOne: async () => ({ kind: 'web', createdAt: new Date(), lastActiveAt: new Date() }) }) },
+      requestContext: { get: () => undefined },
+    };
+    installWebSessionGuard(fake as never);
+    const refused = (await engine.lookupSession()) as { session: unknown; setCookies: unknown };
+    expect(refused.session).toBeNull();
+    expect(refused.setCookies).toEqual([]);
+  });
+
+  it('an app session’s kind is read once a request, not by each layer (QA 3 on #856)', async () => {
+    const app = await createUser({ role: 'Member' });
+    const db = getStrapi().db;
+    const query = db.query.bind(db);
+    let kindReads = 0;
+    const spy = jest.spyOn(db, 'query').mockImplementation(((uid: string) => {
+      const q = query(uid as never) as { findOne(arg: unknown): Promise<unknown> };
+      if (uid !== SESSION) return q;
+      const findOne = q.findOne.bind(q);
+      return Object.assign(Object.create(Object.getPrototypeOf(q)), q, {
+        findOne: (arg: { select?: string[] }) => {
+          if (arg?.select?.includes('kind')) kindReads += 1;
+          return findOne(arg);
+        },
+      });
+    }) as never);
+    try {
+      expect((await request().get(meal.path).set(as(app.token))).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(kindReads).toBe(1);
   });
 
   it('the backstop: the engine’s session lookup refuses a web session outside the web path (no request context)', async () => {

@@ -44,6 +44,19 @@ export const webSessionLive = (row: { createdAt: string | Date; lastActiveAt?: s
 type Strapiish = { db: { query(uid: string): { findOne(q: unknown): Promise<unknown>; delete(q: unknown): Promise<unknown> } }; requestContext?: { get?: () => unknown } };
 const strapiOf = () => (globalThis as { strapi?: Strapiish }).strapi;
 
+/**
+ * Sessions this request already found to be **not** web sessions, by `t:<raw token>` and
+ * `d:<documentId>` (QA 3 on #856: up to three reads of the same row per request). Safe to keep for
+ * the request: a session's `kind` is set once at create and no update changes it. A web session is
+ * never recorded, so its lifetimes are always read fresh. No request context: nothing is kept.
+ */
+export const notWebSessions = (strapi: { requestContext?: { get?: () => unknown } } | undefined): Set<string> | null => {
+  const state = (strapi?.requestContext?.get?.() as { state?: Record<string, unknown> } | undefined)?.state;
+  if (!state) return null;
+  if (!(state.nokaruNotWebSessions instanceof Set)) state.nokaruNotWebSessions = new Set<string>();
+  return state.nokaruNotWebSessions as Set<string>;
+};
+
 /** The raw session tokens a request carries: the Bearer, and every Better Auth session-token cookie. */
 const carriedTokens = (headers: Headers | undefined): string[] => {
   if (!headers) return [];
@@ -82,14 +95,19 @@ export const webSessionFields = (): BetterAuthPlugin => ({
           if (!strapi) throw APIError.from('UNAUTHORIZED', { code: 'UNAUTHORIZED', message: 'Not signed in' });
           const state = (strapi.requestContext?.get?.() as { state?: Record<string, unknown> } | undefined)?.state;
           const onWebPath = state?.nokaruWeb === true || state?.nokaruWebSession === true;
+          const known = notWebSessions(strapi);
           for (const token of tokens) {
+            if (known?.has(`t:${token}`)) continue;
             const row = (await strapi.db.query(SESSION_UID).findOne({ where: { token }, select: ['id', 'kind', 'createdAt', 'lastActiveAt'] })) as {
               id: number;
               kind?: string | null;
               createdAt: string | Date;
               lastActiveAt?: string | Date | null;
             } | null;
-            if (row?.kind !== 'web') continue;
+            if (row?.kind !== 'web') {
+              if (row) known?.add(`t:${token}`);
+              continue;
+            }
             if (!webSessionLive(row)) {
               await strapi.db.query(SESSION_UID).delete({ where: { id: row.id } });
               throw APIError.from('UNAUTHORIZED', { code: 'UNAUTHORIZED', message: 'Not signed in' });
