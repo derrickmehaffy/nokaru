@@ -230,9 +230,14 @@ export async function fetchClaudeChanges(before?: string): Promise<{ changes: Cl
   return { changes, nextBefore: body.nextBefore };
 }
 
-export type UndoResult = 'undone' | 'changed_since' | 'already' | 'gone';
+export type UndoResult = 'undone' | 'changed_since' | 'already' | 'gone' | 'leftover_expired' | 'saved_meals_full' | 'foods_full';
 
-/** POST /api/me/claude-changes/:id/undo: 200 undone; 409 changed_since (edited since); 409 already_undone; 404 (no such change, or its entry is gone). */
+/**
+ * POST /api/me/claude-changes/:id/undo: 200 undone; 409 changed_since (edited since); 409
+ * leftover_expired (a leftover's log_usual after its expiresAt, mcp-food-tools.md §5); 409
+ * already_undone; 400 too_many_saved_meals / too_many_foods (undoing a delete with the cap full);
+ * 404 (no such change, or its entry is gone).
+ */
 export async function undoClaudeChange(id: string): Promise<UndoResult> {
   if (demo && inDemo()) return demo.demoUndo(id);
   try {
@@ -240,6 +245,9 @@ export async function undoClaudeChange(id: string): Promise<UndoResult> {
     return 'undone';
   } catch (e) {
     if (e instanceof ApiError && e.code === 'changed_since') return 'changed_since';
+    if (e instanceof ApiError && e.code === 'leftover_expired') return 'leftover_expired';
+    if (e instanceof ApiError && e.code === 'too_many_saved_meals') return 'saved_meals_full';
+    if (e instanceof ApiError && e.code === 'too_many_foods') return 'foods_full';
     if (e instanceof ApiError && e.status === 409) return 'already';
     if (e instanceof ApiError && e.status === 404) return 'gone';
     throw e;

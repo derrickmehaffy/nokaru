@@ -163,6 +163,29 @@ it('409 already_undone and 404 (the entry is gone) each say so; offline, Undo is
   expect(screen.getByTestId('claude-change-undo-c2').props.accessibilityState).toMatchObject({ disabled: true });
 });
 
+// Server #887 (mcp-food-tools.md §5): an expired leftover's undo is refused for good; a full cap
+// can clear, so that row keeps its Undo
+it('409 leftover_expired says so and drops Undo; a full cap says which and keeps Undo for a retry', async () => {
+  list = [change('c4'), change('c3'), change('c2')];
+  undoAnswer = { status: 409, code: 'leftover_expired' };
+  await renderIt();
+  await undoIt('c4');
+  expect(await screen.findByTestId('claude-change-note-c4')).toHaveTextContent('That leftover has expired, so this can’t be undone.');
+  expect(screen.queryByTestId('claude-change-undo-c4')).toBeNull();
+  undoAnswer = { status: 400, code: 'too_many_saved_meals' };
+  await undoIt('c3');
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Your saved meals are full. Remove one, then try again.');
+  expect(screen.getByTestId('claude-change-undo-c3')).toBeOnTheScreen();
+  undoAnswer = { status: 400, code: 'too_many_foods' };
+  await undoIt('c2');
+  expect(await screen.findByTestId('claude-change-note-c2')).toHaveTextContent('My foods is full. Remove one, then try again.');
+  // Room made: the retry goes through
+  undoAnswer = { status: 200 };
+  await undoIt('c2');
+  expect(await screen.findByTestId('claude-change-note-c2')).toHaveTextContent('Undone');
+  expect(screen.queryByTestId('claude-change-undo-c2')).toBeNull();
+});
+
 // QA 1 on #256: an undo deletes what Claude logged and can't itself be undone, so it asks first,
 // naming the entry from the phone's own row
 it('Undo asks first, naming the meal; Cancel sends nothing', async () => {
