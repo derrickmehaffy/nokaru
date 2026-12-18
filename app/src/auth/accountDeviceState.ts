@@ -39,6 +39,7 @@ import { clearMonthReviewDismissed } from '../features/progress/MonthReview';
 import { clearReminders } from '../features/reminders/notify';
 import { resetWidgetForSignOut } from '../features/widget/store';
 import { clearWelcomeBackSeen } from '../features/today/comingBack';
+import { clearOwnMaxHr } from '../features/activity/hrZones';
 
 export function clearAccountDeviceState(): void {
   clearGymAccountState();
@@ -51,5 +52,6 @@ export function clearAccountDeviceState(): void {
   clearMonthReviewDismissed();
   clearWelcomeBackSeen();
   clearBedtime();
+  clearOwnMaxHr();
   clearFoodProfileLocal();
 }
