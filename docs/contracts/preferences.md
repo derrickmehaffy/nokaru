@@ -16,7 +16,7 @@ builds the web. Security and QA 3 review.
 | Measurement system | profile **`units`** (exists) | `imperial` \| `metric` | `imperial` | The one system for everything shown (§3). Not renamed: every app and the web already read it |
 | Show both | `preferences.showBothUnits` | boolean | `false` | Adds the other system in brackets (§3) |
 | Theme | profile **`theme`** (exists) | `dark` \| `light` \| `system` | `dark` | Unchanged. #864 made the app write it; this contract only records that it's the synced value |
-| Gym-day layout | `preferences.gymDayLayout` | `list` \| `one-at-a-time` \| `swipe` | not set (§2) | Replaces the device's Workout layout and One exercise at a time (§4) |
+| Gym-day layout | `preferences.gymDayLayout` | `list` \| `one-at-a-time` \| `swipe` | not set (§2); shown as **`swipe`** (§4) | Replaces the device's Workout layout and One exercise at a time (§4) |
 | Warm-up sets | `preferences.warmupSets` | `auto` \| `off` | not set (§2) | Device `gym.warmupSets` |
 | Vibrate on a ticked set | `preferences.tickVibrate` | boolean | not set (§2) | Device `gym.tickVibrate` |
 | Music buttons | `preferences.musicButtons` | boolean | not set (§2) | Device `gym.musicButtons` |
@@ -161,7 +161,12 @@ to the stored unit on save, as today.
 | List | On | `one-at-a-time` |
 | List | Off | `list` |
 
-Today's device defaults (List, On) map to **`one-at-a-time`**, so an untouched phone looks the same.
+**The default is `swipe`** (owner decision, 2026-12-17): with `gymDayLayout` not set, the app shows
+Swipe. Explicit choices are kept:
+- a phone whose device values differ from the old defaults (List, On) marks them touched and uploads
+  the mapped value once (§2's first upload), so a user who chose a layout keeps it;
+- a phone still on the old defaults is untouched: it uploads nothing and shows Swipe, the new default.
+
 The app maps its device values once (§2's first upload), then shows one row with three choices.
 The unfolded screen ignores it as today.
 
