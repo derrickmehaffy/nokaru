@@ -163,9 +163,14 @@ to the stored unit on save, as today.
 
 **The default is `swipe`** (owner decision, 2026-12-17): with `gymDayLayout` not set, the app shows
 Swipe. Explicit choices are kept:
-- a phone whose device values differ from the old defaults (List, On) marks them touched and uploads
-  the mapped value once (§2's first upload), so a user who chose a layout keeps it;
-- a phone still on the old defaults is untouched: it uploads nothing and shows Swipe, the new default.
+- **`gymDayLayout` is touched when either old key is stored** (App 2 on #882), not when the values
+  differ from a default: the device writes `gym.workoutLayout` only when the user picks a layout in
+  Settings, and `gym.onePage` only when they change it. So an explicit List with One at a time on
+  (the old defaults' values) still counts as the user's choice;
+- a touched phone maps its values by the table above, an unstored key at its old default (List, On),
+  and uploads the result once (§2's first upload): a stored `list` uploads `one-at-a-time`, or `list`
+  with `gym.onePage` off. The user keeps their layout;
+- a phone with neither key stored is untouched: it uploads nothing and shows Swipe, the new default.
 
 The app maps its device values once (§2's first upload), then shows one row with three choices.
 The unfolded screen ignores it as today.
