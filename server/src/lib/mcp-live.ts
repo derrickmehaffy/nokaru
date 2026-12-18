@@ -473,11 +473,13 @@ async function readBackNews(strapi: Core.Strapi, grant: AccessGrant, now: Date):
   let said: string | null = null;
   for (const r of rows) {
     const ex = view.snapshot.exercises.find((e) => e.exerciseId === r.exerciseId && e.sets.some((s) => s.setIndex === r.setIndex));
-    if (!ex?.unit || r.unit === ex.unit) continue;
-    const set = ex.sets.find((s) => s.setIndex === r.setIndex);
-    if (!set?.done) continue;
+    const set = ex?.sets.find((s) => s.setIndex === r.setIndex);
+    // Not yet shown as done in the phone's snapshot: wait for it
+    if (!ex || !set?.done) continue;
+    // Shown as done: marked whatever it says, so a session's same-unit sets never fill the window
+    // and keep a later read-back from being reached (Security on #920)
     ids.push(r.id);
-    said = `Logged as ${num(set.weight)} ${unitWord(ex.unit, set.weight)}.`;
+    if (ex.unit && r.unit !== ex.unit) said = `Logged as ${num(set.weight)} ${unitWord(ex.unit, set.weight)}.`;
   }
   if (ids.length === 0) return null;
   const marked = (await strapi.db.query(LIVE_COMMAND).updateMany({ where: { id: { $in: ids }, reportedAt: null }, data: { reportedAt: now } })) as { count: number };

@@ -197,6 +197,18 @@ describe('a weight said in another unit (§2a)', () => {
     await request().post(`/api/me/live-commands/${same}/result`).set(as(u.token)).send({ status: 'applied' });
     expect((await said(g.raw, 'workout_status')).say).not.toMatch(/Logged as/);
   });
+
+  it('more than 100 applied same-unit sets never hide a later read-back (Security on #920)', async () => {
+    const { u, g } = await user('Hun Hundred');
+    const session = randomUUID();
+    await put(u, snap(45, {}, session, 0, true));
+    // 101 applied same-unit set_done rows on the done set, then an other-unit one
+    const base = { ownerId: u.id, grantId: g.grantId, sessionClientId: session, kind: 'set_done', exerciseId: 'leg-press', setIndex: 1, reps: 8, status: 'applied', at: new Date() };
+    for (let i = 0; i < 101; i += 1) await q('api::live-command.live-command').create({ data: { ...base, owner: u.id, clientId: randomUUID(), weight: 45, unit: 'lb' } });
+    expect((await said(g.raw, 'workout_status')).say).not.toMatch(/Logged as/);
+    await q('api::live-command.live-command').create({ data: { ...base, owner: u.id, clientId: randomUUID(), weight: 20, unit: 'kg' } });
+    expect((await said(g.raw, 'workout_status')).say).toMatch(/^Logged as 45 pounds\. /);
+  });
 });
 
 describe('app-config (§2a)', () => {
