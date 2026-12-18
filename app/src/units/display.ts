@@ -42,6 +42,12 @@ export function show(kind: MeasureKind, value: number | null | undefined, prefs:
   return { text: formatMeasure(kind, value, o), spoken: measureSpoken(kind, value, o) };
 }
 
+/**
+ * A shown text as a screen reader should hear it: Show both's bracketed other unit becomes ", …"
+ * ("121.0 lb (54.9 kg)" → "121.0 lb, 54.9 kg"). For a label built from text that has no spoken form.
+ */
+export const spokenText = (text: string): string => text.replace(/ \(([^()]+)\)/g, ', $1');
+
 /** The preferences now, outside React (a notification's text, a share). */
 export function unitPrefsNow(): UnitPrefs {
   return { units: useProfile.getState().profile?.units ?? 'imperial', showBoth: showBothUnits() };

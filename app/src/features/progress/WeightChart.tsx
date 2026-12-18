@@ -1,4 +1,3 @@
-import { formatWeight } from '@nokaru/shared';
 import { useState } from 'react';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 
@@ -7,6 +6,8 @@ import { fonts } from '@/theme/type';
 import { ChartFrame, type ChartRow } from '@/ui/ChartFrame';
 import { chartGeometry, type ChartInput, type ChartRange } from './chart';
 import { shortDate } from './logic';
+import { useUnitPrefs } from '@/units/display';
+import { weightSpoken, weightText } from '@/units/weight';
 
 const RANGES: { key: ChartRange; label: string; title: string }[] = [
   { key: '30d', label: '30d', title: 'Last 30 days' },
@@ -38,9 +39,13 @@ export function WeightChart({
   // The summary exists before the drawing is measured (it's the frame's label and visible line)
   const spoken = g?.spoken ?? chartGeometry({ ...input, width: 320, height: HEIGHT }).spoken;
   const trendOn = new Map(input.trend.map((p) => [p.localDate, p.trendKg]));
+  // The list under the chart carries Show both; the chart keeps one axis (preferences.md §3)
+  const prefs = { units: input.units, showBoth: useUnitPrefs().showBoth };
   const rows: ChartRow[] = input.weighIns.map((w) => {
     const tr = trendOn.get(w.localDate);
-    return { key: w.localDate, label: shortDate(w.localDate), value: tr != null ? `${formatWeight(w.weightKg, input.units)} · trend ${formatWeight(tr, input.units)}` : formatWeight(w.weightKg, input.units) };
+    return { key: w.localDate, label: shortDate(w.localDate), value: tr != null ? `${weightText(w.weightKg, prefs)} · trend ${weightText(tr, prefs)}` : weightText(w.weightKg, prefs),
+      spoken: tr != null ? `${weightSpoken(w.weightKg, prefs)}, trend ${weightSpoken(tr, prefs)}` : weightSpoken(w.weightKg, prefs),
+    };
   });
 
   return (

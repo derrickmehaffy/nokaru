@@ -140,7 +140,7 @@ describe('Progress: weight', () => {
     expect(rows[0]).toMatchObject({ localDate: '2026-11-28', source: 'manual', externalId: null });
     expect(rows[0].measuredAt).toBe(new Date(clockMs).toISOString());
     await waitFor(() => expect(screen.getByTestId('weight-hero')).toHaveTextContent('120.4'));
-    expect(screen.getByLabelText(/^Nov 28: 120\.4 lb/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Nov 28: 120\.4 pounds/)).toBeOnTheScreen();
     // The outbox create carries the same number.
     const op = db.select().from(outbox).get();
     expect(op).toMatchObject({ entity: 'weight_entries', op: 'create' });
@@ -161,12 +161,12 @@ describe('Progress: weight', () => {
   });
 
   it('one weigh-in: the hero says "Trend needs a few more weigh-ins", never "Trend weight", and shows the scale weight', async () => {
-    await weighIn(139.6, '2026-11-28');
+    await weighIn(121.6, '2026-11-28');
     await renderProgress();
     expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend needs a few more weigh-ins');
     expect(screen.queryByText('Trend weight')).toBeNull();
-    expect(screen.getByTestId('weight-hero')).toHaveTextContent('139.6');
-    expect(screen.getByLabelText(/^Latest weigh-in 139\.6 lb/)).toBeOnTheScreen();
+    expect(screen.getByTestId('weight-hero')).toHaveTextContent('121.6');
+    expect(screen.getByLabelText(/^Latest weigh-in 121\.6 pounds/)).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^Trend weight/)).toBeNull();
   });
 
@@ -233,12 +233,12 @@ describe('Progress: weight', () => {
   });
 
   it('lists the last 7 weigh-ins, newest first', async () => {
-    for (let d = 18; d <= 27; d++) await weighIn(150 - d * 0.5, `2026-11-${d}`);
+    for (let d = 18; d <= 27; d++) await weighIn(130 - d * 0.5, `2026-11-${d}`);
     await renderProgress();
     const rows = screen.getAllByTestId('weigh-in');
     expect(rows).toHaveLength(7);
-    expect(rows[0]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 27: 136\.5 lb/));
-    expect(rows[6]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 21: 139\.5 lb/));
+    expect(rows[0]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 27: 116\.5 pounds/));
+    expect(rows[6]).toHaveProp('accessibilityLabel', expect.stringMatching(/^Nov 21: 119\.5 pounds/));
   });
 
   it('a weigh-in from Health Connect is labelled as one (P3)', async () => {
@@ -284,12 +284,12 @@ describe('Progress: weight', () => {
   });
 
   it("Today's trend chip shows the trend from the same weigh-ins", async () => {
-    await weighIn(140.0, '2026-11-26');
-    await weighIn(139.0, '2026-11-27');
-    await weighIn(138.0, '2026-11-28');
+    await weighIn(122.0, '2026-11-26');
+    await weighIn(121.0, '2026-11-27');
+    await weighIn(120.0, '2026-11-28');
     await renderRouter({ _layout: Root, index: TodayScreen }, { initialUrl: '/' });
     await screen.findByTestId('today');
-    expect(screen.getByLabelText('Trend weight: 139.0 lb')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Trend weight: 121 pounds')).toBeOnTheScreen();
   });
 });
 

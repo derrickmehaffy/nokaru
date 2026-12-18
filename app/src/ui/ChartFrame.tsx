@@ -25,6 +25,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { spokenText } from '@/units/display';
 
 /** From this font scale the range switch gets its own row under the title (QA on #108). */
 export const RANGE_STACK_FONT_SCALE = 1.3;
@@ -43,6 +44,8 @@ export interface ChartRow {
   label: string;
   /** "66.5 kg", "8,200 steps". */
   value: string;
+  /** What a screen reader says for `value`, when it isn't the text (units in words); else the text, brackets never read. */
+  spoken?: string;
 }
 
 export const chartFrameCopy = {
@@ -151,7 +154,7 @@ export function ChartFrame<K extends string>({
             <Text style={[body, { color: t.muted }]}>{chartFrameCopy.empty}</Text>
           ) : (
             rows.map((r) => (
-              <View key={r.key} accessible accessibilityLabel={`${r.label}, ${r.value}`} style={[styles.row, { borderColor: t.border }]}>
+              <View key={r.key} accessible accessibilityLabel={`${r.label}, ${r.spoken ?? spokenText(r.value)}`} style={[styles.row, { borderColor: t.border }]}>
                 <Text style={[body, { color: t.muted, flexShrink: 1 }]}>{r.label}</Text>
                 <Text style={[body, { color: t.text, fontFamily: fonts.body600, flexShrink: 1, textAlign: 'right' }]}>{r.value}</Text>
               </View>
