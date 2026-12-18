@@ -266,7 +266,10 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 
 - **The phone may start a plan from a template, unedited** (PM, 2026-12-17), so its plan library works
   on its own:
-  - a create from the app (any request that isn't the web session, `web-session.md`) must be
+  - **What counts as the web** (Security on #884): only a request the web-session middleware marked
+    `ctx.state.nokaruWebSession`, which it sets after the CSRF and live checks. Anything else (the app,
+    a Bearer, the connector, no request context) counts as the app: the check fails closed;
+  - a create from the app must be
     `source: 'template'` with a `PLAN_TEMPLATES` `templateId`, and its content (`weeks`, `days`,
     `weekdays`, `lighterWeeks`, `weekSets`) must **equal that template's `plan` as the server has it
     now**, compared as canonical JSON (§3 `revision`'s rule). `name` may differ (the user may name
@@ -275,14 +278,19 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
     `templateId`, or content that differs (an edit, or an older app's copy of a template that has
     since changed) is 400 `plan_from_template_only`. The app then offers the plan as the web shows
     it, or updates;
-  - the app may then make it active (`PUT { active: true }`, §3's one-active rule) as it already may;
+  - **after the create, the app can't edit the content** (Security on #884: no create-then-edit): an
+    app `PUT` may send only `name`, `active` and `deletedAt`. A content field (`weeks`, `days`,
+    `weekdays`, `lighterWeeks`, `weekSets`, `source`, `templateId`) is 400 `plan_from_template_only`
+    and writes nothing, even when its value is unchanged;
+  - so the app may make it active (`PUT { active: true }`, §3's one-active rule), rename it, or delete it;
   - **the web is unchanged:** it builds, copies and edits plans freely;
   - the cap, the one-active rule, `revision` (1 at create) and every §3 rule apply as to any create.
 - **Tests (the plan-tree server PR):** an app create from each template, unedited, is stored with
   `revision: 1`; the same create with one changed field (a lift's sets, a day's name, `weeks`), from
   `scratch`, from `copy` or with an unknown id is 400 `plan_from_template_only` and writes nothing; the
   same edited create from the web session is stored; an app create with `active: true` makes it the one
-  active plan.
+  active plan; an app `PUT` of `name`, `active` or `deletedAt` is stored, and one with any content field
+  is 400 and changes nothing; a Bearer request with the web cookie's mark absent counts as the app.
 
 - **Shipped apps (1.9 and older)** ignore plans. They run the built-in plan and show custom-plan
   sessions in History as ordinary sessions; the numbering caveat is in §5.
