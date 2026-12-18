@@ -12,6 +12,8 @@ import Developer from '@/app/settings/developer';
 import SettingsIndex from '@/app/settings/index';
 import SettingsTargets from '@/app/settings/targets';
 import SettingsGym from '@/app/settings/gym';
+import SettingsAppearance from '@/app/settings/appearance';
+import SettingsCheckIn from '@/app/settings/checkin';
 import SettingsAccount from '@/app/settings/account';
 import SettingsReminders from '@/app/settings/reminders';
 import SettingsFood from '@/app/settings/food';
@@ -37,6 +39,13 @@ import { DEFAULT_SERVER_URL, SERVER_URL_KEY, setServerUrl } from '@/state/server
 import { setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch, PROFILE_PATCH_KEY, queueProfilePatch } from '@/state/profilePatch';
 import { useSession } from '@/state/session';
+import { useNetwork } from '@/state/network';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { SLEEP_BEDTIME_KEY } from '@/features/checkin/sleepBedtime';
+import { PHOTOS_ON_KEY } from '@/features/progress/body/photos/files';
+import * as photosData from '@/features/progress/body/photos/data';
+import { setReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
+
 import { checkinCopy } from '@/features/checkin/copy';
 import { settingsCopy } from '@/features/settings/copy';
 import { useSettings } from '@/state/settings';
@@ -132,6 +141,9 @@ const routes = {
   'settings/developer': Developer,
   'settings/licences': Licences,
   'settings/profile': () => <Text>Profile screen</Text>,
+  'settings/appearance': SettingsAppearance,
+  'settings/checkin': SettingsCheckIn,
+  'body-photos': () => <Text>Photos screen</Text>,
   login: () => <Text>Login screen</Text>,
 };
 
@@ -256,6 +268,130 @@ describe('appearance', () => {
     expect(screen.getByTestId('scheme')).toHaveTextContent('dark');
     await fireEvent.press(screen.getByRole('radio', { name: 'Light' }));
     expect(screen.getByTestId('scheme')).toHaveTextContent('light');
+  });
+});
+
+describe('the settings audit sub-pages (2026-12-17, §5)', () => {
+  // A complete synthetic profile (the shared schema needs every field)
+  const FULL = { documentId: 'prof1', updatedAt: '2026-12-01T12:00:00.000Z', heightCm: 180, birthDate: '1990-01-01', formulaBasis: 'average', activityLevel: 'sedentary', startWeightKg: 80, goalWeightKg: 75, startDate: '2026-12-01', calorieTarget: null, proteinTargetG: null, stepsTarget: null, units: 'metric', timezone: 'UTC', theme: 'dark' };
+  afterEach(() => {
+    useNetwork.setState({ online: true });
+    useAppConfig.setState({ bodyMeasurements: false });
+    Storage.removeItemSync(SLEEP_BEDTIME_KEY);
+    Storage.removeItemSync(PHOTOS_ON_KEY);
+  });
+
+  it('Appearance & units: the theme, and units moved from Profile, saved like any profile change', async () => {
+    useNetwork.setState({ online: false });
+    setProfile(FULL, { fromServer: true });
+    await renderRouter(routes, { initialUrl: '/settings/appearance' });
+    expect(await screen.findByRole('radio', { name: 'Dark' })).toBeChecked();
+    const units = screen.getByTestId('settings-units');
+    expect(within(units).getByRole('radio', { name: 'Metric units' })).toBeChecked();
+    await fireEvent.press(within(units).getByRole('radio', { name: 'Imperial units' }));
+    await waitFor(() => expect(useProfile.getState().profile?.units).toBe('imperial'));
+    expect(JSON.parse(Storage.getItemSync(PROFILE_PATCH_KEY) as string).patch).toMatchObject({ units: 'imperial' });
+    expect(await screen.findByTestId('settings-units-note')).toHaveTextContent(/^Saved on this phone/);
+    // The same choice again saves nothing more
+    await fireEvent.press(within(screen.getByTestId('settings-units')).getByRole('radio', { name: 'Imperial units' }));
+  });
+
+  it('Check-in & progress: the bedtime you aim for, set and removed here, the same value the sleep card reads', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/checkin' });
+    const row = await screen.findByTestId('settings-bedtime');
+    expect(row).toHaveTextContent(/Not set/);
+    await fireEvent.press(row);
+    await fireEvent.press(within(screen.getByTestId('reminder-time-sheet')).getByRole('radio', { name: timeLabel('22:30') }));
+    expect(Storage.getItemSync(SLEEP_BEDTIME_KEY)).toBe('22:30');
+    expect(screen.getByTestId('settings-bedtime')).toHaveTextContent(new RegExp(timeLabel('22:30')));
+    await fireEvent.press(screen.getByTestId('settings-bedtime-clear'));
+    expect(Storage.getItemSync(SLEEP_BEDTIME_KEY)).toBeNull();
+    expect(screen.getByTestId('settings-bedtime')).toHaveTextContent(/Not set/);
+  });
+
+  it('Check-in & progress: the waist card lives here, not under Reminders', async () => {
+    useAppConfig.setState({ bodyMeasurements: true });
+    await renderRouter({ ...routes, 'settings/reminders': SettingsReminders }, { initialUrl: '/settings/checkin' });
+    const waist = await screen.findByTestId('reminder-waist');
+    expect(useReminderPrefs.getState().prefs.waist.on).toBe(false);
+    await fireEvent.press(waist);
+    expect(useReminderPrefs.getState().prefs.waist.on).toBe(true);
+    await act(async () => router.push('/settings/reminders'));
+    await screen.findByTestId('reminders-rows');
+    expect(screen.queryByTestId('reminder-waist')).toBeNull();
+    expect(screen.queryByTestId('reminder-photos')).toBeNull();
+    setReminderPref('waist', { on: false });
+  });
+
+  it('Check-in & progress: progress photos off opens the sheet that says where they are kept; on opens the photos', async () => {
+    jest.spyOn(photosData, 'photosSupported').mockReturnValue(true);
+    await renderRouter(routes, { initialUrl: '/settings/checkin' });
+    const row = await screen.findByTestId('settings-photos');
+    expect(row).toHaveTextContent(/Off/);
+    await fireEvent.press(row);
+    expect(await screen.findByTestId('body-photos-setup-panel')).toBeOnTheScreen();
+  });
+
+  it('Check-in & progress: progress photos on: the row says so and opens the photos screen', async () => {
+    jest.spyOn(photosData, 'photosSupported').mockReturnValue(true);
+    Storage.setItemSync(PHOTOS_ON_KEY, '1');
+    await renderRouter(routes, { initialUrl: '/settings/checkin' });
+    const row = await screen.findByTestId('settings-photos');
+    expect(row).toHaveTextContent(/On/);
+    await fireEvent.press(row);
+    expect(await screen.findByText('Photos screen')).toBeOnTheScreen();
+  });
+});
+
+describe('appearance follows the profile theme (settings audit 2026-12-17)', () => {
+  // A complete synthetic profile (the shared schema needs every field)
+  const FULL = { documentId: 'prof1', updatedAt: '2026-12-01T12:00:00.000Z', heightCm: 180, birthDate: '1990-01-01', formulaBasis: 'average', activityLevel: 'sedentary', startWeightKg: 80, goalWeightKg: 75, startDate: '2026-12-01', calorieTarget: null, proteinTargetG: null, stepsTarget: null, units: 'metric', timezone: 'UTC', theme: 'dark' };
+  const pendingTheme = () => {
+    const raw = Storage.getItemSync(PROFILE_PATCH_KEY);
+    return raw ? ((JSON.parse(raw) as { patch?: { theme?: string } }).patch?.theme ?? null) : null;
+  };
+  afterEach(() => useNetwork.setState({ online: true }));
+
+  it('a pick changes the device at once and queues the profile theme, offline too', async () => {
+    useNetwork.setState({ online: false });
+    setProfile(FULL, { fromServer: true });
+    await render(
+      <ThemeProvider>
+        <AppearancePicker />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: 'Light' }));
+    expect(useSettings.getState().themePreference).toBe('light');
+    expect(useProfile.getState().profile?.theme).toBe('light');
+    expect(pendingTheme()).toBe('light');
+  });
+
+  it('picking the theme the profile already has queues nothing; no profile, nothing either', async () => {
+    useNetwork.setState({ online: false });
+    setProfile(FULL, { fromServer: true });
+    await render(
+      <ThemeProvider>
+        <AppearancePicker />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: 'Dark' }));
+    expect(pendingTheme()).toBeNull();
+    useProfile.setState({ profile: null });
+    await fireEvent.press(screen.getByRole('radio', { name: 'System' }));
+    expect(useSettings.getState().themePreference).toBe('system');
+    expect(pendingTheme()).toBeNull();
+  });
+
+  it("a read from the server brings the web's choice; the phone's own save doesn't, and a waiting change wins", () => {
+    setProfile({ ...FULL, theme: 'light' }, { fromServer: true });
+    expect(useSettings.getState().themePreference).toBe('light');
+    useSettings.setState({ themePreference: 'dark' });
+    setProfile({ ...FULL, theme: 'system' });
+    expect(useSettings.getState().themePreference).toBe('dark');
+    useNetwork.setState({ online: false });
+    queueProfilePatch({ theme: 'dark' });
+    setProfile({ ...FULL, theme: 'light' }, { fromServer: true });
+    expect(useSettings.getState().themePreference).toBe('dark');
   });
 });
 
@@ -575,10 +711,12 @@ describe('Settings in sections (UX deep dive #8)', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     const rows = screen.getAllByTestId(/^settings-section-/).map((r) => r.props.testID);
-    expect(rows).toEqual(['settings-section-targets', 'settings-section-food', 'settings-section-gym', 'settings-section-reminders', 'settings-section-account']);
-    for (const name of [/^Targets/, /^Food/, /^Gym/, /^Reminders/, /^Account/]) expect(screen.getByRole('button', { name })).toBeEnabled();
+    // The order of the settings audit's §5 (2026-12-17)
+    expect(rows).toEqual(['settings-section-appearance', 'settings-section-targets', 'settings-section-food', 'settings-section-gym', 'settings-section-checkin', 'settings-section-reminders', 'settings-section-account']);
+    for (const name of [/^Appearance & units/, /^Targets/, /^Food/, /^Gym/, /^Check-in & progress/, /^Reminders/, /^Account/]) expect(screen.getByRole('button', { name })).toBeEnabled();
     expect(screen.getByTestId('claude-access-row')).toBeOnTheScreen();
-    expect(screen.getByRole('radio', { name: 'Dark' })).toBeOnTheScreen();
+    // The theme moved into Appearance & units: no picker on the home
+    expect(screen.queryByRole('radio', { name: 'Dark' })).toBeNull();
     expect(screen.getByRole('button', { name: 'About' })).toBeOnTheScreen();
     expect(screen.queryByText('Saved meals')).toBeNull();
     // None of the sections' own rows: they're one tap away
