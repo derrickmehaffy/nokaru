@@ -11,11 +11,13 @@ import { dailyTargets } from '@/features/today/logic';
 import { formatAmount, unitFor } from '@/features/water/units';
 import { useTheme } from '@/theme/ThemeProvider';
 import { fonts, label, sectionLabel } from '@/theme/type';
+import { useUnitPrefs } from '@/units/display';
 
 const TABLES = ['meal_entries', 'day_offs', 'weight_entries', 'workout_sessions', 'daily_steps', 'water_entries'] as const;
 
 /** Progress's History card: the last 3 days (as in History) and "See all". */
 export function HistoryPreview({ db, today, profile }: { db: Db; today: string; profile: Profile | null }) {
+  const showBoth = useUnitPrefs().showBoth;
   const { t } = useTheme();
   const router = useRouter();
   const from = addDays(today, -2);
@@ -29,7 +31,7 @@ export function HistoryPreview({ db, today, profile }: { db: Db; today: string; 
         today,
         range,
         (x) => (profile ? (dailyTargets(profile, x)?.calories ?? null) : null),
-        (ml) => formatAmount(ml, unitFor(profile?.units)),
+        (ml) => formatAmount(ml, unitFor(profile?.units), showBoth),
       ),
     );
 

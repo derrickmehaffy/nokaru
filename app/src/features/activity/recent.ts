@@ -8,9 +8,10 @@ import { and, desc, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '@/data/db';
 import { shortDate } from '@/features/gym/plan';
 import { workoutSessions, type WorkoutSessionRow } from '@/features/gym/schema';
-import { activityCopy, typeName } from './copy';
+import { typeName } from './copy';
 import { movingMinutes } from './minutes';
 import { activitySessions, type ActivitySessionRow } from './schema';
+import { distanceText } from './gps/distance';
 
 export type RecentWorkout = { kind: 'gym'; row: WorkoutSessionRow } | { kind: 'activity'; row: ActivitySessionRow };
 
@@ -44,6 +45,6 @@ export function recentWorkouts(db: Db, limit = RECENT_WORKOUTS): RecentWorkout[]
 /** "Run · Dec 3 · 32 min · 3.10 mi": the type, its day, moving time and the distance when there is one. */
 export function activityRecentRow(r: ActivitySessionRow, units: 'imperial' | 'metric'): string {
   const parts = [typeName(r.type), shortDate(r.localDate), `${movingMinutes(r)} min`];
-  if (r.distanceM != null) parts.push(units === 'metric' ? activityCopy.km(r.distanceM / 1000) : activityCopy.mi(r.distanceM / 1609.344));
+  if (r.distanceM != null) parts.push(distanceText(r.distanceM, units));
   return parts.join(' · ');
 }

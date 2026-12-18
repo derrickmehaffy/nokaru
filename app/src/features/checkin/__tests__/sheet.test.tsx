@@ -534,14 +534,14 @@ describe('hero and stats', () => {
   // Owner request: the week's average water, read-only, next to the other stats
   it('a week with water logged shows its average a day (in oz), with a day-by-day mini chart', async () => {
     seedWeeks({ kgPerWeek: 0.5, weeks: 3 });
-    // The week in review (days 22–28): 2 days with water, 64 and 32 oz; a drink the week before doesn't count
+    // The week in review (days 22–28): 2 days with water, 64 and 32 fl oz; a drink the week before doesn't count
     await logWater(db, { ml: toMl(64, 'oz'), tz: SAM.timezone, at: local(day(22)) });
     await logWater(db, { ml: toMl(16, 'oz'), tz: SAM.timezone, at: local(day(23), 9) });
     await logWater(db, { ml: toMl(16, 'oz'), tz: SAM.timezone, at: local(day(23), 15) });
     await logWater(db, { ml: toMl(100, 'oz'), tz: SAM.timezone, at: local(day(21)) });
     await openSheet();
     const stats = within(screen.getByTestId('card-stats'));
-    expect(await stats.findByText('48 oz of water a day on average')).toBeOnTheScreen();
+    expect(await stats.findByText('48 fl oz of water a day on average')).toBeOnTheScreen();
     expect(stats.getByTestId('stat-Average water')).toBeOnTheScreen();
   });
 

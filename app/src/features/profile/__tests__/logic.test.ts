@@ -3,9 +3,9 @@ import { basisChange, heightText, parseGoal, parseHeight, weightText, joinNote }
 describe('profile logic', () => {
   it('shows a height in the chosen units', () => {
     expect(heightText(191, 'metric')).toBe('191 cm');
-    expect(heightText(158.5, 'metric')).toBe('158.5 cm');
-    expect(heightText(191, 'imperial')).toBe('6′ 3″');
-    expect(heightText(152, 'imperial')).toBe('5′ 0″');
+    expect(heightText(158.5, 'metric')).toBe('159 cm');
+    expect(heightText(191, 'imperial')).toBe('6 ft 3 in');
+    expect(heightText(152, 'imperial')).toBe('5 ft 0 in');
   });
 
   it('reads a typed height as setup does, in range only', () => {
@@ -26,8 +26,8 @@ describe('profile logic', () => {
     expect(parseGoal('15', 'metric')).toBeNull();
     expect(parseGoal('401', 'metric')).toBeNull();
     expect(parseGoal('', 'metric')).toBeNull();
-    expect(weightText(54, 'metric')).toBe('54 kg');
-    expect(weightText(54, 'imperial')).toBe('119 lb');
+    expect(weightText(54, 'metric')).toBe('54.0 kg');
+    expect(weightText(54, 'imperial')).toBe('119.0 lb');
   });
 
   it('changes the basis alone when the calorie target is computed', () => {

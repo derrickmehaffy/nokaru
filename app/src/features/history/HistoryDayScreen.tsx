@@ -201,7 +201,7 @@ export function HistoryDayScreen({
               icon="water_drop"
               tint={t.steps}
               name={historyCopy['day.water']}
-              value={waterMl > 0 ? formatAmount(waterMl, waterUnit) : '—'}
+              value={waterMl > 0 ? formatAmount(waterMl, waterUnit, showBoth) : '—'}
               onPress={() => setDrinks(true)}
             />
           </View>
