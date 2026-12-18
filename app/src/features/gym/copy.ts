@@ -551,6 +551,14 @@ export const copy = {
   // App copy, PM-approved: the Settings › Gym switch and its one-line description.
   'settings.onePage': 'One exercise at a time',
   'settings.onePage.sub': 'On the folded screen, show just the current exercise',
+  // App copy, new for sign-off: the one gym-day layout row once preferences sync (preferences.md §4)
+  'settings.dayLayout.sub': 'On the folded screen. Saved to your account, and you can switch in the middle of a workout',
+  'settings.dayLayout.list': 'List',
+  'settings.dayLayout.list.sub': 'Every lift in one list; tap one to open it.',
+  'settings.dayLayout.oneAtATime': 'One at a time',
+  'settings.dayLayout.oneAtATime.sub': 'Just the current lift, with the next one below.',
+  'settings.dayLayout.swipe': 'Swipe',
+  'settings.dayLayout.swipe.sub': 'One lift a screen. Swipe or tap › to move. The default.',
   // App copy, PM-approved: the line under the open card ({k}: the lifts after {name}),
   // and its form with nothing after {name}.
   'gym.upNext': 'Up next: {name} · {k} more',

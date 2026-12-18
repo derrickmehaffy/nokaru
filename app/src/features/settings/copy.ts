@@ -23,6 +23,9 @@ export const settingsCopy = {
   'settings.protein.saved': 'Protein target saved: {n} g.',
   // App copy, new for sign-off (settings audit 2026-12-17, §5): the new sub-pages
   'section.appearance': 'Appearance & units',
+  // App copy, new for sign-off: Show both (preferences.md §3)
+  'units.showBoth': 'Show both',
+  'units.showBoth.sub': 'Adds the other system in brackets, like 10.0 lb (4.5 kg)',
   'section.appearance.sub': 'Theme and units',
   'section.checkin': 'Check-in & progress',
   'section.checkin.sub': 'Progress photos, bedtime and check-in cards',
