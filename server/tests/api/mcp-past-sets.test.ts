@@ -140,6 +140,15 @@ describe('update_past_set', () => {
 });
 
 describe('remove_past_set', () => {
+  it('speaks a set in its stored unit, whatever the user’s system (preferences.md §5)', async () => {
+    // The user is metric; the set was logged in lb, so it's said as what was on the bar
+    const s = await session(alice.id, {}, [...twoLifts(), set('db-row', 1, 45, { unit: 'lb', reps: 8 })]);
+    const out = okOf(await call('remove_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 2 }));
+    expect(out.status).toBe('needs_confirmation');
+    expect(out.say).toContain('(8 at 45 pounds)');
+    expect(out.say).not.toMatch(/kilogram/);
+  });
+
   it('always asks first; confirmed, the set goes and its index stays unused', async () => {
     const s = await session(alice.id);
     const args = { sessionId: s.documentId, exercise: 'barbell-bench-press', set: 1 };
