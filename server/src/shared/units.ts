@@ -104,7 +104,11 @@ const waterText = (ml: number, units: Units): string => {
 const FOOD_LABEL: Record<FoodAmountUnit, string> = { g: 'g', oz: 'oz', ml: 'ml', fl_oz: 'fl oz' };
 const FOOD_OTHER: Record<FoodAmountUnit, [FoodAmountUnit, number]> = { g: ['oz', 1 / G_PER_OZ], oz: ['g', G_PER_OZ], ml: ['fl_oz', 1 / ML_PER_FL_OZ], fl_oz: ['ml', ML_PER_FL_OZ] };
 /** Pace from seconds per km: "m:ss /mi" or "/km", in the system only. */
+/** Shown for a pace or speed that can't be one (App 1 on #896): spoken as "not available". */
+const NO_FIGURE = '—';
 const paceText = (secPerKm: number, units: Units): string => {
+  // Stopped, or a GPS gap: never "0:00 /km" or "Infinity:NaN"
+  if (!Number.isFinite(secPerKm) || secPerKm <= 0) return NO_FIGURE;
   const sec = Math.round(units === 'imperial' ? secPerKm * (M_PER_MI / 1000) : secPerKm);
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} /${units === 'imperial' ? 'mi' : 'km'}`;
 };
@@ -178,11 +182,14 @@ export function measureParts(kind: MeasureKind, value: number, opts: MeasureOpts
       // The gym's own unit first, always; the other only with Show both
       const gym = weightUnit(opts.storedUnit, weightUnitOf(units));
       const otherUnit: WeightUnit = gym === 'lb' ? 'kg' : 'lb';
-      return { main: liftText(value, gym), other: both ? `${fixed(convertWeight(value, gym, otherUnit), 1)} ${otherUnit}` : null };
+      // The other figure is written as the first one is, whole when whole (QA 3 on #896)
+      return { main: liftText(value, gym), other: both ? liftText(convertWeight(value, gym, otherUnit), otherUnit) : null };
     }
     case 'pace':
       return { main: paceText(value, units), other: null };
     case 'speed':
+      // 0 is a real reading (stopped); a negative or missing one isn't
+      if (!Number.isFinite(value) || value < 0) return { main: NO_FIGURE, other: null };
       return { main: units === 'imperial' ? `${fixed(value / (M_PER_MI / 1000), 1)} mph` : `${fixed(value, 1)} km/h`, other: null };
   }
 }
@@ -284,6 +291,7 @@ const WORDS: Record<string, [string, string]> = {
 const spokenNumber = (text: string): string => String(Number(text.replace(/,/g, '')));
 /** One written part in words: singular only when the shown figure is exactly 1 (QA 3, App 1). */
 function spokenPart(part: string): string {
+  if (part === NO_FIGURE) return 'not available';
   const feet = /^(\d+) ft (\d+) in$/.exec(part);
   if (feet) {
     const ft = Number(feet[1]);
