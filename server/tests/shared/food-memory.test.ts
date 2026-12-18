@@ -14,13 +14,32 @@ describe('foodKey (§3)', () => {
     expect(foodKey('Crème brûlée')).toBe('brulee creme');
     expect(foodKey('jalapeño')).toBe(foodKey('jalapeno'));
     expect(foodKey('boiled eggs')).toBe('boiled egg');
-    expect(foodKey('a cup of plain oats')).toBe('oat');
+    expect(foodKey('a cup of plain oats')).toBe('oats'); // "oats" is a no-touch word (PM on #867)
     expect(foodKey('Original oat bars')).toBe('bar oat');
     expect(foodKey('berries')).toBe('berry');
     expect(foodKey('tomatoes')).toBe('tomato');
     for (const word of ['hummus', 'couscous', 'asparagus', 'swiss']) expect(foodKey(word)).toBe(word);
     expect(foodKey('of the')).toBeNull();
     expect(foodKey('')).toBeNull();
+  });
+
+  it('each singular and its plural are one key (QA 3 on #867)', () => {
+    const pairs: Array<[string, string]> = [
+      ['cookie', 'cookies'], ['brownie', 'brownies'], ['smoothie', 'smoothies'], ['veggie', 'veggies'],
+      ['quiche', 'quiches'], ['brioche', 'brioches'], ['loaf', 'loaves'], ['leaf', 'leaves'],
+      ['peach', 'peaches'], ['dish', 'dishes'], ['berry', 'berries'], ['tomato', 'tomatoes'], ['egg', 'eggs'], ['pie', 'pies'],
+    ];
+    for (const [one, many] of pairs) expect([one, foodKey(many)]).toEqual([one, foodKey(one)]);
+    expect(foodKey('chocolate chip cookies')).toBe(foodKey('chocolate chip cookie'));
+    // The exceptions still hold
+    for (const word of ['hummus', 'couscous', 'asparagus', 'swiss', 'oats']) expect(foodKey(word)).toBe(word);
+    expect(foodKey('glass')).toBe('glass');
+  });
+
+  it('"Eggs" for 2 and "Egg" for 1 are one food, and the number scales (PM on #867)', () => {
+    const memory = buildFoodMemory([{ from: 'edit', updatedAt: '2026-12-01T00:00:00Z', item: item('Eggs', '2 eggs', 156, 12.6, { quantity: 2, unit: 'piece' }) }]);
+    const [one] = applyFoodMemory([item('Egg', '1 egg', 90, 7, { quantity: 1, unit: 'piece' })], memory).items;
+    expect(one).toMatchObject({ calories: 78, proteinG: 6.3, memory: { from: 'edit' } });
   });
 
   it('numbers stay tokens: "7 grain bread" isn’t "grain bread" (PM on #857)', () => {

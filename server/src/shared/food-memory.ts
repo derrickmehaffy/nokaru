@@ -32,11 +32,25 @@ const UNIT_WORDS = new Set([
   'serving', 'servings', 'piece', 'pieces', 'pc', 'pcs', 'scoop', 'scoops', 'slice', 'slices', 'half', 'quarter',
 ]);
 
-/** A simple singular: "eggs" → "egg", "berries" → "berry", "tomatoes" → "tomato". */
+/** Plurals the rules below can't pair with their singular. */
+const IRREGULAR: Record<string, string> = { loaves: 'loaf', leaves: 'leaf' };
+/** Words left exactly as they are (PM on #867). */
+const NO_TOUCH = new Set(['hummus', 'couscous', 'asparagus', 'swiss', 'oats']);
+
+/**
+ * One key for the singular and the plural; the key needn't be good English (QA 3 on #867):
+ * "eggs" → "egg", "berries" → "berry", "tomatoes" → "tomato", "cookie" and "cookies" → "cooky",
+ * "quiche" and "quiches" → "quich", "peach" and "peaches" → "peach", "loaves" → "loaf".
+ */
 const singular = (w: string): string => {
+  if (NO_TOUCH.has(w)) return w;
+  if (IRREGULAR[w]) return IRREGULAR[w];
   if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
   if (w.length > 4 && /(oes|ches|shes|sses|xes)$/.test(w)) return w.slice(0, -2);
-  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us')) return w.slice(0, -1);
+  if (w.length > 3 && w.endsWith('s') && !/(ss|us|is)$/.test(w)) return w.slice(0, -1);
+  // The singular side of the same pairs: "cookie" as "cookies" gives, "quiche" as "quiches" gives
+  if (w.length > 3 && w.endsWith('ie')) return `${w.slice(0, -2)}y`;
+  if (w.length > 4 && /(che|she)$/.test(w)) return w.slice(0, -1);
   return w;
 };
 
