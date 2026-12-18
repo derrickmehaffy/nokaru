@@ -67,6 +67,12 @@ const VECTORS: Vector[] = [
   ['distance', 1005, { units: 'metric' }, '1.01 km'],
   // The plates' other figure, whole when whole (QA 3)
   ['plates', 10, { units: 'metric', storedUnit: 'kg', showBoth: true }, '10 kg (22 lb)'],
+  // Thousands commas, as volume writes them (Site on #896)
+  ['food', 2260, { units: 'metric', storedUnit: 'g', showBoth: true }, '2,260 g (79.7 oz)'],
+  ['food', 1250.5, { units: 'metric', storedUnit: 'ml' }, '1,250.5 ml'],
+  ['calories', 2003, { units: 'metric' }, '2,003 kcal'],
+  ['water', 59147, { units: 'imperial' }, '2,000 fl oz'],
+  ['food', 999, { units: 'metric', storedUnit: 'g' }, '999 g'],
   // No pace or speed to show (App 1 on #896): stopped or a GPS gap
   ['pace', 0, { units: 'metric' }, '—'],
   ['pace', Infinity, { units: 'imperial' }, '—'],
@@ -135,6 +141,7 @@ describe('measureSpoken (§3, App 1)', () => {
     ['calories', 1, { units: 'metric' }, '1 calorie'],
     // Below 1 is plural (QA 3 on #896)
     ['protein', 0.5, { units: 'metric' }, '0.5 grams'],
+    ['calories', 2003, { units: 'metric' }, '2003 calories'],
     ['pace', 0, { units: 'metric' }, 'not available'],
   ] as Array<[MeasureKind, number, MeasureOpts, string]>)('%s %d %j → %s', (kind, value, opts, want) => {
     expect(measureSpoken(kind, value, opts)).toBe(want);

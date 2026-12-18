@@ -97,8 +97,10 @@ const heightText = (cm: number, units: Units): string => {
   const inches = Math.round(cm / CM_PER_IN);
   return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
 };
+/** Thousands commas in a figure's whole part ("2260.5" → "2,260.5"), as volume writes them (Site on #896). */
+const commas = (text: string): string => text.replace(/^(-?\d+)/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
 const waterText = (ml: number, units: Units): string => {
-  if (units === 'imperial') return `${fixed(ml / ML_PER_FL_OZ, 0)} fl oz`;
+  if (units === 'imperial') return `${commas(fixed(ml / ML_PER_FL_OZ, 0))} fl oz`;
   return Math.round(ml) < 1000 ? `${fixed(ml, 0)} ml` : `${fixed(ml / 1000, 1)} L`;
 };
 const FOOD_LABEL: Record<FoodAmountUnit, string> = { g: 'g', oz: 'oz', ml: 'ml', fl_oz: 'fl oz' };
@@ -145,10 +147,10 @@ export function measureParts(kind: MeasureKind, value: number, opts: MeasureOpts
       // As logged; Show both adds the other unit to 1 decimal. A portion's own text is never rewritten
       const unit = foodUnit(opts.storedUnit);
       const [to, factor] = FOOD_OTHER[unit];
-      return { main: `${fixed(value, 1, true)} ${FOOD_LABEL[unit]}`, other: both ? `${fixed(value * factor, 1)} ${FOOD_LABEL[to]}` : null };
+      return { main: `${commas(fixed(value, 1, true))} ${FOOD_LABEL[unit]}`, other: both ? `${commas(fixed(value * factor, 1))} ${FOOD_LABEL[to]}` : null };
     }
     case 'calories':
-      return { main: `${fixed(value, 0)} kcal`, other: null };
+      return { main: `${commas(fixed(value, 0))} kcal`, other: null };
     case 'protein':
       return { main: `${fixed(value, 1, true)} g`, other: null };
     case 'lift': {
