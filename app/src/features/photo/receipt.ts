@@ -7,6 +7,7 @@
  * when the server announces `receiptPhoto: true`.
  */
 import { localDateOf, MealItem } from '@nokaru/shared';
+import { echoMemory, withPreviewMemory, type PreviewMemory } from './previewMemory';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
@@ -89,7 +90,7 @@ export async function readReceiptPhoto(jpeg: Uint8Array, note: string, signal?: 
     return {
       ok: true,
       // No calibration factor on a receipt (photo.md): it names the dish
-      read: { items: r.items, calories: r.calories, proteinG: r.proteinG, low: r.confidence === 'low', adjustment: null, range: r.range ?? null, place: r.place ?? null },
+      read: { items: withPreviewMemory(r.items, (raw as { data?: { items?: unknown } }).data?.items), calories: r.calories, proteinG: r.proteinG, low: r.confidence === 'low', adjustment: null, range: r.range ?? null, place: r.place ?? null },
     };
   } catch (e) {
     // The error only: never the photo or what was read
@@ -113,8 +114,9 @@ export function receiptDescription(place: string | null, items: readonly MealIte
  * keeps working offline once read), never the image. `source: photo` with `photoKind: receipt`
  * (photo.md): shipped apps parse `MealSource` strictly, so the mark is a field of its own.
  */
-export async function saveReceiptMeal(db: Db, meal: { description: string; items: MealItem[]; slot: Slot; tz: string; at: number }): Promise<string> {
-  const items = meal.items.map(({ name, portion, calories, proteinG }) => ({ name, portion, calories, proteinG }));
+export async function saveReceiptMeal(db: Db, meal: { description: string; items: (MealItem & { memory?: PreviewMemory })[]; slot: Slot; tz: string; at: number }): Promise<string> {
+  // The preview's note on an unchanged row, proof included (food-memory.md §4): a create keeps it only with a valid proof
+  const items = meal.items.map(({ name, portion, calories, proteinG, memory }) => ({ name, portion, calories, proteinG, ...echoMemory(memory) }));
   const at = new Date(meal.at);
   const clientId = newClientId();
   await enqueue(db, {
