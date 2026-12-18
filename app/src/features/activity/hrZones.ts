@@ -110,5 +110,15 @@ export function setOwnMaxHr(max: number | null): boolean {
   return true;
 }
 
+/** Sign-out and every wipe (healthState.clearHealthConnection): the next account never inherits it. */
+export function clearOwnMaxHr(): void {
+  try {
+    Storage.removeItemSync(MAX_HR_KEY);
+  } catch {
+    // Gone from this run either way
+  }
+  maxHrStore.setState({ max: null });
+}
+
 /** Tests: re-read the stored maximum. */
 export const resetOwnMaxHrCache = (): void => maxHrStore.setState({ max: read() });

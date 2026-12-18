@@ -4,6 +4,8 @@
  */
 import Storage from 'expo-sqlite/kv-store';
 
+import { clearHealthConnection } from '@/features/health/healthState';
+
 import { ageOn, estimatedMaxHr, MAX_HR_KEY, ownMaxHr, parseMaxHr, resetOwnMaxHrCache, setOwnMaxHr, zoneMinutes } from '../hrZones';
 
 const MIN = 60_000;
@@ -30,6 +32,13 @@ describe('the maximum', () => {
     expect(setOwnMaxHr(250)).toBe(false);
     expect(ownMaxHr()).toBe(190);
     expect(setOwnMaxHr(null)).toBe(true);
+    expect(Storage.getItemSync(MAX_HR_KEY)).toBeNull();
+    expect(ownMaxHr()).toBeNull();
+  });
+
+  it('sign-out and every wipe clear it (with the Health Connect state)', () => {
+    setOwnMaxHr(185);
+    clearHealthConnection();
     expect(Storage.getItemSync(MAX_HR_KEY)).toBeNull();
     expect(ownMaxHr()).toBeNull();
   });
