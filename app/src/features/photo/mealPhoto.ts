@@ -16,7 +16,7 @@ import { deleteQueuedPhoto, writeQueuedPhoto } from '@/data/photoFiles';
 import { PHOTO_FILE, storeServerRow } from '@/data/sync';
 import { LABEL_READ_TIMEOUT_MS } from '@/features/meal/labelPhoto';
 import { errorKind } from '@/features/meal/logSafe';
-import { echoMemory } from './previewMemory';
+import { echoMemory, withoutUnreadableNotes } from './previewMemory';
 
 /** At most this long, the note sent with a photo (the server's cap). */
 export const MAX_PHOTO_NOTE = 500;
@@ -76,7 +76,8 @@ export async function readMealPhoto(jpeg: Uint8Array, note: string, signal?: Abo
   if (note.trim()) fields.note = note.trim().slice(0, MAX_PHOTO_NOTE);
   try {
     const raw = await apiFetch('/api/estimate/photo', { method: 'POST', body: photoForm(fields, jpeg), signal, timeoutMs: LABEL_READ_TIMEOUT_MS });
-    const parsed = MealReadResponse.safeParse(raw);
+    // A note this build can't read is dropped, never the estimate (previewMemory.ts)
+    const parsed = MealReadResponse.safeParse(withoutUnreadableNotes(raw));
     if (!parsed.success) return { ok: false, message: mealPhotoMessage(null) };
     const est = parsed.data.data;
     if (est.kind !== 'meal') return { ok: false, message: NO_FOOD, noFood: true };
