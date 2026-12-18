@@ -11,7 +11,9 @@ import type { Slot } from '@/data/schema';
 import { gramsInput, kcalInput } from '@/features/meal/logic';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { AmountQuestion } from '@/features/meal/AmountQuestion';
-import { AMOUNT_COPY } from '@/features/meal/copy';
+import { AMOUNT_COPY, MEMORY_COPY } from '@/features/meal/copy';
+import { MemoryNote } from '@/features/meal/MemoryNote';
+import type { PreviewMemory } from './previewMemory';
 import { pickLabelPhoto, prepareLabelPhoto, type LabelPhotoSource } from '@/features/meal/labelPhoto';
 import { groupThousands, SLOT_LABEL, SLOTS } from '@/features/today/logic';
 import { deviceTimeZone } from '@/setup/profile';
@@ -36,6 +38,11 @@ interface RowDraft {
   protein: string;
   /** The estimate guessed this row's amount (portion-questions.md): asked here, before Save. */
   guess?: boolean;
+  /**
+   * Food memory (food-memory.md §4): the preview's note, kept while the row is as the preview gave
+   * it and echoed on save (proof included). Any change to the row drops it.
+   */
+  memory?: PreviewMemory;
 }
 /**
  * A food photo's review keeps the photo (it is saved with the meal as a thumbnail). A receipt's
@@ -59,6 +66,7 @@ const rowsOf = (items: MealItem[]): RowDraft[] =>
     kcal: String(it.calories),
     protein: String(Math.round(it.proteinG * 10) / 10),
     ...(it.amountGuess === true && !it.fixed ? { guess: true } : {}),
+    ...(it.memory && !it.fixed ? { memory: it.memory } : {}),
   }));
 
 /**
@@ -70,7 +78,20 @@ export function answerRow(r: RowDraft, size: AmountSize): RowDraft {
   const protein = Number.parseFloat(r.protein);
   const out = answerAmount({ name: r.name, portion: r.portion, calories: Number.isFinite(kcal) ? kcal : 0, proteinG: Number.isFinite(protein) ? protein : 0 }, size);
   if (size === 'medium') return { ...r, guess: false };
-  return { ...r, portion: out.portion, kcal: String(out.calories), protein: String(out.proteinG), guess: false };
+  // New numbers aren't the remembered ones: the note goes (food-memory.md §4)
+  const { memory: _m, ...rest } = r;
+  return { ...rest, portion: out.portion, kcal: String(out.calories), protein: String(out.proteinG), guess: false };
+}
+
+/**
+ * "Use estimate" on a reviewed row (food-memory.md §4): the model's numbers from the note, and no
+ * note. On a create there's no stored row, so nothing else is sent. The row is null-safe: one with no
+ * note comes back unchanged.
+ */
+export function estimateRow(r: RowDraft): RowDraft {
+  if (!r.memory) return r;
+  const { memory, ...rest } = r;
+  return { ...rest, kcal: String(memory.estimate.calories), protein: String(Math.round(memory.estimate.proteinG * 10) / 10) };
 }
 
 /** The reviewed rows as items, or the first problem. */
@@ -83,7 +104,14 @@ export function itemsOf(rows: RowDraft[]): { ok: true; items: MealItem[] } | { o
     const protein = r.protein.trim() === '' ? 0 : Number.parseFloat(r.protein);
     if (!Number.isFinite(kcal)) return { ok: false, message: `Add the calories for ${name}.` };
     if (!Number.isFinite(protein)) return { ok: false, message: `Check the protein for ${name}.` };
-    items.push({ name: name.slice(0, 200), portion: r.portion.trim().slice(0, 200) || '1 serving', calories: Math.min(kcal, 5000), proteinG: Math.min(Math.round(protein * 10) / 10, 500) });
+    items.push({
+      name: name.slice(0, 200),
+      portion: r.portion.trim().slice(0, 200) || '1 serving',
+      calories: Math.min(kcal, 5000),
+      proteinG: Math.min(Math.round(protein * 10) / 10, 500),
+      // The preview's note, only on a row still as the preview gave it (any change dropped it)
+      ...(r.memory ? { memory: r.memory } : {}),
+    });
   }
   if (items.length === 0) return { ok: false, message: 'Add at least one item, or type the meal instead.' };
   return { ok: true, items };
@@ -252,7 +280,21 @@ export function MealPhotoScreen() {
   // A hand change to a row settles its amount too: it stops asking
   const changeRow = (i: number, patch: Partial<RowDraft>) => {
     setError(null);
-    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch, guess: false } : r)));
+    // Any change makes the row the user's own: the memory note goes (food-memory.md §4)
+    setRows((rs) =>
+      rs.map((r, j) => {
+        if (j !== i) return r;
+        const { memory: _m, ...rest } = r;
+        return { ...rest, ...patch, guess: false };
+      }),
+    );
+  };
+  const estimateAt = (i: number) => {
+    const r = rows[i];
+    if (!r?.memory) return;
+    setError(null);
+    setRows((rs) => rs.map((x, j) => (j === i ? estimateRow(x) : x)));
+    AccessibilityInfo.announceForAccessibility(MEMORY_COPY.used(r.name.trim() || `Item ${i + 1}`));
   };
   const answerRowAt = (i: number, size: AmountSize) => {
     const r = rows[i];
@@ -460,6 +502,9 @@ export function MealPhotoScreen() {
                       </Pressable>
                     </View>
                     {r.portion ? <Text style={[caption, { color: t.muted }]}>{r.portion}</Text> : null}
+                    {r.memory ? (
+                      <MemoryNote testID={`photo-memory-${i}`} item={name} memory={r.memory} onUseEstimate={() => estimateAt(i)} />
+                    ) : null}
                     {amountOn && r.guess && !stage.receipt ? (
                       <AmountQuestion testID={`photo-amount-question-${i}`} item={name} onAnswer={(size) => answerRowAt(i, size)} />
                     ) : null}

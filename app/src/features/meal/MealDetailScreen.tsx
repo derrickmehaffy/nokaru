@@ -24,7 +24,8 @@ import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { isFromReceipt, RECEIPT_COPY } from '@/features/photo/receipt';
 import type { AmountSize } from '@nokaru/shared';
 import { AmountQuestion } from '@/features/meal/AmountQuestion';
-import { AMOUNT_COPY } from '@/features/meal/copy';
+import { MemoryNote } from '@/features/meal/MemoryNote';
+import { AMOUNT_COPY, MEMORY_COPY } from '@/features/meal/copy';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { TotalNumber } from '@/ui/TotalNumber';
 import { useKeyboardAwareScroll } from '@/ui/useKeyboardAwareScroll';
@@ -85,6 +86,7 @@ import {
   type MealDraft,
   withItemBack,
   withoutItem,
+  takeEstimateRow,
 } from './logic';
 import { errorKind } from '@/features/meal/logSafe';
 
@@ -319,6 +321,33 @@ function MealEditor({
     showToast(`Removed ${name}`, () => {
       setEdit((d) => withItemBack(d ?? draftFrom(base), item, i));
     });
+  };
+
+  // "Use estimate" on a row using the user's own numbers (food-memory.md §4): like an answer, one tap
+  // saves it when nothing else is being edited; otherwise it joins the unsaved edits.
+  const takeEstimate = (i: number) => {
+    const item = draft.items[i];
+    const next = takeEstimateRow(draft, i);
+    if (!item || !next) return;
+    const said = MEMORY_COPY.used(item.name.trim() || `Item ${i + 1}`);
+    setError(null);
+    if (edit !== null || quickLog) {
+      setEdit(next);
+      AccessibilityInfo.announceForAccessibility(`${said}. Save to keep it.`);
+      return;
+    }
+    const parsed = parseDraft(next);
+    if (!parsed.ok) {
+      setEdit(next);
+      return;
+    }
+    const update = buildUpdate(meal, next, parsed);
+    (Object.keys(update).length > 0 ? saveMealEdit(db, meal.clientId, update) : Promise.resolve())
+      .then(() => AccessibilityInfo.announceForAccessibility(said))
+      .catch((e: unknown) => {
+        console.warn('meal: could not use the estimate', errorKind(e));
+        setError("Couldn't save that. Try again.");
+      });
   };
 
   // An answer to "About how much?": one tap saves it when nothing else is being edited; otherwise
@@ -689,6 +718,9 @@ function MealEditor({
                       <Icon name="close" size={20} color={t.muted} />
                     </Pressable>
                   </View>
+                  {it.memory && !it.fixed ? (
+                    <MemoryNote testID={`memory-note-${i}`} item={name} memory={it.memory} onUseEstimate={() => takeEstimate(i)} />
+                  ) : null}
                   {askAmount(it, amountOn) ? (
                     <AmountQuestion testID={`amount-question-${i}`} item={name} onAnswer={(size) => answer(i, size)} onType={() => portionRefs.current[i]?.focus()} />
                   ) : null}

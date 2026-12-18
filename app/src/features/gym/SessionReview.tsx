@@ -33,7 +33,8 @@ import { buildReview, clockLabel, reviewCopy, rfmt, setHrText, totalsLine, type 
 import { PbBadge } from './PbBadge';
 import { useRepeatAction } from './RepeatAction';
 import { repeatSourceOf, savedRepeatTitle } from './repeat';
-import { sessionTitle } from './sessionTitle';
+import { savedPlanTitle, sessionTitle } from './sessionTitle';
+import { savedPlanDay } from './trainingPlans';
 import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
@@ -65,7 +66,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   // The exercises this session set a personal best on (against every earlier session)
   const pbs = useLive(() => personalBests(strengthSessions(db)).get(clientId) ?? new Set<string>(), [db, clientId], ['workout_sessions']);
   // "Next time" per lift: the gym day's hint, with this session as last time (read-only)
-  const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions']);
+  const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db), savedPlanDay(db, row)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions', 'training_plans']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
   const effortOn = useAppConfig((c) => c.sessionEffort);
@@ -103,7 +104,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
       ? rfmt('time.range', { start, end: clockLabel(r.endedAt, tz, h24), min: r.minutes })
       : rfmt('time.open', { start });
   const where = gym?.kind === 'live' ? rfmt('at.gym', { gym: gym.name }) : gym?.kind === 'removed' ? reviewCopy['at.removed'] : null;
-  const eyebrow = [longDay(r.localDate), savedRepeatTitle(row, source) ?? sessionTitle(row)].join(' · ');
+  const eyebrow = [longDay(r.localDate), savedRepeatTitle(row, source) ?? sessionTitle({ ...row, plan: savedPlanTitle(row, savedPlanDay(db, row)) })].join(' · ');
   let n = 0;
 
   // The same screen in its edit state (the row stays live behind it, so Save shows at once here)
