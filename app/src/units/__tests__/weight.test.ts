@@ -50,8 +50,13 @@ describe('body measurements', () => {
 
 describe('spoken (QA 2 on #904)', () => {
   it('a bracket is never read: the other unit follows a comma', () => {
-    expect(spokenText('121.0 lb (54.9 kg)')).toBe('121.0 lb, 54.9 kg');
-    expect(spokenText('Down 2.2 lb (1.0 kg) since Nov 1')).toBe('Down 2.2 lb, 1.0 kg since Nov 1');
+    expect(spokenText('121.0 lb (54.9 kg)')).toBe('121 pounds, 54.9 kilograms');
+    expect(spokenText('Down 2.2 lb (1.0 kg) since Nov 1')).toBe('Down 2.2 pounds, 1 kilogram since Nov 1');
+    // QA 2 on #904: the check-in lines in words, signs kept
+    expect(spokenText('−1.8 lb (0.8 kg) a week')).toBe('−1.8 pounds, 0.8 kilograms a week');
+    expect(spokenText('64 fl oz (1.9 L)')).toBe('64 fluid ounces, 1.9 liters');
+    // Words that only look like units are left alone
+    expect(spokenText('Weigh in 4 or more days')).toBe('Weigh in 4 or more days');
     expect(spokenText('8,200 steps')).toBe('8,200 steps');
   });
 

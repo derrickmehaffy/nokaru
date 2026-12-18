@@ -30,6 +30,7 @@ import {
   type ContainerError,
 } from './settings';
 import { amountNumber, formatAmount, fromMl, spokenAmount, unitFor, type WaterUnit } from './units';
+import { useUnitPrefs } from '@/units/display';
 
 export const waterSettingsCopy = {
   title: 'Water',
@@ -74,6 +75,7 @@ export function goalBounds(unit: WaterUnit): { min: string; max: string; unit: W
 
 /** Settings › Water: the daily goal (on the profile too, so it follows the owner) and "My containers" (device settings, settings.ts). */
 export function WaterSettingsScreen() {
+  const showBoth = useUnitPrefs().showBoth;
   const { t } = useTheme();
   const unit = unitFor(useProfile((s) => s.profile?.units));
   const s = useWaterSettings(unit);
@@ -153,12 +155,12 @@ export function WaterSettingsScreen() {
               <View key={c.id} testID={`water-container-${i}`} style={styles.row}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${sfmt(waterSettingsCopy.edit, { name: c.name })}, ${spokenAmount(c.ml, unit)}`}
+                  accessibilityLabel={`${sfmt(waterSettingsCopy.edit, { name: c.name })}, ${spokenAmount(c.ml, unit, showBoth)}`}
                   onPress={() => setEditing(c.id)}
                   style={{ flex: 1, minHeight: 48, justifyContent: 'center' }}
                 >
                   <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{c.name}</Text>
-                  <Text style={[caption, { color: t.muted }]}>{formatAmount(c.ml, unit)}</Text>
+                  <Text style={[caption, { color: t.muted }]}>{formatAmount(c.ml, unit, showBoth)}</Text>
                 </Pressable>
                 <IconButton icon="arrow_upward" label={sfmt(waterSettingsCopy.up, { name: c.name })} disabled={i === 0} onPress={() => moveContainer(unit, c.id, -1)} />
                 <IconButton

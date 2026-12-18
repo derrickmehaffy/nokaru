@@ -20,6 +20,7 @@ import { activitiesBetween, movingMinutes } from './minutes';
 import type { ActivitySessionRow } from './schema';
 import { effortCopy } from './effort';
 import { appName } from './sources';
+import { distanceText } from './gps/distance';
 
 const FEEL: Record<NonNullable<ActivitySessionRow['feel']>, string> = { easy: 'Felt easy', ok: 'Felt OK', hard: 'Felt hard' };
 
@@ -27,7 +28,7 @@ const FEEL: Record<NonNullable<ActivitySessionRow['feel']>, string> = { easy: 'F
 export function activityRowText(r: ActivitySessionRow, tz: string, units: 'imperial' | 'metric'): string {
   const parts = [typeName(r.type), timeLabel(r.startedAt, tz), `${movingMinutes(r)} min`];
   if (r.effort != null) parts.push(effortCopy.effort(r.effort));
-  if (r.distanceM != null) parts.push(units === 'metric' ? activityCopy.km(r.distanceM / 1000) : activityCopy.mi(r.distanceM / 1609.344));
+  if (r.distanceM != null) parts.push(distanceText(r.distanceM, units));
   return parts.join(' · ');
 }
 

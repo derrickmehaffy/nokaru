@@ -14,7 +14,11 @@ import { join, relative } from 'node:path';
 const ROOT = join(__dirname, '..', '..');
 
 /** Helpers that give display text for a measure (units/display.ts, units/weight.ts and their users). */
-const DISPLAY_HELPERS = ['weightText', 'weightFigureOrBoth', 'lengthText', 'signedWeight', 'formatMeasure', 'weightOther', 'signedWeightOther'];
+const DISPLAY_HELPERS = [
+  'weightText', 'weightFigureOrBoth', 'lengthText', 'signedWeight', 'formatMeasure', 'weightOther', 'signedWeightOther',
+  // Units PR 2 (#906): water, distance, the profile's height
+  'formatAmount', 'distanceText', 'heightText', 'systemFigure',
+];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
