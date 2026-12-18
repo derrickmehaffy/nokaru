@@ -350,6 +350,26 @@ describe('Settings › Reminders', () => {
     expect(screen.getByText('At most 3 reminders a day, one in each window. Ones due in the same window come together.')).toBeOnTheScreen();
   });
 
+  it('water lives here now (settings audit J): one per chosen window; the last window can’t be removed', async () => {
+    N.getPermissionsAsync.mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
+    await renderRows();
+    await fireEvent.press(screen.getByTestId('water-reminder'));
+    await waitFor(() => expect(useReminderPrefs.getState().prefs.water.on).toBe(true));
+    expect(screen.getByText('Around 8:00 AM, 2:00 PM, 8:00 PM · skipped if you just had some')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('water-reminder-afternoon'));
+    expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['morning', 'evening']);
+    await fireEvent.press(screen.getByTestId('water-reminder-morning'));
+    await fireEvent.press(screen.getByTestId('water-reminder-evening'));
+    expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['evening']);
+    await fireEvent.press(screen.getByTestId('water-reminder-afternoon'));
+    expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['afternoon', 'evening']);
+  });
+
+  it('not in the setup step', async () => {
+    await renderRows(true);
+    expect(screen.queryByTestId('water-reminder')).toBeNull();
+  });
+
   it('refused: stays off, and one line says where to turn notifications on', async () => {
     N.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: false } as never);
     await renderRows();

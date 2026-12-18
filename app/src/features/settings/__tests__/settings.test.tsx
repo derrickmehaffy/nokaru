@@ -395,6 +395,18 @@ describe('appearance follows the profile theme (settings audit 2026-12-17)', () 
   });
 });
 
+describe('Notifications (settings audit 2026-12-17, H and J)', () => {
+  it('Reminders is now Notifications: the reminders with water, and the notice alerts moved from About', async () => {
+    await renderRouter({ ...routes, 'settings/reminders': SettingsReminders }, { initialUrl: '/settings/reminders' });
+    await screen.findByTestId('reminders-rows');
+    expect(screen.getByTestId('water-reminder')).toBeOnTheScreen();
+    expect(screen.getByRole('switch', { name: /^Tell me about important notices/ })).toBeOnTheScreen();
+    await act(async () => router.push('/settings/about'));
+    expect(await screen.findByTestId('notices-alerts-where')).toHaveTextContent('Alerts for these are in Settings › Notifications');
+    expect(screen.queryByRole('switch', { name: /^Tell me about important notices/ })).toBeNull();
+  });
+});
+
 describe('About', () => {
   it('7 taps unlock developer options; toast from the 4th tap', async () => {
     await renderRouter(routes, { initialUrl: '/settings/about' });
@@ -713,7 +725,7 @@ describe('Settings in sections (UX deep dive #8)', () => {
     const rows = screen.getAllByTestId(/^settings-section-/).map((r) => r.props.testID);
     // The order of the settings audit's §5 (2026-12-17)
     expect(rows).toEqual(['settings-section-appearance', 'settings-section-targets', 'settings-section-food', 'settings-section-gym', 'settings-section-checkin', 'settings-section-reminders', 'settings-section-account']);
-    for (const name of [/^Appearance & units/, /^Targets/, /^Food/, /^Gym/, /^Check-in & progress/, /^Reminders/, /^Account/]) expect(screen.getByRole('button', { name })).toBeEnabled();
+    for (const name of [/^Appearance & units/, /^Targets/, /^Food/, /^Gym/, /^Check-in & progress/, /^Notifications/, /^Account/]) expect(screen.getByRole('button', { name })).toBeEnabled();
     expect(screen.getByTestId('claude-access-row')).toBeOnTheScreen();
     // The theme moved into Appearance & units: no picker on the home
     expect(screen.queryByRole('radio', { name: 'Dark' })).toBeNull();
