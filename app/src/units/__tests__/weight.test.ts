@@ -8,24 +8,24 @@ import { trendSummary } from '@/features/progress/logic';
 import { reviewLines } from '@/features/progress/monthReview';
 import { lengthText, weightFigure, weightFigureOrBoth, weightOther, weightSpoken, weightText } from '../weight';
 
-const KG = 83.915; // 185.0 lb
+const KG = 54.885; // 121.0 lb (synthetic, #497)
 const OFF = { units: 'imperial' as const, showBoth: false };
 const ON = { units: 'imperial' as const, showBoth: true };
 
 describe('body weight', () => {
   it('reads as before with Show both off; the other system in brackets with it on', () => {
-    expect(weightText(KG, OFF)).toBe('185.0 lb');
-    expect(weightText(KG, ON)).toBe('185.0 lb (83.9 kg)');
-    expect(weightText(KG, { units: 'metric', showBoth: true })).toBe('83.9 kg (185.0 lb)');
-    expect(weightSpoken(KG, ON)).toBe('185 pounds, 83.9 kilograms');
+    expect(weightText(KG, OFF)).toBe('121.0 lb');
+    expect(weightText(KG, ON)).toBe('121.0 lb (54.9 kg)');
+    expect(weightText(KG, { units: 'metric', showBoth: true })).toBe('54.9 kg (121.0 lb)');
+    expect(weightSpoken(KG, ON)).toBe('121 pounds, 54.9 kilograms');
   });
 
   it('a bare figure beside its own unit: as before off, the full text on; the hero’s other line only on', () => {
-    expect(weightFigure(KG, 'imperial')).toBe('185.0');
-    expect(weightFigureOrBoth(KG, OFF)).toBe('185.0');
-    expect(weightFigureOrBoth(KG, ON)).toBe('185.0 lb (83.9 kg)');
+    expect(weightFigure(KG, 'imperial')).toBe('121.0');
+    expect(weightFigureOrBoth(KG, OFF)).toBe('121.0');
+    expect(weightFigureOrBoth(KG, ON)).toBe('121.0 lb (54.9 kg)');
     expect(weightOther(KG, OFF)).toBeNull();
-    expect(weightOther(KG, ON)).toBe('83.9 kg');
+    expect(weightOther(KG, ON)).toBe('54.9 kg');
   });
 
   it('the trend summary, the month review and the check-in carry Show both', () => {

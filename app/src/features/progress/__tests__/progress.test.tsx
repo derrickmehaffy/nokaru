@@ -161,12 +161,12 @@ describe('Progress: weight', () => {
   });
 
   it('one weigh-in: the hero says "Trend needs a few more weigh-ins", never "Trend weight", and shows the scale weight', async () => {
-    await weighIn(139.6, '2026-11-28');
+    await weighIn(121.6, '2026-11-28');
     await renderProgress();
     expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend needs a few more weigh-ins');
     expect(screen.queryByText('Trend weight')).toBeNull();
-    expect(screen.getByTestId('weight-hero')).toHaveTextContent('139.6');
-    expect(screen.getByLabelText(/^Latest weigh-in 139\.6 pounds/)).toBeOnTheScreen();
+    expect(screen.getByTestId('weight-hero')).toHaveTextContent('121.6');
+    expect(screen.getByLabelText(/^Latest weigh-in 121\.6 pounds/)).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^Trend weight/)).toBeNull();
   });
 
@@ -284,12 +284,12 @@ describe('Progress: weight', () => {
   });
 
   it("Today's trend chip shows the trend from the same weigh-ins", async () => {
-    await weighIn(140.0, '2026-11-26');
-    await weighIn(139.0, '2026-11-27');
-    await weighIn(138.0, '2026-11-28');
+    await weighIn(122.0, '2026-11-26');
+    await weighIn(121.0, '2026-11-27');
+    await weighIn(120.0, '2026-11-28');
     await renderRouter({ _layout: Root, index: TodayScreen }, { initialUrl: '/' });
     await screen.findByTestId('today');
-    expect(screen.getByLabelText('Trend weight: 139 pounds')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Trend weight: 121 pounds')).toBeOnTheScreen();
   });
 });
 
