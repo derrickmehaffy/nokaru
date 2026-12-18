@@ -5,11 +5,11 @@
  * gives the earlier top (the back-off rule). A swap has its own history (keyed by the swap).
  */
 import { and, isNull, sql } from 'drizzle-orm';
-import { exerciseLoad, topWorkingWeight } from '@nokaru/shared';
+import { exerciseLoad, topWorkingWeight, type PlanDay } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import type { LastWeight } from './data';
-import { hintFor, nextTimeText } from './progress';
+import { hintFor, nextTimeText, type HintOpts } from './progress';
 import { workoutSessions, type WorkoutSessionRow, type WorkoutSet } from './schema';
 
 type Row = Pick<WorkoutSessionRow, 'clientId' | 'startedAt' | 'sequenceNo' | 'sets'>;
@@ -30,7 +30,7 @@ export interface NextTimeLine {
 }
 
 /** Per exercise done in `session` (the swap when swapped), its "Next time" line. No line without a done working set. */
-export function nextTimeLines(session: Row, others: readonly Row[]): Map<string, NextTimeLine> {
+export function nextTimeLines(session: Row, others: readonly Row[], planDay: Pick<PlanDay, 'lifts'> | null = null): Map<string, NextTimeLine> {
   const earlier = others
     .filter((o) => o.clientId !== session.clientId && (o.startedAt < session.startedAt || (o.startedAt === session.startedAt && o.sequenceNo < session.sequenceNo)))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.sequenceNo - a.sequenceNo);
@@ -50,7 +50,11 @@ export function nextTimeLines(session: Row, others: readonly Row[]): Map<string,
     }
     const working = sets.filter((s) => s.done && !s.warmup).sort((a, b) => a.setIndex - b.setIndex);
     const last: LastWeight = { weight: top.weight, unit: top.unit, reps: working.map((s) => s.reps), sequenceNo: session.sequenceNo, sets, previousTop };
-    const hint = hintFor(last, variant);
+    // A custom plan session's lift (savedPlanDay): its plan lift's rep range and progression (training-plans.md §6)
+    const lift = planDay?.lifts.find((l) => l.exerciseId === sets[0]?.exerciseId);
+    const opts: HintOpts = lift ? { repRange: { min: lift.repMin, max: lift.repMax }, progression: lift.progression } : {};
+    if (opts.progression === 'none') continue;
+    const hint = hintFor(last, variant, opts);
     if (hint.type === 'firstTime') continue;
     out.set(variant, { text: nextTimeText(hint, variant), spoken: nextTimeText(hint, variant, true) });
   }

@@ -6,6 +6,7 @@
 import { createMemoryDb } from '@/data/db.memory';
 import type { Db } from '@/data/db';
 import { recentRow } from '../MoveSummary';
+import { nextTimeLines } from '../reviewNextTime';
 import type { WorkoutSessionRow, WorkoutSet } from '../schema';
 import { savedPlanTitle, sessionTitle } from '../sessionTitle';
 import { savedPlanDay } from '../trainingPlans';
@@ -66,5 +67,22 @@ describe('the name of a saved plan session', () => {
   it('a built-in session keeps its name', () => {
     const row = session({ planId: null, planDay: null, planRevision: null, planWeekNo: null });
     expect(sessionTitle(row)).toBe('Full body · Week 2');
+  });
+});
+
+describe('the review’s "Next time" on a plan session (training-plans.md §6)', () => {
+  it('follows the plan lift’s range: 10 on every set is an increase on 6–10, a hold on the built-in 8–12', () => {
+    insertPlan();
+    const row = session();
+    expect(nextTimeLines(row, [row], savedPlanDay(db, row)).get('seated-row')?.text).toBe('Next time: try 105 lb');
+    expect(nextTimeLines(row, [row]).get('seated-row')?.text).toBe('Next time: same weight, aim for 12 on every set');
+  });
+
+  it('none gives no line; reps never more weight', () => {
+    insertPlan();
+    const curl = session({ sets: [set('db-curl', 1, 10, 20), set('db-curl', 2, 10, 20)] });
+    expect(nextTimeLines(curl, [curl], savedPlanDay(db, curl)).has('db-curl')).toBe(false);
+    const push = session({ planDay: 'b', sets: [set('chest-press', 1, 10), set('chest-press', 2, 10)] });
+    expect(nextTimeLines(push, [push], savedPlanDay(db, push)).get('chest-press')?.text).toBe('Next time: same weight, aim for 10 on every set');
   });
 });

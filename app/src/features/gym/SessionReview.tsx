@@ -66,7 +66,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   // The exercises this session set a personal best on (against every earlier session)
   const pbs = useLive(() => personalBests(strengthSessions(db)).get(clientId) ?? new Set<string>(), [db, clientId], ['workout_sessions']);
   // "Next time" per lift: the gym day's hint, with this session as last time (read-only)
-  const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions']);
+  const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db), savedPlanDay(db, row)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions', 'training_plans']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
   const effortOn = useAppConfig((c) => c.sessionEffort);
