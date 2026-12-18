@@ -19,7 +19,7 @@
  * (a 10th warm-up, or no key left under 60) makes its whole lift unkeyed: that lift is left out of
  * the snapshot's queue and exercises, so voice can't target it, and the rest still publishes.
  */
-import { LIVE_ACCEPTS, LiveExerciseId, LiveSnapshot, LIVE_MAX_ADDED, LIVE_MAX_EXERCISES, LIVE_MAX_QUEUE, LIVE_MAX_SETS_PER_EXERCISE, SLOTS, kgToLb, lbToKg, type LiveSetRef, type WeightUnit } from '@nokaru/shared';
+import { LIVE_ACCEPTS, LiveExerciseId, LiveSnapshot, LIVE_MAX_ADDED, LIVE_MAX_EXERCISES, LIVE_MAX_QUEUE, LIVE_MAX_SETS_PER_EXERCISE, kgToLb, lbToKg, type LiveSetRef, type WeightUnit } from '@nokaru/shared';
 
 import {
   activeSlot,
@@ -66,8 +66,13 @@ export function liveExerciseId(x: Pick<SlotDraft, 'exercise'>, slot: SlotId): st
 
 // --- lifts: plan slots and added lifts (mcp-voice-control.md §2) -------------------------------------
 
-/** A plan slot's key (else it's an added lift's catalogue id). */
-export const isSlotKey = (key: LiftKey): key is SlotId => (SLOTS as readonly string[]).includes(key);
+/**
+ * A key of the day's own lifts, else an added lift's catalogue id: the built-in slots, or a custom
+ * plan day's lifts (planDraft.ts draftSlots: the draft's `exercises`). Asked of the draft, never of the
+ * built-in list: a plan lift such as `db-bench` read as a missing added lift crashed the gym day (QA 2
+ * on #855). An added lift's id is never a key of the day (addLift, inSessionIds).
+ */
+export const isSlotKey = (d: Pick<GymDraft, 'exercises'>, key: LiftKey): key is SlotId => Object.prototype.hasOwnProperty.call(d.exercises, key);
 
 /** Every lift with rows this session: the slots done here, then every added lift (a skipped one keeps its keys). */
 function keyedLifts(d: GymDraft): LiftKey[] {
@@ -92,19 +97,19 @@ export function openLifts(d: GymDraft, held: ReadonlySet<string> = new Set()): L
 
 /** A lift's sets and weight: a slot's, or an added lift's (any, skipped too); null when there's none. */
 export function liftOf(d: GymDraft, key: LiftKey): DraftExercise | null {
-  if (isSlotKey(key)) return d.exercises[key] ?? null;
+  if (isSlotKey(d, key)) return d.exercises[key] ?? null;
   return d.added?.find((a) => a.id === key) ?? null;
 }
 
 /** The lift as the snapshot names it: a slot's exercise (liveExerciseId), an added lift by its own id. */
 export function liftExerciseId(d: GymDraft, key: LiftKey): string {
-  if (isSlotKey(key)) return liveExerciseId(d.exercises[key], key);
+  if (isSlotKey(d, key)) return liveExerciseId(d.exercises[key], key);
   return LiveExerciseId.safeParse(key).success ? key : 'user';
 }
 
 /** The draft with a lift's rows replaced (`d` itself when there's no such lift). */
 export function withLiftSets(d: GymDraft, key: LiftKey, sets: DraftSet[]): GymDraft {
-  if (isSlotKey(key)) return { ...d, exercises: { ...d.exercises, [key]: { ...d.exercises[key], sets } } };
+  if (isSlotKey(d, key)) return { ...d, exercises: { ...d.exercises, [key]: { ...d.exercises[key], sets } } };
   return updateAdded(d, key, (a) => ({ ...a, sets }));
 }
 
@@ -154,7 +159,7 @@ export function stampLiveKeys(d: GymDraft): GymDraft {
       return { ...rest, liveKey: key };
     });
     if (!changed) continue;
-    if (isSlotKey(slot)) {
+    if (isSlotKey(d, slot)) {
       exercises ??= { ...d.exercises };
       exercises[slot] = { ...(x as SlotDraft), sets };
     } else {
@@ -337,7 +342,7 @@ export interface SnapshotInput {
 export const APP_ACCEPTS: LiveSnapshot['accepts'] = [...LIVE_ACCEPTS];
 
 /** A plan slot's plates (an added lift has none). */
-const platesFor = (platesOf: PlatesOf | undefined, key: LiftKey) => (isSlotKey(key) ? (platesOf?.(key) ?? null) : null);
+const platesFor = (d: GymDraft, platesOf: PlatesOf | undefined, key: LiftKey) => (isSlotKey(d, key) ? (platesOf?.(key) ?? null) : null);
 
 /** One set's planned values as shown, in the user's unit. */
 /**
@@ -347,7 +352,7 @@ const platesFor = (platesOf: PlatesOf | undefined, key: LiftKey) => (isSlotKey(k
  */
 export function asLogged(d: GymDraft, key: LiftKey, row: number, variants = true): DraftExercise {
   const x = liftOf(d, key)!;
-  if (!isSlotKey(key)) return x;
+  if (!isSlotKey(d, key)) return x;
   if (variants) return withCarriedVariant(x as SlotDraft, row);
   // A server without `variant` names the lift: an undone set on another variant is said and logged as
   // the lift, at the lift's weight (QA 1 on #817), so what voice says is what's saved
@@ -362,7 +367,7 @@ export function asLogged(d: GymDraft, key: LiftKey, row: number, variants = true
  * for it when that isn't the lift the snapshot keys on; absent otherwise (and for a warm-up).
  */
 export function liveVariant(d: GymDraft, key: LiftKey, row: number, variants = true): { variant: string } | Record<string, never> {
-  if (!variants || !isSlotKey(key)) return {};
+  if (!variants || !isSlotKey(d, key)) return {};
   const x = d.exercises[key];
   if (!x?.sets[row] || x.sets[row].warmup) return {};
   const v = variantOfSet(x, row);
@@ -372,7 +377,7 @@ export function liveVariant(d: GymDraft, key: LiftKey, row: number, variants = t
 function planned(d: GymDraft, slot: LiftKey, row: number, units: WeightUnit, platesOf?: PlatesOf, variants = false) {
   const x = asLogged(d, slot, row, variants);
   const s = x.sets[row];
-  return { reps: clampReps(s.reps), weight: clampWeight(convertWeight(setWeight(x, row, platesFor(platesOf, slot)), x.unit, units)) };
+  return { reps: clampReps(s.reps), weight: clampWeight(convertWeight(setWeight(x, row, platesFor(d, platesOf, slot)), x.unit, units)) };
 }
 
 /**
@@ -434,7 +439,7 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
     .slice(0, LIVE_MAX_EXERCISES)
     .map((key) => {
       const x = liftOf(d, key)!;
-      const a = isSlotKey(key) ? null : d.added!.find((o) => o.id === key)!;
+      const a = isSlotKey(d, key) ? null : d.added!.find((o) => o.id === key)!;
       // The variant its next working set is done as (mixed variants), when that isn't the lift
       const upNext = x.sets.findIndex((s) => !s.done && !s.warmup);
       return {
@@ -463,6 +468,10 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
     queue,
     exercises,
     ...(voice ? { accepts: APP_ACCEPTS, added: Math.min(LIVE_MAX_ADDED, d.added?.length ?? 0) } : {}),
+    // A custom plan's day (training-plans.md §8, mcp-voice-control.md §2): its lifts are the day's
+    // (every entry without `added`), not the built-in slots. Only a plan draft has one, and only an
+    // app that saw `trainingPlans` makes plan drafts.
+    ...(d.plan ? { customPlan: true as const } : {}),
   });
   return parsed.success ? parsed.data : null;
 }
