@@ -45,20 +45,32 @@ export function labelExpressions(src: string): string[] {
 export const readsDisplayText = (expr: string): boolean =>
   !expr.includes('spokenText(') && DISPLAY_HELPERS.some((h) => new RegExp(`\\b${h}\\(`).test(expr));
 
+/**
+ * In a file that shows measures (it imports the units layer), a label that is a bare `x.text` or
+ * `x.value` passes shown text straight through (QA 2 on #904: Month in review's trend line).
+ */
+const SHOWS_MEASURES = /from '@\/units\//;
+export const passesShownText = (expr: string, src: string): boolean => SHOWS_MEASURES.test(src) && /^\s*[A-Za-z_$][\w$]*\.(text|value)\s*$/.test(expr);
+
 describe('screen-reader labels say measures in words', () => {
   it('the check finds a display helper in a label, and lets the spoken forms through', () => {
     expect(readsDisplayText('`${date}: ${weightText(kg, prefs)}`')).toBe(true);
     expect(readsDisplayText('spokenText(cfmt("x", { w: signedWeight(kg, units, true) }))')).toBe(false);
     expect(readsDisplayText('`${date}: ${weightSpoken(kg, prefs)}`')).toBe(false);
     expect(labelExpressions('<A accessibilityLabel={`${a({ b: 1 })}`} />')).toEqual(['`${a({ b: 1 })}`']);
+    const shows = "import { show } from '@/units/display';";
+    expect(passesShownText('line.text', shows)).toBe(true);
+    expect(passesShownText('spokenText(line.text)', shows)).toBe(false);
+    expect(passesShownText('o.text', "import { x } from './y';")).toBe(false);
   });
 
   it('no label in the app is built from a measure’s display text', () => {
-    const offenders = sourceFiles(ROOT).flatMap((file) =>
-      labelExpressions(readFileSync(file, 'utf8'))
-        .filter(readsDisplayText)
-        .map((expr) => `${relative(ROOT, file)}: ${expr.replace(/\s+/g, ' ').slice(0, 120)}`),
-    );
+    const offenders = sourceFiles(ROOT).flatMap((file) => {
+      const src = readFileSync(file, 'utf8');
+      return labelExpressions(src)
+        .filter((expr) => readsDisplayText(expr) || passesShownText(expr, src))
+        .map((expr) => `${relative(ROOT, file)}: ${expr.replace(/\s+/g, ' ').slice(0, 120)}`);
+    });
     expect(offenders).toEqual([]);
   });
 });

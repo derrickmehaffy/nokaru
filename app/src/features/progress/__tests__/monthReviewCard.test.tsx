@@ -22,6 +22,7 @@ import { useProfile } from '@/state/profile';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
 import { dismissMonthReview, isMonthReviewDismissed, MONTH_REVIEW_DISMISSED_KEY, monthReviewOf, MonthReviewTop } from '../MonthReview';
+import { resetShowBothCache, SHOW_BOTH_KEY } from '@/features/preferences/prefs';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true }) }));
 
@@ -85,6 +86,21 @@ describe('the top card', () => {
     expect(screen.getByTestId('month-review-bests')).toHaveProp('accessibilityLabel', `1 personal best: ${LEG}`);
     expect(screen.getByTestId('month-review-trend').props.accessibilityLabel).toMatch(/^Trend: down \d\.\d kg$/);
     expect(screen.queryByText(/streak|best month|last month|0 /i)).toBeNull();
+  });
+
+  it('with Show both on, the trend is shown with both units and heard without brackets (QA 2 on #904)', async () => {
+    seedNovember(db);
+    Storage.setItemSync(SHOW_BOTH_KEY, '1');
+    resetShowBothCache();
+    try {
+      await wrap(<MonthReviewTop db={db} today="2026-12-03" startDate="2026-09-01" units="metric" />);
+      const trend = screen.getByTestId('month-review-trend');
+      expect(trend).toHaveTextContent(/Trend: down \d\.\d kg \(\d\.\d lb\)$/);
+      expect(trend.props.accessibilityLabel).not.toMatch(/[()]/);
+    } finally {
+      Storage.removeItemSync(SHOW_BOTH_KEY);
+      resetShowBothCache();
+    }
   });
 
   it('the trend line follows the eating-disorder setting as the weight views on Progress do: it stays (#601; Security on #684)', async () => {
