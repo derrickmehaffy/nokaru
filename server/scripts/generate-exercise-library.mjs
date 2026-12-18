@@ -57,7 +57,8 @@ const muscleMapOf = (id) => {
 };
 
 /** Families that carry no load of their own: the body is the load (a pull-up bar and a dip station since 1.9). */
-const NO_LOAD = new Set(['bench', 'pullup-bar', 'dip-station']);
+// ab-wheel: the kneeling rollout is body weight (Research's additions, Security's condition 2)
+const NO_LOAD = new Set(['bench', 'pullup-bar', 'dip-station', 'ab-wheel']);
 
 /** Counterweight-assisted machine families: the weight on the stack is help, not load. */
 const ASSISTED = new Set(['assisted-pullup']);

@@ -149,3 +149,11 @@ describe('rack safeties: Not sure', () => {
     expect(catalogueSwapsFor(draft(barbellGym({})), 'chest-press').map((l) => l.id)).toContain('barbell-bench-press');
   });
 });
+
+describe('the plan tree’s bar lifts (#902)', () => {
+  it('a landmine press has no empty-bar floor (plates loaded only); a trap bar varies by gym, so none either', () => {
+    expect(emptyBarWeight('landmine-press', 'lb')).toBe(0);
+    expect(emptyBarWeight('trap-bar-deadlift', 'kg')).toBe(0);
+    expect(emptyBarWeight('barbell-bench-press', 'lb')).toBe(EMPTY_BAR.lb);
+  });
+});
