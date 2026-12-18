@@ -83,7 +83,7 @@ tools, another phone), since the last write wins. So a `PUT` that sends `sets` m
 | `swapId` | string 1–64, or null/absent | the exercise done instead |
 | `setIndex` | integer 0–59 | the set's position within its exercise |
 | `warmup` | boolean | |
-| `weight` | number 0–2000 | 0 for bodyweight. Since 1.9.1 (owner decision, 2026-12-16): a dumbbell lift's weight is that of **one** dumbbell, a barbell's the total with the bar, a stack machine's the pin. The owner's earlier two-dumbbell sets were logged as the total of both; the server halves them once (`server/src/lib/dumbbell-halving.ts`: the two-dumbbell lifts, sets logged before `DUMBBELL_HALVING_CUTOFF`, in one transaction with its marker, so a failed run changes nothing and a rerun never halves twice). In the same run, a chest-press slot's `db-bench` set from a session before barbell bench was offered as a chest-press swap (#810, 2026-12-17T01:41:37Z) is relabelled to `barbell-bench-press` with its weight unchanged and not halved: until then `db-bench` was the only bench option, and it was used for barbell sets (PM, 2026-12-17). A plate-loaded machine's weight is in Plates below. **Not covered:** a phone on 1.9.0 or older keeps logging two-dumbbell totals after the cutoff (the owner moves to 1.9.1 at the promotion); an edit to an earlier session's sets queued offline before the phone pulled the halved row sends the old totals back for that session (sets are sent whole, and the last write wins); tombstoned sessions are skipped, and the app never revives one |
+| `weight` | number 0–2000 | 0 for bodyweight. Since 1.9.1 (owner decision, 2026-12-16): a dumbbell lift's weight is that of **one** dumbbell, a barbell's the total with the bar (a trap bar's too), a stack machine's the pin, and a landmine press's the plates loaded only (the anchor carries part of the bar, so the bar's own weight isn't the load). The owner's earlier two-dumbbell sets were logged as the total of both; the server halves them once (`server/src/lib/dumbbell-halving.ts`: the two-dumbbell lifts, sets logged before `DUMBBELL_HALVING_CUTOFF`, in one transaction with its marker, so a failed run changes nothing and a rerun never halves twice). In the same run, a chest-press slot's `db-bench` set from a session before barbell bench was offered as a chest-press swap (#810, 2026-12-17T01:41:37Z) is relabelled to `barbell-bench-press` with its weight unchanged and not halved: until then `db-bench` was the only bench option, and it was used for barbell sets (PM, 2026-12-17). A plate-loaded machine's weight is in Plates below. **Not covered:** a phone on 1.9.0 or older keeps logging two-dumbbell totals after the cutoff (the owner moves to 1.9.1 at the promotion); an edit to an earlier session's sets queued offline before the phone pulled the halved row sends the old totals back for that session (sets are sent whole, and the last write wins); tombstoned sessions are skipped, and the app never revives one |
 | `unit` | `lb` or `kg` | the unit the weight was entered in. The server doesn't convert it |
 | `reps` | integer 0–50, or null | null when not logged yet |
 | `done` | boolean | |
@@ -409,8 +409,18 @@ fixture.
     and `preacher-curl`, each `{}`;
   - `calf-raise { variants: ('standing' | 'seated')[] }`, 1–2 of them, no repeats, the same shape
     as `leg-curl`. A requirement names one: `{ "variant": "standing" }`.
-- **Load:** `pullup-bar` and `dip-station` carry no load of their own, so a lift needing only them
-  (or a bench) is `bodyweight`. Every other new family is `external`.
+- **For the plan tree** (Research's lift additions, 2026-12-17; equipment fixture 1.3), each `{}`:
+  `trap-bar`, `landmine`, `incline-chest-press`, `chest-supported-row`, `hip-thrust` and `ab-wheel`.
+  The big-box preset gains the first four; the home-dumbbells preset gains `ab-wheel`.
+- **Load:** `pullup-bar`, `dip-station` and `ab-wheel` carry no load of their own, so a lift needing
+  only them (or a bench) is `bodyweight`. Every other new family is `external`.
+- **The ab wheel** (PM and Security, 2026-12-17): one lift, `ab-wheel-rollout`, named "Ab wheel
+  rollout (kneeling)". There's no standing form anywhere: not as a lift, a swap, a progression or in
+  any description. Its "harder" step is more reps or range, never standing or added weight. It is
+  never picked for the user: it's in no slot's candidates and no shipped template, so it appears only
+  when the user adds it. Its cues add "Start with a short roll and add a little range over weeks."
+  and "Stop if you feel it in your lower back rather than your stomach.", beside the usual four stop
+  signs.
 
 **Rules:**
 - Every family stays strict: unknown attributes are 400, as today.
@@ -580,7 +590,7 @@ Shared schemas: `GymInput`, `Gym`, `WeeklyHours`, `EquipmentProfile`.
 | `currency` | ISO 4217 (`USD`), or null | |
 | `renewalDate` | `YYYY-MM-DD`, or null | |
 | `checkIn` | `app`, `card`, `key-fob`, `code`, `front-desk`, `other`, or null | **the method only: never a code, barcode or membership number** |
-| `equipment` | `EquipmentProfile` | one key per family the gym has (14 families; unknown families and attributes are 400). Defaults to `{}` (bodyweight) |
+| `equipment` | `EquipmentProfile` | one key per family the gym has (35 families since the plan tree's additions; unknown families and attributes are 400). Defaults to `{}` (bodyweight) |
 | `preset` | `big-box`, `hotel`, `home-dumbbells`, `bodyweight`, `bodyweight-bands`, or null | display only: what the profile started from |
 | `isDefault` | boolean, default false | **at most one per owner** |
 | `notes` | string ≤ 500, or null | |

@@ -34,7 +34,7 @@ describe('the library’s muscle maps (muscle-map §2)', () => {
   });
 
   it('catalogue lifts have maps too, and a by-ref id keeps the main exercise’s map', () => {
-    expect(EXERCISE_LIBRARY.catalog).toHaveLength(124);
+    expect(EXERCISE_LIBRARY.catalog).toHaveLength(135);
     for (const e of EXERCISE_LIBRARY.catalog) {
       expect(muscleMapFor(e.id)).toEqual(e.muscleMap);
       const groups = [...e.muscleMap.primary, ...e.muscleMap.secondary];
