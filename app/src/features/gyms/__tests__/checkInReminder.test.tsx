@@ -60,15 +60,15 @@ describe('check-in reminder', () => {
     await render(move());
     expect(screen.queryByTestId('checkin-reminder')).toBeNull();
     await render(wrap(<CheckInReminderRow />));
-    expect(screen.getByRole('switch', { name: /Check-in reminder/ })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: /Show how I check in/ })).not.toBeChecked();
   });
 
   it('on, the Move card shows "Check in: key fob" for a gym with key-fob', async () => {
     const g = createGym(db, { name: 'Downtown', preset: 'big-box', isDefault: true });
     updateGym(db, g.clientId, { checkIn: 'key-fob' });
     await render(wrap(<CheckInReminderRow />));
-    await fireEvent.press(screen.getByRole('switch', { name: /Check-in reminder/ }));
-    expect(screen.getByRole('switch', { name: /Check-in reminder/ })).toBeChecked();
+    await fireEvent.press(screen.getByRole('switch', { name: /Show how I check in/ }));
+    expect(screen.getByRole('switch', { name: /Show how I check in/ })).toBeChecked();
     expect(checkInReminderOn()).toBe(true);
     await render(move());
     expect(screen.getByTestId('checkin-reminder')).toHaveTextContent('Check in: key fob');
@@ -98,13 +98,13 @@ describe('check-in reminder', () => {
     updateGym(db, g.clientId, { checkIn: 'card' });
     const before = listOps(db).length;
     await render(wrap(<CheckInReminderRow />));
-    await fireEvent.press(screen.getByRole('switch', { name: /Check-in reminder/ }));
+    await fireEvent.press(screen.getByRole('switch', { name: /Show how I check in/ }));
     expect(listOps(db)).toHaveLength(before);
     expect(Storage.getItemSync(CHECK_IN_REMINDER_KEY)).toBe('1');
     clearGymAccountState();
     resetCheckInReminderCache();
     expect(checkInReminderOn()).toBe(true);
-    await fireEvent.press(screen.getByRole('switch', { name: /Check-in reminder/ }));
+    await fireEvent.press(screen.getByRole('switch', { name: /Show how I check in/ }));
     expect(checkInReminderOn()).toBe(false);
     expect(listOps(db)).toHaveLength(before);
   });

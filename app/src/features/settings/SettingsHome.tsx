@@ -42,6 +42,8 @@ import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
+import { VoiceLoggingRow } from './VoiceLoggingRow';
+import { GpsDistanceRows } from './GpsDistanceRows';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
 import { WorkoutLayoutRow } from '@/features/gym/WorkoutLayoutRow';
@@ -466,8 +468,12 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         <TickVibrateRow />
         {/* How you check in at the gym ("Check in: key fob" on Move): a gym display choice, not a notification */}
         <CheckInReminderRow />
+        {/* A pointer to Claude access, where Gym write turns voice logging on (settings audit 2026-12-17, E) */}
+        <VoiceLoggingRow />
       </Section>
       ) : null}
+      {/* Each outdoor type's GPS switch, also on Move's type picker (settings audit 2026-12-17, D) */}
+      {section === 'gym' ? <GpsDistanceRows /> : null}
 
       {section ? null : (
       <View style={{ gap: 8 }}>

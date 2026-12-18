@@ -21,4 +21,12 @@ export const settingsCopy = {
   'settings.protein.save': 'Save',
   'settings.protein.auto': "Use Nokaru's target",
   'settings.protein.saved': 'Protein target saved: {n} g.',
+  // App copy, new for sign-off (settings audit 2026-12-17, D and E): Settings › Gym
+  'gym.voice': 'Voice logging',
+  'gym.voice.on': 'On with {app}',
+  'gym.voice.off': 'Off · give a connected app Gym write in Claude access',
+  'gym.voice.unknown': 'See Claude access',
+  'gym.activities': 'GPS distance',
+  'gym.activities.sub': 'Remembered for each kind of workout',
+  'gym.activities.firstTime': 'Turn it on from Move the first time, so Android can ask for your location.',
 } as const;
