@@ -33,6 +33,9 @@ export const settingsCopy = {
   'gym.activities.firstTime': 'Turn it on from Move the first time, so Android can ask for your location.',
   // App copy, new for sign-off (settings audit 2026-12-17, §5): the new sub-pages
   'section.appearance': 'Appearance & units',
+  // App copy, new for sign-off: Show both (preferences.md §3)
+  'units.showBoth': 'Show both',
+  'units.showBoth.sub': 'Adds the other system in brackets, like 45 lb (20.4 kg)',
   'section.appearance.sub': 'Theme and units',
   'section.checkin': 'Check-in & progress',
   'section.checkin.sub': 'Progress photos, bedtime and check-in cards',

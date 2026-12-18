@@ -390,12 +390,13 @@ describe('the setting (Settings › Gym)', () => {
     expect(screen.queryByTestId('rest-music')).toBeNull();
   });
 
-  it('is never sent: no outbox op, and no sync, profile or connector code names it', async () => {
+  it('never in the outbox or the profile PUT: only its own code and the preferences sync name it', async () => {
     await render(wrap(<MusicButtonsRow />));
     await fireEvent.press(screen.getByTestId('music-buttons-row'));
     expect(Storage.getItemSync(MUSIC_BUTTONS_KEY)).toBe('1');
     expect(listOps(db)).toHaveLength(0);
-    // Only the preference's own module, its switch and the gym screens' row read it.
+    // Only the preference's own module, its switch and the gym screens' row read it, and the
+    // preferences sync (preferences.md §2: its own PATCH, behind app-config `preferences`).
     const src = path.resolve(__dirname, '../../..');
     const hits: string[] = [];
     const walk = (dir: string) => {
@@ -410,7 +411,7 @@ describe('the setting (Settings › Gym)', () => {
     };
     walk(src);
     expect(hits.sort()).toEqual(
-      ['features/gym/GymDayScreen.tsx', 'features/gym/MusicRow.tsx', 'features/gym/musicButtons.ts', 'features/gym/MusicButtonsRow.tsx'].sort(),
+      ['features/gym/GymDayScreen.tsx', 'features/gym/MusicRow.tsx', 'features/gym/musicButtons.ts', 'features/gym/MusicButtonsRow.tsx', 'features/preferences/prefs.ts'].sort(),
     );
   });
 });
