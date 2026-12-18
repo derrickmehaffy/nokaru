@@ -264,35 +264,21 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 
 ## 7. The phone, an open session, and shipped apps
 
-- **The phone may start a plan from a template, unedited** (PM, 2026-12-17), so its plan library works
-  on its own:
-  - **What counts as the web** (Security on #884): only a request the web-session middleware marked
-    `ctx.state.nokaruWebSession`, which it sets after the CSRF and live checks. Anything else (the app,
-    a Bearer, the connector, no request context) counts as the app: the check fails closed. A future
-    connector tool that writes plans needs its own contract change first (QA 3 on #884);
-  - a create from the app must be
-    `source: 'template'` with a `PLAN_TEMPLATES` `templateId`, and its content (`weeks`, `days`,
-    `weekdays`, `lighterWeeks`, `weekSets`) must **equal that template's `plan` as the server has it
-    now**, compared as canonical JSON (§3 `revision`'s rule). `name` may differ (the user may name
-    it), and `active` may be `true`;
-  - anything else from the app is refused, writing nothing: a `scratch` or `copy` create, an unknown
-    `templateId`, or content that differs (an edit, or an older app's copy of a template that has
-    since changed) is 400 `plan_from_template_only`. The app then offers the plan as the web shows
-    it, or updates;
-  - **after the create, the app can't edit the content** (Security on #884: no create-then-edit): an
-    app `PUT` may send only `name`, `active` and `deletedAt`. A content field (`weeks`, `days`,
-    `weekdays`, `lighterWeeks`, `weekSets`, `source`, `templateId`) is 400 `plan_from_template_only`
-    and writes nothing, even when its value is unchanged;
-  - so the app may make it active (`PUT { active: true }`, §3's one-active rule), rename it, or delete it;
-  - **the web is unchanged:** it builds, copies and edits plans freely;
-  - the cap, the one-active rule, `revision` (1 at create) and every §3 rule apply as to any create.
-- **Tests (the plan-tree server PR):** an app create from each template, unedited (the built-in
-  `beginner-fatloss-machines` included), is stored with `revision: 1`, and so is one with only its
-  `name` changed; the same create with one changed field (a lift's sets, a day's name, `weeks`), from
-  `scratch`, from `copy` or with an unknown id is 400 `plan_from_template_only` and writes nothing; the
-  same edited create from the web session is stored; an app create with `active: true` makes it the one
-  active plan; an app `PUT` of `name`, `active` or `deletedAt` is stored, and one with any content field
-  is 400 and changes nothing; a Bearer request with the web cookie's mark absent counts as the app.
+- **The phone's plan library** (PM, 2026-12-17): the phone **offers** starting a plan from a
+  template, unedited (`source: 'template'`, the template's `plan` as bundled), activating a plan and
+  deleting one. Building and editing plans stay on the web. That's product scope, set by each
+  client's screens, **not a server rule**: the server accepts any valid create or `PUT` from any
+  first-party client, since every write already passes the same whole-plan checks and owner scoping
+  (§3), so a phone write can't make anything a web write couldn't (PM and Security on #884).
+- **`templateId` and the template's metadata are labels only** (Security on #884): `templateId`
+  (a known id, §2) and its template's `level`, `notFor` and `next` (`plan-tree.md`). Nothing may use
+  them to skip or relax a check on the plan's content: every lift is still checked on its own
+  (`isPlanLift`, and `canDo` and rack safeties per gym), and `planIssues` runs on every write.
+  Move-up signals that read a level from `templateId` are suggestions only, never a gate.
+- **Tests (the plan-tree server PR):** a create from each template, unedited (the built-in
+  `beginner-fatloss-machines` included), is stored with `revision: 1`, from the app's session as from
+  the web's; a plan whose `templateId` names a beginner template but whose content holds a lift a
+  beginner template can't (a rack-safety lift) is still checked per lift exactly as any plan.
 
 - **Shipped apps (1.9 and older)** ignore plans. They run the built-in plan and show custom-plan
   sessions in History as ordinary sessions; the numbering caveat is in §5.
