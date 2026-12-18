@@ -8,7 +8,9 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { formatWeight, type LossRateResult, type Units } from '@nokaru/shared';
 
+import { foodIdeasHidden } from '@/features/foods/foodIdeas';
 import { HERO_MAX_SCALE } from '@/features/today/logic';
+import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, display, fonts, label } from '@/theme/type';
@@ -148,6 +150,8 @@ export function StatsCard({
   const { t } = useTheme();
   const none = checkinCopy['checkin.stat.noData'];
   const sessions = stats.strength + stats.bonus;
+  // E5's line, hidden with the other food suggestions while the eating-disorder setting is on
+  const foodHidden = useProfile((s) => foodIdeasHidden(s.profile));
   return (
     <Card testID="card-stats">
       <StatRow
@@ -199,6 +203,11 @@ export function StatsCard({
         color={t.muted}
         line={stats.loggedDays === 0 ? none : cfmt('checkin.stat.logged', { n: stats.loggedDays })}
       />
+      {foodHidden ? null : (
+        <Text testID="checkin-logged-info" style={[label, { color: t.muted, paddingLeft: 28 }]}>
+          {checkinCopy['checkin.stat.logged.info']}
+        </Text>
+      )}
     </Card>
   );
 }
