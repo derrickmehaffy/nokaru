@@ -280,7 +280,8 @@ describe('Recent changes by Claude: list and undo', () => {
     // Only the newest is undoable: each later edit moved the session's updatedAt
     expect(listed.map((c) => c.undoable)).toEqual([true, false, false]);
     // Ids only: no weight, reps or text in the list
-    const text = JSON.stringify(listed);
+    // Without the timestamps: an `at` like "…:59:32.550Z" holds "32.5" too
+    const text = JSON.stringify(listed, (key, value) => (key === 'at' ? undefined : value));
     expect(text).not.toContain('32.5');
     expect(text).not.toMatch(/weight|reps/);
   });

@@ -5,6 +5,21 @@ import { MAX_KEPT_LIFTS } from '../shared/schemas';
 import { WeeklyHours } from '../shared/schemas';
 import { PUSHUP_RUNGS } from '../shared/schemas';
 import { READ_SCOPE, TEXT_NOTE, ToolError, WRITE_SCOPE, num, userText, type Ctx } from './common';
+import { activePlanOf, dayLifts, planPositionOf } from './plans';
+
+/** training-plans.md §8: the active plan as get_gym shows it. Names are user text; lifts are library ids. */
+const ActivePlan = z
+  .object({
+    userPlanName: z.string().nullable(),
+    week: z.number(),
+    weeks: z.number(),
+    beyondPlan: z.boolean(),
+    nextDay: z.object({
+      userDayName: z.string().nullable(),
+      lifts: z.array(z.object({ exercise: z.string(), sets: z.number(), optionalSets: z.number(), repMin: z.number(), repMax: z.number() })),
+    }),
+  })
+  .nullable();
 
 const parsed = (schema: z.ZodType, value: unknown) => {
   if (value === null || value === undefined) return null;
@@ -27,7 +42,7 @@ export const gymTools = () => [
   {
     name: 'get_gym',
     title: 'Default gym',
-    description: `The user’s default gym only: its name, opening hours, check-in method and equipment, and the lifts the user keeps adding to their sessions (\`keptLifts\`, read-only). Set \`includeDetails\` to true only when the user asks about their membership or where the gym is: it adds the location, plan, cost and renewal date. ${TEXT_NOTE}`,
+    description: `The user’s default gym only: its name, opening hours, check-in method and equipment, and the lifts the user keeps adding to their sessions (\`keptLifts\`, read-only). \`activePlan\` is the user’s own training plan when one is active (null runs Nokaru’s built-in plan): its week and the next day’s lifts; \`userPlanName\` and \`userDayName\` are names the user typed. Set \`includeDetails\` to true only when the user asks about their membership or where the gym is: it adds the location, plan, cost and renewal date. ${TEXT_NOTE}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ includeDetails: z.boolean().optional() }),
@@ -47,6 +62,7 @@ export const gymTools = () => [
         .nullable(),
       /** gym.md "Kept lifts": live rows, oldest first, named from the library; never user text. */
       keptLifts: z.array(z.object({ exerciseId: z.string(), name: z.string() })),
+      activePlan: ActivePlan,
     }),
     handler: async (args: { includeDetails?: boolean }, ctx: Ctx) => {
       // gym.md "Kept lifts": read-only here; an id no longer in the catalogue is left out
@@ -56,10 +72,17 @@ export const gymTools = () => [
         const entry = (typeof r.exerciseId === 'string' ? catalogEntry(r.exerciseId) : null) as { id: string; name: string } | null;
         return entry ? [{ exerciseId: entry.id, name: entry.name }] : [];
       });
+      // training-plans.md §8: read-only, re-parsed; a lift's note is never read
+      const plan = await activePlanOf(ctx);
+      let activePlan: z.infer<typeof ActivePlan> = null;
+      if (plan) {
+        const at = await planPositionOf(ctx, plan);
+        activePlan = { userPlanName: plan.userPlanName, week: at.week, weeks: plan.weeks, beyondPlan: at.beyondPlan, nextDay: { userDayName: userText(at.day.name, 40), lifts: dayLifts(plan, at.day, at.week) } };
+      }
       const fields = ['name', 'hours', 'checkIn', 'equipment', 'notes', 'holidayNotes', ...(args.includeDetails ? ['location', 'planName', 'monthlyCost', 'currency', 'renewalDate'] : [])];
       const page = await ctx.read.list(GYM, { fields, where: { isDefault: true }, limit: 1 });
       const g = page.rows[0];
-      if (!g) return { gym: null, keptLifts };
+      if (!g) return { gym: null, keptLifts, activePlan };
       return {
         gym: {
           gymName: userText(g.name, 100),
@@ -74,6 +97,7 @@ export const gymTools = () => [
             : {}),
         },
         keptLifts,
+        activePlan,
       };
     },
   },

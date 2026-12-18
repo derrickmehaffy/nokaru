@@ -23,7 +23,7 @@ import { profileToday } from './profileDate';
 import { firstTimeLine, todayHint } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
 import { recoveryDayFor } from './recoveryDay';
-import { dayExercise, draftPlanOf } from './planDraft';
+import { dayExercise, draftPlanOf, planHintOpts } from './planDraft';
 import { activePlan, planPosition } from './trainingPlans';
 
 /** What a new session is built from: initDraft and the preview both read these, the same way. */
@@ -201,10 +201,13 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
   const open = possibleSlots(draft);
   const lift = (key: string, x: SlotDraft, variantId: string, mainName: string, n: number, badge: string | null): PreviewRow => {
     const info = exerciseInfo(variantId) ?? liftInfo(variantId)!;
-    const [lo, hi] = info.repRange;
+    // A custom plan lift's own rep range, else the library's
+    const range = planHintOpts(draft, key)?.repRange;
+    const [lo, hi] = range ? [range.min, range.max] : info.repRange;
     const sets = fmt('plan.sets', { sets: n, lo, hi });
     const last = inputs.last[variantId];
-    const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true };
+    // A custom plan lift's rep range and progression (planHintOpts): its hint follows them
+    const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true, plan: planHintOpts(draft, key) };
     // A loaded lift at 0 (QA on #266): no "Same as last time: 0 lb" or "Start at 0 lb"; it reads as a first time.
     const zero = zeroLoad(x, variantId);
     const whyOf = (spoken: boolean) =>

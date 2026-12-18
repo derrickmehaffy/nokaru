@@ -251,17 +251,18 @@ export const copy = {
   'unit.kg.spoken': 'kilograms',
   'unit.kg.spoken.one': 'kilogram',
 
-  // Progression hints
+  // Progression hints. {reps} and {min} are the lift's rep range (training-plans.md §6): 12 / 15 and
+  // 8 on the built-in plan, a custom plan lift's own repMax (repMax + 3 for repsTo15) and repMin.
   'hint.addWeight': 'Next time: try {nextWeight}',
-  'hint.repsTo15': 'Next time: same weight, aim for 15 reps',
-  'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
+  'hint.repsTo15': 'Next time: same weight, aim for {reps} reps',
+  'hint.holdWeight': 'Next time: same weight, aim for {reps} on every set',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
   // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.
   'hint.reduceAssist': 'Next time: {nextWeight} of help',
   'hint.unassisted': 'Next time: try it with no help',
-  'hint.holdWeight.assist': 'Next time: same help, aim for 12 on every set',
-  'hint.holdWeight.assistZero': 'Next time: no help again, aim for 12 on every set',
+  'hint.holdWeight.assist': 'Next time: same help, aim for {reps} on every set',
+  'hint.holdWeight.assistZero': 'Next time: no help again, aim for {reps} on every set',
   'hint.backOff.assist': 'Next time: back to {prevWeight} of help. Build up again from there.',
   // App copy, PM-approved: in place of an increase while the readiness result says
   // start light (the weight field keeps last time's weight then).
@@ -270,16 +271,16 @@ export const copy = {
   // App copy, PM-approved: in place of the hint when the weight field started at the
   // suggestion, so the line explains today's number ({step}: the change, "5 lb", only when it is the
   // normal step; {weight}: today's).
-  'lift.today.addWeight': 'Up {step} from last time: 12 on every set',
-  'lift.today.backOff': 'Down to {weight}: under 8 reps after the last increase',
-  'lift.today.reduceAssist': '{step} less help: 12 on every set',
-  'lift.today.backOff.assist': 'Back to {weight} of help: under 8 reps after the last change',
+  'lift.today.addWeight': 'Up {step} from last time: {reps} on every set',
+  'lift.today.backOff': 'Down to {weight}: under {min} reps after the last increase',
+  'lift.today.reduceAssist': '{step} less help: {reps} on every set',
+  'lift.today.backOff.assist': 'Back to {weight} of help: under {min} reps after the last change',
   // App copy, PM-approved: the same when snapping to the plate grid made the change a different
   // amount from the normal step (41 to 42.5 kg): name today's weight, never "Up 1.5 kg".
-  'lift.today.addWeight.to': 'Up to {weight}: 12 on every set',
-  'lift.today.reduceAssist.to': 'Help down to {weight}: 12 on every set',
+  'lift.today.addWeight.to': 'Up to {weight}: {reps} on every set',
+  'lift.today.reduceAssist.to': 'Help down to {weight}: {reps} on every set',
   // Bodyweight and band: no weight is ever suggested.
-  'hint.repsTo12': 'Next time: aim for 12 on every set',
+  'hint.repsTo12': 'Next time: aim for {reps} on every set',
   'hint.harder': 'Next time: make it a little harder',
   'harder.box-squat-bw': 'Next time: a lower seat, or pause at the bottom',
   'harder.incline-pushup': 'Next time: hands on a lower surface',

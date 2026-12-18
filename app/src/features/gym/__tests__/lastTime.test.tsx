@@ -101,7 +101,7 @@ describe('lastWeights at a gym', () => {
     // The field started at the suggestion, so the line explains today's number from these sets.
     expect(hint.type).toBe('addWeight');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('105');
-    expect(screen.getByTestId('hint-leg-press')).toHaveTextContent(fmt('lift.today.addWeight', { step: '5 lb' }));
+    expect(screen.getByTestId('hint-leg-press')).toHaveTextContent(fmt('lift.today.addWeight', { step: '5 lb', reps: 12 }));
   });
 
   it('otherwise it gets the last sets at any gym and the line reads "Last time: 90 lb × 12 at {gym}"', async () => {
@@ -196,10 +196,11 @@ describe('QA: the weight pre-fill, the hint and "Last time" agree (same gym firs
    */
   const hintText = (weight: number, reps: number[]) => {
     const h = hintFor({ weight, unit: 'lb', reps, sequenceNo: 1, sets: legPress(weight, reps), previousTop: null });
-    if (h.type === 'addWeight') return fmt('lift.today.addWeight', { step: `${h.nextWeight - weight} lb` });
+    if (h.type === 'addWeight') return fmt('lift.today.addWeight', { step: `${h.nextWeight - weight} lb`, reps: 12 });
     return fmt(h.copyKey, {
       nextWeight: 'nextWeight' in h ? `${h.nextWeight} ${h.unit}` : '',
       prevWeight: 'nextWeight' in h ? `${h.nextWeight} ${h.unit}` : '',
+      reps: 'targetReps' in h ? h.targetReps : 12,
     });
   };
   const shown = () => ({

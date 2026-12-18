@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import cronTasks from '../../config/cron-tasks';
 import { halveTwoDumbbellWeights } from '../../src/lib/dumbbell-halving';
 import { q, seedUser } from '../helpers/mcp';
 import { getStrapi, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -171,4 +172,8 @@ it('a run that fails part way changes nothing, and the rerun halves each set exa
   expect(await weights(third.id)).toEqual([10]);
   expect(await halveTwoDumbbellWeights(getStrapi(), AFTER, CUTOFF)).toEqual({ ran: false, reason: 'already_done' });
   expect(await weights(first.id)).toEqual([20]);
+});
+
+it('runs at boot only: no cron job, so nothing rewrites the marker between these checks', () => {
+  expect(cronTasks).not.toHaveProperty('halveTwoDumbbellWeights');
 });
