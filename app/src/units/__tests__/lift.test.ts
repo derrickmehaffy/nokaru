@@ -2,6 +2,7 @@
  * Lift weights (preferences.md §3): the stored figure exact and first on the open card; the system
  * first read-only; the other unit when they differ or with Show both; spoken in words. Synthetic.
  */
+import type { UnitPrefs } from '../display';
 import { liftSpoken, liftText } from '../lift';
 
 const IMP = { units: 'imperial' as const, showBoth: false };
@@ -9,7 +10,7 @@ const MET = { units: 'metric' as const, showBoth: false };
 const BOTH = { units: 'imperial' as const, showBoth: true };
 
 describe('the open card (stored first)', () => {
-  const card = (w: number, u: 'lb' | 'kg', prefs = IMP) => liftText(w, u, { storedFirst: true, prefs });
+  const card = (w: number, u: 'lb' | 'kg', prefs: UnitPrefs = IMP) => liftText(w, u, { storedFirst: true, prefs });
   it('as typed when the units agree and Show both is off', () => {
     expect(card(45, 'lb')).toBe('45 lb');
     expect(card(21.25, 'kg', MET)).toBe('21.25 kg');
