@@ -261,4 +261,6 @@ Both are already profile fields the web edits; the app gains the rows.
 6. **Visible changes the switch makes** (App 1; QA should expect them): height reads "5 ft 3 in"
    rather than "5′ 3″", and metric height is whole cm rather than 1 decimal; water reads "fl oz"
    rather than "oz", and metric over 1 L reads "1.9 L"; outside the open card, a lift logged in the
-   other unit shows the converted figure first.
+   other unit shows the converted figure first. Imperial water is whole fl oz, so a container set at
+   8.5 oz reads "9 fl oz" (App 1 on #896). An untouched phone's gym day opens in Swipe (QA 3 on
+   #882).
