@@ -20,6 +20,14 @@
  */
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
+import {
+  GYM_DAY_LAYOUTS,
+  PREFERENCE_KEYS,
+  PreferencesAnswer,
+  PreferencesUpdatedAtAnswer,
+  type Preferences,
+  type ProfilePatchInput,
+} from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 import { nowIso } from '@/data/clock';
@@ -33,19 +41,13 @@ import { setWorkoutLayout, WORKOUT_LAYOUT_KEY, workoutLayout } from '@/features/
 import { CHECK_IN_REMINDER_KEY, checkInReminderOn, setCheckInReminder } from '@/features/gyms/checkInReminder';
 import { useNetwork } from '@/state/network';
 
-export type GymDayLayout = 'list' | 'one-at-a-time' | 'swipe';
-
-export interface PrefValues {
-  showBothUnits: boolean;
-  gymDayLayout: GymDayLayout;
-  warmupSets: 'auto' | 'off';
-  tickVibrate: boolean;
-  musicButtons: boolean;
-  checkInLine: boolean;
-}
+// The keys and values are the shared schema's (server/src/shared/schemas.ts, #894): one list for
+// the server, the web and this app
+export type GymDayLayout = (typeof GYM_DAY_LAYOUTS)[number];
+export type PrefValues = Required<Preferences>;
 export type PrefKey = keyof PrefValues;
 
-export const PREF_KEYS: readonly PrefKey[] = ['showBothUnits', 'gymDayLayout', 'warmupSets', 'tickVibrate', 'musicButtons', 'checkInLine'];
+export const PREF_KEYS: readonly PrefKey[] = PREFERENCE_KEYS;
 
 /** kv: Show both (a new preference, so it lives here): '1' on. */
 export const SHOW_BOTH_KEY = 'prefs.showBothUnits';
@@ -56,7 +58,7 @@ interface SyncState {
   /** Touched keys: the time the user set it here, or null for a value set before this release. */
   touched: Partial<Record<PrefKey, string | null>>;
   /** Changes waiting to be sent. */
-  pending: Partial<Record<PrefKey, PrefValues[PrefKey]>>;
+  pending: Partial<PrefValues>;
   /** The first sync with the server has run. */
   seeded: boolean;
 }
@@ -103,13 +105,13 @@ function writeGymDayLayout(v: GymDayLayout): void {
   setOnePage(v === 'one-at-a-time');
 }
 
-const device: { [K in PrefKey]: { read: () => PrefValues[K]; write: (v: PrefValues[K]) => void; valid: (v: unknown) => v is PrefValues[K] } } = {
-  showBothUnits: { read: showBothUnits, write: writeShowBoth, valid: (v): v is boolean => typeof v === 'boolean' },
-  gymDayLayout: { read: deviceGymDayLayout, write: writeGymDayLayout, valid: (v): v is GymDayLayout => v === 'list' || v === 'one-at-a-time' || v === 'swipe' },
-  warmupSets: { read: warmupMode, write: setWarmupMode, valid: (v): v is 'auto' | 'off' => v === 'auto' || v === 'off' },
-  tickVibrate: { read: tickVibrateOn, write: setTickVibrate, valid: (v): v is boolean => typeof v === 'boolean' },
-  musicButtons: { read: musicButtonsOn, write: setMusicButtons, valid: (v): v is boolean => typeof v === 'boolean' },
-  checkInLine: { read: checkInReminderOn, write: setCheckInReminder, valid: (v): v is boolean => typeof v === 'boolean' },
+const device: { [K in PrefKey]: { read: () => PrefValues[K]; write: (v: PrefValues[K]) => void } } = {
+  showBothUnits: { read: showBothUnits, write: writeShowBoth },
+  gymDayLayout: { read: deviceGymDayLayout, write: writeGymDayLayout },
+  warmupSets: { read: warmupMode, write: setWarmupMode },
+  tickVibrate: { read: tickVibrateOn, write: setTickVibrate },
+  musicButtons: { read: musicButtonsOn, write: setMusicButtons },
+  checkInLine: { read: checkInReminderOn, write: setCheckInReminder },
 };
 
 function readDevice<K extends PrefKey>(key: K): PrefValues[K] {
@@ -167,6 +169,11 @@ function save(s: SyncState): void {
   }
 }
 
+/** One key's waiting value (a generic setter: a loop's key is the whole union). */
+function setPending<K extends PrefKey>(s: SyncState, key: K, value: PrefValues[K]): void {
+  s.pending[key] = value;
+}
+
 /** The value this device uploads for a key: the layout's legacy mapping until the user changes it here. */
 function uploadValue<K extends PrefKey>(key: K, s: SyncState): PrefValues[K] {
   if (key === 'gymDayLayout' && s.touched.gymDayLayout === null) return legacyGymDayLayout() as PrefValues[K];
@@ -210,7 +217,9 @@ async function send(api: Api): Promise<void> {
   if (Object.keys(sent).length === 0) return;
   let answer: unknown;
   try {
-    answer = await api('/api/me/profile', { method: 'PATCH', body: JSON.stringify({ preferences: sent }) });
+    // Only `preferences`, through the shared patch type: never another field (the profile's PUT has those)
+    const body: ProfilePatchInput = { preferences: sent };
+    answer = await api('/api/me/profile', { method: 'PATCH', body: JSON.stringify(body) });
   } catch (e) {
     // Refused (400, or no profile yet): drop what was sent; the phone keeps its values, the next read decides
     if (e instanceof ApiError && (e.kind === 'invalid' || e.status === 409)) {
@@ -245,17 +254,20 @@ function newer(touchedAt: string | null | undefined, serverAt: unknown): boolean
 /** A profile from the server (`/api/me` or a PATCH answer): its preferences, when the flag is on. */
 export function applyServerPrefs(profile: Record<string, unknown> | null | undefined, api?: Api): void {
   if (!serverHasPreferences() || !profile) return;
-  const prefs = profile.preferences;
-  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) return;
-  const server = prefs as Record<string, unknown>;
-  const times = profile.preferencesUpdatedAt && typeof profile.preferencesUpdatedAt === 'object' ? (profile.preferencesUpdatedAt as Record<string, unknown>) : {};
+  // The shared answer shape (#894): lenient, so a key a later server adds, or a value off a list,
+  // reads as not set rather than failing
+  const parsed = PreferencesAnswer.safeParse(profile.preferences);
+  if (!parsed.success) return;
+  const server = parsed.data as Partial<Record<PrefKey, PrefValues[PrefKey]>>;
+  const timesParsed = PreferencesUpdatedAtAnswer.safeParse(profile.preferencesUpdatedAt);
+  const times: Record<string, string> = timesParsed.success ? timesParsed.data : {};
   const s = load();
   if (!s.seeded) {
     // First sync (§2): touched keys the server lacks, or holds older, go up; the server's win otherwise
     for (const key of PREF_KEYS) {
-      const has = key in server && device[key].valid(server[key]);
+      const has = server[key] !== undefined;
       if (key in s.touched && (!has || newer(s.touched[key], times[key]))) {
-        s.pending[key] = uploadValue(key, s);
+        setPending(s, key, uploadValue(key, s));
         // The layout's legacy mapping becomes the device value too, so what's shown is what's sent
         if (key === 'gymDayLayout') writeDevice('gymDayLayout', s.pending.gymDayLayout as GymDayLayout);
       } else if (has) writeDevice(key, server[key] as never);
@@ -267,7 +279,7 @@ export function applyServerPrefs(profile: Record<string, unknown> | null | undef
   }
   for (const key of PREF_KEYS) {
     if (key in s.pending) continue; // the user's own change waits to be sent: it wins (last write)
-    if (key in server && device[key].valid(server[key]) && server[key] !== readDevice(key)) writeDevice(key, server[key] as never);
+    if (server[key] !== undefined && server[key] !== readDevice(key)) writeDevice(key, server[key] as never);
   }
 }
 
