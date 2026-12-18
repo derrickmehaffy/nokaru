@@ -26,6 +26,7 @@ import {
   type PlanDay, type PlanPosition, type SetsPrescription, type WeightUnit } from '@nokaru/shared';
 
 import { exerciseInfo, liftAsExercise, type ExerciseInfo, type SlotId } from './library';
+import type { HintOpts } from './progress';
 import type { RunnablePlan } from './trainingPlans';
 
 /** One plan lift as the session holds it: copied at Start, never re-read from the plan. */
@@ -206,4 +207,14 @@ export function storedDraftPlan(raw: unknown): DraftPlan | null {
 /** A working set's rest for a lift key: the plan lift's `restSec`, else undefined (the built-in 90 s). */
 export function planRestSeconds(d: { plan?: DraftPlan }, key: string): number | undefined {
   return planLiftOf(d, key)?.restSec;
+}
+
+/**
+ * A key's progression options (training-plans.md §6): the plan lift's rep range and progression, for
+ * the hint and the weight pre-fill, whatever it is done as (a swap keeps the plan lift's range).
+ * Undefined: a built-in slot (8–12, double).
+ */
+export function planHintOpts(d: { plan?: DraftPlan }, key: string): HintOpts | undefined {
+  const l = planLiftOf(d, key);
+  return l ? { repRange: { min: l.repMin, max: l.repMax }, progression: l.progression } : undefined;
 }

@@ -64,6 +64,14 @@ export function AppearancePicker() {
   const { t } = useTheme();
   const pref = useSettings((s) => s.themePreference);
   const setPref = useSettings((s) => s.setThemePreference);
+  const db = useOptionalDb();
+  // The device value shows at once; the profile's `theme` follows, so the web and the phone agree
+  // (settings audit 2026-12-17). Offline it waits in the profile patch like any profile change.
+  const choose = (value: ThemePreference) => {
+    setPref(value);
+    if (!useProfile.getState().profile || useProfile.getState().profile?.theme === value) return;
+    saveProfileChange(db ?? null, { theme: value }).catch((e: unknown) => console.warn('settings: the theme change is kept for the next sync', e));
+  };
   return (
     <View accessibilityRole="radiogroup" style={[styles.segments, { backgroundColor: t.surface }]}>
       {THEMES.map((o) => {
@@ -74,7 +82,7 @@ export function AppearancePicker() {
             accessibilityRole="radio"
             accessibilityLabel={o.label}
             accessibilityState={{ checked: on, selected: on }}
-            onPress={() => setPref(o.value)}
+            onPress={() => choose(o.value)}
             style={[
               styles.segment,
               on && { backgroundColor: t.surfaceHi, borderColor: t.accent, borderWidth: 1 },

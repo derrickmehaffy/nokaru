@@ -528,6 +528,7 @@ describe('progression stays with the exercise actually logged', () => {
       const words = fmt(hintCopyKey(hint, slot), {
         nextWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
         prevWeight: 'nextWeight' in hint ? `${formatWeight(hint.nextWeight)} ${hint.unit}` : '',
+        reps: 'targetReps' in hint ? hint.targetReps : 12,
       });
       expect(screen.getByTestId(`hint-${slot}`)).toHaveTextContent(words);
     }

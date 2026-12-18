@@ -147,7 +147,7 @@ import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exac
 import { PlanPreview } from './PlanPreview';
 import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
-import { dayExercises, planRestSeconds } from './planDraft';
+import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
@@ -166,7 +166,7 @@ import {
 } from './plan';
 import { sessionTitle } from './sessionTitle';
 import { estimateMinutes, rowWeight, startDraft, startInputs } from './preview';
-import { firstTimeLine, hintLine, lastLine, lastLineFit } from './progress';
+import { firstTimeLine, hintLine, lastLine, lastLineFit, type HintOpts } from './progress';
 import { MEASURE_WIDTH } from './lineFit';
 import { END_VIBRATION, extendRest, newRest, remainingMs, shortenRest } from './timer';
 import {
@@ -1943,6 +1943,7 @@ function GymDay({
         index={cardIdx}
         lift={draft.plan ? cardEx : undefined}
         planTarget={draft.plan !== undefined}
+        hintOpts={planHintOpts(draft, cardEx.slot)}
         week={week}
         required={draftRequired(draft, cardEx.slot)}
         sessionFull={sessionSetCount(draft) >= MAX_SETS}
@@ -4086,6 +4087,7 @@ function MachineCard({
   lift,
   badge,
   planTarget = false,
+  hintOpts,
   changedByVoice = false,
   variants,
   variantOf,
@@ -4112,6 +4114,8 @@ function MachineCard({
   lift?: ExerciseInfo;
   /** A custom plan's lift: the target line gives its own sets and rep range (`lift`'s), no built-in week. */
   planTarget?: boolean;
+  /** A custom plan lift's rep range and progression (planHintOpts): the hint follows them. */
+  hintOpts?: HintOpts;
   /** "Added" or "Kept", in words under the name (an added lift). */
   badge?: string;
   /** The active set's tick (the first set not done), for the screen reader's focus at first open. */
@@ -4204,8 +4208,8 @@ function MachineCard({
   const lastCandidates = last ? [lastLine(last, variantId, atGym), lastLine(last, variantId, atGym, false, 'top')] : [];
   const lastForm = last ? lastLineFit(last, variantId, atGym, cardWidth, fontScale, (line) => lastWidths[lastKey(line)]) : 'sets';
   // The same line the plan preview shows (hintLine): null for a first time.
-  const hintShown = hintLine({ last, variantId, holdIncrease, suggested });
-  const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true });
+  const hintShown = hintLine({ last, variantId, holdIncrease, suggested, plan: hintOpts });
+  const hintSaid = hintLine({ last, variantId, holdIncrease, suggested, spoken: true, plan: hintOpts });
   const target = planTarget
     ? fmt('lift.target.plan', { sets: plan.requiredSets, setsWord: plural(plan.requiredSets, 'set', 'sets'), min: e.repRange[0], max: e.repRange[1] })
     : week === 1
