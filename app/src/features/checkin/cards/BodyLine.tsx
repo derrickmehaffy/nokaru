@@ -11,9 +11,10 @@ import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { measurementsBetween, waistChange } from '@/features/progress/body/data';
-import { bodyUnit, shown } from '@/features/progress/body/units';
 import { cfmt } from '../copy';
 import { Card, Para } from './ui';
+import { useUnitPrefs } from '@/units/display';
+import { lengthText } from '@/units/weight';
 
 const minusDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -26,11 +27,12 @@ export function BodyLine({ db, dates, units }: { db: Db; dates: readonly string[
 function Line({ db, from, to, units }: { db: Db; from: string; to: string; units: Units }) {
   const rows = useLive(() => measurementsBetween(db, minusDays(from, 35), to), [db, from, to], ['body_measurements']);
   const change = waistChange(rows, from, to);
+  const showBoth = useUnitPrefs().showBoth;
   if (!change) return null;
-  const unit = bodyUnit(units);
+  const prefs = { units, showBoth };
   const text = cfmt(change.changeCm < 0 ? 'checkin.body.down' : 'checkin.body.up', {
-    value: `${shown(change.latestCm, units)} ${unit}`,
-    change: `${shown(Math.abs(change.changeCm), units)} ${unit}`,
+    value: lengthText(change.latestCm, prefs),
+    change: lengthText(Math.abs(change.changeCm), prefs),
   });
   return (
     <Card testID="card-body">

@@ -155,7 +155,7 @@ where they are (Research §4.2).
 - No template uses `ab-wheel`.
 - `MOVE_UP` matches §4's table, and `moveUpLabel` gives §4's wording for every criterion in it.
 - The metadata isn't copied: a plan made from a template has none of `level`, `branch`, `next` or
-  `notFor` (the plan schema is strict).
+  `notFor` (the plan schema drops unknown keys, and the server stores the parsed value).
 - Research's check test, adapted into the server suite where it isn't already covered above.
 
 ## 6. Design review
