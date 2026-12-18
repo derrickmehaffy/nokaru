@@ -160,3 +160,22 @@ it('a repeat lists only the lifts it repeats: the plan’s other slots are not "
   expect(plan.items.filter((i) => i.kind === 'skipped')).toHaveLength(SLOTS.length - 1);
   expect(plan.totals.exercisesTotal).toBe(SLOTS.length);
 });
+
+describe('a custom plan session (QA 2 on #871)', () => {
+  it('lists its own lifts in saved (plan) order, never the built-in six', () => {
+    const LEG = 'barbell-squat';
+    const ROW = 'dumbbell-row';
+    const r = buildReview(row([set(LEG, 1), set(LEG, 2), set(ROW, 1, { done: false, reps: null })], { planId: 'plan1' }));
+    const lifts = r.items.filter((i) => i.kind !== 'cardio');
+    expect(lifts.map((i) => [i.kind, i.slot])).toEqual([
+      ['exercise', LEG],
+      ['exercise', ROW],
+    ]);
+    for (const slot of SLOTS) expect(lifts.some((i) => i.slot === slot)).toBe(false);
+  });
+
+  it('a built-in session still lists the six, a missing one as Skipped', () => {
+    const r = buildReview(row([set(A, 1)]));
+    expect(r.items.filter((i) => i.kind === 'skipped')).toHaveLength(SLOTS.length - 1);
+  });
+});
