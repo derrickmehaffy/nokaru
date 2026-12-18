@@ -1,18 +1,25 @@
 /**
  * Settings › Appearance & units › Units (settings audit 2026-12-17, G): moved here from Profile,
  * where it sat above personal data. Saved like any profile change (offline too).
+ *
+ * With synced preferences (app-config `preferences`), Show both sits under it: `showBothUnits`,
+ * sent as its own PATCH (features/preferences/prefs.ts), never in the profile's PUT.
  */
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Profile } from '@nokaru/shared';
 
 import { useOptionalDb } from '@/data/DbProvider';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { SwitchRow } from '@/features/gyms/ui';
+import { changePref, useShowBothUnits } from '@/features/preferences/prefs';
 import { PROFILE_COPY } from '@/features/profile/copy';
 import { errorKind } from '@/features/meal/logSafe';
 import { UnitsToggle } from '@/setup/ui';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { caption } from '@/theme/type';
+import { settingsCopy } from './copy';
 import { saveProfileChange, type SaveResult } from './targets';
 import { Section } from './ui';
 
@@ -23,6 +30,8 @@ export function UnitsSetting() {
   const { t } = useTheme();
   const db = useOptionalDb();
   const units = useProfile((s) => s.profile?.units ?? null);
+  const synced = useAppConfig((s) => s.preferences);
+  const showBoth = useShowBothUnits();
   const [note, setNote] = useState<string | null>(null);
   if (!units) return null;
   const choose = (u: Units) => {
@@ -40,6 +49,15 @@ export function UnitsSetting() {
         <View testID="settings-units" style={styles.pad}>
           <UnitsToggle value={units} onChange={choose} />
         </View>
+        {synced ? (
+          <SwitchRow
+            testID="settings-show-both"
+            title={settingsCopy['units.showBoth']}
+            sub={settingsCopy['units.showBoth.sub']}
+            on={showBoth}
+            onChange={(on) => changePref('showBothUnits', on)}
+          />
+        ) : null}
       </Section>
       {note ? (
         <Text testID="settings-units-note" accessibilityLiveRegion="polite" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>

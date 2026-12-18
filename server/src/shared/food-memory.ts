@@ -6,6 +6,7 @@
  * - `buildFoodMemory`: the strongest, then newest, numbers per key from the sources (§2);
  * - `applyFoodMemory`: model-made items take the remembered numbers, scaled per unit (§1, §3).
  */
+import { localDateOf } from './dates';
 import { convertQuantity, parsePortion } from './portion';
 import type { FoodUnitName } from './portion';
 
@@ -134,7 +135,7 @@ const newer = (a: { updatedAt: number; index: number; rowId: number }, b: { upda
  * newest by `newer`, so the order the rows come in never matters. Sources the caller may not read
  * are never passed in.
  */
-export function buildFoodMemory(sources: Iterable<MemorySource>): FoodMemory {
+export function buildFoodMemory(sources: Iterable<MemorySource>, timezone = 'UTC'): FoodMemory {
   const memory: FoodMemory = new Map();
   for (const s of sources) {
     const key = foodKey(s.item.name);
@@ -147,7 +148,8 @@ export function buildFoodMemory(sources: Iterable<MemorySource>): FoodMemory {
     const amount = amountOf(s.item);
     memory.set(key, {
       from: s.from,
-      date: new Date(at).toISOString().slice(0, 10),
+      // The day the user fixed it, in their own zone (QA 2 via QA 3 on #877): not the UTC day
+      date: localDateOf(new Date(at), timezone),
       updatedAt: at,
       index: here.index,
       rowId: here.rowId,

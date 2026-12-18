@@ -5,6 +5,32 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.3] - 2026-12-18
+
+### Added
+
+- Training plans on the phone. Your plan shows your active plan week by week and lets you switch plans, and Browse plans lets you start one from a template. Start on the gym day follows your active plan: its days, lifts, sets per week, rest and warm-ups. With no active plan, the gym day works as before. Building and editing plans is for the web app (#854, #855, #890)
+- Log sets by voice during a plan workout; each set rests for the plan's time for that lift (#860)
+- On a plan lift, the next-weight hint follows the plan's rep range and progression (#863)
+- Saved plan workouts are named by their day and week (#871)
+- When you log a food you've corrected before, Nokaru uses your numbers, scaled to the amount, and says "Using your numbers from <date>". Tap Use estimate to use the fresh estimate instead (#867, #877)
+- Settings › Appearance & units and Settings › Check-in & progress gather settings that were scattered around the app (#869)
+- Settings › Notifications holds your reminders and important notices; the water reminder is set there (#888)
+- Settings › Gym has a Voice logging status row, GPS distance per activity type, and a way to turn the rest-end notification back on after "Not now" (#865, #880)
+
+### Changed
+
+- Swipe is now the default gym-day layout on the folded screen. If you chose List, you keep it (#885)
+
+### Fixed
+
+- A plan workout's review lists only that plan's lifts, not built-in ones as "Skipped" (#886)
+- The theme you pick on the phone now syncs with the web (#864)
+- The plan week buttons no longer jump on lighter weeks (#859)
+- The "Full body with dumbbells" summary now says twice a week, matching its card (#897)
+- A photo estimate is never lost because of a note this version can't read (#893)
+- If you skip a lift by voice and then ask to add it back, Claude now says it's already in today's workout instead of wrongly saying it was added (#873)
+
 ## [1.9.2] - 2026-12-17
 
 ### Added
@@ -375,6 +401,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.3]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.8.0...v1.9.0

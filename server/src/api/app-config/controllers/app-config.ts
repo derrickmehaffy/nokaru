@@ -110,6 +110,8 @@ export default {
       pastSetChanges: true,
       setsPrecondition: true,
       trainingPlans: true,
+      // mcp-food-tools.md §5: "Recent changes by Claude" lists usual and My food changes with include
+      claudeFoodChanges: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),

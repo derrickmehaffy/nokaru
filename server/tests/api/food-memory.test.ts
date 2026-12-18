@@ -224,6 +224,16 @@ describe('the connector (§6)', () => {
   });
 });
 
+describe('the note’s date (QA 2 via QA 3 on #877)', () => {
+  it('is the source’s day in the owner’s zone: an evening fix west of UTC keeps its own day', async () => {
+    const u = await seedUser('Chi Chicago', 'America/Chicago');
+    const meal = await pastMeal(u, [HAND_YOGURT]);
+    // 8:52 PM in Chicago on Dec 9 is 02:52 on Dec 10 in UTC
+    await setUpdatedAt(MEAL, meal.id, new Date('2026-12-10T02:52:00Z'));
+    expect((await logTyped(u)).body.data.items[0].memory).toMatchObject({ from: 'edit', date: '2026-12-09' });
+  });
+});
+
 describe('the PM’s decisions on #857', () => {
   it('row identity: reordered rows drop their corrected and memory (same index and name key only)', async () => {
     const u = await seedUser('Rho Reorder');

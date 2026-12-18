@@ -125,6 +125,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
    * it answers; a call it refuses runs nothing. Default: every tool is on.
    */
   let areaOff: (tool: ToolDefinition, grant: AccessGrant) => AreaOff | null = () => null;
+  /**
+   * The app's per-grant listing (setListCheck, mcp-food-tools.md §1): false leaves a tool out of the
+   * grant's server altogether (an opt-in area at none). Default: every tool is listed.
+   */
+  let listed: (tool: ToolDefinition, grant: AccessGrant) => boolean = () => true;
   /** The app's areas for each connector's per-area consent screen (setConsentAreas); none means the old screen. */
   const areas = new Map<McpConnector, ConsentArea[] | (() => ConsentArea[])>();
   /** The app's wording version pair for a connector's per-area screen (setConsentWording); none means the plugin's own. */
@@ -322,6 +327,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /** The app's per-grant area check (its areas), run on every call before the tool's arguments are checked. */
+    setListCheck(check: (tool: ToolDefinition, grant: AccessGrant) => boolean) {
+      listed = check;
+    },
+
     setAreaCheck(check: (tool: ToolDefinition, grant: AccessGrant) => AreaOff | null) {
       areaOff = check;
     },
@@ -344,7 +353,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // Every tool is listed, whatever the grant's levels (mcp-one-connector.md §4): the main
       // connector serves them all; the gym one, until its cutoff, only its own (mcp-live-gym.md §7).
       // The grant's areas, read with it on this request, decide each call
-      const served = (t: ToolDefinition) => connector === 'main' || t.connector === connector;
+      const served = (t: ToolDefinition) => (connector === 'main' || t.connector === connector) && listed(t, grant);
       const off = new Map<string, AreaOff>();
       for (const tool of [...tools.values()].filter(served)) {
         const refused = areaOff(tool, grant);

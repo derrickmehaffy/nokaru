@@ -56,7 +56,34 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   add_past_set: { write: ['gym'] },
   update_past_set: { write: ['gym'] },
   remove_past_set: { write: ['gym'] },
+  // mcp-food-tools.md §1: usuals are meal data; My foods their own opt-in area; logging a My food
+  // needs meals write and foods read
+  list_usuals: { all: ['meals'] },
+  save_usual: { write: ['meals'] },
+  update_usual: { write: ['meals'] },
+  delete_usual: { write: ['meals'] },
+  log_usual: { write: ['meals'] },
+  list_foods: { all: ['foods'] },
+  create_food: { write: ['foods'] },
+  update_food: { write: ['foods'] },
+  delete_food: { write: ['foods'] },
+  log_food: { write: ['meals'], all: ['foods'] },
 };
+
+/**
+ * Tools not listed at all while an area is at `none` (mcp-food-tools.md §1): nothing a grant without
+ * My foods sees, a tool list or an off sentence, says they exist. Every other tool is listed whatever
+ * the levels (mcp-one-connector.md §4).
+ */
+export const HIDDEN_AT_NONE: Record<string, Area> = { list_foods: 'foods', create_food: 'foods', update_food: 'foods', delete_food: 'foods', log_food: 'foods' };
+
+/** Whether a grant's tool list shows a tool (registry.setListCheck). */
+export function toolListed(tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown; connector?: string }): boolean {
+  const area = HIDDEN_AT_NONE[tool.name];
+  if (!area) return true;
+  const connector = connectorOf(grant.connector);
+  return allows(effectiveAreas(grant.areas, grant.includeHealthConnect, connector), area, 'read');
+}
 
 /** An area's fixed display name (the app's toggle label), for the off answer and the descriptions. */
 const nameOf = (area: Area): string => AREA_TABLE.find((row) => row.id === area)?.label ?? area.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());

@@ -16,7 +16,7 @@ import { ownedWriters } from './lib/mcp-write';
 import { LIVE_TOOL_WRITERS, liveWriters } from './lib/mcp-live';
 import { PAST_SET_TOOL_WRITERS, pastSetWriters } from './lib/mcp-past-sets';
 import { nokaruTools } from './mcp-tools';
-import { needsLine, toolAreaOff } from './lib/mcp-tool-areas';
+import { needsLine, toolAreaOff, toolListed } from './lib/mcp-tool-areas';
 import { ONE_CONNECTOR_WORDING, startingLevels } from './lib/mcp-areas';
 import { cutOffGymGrant, gymCutoffPassed, migrateToOneConnector } from './lib/mcp-one-connector';
 import { halveTwoDumbbellWeights } from './lib/dumbbell-halving';
@@ -121,6 +121,7 @@ export default {
     registry.setWriters((grant: never, tool: string) => (has(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : has(PAST_SET_TOOL_WRITERS, tool) ? pastSets(grant, tool) : owned(grant, tool)));
     // mcp-one-connector.md §4: every tool is listed; a call to an area that's off is refused
     registry.setAreaCheck(toolAreaOff);
+    registry.setListCheck(toolListed);
     // §2: a plain connect with no choices, at the starting levels, logged as draft-G
     registry.setPlainConsent(() => ({ areas: startingLevels(), wording: ONE_CONNECTOR_WORDING, healthConnect: false }));
     // §1, §7: the gym connector takes no new grants, and its grants stop at the cutoff

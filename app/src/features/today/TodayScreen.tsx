@@ -72,6 +72,7 @@ import { RecentMeals } from '@/features/meal/RecentMeals';
 import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
+import { useWelcomeBack, WelcomeBackCard } from './WelcomeBackCard';
 import { offerDue } from '@/features/targetsUpdate/model';
 import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { errorKind } from '@/features/meal/logSafe';
@@ -371,9 +372,12 @@ export function TodayScreen() {
 
   // The Monday check-in, under the sync slot (both can show); local reads only.
   const checkIn = useCheckInBanner(db);
+  // Back after 7 or more days with nothing logged (coming-back.md A1): one quiet card, no counts
+  const welcomeBack = useWelcomeBack(db, localDate);
   const checkInEl = (
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {welcomeBack ? <WelcomeBackCard onWeigh={() => setWeighing(true)} onGym={() => router.push('/move' as Href)} onDismiss={welcomeBack.dismiss} /> : null}
       {targetsUpdate && targetsDue ? <TargetsUpdateBanner openRef={targetsBannerRef} onOpen={() => setTargetsSheet(true)} /> : null}
       {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
       <UpdatePrompt />
