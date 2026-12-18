@@ -16,6 +16,7 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 import { withFoodMemory } from './food-memory';
 import type { MemoryFrom } from '../shared/food-memory';
 import { recipeWriters } from './mcp-recipe-write';
+import { foodWriters } from './mcp-food-write';
 
 /**
  * The Claude connector's writes (M7b, docs/contracts/mcp-write.md §4–§6). A write tool gets only
@@ -64,7 +65,7 @@ const NO_SUCH_MEAL = 'No such meal.';
 export const MAX_DAYS_BACK = 30;
 
 /** The type of each marked uid, as the change log and the app's history name it. */
-export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe';
+export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food';
 export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::meal-entry.meal-entry': 'meal',
   'api::weight-entry.weight-entry': 'weight',
@@ -73,6 +74,9 @@ export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::water-entry.water-entry': 'water',
   // mcp-recipes.md §4: listed only with `include=recipes`
   'api::user-recipe.user-recipe': 'recipe',
+  // mcp-food-tools.md §5: listed only with `include=saved_meals` / `include=my_foods`
+  'api::saved-meal.saved-meal': 'saved_meal',
+  'api::my-food.my-food': 'my_food',
 };
 
 /**
@@ -104,6 +108,15 @@ export const TOOL_WRITERS = {
   delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
   // profile.md `pushupRung`: the one gym write on the main connector
   set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
+  // mcp-food-tools.md §2–§3: usuals (meals) and My foods (foods); log_food needs both (lib/mcp-tool-areas.ts)
+  save_usual: { method: 'saveUsual', area: 'meals' },
+  update_usual: { method: 'updateUsual', area: 'meals' },
+  delete_usual: { method: 'deleteUsual', area: 'meals' },
+  log_usual: { method: 'logUsual', area: 'meals' },
+  create_food: { method: 'createFood', area: 'foods' },
+  update_food: { method: 'updateFood', area: 'foods' },
+  delete_food: { method: 'deleteFood', area: 'foods' },
+  log_food: { method: 'logFood', area: 'meals' },
 } as const satisfies Record<string, { method: keyof OwnedWriters; area: Area }>;
 type WriteTool = keyof typeof TOOL_WRITERS;
 
@@ -230,6 +243,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   };
   return {
     ...recipeWriters(strapi, grant, areas, now),
+    ...foodWriters(strapi, grant, areas, now),
     async logWeight(input): Promise<WriteAnswer> {
       must('weights');
       const timezone = await timezoneOf(strapi, grant);
