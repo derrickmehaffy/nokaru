@@ -587,6 +587,16 @@ describe('add_lift and find_lift (§7)', () => {
     expect((await said(b.g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: lift })).status).toBe('already_added');
     expect((await commandsOf(b.u)).map((c) => c.kind)).toEqual(['skip_lift']);
 
+    // A skip that was undone took nothing out either (QA 3 on #873): the add goes ahead, and the
+    // phone's un-skip never makes a second entry (mcp-voice-control.md §6)
+    const d = await inWorkout('Uma Undoneskip', start);
+    expect((await said(d.g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [undoneSkip] = await commandsOf(d.u);
+    expect((await mark(d.u, undoneSkip.clientId, { status: 'applied' })).status).toBe(200);
+    expect((await at(d.u, d.s, 1)).status).toBe(200);
+    expect((await said(d.g.raw, 'undo_last', { clientId: randomUUID() })).status).toBe('saved');
+    expect((await said(d.g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: lift })).status).toBe('saved');
+
     // A skip the phone refused took nothing out: the add goes ahead
     const c = await inWorkout('Rex Refusedskip', start);
     expect((await said(c.g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
