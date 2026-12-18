@@ -28,12 +28,12 @@ import { doneWorkingSets } from './setCount';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, liftName, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
-import { draftSlots, planCandidates, planLiftOf, planSets, selectPlanLift, storedDraftPlan, type DraftPlan, type DraftPlanLift } from './planDraft';
+import { draftSlots, planCandidates, planHintOpts, planLiftOf, planSets, selectPlanLift, storedDraftPlan, type DraftPlan, type DraftPlanLift } from './planDraft';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
 import { emptyBarWeight } from './weightBasis';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
-import { startWeightText } from './progress';
+import { startWeightText, type HintOpts } from './progress';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 
 export const DRAFT_KEY = 'gym.draft';
@@ -830,8 +830,10 @@ export function prefill(
   exercise: string,
   holdIncrease = false,
   unit: WeightUnit = 'lb',
+  /** A custom plan lift's rep range and progression (planHintOpts): the suggestion follows them. */
+  opts?: HintOpts,
 ): { weightText: string; unit: WeightUnit | null } {
-  const w = startWeightText(last[exercise], exercise, holdIncrease);
+  const w = startWeightText(last[exercise], exercise, holdIncrease, opts);
   if (w.weightText !== '') return w;
   const bar = emptyBarWeight(exercise, unit);
   return bar > 0 ? { weightText: formatWeight(bar), unit } : w;
@@ -875,7 +877,8 @@ function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status
   if (lift.warmup) sets.push({ setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
   for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: lift.repMin, done: false });
   const start = lift.startWeight && sel.exercise === lift.exerciseId && last[sel.exercise] === undefined ? lift.startWeight : null;
-  const w = start ? { weightText: formatWeight(start.weight), unit: start.unit } : prefill(last, sel.exercise, holdIncrease);
+  const opts = { repRange: { min: lift.repMin, max: lift.repMax }, progression: lift.progression };
+  const w = start ? { weightText: formatWeight(start.weight), unit: start.unit } : prefill(last, sel.exercise, holdIncrease, 'lb', opts);
   return { exercise: sel.exercise, status: sel.status, weightText: w.weightText, unit: w.unit ?? 'lb', sets };
 }
 
@@ -1375,7 +1378,7 @@ export function changeGym(
       continue;
     }
     const fill = (from: Record<string, LastWeight>) =>
-      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease, cur.unit);
+      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease, cur.unit, planHintOpts(d, slot));
     const untouched = a.prevLast !== undefined && cur.weightText === fill(a.prevLast).weightText;
     const fresh = fill(a.last);
     ex[slot] = untouched
