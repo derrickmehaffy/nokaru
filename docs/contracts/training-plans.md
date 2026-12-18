@@ -268,7 +268,8 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
   on its own:
   - **What counts as the web** (Security on #884): only a request the web-session middleware marked
     `ctx.state.nokaruWebSession`, which it sets after the CSRF and live checks. Anything else (the app,
-    a Bearer, the connector, no request context) counts as the app: the check fails closed;
+    a Bearer, the connector, no request context) counts as the app: the check fails closed. A future
+    connector tool that writes plans needs its own contract change first (QA 3 on #884);
   - a create from the app must be
     `source: 'template'` with a `PLAN_TEMPLATES` `templateId`, and its content (`weeks`, `days`,
     `weekdays`, `lighterWeeks`, `weekSets`) must **equal that template's `plan` as the server has it
@@ -285,8 +286,9 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
   - so the app may make it active (`PUT { active: true }`, §3's one-active rule), rename it, or delete it;
   - **the web is unchanged:** it builds, copies and edits plans freely;
   - the cap, the one-active rule, `revision` (1 at create) and every §3 rule apply as to any create.
-- **Tests (the plan-tree server PR):** an app create from each template, unedited, is stored with
-  `revision: 1`; the same create with one changed field (a lift's sets, a day's name, `weeks`), from
+- **Tests (the plan-tree server PR):** an app create from each template, unedited (the built-in
+  `beginner-fatloss-machines` included), is stored with `revision: 1`, and so is one with only its
+  `name` changed; the same create with one changed field (a lift's sets, a day's name, `weeks`), from
   `scratch`, from `copy` or with an unknown id is 400 `plan_from_template_only` and writes nothing; the
   same edited create from the web session is stored; an app create with `active: true` makes it the one
   active plan; an app `PUT` of `name`, `active` or `deletedAt` is stored, and one with any content field
