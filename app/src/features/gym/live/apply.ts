@@ -17,7 +17,7 @@
  * `session_closed`. While a working set is left it's refused `changed` (the server never sends one
  * then: ending early stays on the phone until a voice finish can be undone).
  */
-import { ClientId, LiveCommand, isCatalogLift, kgToLb, lbToKg, canDo, type EquipmentProfileValue, type WeightUnit } from '@nokaru/shared';
+import { ClientId, LiveCommand, SLOTS, isCatalogLift, kgToLb, lbToKg, canDo, type EquipmentProfileValue, type WeightUnit } from '@nokaru/shared';
 
 import {
   addLift,
@@ -54,6 +54,7 @@ import { platesPerSide } from '../plates';
 import { skipForSession } from '../swap';
 import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
+import { planRestSeconds } from '../planDraft';
 import { asLogged, convertWeight, findLiveSet, heldLifts, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
 
 export interface ApplyContext {
@@ -169,7 +170,7 @@ export function clampAt(at: string, startedAt: string, now: number): number {
 const withLive = (d: GymDraft, live: LiveDraft): GymDraft => ({ ...d, live });
 
 /** A plan slot's plates (an added lift has none: mcp-voice-control.md §6). */
-const platesFor = (ctx: ApplyContext, key: LiftKey) => (isSlotKey(key) ? (ctx.platesOf?.(key) ?? null) : null);
+const platesFor = (ctx: ApplyContext, d: GymDraft, key: LiftKey) => (isSlotKey(d, key) ? (ctx.platesOf?.(key) ?? null) : null);
 
 /** The lift the gym day has up now, as the snapshot's `current` names it (its queue's first set). */
 export function currentLift(d: GymDraft, held: ReadonlySet<string> = new Set()): LiftKey | null {
@@ -200,7 +201,7 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   const x = asLogged(d, slot, row, ctx.variants === true);
   const before = x.sets[row];
   if (before.done) return { draft: d, result: refused('already_done') };
-  const plates = platesFor(ctx, slot);
+  const plates = platesFor(ctx, d, slot);
   // Said as the snapshot showed it (or not said: the server sends the snapshot's own value), the
   // set's shown weight is logged unchanged: converting the rounded value back can lose a plate step
   // (QA 1 on #562). Only a different weight is converted and snapped.
@@ -215,20 +216,21 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   // A plan slot's set logs as the variant the card shows for it (mixed variants, owner feedback
   // 2026-12-16): the last one used, unless the set has its own. The weight said stays as said.
   // Off (an older server): none; asLogged gave the set back as the lift
-  const variant = isSlotKey(slot) && !before.warmup && ctx.variants === true ? variantOfSet(x as SlotDraft, row) : null;
+  const variant = isSlotKey(d, slot) && !before.warmup && ctx.variants === true ? variantOfSet(x as SlotDraft, row) : null;
   sets = tickSet(sets, row, doneAt, weight);
   const tagged = variant && variant !== (x as SlotDraft).exercise ? { variant } : {};
   const after: DraftSet = { ...sets[row], ...tagged, reps: c.reps!, byVoice: true };
   sets = sets.map((s, i) => (i === row ? after : s));
   let next = withLiftSets(d, slot, sets);
   // The next set takes the variant just used, as after a tap
-  if (isSlotKey(slot) && ctx.variants === true) next = { ...next, exercises: { ...next.exercises, [slot]: carryVariantToNext(next.exercises[slot], ctx.last ?? {}, next.holdIncrease) } };
+  if (isSlotKey(d, slot) && ctx.variants === true) next = { ...next, exercises: { ...next.exercises, [slot]: carryVariantToNext(next.exercises[slot], ctx.last ?? {}, next.holdIncrease) } };
   // The rest starts at `at`, as if tapped then; one already over is skipped. A rest already
   // running that started later (a tap since) stays. After an added lift's set, as the tap path:
   // its "next" is the same lift or the one after, and no slot is named.
-  const after_ = isSlotKey(slot) ? { afterSlot: slot, afterIndex: slotOrder(next).indexOf(slot) } : undefined;
+  const after_ = isSlotKey(d, slot) ? { afterSlot: slot, afterIndex: slotOrder(next).indexOf(slot) } : undefined;
   const label = after_ ? nextLabelAfter(next, after_.afterSlot, after_.afterIndex) : nextLabelAfterAdded(next, slot);
-  const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : undefined;
+  // A custom plan lift rests its own time (planRestSeconds), as a tap and Log as planned do (QA 2 on #860)
+  const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : planRestSeconds(next, slot);
   const running = next.rest;
   const runningStart = running ? running.endAt - running.durationMs : -Infinity;
   // The rest runs on the rest timer's clock: `at` is placed on it by its distance from now.
@@ -251,7 +253,7 @@ function applySkip(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   if (key === null || liftExerciseId(d, key) !== c.expectedExercise) return { draft: d, result: refused('changed') };
   const x = liftOf(d, key)!;
   if (x.sets.some((s) => s.done)) return { draft: d, result: refused('changed') };
-  if (isSlotKey(key)) {
+  if (isSlotKey(d, key)) {
     const next = skipForSession(d, key);
     if (next === d) return { draft: d, result: refused('changed') };
     return { draft: next, result: applied, skip: { slot: key, before: d.exercises[key] } };
@@ -265,7 +267,7 @@ function applySkip(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
  * by add_lift or on the phone), so an undone skip never makes two entries (QA 3). Null: it can't.
  */
 function unskip(d: GymDraft, k: LiveSkip): GymDraft | null {
-  if (isSlotKey(k.slot)) {
+  if (isSlotKey(d, k.slot)) {
     const now = d.exercises[k.slot];
     if (!k.before || !now.skippedForSession || now.sets.length > 0) return null;
     const pick = k.before.exercise;
@@ -287,19 +289,19 @@ function applySetWeight(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   const x = liftOf(d, key)!;
   const raw = c.unit === x.unit ? c.weight! : x.unit === 'lb' ? kgToLb(c.weight!) : lbToKg(c.weight!);
   if (!Number.isFinite(raw) || raw < 0 || raw > MAX_WEIGHT) return { draft: d, result: refused('invalid') };
-  const weight = snapToLift(raw, x.unit, platesFor(ctx, key));
+  const weight = snapToLift(raw, x.unit, platesFor(ctx, d, key));
   if (!Number.isFinite(weight) || weight < 0 || weight > MAX_WEIGHT) return { draft: d, result: refused('invalid') };
   // The lift's Weight moves too, as typing it on the card would, so the card and its sets agree (QA 1
   // and the PM on #792). Each warm-up keeps the weight it showed (pinned as its own: its suggestion
   // follows the lift's weight otherwise), and done sets never change.
-  const plates = platesFor(ctx, key);
+  const plates = platesFor(ctx, d, key);
   let sets = x.sets;
   x.sets.forEach((s, i) => {
     if (s.done) return;
     sets = withSetWeight(sets, i, s.warmup ? setWeight(x, i, plates) : weight);
   });
   const moved = { weightText: formatWeight(weight), sets };
-  const next = isSlotKey(key)
+  const next = isSlotKey(d, key)
     ? { ...d, exercises: { ...d.exercises, [key]: { ...d.exercises[key], ...moved } } }
     : updateAdded(d, key, (a) => ({ ...a, ...moved }));
   const done = x.sets.filter((s) => s.done).length;
@@ -317,7 +319,7 @@ function applyAddLift(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   const id = c.addExercise!;
   const no = { draft: d, result: refused('changed') };
   if (!ctx.canAddLift) return no;
-  if (isSlotKey(id) || !isCatalogLift(id) || inSessionIds(d).has(id) || (d.added?.length ?? 0) >= MAX_ADDED_LIFTS) return no;
+  if ((SLOTS as readonly string[]).includes(id) || isSlotKey(d, id) || !isCatalogLift(id) || inSessionIds(d).has(id) || (d.added?.length ?? 0) >= MAX_ADDED_LIFTS) return no;
   if (safetiesGated(gateEquipment(d.equipment, d.gymClientId, ctx.liveEquipment ?? null), id) || liftInfo(id)?.tierNote) return no;
   const next = addLift(d, id, { last: ctx.last, notSetUp: !canDo(d.equipment, id) });
   if (next === d) return no;
@@ -371,8 +373,8 @@ export function voiceSkippedLeft(d: GymDraft): number {
     // A slot brought back on the phone another way (a swap re-pick, a gym change) isn't skipped any
     // more: its sets now count in setsLeft, so its old ones stop counting here (Security on #792; the
     // server does the same, #799). A skipped added lift stays skipped until undone.
-    if (isSlotKey(k.slot) && !d.exercises[k.slot].skippedForSession) continue;
-    const sets = isSlotKey(k.slot) ? (k.before?.sets ?? []) : (d.added?.find((a) => a.id === k.slot)?.sets ?? []);
+    if (isSlotKey(d, k.slot) && !d.exercises[k.slot].skippedForSession) continue;
+    const sets = isSlotKey(d, k.slot) ? (k.before?.sets ?? []) : (d.added?.find((a) => a.id === k.slot)?.sets ?? []);
     n += sets.filter((s) => !s.done && !s.warmup).length;
   }
   return n;
@@ -409,7 +411,7 @@ function applyOne(d: GymDraft, raw: unknown, ctx: ApplyContext): Step {
         // changes nothing.
         const key = currentLift(d, heldOf(d, ctx));
         const at = clampAt(c.at, d.startedAt, ctx.now);
-        return { draft: key !== null && isSlotKey(key) ? doLater(d, key, at) : d, result: applied };
+        return { draft: key !== null && isSlotKey(d, key) ? doLater(d, key, at) : d, result: applied };
       }
     }
   } catch {
