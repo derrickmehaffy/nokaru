@@ -69,7 +69,9 @@ describe('isPlanLift (§2): a closed set', () => {
 describe('TrainingPlanInput (§2)', () => {
   it('a plain plan parses; every template parses as a plan from that template', () => {
     expect(issues(plan())).toEqual([]);
-    expect(PLAN_TEMPLATES.map((t) => t.id)).toEqual(['beginner-fatloss-machines', 'full-body-dumbbells-3', 'upper-lower-4', 'two-day-minimal']);
+    // plan-tree.md §3: the four on main, then the tree's 16 (its order is tests/shared/plan-tree.test.ts's)
+    expect(PLAN_TEMPLATES.map((t) => t.id)).toEqual(expect.arrayContaining(['beginner-fatloss-machines', 'full-body-dumbbells-3', 'upper-lower-4', 'two-day-minimal']));
+    expect(PLAN_TEMPLATES).toHaveLength(20);
     for (const t of PLAN_TEMPLATES) {
       expect([t.id, issues({ clientId: CLIENT, ...t.plan, source: 'template', templateId: t.id, active: true })]).toEqual([t.id, []]);
     }
