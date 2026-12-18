@@ -53,6 +53,8 @@ export const copy = {
   // A custom training plan's day (training-plans.md §7): its user-written name and the plan's week
   'gym.header.plan': '{day} · Week {w}',
   'gym.header.plan.beyond': '{day} · Week {w}+',
+  // A saved custom-plan session whose plan isn't on this phone (not synced, or purged)
+  'gym.header.plan.unknown': 'Your plan',
 
   // Warm-up
   // UI/UX deep dive #2: "Warm-up cardio", so it isn't confused with the warm-up sets.
