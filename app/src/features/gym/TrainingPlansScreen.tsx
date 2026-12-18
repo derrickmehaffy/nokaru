@@ -43,7 +43,10 @@ function PlanList() {
   const plans = useTrainingPlans(db);
   const active = useActivePlan(db);
   const stacked = useWindowDimensions().fontScale >= LARGE_TEXT;
-  const inUse = active?.plan.clientId ?? null;
+  // A plan added here (plan library) has no server id until it syncs: listed, not yet runnable. One
+  // added "in use" is the one shown chosen, as it will be from its sync on
+  const pendingActive = plans.find((p) => !p.row.documentId && p.row.active)?.row.clientId ?? null;
+  const inUse = pendingActive ?? active?.plan.clientId ?? null;
 
   const choose = (clientId: string | null) => {
     if (clientId === inUse) return;
@@ -71,7 +74,7 @@ function PlanList() {
             <Choice
               testID={`plan-choice-${row.clientId}`}
               name={row.name}
-              sub={plan === null ? copy['plans.cantRun'] : inUse === row.clientId ? copy['plans.inUse'] : null}
+              sub={!row.documentId ? copy['plans.syncing'] : plan === null ? copy['plans.cantRun'] : inUse === row.clientId ? copy['plans.inUse'] : null}
               checked={inUse === row.clientId}
               disabled={plan === null}
               onPress={() => choose(row.clientId)}
@@ -91,6 +94,19 @@ function PlanList() {
           </View>
         ))}
       </View>
+      <Pressable
+        testID="plans-library"
+        accessibilityRole="button"
+        accessibilityLabel={`${copy['library.open']}, ${copy['library.open.sub']}`}
+        onPress={() => router.push('/settings/plan-library' as Href)}
+        style={[styles.library, { backgroundColor: t.surface }]}
+      >
+        <View style={styles.names}>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{copy['library.open']}</Text>
+          <Text style={[caption, { color: t.muted }]}>{copy['library.open.sub']}</Text>
+        </View>
+        <Icon name="chevron_right" size={24} color={t.muted} />
+      </Pressable>
       <Text testID="plans-note" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>
         {copy['plans.note']}
       </Text>
@@ -139,6 +155,7 @@ function Choice({
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 12, paddingBottom: 32 },
+  library: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: radii.lg, padding: 16, minHeight: 56 },
   off: { padding: 22 },
   card: { borderRadius: radii.lg, paddingHorizontal: 16, paddingVertical: 4 },
   planRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: StyleSheet.hairlineWidth },

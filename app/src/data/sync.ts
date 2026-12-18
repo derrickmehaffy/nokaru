@@ -237,6 +237,12 @@ export function pushData(entity: EntityName, data: Record<string, unknown>): Rec
     out = { ...out };
     delete out.setsRev;
   }
+  // A plan's revision is the server's (training-plans.md §2): a template start keeps 1 on the local
+  // row only, and never sends it
+  if (entity === 'training_plans' && 'revision' in out) {
+    out = { ...out };
+    delete out.revision;
+  }
   const flagged = FLAGGED_FIELDS[entity];
   if (flagged && Object.keys(flagged).some((k) => k in out && flaggedOff(entity, k))) {
     out = { ...out };
