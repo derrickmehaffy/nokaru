@@ -47,6 +47,8 @@ describe('planAreaChange', () => {
     expect(ceilingForOlderApps('main', { gym: 'read' }).gym).toBe('read');
     expect(ceilingForOlderApps('main', { gym: 'write' }).gym).toBe('read');
     expect(ceilingForOlderApps('gym', {})).toEqual({ gym: 'write' });
+    // An older app never offers an opt-in area, whatever its level (QA 3's M16 on #887)
+    expect(ceilingForOlderApps('main', { foods: 'write' }).foods).toBe('none');
   });
 });
 

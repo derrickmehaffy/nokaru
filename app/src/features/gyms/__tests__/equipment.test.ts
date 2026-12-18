@@ -26,12 +26,12 @@ import type { EquipmentProfileValue } from '../schema';
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe('equipment model', () => {
-  it('the checklist groups are 14 machines, 12 free weights and stations and 3 cardio, covering all 29 EQUIPMENT_FAMILIES once', () => {
-    expect(EQUIP_GROUPS.machines).toHaveLength(14);
-    expect(EQUIP_GROUPS.free).toHaveLength(12);
+  it('the checklist groups are 17 machines, 15 free weights and stations and 3 cardio, covering all 35 EQUIPMENT_FAMILIES once', () => {
+    expect(EQUIP_GROUPS.machines).toHaveLength(17);
+    expect(EQUIP_GROUPS.free).toHaveLength(15);
     expect(EQUIP_GROUPS.cardio).toHaveLength(3);
     const all = [...EQUIP_GROUPS.machines, ...EQUIP_GROUPS.free, ...EQUIP_GROUPS.cardio];
-    expect(new Set(all).size).toBe(29);
+    expect(new Set(all).size).toBe(35);
     expect([...all].sort()).toEqual([...EQUIPMENT_FAMILIES].sort());
     // The plan's families keep their places at the top of each group; the lift library's follow
     expect(EQUIP_GROUPS.machines.slice(0, 7)).toEqual(['leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'leg-curl', 'shoulder-press', 'assisted-pullup']);

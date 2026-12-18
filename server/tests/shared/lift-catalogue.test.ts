@@ -64,8 +64,9 @@ const NEW = { requirements: { 'test-hinge-lift': [['dumbbells', {}]] }, maps: { 
 const CORE = { requirements: { 'dead-bug': [] }, maps: { 'dead-bug': { primary: ['core'], secondary: [] } } };
 
 describe('the lift catalogue (generator)', () => {
-  it('today’s fixture: the 124-lift catalogue, with refs, derived loads and the barbell tier note', () => {
-    expect(EXERCISE_LIBRARY.catalog).toHaveLength(124);
+  it('today’s fixture: the 135-lift catalogue, with refs, derived loads and the barbell tier note', () => {
+    // 124 from #763, plus the plan tree's 11 (2026-12-17 additions, the table row left out)
+    expect(EXERCISE_LIBRARY.catalog).toHaveLength(135);
     expect(catalogEntry('leg-press')).toMatchObject({ id: 'leg-press', bodyArea: 'legs', load: 'external' });
     expect(isCatalogLift('leg-press')).toBe(true);
     expect(isCatalogLift('plank')).toBe(false); // timed holds stay out: a set has reps
@@ -83,6 +84,8 @@ describe('the lift catalogue (generator)', () => {
     'box-squat-bw', 'incline-pushup', 'glute-bridge', 'dead-bug', 'bird-dog', 'reverse-lunge-bw', 'bw-calf-raise',
     'single-leg-glute-bridge', 'pushup', 'knee-pushup', 'chest-dip', 'pullup', 'chinup', 'pike-pushup', 'bench-dip',
     'close-grip-pushup', 'hanging-knee-raise', 'captains-chair-knee-raise', 'reverse-crunch', 'crunch', 'lying-leg-raise',
+    // The plan tree's additions (2026-12-17): ab-wheel is in NO_LOAD
+    'slider-leg-curl', 'hanging-leg-raise', 'ab-wheel-rollout',
   ];
   it.each(BODYWEIGHT)('%s is a bodyweight lift', (id) => {
     expect(catalogEntry(id)).toMatchObject({ load: 'bodyweight' });
@@ -92,7 +95,11 @@ describe('the lift catalogue (generator)', () => {
     expect([...ids].sort()).toEqual([...BODYWEIGHT].sort());
   });
 
-  const BARBELL_COMPOUND = ['barbell-back-squat', 'barbell-deadlift', 'barbell-bench-press', 'barbell-overhead-press', 'barbell-row', 'barbell-rdl'];
+  const BARBELL_COMPOUND = [
+    'barbell-back-squat', 'barbell-deadlift', 'barbell-bench-press', 'barbell-overhead-press', 'barbell-row', 'barbell-rdl',
+    // The plan tree's additions (2026-12-17)
+    'barbell-front-squat', 'close-grip-bench-press', 'trap-bar-deadlift',
+  ];
   it.each(BARBELL_COMPOUND)('%s carries the barbell-compound tier note', (id) => {
     expect(catalogEntry(id)).toMatchObject({ tierNote: 'tierNotes.barbell-compound' });
   });

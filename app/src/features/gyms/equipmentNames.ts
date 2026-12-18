@@ -51,6 +51,13 @@ const NAMES: Partial<Record<EquipmentFamily, string>> = {
   'back-extension': 'Back extension bench',
   'pec-deck': 'Pec deck / rear-delt fly',
   'preacher-curl': 'Preacher curl bench',
+  // The plan tree's (Research's names, #902)
+  'trap-bar': 'Trap bar (hex bar)',
+  landmine: 'Landmine holder',
+  'incline-chest-press': 'Incline chest press machine',
+  'chest-supported-row': 'Chest-supported row or T-bar row machine',
+  'hip-thrust': 'Hip thrust or glute drive machine',
+  'ab-wheel': 'Ab wheel',
 };
 
 const LABELS = EQUIPMENT_DATA.labels as Readonly<Record<string, { copyKey: string; text: string }>>;

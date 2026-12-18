@@ -39,15 +39,6 @@ type FoodRow = { id: number; name: string; servingSize: string; kcalPerServing: 
 
 const itemsOf = (v: unknown): MemoryItem[] => (Array.isArray(v) ? (v.filter((i) => i && typeof i === 'object') as MemoryItem[]) : []);
 
-/**
- * §2: the sources, owner-first:
- * - My foods (live) when `access.foods`, read apart: at most their own cap (300), never counted
- *   toward the rows cap, so a heavy logger never loses the strongest source (PM on #857);
- * And at most `FOOD_MEMORY_MAX_ROWS` meal entries and usuals in all (rows, the newest first):
- * - meal items fixed by hand or from a label, and "Fix this" rows, from the last 180 days; a row
- *   whose numbers came from the memory isn't a source unless the user fixed it since;
- * - usuals' fixed items (live, kind usual) when `access.usuals`, from the last 180 days.
- */
 /** The owner's profile time zone, else UTC. */
 async function ownerZone(strapi: Core.Strapi, ownerId: number): Promise<string> {
   const user = (await strapi.db.query('plugin::end-users.user').findOne({ where: { id: ownerId }, select: ['documentId'] })) as { documentId?: string } | null;
@@ -62,6 +53,15 @@ async function ownerZone(strapi: Core.Strapi, ownerId: number): Promise<string> 
   }
 }
 
+/**
+ * §2: the sources, owner-first:
+ * - My foods (live) when `access.foods`, read apart: at most their own cap (300), never counted
+ *   toward the rows cap, so a heavy logger never loses the strongest source (PM on #857);
+ * And at most `FOOD_MEMORY_MAX_ROWS` meal entries and usuals in all (rows, the newest first):
+ * - meal items fixed by hand or from a label, and "Fix this" rows, from the last 180 days; a row
+ *   whose numbers came from the memory isn't a source unless the user fixed it since;
+ * - usuals' fixed items (live, kind usual) when `access.usuals`, from the last 180 days.
+ */
 export async function loadFoodMemory(strapi: Core.Strapi, ownerId: number, access: MemoryAccess, now = new Date()): Promise<FoodMemory> {
   const since = new Date(now.getTime() - FOOD_MEMORY_DAYS * DAY);
   const sources: MemorySource[] = [];
