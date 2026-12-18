@@ -182,13 +182,25 @@ The unfolded screen ignores it as today.
 
 ## 5. Claude's connector
 
-- **`say` text follows the system:** weights, heights, water and distances in `units`, and with
-  `showBothUnits` on, the other in brackets, from the same shared formatter. A lift weight follows
-  §3: system first, the stored figure too when it differs.
+- **Spoken answers never say both systems** (PM, 2026-12-18). Show both is visual only: reading two
+  units aloud mid-set is noise. A spoken figure is in one unit:
+  - **a lift weight in its stored unit**, what's on the bar or the dumbbell ("8 at 45 pounds"),
+    whatever the user's system;
+  - **everything else in the user's system** (`units`).
+- **Where the connector speaks today:** live gym (`mcp-live`) and past-set edits (`mcp-past-sets`) are
+  the only `say` texts with a measure. Past-set edits already speak each set's stored unit. Live gym
+  speaks the live snapshot's one `units`, since the snapshot carries no unit per lift; a per-lift unit
+  in the snapshot is its own contract change (live gym, next), after which live gym speaks each lift's
+  own unit too.
+- **A weight said in another unit** (a spoken `set_weight` or `log_set`): stored in the unit the user
+  said. When that differs from the lift's unit, the answer also says the lift-unit figure once, so a
+  mismatch is heard rather than silent: "20 kilograms, about 44 pounds" (PM).
+- **Claude's own written sentences** may follow `showBothUnits`, since text on a screen is visual.
 - **The numbers in answers don't change.** Fields like `weightKg`, a set's `weight` and `unit`, and
   `units` stay as they are, so no tool's output shape changes. An answer that already has `units`
   gains **`showBothUnits`** (boolean) beside it, so Claude can phrase its own sentences the same way.
-- The live voice snapshot's `units` already follows the profile; it gains `showBothUnits` too.
+- The live voice snapshot's `units` already follows the profile. It doesn't gain `showBothUnits`:
+  speech never says both (above).
 - **Tools read `showBothUnits` alone** (Security on #894): the connector's profile reader derives it
   from the stored preferences. The `preferences` object itself is never readable through it, so a
   later key can't reach a tool by accident.
