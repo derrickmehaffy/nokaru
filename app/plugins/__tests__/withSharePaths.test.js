@@ -24,4 +24,14 @@ describe('withSharePaths', () => {
     expect(config).toContain("'./plugins/withSharePaths'");
     expect(config).not.toMatch(/['"]expo-sharing['"]/);
   });
+
+  // Security on the share-card audit: the narrowing works only while our resource has the library's
+  // name. A later expo-sharing that renames its paths XML would bring the wide paths back silently.
+  it("expo-sharing's provider still points at the paths file this plugin overrides", () => {
+    const lib = fs.readFileSync(path.join(__dirname, '../../node_modules/expo-sharing/android/src/main/AndroidManifest.xml'), 'utf8');
+    const provider = lib.match(/<provider[\s\S]*?<\/provider>/);
+    expect(provider).not.toBeNull();
+    expect(provider[0]).toContain('android:exported="false"');
+    expect(provider[0]).toContain(`android:resource="@xml/${PATHS_NAME}"`);
+  });
 });
