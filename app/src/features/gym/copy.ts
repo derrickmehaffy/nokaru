@@ -316,6 +316,11 @@ export const copy = {
   'rest.exact.row.sub': 'Uses Alarms & reminders',
   'rest.exact.on': 'On',
   'rest.exact.off': 'Off',
+  // App copy, new for sign-off (settings audit 2026-12-17, C): the rest-end notification's Settings row,
+  // the way back after "Not now" at a gym day's Start
+  'rest.notify.row': 'Rest-end notification',
+  'rest.notify.row.sub': 'A notification when your rest is over',
+  'rest.notify.settings': 'Off in Android settings · tap to open',
   // Copy deck "Compact gym-day layout": the compact rest bar above the list.
   'rest.bar.title': 'Rest',
   'rest.bar.of': 'of {total}',
