@@ -44,6 +44,7 @@ import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
 import { UnitsSetting } from './UnitsSetting';
 import { CheckInProgressRows } from './CheckInProgressRows';
+import { errorKind } from '@/features/meal/logSafe';
 import { RestNotifyRow } from './RestNotifyRow';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
@@ -54,6 +55,7 @@ import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
 import { FoodProfileRow, useFoodProfileRowShown } from '@/features/foodProfile/FoodProfileRow';
 import { FoodIdeasRow, useFoodIdeasRowShown } from '@/features/foods/FoodIdeasRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
+import { NoticeAlertsRow } from '@/features/notices/NoticeAlertsRow';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { Row, Section, SettingsScreen, Sheet } from './ui';
 
@@ -73,7 +75,7 @@ export function AppearancePicker() {
   const choose = (value: ThemePreference) => {
     setPref(value);
     if (!useProfile.getState().profile || useProfile.getState().profile?.theme === value) return;
-    saveProfileChange(db ?? null, { theme: value }).catch((e: unknown) => console.warn('settings: the theme change is kept for the next sync', e));
+    saveProfileChange(db ?? null, { theme: value }).catch((e: unknown) => console.warn('settings: the theme change is kept for the next sync', errorKind(e)));
   };
   return (
     <View accessibilityRole="radiogroup" style={[styles.segments, { backgroundColor: t.surface }]}>
@@ -121,7 +123,7 @@ const SECTION_SUB: Record<(typeof SECTIONS)[number], string> = {
   targets: 'Calories, protein and steps',
   food: 'Recipes, food profile and water',
   gym: 'Gyms, rest alerts and warm-ups',
-  reminders: 'What we remind you of, and when',
+  reminders: settingsCopy['section.notifications.sub'],
   account: 'Security, sign out, delete account',
 };
 
@@ -153,7 +155,7 @@ const SECTION_TITLE: Record<SettingsSection, string> = {
   targets: 'Targets',
   food: 'Food',
   gym: 'Gym',
-  reminders: 'Reminders',
+  reminders: settingsCopy['section.notifications'],
   account: 'Account',
 };
 
@@ -505,7 +507,18 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
       {/* Check-in & progress (settings audit 2026-12-17, A, B and I) */}
       {section === 'checkin' ? <CheckInProgressRows /> : null}
 
-      {section === 'reminders' ? <RemindersRows /> : null}
+      {/* Notifications (settings audit 2026-12-17, H and J): the reminders, with water's own switch, and the notice alerts from About */}
+      {section === 'reminders' ? (
+      <>
+      <RemindersRows />
+      <View style={{ gap: 8 }}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
+          {settingsCopy['notifications.notices'].toUpperCase()}
+        </Text>
+        <NoticeAlertsRow />
+      </View>
+      </>
+      ) : null}
 
       {section ? null : (
       <Section title="Connections">

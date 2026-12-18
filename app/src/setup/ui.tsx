@@ -200,8 +200,9 @@ export function Segmented<T extends string>({
 }
 
 const UNIT_CHOICES: readonly Choice<Units>[] = [
-  { value: 'imperial', label: 'lb · ft', accessibilityLabel: 'Imperial units' },
-  { value: 'metric', label: 'kg · cm', accessibilityLabel: 'Metric units' },
+  // No-break spaces: at large font a label never splits ("lb ·" over "ft", QA 2 on #869)
+  { value: 'imperial', label: 'lb · ft', accessibilityLabel: 'Imperial units' },
+  { value: 'metric', label: 'kg · cm', accessibilityLabel: 'Metric units' },
 ];
 
 export function UnitsToggle({ value, onChange }: { value: Units; onChange: (u: Units) => void }) {
@@ -209,7 +210,8 @@ export function UnitsToggle({ value, onChange }: { value: Units; onChange: (u: U
   return (
     <View style={styles.unitsRow}>
       <Text style={[label, { color: t.muted, flexShrink: 1 }]}>Units</Text>
-      <View style={{ minWidth: 200, flexGrow: 0 }}>
+      {/* Grows to its own full line once the row wraps, so each label keeps its width */}
+      <View style={{ minWidth: 200, flexGrow: 1 }}>
         <Segmented label="Units" choices={UNIT_CHOICES} value={value} onChange={onChange} compact />
       </View>
     </View>
