@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import type { Core } from '@strapi/strapi';
 
-import { SESSION_UID, type SessionKind } from '../auth/web-session';
+import { notWebSessions, SESSION_UID, type SessionKind } from '../auth/web-session';
 import { isWebOrigin } from '../lib/site';
 import { PLUGIN_PATH } from '../plugins/end-users-mcp/server/config';
 import { routePath } from './two-factor-required';
@@ -124,9 +124,19 @@ const rawToken = (signed: string): string | null => {
   return dot > 0 ? decoded.slice(0, dot) : null;
 };
 
-/** Every Better Auth session-token cookie the request carries (`strapi.session_token`, `__Secure-…`). */
-export const sessionTokenCookies = (cookies: Map<string, string>): string[] =>
-  [...cookies.entries()].filter(([name]) => /(^|\.)session_token$/.test(name)).map(([, v]) => v);
+/**
+ * Every value of every Better Auth session-token cookie the request carries (`strapi.session_token`,
+ * `__Secure-…`), read from the raw header: a name sent twice is checked twice (QA 3 on #856), where
+ * the first-value map would see one.
+ */
+export const sessionTokenCookies = (raw: string | undefined): string[] => {
+  const out: string[] = [];
+  for (const part of (raw ?? '').split(';')) {
+    const at = part.indexOf('=');
+    if (at > 0 && /(^|\.)session_token$/.test(part.slice(0, at).trim())) out.push(part.slice(at + 1).trim());
+  }
+  return out;
+};
 
 const bearerOf = (ctx: Ctx): string | null => {
   const parts = (header(ctx, 'authorization') ?? '').trim().split(/\s+/);
@@ -187,12 +197,18 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     return { ...found, row: found.row };
   };
 
-  /** §2: the kind of the session a Bearer value names, read cheaply (the strategy checks the rest). */
-  const bearerKind = async (signed: string): Promise<SessionKind | null> => {
+  /** §2: whether a carried token names a web session, read cheaply (the strategy checks the rest). */
+  const isWebToken = async (signed: string): Promise<boolean> => {
     const token = rawToken(signed);
-    if (!token) return null;
-    const row = (await sessions().findOne({ where: { token }, select: ['kind'] })) as Pick<Row, 'kind'> | null;
-    return row ? kindOf(row) : null;
+    if (!token) return false;
+    const row = (await sessions().findOne({ where: { token }, select: ['kind', 'documentId'] })) as Pick<Row, 'kind' | 'documentId'> | null;
+    if (!row) return false;
+    if (kindOf(row) === 'web') return true;
+    // Not web: the hook and the engine guard needn't read this row again in this request
+    const known = notWebSessions(strapi);
+    known?.add(`t:${token}`);
+    known?.add(`d:${row.documentId}`);
+    return false;
   };
 
   const setCookieValues = (ctx: Ctx): string[] => {
@@ -341,8 +357,8 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     // other carrier (a Bearer, or Better Auth's own session cookie under any prefix) is 401 on every
     // /api route, /api/auth and the connector included (QA 3 and Security on #856)
     const bearer = bearerOf(ctx);
-    for (const carried of [...(bearer ? [bearer] : []), ...sessionTokenCookies(cookies)]) {
-      if ((await bearerKind(carried)) === 'web') return refuse(ctx, 401, 'UNAUTHORIZED', 'Not signed in', isAuth || path.startsWith(`${PLUGIN_PATH}/`));
+    for (const carried of [...(bearer ? [bearer] : []), ...sessionTokenCookies(header(ctx, 'cookie'))]) {
+      if (await isWebToken(carried)) return refuse(ctx, 401, 'UNAUTHORIZED', 'Not signed in', isAuth || path.startsWith(`${PLUGIN_PATH}/`));
     }
 
     // The connector's routes never read the web cookie (§4)
