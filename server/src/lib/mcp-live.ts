@@ -890,7 +890,8 @@ async function setNextWeight(strapi: Core.Strapi, grant: AccessGrant, input: Set
 
 /**
  * `add_lift` (§7): a catalogue lift, never one behind the rack-safeties or tier-note gates, not a plan
- * slot, not already in the session or pending, and at most 8 added. Checked under the live lock in
+ * slot (in a custom-plan session: not a lift of the day, which the snapshot lists), not already in the
+ * session or pending, and at most 8 added. Checked under the live lock in
  * the same step as the append, so two racing adds can't both pass.
  */
 async function addLift(strapi: Core.Strapi, grant: AccessGrant, input: { clientId: string; exerciseId: string }, now: () => Date): Promise<LiveAnswer> {
@@ -899,7 +900,9 @@ async function addLift(strapi: Core.Strapi, grant: AccessGrant, input: { clientI
     const id = input.exerciseId;
     if (!isCatalogLift(id)) return answer(view, 'unknown_lift', SAY.unknownLift);
     if (voiceAddGated(id)) return answer(view, 'add_on_phone', SAY.addOnPhone);
-    if ((SLOTS as readonly string[]).includes(id)) return answer(view, 'already_added', SAY.alreadyAdded);
+    // The built-in slots are the plan's own lifts, except in a custom-plan session, whose plan lifts are
+    // the day's, all in the snapshot (training-plans.md §8, mcp-voice-control.md §2)
+    if (view.snapshot.customPlan !== true && (SLOTS as readonly string[]).includes(id)) return answer(view, 'already_added', SAY.alreadyAdded);
     const undone = undoneIn(view.rows);
     const adds = view.rows.filter((r) => r.kind === 'add_lift' && r.addExercise && !undone.has(r.clientId));
     const inSnapshot = new Set([...view.snapshot.exercises.map((e) => e.exerciseId), ...view.snapshot.queue.map((r) => r.exerciseId)]);

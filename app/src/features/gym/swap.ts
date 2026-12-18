@@ -27,7 +27,7 @@ import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { LastWeight } from './data';
 import { hasDoneSet, inSessionIds, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
 import { ALL_LIFTS, candidatesFor, exerciseInfo, liftAsExercise, liftInfo, type ExerciseInfo, type LiftInfo, type SlotId } from './library';
-import { draftSlots, planCandidates } from './planDraft';
+import { draftSlots, planCandidates, planHintOpts, selectPlanLift } from './planDraft';
 import { needsRackSafeties, withRackSafeties } from './liftPicker';
 
 /** A slot's own candidates: a custom plan day's lift's (planCandidates), else the built-in slot's. */
@@ -102,7 +102,8 @@ const withSlot = (d: GymDraft, slot: SlotId, e: SlotDraft): GymDraft => ({ ...d,
 export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record<string, LastWeight> = {}): GymDraft {
   const cur = d.exercises[slot];
   if (hasDoneSet(cur)) return d;
-  const w = prefill(last, exercise, d.holdIncrease, cur.unit);
+  // A custom plan lift's swap keeps the plan lift's rep range and progression for its suggestion
+  const w = prefill(last, exercise, d.holdIncrease, cur.unit, planHintOpts(d, slot));
   const { skippedForSession: _skipped, ...rest } = cur;
   return withSlot(d, slot, {
     ...rest,
@@ -121,7 +122,9 @@ export function pickBusy(d: GymDraft, slot: SlotId, picked: string, last: Record
   const cur = d.exercises[slot].exercise;
   const busy = d.busy.filter((b) => b !== picked);
   if (cur && cur !== picked && !busy.includes(cur)) busy.push(cur);
-  const sel = selectExercise({ equipment: d.equipment, slot, busy, lastUsed: picked });
+  // A custom plan day's lift picks from its own candidates (selectPlanLift): selectExercise knows only
+  // the six built-in slots and throws on any other key
+  const sel = d.plan ? selectPlanLift({ d, key: slot, equipment: d.equipment, busy, lastUsed: picked }) : selectExercise({ equipment: d.equipment, slot, busy, lastUsed: picked });
   // The option was possible and is now free, so selectExercise takes it.
   const next = { ...d, busy };
   return sel.exercise === picked ? swapTo(next, slot, picked, last) : next;
