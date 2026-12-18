@@ -1,5 +1,5 @@
 import { localDateOf, mondayOf } from '../shared/dates';
-import { PUSHUP_RUNGS, type Profile, type PushupRung } from '../shared/schemas';
+import { PREFERENCE_KEYS, PUSHUP_RUNGS, Preferences, type Profile, type PushupRung } from '../shared/schemas';
 
 /**
  * `stepsChangedWeekOf` for a write: the Monday of this week in the profile's time zone when the
@@ -46,7 +46,43 @@ export const PROFILE_FIELDS = [
 ] as const;
 
 /** What /api/me reads of a profile: its fields plus documentId, updatedAt and the server's own. */
-export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', 'mcpSharing', 'stepsChangedWeekOf', 'pushupRungBy', ...PROFILE_FIELDS];
+export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', 'mcpSharing', 'stepsChangedWeekOf', 'pushupRungBy', 'preferences', 'preferencesUpdatedAt', ...PROFILE_FIELDS];
+
+/**
+ * preferences.md §2: the stored object as answered, each key only with a value on its list (a key
+ * a later release dropped, or a stored oddity, is left out rather than failing the profile).
+ */
+export function preferencesOf(stored: unknown): Preferences {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+  const out: Record<string, unknown> = {};
+  for (const key of PREFERENCE_KEYS) {
+    const one = Preferences.safeParse({ [key]: (stored as Record<string, unknown>)[key] });
+    if (one.success && one.data[key] !== undefined) out[key] = one.data[key];
+  }
+  return out as Preferences;
+}
+
+/** The per-key times as answered: each a string, for a known key only. */
+export function preferencesUpdatedAtOf(stored: unknown): Record<string, string> {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+  return Object.fromEntries(Object.entries(stored as Record<string, unknown>).filter(([k, v]) => (PREFERENCE_KEYS as string[]).includes(k) && typeof v === 'string')) as Record<string, string>;
+}
+
+/**
+ * preferences.md §2: a PATCH's keys merged into the stored object. A value sets its key, `null`
+ * clears it; each key written gets the server's time. Keys not sent keep their values and times.
+ */
+export function mergePreferences(stored: unknown, storedTimes: unknown, patch: Record<string, unknown>, now = new Date()): { preferences: Preferences; preferencesUpdatedAt: Record<string, string> } {
+  const preferences: Record<string, unknown> = { ...preferencesOf(stored) };
+  const times: Record<string, string> = { ...preferencesUpdatedAtOf(storedTimes) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    if (value === null) delete preferences[key];
+    else preferences[key] = value;
+    times[key] = now.toISOString();
+  }
+  return { preferences: preferences as Preferences, preferencesUpdatedAt: times };
+}
 
 /** Fields that must be set before a profile counts as set up (setup steps 1–2). */
 const REQUIRED = ['heightCm', 'birthDate', 'formulaBasis', 'activityLevel', 'goalWeightKg', 'startWeightKg', 'startDate', 'timezone'] as const;
@@ -98,6 +134,9 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     pushupRung: (PUSHUP_RUNGS as readonly unknown[]).includes(row.pushupRung) ? (row.pushupRung as PushupRung) : null,
     pushupRungBy: row.pushupRungBy === 'mcp' ? 'mcp' : null,
     stepsChangedWeekOf: (row.stepsChangedWeekOf as string | null | undefined) ?? null,
+    // preferences.md §2: always answered, `{}` when none is set
+    preferences: preferencesOf(row.preferences),
+    preferencesUpdatedAt: preferencesUpdatedAtOf(row.preferencesUpdatedAt),
     updatedAt: iso(row.updatedAt),
   };
 }

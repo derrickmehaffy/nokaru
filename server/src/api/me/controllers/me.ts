@@ -4,7 +4,8 @@ import createError from 'http-errors';
 
 import { createAttemptLimiter } from '../../../lib/attempt-limiter';
 import { createSharedLimiter } from '../../../lib/shared-attempts';
-import { PROFILE_FIELDS, PROFILE_READ_FIELDS, stepsChangeOf, toProfile } from '../../../lib/profile';
+import { acquireLocalLock, sharedLockInTransaction } from '../../../lib/owner-lock';
+import { PROFILE_FIELDS, PROFILE_READ_FIELDS, mergePreferences, stepsChangeOf, toProfile } from '../../../lib/profile';
 import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
 import { CALORIE_FLOOR } from '../../../shared/targets';
 
@@ -141,8 +142,31 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       Object.assign(data, stepsChangeOf(current, patch));
       // The app's write of the rung is now the latest: Claude's marker goes
       if ('pushupRung' in patch) data.pushupRungBy = null;
-      const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
-      ctx.body = toProfile(row, { complete: true });
+      if (!('preferences' in patch)) {
+        const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+        ctx.body = toProfile(row, { complete: true });
+        return;
+      }
+      // preferences.md §2: merged by key under the owner's lock, read and written in one transaction,
+      // so two devices' PATCHes to different keys at the same moment both land. The answer is the
+      // merged object, which the app adopts
+      delete data.preferences;
+      const key = `profile-preferences:${user.documentId}`;
+      const release = await acquireLocalLock(key);
+      try {
+        ctx.body = await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+          await sharedLockInTransaction(strapi, trx, key);
+          onCommit(release);
+          onRollback(release);
+          const stored = (await profiles().findForUser(user.documentId, { fields: ['preferences', 'preferencesUpdatedAt'] })) as { preferences?: unknown; preferencesUpdatedAt?: unknown } | null;
+          Object.assign(data, mergePreferences(stored?.preferences, stored?.preferencesUpdatedAt, patch.preferences as Record<string, unknown>));
+          const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+          return toProfile(row, { complete: true });
+        });
+      } catch (error) {
+        release();
+        throw error;
+      }
     },
 
     /** PUT /api/me/profile (Member): the whole ProfileInput, as is or in `{ data }`. */
@@ -178,6 +202,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // "Not for me" (REC-04): an app that doesn't send it (an older release) never wipes the list
       if (Array.isArray(parsed.data.hiddenRecipes)) data.hiddenRecipes = [...new Set(parsed.data.hiddenRecipes)];
       else delete data.hiddenRecipes;
+      // preferences.md §2: a PUT that leaves `preferences` out keeps it (no client sends it in a PUT);
+      // one that sends it replaces the object, each of its keys stamped now
+      if (parsed.data.preferences !== undefined) {
+        const now = new Date().toISOString();
+        data.preferences = parsed.data.preferences;
+        data.preferencesUpdatedAt = Object.fromEntries(Object.keys(parsed.data.preferences).map((k) => [k, now]));
+      }
       // The week of a change to an existing steps target (two devices, one automatic change)
       const stored = (await profiles().findForUser(user.documentId, { fields: ['stepsTarget', 'timezone'] })) as {
         stepsTarget?: number | null;

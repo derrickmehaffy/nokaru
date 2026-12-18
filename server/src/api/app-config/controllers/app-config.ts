@@ -110,6 +110,8 @@ export default {
       pastSetChanges: true,
       setsPrecondition: true,
       trainingPlans: true,
+      // preferences.md §7: the synced preferences object on the profile
+      preferences: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),

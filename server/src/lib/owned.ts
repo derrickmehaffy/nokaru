@@ -172,7 +172,7 @@ export async function listAllOwned<T extends Record<string, unknown>>(strapi: Co
 }
 
 /** Profile fields any grant may read: preferences the tools need for dates and units, not targets. */
-export const PROFILE_PREFERENCES = ['timezone', 'units'];
+export const PROFILE_PREFERENCES = ['timezone', 'units', 'preferences'];
 
 /**
  * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to

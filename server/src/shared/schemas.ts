@@ -1446,6 +1446,42 @@ const ProfileBase = z.object({
 /** The stored profile's fields: `formulaBasis` is always set. */
 const ProfileFields = ProfileBase.extend({ formulaBasis: FormulaBasisSchema });
 
+/** preferences.md §1: the synced preferences' keys and values. Device-only settings are never here. */
+export const GYM_DAY_LAYOUTS = ['list', 'one-at-a-time', 'swipe'] as const;
+const PREFERENCE_VALUES = {
+  showBothUnits: z.boolean(),
+  gymDayLayout: z.enum(GYM_DAY_LAYOUTS),
+  warmupSets: z.enum(['auto', 'off']),
+  tickVibrate: z.boolean(),
+  musicButtons: z.boolean(),
+  checkInLine: z.boolean(),
+};
+export const PREFERENCE_KEYS = Object.keys(PREFERENCE_VALUES) as Array<keyof typeof PREFERENCE_VALUES>;
+/**
+ * preferences.md §2: a strict object, every key optional; a key left out is "not set". An unknown
+ * key (a device-only setting included), a wrong type or a value off the list is a 400.
+ */
+export const Preferences = z.strictObject({
+  showBothUnits: PREFERENCE_VALUES.showBothUnits.optional(),
+  gymDayLayout: PREFERENCE_VALUES.gymDayLayout.optional(),
+  warmupSets: PREFERENCE_VALUES.warmupSets.optional(),
+  tickVibrate: PREFERENCE_VALUES.tickVibrate.optional(),
+  musicButtons: PREFERENCE_VALUES.musicButtons.optional(),
+  checkInLine: PREFERENCE_VALUES.checkInLine.optional(),
+});
+export type Preferences = z.infer<typeof Preferences>;
+/** A PATCH's `preferences`: the same keys, each also `null` (clears it back to not set). */
+export const PreferencesPatch = z.strictObject({
+  showBothUnits: PREFERENCE_VALUES.showBothUnits.nullable().optional(),
+  gymDayLayout: PREFERENCE_VALUES.gymDayLayout.nullable().optional(),
+  warmupSets: PREFERENCE_VALUES.warmupSets.nullable().optional(),
+  tickVibrate: PREFERENCE_VALUES.tickVibrate.nullable().optional(),
+  musicButtons: PREFERENCE_VALUES.musicButtons.nullable().optional(),
+  checkInLine: PREFERENCE_VALUES.checkInLine.nullable().optional(),
+});
+/** preferences.md §2: when the server last wrote each key (server-set, read-only). */
+export const PreferencesUpdatedAt = z.record(z.string(), IsoDateTime);
+
 /** A calorie target, when set, is at least the floor for the formula basis (1,500 / 1,200 / 1,350). */
 const calorieTargetAboveFloor = (
   p: { formulaBasis: 'male' | 'female' | 'average'; calorieTarget?: number | null },
@@ -1473,6 +1509,8 @@ type FormulaBasis = z.infer<typeof FormulaBasisSchema>;
  */
 export const ProfileInput = ProfileBase.extend({
   formulaBasis: FormulaBasisSchema.optional(),
+  /** preferences.md §2: replaces the object when sent (no client does); left out, it's kept. */
+  preferences: Preferences.optional(),
   /**
    * @deprecated Use `formulaBasis`. Accepted on write for one release; removed once the app sends
    * `formulaBasis` (docs/contracts/profile.md).
@@ -1495,7 +1533,13 @@ export type ProfileInput = z.infer<typeof ProfileInput>;
  * the deprecated `sex` is not accepted here. The calorie floor depends on the formula basis, so the
  * server checks it against the stored profile merged with the patch.
  */
-export const ProfilePatchInput = ProfileBase.extend({ formulaBasis: FormulaBasisSchema }).partial().strict();
+export const ProfilePatchInput = ProfileBase.extend({
+  formulaBasis: FormulaBasisSchema,
+  /** preferences.md §2: merged by key; `null` for a key clears it. `preferences: null` is a 400. */
+  preferences: PreferencesPatch,
+})
+  .partial()
+  .strict();
 export type ProfilePatchInput = z.infer<typeof ProfilePatchInput>;
 /** @deprecated The write type with the deprecated `sex`; the same as {@link ProfileInput}. */
 export type ProfileWriteInput = ProfileInput;
@@ -1527,6 +1571,9 @@ export const Profile = ProfileFields.extend({
    * Optional so older fixtures still compile.
    */
   pushupRungBy: z.literal('mcp').nullable().optional(),
+  /** preferences.md §2: always sent by the server (`{}` when none is set); optional for older fixtures. */
+  preferences: Preferences.optional(),
+  preferencesUpdatedAt: PreferencesUpdatedAt.optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);
