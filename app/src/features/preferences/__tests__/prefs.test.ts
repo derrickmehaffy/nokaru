@@ -206,6 +206,14 @@ describe('after the first sync', () => {
     expect(tickVibrateOn()).toBe(false);
   });
 
+  it('a key a later server adds is ignored, and the known keys still apply (shared PreferencesAnswer, #894)', () => {
+    const layout = deviceGymDayLayout();
+    applyServerPrefs({ preferences: { futureKey: 'x', musicButtons: true, gymDayLayout: 'grid' }, preferencesUpdatedAt: { futureKey: 'soon' } }, api);
+    expect(musicButtonsOn()).toBe(true);
+    // An off-list layout reads as not set: the device keeps its own
+    expect(deviceGymDayLayout()).toBe(layout);
+  });
+
   it("a value that doesn't fit the list is ignored", () => {
     applyServerPrefs({ preferences: { gymDayLayout: 'grid', warmupSets: 3, showBothUnits: 'yes' } }, api);
     expect(warmupMode()).toBe('auto');
