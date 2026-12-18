@@ -15,6 +15,7 @@ import { memoryChangeSource, createMemoryDb } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { outbox } from '@/data/schema';
+import { withoutUnreadableNotes } from '@/features/photo/previewMemory';
 import { saveReceiptMeal } from '@/features/photo/receipt';
 import { resetSyncRuntime } from '@/data/sync';
 import { estimateRow, itemsOf } from '@/features/photo/MealPhotoScreen';
@@ -176,4 +177,22 @@ it('a receipt meal echoes an unchanged row’s note on its create, proof include
   const items = (op.payload as { items: Record<string, unknown>[] }).items;
   expect(items[0]).toMatchObject({ memory: NOTE });
   expect(items[1]).not.toHaveProperty('memory');
+});
+
+describe('a note this build can’t read (PM, 2026-12-18)', () => {
+  it('drops just that note: the photo still reads, with the estimate and no note on that row', async () => {
+    const widened = { ...NOTE, from: 'a-newer-source', extra: { kind: 'later' } };
+    await openAndRead({ data: { ...MEAL, items: [MEAL.items[0], { ...MEAL.items[1], memory: widened }] } });
+    expect(screen.getByTestId('photo-total')).toHaveTextContent('450 kcal');
+    expect(screen.queryByTestId('photo-memory-1')).toBeNull();
+    const sent = await saveAndRead();
+    expect(sent.items[1]).not.toHaveProperty('memory');
+  });
+
+  it('keeps a readable note, and leaves an answer of any other shape for the parse to judge', () => {
+    const raw = { data: { items: [{ name: 'a', memory: NOTE }, { name: 'b', memory: { bad: 1 } }, { name: 'c' }] } };
+    expect(withoutUnreadableNotes(raw)).toEqual({ data: { items: [{ name: 'a', memory: NOTE }, { name: 'b' }, { name: 'c' }] } });
+    expect(withoutUnreadableNotes({ data: { kind: 'unknown' } })).toEqual({ data: { kind: 'unknown' } });
+    expect(withoutUnreadableNotes(null)).toBeNull();
+  });
 });
