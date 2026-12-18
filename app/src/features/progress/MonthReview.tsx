@@ -28,6 +28,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { ShareMonthButton, ShareMonthSheet } from './ShareMonth';
 import { dismissLabel, hasReview, monthReview, reviewCopy, reviewLines, reviewTitle, topReviewMonth, type MonthReview } from './monthReview';
 import { useUnitPrefs } from '@/units/display';
 
@@ -109,15 +110,15 @@ function Lines({ review, units }: { review: MonthReview; units: Units }) {
 }
 
 /** Last month's review at the top of Progress, on days 1–7 of a new month, until dismissed. */
-export function MonthReviewTop({ db, today, startDate, units }: { db: Db; today: string; startDate: string | null; units: Units }) {
+export function MonthReviewTop({ db, today, startDate, units, onShare }: { db: Db; today: string; startDate: string | null; units: Units; onShare?: (month: string) => void }) {
   const month = topReviewMonth(today);
   const [dismissed, setDismissed] = useState<string | null>(null);
   // A month before the start date shows nothing: its days are out of range (shownDay), so it has no review
   if (!month || dismissed === month || isMonthReviewDismissed(month)) return null;
-  return <TopCard db={db} month={month} today={today} startDate={startDate} units={units} onDismiss={() => setDismissed(month)} />;
+  return <TopCard db={db} month={month} today={today} startDate={startDate} units={units} onDismiss={() => setDismissed(month)} onShare={onShare} />;
 }
 
-function TopCard({ db, month, today, startDate, units, onDismiss }: { db: Db; month: string; today: string; startDate: string | null; units: Units; onDismiss: () => void }) {
+function TopCard({ db, month, today, startDate, units, onDismiss, onShare }: { db: Db; month: string; today: string; startDate: string | null; units: Units; onDismiss: () => void; onShare?: (month: string) => void }) {
   const { t } = useTheme();
   const review = useMonthReview(db, month, today, startDate);
   if (!hasReview(review)) return null;
@@ -127,6 +128,8 @@ function TopCard({ db, month, today, startDate, units, onDismiss }: { db: Db; mo
         {reviewTitle(month)}
       </Text>
       <Lines review={review} units={units} />
+      <View style={styles.actions}>
+      {onShare ? <ShareMonthButton month={month} onPress={() => onShare(month)} /> : <View />}
       <Pressable
         testID="month-review-dismiss"
         accessibilityRole="button"
@@ -139,12 +142,13 @@ function TopCard({ db, month, today, startDate, units, onDismiss }: { db: Db; mo
       >
         <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{reviewCopy.dismiss}</Text>
       </Pressable>
+      </View>
     </View>
   );
 }
 
 /** "Month in review" under the consistency calendar, for the month it shows; opens to its lines. */
-export function MonthReviewRow({ db, month, today, startDate, units }: { db: Db; month: string; today: string; startDate: string | null; units: Units }) {
+export function MonthReviewRow({ db, month, today, startDate, units, onShare }: { db: Db; month: string; today: string; startDate: string | null; units: Units; onShare?: (month: string) => void }) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
   const review = useMonthReview(db, month, today, startDate);
@@ -163,13 +167,25 @@ export function MonthReviewRow({ db, month, today, startDate, units }: { db: Db;
         <Icon name={open ? 'expand_less' : 'expand_more'} size={24} color={t.muted} />
       </Pressable>
       {open ? <Lines review={review} units={units} /> : null}
+      {open && onShare ? <ShareMonthButton month={month} onPress={() => onShare(month)} /> : null}
     </View>
   );
+}
+
+/**
+ * The share sheet for a month, for the screen to render LAST (the sheet host covers the container it
+ * sits in: inside a card it would cover only the card; QA 2 on #910, as on #469 and #473).
+ */
+export function ShareMonthFor({ db, month, today, startDate, units, onClose }: { db: Db; month: string; today: string; startDate: string | null; units: Units; onClose: () => void }) {
+  const review = useMonthReview(db, month, today, startDate);
+  if (!hasReview(review)) return null;
+  return <ShareMonthSheet month={month} review={review} units={units} onClose={onClose} />;
 }
 
 const styles = StyleSheet.create({
   card: { borderRadius: radii.lg, padding: 16, gap: 10 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
   dismiss: { alignSelf: 'flex-end', minHeight: 48, minWidth: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
 });

@@ -81,7 +81,8 @@ export const reviewCopy = {
   bestsOne: '1 personal best: {names}',
   bests: '{n} personal bests: {names}',
   more: '{names} and {n} more',
-  trendFlat: 'Trend: no change',
+  // Calm either way (PM 2026-12-18): a flat month reads "about the same"
+  trendFlat: 'Trend: about the same',
   trend: 'Trend: {dir} {amount} {unit}',
 } as const;
 

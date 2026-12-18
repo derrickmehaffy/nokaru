@@ -326,11 +326,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       return true;
     },
 
-    /** The app's per-grant area check (its areas), run on every call before the tool's arguments are checked. */
+    /** The app's per-grant listing: a tool it says no to is left out of that grant's server altogether. */
     setListCheck(check: (tool: ToolDefinition, grant: AccessGrant) => boolean) {
       listed = check;
     },
 
+    /** The app's per-grant area check (its areas), run on every call before the tool's arguments are checked. */
     setAreaCheck(check: (tool: ToolDefinition, grant: AccessGrant) => AreaOff | null) {
       areaOff = check;
     },
