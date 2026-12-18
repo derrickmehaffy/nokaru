@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { REPO } from '../site';
 
-const updated = '2026-12-14';
+const updated = '2026-12-17';
 ---
 
 <Base
@@ -13,8 +13,8 @@ const updated = '2026-12-14';
   <article class="prose policy">
     <p class="label">Privacy</p>
     <h1>Privacy policy</h1>
-    <p class="muted">Last updated <time datetime={updated}>14 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
-    {/* This policy describes the app and server as of v1.7.0 (2026-12-03): the recovery hint (#493), total calories when no active calories are recorded (#551), logging sets by voice through the gym connector (#545, #562). Barcode lookup at Open Food Facts (#406, #412, #416) since 2026-12-03, live when a server turns it on. The Recipes connector area, read only (#627), since 2026-12-04, and its switch in the app (#645) from v1.8. Claude adding, editing and deleting your own recipes (#650), and those changes in Changes by Claude (#662), from v1.8. The setting that hides some food features (server #579, app #601), from v1.8. Water on the connector, read and log (server #578), with the server release after v1.8. The push-up surface on the connector (server #704, consent draft-F), always on from server #725, with no switch. Saving gym sessions to Health Connect (contract gym.md, #168; app #730), from the app release that ships it. One connector, with access set in the app (contract mcp-one-connector.md, #734; server #755, #765; consent draft-G), and more voice control (contract mcp-voice-control.md; server #780, app #792), from v1.9. Kept lifts from the lift library (contract gym.md "Kept lifts"; server #766; app #771, #787), from v1.9. */}
+    <p class="muted">Last updated <time datetime={updated}>17 December 2026</time>. Earlier versions are in the <a href={`${REPO}/commits/main/site/src/pages/privacy.astro`}>Git history</a>.</p>
+    {/* This policy describes the app and server as of v1.7.0 (2026-12-03): the recovery hint (#493), total calories when no active calories are recorded (#551), logging sets by voice through the gym connector (#545, #562). Barcode lookup at Open Food Facts (#406, #412, #416) since 2026-12-03, live when a server turns it on. The Recipes connector area, read only (#627), since 2026-12-04, and its switch in the app (#645) from v1.8. Claude adding, editing and deleting your own recipes (#650), and those changes in Changes by Claude (#662), from v1.8. The setting that hides some food features (server #579, app #601), from v1.8. Water on the connector, read and log (server #578), with the server release after v1.8. The push-up surface on the connector (server #704, consent draft-F), always on from server #725, with no switch. Saving gym sessions to Health Connect (contract gym.md, #168; app #730), from the app release that ships it. One connector, with access set in the app (contract mcp-one-connector.md, #734; server #755, #765; consent draft-G), and more voice control (contract mcp-voice-control.md; server #780, app #792), from v1.9. Kept lifts from the lift library (contract gym.md "Kept lifts"; server #766; app #771, #787), from v1.9. The web app at nokaru.app/web/ (contract web-session.md, #850; server #856), from the Pages deploy that ships it; wording approved by Security 2026-12-17. */}
 
     <section class="short" aria-labelledby="short">
       <h2 id="short">The short version</h2>
@@ -23,7 +23,7 @@ const updated = '2026-12-14';
         <li>The person who runs that server can see what is stored on it, to operate and support the service, and uses it for nothing else.</li>
         <li>To estimate a meal, the server sends the meal's text, or a photo you take, to Anthropic (Claude); for one of your own recipes, its title and ingredients. The app never contacts Anthropic itself.</li>
         <li>If you connect Claude to your account, it can read your own entries, and, only if you turn it on in the app, log or change some of them. You can see each change in the app and undo it. It's off until you connect it, and you can disconnect at any time.</li>
-        <li>No ads, no trackers, no analytics, and nothing is sold. This website sets no cookies.</li>
+        <li>No ads, no trackers, no analytics, and nothing is sold. These pages set no cookies; signing in to the web app uses a session cookie (see <a href="#web-app">The web app</a>).</li>
         <li>Your server keeps a record of each signed-in session: the device, and when you signed in and were last active. It doesn't store your IP address with it.</li>
         <li>You can delete entries in the app, and delete your whole account and everything you logged at any time (Settings › Delete account).</li>
       </ul>
@@ -261,9 +261,24 @@ const updated = '2026-12-14';
 
     <h2 id="website">This website</h2>
     <p>
-      This site is a set of static pages served by GitHub Pages. It sets no cookies, runs no
-      analytics and loads no third-party scripts or fonts. GitHub may keep standard server logs,
+      This site is a set of static pages served by GitHub Pages. The pages set no cookies, run no
+      analytics and load no third-party scripts or fonts. GitHub may keep standard server logs,
       including IP addresses, to run and secure the service.
+    </p>
+
+    <h2 id="web-app">The web app</h2>
+    <p>
+      If you use the web app at nokaru.app/web/, it works with the same server and the same entries
+      as the phone app. Your session is a cookie on Nokaru's server address that the page's scripts
+      can't read. It ends when you sign out, when you remove it from the phone app's list of
+      signed-in sessions, after 12 hours without use, or after 7 days at most. If you use two-step
+      sign-in, a second cookie holds the sign-in step for up to 10 minutes. While you log a gym
+      session there, it's kept in that browser until you end or discard it. Signing out clears
+      everything the web app kept in that browser; if a gym session is still open, it asks first,
+      and keeps it only if you choose to. Training plans you build there are stored on Nokaru's
+      server with your other entries. Some things are done only in the phone app: Health Connect,
+      your name and password, email and two-step settings, your signed-in sessions, deleting your
+      account, clearing your food answers, and Claude access.
     </p>
 
     <h2 id="deletion">Deleting your data</h2>

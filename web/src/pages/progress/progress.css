@@ -1,0 +1,69 @@
+/* Progress: weight, nutrition by week, steps, gym and strength, muscles, body. */
+.weight-hero {
+  display: grid;
+  gap: 16px 32px;
+  margin-bottom: 16px;
+}
+@media (min-width: 1024px) {
+  .weight-hero {
+    grid-template-columns: minmax(220px, auto) 1fr;
+    align-items: end;
+  }
+}
+.hero-unit {
+  font-family: var(--font-body);
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 6px;
+}
+.chart-summary {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+.chart-title {
+  margin: 0 0 6px;
+}
+.two-charts {
+  display: grid;
+  gap: 24px;
+}
+@media (min-width: 900px) {
+  .two-charts {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.stat-row.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lift-pick {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.lift-table {
+  margin-top: 20px;
+}
+.link-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 40px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+.link-btn[aria-pressed='true'] {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+.note-line {
+  margin: 10px 0 0;
+}

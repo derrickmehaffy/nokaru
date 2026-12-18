@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
-import { LATEST_RELEASE, OBTAINIUM, RELEASES, REPO } from '../site';
+import { LATEST_RELEASE, OBTAINIUM, RELEASES, REPO, WEB_APP } from '../site';
 
 // The trend illustration: noisy daily points with a smooth line through them. Made-up numbers,
 // drawn on a 0–600 × 0–200 box; nothing here is anyone's real data.
@@ -16,21 +16,22 @@ const trend = points
 ---
 
 <Base
-  title="Nokaru: a calm health tracker for Android"
-  description="Log food in a sentence or one tap. Watch the trend, not the daily number. Follow a beginner gym plan. Your data stays on your own server."
+  title="Nokaru: a calm health tracker for Android and the web"
+  description="Log food in a sentence or one tap. Watch the trend, not the daily number. Follow a gym plan, add lifts from a library, and ask Claude about your week. Your data stays on your own server."
   path="/"
 >
-  {/* PM: features below follow the design spec. Health Connect sync and the in-app updater are specified but not yet merged on main (2026-11-28); the Claude connector ships with v1.2.0; check this copy as each one ships. */}
+  {/* Copy checked against main and the web/app branch on 2026-12-17: CHANGELOG 1.9.0 and 1.9.1, the lift library and kept lifts (gym.md), one connector and voice (mcp-one-connector.md, mcp-voice-control.md), Health Connect writes (gym.md), and the web app (web/README.md, web/docs/server-proposal.md §1). Screenshots in /shots/ are of the web app with a synthetic account. */}
   <section class="hero wrap" aria-labelledby="hero-title">
-    <p class="label">Android · foldables first</p>
+    <p class="label">Android · foldables first · and in your browser</p>
     <h1 id="hero-title">A calm health tracker that stays out of your way.</h1>
     <p class="lede">
-      Nokaru keeps food, weight, steps and a beginner gym plan in one quiet place. Logging takes a
-      sentence or a tap. Your data lives on a server you choose, and Claude can read it when you ask
-      it to.
+      Nokaru keeps food, weight, steps and the gym in one quiet place, on your phone and in your
+      browser. Logging takes a sentence or a tap. Your data lives on a server you choose, and Claude
+      can read it when you ask it to.
     </p>
     <div class="actions">
       <a class="button" href="#get"><Icon name="download" size={20} />Get the app</a>
+      <a class="button secondary" href={WEB_APP}><Icon name="arrow_forward" size={20} />Open the web app</a>
       <a class="button secondary" href={REPO}><Icon name="code" size={20} />Source code</a>
     </div>
   </section>
@@ -45,7 +46,7 @@ const trend = points
       </p>
       <ul class="ticks">
         <li>Photograph a plate for an estimate you review before saving, or a nutrition label for exact numbers.</li>
-        <li>Re-log a usual meal or a saved recipe in one tap, with undo.</li>
+        <li>Re-log a usual meal, a recent one or a recipe in one tap, with undo.</li>
         <li>Works offline. Nothing waits on the network.</li>
       </ul>
     </div>
@@ -95,91 +96,231 @@ const trend = points
   <section class="feature wrap" aria-labelledby="f-gym">
     <div class="copy">
       <p class="label"><Icon name="fitness_center" size={18} /> Gym</p>
-      <h2 id="f-gym">A beginner gym plan, shown honestly.</h2>
+      <h2 id="f-gym">A gym plan, one set at a time.</h2>
       <p>
-        Three strength days a week on machines, about 50 minutes each, with an optional easy walk in
-        between. Today says what's next. The logger fills in last time's weights, and suggests a
-        small step up only when every set felt manageable.
+        Nokaru's built-in plan is three strength days a week on machines, about 50 minutes each.
+        Today says what's next. The gym day fills in last time's weights, adds a lighter warm-up
+        where a lift uses one, and suggests a small step up only when every set felt manageable.
       </p>
-      <p>
-        A "lighter week" button is always there. Your daily steps come in from Health Connect on
-        their own, with no typing.
-      </p>
+      <ul class="ticks">
+        <li>Add sets past the plan's number, up to 10 a lift, or mix variants within a lift with <strong>Done as</strong>. Each variant remembers its own weights.</li>
+        <li>Swap a lift, do it later, or skip it today. A lighter week is always there if you want it.</li>
+        <li>Every lift says what its weight means: per dumbbell, with the bar, the stack, plates only or with the sled.</li>
+      </ul>
     </div>
-    <figure class="art" aria-label="Example week: strength on Monday, Wednesday and Friday, an optional walk on Tuesday and Thursday, and rest at the weekend.">
-      <ol class="week">
-        <li class="on"><span>Mon</span>Strength</li>
-        <li class="opt"><span>Tue</span>Walk</li>
-        <li class="on"><span>Wed</span>Strength</li>
-        <li class="opt"><span>Thu</span>Walk</li>
-        <li class="on"><span>Fri</span>Strength</li>
-        <li><span>Sat</span>Rest</li>
-        <li><span>Sun</span>Rest</li>
-      </ol>
+    <figure class="art">
+      <img
+        class="shot"
+        src="/shots/web-workout.webp"
+        width="1200"
+        height="750"
+        loading="lazy"
+        decoding="async"
+        alt="The gym day in the Nokaru web app: seated row is the current lift, with two warm-up sets and two working sets at 27.5 kg, each with a Done as choice, weight, reps and a Done button."
+      />
     </figure>
   </section>
 
-  <section class="feature wrap flip" aria-labelledby="f-server">
+  <section class="feature wrap flip" aria-labelledby="f-library">
     <div class="copy">
-      <p class="label"><Icon name="dns" size={18} /> Your data</p>
+      <p class="label"><Icon name="fitness_center" size={18} /> Lift library</p>
+      <h2 id="f-library">Add the lifts you want.</h2>
+      <p>
+        The lift library has 124 lifts across legs, glutes and hips, chest, back, shoulders, arms and
+        core. Each one says how to do it, the mistake to watch for, and whether your gym has the
+        equipment.
+      </p>
+      <p>
+        Add a lift in the middle of a workout, or keep it so it comes into every session after the
+        plan's lifts. Lifts that need a check first, like a barbell lift in a rack, ask about it
+        before you can pick them.
+      </p>
+    </div>
+    <figure class="art">
+      <img
+        class="shot"
+        src="/shots/web-library.webp"
+        width="1200"
+        height="750"
+        loading="lazy"
+        decoding="async"
+        alt="The lift library in the Nokaru web app: a searchable table of 124 lifts with body area, equipment, whether the gym can do each one, and a Keep button."
+      />
+    </figure>
+  </section>
+
+  <section class="feature wrap" aria-labelledby="f-recipes">
+    <div class="copy">
+      <p class="label"><Icon name="edit_note" size={18} /> Recipes</p>
+      <h2 id="f-recipes">Recipes that fit your day.</h2>
+      <p>
+        Browse about 175 breakfasts, lunches, dinners, snacks and meal-prep recipes. Filter by time,
+        calories or protein, or sort by what fits what's left today.
+      </p>
+      <ul class="ticks">
+        <li>Write your own, or import one from a photo of a printed recipe or a link. You check everything before it's saved.</li>
+        <li>Cooking for 1 or 2? The recipe page scales the amounts.</li>
+        <li>Tap <strong>I made this</strong> to log a serving with the recipe's numbers.</li>
+      </ul>
+    </div>
+    <figure class="art">
+      <img
+        class="shot"
+        src="/shots/web-recipe.webp"
+        width="1200"
+        height="750"
+        loading="lazy"
+        decoding="async"
+        alt="A recipe page in the Nokaru web app: crispy sesame tofu and edamame rice bowls, 600 kcal and 46 g protein a serving, with ingredients, steps and an I made this button."
+      />
+    </figure>
+  </section>
+
+  <section class="feature wrap flip" aria-labelledby="f-health">
+    <div class="copy">
+      <p class="label"><Icon name="show_chart" size={18} /> Health Connect</p>
+      <h2 id="f-health">Numbers from your watch and scale, with no typing.</h2>
+      <p>
+        On Android, Nokaru reads from Health Connect only what you allow: your daily steps, weigh-ins
+        from a smart scale, your nights from a watch, heart rate during gym sets, and walks, runs and
+        rides other apps recorded.
+      </p>
+      <p>
+        Turn on <strong>Save gym sessions to Health Connect</strong> and each finished session goes
+        back as strength training, with its start and end time only, so your other health apps see it.
+      </p>
+    </div>
+    <figure class="art" aria-label="Diagram: steps, weigh-ins, sleep, heart rate and workouts come into Nokaru from Health Connect; finished gym sessions go back out, if you turn that on.">
+      <div class="flow">
+        <div class="node"><Icon name="show_chart" size={22} />Health Connect</div>
+        <div class="link" aria-hidden="true"><span>steps, weigh-ins, sleep, heart rate, workouts</span></div>
+        <div class="node hi"><Icon name="android" size={22} />Nokaru app</div>
+        <div class="link" aria-hidden="true"><span>finished gym sessions, if you turn it on</span></div>
+        <div class="node"><Icon name="show_chart" size={22} />Health Connect</div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="feature wrap" aria-labelledby="f-server">
+    <div class="copy">
+      <p class="label"><Icon name="dns" size={18} /> Claude and voice</p>
       <h2 id="f-server">Your own server, and Claude when you want it.</h2>
       <p>
         Nokaru talks to a <a href="/open-source/#self-host">Strapi server</a> you choose. Each person
         sees only their own entries. There are no ads, no trackers and no third-party analytics.
       </p>
       <p>
-        Connect Claude to your account through a per-user connector (MCP), available now. It's
-        read-only unless you allow it to log or change some entries (meals, weigh-ins, days off). Ask how your week went, and it
-        reads your own entries to answer. You can disconnect it
-        any time in Settings › Claude. <a href={`${REPO}/blob/main/docs/mcp-connect.md`}>How to
-        connect Claude</a>.
+        Connect Claude to your account through one connector (MCP). What it can see and change is
+        yours to set in the app, under Settings › Claude access: off, read or change, one area at a
+        time, any time, with no reconnecting. It starts able to read most areas and change nothing, and numbers
+        from Health Connect stay off until you turn them on. <a href={`${REPO}/blob/main/docs/mcp-connect.md`}>How
+        to connect Claude</a>.
+      </p>
+      <p>
+        At the gym, with Gym set to change, you can talk to Claude instead of tapping: log a set,
+        start or end a workout, skip a lift, change the next weight or add a lift from the library.
+        Ending a workout and skipping a lift are confirmed first, and the phone applies each change where you can see it.
       </p>
       <p><a href="/privacy/">Read the privacy policy</a></p>
     </div>
-    <figure class="art" aria-label="Diagram: the app syncs with your server, and Claude reads from the same server, read-only unless you allow it to log or change some entries.">
+    <figure class="art" aria-label="Diagram: the app syncs with your server, and Claude reads from the same server, only in the areas you allow, and changes only what you allow.">
       <div class="flow">
-        <div class="node"><Icon name="android" size={22} />Nokaru app</div>
+        <div class="node"><Icon name="android" size={22} />Nokaru app and web app</div>
         <div class="link" aria-hidden="true"><span>sync</span></div>
         <div class="node hi"><Icon name="dns" size={22} />Your server</div>
-        <div class="link" aria-hidden="true"><span>read, or what you allow</span></div>
+        <div class="link" aria-hidden="true"><span>only the areas you allow</span></div>
         <div class="node"><Icon name="shield_lock" size={22} />Claude (MCP)</div>
       </div>
     </figure>
   </section>
 
-  {/* What's new in 1.6, from merged PRs (each checked against main, 2026-12-02); 1.5's highlights below it. User-facing items only. */}
+  <section id="web" class="web wrap" aria-labelledby="web-title">
+    <div class="web-head">
+      <div>
+        <p class="label"><Icon name="arrow_forward" size={18} /> Web app</p>
+        <h2 id="web-title">Nokaru in your browser.</h2>
+        <p>
+          Sign in with your Nokaru account at <a href={WEB_APP}>nokaru.app/web</a> and use it on a
+          laptop, a tablet or a phone. It works with the same server and the same entries as the app:
+          Today, your food log and usuals, recipes, the gym day and the lift library, history and
+          progress, and your settings. Health Connect stays on the phone.
+        </p>
+      </div>
+      <a class="button" href={WEB_APP}><Icon name="arrow_forward" size={20} />Open the web app</a>
+    </div>
+    <div class="gallery">
+      <figure class="wide">
+        <img
+          class="shot"
+          src="/shots/web-today-desktop.webp"
+          width="1200"
+          height="750"
+          loading="lazy"
+          decoding="async"
+          alt="Today in the Nokaru web app on a desktop: 857 kcal left of a 1,650 kcal target, protein, meals by slot, water, steps and a weight trend of 72.4 kg."
+        />
+        <figcaption>Today on a desktop.</figcaption>
+      </figure>
+      <figure class="phone">
+        <img
+          class="shot"
+          src="/shots/web-today-phone.webp"
+          width="600"
+          height="1298"
+          loading="lazy"
+          decoding="async"
+          alt="Today in the Nokaru web app on a phone: calories left, protein, meals, and tabs for Today, Food, Move, Progress and Settings."
+        />
+        <figcaption>And on a phone.</figcaption>
+      </figure>
+      <figure>
+        <img
+          class="shot"
+          src="/shots/web-progress.webp"
+          width="1200"
+          height="750"
+          loading="lazy"
+          decoding="async"
+          alt="Progress in the Nokaru web app: the weight trend over 4 weeks with weigh-ins and a goal line, and calories and protein by week."
+        />
+        <figcaption>Progress over 4 weeks, 12 weeks or all time.</figcaption>
+      </figure>
+    </div>
+    <p class="muted">Screenshots use a made-up account.</p>
+  </section>
+
+  {/* What's new in 1.9, from CHANGELOG.md's 1.9.0 and 1.9.1 sections (the PM's); 1.8's highlights below it. User-facing items only. */}
   <section id="whats-new" class="news wrap" aria-labelledby="news-title">
-    <h2 id="news-title">What's new in 1.6</h2>
-    <p>More from the gym day: warm-ups, a weight for every set, repeat a session or fix one you saved. Import recipes from a photo or a link, and track your body, sleep and GPS distance.</p>
+    <h2 id="news-title">What's new in 1.9</h2>
+    <p>The lift library comes to the gym day, Claude gets one connector you set up in the app, and voice can run more of a workout.</p>
     <div class="news-cols">
       <div>
-        <h3><Icon name="fitness_center" size={20} /> Gym and workouts</h3>
+        <h3><Icon name="fitness_center" size={20} /> Gym and the lift library</h3>
         <ul class="ticks">
-          <li><strong>Warm-up sets.</strong> A lighter warm-up before the first lift and the lifts that use one, and a second when the weight allows. Warm-ups don't count toward progress or records. Turn them off in Settings › Gym › Warm-up sets.</li>
-          <li><strong>A weight for each set,</strong> warm-ups included. Change one set, or use it for the sets after it.</li>
-          <li><strong>Do this again.</strong> Repeat a saved gym session from its review, with your next suggested weights or the same as last time. A repeat doesn't move your plan on.</li>
-          <li><strong>Edit sets.</strong> Fix the weights, reps and sets of a session you already saved.</li>
-          <li><strong>How hard was it?</strong> Rate a session or workout from Easy to Very hard, if you like. Progress shows your effort week by week.</li>
-          <li><strong>This week's sets</strong> per muscle on Progress, counted from the working sets you've done since Monday.</li>
-          <li><strong>Track distance with GPS</strong> on a walk, run, ride or hike, turned on per type of workout. Only the total distance is saved.</li>
+          <li><strong>Add a lift</strong> from the library during a workout. Keep one and it comes into every session; see them in Settings › Gym › Added lifts.</li>
+          <li><strong>Done as.</strong> Do one set of seated leg curl and the next lying. Each variant remembers its own weights.</li>
+          <li><strong>Bench press</strong> is a swap for chest press. Picking it asks about rack safeties first.</li>
+          <li><strong>Dumbbell weights mean one dumbbell.</strong> On lifts with two dumbbells, log the weight of one. Earlier sets logged as the total are halved once to match. Open the app and let it sync before you update to 1.9.1.</li>
+          <li><strong>Extra sets</strong> past the plan's number, up to 10 a lift.</li>
+          <li><strong>Gym sessions to Health Connect,</strong> if you turn it on, so other health apps see them.</li>
+          <li>Sessions are named by plan day and week, and Move lists recent workouts of every kind, each with a summary.</li>
         </ul>
       </div>
       <div>
-        <h3><Icon name="show_chart" size={20} /> Food, body and sleep</h3>
+        <h3><Icon name="shield_lock" size={20} /> Claude, voice and the rest</h3>
         <ul class="ticks">
-          <li><strong>Import a recipe</strong> on the Recipes tab: photograph a printed recipe or paste a link to a recipe page. You check everything before saving it to My recipes, and the photo and the link aren't kept.</li>
-          <li><strong>Body measurements.</strong> Measure your waist, and hips, chest, arm or thigh if you like, from the Body card on Progress. The weekly check-in notes a waist change over 4 weeks.</li>
-          <li><strong>Progress photos,</strong> if you turn them on: taken in Nokaru's own camera view or picked from your gallery, kept only on your phone, never uploaded or shown to Claude.</li>
-          <li><strong>Weight from your scale.</strong> Weigh-ins your smart scale saves to Health Connect come in on their own. A reading far from your trend asks "Is this you?" first.</li>
-          <li><strong>Sleep from your watch.</strong> Your nights from Health Connect, in the weekly check-in. No scores.</li>
+          <li><strong>One connector.</strong> Set what Claude can see and change in Settings › Claude access, one area at a time, with no reconnecting. If you connected the separate gym connector, it stops on 14 January 2027; the one connector does what it did.</li>
+          <li><strong>More by voice:</strong> start or end a workout, skip a lift, change the next weight or add a lift. Voice says the variant you're on, and never changes a set you already logged on the phone.</li>
+          <li><strong>Cooking for 1 or 2</strong> on the recipe page.</li>
+          <li><strong>Log a weigh-in</strong> from today's weight chip.</li>
+          <li>Settings in sections, Progress as tabs on the cover screen, and setup and sign-in say what's missing.</li>
         </ul>
       </div>
     </div>
-    <p class="muted">Also fixed: the widget keeps its action on the first tap after an update, and buttons at the bottom of the cover screen stay above the navigation bar.</p>
-    <h3 class="news-earlier">Also new in 1.5</h3>
+    <h3 class="news-earlier">Also new in 1.8</h3>
     <ul class="ticks">
-      <li><strong>Food:</strong> say a meal, log from a receipt, log a meal or a whole day again, fill what's left today, write your own recipes, and a quick-log widget.</li>
-      <li><strong>Gym and progress:</strong> plates for plate-loaded machines, gym heart rate per set, a This month calendar, and an estimated 1RM line on lift charts.</li>
+      <li><strong>Food:</strong> a recipe library of about 175 recipes with search, filters and sort, logging a recipe from a compact bar, and recent meals in the meal box.</li>
+      <li><strong>Gym and Move:</strong> the muscles you trained on a body figure, music buttons on gym screens, "Log as planned" from the rest notification, a desk break on Move, and a month in review on Progress.</li>
     </ul>
   </section>
 
@@ -188,12 +329,12 @@ const trend = points
     <p>
       Nokaru is an Android app installed straight from GitHub (sideloaded), not from the Play Store.
       It needs Android 8.0 or later and is designed for the Galaxy Z Fold, but works on any phone.
+      On a computer, <a href={WEB_APP}>open the web app</a> instead.
     </p>
     <div class="actions">
       <a class="button" href={LATEST_RELEASE}><Icon name="download" size={20} />Download the latest APK</a>
       <a class="button secondary" href={RELEASES}>All releases</a>
     </div>
-    {/* PM: no GitHub Release exists yet (2026-11-28), so /releases/latest shows an empty page until the first tagged build. */}
 
     <div class="steps">
       <div>
@@ -289,7 +430,102 @@ const trend = points
 
   .card,
   .chart,
-  .week,
+  .flow {
+    background: var(--surface);
+    border-radius: var(--r-lg);
+  }
+
+  .card {
+    padding: 1.25rem;
+  }
+
+  .input {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    background: var(--surface2);
+    border-radius: var(--r-md);
+    padding: 0.75rem 0.75rem 0.75rem 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .send {
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+    flex: none;
+  }
+
+  .rows {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1rem;
+  }
+
+  .rows li,
+  .total {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 0.5rem;
+  }
+
+  .rows li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .num {
+    font-family: var(--font-head);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .total {
+    margin: 0;
+    align-items: baseline;
+    border-top: 1px solid var(--accent-line);
+    padding-top: 0.75rem;
+  }
+
+  .big {
+    font-size: 1.75rem;
+    color: var(--accent);
+  }
+
+  .big small {
+    font-size: 45%;
+    color: var(--muted);
+  }
+
+  .chart {
+    display: block;
+    width: 100%;
+    height: auto;
+    padding: 0.5rem;
+  }
+
+  .grid line {
+    stroke: var(--track);
+    stroke-width: 1;
+  }
+
+  .dot {
+    fill: var(--muted);
+    opacity: 0.55;
+  }
+
+  .trend {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   .flow {
     background: var(--surface);
     border-radius: var(--r-lg);
@@ -481,6 +717,104 @@ const trend = points
     transform: translateY(-50%);
     font-size: 0.8125rem;
     color: var(--muted);
+  }
+
+  .shot {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .web {
+    padding-block: clamp(2.5rem, 6vw, 4.5rem);
+    border-top: 1px solid var(--border);
+    scroll-margin-top: 1rem;
+  }
+
+  .web-head {
+    display: grid;
+    gap: 1.5rem;
+    align-items: end;
+  }
+
+  .web-head p {
+    max-width: 62ch;
+  }
+
+  .web-head .button {
+    justify-self: start;
+  }
+
+  @media (min-width: 760px) {
+    .web-head {
+      grid-template-columns: 1fr auto;
+      gap: 4rem;
+    }
+
+    .web-head .button {
+      margin-bottom: 1em;
+    }
+  }
+
+  .gallery {
+    display: grid;
+    gap: 1.5rem;
+    margin-top: 2rem;
+  }
+
+  .gallery figure {
+    margin: 0;
+  }
+
+  .gallery figcaption {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .gallery .phone {
+    max-width: 260px;
+  }
+
+  @media (min-width: 760px) {
+    .gallery {
+      grid-template-columns: 3fr 1fr;
+      align-items: start;
+    }
+
+    .gallery .phone {
+      max-width: none;
+    }
+
+    .gallery figure:nth-child(n + 3) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (min-width: 1000px) {
+    .gallery {
+      grid-template-columns: repeat(8, 1fr);
+    }
+
+    .gallery .wide {
+      grid-column: span 6;
+    }
+
+    .gallery .phone {
+      grid-column: span 2;
+    }
+
+    .gallery figure:nth-child(n + 3) {
+      grid-column: 1 / span 6;
+    }
+  }
+
+  .web > .muted {
+    margin: 1.5rem 0 0;
+    font-size: 0.875rem;
   }
 
   .news {
