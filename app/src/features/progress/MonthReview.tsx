@@ -28,6 +28,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { useShowBothUnits } from '@/features/preferences/prefs';
 import { ShareMonthButton, ShareMonthSheet } from './ShareMonth';
 import { dismissLabel, hasReview, monthReview, reviewCopy, reviewLines, reviewTitle, topReviewMonth, type MonthReview } from './monthReview';
 
@@ -95,9 +96,10 @@ export function useMonthReview(db: Db, month: string, today: string, startDate: 
 /** The review's lines: one row each, words first, icon as decoration. */
 function Lines({ review, units }: { review: MonthReview; units: Units }) {
   const { t } = useTheme();
+  const showBoth = useShowBothUnits();
   return (
     <View style={{ gap: 4 }}>
-      {reviewLines(review, units, nameOf).map((line) => (
+      {reviewLines(review, units, nameOf, showBoth).map((line) => (
         <View key={line.id} testID={`month-review-${line.id}`} accessible accessibilityLabel={line.text} style={styles.line}>
           <Icon name={line.icon} size={20} color={line.id === 'bests' ? t.gold : t.muted} />
           <Text style={[body, { color: t.text, flex: 1 }]}>{line.text}</Text>

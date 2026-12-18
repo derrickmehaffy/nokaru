@@ -117,6 +117,14 @@ describe('the month card', () => {
     expect(withTrend.find((l) => l.id === 'trend')!.text).toMatch(/^Trend: down 1\.4 kg$/);
   });
 
+  it("the trend follows the user's units and Show both, and reads calmly up or flat (PM 2026-12-18)", () => {
+    const trend = (r: MonthReview, units: 'metric' | 'imperial', showBoth: boolean) => shareLines(r, units, true, showBoth).find((l) => l.id === 'trend')!.text;
+    expect(trend(REVIEW, 'imperial', true)).toBe('Trend: down 3.1 lb (1.4 kg)');
+    expect(trend(REVIEW, 'metric', true)).toBe('Trend: down 1.4 kg (3.1 lb)');
+    expect(trend({ ...REVIEW, trendChangeKg: 0.8 }, 'metric', false)).toBe('Trend: up 0.8 kg');
+    expect(trend({ ...REVIEW, trendChangeKg: 0.02 }, 'imperial', true)).toBe('Trend: about the same');
+  });
+
   const wrap = (node: React.ReactElement) => (
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
       <ThemeProvider>

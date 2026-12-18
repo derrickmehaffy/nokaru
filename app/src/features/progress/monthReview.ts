@@ -9,7 +9,7 @@
  * A record, never a score: no streaks, no "best month", no comparison with other months, and no
  * most-logged meals (decided 2026-12-03). A part with nothing in it is left out, never "0 workouts".
  */
-import { formatWeight, type Units } from '@nokaru/shared';
+import { formatMeasure, formatWeight, type Units } from '@nokaru/shared';
 
 /** The trend needs this many weigh-ins in the month before its change is shown (as Progress's hero). */
 export const REVIEW_MIN_WEIGH_INS = 3;
@@ -80,8 +80,9 @@ export const reviewCopy = {
   bestsOne: '1 personal best: {names}',
   bests: '{n} personal bests: {names}',
   more: '{names} and {n} more',
-  trendFlat: 'Trend: no change',
-  trend: 'Trend: {dir} {amount} {unit}',
+  // Calm either way (PM 2026-12-18): a flat month reads "about the same"
+  trendFlat: 'Trend: about the same',
+  trend: 'Trend: {dir} {amount}',
 } as const;
 
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k]));
@@ -96,7 +97,7 @@ function nameList(ids: readonly string[], nameOf: (id: string) => string): strin
 export type ReviewLine = { id: 'workouts' | 'bests' | 'trend'; icon: string; text: string };
 
 /** The review's lines in order, in plain words. Each is also its own TalkBack label. */
-export function reviewLines(r: MonthReview, units: Units, nameOf: (id: string) => string): ReviewLine[] {
+export function reviewLines(r: MonthReview, units: Units, nameOf: (id: string) => string, showBoth = false): ReviewLine[] {
   const lines: ReviewLine[] = [];
   if (r.workoutDays != null) {
     lines.push({ id: 'workouts', icon: 'fitness_center', text: r.workoutDays === 1 ? reviewCopy.workoutsOne : fill(reviewCopy.workouts, { n: r.workoutDays }) });
@@ -106,12 +107,14 @@ export function reviewLines(r: MonthReview, units: Units, nameOf: (id: string) =
     lines.push({ id: 'bests', icon: 'emoji_events', text: r.bests.count === 1 ? fill(reviewCopy.bestsOne, { names }) : fill(reviewCopy.bests, { n: r.bests.count, names }) });
   }
   if (r.trendChangeKg != null) {
-    const amount = formatWeight(Math.abs(r.trendChangeKg), units).replace(/ (lb|kg)$/, '');
-    const flat = Number(amount) === 0;
+    // The change in the user's system, with the other in brackets under Show both (preferences.md §3):
+    // a change over the month, never a weigh-in or a body weight
+    const flat = Number(formatWeight(Math.abs(r.trendChangeKg), units).replace(/ (lb|kg)$/, '')) === 0;
+    const amount = formatMeasure('bodyWeight', Math.abs(r.trendChangeKg), { units, showBoth });
     lines.push({
       id: 'trend',
       icon: flat ? 'trending_flat' : r.trendChangeKg < 0 ? 'trending_down' : 'trending_up',
-      text: flat ? reviewCopy.trendFlat : fill(reviewCopy.trend, { dir: r.trendChangeKg < 0 ? 'down' : 'up', amount, unit: units === 'imperial' ? 'lb' : 'kg' }),
+      text: flat ? reviewCopy.trendFlat : fill(reviewCopy.trend, { dir: r.trendChangeKg < 0 ? 'down' : 'up', amount }),
     });
   }
   return lines;

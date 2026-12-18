@@ -98,7 +98,7 @@ describe('reviewLines', () => {
       '5 personal bests: Leg press, Seated row, Chest press and 1 more',
     );
     expect(reviewLines({ ...NONE, trendChangeKg: 0.9 }, 'imperial', nameOf)[0]).toEqual({ id: 'trend', icon: 'trending_up', text: 'Trend: up 2.0 lb' });
-    expect(reviewLines({ ...NONE, trendChangeKg: 0.01 }, 'metric', nameOf)[0]).toEqual({ id: 'trend', icon: 'trending_flat', text: 'Trend: no change' });
+    expect(reviewLines({ ...NONE, trendChangeKg: 0.01 }, 'metric', nameOf)[0]).toEqual({ id: 'trend', icon: 'trending_flat', text: 'Trend: about the same' });
   });
 });
 

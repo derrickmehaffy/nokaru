@@ -15,6 +15,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Units } from '@nokaru/shared';
 
 import { SwitchRow } from '@/features/gyms/ui';
+import { useShowBothUnits } from '@/features/preferences/prefs';
 import { liftName } from '@/features/gym/library';
 import { shareCard } from '@/features/share/shareCard';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -40,19 +41,19 @@ export const shareCopy = {
 const fill = (s: string, month: string) => s.replace('{month}', monthName(month));
 
 /** The lines on the image: workouts and bests always, the trend's change only when chosen. */
-export function shareLines(review: MonthReview, units: Units, withTrend: boolean) {
-  return reviewLines(review, units, liftName).filter((l) => l.id !== 'trend' || withTrend);
+export function shareLines(review: MonthReview, units: Units, withTrend: boolean, showBoth = false) {
+  return reviewLines(review, units, liftName, showBoth).filter((l) => l.id !== 'trend' || withTrend);
 }
 
 /** The captured card: fixed size and colours, the dark palette whatever the theme. */
-export function MonthShareCard({ month, review, units, withTrend }: { month: string; review: MonthReview; units: Units; withTrend: boolean }) {
+export function MonthShareCard({ month, review, units, withTrend, showBoth = false }: { month: string; review: MonthReview; units: Units; withTrend: boolean; showBoth?: boolean }) {
   const t = tokens.dark;
   return (
     <View testID="share-card" style={[styles.card, { backgroundColor: t.bg }]}>
       <Text allowFontScaling={false} style={[styles.title, { color: t.text }]}>
         {reviewTitle(month)}
       </Text>
-      {shareLines(review, units, withTrend).map((l) => (
+      {shareLines(review, units, withTrend, showBoth).map((l) => (
         <View key={l.id} testID={`share-card-${l.id}`} style={styles.line}>
           <Icon name={l.icon} size={22} color={l.id === 'bests' ? t.gold : t.muted} />
           <Text allowFontScaling={false} style={[styles.lineText, { color: t.text }]}>
@@ -80,6 +81,8 @@ export function ShareMonthButton({ month, onPress }: { month: string; onPress: (
 export function ShareMonthSheet({ month, review, units, onClose }: { month: string; review: MonthReview; units: Units; onClose: () => void }) {
   const { t } = useTheme();
   const card = useRef<ComponentRef<typeof View>>(null);
+  // The trend's units follow the user's Show both, as on screen
+  const showBoth = useShowBothUnits();
   // Off each time the sheet opens: never remembered
   const [withTrend, setWithTrend] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -97,7 +100,7 @@ export function ShareMonthSheet({ month, review, units, onClose }: { month: stri
       <View style={{ gap: 12 }}>
         {/* collapsable={false}: Android keeps the view, so it can be captured */}
         <View ref={card} collapsable={false} style={{ alignSelf: 'center' }}>
-          <MonthShareCard month={month} review={review} units={units} withTrend={withTrend} />
+          <MonthShareCard month={month} review={review} units={units} withTrend={withTrend} showBoth={showBoth} />
         </View>
         {hasTrend ? <SwitchRow testID="share-trend" title={shareCopy.trend} sub={shareCopy.trendSub} on={withTrend} onChange={setWithTrend} /> : null}
         {failed ? (
