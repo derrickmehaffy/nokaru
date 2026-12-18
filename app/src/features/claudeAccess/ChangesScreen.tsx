@@ -8,7 +8,8 @@ import { handleForbidden, refreshAuth } from '@/auth/state';
 import { now } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useDb } from '@/data/DbProvider';
-import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { dayOffs, mealEntries, savedMeals, weightEntries } from '@/data/schema';
+import { myFoods } from '@/features/foods/schema';
 import { syncAll } from '@/data/sync';
 import { loadRung, rungAt } from '@/features/gym/pushupLadder';
 import { userRecipes } from '@/features/recipes/mine/schema';
@@ -48,6 +49,15 @@ export const changesCopy = {
   update_past_set: 'Edited a set in a past workout',
   remove_past_set: 'Removed a set from a past workout',
   past_set_other: 'Changed a past workout',
+  // App copy, new for sign-off: usuals and My foods changed by Claude (mcp-food-tools.md §5)
+  save_usual: 'Saved a usual',
+  update_usual: 'Edited a usual',
+  delete_usual: 'Deleted a saved meal',
+  log_usual: 'Logged a saved meal',
+  create_food: 'Added to My foods',
+  update_food: 'Edited a food in My foods',
+  delete_food: 'Deleted a food from My foods',
+  log_food: 'Logged a food from My foods',
   pastSetN: 'set {n}',
   pastSetWarmup: 'warm-up',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
@@ -88,6 +98,15 @@ export const changesCopy = {
   confirm_add_past_set: 'Remove the set Claude added?',
   confirm_update_past_set: 'Put the set back as it was?',
   confirm_remove_past_set: 'Bring back the set Claude removed?',
+  // App copy, new for sign-off (mcp-food-tools.md §5)
+  confirm_save_usual: 'Remove the usual Claude saved?',
+  confirm_update_usual: 'Put the usual back as it was?',
+  confirm_delete_usual: 'Bring back the saved meal Claude deleted?',
+  confirm_log_usual: 'Remove the meal Claude logged?',
+  confirm_create_food: 'Remove the food Claude added?',
+  confirm_update_food: 'Put the food back as it was?',
+  confirm_delete_food: 'Bring back the food Claude deleted?',
+  confirm_log_food: 'Remove the meal Claude logged?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -106,6 +125,14 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   add_past_set: 'add_past_set',
   update_past_set: 'update_past_set',
   remove_past_set: 'remove_past_set',
+  save_usual: 'save_usual',
+  update_usual: 'update_usual',
+  delete_usual: 'delete_usual',
+  log_usual: 'log_usual',
+  create_food: 'create_food',
+  update_food: 'update_food',
+  delete_food: 'delete_food',
+  log_food: 'log_food',
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
@@ -147,6 +174,17 @@ export function localEntry(
     const w = ids(userRecipes);
     const row = w ? db.select({ title: userRecipes.title, deletedAt: userRecipes.deletedAt }).from(userRecipes).where(w).get() : undefined;
     return { detail: row?.title ?? null, state: state(row) };
+  }
+  // A usual or leftover, and a My food (mcp-food-tools.md §5): named from the phone's own row
+  if (c.type === 'saved_meal') {
+    const w = ids(savedMeals);
+    const row = w ? db.select({ name: savedMeals.name, deletedAt: savedMeals.deletedAt }).from(savedMeals).where(w).get() : undefined;
+    return { detail: row?.name ?? null, state: state(row) };
+  }
+  if (c.type === 'my_food') {
+    const w = ids(myFoods);
+    const row = w ? db.select({ name: myFoods.name, deletedAt: myFoods.deletedAt }).from(myFoods).where(w).get() : undefined;
+    return { detail: row?.name ?? null, state: state(row) };
   }
   // One rung per account, kept on the phone: the row names the surface as it is now
   // The surface Claude set (the server's `to`), even after the phone changed it since (QA 1 on #712);
