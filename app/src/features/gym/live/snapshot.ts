@@ -336,7 +336,16 @@ export interface SnapshotInput {
    * schema refuses `variant`), and voice logs it so (ApplyContext `variants`).
    */
   variants?: boolean;
+  /**
+   * The server takes a lift's own `unit` (app-config `liveLiftUnit`, mcp-live-gym.md §2a): each lift's
+   * weights go out in the unit its card enters it in, unconverted, and say so; `current` and `next`
+   * take their lift's. Off, every weight converted to `units` and no `unit`, as an older server expects.
+   */
+  liftUnit?: boolean;
 }
+
+/** The unit the open card enters a lift in (its stepper's and plates' unit), or null when it isn't on the card. */
+export const entryUnitOf = (d: GymDraft, key: LiftKey): WeightUnit | null => liftOf(d, key)?.unit ?? null;
 
 /** The kinds this build applies beyond the first three (§2): fixed per build, never per lift. */
 export const APP_ACCEPTS: LiveSnapshot['accepts'] = [...LIVE_ACCEPTS];
@@ -374,11 +383,18 @@ export function liveVariant(d: GymDraft, key: LiftKey, row: number, variants = t
   return v && v !== liftExerciseId(d, key) && v !== 'user' && LiveExerciseId.safeParse(v).success ? { variant: v } : {};
 }
 
-function planned(d: GymDraft, slot: LiftKey, row: number, units: WeightUnit, platesOf?: PlatesOf, variants = false) {
+function planned(d: GymDraft, slot: LiftKey, row: number, units: WeightUnit, platesOf?: PlatesOf, variants = false, own = false) {
   const x = asLogged(d, slot, row, variants);
   const s = x.sets[row];
-  return { reps: clampReps(s.reps), weight: clampWeight(convertWeight(setWeight(x, row, platesFor(d, platesOf, slot)), x.unit, units)) };
+  // `own` (§2a): the weight in the lift's own unit, unconverted, as its card shows it
+  return { reps: clampReps(s.reps), weight: clampWeight(convertWeight(setWeight(x, row, platesFor(d, platesOf, slot)), x.unit, own ? x.unit : units)) };
 }
+
+/** `{ unit }` for a lift when the server takes it (§2a), from the card's entry unit; else nothing. */
+const unitField = (d: GymDraft, key: LiftKey, own: boolean): { unit: WeightUnit } | Record<string, never> => {
+  const u = own ? entryUnitOf(d, key) : null;
+  return u ? { unit: u } : {};
+};
 
 /**
  * The snapshot for the draft, or null when it doesn't pass the shared schema (it never should: the
@@ -388,6 +404,7 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
   const { units, platesOf } = input;
   const voice = input.voiceControl === true;
   const vars = input.variants === true;
+  const own = input.liftUnit === true;
   // Keys as publishDraft stores them (it stamps the same way first, so these are the stored ones).
   const d = stampLiveKeys(draft);
   const order = liveQueue(d, voice, heldLifts(d, input.tier))
@@ -408,7 +425,8 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
       warmup: s.warmup,
       setNo: Math.min(LIVE_MAX_SETS_PER_EXERCISE, same.indexOf(s) + 1),
       setsInExercise: Math.min(LIVE_MAX_SETS_PER_EXERCISE, Math.max(1, same.length)),
-      ...planned(d, slot, row, units, platesOf, vars),
+      ...planned(d, slot, row, units, platesOf, vars, own),
+      ...unitField(d, slot, own),
     };
   }
 
@@ -423,7 +441,8 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
       exerciseId: liftExerciseId(d, other.slot),
       ...liveVariant(d, head.slot, head.row, vars),
       sets: Math.min(LIVE_MAX_SETS_PER_EXERCISE, Math.max(1, working.length)),
-      ...planned(d, head.slot, head.row, units, platesOf, vars),
+      ...planned(d, head.slot, head.row, units, platesOf, vars, own),
+      ...unitField(d, head.slot, own),
     };
   }
 
@@ -448,9 +467,10 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
         sets: x.sets.slice(0, LIVE_MAX_SETS_PER_EXERCISE).map((s, row) => ({
           setIndex: liveSetIndex(x.sets, row),
           warmup: s.warmup,
-          ...planned(d, key, row, units, platesOf, vars),
+          ...planned(d, key, row, units, platesOf, vars, own),
           done: s.done,
         })),
+        ...unitField(d, key, own),
         ...(a ? { added: true as const } : {}),
         ...(a?.skipped ? { skipped: true as const } : {}),
         ...(a?.notSetUp ? { notSetUp: true as const } : {}),
