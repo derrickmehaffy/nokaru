@@ -21,7 +21,7 @@ import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleType } from '@/theme/type';
-import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange } from './api';
+import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange, type UndoResult } from './api';
 import { breakableHost, relativeWhen, shortDay } from './copy';
 import { pastSetEntry } from './pastSet';
 import { errorKind } from '@/features/meal/logSafe';
@@ -74,6 +74,10 @@ export const changesCopy = {
   undone: 'Undone',
   changedSince: 'You’ve changed this since, so it can’t be undone here.',
   already: 'Already undone.',
+  // App copy, new for sign-off (mcp-food-tools.md §5's wording for the leftover)
+  leftoverExpired: 'That leftover has expired, so this can’t be undone.',
+  savedMealsFull: 'Your saved meals are full. Remove one, then try again.',
+  foodsFull: 'My foods is full. Remove one, then try again.',
   gone: 'This can’t be undone any more: the entry is gone.',
   failed: 'That didn’t go through. Try again.',
   more: 'Show older',
@@ -111,6 +115,17 @@ export const changesCopy = {
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
 } as const;
+
+/** The note under a row after its Undo. */
+const UNDO_NOTE: Record<UndoResult, string> = {
+  undone: changesCopy.undone,
+  changed_since: changesCopy.changedSince,
+  already: changesCopy.already,
+  gone: changesCopy.gone,
+  leftover_expired: changesCopy.leftoverExpired,
+  saved_meals_full: changesCopy.savedMealsFull,
+  foods_full: changesCopy.foodsFull,
+};
 const TOOL: Record<string, keyof typeof changesCopy> = {
   log_meal: 'log_meal',
   update_meal: 'update_meal',
@@ -261,8 +276,10 @@ export function ChangesScreen() {
     setBusy(c.id);
     try {
       const r = await undoClaudeChange(c.id);
-      setNotes((n) => ({ ...n, [c.id]: r === 'undone' ? changesCopy.undone : r === 'changed_since' ? changesCopy.changedSince : r === 'gone' ? changesCopy.gone : changesCopy.already }));
-      setChanges((cur) => cur?.map((x) => (x.id === c.id ? { ...x, undoable: false, undoneAt: r === 'undone' ? new Date(now()).toISOString() : x.undoneAt } : x)) ?? cur);
+      setNotes((n) => ({ ...n, [c.id]: UNDO_NOTE[r] }));
+      // A full cap can clear (remove a usual or a food, then try again): keep its Undo
+      const full = r === 'saved_meals_full' || r === 'foods_full';
+      if (!full) setChanges((cur) => cur?.map((x) => (x.id === c.id ? { ...x, undoable: false, undoneAt: r === 'undone' ? new Date(now()).toISOString() : x.undoneAt } : x)) ?? cur);
       // The undo changed the entry on the server: pull it, then read the rows again, so a row names
       // the entry as it is now (an edited recipe's old title back), not as the phone last had it
       // (QA 2 on #662)
