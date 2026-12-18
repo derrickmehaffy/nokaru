@@ -81,6 +81,14 @@ describe('the tie-break within a level (PM on #857)', () => {
   });
 });
 
+describe('the note’s date (QA 2 via QA 3 on #877)', () => {
+  it('is the source’s updatedAt day in the owner’s zone, UTC by default', () => {
+    const source: MemorySource = { from: 'edit', updatedAt: '2026-12-18T02:52:00Z', item: item('oat bar', '1 bar', 200, 5) };
+    expect(buildFoodMemory([source], 'America/Chicago').get('bar oat')?.date).toBe('2026-12-17');
+    expect(buildFoodMemory([source]).get('bar oat')?.date).toBe('2026-12-18');
+  });
+});
+
 describe('applyFoodMemory (§1, §3)', () => {
   const memory = buildFoodMemory([
     src('edit', '2026-12-12T08:00:00Z', item('greek yogurt', '150 g', 120, 15, { quantity: 150, unit: 'g' })),
