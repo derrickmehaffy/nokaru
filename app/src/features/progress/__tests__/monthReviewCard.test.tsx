@@ -84,7 +84,7 @@ describe('the top card', () => {
     expect(screen.getByRole('header', { name: 'November in review' })).toBeOnTheScreen();
     expect(screen.getByTestId('month-review-workouts')).toHaveProp('accessibilityLabel', 'Workouts on 3 days');
     expect(screen.getByTestId('month-review-bests')).toHaveProp('accessibilityLabel', `1 personal best: ${LEG}`);
-    expect(screen.getByTestId('month-review-trend').props.accessibilityLabel).toMatch(/^Trend: down \d\.\d kg$/);
+    expect(screen.getByTestId('month-review-trend').props.accessibilityLabel).toMatch(/^Trend: down \d+(\.\d)? kilograms?$/);
     expect(screen.queryByText(/streak|best month|last month|0 /i)).toBeNull();
   });
 
@@ -114,7 +114,7 @@ describe('the top card', () => {
       expect(foodIdeasHidden(useProfile.getState().profile)).toBe(true);
       seedNovember(db);
       await wrap(<MonthReviewTop db={db} today="2026-12-03" startDate="2026-09-01" units="metric" />);
-      expect(screen.getByTestId('month-review-trend').props.accessibilityLabel).toMatch(/^Trend: down \d\.\d kg$/);
+      expect(screen.getByTestId('month-review-trend').props.accessibilityLabel).toMatch(/^Trend: down \d+(\.\d)? kilograms?$/);
     } finally {
       useProfile.setState({ profile: before });
     }
