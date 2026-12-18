@@ -85,7 +85,7 @@ describe('a push', () => {
   });
 });
 
-describe('row identity (the same index with the same name, §4)', () => {
+describe('row identity (the same index with the same shared food key, §4)', () => {
   it('a removed row before it moves the memory row, so its note is not sent', () => {
     const meal = { ...MEAL, items: [TOAST, YOGURT] };
     const d = draftFrom(meal);
@@ -100,6 +100,14 @@ describe('row identity (the same index with the same name, §4)', () => {
     expect((buildUpdate(MEAL, draftFrom(MEAL), parsed(renamed)).items as MealItem[])[0]).not.toHaveProperty('memory');
     const cased = [{ ...yogurt!, name: 'plain Yogurt cup ' }];
     expect((buildUpdate(MEAL, draftFrom(MEAL), parsed(cased)).items as MealItem[])[0]).toHaveProperty('memory', MEMORY);
+  });
+
+  it('matches as the server does: the shared food key, so a plural or an accent keeps the note', () => {
+    const [yogurt] = draftFrom(MEAL).items;
+    for (const name of ['Plain yogurt cups', 'Cup of plain yogurt', 'plain yógurt cup']) {
+      const row = [{ ...yogurt!, name }];
+      expect((buildUpdate(MEAL, draftFrom(MEAL), parsed(row)).items as MealItem[])[0]).toHaveProperty('memory', MEMORY);
+    }
   });
 
   it('memoryDeclined goes only on a row that had a note', () => {

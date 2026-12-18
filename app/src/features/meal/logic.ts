@@ -12,7 +12,7 @@
  */
 import { eq } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
-import { answerAmount, convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion, scaleNutrients, type AmountSize } from '@nokaru/shared';
+import { answerAmount, foodKey, convertQuantity, LabelValues, labelTotals, parsePortion, scalePortion, scaleNutrients, type AmountSize } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
@@ -264,18 +264,23 @@ export function buildUpdate(
   return out;
 }
 
-const nameOf = (s: string) => s.trim().toLowerCase();
+/** The server's row identity (item-merge.ts `mergeItems`): the same index and the same shared food key. */
+const sameFood = (a: string, b: string) => {
+  const k = foodKey(a);
+  return k !== null && k === foodKey(b);
+};
 
 /**
  * The memory fields as the server will keep them (food-memory.md §4): a sent row is the stored row
- * at the same index with the same name. A moved, added or renamed row loses its note, and
- * `memoryDeclined` goes only on a row that had a note (or already says it).
+ * at the same index with the same food key (shared `foodKey`, as the server matches). A moved, added
+ * or renamed row loses its note, and `memoryDeclined` goes only on a row that had a note (or already
+ * says it).
  */
 export function memoryRows(items: MealItem[], stored: MealItem[] | null | undefined): MealItem[] {
   return items.map((row, i) => {
     if (row.memory == null && row.memoryDeclined == null) return row;
     const was = stored?.[i];
-    const same = was != null && nameOf(was.name) === nameOf(row.name);
+    const same = was != null && sameFood(was.name, row.name);
     const keepNote = same && row.memory != null && JSON.stringify(was.memory) === JSON.stringify(row.memory);
     const keepDeclined = same && row.memoryDeclined === true && (was.memory != null || was.memoryDeclined === true);
     const { memory, memoryDeclined: _d, ...rest } = row;
