@@ -197,6 +197,8 @@ const config: ExpoConfig = {
     // prebuild, never released (plugins/withQaBuildType.js)
     './plugins/withQaBuildType',
     './plugins/withNetworkSecurity',
+    // The share card's provider serves only the cache's share/ folder (expo-sharing's own paths are wider)
+    './plugins/withSharePaths',
     // Launcher app shortcuts (long-press the icon): Log food, Log weight, Start workout
     './plugins/withAppShortcuts',
     // The "Nokaru: quick log" home and cover-screen widget (react-native-android-widget, with our

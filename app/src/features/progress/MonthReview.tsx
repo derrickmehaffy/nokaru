@@ -28,6 +28,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { ShareMonthButton, ShareMonthSheet } from './ShareMonth';
 import { dismissLabel, hasReview, monthReview, reviewCopy, reviewLines, reviewTitle, topReviewMonth, type MonthReview } from './monthReview';
 
 /** Months whose top card was dismissed on this phone. Account data: cleared with the account (auth/accountDeviceState.ts). */
@@ -118,6 +119,7 @@ export function MonthReviewTop({ db, today, startDate, units }: { db: Db; today:
 function TopCard({ db, month, today, startDate, units, onDismiss }: { db: Db; month: string; today: string; startDate: string | null; units: Units; onDismiss: () => void }) {
   const { t } = useTheme();
   const review = useMonthReview(db, month, today, startDate);
+  const [sharing, setSharing] = useState(false);
   if (!hasReview(review)) return null;
   return (
     <View testID="month-review-top" style={[styles.card, { backgroundColor: t.surface }]}>
@@ -125,6 +127,8 @@ function TopCard({ db, month, today, startDate, units, onDismiss }: { db: Db; mo
         {reviewTitle(month)}
       </Text>
       <Lines review={review} units={units} />
+      <View style={styles.actions}>
+      <ShareMonthButton month={month} onPress={() => setSharing(true)} />
       <Pressable
         testID="month-review-dismiss"
         accessibilityRole="button"
@@ -137,6 +141,8 @@ function TopCard({ db, month, today, startDate, units, onDismiss }: { db: Db; mo
       >
         <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{reviewCopy.dismiss}</Text>
       </Pressable>
+      </View>
+      {sharing ? <ShareMonthSheet month={month} review={review} units={units} onClose={() => setSharing(false)} /> : null}
     </View>
   );
 }
@@ -145,6 +151,7 @@ function TopCard({ db, month, today, startDate, units, onDismiss }: { db: Db; mo
 export function MonthReviewRow({ db, month, today, startDate, units }: { db: Db; month: string; today: string; startDate: string | null; units: Units }) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const review = useMonthReview(db, month, today, startDate);
   if (!hasReview(review)) return null;
   return (
@@ -161,6 +168,8 @@ export function MonthReviewRow({ db, month, today, startDate, units }: { db: Db;
         <Icon name={open ? 'expand_less' : 'expand_more'} size={24} color={t.muted} />
       </Pressable>
       {open ? <Lines review={review} units={units} /> : null}
+      {open ? <ShareMonthButton month={month} onPress={() => setSharing(true)} /> : null}
+      {sharing ? <ShareMonthSheet month={month} review={review} units={units} onClose={() => setSharing(false)} /> : null}
     </View>
   );
 }
@@ -169,5 +178,6 @@ const styles = StyleSheet.create({
   card: { borderRadius: radii.lg, padding: 16, gap: 10 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' },
   dismiss: { alignSelf: 'flex-end', minHeight: 48, minWidth: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
 });
