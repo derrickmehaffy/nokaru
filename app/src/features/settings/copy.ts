@@ -46,4 +46,12 @@ export const settingsCopy = {
   'checkin.bedtime.none': 'Not set',
   'checkin.bedtime.clear': 'Remove the bedtime',
   'checkin.cards': 'In your check-in',
+  // App copy, new for sign-off (settings audit 2026-12-17, H and J): Reminders becomes Notifications
+  'section.notifications': 'Notifications',
+  'section.notifications.sub': 'Reminders and important notices',
+  'notifications.notices': 'Important notices',
+  'water.reminder.on': 'On',
+  'water.reminder.off': 'Off',
+  'water.reminder.where': 'Change it in Settings › Notifications',
+  'notices.where': 'Alerts for these are in Settings › Notifications',
 } as const;
