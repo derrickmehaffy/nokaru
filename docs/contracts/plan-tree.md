@@ -85,9 +85,10 @@ Order: beginner, then intermediate, then advanced, then `maintain-2`. The built-
 
 - **`notFor`:** each advanced plan has "Not for your first year of lifting: start with a beginner
   plan." The others have none in v1; Research or the PM may add lines later.
-- **`full-body-dumbbells-3`'s summary (PM):** it's two days, so "three times a week for 8 weeks" is
-  16 sessions. The summary says what it is: "Two alternating full-body days, two or three times a
-  week: 16 sessions." Its `plan` is unchanged.
+- **`full-body-dumbbells-3`'s summary (PM, QA 2):** it has two days, A and B, so a week is two
+  sessions. The summary says so: "Two full-body sessions, A and B, twice a week for 8 weeks. A lighter
+  week at week 4 and 8." Its `plan` is unchanged. (Fixed ahead of the plan-tree build, since 1.9.3's
+  plan library shows it.)
 - **No template uses `ab-wheel`** (PM, with Security's conditions for the lift-library PR): it's never
   in a shipped template, and this contract adds none.
 

@@ -10,6 +10,7 @@ import { clampManualTarget, type FormulaBasis } from '@nokaru/shared';
 import type { Db } from '@/data/db';
 import { flushProfileNow } from '@/features/checkin/profileSync';
 import { useNetwork } from '@/state/network';
+import { errorKind } from '@/features/meal/logSafe';
 import { queueProfilePatch, type ProfilePatch } from '@/state/profilePatch';
 
 export interface CalorieSave {
@@ -36,7 +37,7 @@ export async function saveProfileChange(db: Db | null, patch: ProfilePatch): Pro
   try {
     queueProfilePatch(patch);
   } catch (e) {
-    console.warn('settings: could not store the profile change', e);
+    console.warn('settings: could not store the profile change', errorKind(e));
     return 'failed';
   }
   if (useNetwork.getState().online === false) return 'pending';
@@ -44,7 +45,7 @@ export async function saveProfileChange(db: Db | null, patch: ProfilePatch): Pro
     const r = await flushProfileNow(db);
     return r.result === 'sent' ? 'sent' : r.result === 'invalid' ? 'invalid' : 'pending';
   } catch (e) {
-    console.warn('settings: the profile change is kept for the next sync', e);
+    console.warn('settings: the profile change is kept for the next sync', errorKind(e));
     return 'pending';
   }
 }

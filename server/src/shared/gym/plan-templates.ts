@@ -95,7 +95,8 @@ export const PLAN_TEMPLATES: readonly PlanTemplate[] = Object.freeze([
   {
     id: 'full-body-dumbbells-3',
     name: 'Full body with dumbbells',
-    summary: 'Two alternating full-body sessions, three times a week, for 8 weeks. A lighter week at week 4 and 8.',
+    // Its two days are A and B, so a week is two sessions (QA 2 on the plan library, PM)
+    summary: 'Two full-body sessions, A and B, twice a week for 8 weeks. A lighter week at week 4 and 8.',
     equipment: 'Dumbbells and a bench',
     plan: {
       name: 'Full body with dumbbells',
