@@ -1,6 +1,6 @@
 /**
  * Workout layout Swipe (owner-approved design, 2026-12-16): a device setting under Settings › Gym,
- * List by default. On the cover, Swipe shows one lift a page with a progress strip (one segment a
+ * Swipe by default since the owner's decision of 2026-12-18 (an explicit List stays). On the cover, Swipe shows one lift a page with a progress strip (one segment a
  * lift, then Wrap up), ‹ › at the bottom and a horizontal swipe to move. A done lift's page stays put
  * (no move when the rest ends) with a Next button; Do later moves the page to the end and shows the
  * next lift; Wrap up lists every lift (a tap goes back) with End workout. The inner screen keeps
@@ -107,21 +107,35 @@ async function tickAll(slot: string) {
 }
 
 describe('the setting', () => {
-  it('is List by default: the cover is the usual list, no strip', async () => {
+  it('is Swipe by default (owner decision 2026-12-18): nothing stored shows the strip', async () => {
     expect(Storage.getItemSync(WORKOUT_LAYOUT_KEY)).toBeNull();
+    expect(workoutLayout()).toBe('swipe');
+    await openDay();
+    expect(screen.getByTestId('gym-swipe')).toBeTruthy();
+  });
+
+  it('an explicit List stays List: the cover is the usual list, no strip', async () => {
+    Storage.setItemSync(WORKOUT_LAYOUT_KEY, 'list');
+    resetWorkoutLayoutCache();
     expect(workoutLayout()).toBe('list');
     await openDay();
     expect(screen.getByTestId('gym-column')).toBeTruthy();
     expect(screen.queryByTestId('gym-swipe')).toBeNull();
   });
 
-  it('Settings › Gym › Workout layout: two radios, List checked; Swipe is stored on the device', async () => {
+  it('anything else stored reads as Swipe', () => {
+    Storage.setItemSync(WORKOUT_LAYOUT_KEY, 'tiles');
+    resetWorkoutLayoutCache();
+    expect(workoutLayout()).toBe('swipe');
+  });
+
+  it('Settings › Gym › Workout layout: two radios, Swipe checked by default; a pick is stored on the device', async () => {
     await render(wrap(<WorkoutLayoutRow />));
     const list = screen.getByTestId('workout-layout-list');
     const swipe = screen.getByTestId('workout-layout-swipe');
     expect(list.props.accessibilityRole).toBe('radio');
-    expect(list.props.accessibilityState).toEqual({ checked: true });
-    expect(swipe.props.accessibilityState).toEqual({ checked: false });
+    expect(list.props.accessibilityState).toEqual({ checked: false });
+    expect(swipe.props.accessibilityState).toEqual({ checked: true });
     expect(swipe.props.accessibilityLabel).toBe(`${copy['settings.layout.swipe']}. ${copy['settings.layout.swipe.sub']}`);
     await fireEvent.press(swipe);
     expect(Storage.getItemSync(WORKOUT_LAYOUT_KEY)).toBe('swipe');
@@ -131,6 +145,7 @@ describe('the setting', () => {
   });
 
   it('switching mid-workout keeps the session: the ticked set stays, only the layout changes', async () => {
+    setWorkoutLayout('list');
     await openDay();
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     await act(async () => setWorkoutLayout('swipe'));

@@ -186,7 +186,8 @@ export const gymsCopy = {
   'gyms.preview.incline': 'Incline walk',
   'gyms.preview.incline.cap': 'Treadmill, up to {n}%',
   // added (J2): the Settings › Gym switch for gyms.checkIn.reminder (brief §1.8, D12)
-  'gyms.checkIn.reminder.setting': 'Check-in reminder',
+  // Renamed (settings audit 2026-12-17, K): it never notifies, so it isn't looked for under Notifications
+  'gyms.checkIn.reminder.setting': 'Show how I check in',
   'gyms.checkIn.reminder.sub': 'Shows how you check in on gym days',
   // added (J review): the plan preview's name for an exercise this app doesn't know (never its id)
   'gyms.preview.otherExercise': 'Another exercise',
