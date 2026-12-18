@@ -106,7 +106,7 @@ ACSM's position stand gives %max and %reserve ranges, but its table wasn't colle
 - **Never** "fat burn", "zone 2", targets or "you should". Show time in each band, and nothing else.
 - Show bands only when the samples are dense enough: samples at least once a minute covering most of the workout (strength-hr.md).
 - **Cardio only:** walks and bikes, not strength sessions, where heart rate in sets and rests means something else.
-- **The estimated maximum isn't stored or sent anywhere:** it's computed on the device from the birth date, and is never given to the connector or a model (as Security noted for age on #522). A max the user sets **stays on the device**; if it ever moves to the profile, it's **never returned** by the API, like `formulaBasis` (Security, on #523). **No heart-rate samples are stored.**
+- **The estimated maximum isn't stored or sent anywhere:** it's computed on the device from the birth date, and is never given to the connector or a model (as Security noted for age on #522). A max the user sets **stays on the device** and is cleared on every sign-out (chosen or forced) and every account wipe; if it ever moves to the profile, it's **never returned** by the API, like `formulaBasis` (Security, on #523). **No heart-rate samples are stored.**
 
 ## 4. If an option is chosen
 

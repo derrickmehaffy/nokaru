@@ -4,6 +4,9 @@
  */
 import Storage from 'expo-sqlite/kv-store';
 
+import { clearAccountDeviceState } from '@/auth/accountDeviceState';
+import { clearLocalSession } from '@/auth/state';
+import { setDbChangeSource } from '@/data/live';
 import { clearHealthConnection } from '@/features/health/healthState';
 
 import { ageOn, estimatedMaxHr, MAX_HR_KEY, ownMaxHr, parseMaxHr, resetOwnMaxHrCache, setOwnMaxHr, zoneMinutes } from '../hrZones';
@@ -42,7 +45,23 @@ describe('the maximum', () => {
     expect(Storage.getItemSync(MAX_HR_KEY)).toBeNull();
     expect(ownMaxHr()).toBeNull();
   });
+
+  it('every sign-out, forced ones too, clears it', async () => {
+    setOwnMaxHr(185);
+    await clearLocalSession('passwordChanged');
+    expect(Storage.getItemSync(MAX_HR_KEY)).toBeNull();
+    expect(ownMaxHr()).toBeNull();
+  });
+
+  it('an account wipe clears it', () => {
+    setOwnMaxHr(185);
+    clearAccountDeviceState();
+    expect(ownMaxHr()).toBeNull();
+  });
 });
+
+// A no-op feed, never the native one (the account wipe imports modules that listen)
+afterEach(() => setDbChangeSource(() => () => undefined));
 
 describe('zoneMinutes', () => {
   // max 180: light under 90, moderate 90–125, vigorous 126 and over
