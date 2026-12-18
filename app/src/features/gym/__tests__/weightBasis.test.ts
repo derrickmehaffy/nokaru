@@ -61,3 +61,14 @@ describe('weightBasisOf', () => {
     }
   });
 });
+
+describe('the plan tree’s lifts (#902, gym.md weight)', () => {
+  it('trap bar: with the bar; landmine press: the plates loaded only; the new machines: the pin', () => {
+    expect(weightBasisOf('trap-bar-deadlift', null)).toBe('with_bar');
+    expect(weightBasisOf('landmine-press', null)).toBe('plates_only');
+    expect(weightBasisOf('landmine-press', undefined)).toBe('plates_only');
+    for (const id of ['incline-chest-press', 'chest-supported-row', 'hip-thrust-machine']) expect(weightBasisOf(id, null)).toBe('stack');
+    // Body weight: no basis at all
+    expect(weightBasisOf('ab-wheel-rollout', null)).toBeNull();
+  });
+});

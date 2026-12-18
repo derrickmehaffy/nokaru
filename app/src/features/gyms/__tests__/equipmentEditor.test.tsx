@@ -150,7 +150,7 @@ describe('Equipment editor', () => {
     expect(card('Hotel gym').props.accessibilityState).toMatchObject({ checked: true });
     for (const l of ['Dumbbells', 'Weight bench', 'Bike', 'Treadmill']) expect(ticked(l)).toBe(true);
     for (const l of ['Leg press machine', 'Cable station', 'Elliptical', 'Resistance bands']) expect(ticked(l)).toBe(false);
-    expect(screen.getAllByRole('checkbox')).toHaveLength(29);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(35);
     // The cover screen has no side preview.
     expect(screen.queryByTestId('plan-preview')).toBeNull();
   });
