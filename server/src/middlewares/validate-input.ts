@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window';
 import { acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
+import { verifiedNotes } from '../lib/food-memory';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
 import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
@@ -188,6 +189,15 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    * a new label row from a food keeps the food's own values, exactly as printed. One owner-scoped
    * query; any other id (another user's, a deleted one, unknown) is simply not in the map.
    */
+  /** food-memory.md §4: a create's `memory` notes, kept only where the match reproduces them. */
+  const notesChecked = async (ctx: Ctx, items: Item[]): Promise<Item[]> => {
+    const user = ctx.state?.user?.documentId;
+    if (!items.some((i) => i.memory) || typeof user !== 'string') return items.map(({ memory: _m, ...rest }) => rest as Item);
+    const owner = (await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId: user }, select: ['id'] })) as { id: number } | null;
+    if (!owner) return items.map(({ memory: _m, ...rest }) => rest as Item);
+    return (await verifiedNotes(strapi, owner.id, items as never)) as unknown as Item[];
+  };
+
   const ownFoods = async (ctx: Ctx, items: Item[]): Promise<Map<string, PerServing>> => {
     const ids = [...new Set(items.filter((i) => i.fixed === 'label' && typeof i.food === 'string').map((i) => i.food as string))];
     const user = ctx.state?.user?.documentId;
@@ -448,6 +458,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         // The server's own estimate, which runs after this, sets them under the code limits
         created.items = limitAmountGuesses(created.items as Item[], { none: true });
         checkItemNutrients(created.items);
+        // food-memory.md §4: a create's notes are re-checked against the memory, never trusted as sent
+        if (config.uid === MEAL) created.items = await notesChecked(ctx, created.items as Item[]);
       }
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
       if (config.uid === SLEEP) checkSleep(created);
