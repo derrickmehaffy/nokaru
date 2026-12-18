@@ -73,6 +73,9 @@ const VECTORS: Vector[] = [
   ['calories', 2003, { units: 'metric' }, '2,003 kcal'],
   ['water', 59147, { units: 'imperial' }, '2,000 fl oz'],
   ['food', 999, { units: 'metric', storedUnit: 'g' }, '999 g'],
+  // The Show-both figure groups too (QA 3's P10 on #905)
+  ['food', 40, { units: 'imperial', storedUnit: 'oz', showBoth: true }, '40 oz (1,134.0 g)'],
+  ['volume', -12450, { units: 'imperial', storedUnit: 'lb' }, '-12,450 lb'],
   // No pace or speed to show (App 1 on #896): stopped or a GPS gap
   ['pace', 0, { units: 'metric' }, '—'],
   ['pace', Infinity, { units: 'imperial' }, '—'],

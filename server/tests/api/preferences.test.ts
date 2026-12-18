@@ -5,6 +5,10 @@
  * time zone change moves no stored entry.
  */
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+
+import { preferencesOf } from '../../src/lib/profile';
+import { DIST_DIR } from '../helpers/env';
 
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
@@ -117,7 +121,51 @@ describe('the connector (§5)', () => {
   });
 });
 
+describe('the merge takes the owner lock (QA 3’s Q7 on #894)', () => {
+  it('a preferences PATCH acquires the local and the shared lock under the user’s key', async () => {
+    // The test database serializes transactions, so a timing race can't show a lost update here:
+    // pin instead that the merge runs under both locks, in the copy Strapi serves
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the app's own build
+    const served = require(path.join(DIST_DIR, 'src/lib/owner-lock')) as typeof import('../../src/lib/owner-lock');
+    const local = jest.spyOn(served, 'acquireLocalLock');
+    const shared = jest.spyOn(served, 'sharedLockInTransaction');
+    try {
+      const u = await seedUser('Lok Locked');
+      expect((await patch(u, { preferences: { checkInLine: true } })).status).toBe(200);
+      const key = `profile-preferences:${u.documentId}`;
+      expect(local).toHaveBeenCalledWith(key);
+      expect(shared).toHaveBeenCalledWith(expect.anything(), expect.anything(), key);
+      // A PATCH without preferences doesn't take it
+      local.mockClear();
+      expect((await patch(u, { theme: 'dark' })).status).toBe(200);
+      expect(local).not.toHaveBeenCalledWith(key);
+    } finally {
+      local.mockRestore();
+      shared.mockRestore();
+    }
+  });
+});
+
+describe('the server’s own reader (QA 3’s Q9 on #894)', () => {
+  it('preferencesOf keeps only listed values: an off-list or wrong-typed stored value is not set', () => {
+    expect(preferencesOf({ gymDayLayout: 'grid', showBothUnits: 'yes', tickVibrate: false })).toEqual({ tickVibrate: false });
+    expect(preferencesOf({ futureKey: 1, warmupSets: 'off' })).toEqual({ warmupSets: 'off' });
+    expect(preferencesOf(null)).toEqual({});
+    expect(preferencesOf(['x'])).toEqual({});
+  });
+});
+
 describe('the connector reads showBothUnits alone (§5, Security on #894)', () => {
+  it('preferences set without showBothUnits read false, in the reader and get_targets (QA 3’s Q8)', async () => {
+    const { ownedReaders } = await import('../../src/lib/owned');
+    const u = await seedUser('Unt Untouched');
+    await patch(u, { preferences: { gymDayLayout: 'swipe' } });
+    const read = ownedReaders(getStrapi())({ userId: u.id, userDocumentId: u.documentId, includeHealthConnect: false, areas: { meals: 'read' } });
+    expect(await read.profile(['showBothUnits'])).toMatchObject({ showBothUnits: false });
+    const raw = (await issueGrant(u, { ...WRITE_ALL })).raw;
+    expect(okOf(await callTool(raw, 'get_targets', {})).showBothUnits).toBe(false);
+  });
+
   it('the profile reader refuses the preferences object and answers only the derived boolean', async () => {
     const { ownedReaders } = await import('../../src/lib/owned');
     const u = await seedUser('Rdr Reader');
