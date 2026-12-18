@@ -7,7 +7,7 @@
  * when the server announces `receiptPhoto: true`.
  */
 import { localDateOf, MealItem } from '@nokaru/shared';
-import { echoMemory, withPreviewMemory, type PreviewMemory } from './previewMemory';
+import { echoMemory, type PreviewMemory } from './previewMemory';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
@@ -90,7 +90,7 @@ export async function readReceiptPhoto(jpeg: Uint8Array, note: string, signal?: 
     return {
       ok: true,
       // No calibration factor on a receipt (photo.md): it names the dish
-      read: { items: withPreviewMemory(r.items, (raw as { data?: { items?: unknown } }).data?.items), calories: r.calories, proteinG: r.proteinG, low: r.confidence === 'low', adjustment: null, range: r.range ?? null, place: r.place ?? null },
+      read: { items: r.items, calories: r.calories, proteinG: r.proteinG, low: r.confidence === 'low', adjustment: null, range: r.range ?? null, place: r.place ?? null },
     };
   } catch (e) {
     // The error only: never the photo or what was read
