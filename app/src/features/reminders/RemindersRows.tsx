@@ -100,6 +100,36 @@ export function RemindersRows({ setup = false }: { setup?: boolean }) {
               </>
             ) : null}
           </View>
+          {/* Water's switch and windows live here, its one place (settings audit 2026-12-17, J); Food › Water shows the state */}
+          <View style={{ gap: 4 }}>
+            <SwitchRow
+              testID="water-reminder"
+              title={reminderCopy['water.title']}
+              sub={rfmt('water.row', { windows: WINDOW_KEYS.filter((w) => prefs.water.windows.includes(w)).map((w) => timeLabel(prefs.times[w])).join(', ') })}
+              on={prefs.water.on}
+              onChange={(on) => void toggle('water', on)}
+            />
+            {prefs.water.on ? (
+              <View accessibilityLabel={reminderCopy['water.windows']} style={styles.chips}>
+                {WINDOW_KEYS.map((w) => {
+                  const sel = prefs.water.windows.includes(w);
+                  return (
+                    <Pressable
+                      key={w}
+                      testID={`water-reminder-${w}`}
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={windowName(w)}
+                      accessibilityState={{ checked: sel }}
+                      onPress={() => setReminderPref('water', { windows: sel ? prefs.water.windows.filter((x) => x !== w) : WINDOW_KEYS.filter((x) => x === w || prefs.water.windows.includes(x)) })}
+                      style={[styles.chip, { backgroundColor: sel ? t.surfaceHi : t.surface2 }]}
+                    >
+                      <Text style={[label, { color: t.text }]}>{windowName(w)}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+          </View>
           {/* The waist and photo check-in cards never notify: Settings › Check-in & progress (settings audit 2026-12-17, I) */}
         </>
       )}

@@ -5,6 +5,7 @@
  */
 import { Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { Text } from 'react-native';
 import type { Profile } from '@nokaru/shared';
 
 import WaterSettingsRoute from '@/app/settings/water';
@@ -13,7 +14,7 @@ import type { Db } from '@/data/db';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
-import { resetReminderPrefs, setReminderPref, useReminderPrefs } from '@/features/reminders/prefs';
+import { resetReminderPrefs, setReminderPref } from '@/features/reminders/prefs';
 import { UndoToast, useUndoToast } from '@/features/today/UndoToast';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -143,18 +144,16 @@ it('metric: ml everywhere (250 / 500 ml, a 1,900 ml goal)', async () => {
 });
 
 // The reminder budget (#495): water picks windows (at most one in each, at most 3 a day), never a 2-hourly span
-it('Settings › Water reminder: one per chosen window; the last window can’t be removed', async () => {
+it('Settings › Water: the water reminder shows its state and opens Notifications, its one editor (settings audit J)', async () => {
   resetReminderPrefs();
-  setReminderPref('water', { on: true });
-  await renderRouter(routes(), { initialUrl: '/settings/water' });
-  expect(screen.getByText('Around 8:00 AM, 2:00 PM, 8:00 PM · skipped if you just had some')).toBeOnTheScreen();
-  await fireEvent.press(screen.getByTestId('water-reminder-afternoon'));
-  expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['morning', 'evening']);
-  await fireEvent.press(screen.getByTestId('water-reminder-morning'));
-  await fireEvent.press(screen.getByTestId('water-reminder-evening'));
-  expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['evening']);
-  await fireEvent.press(screen.getByTestId('water-reminder-afternoon'));
-  expect(useReminderPrefs.getState().prefs.water.windows).toEqual(['afternoon', 'evening']);
+  await renderRouter({ ...routes(), 'settings/reminders': () => <Text>Notifications screen</Text> }, { initialUrl: '/settings/water' });
+  expect(screen.getByTestId('water-reminder-link')).toHaveTextContent(/Off/);
+  expect(screen.queryByTestId('water-reminder')).toBeNull();
+  await act(async () => setReminderPref('water', { on: true }));
+  expect(screen.getByTestId('water-reminder-link')).toHaveTextContent(/Around 8:00 AM, 2:00 PM, 8:00 PM · skipped if you just had some/);
+  expect(screen.getByTestId('water-reminder-link')).toHaveTextContent(/On/);
+  await fireEvent.press(screen.getByTestId('water-reminder-link'));
+  expect(await screen.findByText('Notifications screen')).toBeOnTheScreen();
   resetReminderPrefs();
 });
 
