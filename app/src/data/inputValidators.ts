@@ -26,6 +26,9 @@
  */
 import {
   CheckInInput,
+  PLAN_TEMPLATES,
+  planIssues,
+  TrainingPlanFieldsSchema,
   Correction,
   DailyStepsInput,
   WaterEntryInput,
@@ -173,11 +176,32 @@ const KeptLiftCreate = KeptLiftInput.strict().refine((v) => Date.parse(v.addedAt
 const KeptLiftUpdate = z.object({}).strict();
 
 /**
- * Training plans (training-plans.md §2): the web builds and edits them; this phone only switches which
- * one is active. So a create is never valid here, and an update carries `active` and nothing else (the
- * server turns the owner's other plans off in the same write, §3).
+ * Training plans (training-plans.md §2, §7 "The phone's plan library"): the web builds and edits them.
+ * This phone starts one from a template, unedited, and switches which one is active. So a create is a
+ * template's plan exactly as bundled (`source: 'template'`, a known `templateId`, the template's own
+ * name and content; `revision` 1 stays on the local row, sync never sends it), and an update carries
+ * `active` and nothing else (the server turns the owner's other plans off in the same write, §3).
  */
-const TrainingPlanCreate = z.never();
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('template'), templateId: z.string(), revision: z.literal(1) })
+  .strict()
+  .superRefine((plan, ctx) => {
+    const t = PLAN_TEMPLATES.find((x) => x.id === plan.templateId);
+    if (!t) {
+      ctx.addIssue({ code: 'custom', path: ['templateId'], message: 'Not a template' });
+      return;
+    }
+    const p = t.plan;
+    const unedited =
+      plan.name === p.name &&
+      plan.weeks === p.weeks &&
+      sameJson(plan.days, p.days) &&
+      sameJson(plan.weekdays ?? null, p.weekdays ?? null) &&
+      sameJson(plan.lighterWeeks, p.lighterWeeks) &&
+      sameJson(plan.weekSets, p.weekSets);
+    if (!unedited) ctx.addIssue({ code: 'custom', path: ['days'], message: 'A template’s plan, unedited' });
+    for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+  });
 const TrainingPlanUpdate = z.object({ active: z.boolean() }).strict();
 
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {

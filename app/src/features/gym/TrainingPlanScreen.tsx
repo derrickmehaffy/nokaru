@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useDb } from '@/data/DbProvider';
@@ -47,7 +47,16 @@ function PlanBody({ clientId }: { clientId: string }) {
   return <PlanView key={`${plan.clientId}:${plan.revision}`} plan={plan} position={position} />;
 }
 
-function PlanView({ plan, position }: { plan: RunnablePlan; position: { dayIndex: number; week: number; beyondPlan: boolean } | null }) {
+/** A plan's weeks and days, read-only. `header` goes under the name (the plan library's template details). */
+export function PlanView({
+  plan,
+  position,
+  header,
+}: {
+  plan: RunnablePlan;
+  position: { dayIndex: number; week: number; beyondPlan: boolean } | null;
+  header?: ReactNode;
+}) {
   const { t } = useTheme();
   const [week, setWeek] = useState(() => Math.min(Math.max(1, position?.week ?? 1), plan.weeks));
   const lighter = isLighterWeek(plan, week);
@@ -70,6 +79,7 @@ function PlanView({ plan, position }: { plan: RunnablePlan; position: { dayIndex
           ) : null}
         </View>
       ) : null}
+      {header}
 
       {/* The lighter-week line sits under the row, never in it: the ‹ › buttons stay where the thumb
           left them from week to week (QA 2 on #854: the line pushed them ~90 px down) */}
