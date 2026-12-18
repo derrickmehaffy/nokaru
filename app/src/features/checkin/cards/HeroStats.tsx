@@ -27,9 +27,13 @@ const inUnits = (kg: number, units: Units) => Number(formatWeight(Math.abs(kg), 
 /** One decimal, always (QA): "1.7" from 1.667, "1.0" from 1. */
 const pct = (x: number) => x.toFixed(1);
 
-export function rateLine(rate: LossRateResult, units: Units, showBoth = false): string {
+/**
+ * The rate line. `rebuilding`: a gap of a week or more ended in the last 3 weeks (today/comingBack.ts,
+ * coming-back.md C1), so "not enough data" says the picture is rebuilding instead.
+ */
+export function rateLine(rate: LossRateResult, units: Units, rebuilding = false, showBoth = false): string {
   if (rate.status === 'tooEarly') return checkinCopy['checkin.rate.tooEarly'];
-  if (rate.status === 'notEnoughData') return checkinCopy['checkin.rate.notEnough'];
+  if (rate.status === 'notEnoughData') return checkinCopy[rebuilding ? 'checkin.rate.rebuilding' : 'checkin.rate.notEnough'];
   // Each sign comes from its rounded value: a rate that rounds to zero reads "0.0", never "−0.0"
   const p = pct(Math.abs(rate.lossPctPerWeek));
   const w = weightText(Math.abs(rate.lossKgPerWeek), { units, showBoth });
@@ -43,6 +47,7 @@ export function HeroCard({
   units,
   onTrack,
   atGoal,
+  rebuilding = false,
 }: {
   stats: CheckInStats;
   rate: LossRateResult;
@@ -51,6 +56,8 @@ export function HeroCard({
   onTrack: boolean;
   /** The trend is at or below the goal (`offer.atGoal`, Research #525): no change is suggested. */
   atGoal?: boolean;
+  /** Back after a gap (coming-back.md C1): the rate line explains the rebuild, with the breaks line. */
+  rebuilding?: boolean;
 }) {
   const { t } = useTheme();
   const showBoth = useUnitPrefs().showBoth;
@@ -89,9 +96,14 @@ export function HeroCard({
           {cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) })}
         </Text>
       ) : null}
-      <Text accessibilityLabel={spokenText(rateLine(rate, units, showBoth))} style={[label, { color: t.muted }]}>
-        {rateLine(rate, units, showBoth)}
+      <Text testID="checkin-rate-line" accessibilityLabel={spokenText(rateLine(rate, units, rebuilding, showBoth))} style={[label, { color: t.muted }]}>
+        {rateLine(rate, units, rebuilding, showBoth)}
       </Text>
+      {rebuilding && rate.status === 'notEnoughData' ? (
+        <Text testID="checkin-rate-breaks" style={[label, { color: t.muted }]}>
+          {checkinCopy['checkin.rate.breaks']}
+        </Text>
+      ) : null}
       {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
       {atGoal ? (
         <Text testID="checkin-at-goal" style={[label, { color: t.muted }]}>
