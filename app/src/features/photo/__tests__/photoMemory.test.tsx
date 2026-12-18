@@ -18,7 +18,7 @@ import { outbox } from '@/data/schema';
 import { saveReceiptMeal } from '@/features/photo/receipt';
 import { resetSyncRuntime } from '@/data/sync';
 import { estimateRow, itemsOf } from '@/features/photo/MealPhotoScreen';
-import { previewMemories } from '@/features/photo/previewMemory';
+import { MealItem } from '@nokaru/shared';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
@@ -144,20 +144,13 @@ it('a hand edit of the row drops its note', async () => {
 });
 
 describe('reading the preview’s notes', () => {
-  it('keeps the contract’s shape; a malformed note is dropped, the row stays', () => {
-    expect(previewMemories([{ memory: NOTE }, {}, { memory: null }])).toEqual([NOTE, null, null]);
-    for (const bad of [
-      { ...NOTE, extra: 1 },
-      { ...NOTE, date: '2026-02-30' },
-      { ...NOTE, from: 'model' },
-      { ...NOTE, proof: 'short' },
-      { ...NOTE, estimate: { calories: -1, proteinG: 0 } },
-    ]) {
-      expect(previewMemories([{ memory: bad }])).toEqual([null]);
+  // The preview's rows parse with the shared MealItem (food-memory.md §4): the note and its proof
+  const row = { name: 'Greek yogurt cup', portion: '1 cup', calories: 150, proteinG: 15 };
+  it('keeps the note and its proof; a malformed note fails the shared schema', () => {
+    expect(MealItem.parse({ ...row, memory: NOTE }).memory).toEqual(NOTE);
+    for (const bad of [{ ...NOTE, extra: 1 }, { ...NOTE, date: '2026-02-30' }, { ...NOTE, from: 'model' }, { ...NOTE, proof: 'short' }, { ...NOTE, estimate: { calories: -1, proteinG: 0 } }]) {
+      expect(MealItem.safeParse({ ...row, memory: bad }).success).toBe(false);
     }
-    // A note with no proof still shows (the save then can't keep it: the server drops it)
-    const { proof: _p, ...unsigned } = NOTE;
-    expect(previewMemories([{ memory: unsigned }])).toEqual([unsigned]);
   });
 
   it('a row keeps its note through itemsOf, and estimateRow swaps in the estimate', () => {

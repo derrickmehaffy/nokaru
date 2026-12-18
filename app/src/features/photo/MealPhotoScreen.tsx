@@ -59,7 +59,7 @@ type Stage =
   | ({ kind: 'review' } & Reviewed)
   | ({ kind: 'saving' } & Reviewed);
 
-const rowsOf = (items: (MealItem & { memory?: PreviewMemory })[]): RowDraft[] =>
+const rowsOf = (items: MealItem[]): RowDraft[] =>
   items.map((it) => ({
     name: it.name,
     portion: it.portion,
@@ -95,8 +95,8 @@ export function estimateRow(r: RowDraft): RowDraft {
 }
 
 /** The reviewed rows as items, or the first problem. */
-export function itemsOf(rows: RowDraft[]): { ok: true; items: (MealItem & { memory?: PreviewMemory })[] } | { ok: false; message: string } {
-  const items: (MealItem & { memory?: PreviewMemory })[] = [];
+export function itemsOf(rows: RowDraft[]): { ok: true; items: MealItem[] } | { ok: false; message: string } {
+  const items: MealItem[] = [];
   for (const [i, r] of rows.entries()) {
     const name = r.name.trim();
     if (!name) return { ok: false, message: `Name item ${i + 1}, or remove it.` };
