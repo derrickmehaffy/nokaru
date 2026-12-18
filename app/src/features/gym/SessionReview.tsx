@@ -43,6 +43,7 @@ import { SessionEdit } from './SessionEdit';
 import { SessionMusclesCard } from './SessionMuscles';
 import { StaleEditCard } from './StaleEditCard';
 import { GymButton } from './ui';
+import { bestSetOf, SharePbButton, SharePbSheet } from '@/features/share/SharePb';
 
 /**
  * The gym session review: shown after Finish, and from a gym day in History. Built from the saved
@@ -72,6 +73,8 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   const effortOn = useAppConfig((c) => c.sessionEffort);
   const repeat = useRepeatAction(db, row);
   const [editing, setEditing] = useState(false);
+  // Share a personal best (#573): the sheet is rendered last, over the screen (QA 2 on #910)
+  const [sharingPb, setSharingPb] = useState<{ exerciseId: string; name: string } | null>(null);
   // Heart rate (design goal 6): this session read at once when the reads are held (the band may have
   // synced since). Health Connect's sheet is never opened from here on its own (UX audit): right after
   // Finish (onDone) the WorkoutReadsAsk line offers it, and from History nothing is asked.
@@ -143,6 +146,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
             item={item}
             n={item.kind === 'cardio' ? 0 : ++n}
             pb={item.kind === 'exercise' && pbs.has(item.exerciseId)}
+            onSharePb={item.kind === 'exercise' ? () => setSharingPb({ exerciseId: item.exerciseId, name: item.name }) : undefined}
             next={item.kind === 'exercise' ? (next.get(item.exerciseId) ?? null) : null}
           />
         ))}
@@ -165,11 +169,14 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
         ) : null}
       </ScrollView>
       {repeat.sheet}
+      {sharingPb && bestSetOf(row.sets, sharingPb.exerciseId) ? (
+        <SharePbSheet lift={sharingPb.name} set={bestSetOf(row.sets, sharingPb.exerciseId)!} localDate={row.localDate} onClose={() => setSharingPb(null)} />
+      ) : null}
     </View>
   );
 }
 
-function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean; next: NextTimeLine | null }) {
+function Item({ item, n, pb, next, onSharePb }: { item: ReviewItem; n: number; pb: boolean; next: NextTimeLine | null; onSharePb?: () => void }) {
   const { t } = useTheme();
   if (item.kind === 'cardio') {
     return (
@@ -223,6 +230,7 @@ function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean;
           <PbBadge />
         </View>
       ) : null}
+      {pb && onSharePb ? <SharePbButton lift={item.name} onPress={onSharePb} /> : null}
       {item.swappedFrom ? (
         <View testID={`review-swapped-${item.slot}`} style={[styles.row, { paddingLeft: 22 }]}>
           <Icon name="swap_horiz" size={16} color={t.accent} />

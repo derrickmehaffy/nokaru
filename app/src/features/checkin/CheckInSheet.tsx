@@ -52,6 +52,7 @@ import { queueProfileChange } from './profileSync';
 import { reviewWeekDates, weekWater } from './water';
 import { applyStepsAtCheckIn, stepsChangeFor, stepsView, autoStepsMarked, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
+import { useUnitPrefs } from '@/units/display';
 
 type Dismissable = 'fast' | 'doctor' | 'low' | 'offer' | 'steps';
 type ChangeCard = 'fast' | 'offer' | 'steps';
@@ -74,6 +75,7 @@ export function CheckInSheet({ db, onClose }: { db: Db; onClose: () => void }) {
 }
 
 function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose: () => void }) {
+  const showBoth = useUnitPrefs().showBoth;
   const { t } = useTheme();
   const wide = useIsWide();
   const insets = useSafeAreaInsets();
@@ -299,7 +301,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       stats={week.inputs.stats}
       showSteps={week.hasSteps}
       targets={week.targets}
-      water={{ ...waterWeek, goalMl: waterGoal, amount: (ml) => formatAmount(ml, waterUnit) }}
+      water={{ ...waterWeek, goalMl: waterGoal, amount: (ml) => formatAmount(ml, waterUnit, showBoth) }}
     />
   );
   // Sleep (P7): its own card, worked out from sleep_nights here, never part of the week's stats

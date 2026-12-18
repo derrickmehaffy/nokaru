@@ -11,6 +11,7 @@ import { useAnnounceUnderSheet, useBackCloses } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 import { KeyboardGroup, KeyboardHost, useKeepAboveKeyboard, useKeyboardCover } from '@/ui/keyboard';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { spokenText } from '@/units/display';
 
 export function SettingsScreen({
   title,
@@ -108,6 +109,8 @@ export function Row({
 }) {
   const { t } = useTheme();
   const fg = disabled ? t.muted : t.text;
+  // Read in words when the row has no label of its own: a measure's value never reads as "lb (kg)"
+  const said = accessibilityLabel ?? (value ? [title, sub, spokenText(value)].filter(Boolean).join(', ') : undefined);
   const content = (
     <>
       {icon ? <Icon name={icon} size={22} color={disabled ? t.muted : t.text} /> : null}
@@ -129,7 +132,7 @@ export function Row({
   const style = [styles.row, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }];
   if (!onPress && !disabled) {
     return (
-      <View style={style} testID={testID} accessible accessibilityLabel={accessibilityLabel}>
+      <View style={style} testID={testID} accessible accessibilityLabel={said}>
         {content}
       </View>
     );
@@ -138,7 +141,7 @@ export function Row({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? [title, sub, value].filter(Boolean).join(', ')}
+      accessibilityLabel={said ?? [title, sub].filter(Boolean).join(', ')}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}

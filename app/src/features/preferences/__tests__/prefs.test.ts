@@ -214,6 +214,18 @@ describe('after the first sync', () => {
     expect(deviceGymDayLayout()).toBe(layout);
   });
 
+  it("one key's time that isn't a string drops only that time (QA 2 on #913)", async () => {
+    Storage.setItemSync(PREFS_SYNC_KEY, JSON.stringify({ touched: { tickVibrate: '2026-12-10T00:00:00.000Z', musicButtons: '2026-12-10T00:00:00.000Z' }, pending: {}, seeded: false }));
+    applyServerPrefs(
+      { preferences: { tickVibrate: true, musicButtons: false }, preferencesUpdatedAt: { tickVibrate: '2999-01-01T00:00:00.000Z', musicButtons: 42 } },
+      api,
+    );
+    await flushPrefs(api);
+    // tickVibrate's newer server time still wins; musicButtons has no time, so the phone's stamp is newer
+    expect(sent()).toEqual([{ musicButtons: false }]);
+    expect(tickVibrateOn()).toBe(true);
+  });
+
   it("a value that doesn't fit the list is ignored", () => {
     applyServerPrefs({ preferences: { gymDayLayout: 'grid', warmupSets: 3, showBothUnits: 'yes' } }, api);
     expect(warmupMode()).toBe('auto');

@@ -200,8 +200,8 @@ describe('rows', () => {
       ['2026-11-25', 236.6],
     ]);
     const oz = (ml: number) => formatAmount(ml, 'oz');
-    expect(dayRow('2026-11-25', '2026-11-28', r, target, oz).sub).toBe('48 g protein · 8 oz water');
-    expect(dayRow('2026-11-24', '2026-11-28', r, target, oz).sub).toBe('16.9 oz water');
+    expect(dayRow('2026-11-25', '2026-11-28', r, target, oz).sub).toBe('48 g protein · 8 fl oz water');
+    expect(dayRow('2026-11-24', '2026-11-28', r, target, oz).sub).toBe('17 fl oz water');
     // Without a formatter (older callers): no water
     expect(dayRow('2026-11-25', '2026-11-28', r, target).sub).toBe('48 g protein');
   });

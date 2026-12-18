@@ -42,11 +42,33 @@ export function show(kind: MeasureKind, value: number | null | undefined, prefs:
   return { text: formatMeasure(kind, value, o), spoken: measureSpoken(kind, value, o) };
 }
 
+const UNIT_WORDS: Record<string, [string, string]> = {
+  lb: ['pound', 'pounds'],
+  kg: ['kilogram', 'kilograms'],
+  cm: ['centimeter', 'centimeters'],
+  'fl oz': ['fluid ounce', 'fluid ounces'],
+  ml: ['milliliter', 'milliliters'],
+  L: ['liter', 'liters'],
+  mi: ['mile', 'miles'],
+  km: ['kilometer', 'kilometers'],
+};
+/** "1.0" and "1" are one; trailing zeros go ("121.0" → "121", "2.50" → "2.5"). */
+const spokenFigure = (n: string): string => (n.includes('.') ? n.replace(/\.?0+$/, '') : n);
+
 /**
- * A shown text as a screen reader should hear it: Show both's bracketed other unit becomes ", …"
- * ("121.0 lb (54.9 kg)" → "121.0 lb, 54.9 kg"). For a label built from text that has no spoken form.
+ * A shown text as a screen reader should hear it (the shared module's words): Show both's bracketed
+ * other unit becomes ", …", and a figure's unit is said in words ("−1.8 lb (0.8 kg)" → "−1.8
+ * pounds, 0.8 kilograms"). For a label built from text that has no spoken form; height ("ft", "in")
+ * has its own spoken helper.
  */
-export const spokenText = (text: string): string => text.replace(/ \(([^()]+)\)/g, ', $1');
+export const spokenText = (text: string): string =>
+  text
+    .replace(/ \(([^()]+)\)/g, ', $1')
+    .replace(/([−-]?[\d,]+(?:\.\d+)?) (fl oz|lb|kg|cm|ml|L|mi|km)(?![A-Za-z])/g, (_m, n: string, u: string) => {
+      const f = spokenFigure(n);
+      const [one, many] = UNIT_WORDS[u]!;
+      return `${f} ${f.replace(/^[−-]/, '') === '1' ? one : many}`;
+    });
 
 /** The preferences now, outside React (a notification's text, a share). */
 export function unitPrefsNow(): UnitPrefs {

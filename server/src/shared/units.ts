@@ -77,12 +77,10 @@ const fixed = (value: number, dp: number, whole = false): string => {
   const r = roundHalf(value, dp);
   return whole && Number.isInteger(r) ? String(r) : r.toFixed(dp);
 };
-/** Thousands with commas ("12,450"), whole numbers only. */
-const grouped = (value: number): string => {
-  const r = Math.round(value);
-  const sign = r < 0 ? '-' : '';
-  return sign + String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-};
+/** Thousands commas in a figure's whole part ("2260.5" → "2,260.5"), as volume writes them (Site on #896). */
+const commas = (text: string): string => text.replace(/^(-?\d+)/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+/** A whole number with thousands commas ("12,450"): one helper with {@link commas} (QA 3 on #905). */
+const grouped = (value: number): string => commas(String(Math.round(value)));
 
 const otherSystem = (units: Units): Units => (units === 'imperial' ? 'metric' : 'imperial');
 const weightUnitOf = (units: Units): WeightUnit => (units === 'imperial' ? 'lb' : 'kg');
@@ -97,17 +95,15 @@ const heightText = (cm: number, units: Units): string => {
   const inches = Math.round(cm / CM_PER_IN);
   return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
 };
-/** Thousands commas in a figure's whole part ("2260.5" → "2,260.5"), as volume writes them (Site on #896). */
-const commas = (text: string): string => text.replace(/^(-?\d+)/, (whole) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
 const waterText = (ml: number, units: Units): string => {
   if (units === 'imperial') return `${commas(fixed(ml / ML_PER_FL_OZ, 0))} fl oz`;
   return Math.round(ml) < 1000 ? `${fixed(ml, 0)} ml` : `${fixed(ml / 1000, 1)} L`;
 };
 const FOOD_LABEL: Record<FoodAmountUnit, string> = { g: 'g', oz: 'oz', ml: 'ml', fl_oz: 'fl oz' };
 const FOOD_OTHER: Record<FoodAmountUnit, [FoodAmountUnit, number]> = { g: ['oz', 1 / G_PER_OZ], oz: ['g', G_PER_OZ], ml: ['fl_oz', 1 / ML_PER_FL_OZ], fl_oz: ['ml', ML_PER_FL_OZ] };
-/** Pace from seconds per km: "m:ss /mi" or "/km", in the system only. */
 /** Shown for a pace or speed that can't be one (App 1 on #896): spoken as "not available". */
 const NO_FIGURE = '—';
+/** Pace from seconds per km: "m:ss /mi" or "/km", in the system only. */
 const paceText = (secPerKm: number, units: Units): string => {
   // Stopped, or a GPS gap: never "0:00 /km" or "Infinity:NaN"
   if (!Number.isFinite(secPerKm) || secPerKm <= 0) return NO_FIGURE;

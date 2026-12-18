@@ -48,7 +48,8 @@ it('"Show as list" is 48 dp and lists every value in order, each its own uncappe
   expect(screen.queryByTestId('demo-list')).toBeNull();
   await fireEvent.press(toggle);
   const labels = screen.getAllByLabelText(/^Nov \d+, /).map((n) => n.props.accessibilityLabel);
-  expect(labels).toEqual(['Nov 2, 96.5 cm', 'Nov 16, 95.0 cm', 'Nov 30, 94.0 cm']);
+  // Spoken in words: a unit is never read as its abbreviation (spokenText)
+  expect(labels).toEqual(['Nov 2, 96.5 centimeters', 'Nov 16, 95 centimeters', 'Nov 30, 94 centimeters']);
   expect(screen.getByText('95.0 cm').props.maxFontSizeMultiplier).toBeUndefined();
   await fireEvent.press(screen.getByRole('button', { name: chartFrameCopy.hideList }));
   expect(screen.queryByTestId('demo-list')).toBeNull();

@@ -56,7 +56,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     async put(ctx: Ctx) {
       const userId = await signedIn(ctx);
       const parsed = LiveSnapshot.safeParse(bodyOf(ctx.request.body));
-      if (!parsed.success) throw invalid(parsed.error.issues);
+      if (!parsed.success) {
+        // mcp-live-gym.md §2a: a lift whose entries disagree on its unit
+        const unitClash = parsed.error.issues.some((i) => i.code === 'custom' && i.path.at(-1) === 'unit');
+        throw invalid(parsed.error.issues, unitClash ? 'invalid_snapshot' : undefined);
+      }
       const now = new Date();
       if (Date.parse(parsed.data.openedAt) > now.getTime() + LIVE_OPENED_AHEAD_MS) throw invalid([{ path: ['openedAt'], code: 'in_future' }], 'opened_in_future');
       const outcome = await putSnapshot(strapi, userId, parsed.data, now);

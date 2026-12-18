@@ -74,15 +74,15 @@ afterEach(() => {
   setDbChangeSource(null);
 });
 
-it('shows "Water 0 / 64 oz", adds a glass in one tap, and Undo takes it back', async () => {
+it('shows "Water 0 / 64 fl oz", adds a glass in one tap, and Undo takes it back', async () => {
   await renderRouter(routes(), { initialUrl: '/' });
-  expect(screen.getByTestId('water-total')).toHaveTextContent(/Water0 \/ 64 oz/);
-  expect(screen.getByTestId('water-total').props.accessibilityLabel).toBe('Water today: 0 ounces of 64 ounces');
-  await fireEvent.press(screen.getByRole('button', { name: 'Add Glass, 8 ounces' }));
-  expect(await screen.findByText('8 oz of water logged')).toBeOnTheScreen();
+  expect(screen.getByTestId('water-total')).toHaveTextContent(/Water0 \/ 64 fl oz/);
+  expect(screen.getByTestId('water-total').props.accessibilityLabel).toBe('Water today: 0 fluid ounces of 64 fluid ounces');
+  await fireEvent.press(screen.getByRole('button', { name: 'Add Glass, 8 fluid ounces' }));
+  expect(await screen.findByText('8 fl oz of water logged')).toBeOnTheScreen();
   expect(total()).toBe(236.6);
   // Live queries re-run on the next tick
-  await waitFor(() => expect(screen.getByTestId('water-total')).toHaveTextContent(/8 \/ 64 oz/));
+  await waitFor(() => expect(screen.getByTestId('water-total')).toHaveTextContent(/8 \/ 64 fl oz/));
   await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
   await act(async () => undefined);
   expect(total()).toBe(0);
@@ -92,12 +92,12 @@ it('a long press adds half, and the quick adds are the first three containers in
   addContainer('oz', 'Yeti', 26);
   await renderRouter(routes(), { initialUrl: '/' });
   expect(screen.getAllByTestId(/^water-add-/).map((n) => n.props.accessibilityLabel)).toEqual([
-    'Add Glass, 8 ounces',
-    'Add Bottle, 16.9 ounces',
-    'Add Yeti, 26 ounces',
+    'Add Glass, 8 fluid ounces',
+    'Add Bottle, 17 fluid ounces',
+    'Add Yeti, 26 fluid ounces',
   ]);
-  await fireEvent(screen.getByRole('button', { name: 'Add Yeti, 26 ounces' }), 'longPress');
-  expect(await screen.findByText('Half a Yeti logged (13 oz)')).toBeOnTheScreen();
+  await fireEvent(screen.getByRole('button', { name: 'Add Yeti, 26 fluid ounces' }), 'longPress');
+  expect(await screen.findByText('Half a Yeti logged (13 fl oz)')).toBeOnTheScreen();
   expect(total()).toBe(384.5);
 });
 
@@ -114,7 +114,7 @@ it('"Other…" adds what was typed, in oz', async () => {
 it('a full day (100 drinks) says so, with no Undo', async () => {
   for (let i = 0; i < 100; i++) await logWater(db, { ml: 10, tz: TZ, at: Date.parse(`${DAY}T15:00:00.000Z`) });
   await renderRouter(routes(), { initialUrl: '/' });
-  await fireEvent.press(screen.getByRole('button', { name: 'Add Glass, 8 ounces' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Add Glass, 8 fluid ounces' }));
   expect(await screen.findByText("That's the most one day can hold (100 drinks).")).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   expect(waterOn(db, DAY)).toHaveLength(100);
@@ -122,14 +122,14 @@ it('a full day (100 drinks) says so, with no Undo', async () => {
 
 it("the day's list removes one drink, with Undo", async () => {
   await renderRouter(routes(), { initialUrl: '/' });
-  await fireEvent.press(screen.getByRole('button', { name: 'Add Bottle, 16.9 ounces' }));
-  await waitFor(() => expect(screen.getByTestId('water-total')).toHaveTextContent(/16\.9 \/ 64 oz/));
+  await fireEvent.press(screen.getByRole('button', { name: 'Add Bottle, 17 fluid ounces' }));
+  await waitFor(() => expect(screen.getByTestId('water-total')).toHaveTextContent(/17 \/ 64 fl oz/));
   await fireEvent.press(screen.getByTestId('water-total'));
   const [row] = waterOn(db, DAY);
-  expect(screen.getByTestId(`water-entry-${row.clientId}`)).toHaveTextContent(/16\.9 oz/);
+  expect(screen.getByTestId(`water-entry-${row.clientId}`)).toHaveTextContent(/17 fl oz/);
   await fireEvent.press(screen.getByTestId(`water-remove-${row.clientId}`));
   expect(total()).toBe(0);
-  expect(await screen.findByText('16.9 oz of water removed')).toBeOnTheScreen();
+  expect(await screen.findByText('17 fl oz of water removed')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
   await act(async () => undefined);
   expect(total()).toBe(499.8);
@@ -139,7 +139,7 @@ it('metric: ml everywhere (250 / 500 ml, a 1,900 ml goal)', async () => {
   units = 'metric';
   await renderRouter(routes(), { initialUrl: '/' });
   expect(screen.getByTestId('water-total')).toHaveTextContent(/0 \/ 1,900 ml/);
-  await fireEvent.press(screen.getByRole('button', { name: 'Add Bottle, 500 millilitres' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Add Bottle, 500 milliliters' }));
   expect(total()).toBe(500);
 });
 
@@ -176,7 +176,7 @@ it('Settings › Water: a saved goal is sent at once when online, and left to sy
   useNetwork.setState({ online: null });
 });
 
-it('Settings › Water: set the goal, add "Yeti, 26 oz", and move it first', async () => {
+it('Settings › Water: set the goal, add "Yeti, 26 fl oz", and move it first', async () => {
   await renderRouter(routes(), { initialUrl: '/settings/water' });
   // What the goal is (Research #522 W1): a habit goal, and what changes how much you need
   expect(screen.getByTestId('water-goal-info')).toHaveTextContent('A habit goal for drinks. Food adds water too, and you need more in heat or after exercise. Thirst is a good guide.');
@@ -191,11 +191,11 @@ it('Settings › Water: set the goal, add "Yeti, 26 oz", and move it first', asy
   await fireEvent.changeText(screen.getByTestId('water-container-name'), 'Yeti');
   await fireEvent.changeText(screen.getByTestId('water-container-amount'), '26');
   await fireEvent.press(screen.getByTestId('water-container-save'));
-  expect(screen.getByTestId('water-container-2')).toHaveTextContent(/Yeti26 oz/);
+  expect(screen.getByTestId('water-container-2')).toHaveTextContent(/Yeti26 fl oz/);
   await fireEvent.press(screen.getByRole('button', { name: 'Move Yeti up' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Move Yeti up' }));
   expect(screen.getByTestId('water-container-0')).toHaveTextContent(/Yeti/);
-  await fireEvent.press(screen.getByRole('button', { name: 'Edit Yeti, 26 ounces' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit Yeti, 26 fluid ounces' }));
   await fireEvent.changeText(screen.getByTestId('water-container-name'), ' ');
   await fireEvent.press(screen.getByTestId('water-container-save'));
   expect(screen.getByTestId('water-container-error')).toHaveTextContent('Give it a name.');
