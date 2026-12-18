@@ -127,8 +127,9 @@ and write nothing when a number is unlikely:
 The answer repeats the numbers, and Claude asks the user. A repeat call with `confirm: true` and the
 same values writes. With **other** values, they're checked again: still unlikely, and it's
 `needs_confirmation` again; otherwise it writes. The bounds are inclusive (exactly 3,000 kcal passes,
-and so does protein × 4 exactly 20% over the calories). As in the gym tools, a `needs_confirmation` answer records nothing, so its
-`clientId` stays free.
+and so does protein × 4 exactly 20% over the calories). A `needs_confirmation` answer writes no entry, so its
+`clientId` stays free; it records only the ask (a confirmation token for those values), which the
+repeat call with `confirmed: true` claims (QA 3 on #887).
 
 ## 5. Confirm, change log and undo
 
