@@ -192,7 +192,7 @@ describe('Progress v2', () => {
   it('the week change in the hero, and a goal date only after 4 weeks of trend', async () => {
     await weighInsFrom('2026-11-15', Array.from({ length: 14 }, (_, i) => 144 - i * 0.2));
     await renderProgress();
-    expect(screen.getByLabelText(/^Down \d\.\d lb this week$/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Down \d\.\d pounds this week$/)).toBeOnTheScreen();
     expect(screen.queryByText(/around/)).toBeNull();
   });
 

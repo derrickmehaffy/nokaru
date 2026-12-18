@@ -16,6 +16,8 @@ import { Icon } from '@/ui/Icon';
 import { cfmt, checkinCopy } from '../copy';
 import type { CheckInStats } from '../inputs';
 import { Card, groupThousands, MiniBars, signedWeight } from './ui';
+import { useUnitPrefs } from '@/units/display';
+import { weightText } from '@/units/weight';
 
 /** Under this change (in the shown units) the hero says "about the same". */
 const SAME_UNDER = 0.1;
@@ -25,12 +27,12 @@ const inUnits = (kg: number, units: Units) => Number(formatWeight(Math.abs(kg), 
 /** One decimal, always (QA): "1.7" from 1.667, "1.0" from 1. */
 const pct = (x: number) => x.toFixed(1);
 
-export function rateLine(rate: LossRateResult, units: Units): string {
+export function rateLine(rate: LossRateResult, units: Units, showBoth = false): string {
   if (rate.status === 'tooEarly') return checkinCopy['checkin.rate.tooEarly'];
   if (rate.status === 'notEnoughData') return checkinCopy['checkin.rate.notEnough'];
   // Each sign comes from its rounded value: a rate that rounds to zero reads "0.0", never "−0.0"
   const p = pct(Math.abs(rate.lossPctPerWeek));
-  const w = formatWeight(Math.abs(rate.lossKgPerWeek), units);
+  const w = weightText(Math.abs(rate.lossKgPerWeek), { units, showBoth });
   const signed = (text: string, value: number) => (value < 0 && !/^0\.0\b/.test(text) ? `−${text}` : text);
   return cfmt('checkin.rate.value', { pct: signed(p, rate.lossPctPerWeek), w: signed(w, rate.lossKgPerWeek) });
 }
@@ -51,13 +53,14 @@ export function HeroCard({
   atGoal?: boolean;
 }) {
   const { t } = useTheme();
+  const showBoth = useUnitPrefs().showBoth;
   const change = stats.trendChangeKg;
   const heroLine =
     change === null
       ? checkinCopy['checkin.stat.noData']
       : inUnits(change, units) < SAME_UNDER
         ? checkinCopy['checkin.hero.same']
-        : cfmt(change < 0 ? 'checkin.hero.down' : 'checkin.hero.up', { w: formatWeight(Math.abs(change), units) });
+        : cfmt(change < 0 ? 'checkin.hero.down' : 'checkin.hero.up', { w: weightText(Math.abs(change), { units, showBoth }) });
   return (
     <Card testID="card-hero" tone="surfaceHi" style={{ borderWidth: 1, borderColor: t.accentSoft }}>
       {change !== null ? (
@@ -69,14 +72,14 @@ export function HeroCard({
           maxFontSizeMultiplier={HERO_MAX_SCALE}
           style={[display, { color: t.accent }]}
         >
-          {signedWeight(change, units)}
+          {signedWeight(change, units, showBoth)}
         </Text>
       ) : null}
       <Text style={[styles.heroLine, { color: t.text }]}>{heroLine}</Text>
       {stats.sinceStartKg !== null ? (
-        <Text style={[label, { color: t.muted }]}>{cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units) })}</Text>
+        <Text style={[label, { color: t.muted }]}>{cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) })}</Text>
       ) : null}
-      <Text style={[label, { color: t.muted }]}>{rateLine(rate, units)}</Text>
+      <Text style={[label, { color: t.muted }]}>{rateLine(rate, units, showBoth)}</Text>
       {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
       {atGoal ? (
         <Text testID="checkin-at-goal" style={[label, { color: t.muted }]}>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { formatWeight, type Slot } from '@nokaru/shared';
+import type { Slot } from '@nokaru/shared';
 
 import { Button } from '@/auth/ui/kit';
 import type { Db } from '@/data/db';
@@ -42,6 +42,8 @@ import { backfillMealAt, backfillWeighInAt } from './backfill';
 import { hfmt, historyCopy } from './copy';
 import { canBackfill, longDay, weekdayName } from './logic';
 import { stepsBetween, weighInOn } from './queries';
+import { useUnitPrefs } from '@/units/display';
+import { weightFigureOrBoth } from '@/units/weight';
 
 /**
  * A past day (HistoryDay mockups): what was eaten against that day's target, protein, steps and
@@ -64,6 +66,7 @@ export function HistoryDayScreen({
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
+  const showBoth = useUnitPrefs().showBoth;
   const offline = useNetwork((s) => s.online === false);
   const day = weekdayName(date);
   // Within a year: adding to the day works (the server's date bound, #245); older days are view-only
@@ -188,7 +191,7 @@ export function HistoryDayScreen({
               icon="monitor_weight"
               tint={t.accent}
               name={historyCopy['day.weighIn']}
-              value={weighIn != null ? formatWeight(weighIn, units).replace(/ (lb|kg)$/, '') : editable ? historyCopy['day.weighIn.add'] : '—'}
+              value={weighIn != null ? weightFigureOrBoth(weighIn, { units, showBoth }) : editable ? historyCopy['day.weighIn.add'] : '—'}
               onPress={weighIn == null && editable ? () => setWeighing(true) : undefined}
             />
             {/* The day's water: a tap lists its drinks (owner request) */}

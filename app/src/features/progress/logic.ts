@@ -5,7 +5,9 @@
  * shown with the shared `formatWeight`, which rounds back to one decimal. Every tenth of
  * a pound survives that round trip exactly (see the property test).
  */
-import { emaTrend, formatWeight, kgToLb, lbToKg, localDateOf, type Units } from '@nokaru/shared';
+import { emaTrend, kgToLb, lbToKg, localDateOf, type Units } from '@nokaru/shared';
+
+import { weightFigure, weightText } from '@/units/weight';
 import Storage from 'expo-sqlite/kv-store';
 
 import { readStoredUserId, START_SEEDED_KEY } from '@/auth/accountGuard';
@@ -40,7 +42,7 @@ export function parseWeight(text: string, units: Units): number | null {
 }
 
 /** "200.4" (no unit) for display beside a separate unit label. */
-export const bareWeight = (kg: number, units: Units) => formatWeight(kg, units).replace(/ (lb|kg)$/, '');
+export const bareWeight = (kg: number, units: Units) => weightFigure(kg, units);
 export const unitWord = (units: Units) => (units === 'imperial' ? 'lb' : 'kg');
 
 /** Logs a weigh-in: a local row plus an outbox op (never awaits the network). */
@@ -81,6 +83,7 @@ export function trendSummary(
   weights: readonly { localDate: string; weightKg: number }[],
   startKg: number | null,
   units: Units,
+  showBoth = false,
 ): TrendSummary {
   const trend = emaTrend([...weights]);
   if (trend.length === 0) return { trendKg: null, days: 0, change: null };
@@ -90,7 +93,7 @@ export function trendSummary(
     const diffKg = startKg - trendKg;
     // Compare what is shown (one decimal in the user's units), so "0.0" never reads "Down".
     const shown = units === 'imperial' ? Math.round(kgToLb(Math.abs(diffKg)) * 10) / 10 : Math.round(Math.abs(diffKg) * 10) / 10;
-    change = shown === 0 ? 'No change' : `${diffKg > 0 ? 'Down' : 'Up'} ${formatWeight(Math.abs(diffKg), units)}`;
+    change = shown === 0 ? 'No change' : `${diffKg > 0 ? 'Down' : 'Up'} ${weightText(Math.abs(diffKg), { units, showBoth })}`;
   }
   return { trendKg, days: trend.length, change };
 }

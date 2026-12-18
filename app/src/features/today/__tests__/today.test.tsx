@@ -836,8 +836,8 @@ describe('Today', () => {
         payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 71, source: 'manual' },
       });
     });
-    expect(await screen.findByLabelText('Trend weight: 156.5 lb')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Next milestone: 155.0 lb')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Trend weight: 156.5 pounds')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Next milestone: 155 pounds')).toBeOnTheScreen();
   });
 
   it('switches to the new day when the app returns on a new local date', async () => {

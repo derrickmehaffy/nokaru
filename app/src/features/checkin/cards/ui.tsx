@@ -5,18 +5,19 @@
  */
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import { formatWeight, type Units } from '@nokaru/shared';
+import type { Units } from '@nokaru/shared';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { weightText } from '@/units/weight';
 
 export { groupThousands } from '@/features/today/logic';
 
 /** A signed weight change in the user's units: "−0.9 lb", "+0.4 lb", "0.0 lb". */
-export function signedWeight(kg: number, units: Units): string {
-  const text = formatWeight(Math.abs(kg), units);
+export function signedWeight(kg: number, units: Units, showBoth = false): string {
+  const text = weightText(Math.abs(kg), { units, showBoth });
   if (text.startsWith('0.0 ')) return text;
   return `${kg < 0 ? '−' : '+'}${text}`;
 }

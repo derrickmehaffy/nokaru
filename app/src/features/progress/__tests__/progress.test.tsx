@@ -166,7 +166,7 @@ describe('Progress: weight', () => {
     expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend needs a few more weigh-ins');
     expect(screen.queryByText('Trend weight')).toBeNull();
     expect(screen.getByTestId('weight-hero')).toHaveTextContent('139.6');
-    expect(screen.getByLabelText(/^Latest weigh-in 139\.6 lb/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Latest weigh-in 139\.6 pounds/)).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^Trend weight/)).toBeNull();
   });
 
@@ -289,7 +289,7 @@ describe('Progress: weight', () => {
     await weighIn(138.0, '2026-11-28');
     await renderRouter({ _layout: Root, index: TodayScreen }, { initialUrl: '/' });
     await screen.findByTestId('today');
-    expect(screen.getByLabelText('Trend weight: 139.0 lb')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Trend weight: 139 pounds')).toBeOnTheScreen();
   });
 });
 
