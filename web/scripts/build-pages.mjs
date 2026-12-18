@@ -6,7 +6,7 @@
 //   VITE_API_BASE=https://api.example node scripts/build-pages.mjs
 //   PAGES_CI=1 VITE_API_BASE=https://… OUT=… node web/scripts/build-pages.mjs   (.github/workflows/site.yml)
 //
-// PAGES_CI=1 is the deploy build: it needs an https VITE_API_BASE, and it skips the two checks that
+// PAGES_CI=1 is the deploy build: it needs an https VITE_API_BASE under nokaru.app, and it skips the two checks that
 // only make sense on this branch before it merges (the privacy page against origin/main and against
 // the live page); on main the privacy page is whatever Security approved there.
 //
@@ -30,7 +30,10 @@ const base = process.env.WEB_BASE ?? '/web/';
 const apiBase = (process.env.VITE_API_BASE ?? '').replace(/\/$/, '');
 if (!/^\/[a-z0-9-]+\/$/.test(base)) throw new Error(`WEB_BASE must look like /web/, got ${base}`);
 const ci = process.env.PAGES_CI === '1';
-if (ci && !/^https:\/\/[a-z0-9.-]+$/.test(apiBase)) throw new Error(`PAGES_CI needs VITE_API_BASE as an https origin, got "${apiBase}"`);
+// The API must be under nokaru.app (Security, #866); https://api.invalid is the PR builds' placeholder,
+// which never deploys.
+if (ci && !/^https:\/\/([a-z0-9-]+\.)*nokaru\.app$/.test(apiBase) && apiBase !== 'https://api.invalid')
+  throw new Error(`PAGES_CI needs VITE_API_BASE as an https origin under nokaru.app (or the PR placeholder https://api.invalid), got "${apiBase}"`);
 const appDir = base.replace(/^\/|\/$/g, '');
 
 const run = (cmd, args, cwd, env = {}) => execFileSync(cmd, args, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
