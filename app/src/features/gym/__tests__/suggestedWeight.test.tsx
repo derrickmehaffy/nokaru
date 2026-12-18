@@ -15,7 +15,7 @@ import { syncState } from '@/data/schema';
 import { createGym } from '@/features/gyms/data';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
-import { copy } from '../copy';
+import { copy, fmt } from '../copy';
 import { saveSession } from '../data';
 import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
@@ -197,7 +197,7 @@ describe('the weight field starts at the suggestion', () => {
     train(sets('leg-press', 2000, [12, 12], unit));
     await openDay();
     expect(weightOf('leg-press')).toBe('2000');
-    expect(line('leg-press')).toEqual({ shown: copy['hint.holdWeight'], said: copy['hint.holdWeight'] });
+    expect(line('leg-press')).toEqual({ shown: fmt('hint.holdWeight', { reps: 12 }), said: fmt('hint.holdWeight', { reps: 12 }) });
     expect(screen.queryByText(/^Up /)).toBeNull();
   });
 
