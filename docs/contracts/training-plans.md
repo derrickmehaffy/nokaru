@@ -264,6 +264,26 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 
 ## 7. The phone, an open session, and shipped apps
 
+- **The phone may start a plan from a template, unedited** (PM, 2026-12-17), so its plan library works
+  on its own:
+  - a create from the app (any request that isn't the web session, `web-session.md`) must be
+    `source: 'template'` with a `PLAN_TEMPLATES` `templateId`, and its content (`weeks`, `days`,
+    `weekdays`, `lighterWeeks`, `weekSets`) must **equal that template's `plan` as the server has it
+    now**, compared as canonical JSON (§3 `revision`'s rule). `name` may differ (the user may name
+    it), and `active` may be `true`;
+  - anything else from the app is refused, writing nothing: a `scratch` or `copy` create, an unknown
+    `templateId`, or content that differs (an edit, or an older app's copy of a template that has
+    since changed) is 400 `plan_from_template_only`. The app then offers the plan as the web shows
+    it, or updates;
+  - the app may then make it active (`PUT { active: true }`, §3's one-active rule) as it already may;
+  - **the web is unchanged:** it builds, copies and edits plans freely;
+  - the cap, the one-active rule, `revision` (1 at create) and every §3 rule apply as to any create.
+- **Tests (the plan-tree server PR):** an app create from each template, unedited, is stored with
+  `revision: 1`; the same create with one changed field (a lift's sets, a day's name, `weeks`), from
+  `scratch`, from `copy` or with an unknown id is 400 `plan_from_template_only` and writes nothing; the
+  same edited create from the web session is stored; an app create with `active: true` makes it the one
+  active plan.
+
 - **Shipped apps (1.9 and older)** ignore plans. They run the built-in plan and show custom-plan
   sessions in History as ordinary sessions; the numbering caveat is in §5.
 - **The app that supports plans:**
