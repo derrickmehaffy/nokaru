@@ -42,6 +42,7 @@ import { backfillMealAt, backfillWeighInAt } from './backfill';
 import { hfmt, historyCopy } from './copy';
 import { canBackfill, longDay, weekdayName } from './logic';
 import { stepsBetween, weighInOn } from './queries';
+import { useUnitPrefs } from '@/units/display';
 
 /**
  * A past day (HistoryDay mockups): what was eaten against that day's target, protein, steps and
@@ -64,6 +65,7 @@ export function HistoryDayScreen({
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
+  const showBoth = useUnitPrefs().showBoth;
   const offline = useNetwork((s) => s.online === false);
   const day = weekdayName(date);
   // Within a year: adding to the day works (the server's date bound, #245); older days are view-only
@@ -197,7 +199,7 @@ export function HistoryDayScreen({
               icon="water_drop"
               tint={t.steps}
               name={historyCopy['day.water']}
-              value={waterMl > 0 ? formatAmount(waterMl, waterUnit) : '—'}
+              value={waterMl > 0 ? formatAmount(waterMl, waterUnit, showBoth) : '—'}
               onPress={() => setDrinks(true)}
             />
           </View>

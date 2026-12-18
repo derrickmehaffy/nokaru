@@ -299,7 +299,7 @@ describe('water logged by Claude (mcp-write.md req. 22, log_water)', () => {
     drink('w-2', 'doc-w1', 250, NOW.toString());
     list = [waterItem('w3', { documentId: 'not-here' }), waterItem('w2'), waterItem('w1', { undoable: false })];
     await renderIt();
-    expect(await screen.findByTestId('claude-change-w2')).toHaveTextContent(/^Logged water · 16\.9 oz20 min ago · claude\.​aiUndo$/);
+    expect(await screen.findByTestId('claude-change-w2')).toHaveTextContent(/^Logged water · 17 fl oz20 min ago · claude\.​aiUndo$/);
     expect(screen.getByTestId('claude-change-undo-w2')).toBeOnTheScreen();
     // Not on this phone yet: just what was done, still undoable
     expect(screen.getByTestId('claude-change-w3')).toHaveTextContent(/^Logged water20 min ago/);

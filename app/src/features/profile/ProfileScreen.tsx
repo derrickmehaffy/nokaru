@@ -24,6 +24,7 @@ import { Icon } from '@/ui/Icon';
 
 import { PROFILE_COPY as C } from './copy';
 import { basisChange, heightText, parseGoal, parseHeight, weightText, joinNote } from './logic';
+import { useUnitPrefs } from '@/units/display';
 
 type Units = Profile['units'];
 type Open = null | 'height' | 'birth' | 'goal';
@@ -38,6 +39,7 @@ const RESULT_NOTE: Record<SaveResult, string> = { sent: C.saved, pending: C.pend
  */
 export function ProfileScreen() {
   const { t } = useTheme();
+  const showBoth = useUnitPrefs().showBoth;
   const db = useDb();
   const router = useRouter();
   const profile = useProfile((s) => s.profile);
@@ -88,7 +90,7 @@ export function ProfileScreen() {
     >
       {/* Units moved to Settings › Appearance & units (settings audit 2026-12-17, G) */}
       <Section title={C.aboutYou}>
-        <Row testID="profile-height" title={C.height} value={heightText(profile.heightCm, units)} onPress={() => setOpen('height')} accessibilityLabel={`${C.height}, ${heightText(profile.heightCm, units)}`} />
+        <Row testID="profile-height" title={C.height} value={heightText(profile.heightCm, units, showBoth)} onPress={() => setOpen('height')} accessibilityLabel={`${C.height}, ${heightText(profile.heightCm, units)}`} />
         <Row testID="profile-birth" title={C.birthDate} value={birth.short} onPress={() => setOpen('birth')} accessibilityLabel={`${C.birthDate}, ${birth.full}`} last />
       </Section>
 
@@ -137,11 +139,11 @@ export function ProfileScreen() {
           testID="profile-current"
           title={C.current}
           sub={latest ? C.currentSub : C.currentNone}
-          value={latest ? weightText(latest.weightKg, units) : undefined}
+          value={latest ? weightText(latest.weightKg, units, showBoth) : undefined}
           onPress={() => router.push('/progress?focus=weight' as Href)}
         />
-        <Row testID="profile-goal" title={C.goal} value={weightText(profile.goalWeightKg, units)} onPress={() => setOpen('goal')} accessibilityLabel={`${C.goal}, ${weightText(profile.goalWeightKg, units)}`} />
-        <Row testID="profile-start" title={C.start} sub={C.startSub} value={weightText(profile.startWeightKg, units)} last />
+        <Row testID="profile-goal" title={C.goal} value={weightText(profile.goalWeightKg, units, showBoth)} onPress={() => setOpen('goal')} accessibilityLabel={`${C.goal}, ${weightText(profile.goalWeightKg, units)}`} />
+        <Row testID="profile-start" title={C.start} sub={C.startSub} value={weightText(profile.startWeightKg, units, showBoth)} last />
       </Section>
 
       <Text testID="profile-targets-note" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>

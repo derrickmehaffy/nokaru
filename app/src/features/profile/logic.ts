@@ -4,18 +4,16 @@
  * subset; no server change). Targets left on auto follow at once: the app computes them from the
  * profile with the shared formula, as setup does.
  */
-import { CALORIE_FLOOR, type FormulaBasis, type Profile } from '@nokaru/shared';
+import { CALORIE_FLOOR, formatMeasure, type FormulaBasis, type Profile } from '@nokaru/shared';
 
 import type { ProfilePatch } from '@/state/profilePatch';
-import { cmToFtIn, imperialToCm, kgToWeightText, metricToCm, weightTextToKg } from '@/state/setupDraft';
+import { imperialToCm, metricToCm, weightTextToKg } from '@/state/setupDraft';
 
 type Units = Profile['units'];
 
-/** "160 cm", or "5′ 3″" in imperial. */
-export function heightText(cm: number, units: Units): string {
-  if (units === 'metric') return `${Math.round(cm * 10) / 10} cm`;
-  const { ft, inches } = cmToFtIn(cm);
-  return `${ft}′ ${inches}″`;
+/** "160 cm", or "5 ft 3 in" in imperial (the shared module, preferences.md §3); Show both adds the other. */
+export function heightText(cm: number, units: Units, showBoth = false): string {
+  return formatMeasure('height', cm, { units, showBoth });
 }
 
 /** The typed height in `units` → cm, or null when it isn't a height setup would take. */
@@ -26,8 +24,8 @@ export function parseHeight(units: Units, typed: { cm: string; ft: string; inche
 /** The typed goal weight in `units` → kg, or null out of range. */
 export const parseGoal = (text: string, units: Units): number | null => weightTextToKg(text, units);
 
-/** "56 kg" or "123.5 lb". */
-export const weightText = (kg: number, units: Units): string => `${kgToWeightText(kg, units)} ${units === 'imperial' ? 'lb' : 'kg'}`;
+/** "56.0 kg" or "123.5 lb" (one decimal, the shared module); Show both adds the other. */
+export const weightText = (kg: number, units: Units, showBoth = false): string => formatMeasure('bodyWeight', kg, { units, showBoth });
 
 export interface BasisChange {
   patch: ProfilePatch;

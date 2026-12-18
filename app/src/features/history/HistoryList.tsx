@@ -13,6 +13,7 @@ import { Icon } from '@/ui/Icon';
 import { addDays, dayRow, datesDesc, mondayOf, pageBounds, weekHeader, weekStats, type DayRow } from './logic';
 import { historyRange } from './queries';
 import { WeekSummary } from './WeekSummary';
+import { useUnitPrefs } from '@/units/display';
 
 const TABLES = ['meal_entries', 'day_offs', 'weight_entries', 'workout_sessions', 'activity_sessions', 'daily_steps', 'water_entries'] as const;
 
@@ -23,6 +24,7 @@ type Item = { type: 'week'; key: string; text: string } | { type: 'day'; key: st
  * rollups, live. Each page adds 30 days to one bounded range read.
  */
 export function useHistory(db: Db, today: string, profile: Profile | null, pages: number) {
+  const showBoth = useUnitPrefs().showBoth;
   const start = profile?.startDate && profile.startDate <= today ? profile.startDate : today;
   const oldest = useMemo(() => {
     let from = today;
@@ -39,7 +41,7 @@ export function useHistory(db: Db, today: string, profile: Profile | null, pages
   return useMemo(() => {
     const targetOf = (d: string) => (profile ? (dailyTargets(profile, d)?.calories ?? null) : null);
     const unit = unitFor(profile?.units);
-    const water = (ml: number) => formatAmount(ml, unit);
+    const water = (ml: number) => formatAmount(ml, unit, showBoth);
     const proteinTarget = profile ? (dailyTargets(profile, today)?.proteinG ?? null) : null;
     // "Last 7 days": the seven finished days before today (today is still going)
     const last7 = datesDesc(addDays(today, -7), addDays(today, -1)).filter((d) => d >= start);
@@ -57,7 +59,7 @@ export function useHistory(db: Db, today: string, profile: Profile | null, pages
       items.push({ type: 'day', key: d, row: dayRow(d, today, range, targetOf, water) });
     }
     return { items, summary, hasMore, targets: profile ? dailyTargets(profile, today) : null, proteinTarget };
-  }, [range, oldest, today, start, profile, hasMore]);
+  }, [range, oldest, today, start, profile, hasMore, showBoth]);
 }
 
 /** The History day list: the summary tiles on top, then the days, newest first, paged. */

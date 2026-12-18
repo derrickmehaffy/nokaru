@@ -9,6 +9,7 @@ import { body, fonts, label, title } from '@/theme/type';
 import { relogWater, removeWater, waterOn } from './data';
 import { formatAmount, spokenAmount, type WaterUnit } from './units';
 import { waterCopy } from './WaterCard';
+import { useUnitPrefs } from '@/units/display';
 
 export const waterDayCopy = {
   title: 'Water on {day}',
@@ -40,12 +41,13 @@ export function WaterDayList({
   onClose: () => void;
   onToast: (message: string, onUndo: () => void) => void;
 }) {
+  const showBoth = useUnitPrefs().showBoth;
   const { t } = useTheme();
   const rows = useLive(() => waterOn(db, date), [db, date], ['water_entries']);
   const remove = (row: (typeof rows)[number]) => {
     onClose();
     removeWater(db, row.clientId)
-      .then(() => onToast(waterCopy.removed.replace('{amount}', formatAmount(row.amountMl, unit)), () => void relogWater(db, row).catch(() => undefined)))
+      .then(() => onToast(waterCopy.removed.replace('{amount}', formatAmount(row.amountMl, unit, showBoth)), () => void relogWater(db, row).catch(() => undefined)))
       .catch((e: unknown) => console.warn('water: could not remove', e));
   };
   return (
@@ -61,12 +63,12 @@ export function WaterDayList({
             {rows.map((r) => (
               <View key={r.clientId} testID={`water-day-entry-${r.clientId}`} style={styles.entry}>
                 <Text style={[body, { color: t.text, flex: 1 }]}>
-                  {timeLabel(r.loggedAt, tz)} · {formatAmount(r.amountMl, unit)}
+                  {timeLabel(r.loggedAt, tz)} · {formatAmount(r.amountMl, unit, showBoth)}
                 </Text>
                 <Pressable
                   testID={`water-day-remove-${r.clientId}`}
                   accessibilityRole="button"
-                  accessibilityLabel={waterCopy.removeA11y.replace('{amount}', spokenAmount(r.amountMl, unit)).replace('{time}', timeLabel(r.loggedAt, tz))}
+                  accessibilityLabel={waterCopy.removeA11y.replace('{amount}', spokenAmount(r.amountMl, unit, showBoth)).replace('{time}', timeLabel(r.loggedAt, tz))}
                   onPress={() => remove(r)}
                   style={styles.remove}
                 >

@@ -27,6 +27,7 @@ import { enrichmentEmpty, sourceNames } from './enrichment';
 import { movingMinutes } from './minutes';
 import { activitySessions, type ActivitySessionRow } from './schema';
 import { appName } from './sources';
+import { distanceText } from './gps/distance';
 
 /** A live (not deleted) workout by its clientId, or null. */
 export function activityById(db: Db, clientId: string): ActivitySessionRow | null {
@@ -38,7 +39,7 @@ const FELT: Record<NonNullable<ActivitySessionRow['feel']>, string> = { easy: ac
 /** "32 min moving · 3.10 mi · paused 4 min": moving time, the distance when there is one, pauses when there were any. */
 export function summaryTotals(r: ActivitySessionRow, units: 'imperial' | 'metric'): string {
   const parts = [activityCopy.summaryMoving(movingMinutes(r))];
-  if (r.distanceM != null) parts.push(units === 'metric' ? activityCopy.km(r.distanceM / 1000) : activityCopy.mi(r.distanceM / 1609.344));
+  if (r.distanceM != null) parts.push(distanceText(r.distanceM, units));
   const paused = Math.round((Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 60_000) - movingMinutes(r);
   if (r.pauses.length > 0 && paused > 0) parts.push(activityCopy.summaryPaused(paused));
   return parts.join(' · ');

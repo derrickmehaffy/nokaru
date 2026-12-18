@@ -25,6 +25,7 @@ import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange, type UndoResul
 import { breakableHost, relativeWhen, shortDay } from './copy';
 import { pastSetEntry } from './pastSet';
 import { errorKind } from '@/features/meal/logSafe';
+import { showBothUnits } from '@/features/preferences/prefs';
 
 export const changesCopy = {
   title: 'Changes by Claude',
@@ -183,7 +184,7 @@ export function localEntry(
   if (c.type === 'water') {
     const w = ids(waterEntries);
     const row = w ? db.select({ ml: waterEntries.amountMl, deletedAt: waterEntries.deletedAt }).from(waterEntries).where(w).get() : undefined;
-    return { detail: row?.ml != null ? formatAmount(row.ml, unitFor(units)) : null, state: state(row) };
+    return { detail: row?.ml != null ? formatAmount(row.ml, unitFor(units), showBothUnits()) : null, state: state(row) };
   }
   if (c.type === 'recipe') {
     const w = ids(userRecipes);
