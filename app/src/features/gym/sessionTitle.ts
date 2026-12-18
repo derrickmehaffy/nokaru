@@ -25,6 +25,21 @@ export interface TitleSource {
   routineName?: string | null;
   /** A custom plan's day (a draft's DraftPlan): its name and week name the session. */
   plan?: { dayName: string; weekNo: number; beyondPlan: boolean };
+  /** A saved custom-plan session (training-plans.md §5): its plan and week, when `plan` isn't given. */
+  planId?: string | null;
+  planWeekNo?: number | null;
+}
+
+/**
+ * A saved session's `plan` for sessionTitle: its day's name (savedPlanDay, user text) and its plan
+ * week; undefined for any other session. A plan that isn't on this phone reads "Your plan".
+ */
+export function savedPlanTitle(
+  row: { planId?: string | null; planWeekNo?: number | null },
+  day: { name: string } | null,
+): TitleSource['plan'] {
+  if (!row.planId || !row.planWeekNo) return undefined;
+  return { dayName: day?.name ?? copy['gym.header.plan.unknown'], weekNo: row.planWeekNo, beyondPlan: false };
 }
 
 /** The repeated session, as this phone knows it (repeatSourceOf, or a draft's `repeat`). */
@@ -33,7 +48,8 @@ export interface RepeatOf {
 }
 
 export function sessionTitle(s: TitleSource, opts: { source?: RepeatOf | null; short?: boolean; easyStart?: boolean } = {}): string {
-  if (s.plan) return fmt(s.plan.beyondPlan ? 'gym.header.plan.beyond' : 'gym.header.plan', { day: s.plan.dayName, w: s.plan.weekNo });
+  const custom = s.plan ?? savedPlanTitle(s, null);
+  if (custom) return fmt(custom.beyondPlan ? 'gym.header.plan.beyond' : 'gym.header.plan', { day: custom.dayName, w: custom.weekNo });
   const kind = sessionKind(s);
   const w = weekLabel(s.sequenceNo);
   const plan = opts.easyStart && w === '1' ? copy['gym.header.week1'] : fmt('gym.header', { w });
