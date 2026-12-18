@@ -251,6 +251,20 @@ function newer(touchedAt: string | null | undefined, serverAt: unknown): boolean
   return Number.isFinite(a) && (!Number.isFinite(b) || a > b);
 }
 
+/**
+ * The per-key times, key by key (QA 2 on #913): a key whose time isn't a string is dropped alone,
+ * so one bad entry never loses the others (each still parses with the shared answer shape).
+ */
+function timesOf(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const one = PreferencesUpdatedAtAnswer.safeParse({ [k]: v });
+    if (one.success && typeof one.data[k] === 'string') out[k] = one.data[k];
+  }
+  return out;
+}
+
 /** A profile from the server (`/api/me` or a PATCH answer): its preferences, when the flag is on. */
 export function applyServerPrefs(profile: Record<string, unknown> | null | undefined, api?: Api): void {
   if (!serverHasPreferences() || !profile) return;
@@ -259,8 +273,7 @@ export function applyServerPrefs(profile: Record<string, unknown> | null | undef
   const parsed = PreferencesAnswer.safeParse(profile.preferences);
   if (!parsed.success) return;
   const server = parsed.data as Partial<Record<PrefKey, PrefValues[PrefKey]>>;
-  const timesParsed = PreferencesUpdatedAtAnswer.safeParse(profile.preferencesUpdatedAt);
-  const times: Record<string, string> = timesParsed.success ? timesParsed.data : {};
+  const times = timesOf(profile.preferencesUpdatedAt);
   const s = load();
   if (!s.seeded) {
     // First sync (§2): touched keys the server lacks, or holds older, go up; the server's win otherwise
