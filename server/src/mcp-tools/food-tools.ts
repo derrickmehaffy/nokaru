@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MAX_MY_FOODS, MAX_SAVED_MEALS } from '../shared/schemas';
+import { MAX_LEFTOVERS, MAX_MY_FOODS, MAX_SAVED_MEALS } from '../shared/schemas';
 import { ClientIdArg, LocalDateArg, READ_SCOPE, TEXT_NOTE, ToolError, WRITE_SCOPE, userText, type Ctx } from './common';
 
 /**
@@ -68,13 +68,22 @@ export const foodTools = () => [
       ),
     }),
     handler: async (args: { kind?: 'usual' | 'leftover' }, ctx: Ctx) => {
-      const now = new Date();
-      const usual = { $or: [{ kind: null }, { kind: 'usual' }] };
-      const leftover = { kind: 'leftover', expiresAt: { $gt: now.toISOString() } };
-      const where = args.kind === 'usual' ? usual : args.kind === 'leftover' ? leftover : { $or: [usual, leftover] };
-      const rows = await ctx.read.listAll(SAVED, { fields: ['documentId', 'kind', 'name', 'description', 'items', 'calories', 'proteinG', 'useCount', 'lastUsedAt', 'expiresAt'], where, orderBy: 'lastUsedAt', direction: 'desc', max: MAX_SAVED_MEALS });
+      const now = Date.now();
+      // Every live row (at most the usuals' cap plus the leftovers'), then the kind and expiry in code:
+      // the reader takes no caller `$or` (lib/owned.ts), and a null kind is a usual
+      const rows = await ctx.read.listAll(SAVED, {
+        fields: ['documentId', 'kind', 'name', 'description', 'items', 'calories', 'proteinG', 'useCount', 'lastUsedAt', 'expiresAt'],
+        orderBy: 'lastUsedAt',
+        direction: 'desc',
+        max: MAX_SAVED_MEALS + MAX_LEFTOVERS,
+      });
+      const wanted = rows.filter((r) => {
+        const isLeftover = r.kind === 'leftover';
+        if (isLeftover && !(r.expiresAt && new Date(String(r.expiresAt)).getTime() > now)) return false;
+        return args.kind === undefined || (args.kind === 'leftover') === isLeftover;
+      });
       return {
-        usuals: rows.map((r) => {
+        usuals: wanted.slice(0, MAX_SAVED_MEALS).map((r) => {
           const isLeftover = r.kind === 'leftover';
           return {
             id: String(r.documentId),
