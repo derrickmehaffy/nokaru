@@ -5,6 +5,7 @@ import { allows, areaOfUid, connectorOf, effectiveAreas, levelNeededFor, type Ar
 import { liveReader, type LiveAnswer, type LogSetInput, type SetWeightInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 import type { RecipeWriters } from './mcp-recipe-write';
+import type { FoodWriters } from './mcp-food-write';
 import type { PastSetWriters } from './mcp-past-sets';
 export type { PastSetAnswer } from './mcp-past-sets';
 
@@ -278,6 +279,15 @@ export interface OwnedWriters {
   logWater?(input: { clientId: string; amountMl: number; localDate?: string }): Promise<WaterAnswer>;
   /** The user's own recipes (mcp-recipes.md §4): update and delete answer a preview without `confirmToken`. */
   createRecipe?: RecipeWriters['createRecipe'];
+  /** Usuals and My foods (mcp-food-tools.md §2–§3): deletes answer a preview without `confirmToken`. */
+  saveUsual?: FoodWriters['saveUsual'];
+  updateUsual?: FoodWriters['updateUsual'];
+  deleteUsual?: FoodWriters['deleteUsual'];
+  logUsual?: FoodWriters['logUsual'];
+  createFood?: FoodWriters['createFood'];
+  updateFood?: FoodWriters['updateFood'];
+  deleteFood?: FoodWriters['deleteFood'];
+  logFood?: FoodWriters['logFood'];
   updateRecipe?: RecipeWriters['updateRecipe'];
   deleteRecipe?: RecipeWriters['deleteRecipe'];
   /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
@@ -321,6 +331,8 @@ export interface MealAnswer {
   calories?: number | null;
   proteinG?: number | null;
   estimateStatus?: string | null;
+  /** food-memory.md §6: the rows (1-based) that used the user's own numbers, where from and when. */
+  yourNumbers?: Array<{ item: number; from: 'food' | 'edit' | 'label' | 'usual' | 'fix'; date: string }>;
 }
 
 export const ownedReaders =

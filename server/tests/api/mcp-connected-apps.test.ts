@@ -213,7 +213,9 @@ describe('plain consent (mcp-one-connector.md §2): the grant stores the startin
       'add_lift', 'add_past_set', 'create_recipe', 'delete_meal', 'delete_recipe', 'do_later', 'end_workout', 'find_lift', 'find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_pushup_rung', 'get_recipe',
       'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_water', 'list_workouts', 'log_meal', 'log_set', 'log_water', 'log_weight', 'mark_day_off', 'remove_past_set', 'set_next_weight', 'set_pushup_rung',
       'skip_lift', 'start_workout', 'undo_last', 'update_meal', 'update_past_set', 'update_recipe', 'workout_status',
-    ];
+      // mcp-food-tools.md: the usual tools are listed; the My foods ones aren't at foods none (§1)
+      'delete_usual', 'list_usuals', 'log_usual', 'save_usual', 'update_usual',
+    ].sort();
     const names = async (at: string) => (await listTools(at)).map((t) => t.name).sort();
     /** Authorize (no `scope` param when undefined), consent with `fields`, exchange: the token answer. */
     const connectWith = async (scope: string | undefined, fields: Record<string, string>) => {

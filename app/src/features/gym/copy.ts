@@ -53,6 +53,8 @@ export const copy = {
   // A custom training plan's day (training-plans.md §7): its user-written name and the plan's week
   'gym.header.plan': '{day} · Week {w}',
   'gym.header.plan.beyond': '{day} · Week {w}+',
+  // A saved custom-plan session whose plan isn't on this phone (not synced, or purged)
+  'gym.header.plan.unknown': 'Your plan',
 
   // Warm-up
   // UI/UX deep dive #2: "Warm-up cardio", so it isn't confused with the warm-up sets.
@@ -316,6 +318,11 @@ export const copy = {
   'rest.exact.row.sub': 'Uses Alarms & reminders',
   'rest.exact.on': 'On',
   'rest.exact.off': 'Off',
+  // App copy, new for sign-off (settings audit 2026-12-17, C): the rest-end notification's Settings row,
+  // the way back after "Not now" at a gym day's Start
+  'rest.notify.row': 'Rest-end notification',
+  'rest.notify.row.sub': 'A notification when your rest is over',
+  'rest.notify.settings': 'Off in Android settings · tap to open',
   // Copy deck "Compact gym-day layout": the compact rest bar above the list.
   'rest.bar.title': 'Rest',
   'rest.bar.of': 'of {total}',
@@ -544,6 +551,14 @@ export const copy = {
   // App copy, PM-approved: the Settings › Gym switch and its one-line description.
   'settings.onePage': 'One exercise at a time',
   'settings.onePage.sub': 'On the folded screen, show just the current exercise',
+  // App copy, new for sign-off: the one gym-day layout row once preferences sync (preferences.md §4)
+  'settings.dayLayout.sub': 'On the folded screen. Saved to your account, and you can switch in the middle of a workout',
+  'settings.dayLayout.list': 'List',
+  'settings.dayLayout.list.sub': 'Every lift in one list; tap one to open it.',
+  'settings.dayLayout.oneAtATime': 'One at a time',
+  'settings.dayLayout.oneAtATime.sub': 'Just the current lift, with the next one below.',
+  'settings.dayLayout.swipe': 'Swipe',
+  'settings.dayLayout.swipe.sub': 'One lift a screen. Swipe or tap › to move. The default.',
   // App copy, PM-approved: the line under the open card ({k}: the lifts after {name}),
   // and its form with nothing after {name}.
   'gym.upNext': 'Up next: {name} · {k} more',
@@ -557,9 +572,10 @@ export const copy = {
   'settings.layout': 'Workout layout',
   'settings.layout.sub': 'You can switch in the middle of a workout',
   'settings.layout.list': 'List',
-  'settings.layout.list.sub': 'Every lift in one list; tap one to open it. The default.',
+  'settings.layout.list.sub': 'Every lift in one list; tap one to open it.',
   'settings.layout.swipe': 'Swipe',
-  'settings.layout.swipe.sub': 'One lift a screen. Swipe or tap › to move, and tap the progress strip to jump back.',
+  // App copy, new for sign-off: "The default." moved here from List (owner decision 2026-12-18)
+  'settings.layout.swipe.sub': 'One lift a screen. Swipe or tap › to move, and tap the progress strip to jump back. The default.',
   // The strip's line ({i} of {n}), its skipped count, and what the screen reader says on each page
   'swipe.position': 'Lift {i} of {n}',
   'swipe.skipped': '{k} skipped · tap a bar to jump',
@@ -1033,6 +1049,30 @@ export const copy = {
   'plans.reps': '{min}–{max} reps',
   'plans.repsOne': '{n} reps',
   'plans.rest': '{rest} rest',
+  'plans.syncing': 'Added on this phone · waiting to sync',
+
+  // App copy, new for sign-off: the plan library (training-plans.md §7, plan-tree.md). A template's
+  // name, summary and equipment line are bundled text, shown as written.
+  'library.title': 'Plan library',
+  'library.open': 'Browse plans',
+  'library.open.sub': 'Start a ready-made plan',
+  'library.level.beginner': 'Beginner',
+  'library.level.intermediate': 'Intermediate',
+  'library.level.advanced': 'Advanced',
+  'library.level.any': 'Any level',
+  'library.meta': '{days} days a week · {weeks} weeks',
+  'library.use': 'Use this plan',
+  'library.add': 'Add to my plans',
+  'library.inPlans': 'In your plans',
+  'library.inUse': 'In your plans · in use',
+  'library.used': 'Plan added. It applies from your next workout.',
+  'library.added': 'Plan added to your plans.',
+  'library.switched': 'Plan switched. It applies from your next workout.',
+  'library.full': 'You have 20 plans, the most there can be. Delete one on the web to add another.',
+  'library.failed': "Couldn't add that plan · try again",
+  'library.missing': "That plan isn't in this version of Nokaru.",
+  'library.next': 'Leads on to',
+  'library.note': 'Plans from the library are used as they are. To change one, edit it on the web.',
 
   // The desk break (gym-extras.md §2, option A without the ladder or a count): a short walk, then
   // optional extras. Never logged. It's about moving and feeling looser, never what it fixes

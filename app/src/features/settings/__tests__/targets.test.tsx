@@ -14,6 +14,9 @@ import { computeTargets, type Profile } from '@nokaru/shared';
 
 import SettingsIndex from '@/app/settings/index';
 import SettingsTargets from '@/app/settings/targets';
+import SettingsAppearance from '@/app/settings/appearance';
+import { parseStepsTarget } from '@/features/settings/StepsTargetSheet';
+import { isZoneName } from '@/features/settings/TimeZoneSheet';
 import { newerProfile } from '@/features/settings/SettingsHome';
 import { apiFetch, AUTH_TOKEN_KEY } from '@/api/client';
 import { ME_CACHE_KEY, useAuth } from '@/auth/state';
@@ -110,7 +113,7 @@ function Root() {
   );
 }
 const routes = { _layout: Root, 'settings/index': SettingsIndex,
-  'settings/targets': SettingsTargets, login: () => <Text>Login</Text> };
+  'settings/targets': SettingsTargets, 'settings/appearance': SettingsAppearance, login: () => <Text>Login</Text> };
 
 async function openSettings() {
   await renderRouter(routes, { initialUrl: '/settings/targets' });
@@ -422,5 +425,70 @@ describe('Step ceiling (Research #522 S3, profile.md stepRampCap)', () => {
     const ids = screen.getAllByTestId(/^(step-cap-row|targets-update-row)$/).map((n) => n.props.testID);
     expect(ids).toEqual(['step-cap-row', 'targets-update-row']);
     useAppConfig.setState({ targetsVersion: false });
+  });
+});
+
+describe('Steps target and time zone in the app (preferences.md §6)', () => {
+  afterEach(() => useAppConfig.setState({ preferences: false, stepRampCap: false }));
+  async function openAppearance() {
+    await renderRouter(routes, { initialUrl: '/settings/appearance' });
+    await waitFor(() => expect((global.fetch as jest.Mock).mock.calls.some(([u]: [unknown]) => String(u).includes('/api/me'))).toBe(true));
+    await act(async () => undefined);
+  }
+
+  it('no rows without app-config preferences', async () => {
+    await openSettings();
+    expect(screen.queryByTestId('steps-target-row')).toBeNull();
+  });
+
+  it('a hand-set steps target, above the step ceiling, is sent as is in one PUT and shown', async () => {
+    useAppConfig.setState({ preferences: true, stepRampCap: true });
+    serverProfile = { ...BASE, stepsTarget: 7000 };
+    await openSettings();
+    await waitFor(() => expect(screen.getByTestId('steps-target-row')).toHaveTextContent(/Steps.*7,000/));
+    await fireEvent.press(screen.getByTestId('steps-target-row'));
+    await fireEvent.changeText(await screen.findByTestId('steps-target-input'), '15,000');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ stepsTarget: 15000 });
+    await waitFor(() => expect(screen.getByTestId('steps-target-row')).toHaveTextContent(/15,000/));
+  });
+
+  it('not set reads "Not set"; a value out of range can\'t be saved', async () => {
+    useAppConfig.setState({ preferences: true });
+    await openSettings();
+    await waitFor(() => expect(screen.getByTestId('steps-target-row')).toHaveTextContent(/Not set/));
+    await fireEvent.press(screen.getByTestId('steps-target-row'));
+    await fireEvent.changeText(await screen.findByTestId('steps-target-input'), '100001');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('parses steps: commas and spaces allowed, 0 to 100,000 only', () => {
+    expect(parseStepsTarget('12,500')).toBe(12500);
+    expect(parseStepsTarget(' 0 ')).toBe(0);
+    expect(parseStepsTarget('100000')).toBe(100000);
+    for (const bad of ['', '-1', '100001', '1.5', '12k']) expect(parseStepsTarget(bad)).toBeNull();
+  });
+
+  it('time zone: shows the profile zone; the phone zone is offered first; a pick is one PUT of the IANA name', async () => {
+    useAppConfig.setState({ preferences: true });
+    serverProfile = { ...BASE, timezone: 'UTC' };
+    await openAppearance();
+    await waitFor(() => expect(screen.getByTestId('time-zone-row')).toHaveTextContent(/Time zone.*UTC/));
+    await fireEvent.press(screen.getByTestId('time-zone-row'));
+    expect(screen.getByTestId('time-zone-UTC')).toBeChecked();
+    await fireEvent.changeText(screen.getByTestId('time-zone-search'), 'new york');
+    await fireEvent.press(await screen.findByTestId('time-zone-America/New_York'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ timezone: 'America/New_York' });
+    await waitFor(() => expect(screen.getByTestId('time-zone-row')).toHaveTextContent(/America\/New_York/));
+  });
+
+  it('zone names only: never an offset', () => {
+    expect(isZoneName('America/Chicago')).toBe(true);
+    expect(isZoneName('UTC')).toBe(true);
+    expect(isZoneName('Etc/GMT+5')).toBe(true);
+    for (const bad of ['+05:00', '-0500', 'Not/AZone', '', 'America/Chicago;']) expect(isZoneName(bad)).toBe(false);
   });
 });

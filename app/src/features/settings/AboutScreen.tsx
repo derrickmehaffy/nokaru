@@ -9,7 +9,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { caption, label } from '@/theme/type';
 import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { NoticesList } from '@/features/notices/NoticeBanner';
-import { NoticeAlertsRow } from '@/features/notices/NoticeAlertsRow';
+import { settingsCopy } from './copy';
 import { noticesCopy } from '@/features/notices/copy';
 import { DataSources } from '@/features/foods/barcode/DataSources';
 import { appVersionLabel, buildCommit } from './appInfo';
@@ -78,7 +78,10 @@ export function AboutScreen({ clock = Date.now }: { clock?: () => number }) {
         <Text accessibilityRole="header" style={[label, { color: t.muted, paddingHorizontal: 6 }]}>
           {noticesCopy['section.title']}
         </Text>
-        <NoticeAlertsRow />
+        {/* The alerts' switch moved to Settings › Notifications (settings audit 2026-12-17, H) */}
+        <Text testID="notices-alerts-where" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>
+          {settingsCopy['notices.where']}
+        </Text>
         <NoticesList />
       </View>
       <Text style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>

@@ -1,6 +1,7 @@
 /** Settings › Gym › Vibrate when you tick a set: the device preference's switch (gym/tickVibrate.ts). */
 import { copy } from './copy';
-import { setTickVibrate, useTickVibrate } from './tickVibrate';
+import { changePref } from '@/features/preferences/prefs';
+import { useTickVibrate } from './tickVibrate';
 import { SwitchRow } from '@/features/gyms/ui';
 
 export function TickVibrateRow() {
@@ -11,7 +12,7 @@ export function TickVibrateRow() {
       title={copy['settings.tickVibrate']}
       sub={copy['settings.tickVibrate.sub']}
       on={on}
-      onChange={setTickVibrate}
+      onChange={(on) => changePref('tickVibrate', on)}
     />
   );
 }

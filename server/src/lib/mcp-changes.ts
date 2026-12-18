@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
+import { allows, connectorOf, effectiveAreas, type Area } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { PUSHUP_RUNG_CHANGE, pushupRungLock } from './mcp-write';
 import { PUSHUP_RUNGS } from '../shared/schemas';
@@ -29,14 +30,38 @@ const UID_OF: Record<string, MarkedUid> = {
   day_off: 'api::day-off.day-off',
   water: 'api::water-entry.water-entry',
   recipe: 'api::user-recipe.user-recipe',
+  saved_meal: 'api::saved-meal.saved-meal',
+  my_food: 'api::my-food.my-food',
 };
+
+/**
+ * mcp-food-tools.md §1 (PM, QA 3): a usual's or a My food's change follows the level of the grant that
+ * made it, as it is now. Below `read` it's left out of the list and its undo answers as unknown.
+ */
+const LEVELED: Record<string, Area> = { saved_meal: 'meals', my_food: 'foods' };
+const GRANT = 'plugin::end-users-mcp.mcp-grant';
+
+/** The user's grants that may still read each leveled type's area (revoked grants by their last levels). */
+async function grantsReading(strapi: Core.Strapi, userId: number): Promise<Record<string, number[]>> {
+  const grants = (await strapi.db.query(GRANT).findMany({ where: { user: { id: userId } }, select: ['id', 'areas', 'includeHealthConnect', 'connector'] })) as Array<{
+    id: number;
+    areas: unknown;
+    includeHealthConnect?: boolean;
+    connector?: string;
+  }>;
+  const out: Record<string, number[]> = {};
+  for (const [type, area] of Object.entries(LEVELED)) {
+    out[type] = grants.filter((g) => allows(effectiveAreas(g.areas, Boolean(g.includeHealthConnect), connectorOf(g.connector)), area, 'read')).map((g) => g.id);
+  }
+  return out;
+}
 /**
  * The types every app gets (older apps parse only these: mcp-live-gym.md §8a). Gym items only with
  * `include=gym`, water items only with `include=water` (mcp-write.md req. 22), recipe changes only
  * with `include=recipes` (mcp-recipes.md §4).
  */
 const ENTRY_TYPES = ['meal', 'weight', 'day_off'];
-type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe';
+type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food';
 
 /** A row of the change log, as stored. */
 type ChangeRow = {
@@ -237,29 +262,38 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
   const asked = typeof opts.limit === 'string' && /^\d{1,6}$/.test(opts.limit) ? Number(opts.limit) : MAX_PAGE;
   const limit = Math.min(MAX_PAGE, Math.max(1, asked));
+  // mcp-food-tools.md §5: usuals and My foods only with `include=saved_meals` / `include=my_foods`, and
+  // (§1) only those made by a grant that may still read their area, left out in the query itself
+  const leveled = [...(opts.savedMeals === true ? ['saved_meal'] : []), ...(opts.myFoods === true ? ['my_food'] : [])];
+  const reading = leveled.length > 0 ? await grantsReading(strapi, userId) : {};
   const rows = (await strapi.db.query(CHANGE).findMany({
     where: {
       owner: { id: userId },
       createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) },
       ...(before !== null ? { id: { $lt: before } } : {}),
       // Only the types the app asked for: an older app parses only the entry types
-      type: {
-        $in: [
-          ...ENTRY_TYPES,
-          ...(opts.water === true ? ['water'] : []),
-          ...(opts.gym === true ? ['gym'] : []),
-          ...(opts.recipes === true ? ['recipe'] : []),
-          ...(opts.pushupRung === true ? [PUSHUP_RUNG_CHANGE] : []),
-          // mcp-past-sets.md §4: only with `include=workout_sets`
-          ...(opts.workoutSets === true ? [PAST_SET_CHANGE] : []),
-        ],
-      },
+      $or: [
+        {
+          type: {
+            $in: [
+              ...ENTRY_TYPES,
+              ...(opts.water === true ? ['water'] : []),
+              ...(opts.gym === true ? ['gym'] : []),
+              ...(opts.recipes === true ? ['recipe'] : []),
+              ...(opts.pushupRung === true ? [PUSHUP_RUNG_CHANGE] : []),
+              // mcp-past-sets.md §4: only with `include=workout_sets`
+              ...(opts.workoutSets === true ? [PAST_SET_CHANGE] : []),
+            ],
+          },
+        },
+        ...leveled.map((type) => ({ type, grantId: { $in: [...(reading[type] ?? []), -1] } })),
+      ],
     },
     // The rung's and the past set's items read their snapshot (ids only); others never select it
     select: opts.pushupRung === true || opts.workoutSets === true ? RUNG_SELECT : SELECT,
@@ -286,7 +320,7 @@ export async function listChanges(
 
 /** Why an undo was refused (req. 20): the app maps each. */
 export class UndoRefused extends Error {
-  constructor(readonly code: 'not_found' | 'changed_since' | 'already_undone') {
+  constructor(readonly code: 'not_found' | 'changed_since' | 'already_undone' | 'leftover_expired') {
     super(code);
     this.name = 'UndoRefused';
   }
@@ -294,10 +328,13 @@ export class UndoRefused extends Error {
 
 /** The fields an undo of an edit or a delete restores: the snapshot's, exactly. */
 const RESTORED: Record<MarkedUid, readonly string[]> = {
-  'api::meal-entry.meal-entry': ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient'],
+  'api::meal-entry.meal-entry': ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient', 'items'],
   'api::weight-entry.weight-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::day-off.day-off': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::water-entry.water-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
+  // mcp-food-tools.md §5: the fields Claude's writes change (lib/mcp-food-write.ts snapshots them)
+  'api::saved-meal.saved-meal': ['name', 'description', 'items', 'calories', 'proteinG', 'deletedAt', 'lastEditedBy', 'byClient'],
+  'api::my-food.my-food': ['name', 'brand', 'servingSize', 'kcalPerServing', 'proteinPerServing', 'deletedAt', 'lastEditedBy', 'byClient'],
   'api::user-recipe.user-recipe': [
     'title',
     'summary',
@@ -333,7 +370,9 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
 export async function undoChange(strapi: Core.Strapi, userId: number, id: unknown, now = new Date()): Promise<ChangeItem> {
   if (typeof id !== 'string' || !/^[1-9]\d{0,15}$/.test(id)) throw new UndoRefused('not_found');
   const where = { id: Number(id), owner: { id: userId }, createdAt: { $gte: new Date(now.getTime() - CHANGE_RETENTION_DAYS * DAY) } };
-  const first = (await strapi.db.query(CHANGE).findOne({ where, select: ['type'] })) as { type: string } | null;
+  const first = (await strapi.db.query(CHANGE).findOne({ where, select: ['type', 'grantId'] })) as { type: string; grantId: number | null } | null;
+  // mcp-food-tools.md §1: a change whose grant can no longer read its area answers as unknown
+  if (first && LEVELED[first.type] && !((await grantsReading(strapi, userId))[first.type] ?? []).includes(first.grantId ?? -1)) throw new UndoRefused('not_found');
   if (first?.type === PUSHUP_RUNG_CHANGE) return undoRung(strapi, userId, where, now);
   if (first?.type === PAST_SET_CHANGE) return undoPastSet(strapi, userId, where, now);
   const uid = first ? UID_OF[first.type] : undefined;
@@ -356,6 +395,9 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
       } | null;
       if (!entry) throw new UndoRefused('not_found');
       if (!sameTime(entry.updatedAt, row.entryUpdatedAt)) throw new UndoRefused('changed_since');
+      // mcp-food-tools.md §2: undoing a log of a leftover brings it back, as deleting the meal does; once
+      // the leftover has expired there's nothing to bring back, so the undo is refused
+      if (row.snapshot === null && uid === 'api::meal-entry.meal-entry') await assertLeftoverLive(strapi, entry.documentId, now);
 
       const data: Record<string, unknown> =
         row.snapshot === null
@@ -375,6 +417,14 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
     release();
     throw error;
   }
+}
+
+/** A meal that used a leftover up: refused once that leftover has expired (it can't come back). */
+async function assertLeftoverLive(strapi: Core.Strapi, mealDocumentId: string, now: Date): Promise<void> {
+  const meal = (await strapi.db.query('api::meal-entry.meal-entry').findOne({ where: { documentId: mealDocumentId }, select: ['fromLeftoverId'] })) as { fromLeftoverId?: string | null } | null;
+  if (!meal?.fromLeftoverId) return;
+  const leftover = (await strapi.db.query('api::saved-meal.saved-meal').findOne({ where: { documentId: meal.fromLeftoverId }, select: ['expiresAt'] })) as { expiresAt?: string | Date | null } | null;
+  if (leftover?.expiresAt && new Date(leftover.expiresAt).getTime() <= now.getTime()) throw new UndoRefused('leftover_expired');
 }
 
 /**

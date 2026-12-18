@@ -1,7 +1,7 @@
 import { errors } from '@strapi/utils';
 import type { Core } from '@strapi/strapi';
 
-import { PRESETS, areaTableOn, ceilingForOlderApps, connectorOf, effectiveAreas, planAreaChange, type Preset } from '../../../lib/mcp-areas';
+import { OPT_IN_AREAS, PRESETS, areaTableOn, ceilingForOlderApps, connectorOf, effectiveAreas, planAreaChange, type Area, type Preset } from '../../../lib/mcp-areas';
 import { dropDeadConfirms } from '../../../lib/mcp-confirm';
 import { refuseDeadGrantCommands } from '../../../lib/mcp-live';
 import { gymStopsAt } from '../../../lib/mcp-one-connector';
@@ -36,6 +36,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   const sharingOf = async (documentId: string) =>
     ((await strapi.plugin('end-users').service('profile').findForUser(documentId, { fields: ['mcpSharing'] })) as { mcpSharing?: boolean } | null)?.mcpSharing === true;
 
+  /**
+   * The opt-in areas a request asked for (mcp-food-tools.md §1): `?include=foods`, a comma list. Only
+   * an app that knows the area asks, so a shipped app's presets never see it.
+   */
+  const optInOf = (ctx: { query?: Record<string, unknown> }): Area[] => {
+    const raw = ctx.query?.include;
+    const asked = (Array.isArray(raw) ? raw.join(',') : typeof raw === 'string' ? raw : '').split(',').map((s) => s.trim());
+    return OPT_IN_AREAS.filter((a) => asked.includes(a));
+  };
+
   return {
     /**
      * GET /api/me/connected-apps (mcp-one-connector.md §3, "The wire"): the area table the app
@@ -43,12 +53,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
      * connection its levels, connector and cutoff. `ceiling` is kept for 1.8 and older apps only
      * (ceilingForOlderApps), never read on a PATCH.
      */
-    async list(ctx: Ctx) {
+    async list(ctx: Ctx & { query?: Record<string, unknown> }) {
       const user = await signedIn(ctx);
       const apps = (await mcp('grants').listForUser(user.id)) as Array<Record<string, unknown>>;
       ctx.body = {
         sharing: await sharingOf(user.documentId),
-        areaTable: areaTableOn('main'),
+        areaTable: areaTableOn('main', optInOf(ctx)),
         apps: apps.map((a) => {
           const connector = connectorOf(a.connector);
           // On the grant's own connector: a gym grant shows only `gym` (mcp-live-gym.md §7); a legacy grant's are the read-only set
@@ -91,7 +101,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
      * levels only). An older app's `stepUp` and `healthConnectDisclosureShown` are ignored. An app
      * session only: an MCP token is not a session here.
      */
-    async setAreas(ctx: Ctx) {
+    async setAreas(ctx: Ctx & { query?: Record<string, unknown> }) {
       const user = await signedIn(ctx);
       const id = ctx.params.id;
       if (!id || id.length > 64) throw new errors.NotFoundError('Not found');
@@ -112,6 +122,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         requested: requested as Record<string, unknown>,
         preset: body.preset as Preset | undefined,
         gymLineShown: body.gymLineShown === true,
+        optIn: optInOf(ctx),
       });
       if (!plan.ok) throw refused(plan.code, plan.code === 'gym_line_required' ? 'Update the app to change Gym access' : 'These levels cannot be set');
 

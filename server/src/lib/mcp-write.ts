@@ -6,13 +6,17 @@ import type { Estimator } from '../services/estimator';
 import { DEFAULT_TEXT_MODEL } from '../services/estimator/anthropic';
 import { isRefusal, reserve, settle } from '../services/ledger';
 import { applyEstimate } from '../middlewares/meal-estimate';
+import { totalsOf } from '../middlewares/validate-input';
 import { defaultSlot, localDateOf } from '../shared/dates';
-import { DayOffInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, WaterEntryInput, WeightEntryInput, type PushupRung } from '../shared/schemas';
+import { DayOffInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, WaterEntryInput, WeightEntryInput, type MealItem, type PushupRung } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type WaterAnswer, type WriteAnswer } from './owned';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
+import { withFoodMemory } from './food-memory';
+import type { MemoryFrom } from '../shared/food-memory';
 import { recipeWriters } from './mcp-recipe-write';
+import { foodWriters } from './mcp-food-write';
 
 /**
  * The Claude connector's writes (M7b, docs/contracts/mcp-write.md §4–§6). A write tool gets only
@@ -54,14 +58,14 @@ export const mcpEstimateLimits = () => {
  */
 export const MEAL_EDITABLE = ['calories', 'proteinG', 'description', 'slot', 'eatenAt'] as const;
 /** A meal's fields as they were before an MCP edit or delete: what undo restores (req. 19). */
-const MEAL_SNAPSHOT = ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient'] as const;
+const MEAL_SNAPSHOT = ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient', 'items'] as const;
 const NO_SUCH_MEAL = 'No such meal.';
 
 /** How far back an MCP write may date an entry, in the user's days (mcp-write.md §4, "Dates"). */
 export const MAX_DAYS_BACK = 30;
 
 /** The type of each marked uid, as the change log and the app's history name it. */
-export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe';
+export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food';
 export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::meal-entry.meal-entry': 'meal',
   'api::weight-entry.weight-entry': 'weight',
@@ -70,6 +74,9 @@ export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::water-entry.water-entry': 'water',
   // mcp-recipes.md §4: listed only with `include=recipes`
   'api::user-recipe.user-recipe': 'recipe',
+  // mcp-food-tools.md §5: listed only with `include=saved_meals` / `include=my_foods`
+  'api::saved-meal.saved-meal': 'saved_meal',
+  'api::my-food.my-food': 'my_food',
 };
 
 /**
@@ -101,6 +108,15 @@ export const TOOL_WRITERS = {
   delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
   // profile.md `pushupRung`: the one gym write on the main connector
   set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
+  // mcp-food-tools.md §2–§3: usuals (meals) and My foods (foods); log_food needs both (lib/mcp-tool-areas.ts)
+  save_usual: { method: 'saveUsual', area: 'meals' },
+  update_usual: { method: 'updateUsual', area: 'meals' },
+  delete_usual: { method: 'deleteUsual', area: 'meals' },
+  log_usual: { method: 'logUsual', area: 'meals' },
+  create_food: { method: 'createFood', area: 'foods' },
+  update_food: { method: 'updateFood', area: 'foods' },
+  delete_food: { method: 'deleteFood', area: 'foods' },
+  log_food: { method: 'logFood', area: 'meals' },
 } as const satisfies Record<string, { method: keyof OwnedWriters; area: Area }>;
 type WriteTool = keyof typeof TOOL_WRITERS;
 
@@ -227,6 +243,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   };
   return {
     ...recipeWriters(strapi, grant, areas, now),
+    ...foodWriters(strapi, grant, areas, now),
     async logWeight(input): Promise<WriteAnswer> {
       must('weights');
       const timezone = await timezoneOf(strapi, grant);
@@ -343,8 +360,20 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         await settle(strapi, reservation, model, result.usage);
         applyEstimate(data, result, true);
       }
+      // food-memory.md §6: the user's own numbers, from the sources this grant may read. A source it
+      // can't read is skipped with no hint it exists
+      let yourNumbers: MealAnswer['yourNumbers'];
+      if (data.estimateStatus !== 'failed' && Array.isArray(data.items)) {
+        const remembered = await withFoodMemory(strapi, grant.userId, data.items as MealItem[], { foods: allows(areas, 'foods', 'read'), usuals: allows(areas, 'meals', 'read') });
+        if (remembered.matched.length > 0) {
+          data.items = remembered.items;
+          Object.assign(data, totalsOf(remembered.items));
+          yourNumbers = remembered.matched.map((m) => ({ item: m.index + 1, from: m.from as MemoryFrom, date: m.date }));
+        }
+      }
       const created = await createMarked(strapi, grant, 'log_meal', MEAL, data, async () => undefined);
-      return mealAnswer(await mealOf(created.documentId), localDate, 'created');
+      const answer = mealAnswer(await mealOf(created.documentId), localDate, 'created');
+      return yourNumbers ? { ...answer, yourNumbers } : answer;
     },
 
     async updateMeal(input): Promise<MealAnswer> {
@@ -367,11 +396,22 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
       }
       const answer = await inChange(strapi, grant, 'update_meal', MEAL, async () => {
         const before = await liveMeal(documentId, timezone);
+        // food-memory.md §6: on a one-item meal, new numbers are the user's correction of that item,
+        // as the app's edit makes it (`fixed: 'hand'`, the memory note dropped). Undo restores the
+        // items as they were (the snapshot keeps them)
+        const items = Array.isArray(before.items) ? (before.items as MealItem[]) : [];
+        const oneItem =
+          items.length === 1 && ('calories' in change || 'proteinG' in change)
+            ? (() => {
+                const { memory: _m, memoryDeclined: _d, corrected: _c, amountGuess: _g, ...item } = items[0] as MealItem & Record<string, unknown>;
+                return [{ ...item, calories: (change.calories as number | undefined) ?? items[0].calories, proteinG: (change.proteinG as number | undefined) ?? items[0].proteinG, fixed: 'hand' as const }];
+              })()
+            : null;
         const entry = (await strapi.documents(MEAL as never).update({
           documentId,
           // An ordinary hand edit (sync.md, "Meal entries edited by hand"): the totals are kept as
-          // sent and the stored items are left as they are; never exact again; never re-estimated
-          data: { ...change, estimateExact: false, lastEditedBy: 'mcp', byClient: grant.clientHost || null } as never,
+          // sent; never exact again; never re-estimated
+          data: { ...change, ...(oneItem ? { items: oneItem } : {}), estimateExact: false, lastEditedBy: 'mcp', byClient: grant.clientHost || null } as never,
         })) as unknown as Entry;
         return { entry, snapshot: pick(before, MEAL_SNAPSHOT) };
       });

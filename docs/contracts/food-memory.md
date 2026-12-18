@@ -50,8 +50,16 @@ Built on demand at estimate time from the caller's **own** live rows (owner-scop
   - amount words and fillers dropped ("a", "of", "the", "some", "about", units). **Numbers stay
     tokens** (PM): "7 grain bread" doesn't match "grain bread". The amount comes only from the item's
     portion and `quantity`/`unit`, never from its name;
-  - a simple singular ("eggs" → "egg"), except words that only look plural: "hummus", "couscous",
-    "asparagus", "swiss" and the like stay as they are;
+  - **one key for a singular and its plural** (PM on #867), on both sides of the match. The key
+    needn't be good English, only the same for both forms:
+    - no-touch words stay as they are: "hummus", "couscous", "asparagus", "swiss";
+    - irregulars: "loaves" → "loaf", "leaves" → "leaf";
+    - "-ies" → "-y" ("berries" → "berry"); "-oes", "-ches", "-shes", "-sses", "-xes" lose "-es"
+      ("tomatoes" → "tomato", "peaches" → "peach");
+    - a plain "-s" is dropped, except after "ss" or "us" ("glass" and "hummus" stay; "kiwis" →
+      "kiwi", QA 3 on #867);
+    - the singular side of the same pairs: "-ie" → "-y" ("cookie" and "cookies" are both "cooky"),
+      and "-che", "-she" lose the "-e" ("quiche" and "quiches" are both "quich");
   - then the **sorted token set**.
 - **A match is strict (v1):** the item's set **equals** the source's, or differs only by a small
   fixed descriptor list (`plain`, `regular`, `original`). No fuzzy or partial matching.
@@ -127,7 +135,18 @@ key**. Anything else (a moved, added or renamed row) has no stored row, so a sen
 | `corrected` | server, in a correction re-estimate | `true` only, on a row whose `calories` or `proteinG` that re-estimate changed. Source 5 of §2. |
 
 `from`: `food` is My foods, `edit` a hand-fixed item, `label` a label row, `usual` a usual's fixed
-item, and `fix` a "Fix this" row. `date` is the source row's `updatedAt` day (for My foods, its own).
+item, and `fix` a "Fix this" row. `date` is the day of the source row's `updatedAt` **in the owner's
+profile time zone** (UTC if the profile has none), for My foods their own (QA 2 on #877: a fix made in
+the evening west of UTC read as the next day). Not the meal's `localDate`, which is the meal's day,
+not the fix's. The photo preview and the save compute it the same way, so the signed `proof` holds.
+
+**How the note may change** (QA 2 on #883, PM): shipped apps parse `memory` with the shared strict
+schema, so its keys are **frozen** for them. Never a new key inside `memory`, a changed type or a
+renamed field. New information goes in a **new optional field beside `memory` on the item** (`MealItem`
+drops unknown item fields, so older apps ignore it), sent only to apps that announce they read it.
+Any change to the signed array (§4's `proof`) bumps its version (`1` → `2`). The server's input check
+stays strict (Security). App 1 (the food-memory app side) may read **received** notes with a lenient
+schema from now on, so a later release can widen them.
 
 ## 5. Where it runs
 
@@ -156,6 +175,9 @@ change.
   `from: 'usual'`, and no different wording.
 - `log_meal`'s answer names the items that used the user's numbers, with `from` and `date` (never
   another entry's text), so Claude can say so. `update_meal` can change them as any edit.
+- **Meal items logged from a My food** (with a `food` id) are meal data (Security on #867): they're
+  `edit` or `label` sources under `meals`, whatever `foods` is. They report `from` `'edit'` or
+  `'label'`, never `'food'`, and the connector never returns their `food` id.
 - **`update_meal` on a one-item entry** that changes `calories` or `proteinG` marks that item
   `fixed: 'hand'` with the new numbers, as the app's edit does. So a correction made through Claude
   feeds the memory too. **Undoing that change** restores the items as they were, the item's previous
@@ -194,7 +216,12 @@ change.
   answer and the numbers are as if no My food existed; `update_meal` on a one-item entry sets
   `fixed: 'hand'`, and on a two-item entry doesn't;
 - the near-miss log line holds counts only;
-- vectors (QA 3): "hummus", "couscous", "asparagus", "swiss" stay as they are; "7 grain bread"
+- the note's `date`: a source updated at 2026-12-18T02:52Z for an owner in `America/Chicago` reads
+  2026-12-17; with no profile zone, 2026-12-18 (UTC);
+- vectors (QA 3, PM): each pair is one key: cookie(s), brownie(s), smoothie(s), veggie(s), quiche(s),
+  brioche(s), loaf/loaves, leaf/leaves, peach(es), dish(es), berry/berries, tomato(es), egg(s),
+  pie(s), oat(s), kiwi(s), salami(s), panini(s), chili(s), sushi(s), pepperoni(s); "Eggs" (quantity 2) and "Egg" (quantity 1) are one food and scale;
+  "hummus", "couscous", "asparagus", "swiss" and "glass" stay as they are; "7 grain bread"
   doesn't match "grain bread"; "jalapeño" matches "jalapeno"; exactly 0.1× and 10× match, 10.01×
   doesn't; the tie-break (later `updatedAt`, then later index, then higher id) in both orders;
 - row identity: two rows reordered, one `corrected` and one with `memory`, each drops its value;
