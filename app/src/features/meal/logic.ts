@@ -727,8 +727,9 @@ export function answerItem(it: ItemDraft, size: AmountSize): ItemDraft {
     size,
   );
   if (size === 'medium') return { ...it, amountGuess: null };
-  // New numbers are no longer the remembered ones: the note goes, as on a hand edit (food-memory.md §4)
-  const { memory: _m, ...rest } = it;
+  // New numbers are no longer the remembered ones: the note goes, as on a hand edit (food-memory.md §4).
+  // On a memory row the server makes it a hand fix too (Server on #857): the phone shows the same now
+  const { memory, ...rest } = it;
   return {
     ...rest,
     portion: out.portion,
@@ -737,6 +738,7 @@ export function answerItem(it: ItemDraft, size: AmountSize): ItemDraft {
     quantity: out.quantity ?? null,
     unit: out.unit ?? null,
     amountGuess: null,
+    ...(memory ? { fixed: 'hand' as const } : {}),
   };
 }
 

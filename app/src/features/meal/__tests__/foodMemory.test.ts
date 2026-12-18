@@ -113,6 +113,9 @@ describe('"About how much?" on a memory row', () => {
   it('Small or Large changes the numbers, so the note goes; Medium keeps it', () => {
     const [yogurt] = draftFrom({ ...MEAL, items: [{ ...YOGURT, amountGuess: true }] }).items;
     expect(answerItem(yogurt!, 'large').memory).toBeUndefined();
+    // …and is a hand fix, as the server makes it (Server on #857)
+    expect(answerItem(yogurt!, 'large').fixed).toBe('hand');
+    expect(answerItem({ ...yogurt!, memory: undefined }, 'large').fixed ?? null).toBe(yogurt!.fixed ?? null);
     expect(answerItem(yogurt!, 'medium').memory).toEqual(MEMORY);
   });
 });
