@@ -54,10 +54,10 @@ import { doneWorkingSets, type CountedSet } from './setCount';
 import { copy, fmt, plural } from './copy';
 import { EXTRA_MINUTES } from './extra';
 import { nextSequenceNo, useSessionsVersion } from './data';
-import { activePlan, planPosition } from './trainingPlans';
+import { activePlan, planPosition, savedPlanDay } from './trainingPlans';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { isOpenDraft, loadDraft } from './draft';
-import { sessionTitle } from './sessionTitle';
+import { savedPlanTitle, sessionTitle } from './sessionTitle';
 import { GymChip, type Anchor } from './GymChip';
 import { GymPicker } from './GymPicker';
 import { PANE_GAP, PANE_PAD, paneLayout } from './paneLayout';
@@ -86,14 +86,15 @@ const walkMinutes = (s: WorkoutSessionRow): number | null =>
  * (gym-repeats.md) reads "Repeat of Nov 28 · Dec 2 · …": its source's day and its own; "Repeat ·
  * Dec 2 · …" when the source isn't on this phone (§3).
  */
-export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null = null): string {
+export function recentRow(s: WorkoutSessionRow, source: RepeatSourceRef | null = null, planDay: { name: string } | null = null): string {
   const min = walkMinutes(s);
   if (min !== null) {
     const walk = s.cardio.some((c) => c.kind === 'incline_walk');
     return fmt(walk ? 'move.recent.walk' : 'move.recent.finisher', { date: shortDate(s.localDate), min });
   }
   // Its name, never its number (deep dive #3, QA 1 on #750): "Full body · Week 3", "Repeat of Dec 1"
-  const title = sessionTitle(s, { source });
+  // A custom plan's session: its day's name and plan week (savedPlanDay), "Your plan" when unknown here
+  const title = sessionTitle({ ...s, plan: savedPlanTitle(s, planDay) }, { source });
   const parts = [title, shortDate(s.localDate)];
   const minutes = sessionMinutes(s.startedAt, s.endedAt);
   if (minutes !== null) parts.push(fmt('move.recent.min', { min: minutes }));
@@ -302,7 +303,7 @@ export function MoveSummary({
     () =>
       recentWorkouts(db).map((w) =>
         w.kind === 'gym'
-          ? { ...w, text: recentRow(w.row, repeatSourceOf(db, w.row)), gym: recentGymLine(gymRefLabel(db, w.row.gymId, w.row.gymClientId)) }
+          ? { ...w, text: recentRow(w.row, repeatSourceOf(db, w.row), savedPlanDay(db, w.row)), gym: recentGymLine(gymRefLabel(db, w.row.gymId, w.row.gymClientId)) }
           : { ...w, text: activityRecentRow(w.row, units), gym: null },
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version/refreshKey are refresh keys (a session saved here, a return to the tab)

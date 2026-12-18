@@ -173,3 +173,19 @@ export function useActivePlan(db: Db): { plan: RunnablePlan; position: PlanPosit
     ['training_plans', 'workout_sessions'],
   );
 }
+
+const DaysSchema = TrainingPlanFieldsSchema.shape.days;
+
+/**
+ * A saved session's plan day as this phone knows it (training-plans.md §5): the plan by the session's
+ * `planId` (its documentId), a removed plan included, then its day by `planDay`. Null when the session
+ * isn't a custom-plan one, the plan isn't on this phone, or its content can't be read. The plan may
+ * have been edited since; a day key is stable (§5), so the name and lifts are the day's as it is now.
+ */
+export function savedPlanDay(db: Db, row: { planId?: string | null; planDay?: string | null }): PlanDay | null {
+  if (!row.planId || !row.planDay) return null;
+  const plan = db.select({ days: trainingPlans.days }).from(trainingPlans).where(eq(trainingPlans.documentId, row.planId)).get();
+  if (!plan) return null;
+  const days = DaysSchema.safeParse(plan.days);
+  return days.success ? (days.data.find((d) => d.key === row.planDay) ?? null) : null;
+}
