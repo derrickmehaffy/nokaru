@@ -562,9 +562,10 @@ export const copy = {
   'settings.layout': 'Workout layout',
   'settings.layout.sub': 'You can switch in the middle of a workout',
   'settings.layout.list': 'List',
-  'settings.layout.list.sub': 'Every lift in one list; tap one to open it. The default.',
+  'settings.layout.list.sub': 'Every lift in one list; tap one to open it.',
   'settings.layout.swipe': 'Swipe',
-  'settings.layout.swipe.sub': 'One lift a screen. Swipe or tap › to move, and tap the progress strip to jump back.',
+  // App copy, new for sign-off: "The default." moved here from List (owner decision 2026-12-18)
+  'settings.layout.swipe.sub': 'One lift a screen. Swipe or tap › to move, and tap the progress strip to jump back. The default.',
   // The strip's line ({i} of {n}), its skipped count, and what the screen reader says on each page
   'swipe.position': 'Lift {i} of {n}',
   'swipe.skipped': '{k} skipped · tap a bar to jump',
