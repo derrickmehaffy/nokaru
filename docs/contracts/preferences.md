@@ -5,7 +5,9 @@ Owner request (2026-12-17), with the PM's calls on QA 1's settings audit
 show both systems, and the gym-day preferences synced to the account instead of kept per phone.
 Display and input only: **no stored value changes unit or meaning.**
 
-App 2 builds the app side (Settings and display), Site the web. Security and QA 3 review.
+**Who builds what (PM):** App 2 builds the app's Settings rows and the sync (§2). App 1 builds every
+app screen that shows a unit, as a thin layer over §3's shared module with no rules of its own. Site
+builds the web. Security and QA 3 review.
 
 ## 1. What syncs, and where
 
@@ -61,6 +63,14 @@ there (§2).
     **touched** key that the server has **not set**. A key the server already has wins over an
     untouched device value, and the app adopts it. A touched device value against a key the server
     already has: the newer wins, by the device's touched time against `preferencesUpdatedAt`.
+  - **Values set before this release have no touched time** (App 2): they count as older than any
+    server time. So a key the server already has wins over them, and they upload only where the
+    server hasn't set the key. From this release on, the app stamps the time whenever the user
+    changes a value.
+  - **Clocks** (QA 3 on #872): "newer wins" compares the phone's touched time with the server's
+    `preferencesUpdatedAt`, so a phone clock minutes off can pick the wrong side. Only a skewed
+    phone, on its first sync, with the same key touched on both sides, can hit it, once. Accepted
+    for v1.
   - Afterwards every change is a touched key, sent as its own PATCH.
 - **Offline:** a preference change queues its own PATCH of the changed key, replayed in order; the
   answer replaces the local copy as above.
@@ -82,6 +92,12 @@ two can't drift (as with `moveUpLabel`). Pure, with no Node or RN imports. It ex
   as `main` is, for axes and sorting.
 - **`unitLabel(kind, units) → string`**: `'lb'`, `'kg'`, `'in'`, `'cm'`, `'fl oz'`, `'ml'`, `'mi'`,
   `'km'` and the rest, as `main` writes them.
+- **`measureSpoken(kind, value, opts) → string`** (App 1): the same figures in words, for screen
+  readers and the web's labels: "45 pounds, 20.4 kilograms", "5 feet 6 inches", "64 fluid ounces".
+  Never an abbreviation and never brackets; singular for exactly 1 ("1 pound"). The connector's `say`
+  uses the same words (§5).
+- **`storedFirst: true`** (App 1), for kind `lift` only: the stored figure becomes `main` and the
+  system figure `other`. The open gym card uses it (below); every other place leaves it off.
 - The existing converters (`kgToLb`, `lbToKg`) stay as they are.
 
 **Volume units are US:** "fl oz" is the US fluid ounce (29.5735 ml), as the app's water already uses
@@ -98,7 +114,12 @@ two can't drift (as with `moveUpLabel`). Pure, with no Node or RN imports. It ex
 | **Lift weight** | the set's `weight` + `unit` | lb | kg | see below |
 | **Plates** | the gym's plate unit | the gym's unit | the gym's unit | the other, 1 decimal |
 
-**Lift weights (PM: they keep their stored unit; display follows the system):**
+**Lift weights (PM: they keep their stored unit; display follows the system).** The rules below are
+for every read-only place (history, the review, progress, the Move card, the web, Claude). **The open
+gym card's entry rows are the exception** (App 1): the set rows, the weight field, the stepper, the
+weight and plates sheets and the warm-up ramp show **the stored figure first**, then the system
+figure in brackets when the units differ or Show both is on: "45 lb (20.4 kg)". There the user types
+and steps in the stored unit, so the first number is the one they enter.
 - The figure shown first is in the user's system, converted from the set's stored unit and rounded to
   1 decimal (whole when it's whole).
 - **When the set's stored unit differs from the system, its stored figure is always shown too**,
@@ -109,7 +130,15 @@ two can't drift (as with `moveUpLabel`). Pure, with no Node or RN imports. It ex
   logged in lb takes lb. A new lift with no history starts in the system's unit (today's rule).
 - Weight-basis rules (one dumbbell, the bar's total, the pin, plates only) are unchanged.
 
-**Plates** show in the gym's plate unit first, always, and gain the other only with Show both.
+**Plates** show in the gym's plate unit first, always, and gain the other only with Show both. So
+do a gym's **other equipment weights** (App 1): the heaviest dumbbells and the bar weight in the
+equipment editor (kind `equipment`).
+
+**Body measurements** (kind `bodyLength`: waist, hips and the rest), stored in cm: in or cm to 1
+decimal, and Show both adds the other to 1 decimal: "32.0 in (81.3 cm)".
+
+**Pace and speed** from GPS (kinds `pace` and `speed`): **in the system's unit only** ("9:12 /mi",
+"14.2 mph"; "/km", "km/h"). Show both adds nothing, since a pace in brackets is hard to read.
 
 **Derived lift figures** (Site on #872): e1RM, best set, block against block and the like, which can
 mix sets stored in lb and kg. Each set is converted to the user's system first, then the figure is
@@ -190,7 +219,9 @@ Both are already profile fields the web edits; the app gains the rows.
   rounding edges (0.05 kg, 0.5 in, 999 and 1,000 ml); the height carry (182.8 cm → "6 ft 0 in"); US fl
   oz; a lift in lb with the system metric, with Show both off and on; plates in the gym's unit;
   calories unchanged; one e1RM from a lb set and a kg set, and a volume, each with Show both off and
-  on; `measureParts`, `toSystem` and `unitLabel` agreeing with `formatMeasure` for every vector.
+  on; `measureParts`, `toSystem` and `unitLabel` agreeing with `formatMeasure` for every vector;
+  `storedFirst` for a lift in each order; `measureSpoken` for each kind, with 1 singular;
+  `bodyLength`, `equipment`, and `pace`/`speed` unchanged by Show both.
 - **Connector:** `say` for a weight in each system and with Show both; `showBothUnits` beside `units`
   in the answers that have `units`, and no other field changed. **Old answers still parse** (QA 3):
   each changed tool's answer, with `showBothUnits` removed, equals the answer from before this change
@@ -209,3 +240,7 @@ Both are already profile fields the web edits; the app gains the rows.
 4. **Abuse:** a closed set of keys and values in a small object; nothing free text.
 5. **Privacy:** preferences only, not health data beyond what `units` already says; never logged,
    and not exported until the export exists (that PR adds them).
+6. **Visible changes the switch makes** (App 1; QA should expect them): height reads "5 ft 3 in"
+   rather than "5′ 3″", and metric height is whole cm rather than 1 decimal; water reads "fl oz"
+   rather than "oz", and metric over 1 L reads "1.9 L"; outside the open card, a lift logged in the
+   other unit shows the converted figure first.
