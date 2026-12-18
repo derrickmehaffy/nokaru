@@ -7,7 +7,7 @@
  * when the server announces `receiptPhoto: true`.
  */
 import { localDateOf, MealItem } from '@nokaru/shared';
-import { echoMemory, type PreviewMemory } from './previewMemory';
+import { echoMemory } from './previewMemory';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
@@ -114,7 +114,7 @@ export function receiptDescription(place: string | null, items: readonly MealIte
  * keeps working offline once read), never the image. `source: photo` with `photoKind: receipt`
  * (photo.md): shipped apps parse `MealSource` strictly, so the mark is a field of its own.
  */
-export async function saveReceiptMeal(db: Db, meal: { description: string; items: (MealItem & { memory?: PreviewMemory })[]; slot: Slot; tz: string; at: number }): Promise<string> {
+export async function saveReceiptMeal(db: Db, meal: { description: string; items: MealItem[]; slot: Slot; tz: string; at: number }): Promise<string> {
   // The preview's note on an unchanged row, proof included (food-memory.md §4): a create keeps it only with a valid proof
   const items = meal.items.map(({ name, portion, calories, proteinG, memory }) => ({ name, portion, calories, proteinG, ...echoMemory(memory) }));
   const at = new Date(meal.at);

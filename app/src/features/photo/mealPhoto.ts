@@ -16,14 +16,14 @@ import { deleteQueuedPhoto, writeQueuedPhoto } from '@/data/photoFiles';
 import { PHOTO_FILE, storeServerRow } from '@/data/sync';
 import { LABEL_READ_TIMEOUT_MS } from '@/features/meal/labelPhoto';
 import { errorKind } from '@/features/meal/logSafe';
-import { echoMemory, type PreviewMemory } from './previewMemory';
+import { echoMemory } from './previewMemory';
 
 /** At most this long, the note sent with a photo (the server's cap). */
 export const MAX_PHOTO_NOTE = 500;
 
 export interface MealRead {
   /** The preview's rows; a row whose numbers came from the user's own carries the server's note (previewMemory.ts). */
-  items: (MealItem & { memory?: PreviewMemory })[];
+  items: MealItem[];
   calories: number;
   proteinG: number;
   /** The model wasn't sure: the review says so. */
@@ -116,7 +116,7 @@ export interface MealPhotoSave {
   slot: string;
   description: string;
   /** The reviewed rows; a row the user didn't change keeps the preview's note (proof included). */
-  items: (MealItem & { memory?: PreviewMemory })[];
+  items: MealItem[];
   /**
    * The preview's calorie factor (camera contract S2), sent beside `data` only when the reviewed
    * numbers are the preview's own: the server stores it as `estimateAdjustment` within its bounds,
