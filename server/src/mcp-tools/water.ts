@@ -19,13 +19,14 @@ export const waterTools = () => [
     inputSchema: z.object({ from: LocalDateArg, to: LocalDateArg }),
     outputSchema: z.object({
       units: z.enum(['imperial', 'metric']),
+      showBothUnits: z.boolean(),
       goalMl: z.number().nullable().optional(),
       days: z.array(z.object({ date: z.string(), totalMl: z.number(), drinks: z.number() })),
       entries: z.array(z.object({ date: z.string(), time: z.string().nullable(), amountMl: z.number() })),
     }),
     handler: async (args: { from: string; to: string }, ctx: Ctx) => {
       const dates = daysBetween(args.from, args.to);
-      const { timezone, units } = await userPrefs(ctx);
+      const { timezone, units, showBothUnits } = await userPrefs(ctx);
       const rows = await ctx.read.listAll(WATER, {
         fields: ['localDate', 'loggedAt', 'amountMl'],
         where: { localDate: { $gte: args.from, $lte: args.to } },
@@ -40,7 +41,7 @@ export const waterTools = () => [
       // The goal is a profile setting, so the targets area: left out (absent) without it
       const profile = await granted(() => ctx.read.profile(['waterGoalMl']));
       const goal = profile === undefined ? undefined : profile?.waterGoalMl === null || profile?.waterGoalMl === undefined ? null : Number(profile.waterGoalMl);
-      return { units, ...(goal === undefined ? {} : { goalMl: goal }), days, entries };
+      return { units, showBothUnits, ...(goal === undefined ? {} : { goalMl: goal }), days, entries };
     },
   },
   {

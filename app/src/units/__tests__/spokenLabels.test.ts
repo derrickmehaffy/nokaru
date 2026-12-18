@@ -1,0 +1,64 @@
+/**
+ * Source guard (PM, from QA 2 on #904 and #906): a screen-reader label that carries a measure says it
+ * in words, never as display text ("121 pounds, 54.9 kilograms", not "121.0 lb (54.9 kg)"). Every
+ * `accessibilityLabel={…}` in the app's source is read here: one that calls a display helper must
+ * wrap it in `spokenText(…)` or use the spoken helper instead (`show().spoken`, weightSpoken,
+ * measureSpoken, spokenAmount).
+ *
+ * A label that reads a variable holding display text slips past a source check: keep labels built
+ * from the spoken helpers where they're made.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const ROOT = join(__dirname, '..', '..');
+
+/** Helpers that give display text for a measure (units/display.ts, units/weight.ts and their users). */
+const DISPLAY_HELPERS = ['weightText', 'weightFigureOrBoth', 'lengthText', 'signedWeight', 'formatMeasure', 'weightOther', 'signedWeightOther'];
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) return name === '__tests__' ? [] : sourceFiles(p);
+    return /\.tsx?$/.test(name) ? [p] : [];
+  });
+}
+
+/** Each `accessibilityLabel={…}` expression in `src`, braces balanced. */
+export function labelExpressions(src: string): string[] {
+  const out: string[] = [];
+  const re = /accessibilityLabel=\{/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src))) {
+    let depth = 1;
+    let i = m.index + m[0].length;
+    const start = i;
+    for (; i < src.length && depth > 0; i++) {
+      if (src[i] === '{') depth++;
+      else if (src[i] === '}') depth--;
+    }
+    out.push(src.slice(start, i - 1));
+  }
+  return out;
+}
+
+export const readsDisplayText = (expr: string): boolean =>
+  !expr.includes('spokenText(') && DISPLAY_HELPERS.some((h) => new RegExp(`\\b${h}\\(`).test(expr));
+
+describe('screen-reader labels say measures in words', () => {
+  it('the check finds a display helper in a label, and lets the spoken forms through', () => {
+    expect(readsDisplayText('`${date}: ${weightText(kg, prefs)}`')).toBe(true);
+    expect(readsDisplayText('spokenText(cfmt("x", { w: signedWeight(kg, units, true) }))')).toBe(false);
+    expect(readsDisplayText('`${date}: ${weightSpoken(kg, prefs)}`')).toBe(false);
+    expect(labelExpressions('<A accessibilityLabel={`${a({ b: 1 })}`} />')).toEqual(['`${a({ b: 1 })}`']);
+  });
+
+  it('no label in the app is built from a measure’s display text', () => {
+    const offenders = sourceFiles(ROOT).flatMap((file) =>
+      labelExpressions(readFileSync(file, 'utf8'))
+        .filter(readsDisplayText)
+        .map((expr) => `${relative(ROOT, file)}: ${expr.replace(/\s+/g, ' ').slice(0, 120)}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+});

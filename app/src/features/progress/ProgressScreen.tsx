@@ -47,6 +47,8 @@ import {
   unitWord,
   weightInput,
 } from './logic';
+import { useUnitPrefs } from '@/units/display';
+import { weightFigureOrBoth, weightOther, weightSpoken, weightText } from '@/units/weight';
 
 /**
  * Progress (phase 3): the trend hero with the week's change, the scale reading and the change
@@ -84,6 +86,8 @@ export function ProgressScreen() {
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
+  const showBoth = useUnitPrefs().showBoth;
+  const prefs = { units, showBoth };
   const unit = unitWord(units);
   const today = useLocalDate(tz);
   // The link's arrival focuses the field until the keyboard is up: on a cold launch Android drops a
@@ -114,7 +118,7 @@ export function ProgressScreen() {
   const [sharingMonth, setSharingMonth] = useState<string | null>(null);
   const [typicalFrom, setTypicalFrom] = useState<ComponentProps<typeof TypicalSheet>['from'] | null>(null);
   const recent = useLive(() => lastWeighIns(db, 7), [db], ['weight_entries']);
-  const summary = trendSummary(weights, profile?.startWeightKg ?? null, units);
+  const summary = trendSummary(weights, profile?.startWeightKg ?? null, units, showBoth);
   const latest = recent[0];
   const trend90 = useMemo(() => emaTrend([...weights]), [weights]);
   const trendAll = useMemo(() => emaTrend([...allWeights]), [allWeights]);
@@ -173,8 +177,8 @@ export function ProgressScreen() {
       : `Last weigh-in · ${shortDate(latest.localDate)}`
     : latest
     ? latest.localDate === today
-      ? `Scale today ${bareWeight(latest.weightKg, units)}`
-      : `Last weigh-in ${bareWeight(latest.weightKg, units)} · ${shortDate(latest.localDate)}`
+      ? `Scale today ${weightFigureOrBoth(latest.weightKg, prefs)}`
+      : `Last weigh-in ${weightFigureOrBoth(latest.weightKg, prefs)} · ${shortDate(latest.localDate)}`
     : null;
   // Started today: "since this morning", not "since Dec 7" on Dec 7 (UX deep dive, QA 2 C3)
   const changeLine =
@@ -186,7 +190,7 @@ export function ProgressScreen() {
         <Text testID="hero-label" accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexShrink: 1 }]}>
           {fewWeighIns ? 'Trend needs a few more weigh-ins' : 'Trend weight'}
         </Text>
-        {!fewWeighIns && weekKg != null ? <WeekChange kg={weekKg} units={units} /> : null}
+        {!fewWeighIns && weekKg != null ? <WeekChange kg={weekKg} units={units} showBoth={showBoth} /> : null}
       </View>
       <View
         accessible
@@ -194,8 +198,8 @@ export function ProgressScreen() {
           heroKg == null
             ? 'No weigh-ins yet'
             : fewWeighIns
-              ? `Latest weigh-in ${bareWeight(heroKg, units)} ${unit}. Trend needs a few more weigh-ins`
-              : `Trend weight ${bareWeight(heroKg, units)} ${unit}`
+              ? `Latest weigh-in ${weightSpoken(heroKg, prefs)}. Trend needs a few more weigh-ins`
+              : `Trend weight ${weightSpoken(heroKg, prefs)}`
         }
         style={styles.heroNumber}
       >
@@ -206,6 +210,11 @@ export function ProgressScreen() {
           {unit}
         </Text>
       </View>
+      {heroKg != null && weightOther(heroKg, prefs) ? (
+        <Text testID="weight-hero-other" importantForAccessibility="no" style={[label, { color: t.muted }]}>
+          {weightOther(heroKg, prefs)}
+        </Text>
+      ) : null}
       {summary.trendKg == null ? (
         <Text style={[label, { color: t.muted }]}>Log your first weigh-in below.</Text>
       ) : null}
@@ -300,14 +309,14 @@ export function ProgressScreen() {
       </Text>
       {recent.length === 0 ? <Text style={[label, { color: t.muted }]}>No weigh-ins yet.</Text> : null}
       {recent.map((w) => {
-        const value = `${bareWeight(w.weightKg, units)} ${unit}`;
+        const value = weightText(w.weightKg, prefs);
         const queued = w.documentId == null;
         return (
           <View
             key={w.clientId}
             testID="weigh-in"
             accessible
-            accessibilityLabel={`${shortDate(w.localDate)}: ${value}${w.source === 'health_connect' ? `, ${healthCopy['health.weight.via']}` : ''}${queued ? ', not synced yet' : ''}`}
+            accessibilityLabel={`${shortDate(w.localDate)}: ${weightSpoken(w.weightKg, prefs)}${w.source === 'health_connect' ? `, ${healthCopy['health.weight.via']}` : ''}${queued ? ', not synced yet' : ''}`}
             style={styles.row}
           >
             <View style={{ flex: 1, gap: 2 }}>
@@ -482,16 +491,17 @@ function SectionTabs({ selected, onPick }: { selected: SectionId; onPick: (id: S
 }
 
 /** "↓ 0.9 lb this week": the trend's change over 7 days, neutral colours either way. */
-function WeekChange({ kg, units }: { kg: number; units: 'imperial' | 'metric' }) {
+function WeekChange({ kg, units, showBoth }: { kg: number; units: 'imperial' | 'metric'; showBoth: boolean }) {
   const { t } = useTheme();
   const shown = bareWeight(Math.abs(kg), units);
+  const amount = weightText(Math.abs(kg), { units, showBoth });
   const icon = shown === '0.0' ? 'trending_flat' : kg < 0 ? 'trending_down' : 'trending_up';
-  const words = shown === '0.0' ? 'No change this week' : `${kg < 0 ? 'Down' : 'Up'} ${shown} ${unitWord(units)} this week`;
+  const words = shown === '0.0' ? 'No change this week' : `${kg < 0 ? 'Down' : 'Up'} ${weightSpoken(Math.abs(kg), { units, showBoth })} this week`;
   return (
     <View accessible accessibilityLabel={words} style={styles.week}>
       <Icon name={icon} size={18} color={t.accent} />
       <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>
-        {shown === '0.0' ? 'No change' : `${shown} ${unitWord(units)}`} this week
+        {shown === '0.0' ? 'No change' : amount} this week
       </Text>
     </View>
   );

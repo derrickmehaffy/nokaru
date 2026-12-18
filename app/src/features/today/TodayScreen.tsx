@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
-import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
+import { defaultSlot as slotFor } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
 import { useAuthGateCovered } from '@/auth/gate';
@@ -76,6 +76,8 @@ import { useWelcomeBack, WelcomeBackCard } from './WelcomeBackCard';
 import { offerDue } from '@/features/targetsUpdate/model';
 import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
 import { errorKind } from '@/features/meal/logSafe';
+import { useUnitPrefs } from '@/units/display';
+import { weightFigureOrBoth, weightSpoken } from '@/units/weight';
 
 /** The weight chip's hint: what a tap does (UX deep dive #4). */
 const WEIGH_IN_HINT = "Log today's weight";
@@ -134,6 +136,7 @@ export function TodayScreen() {
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
+  const showBoth = useUnitPrefs().showBoth;
 
   const localDate = useLocalDate(tz);
   const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers, week } = useTodayData(db, localDate);
@@ -157,7 +160,8 @@ export function TodayScreen() {
   const currentKg = trendKg;
   const milestone =
     profile && currentKg != null ? nextMilestone(profile.startWeightKg, profile.goalWeightKg, currentKg) : null;
-  const bare = (kg: number) => formatWeight(kg, units).replace(/ (lb|kg)$/, '');
+  const prefs = { units, showBoth };
+  const bare = (kg: number) => weightFigureOrBoth(kg, prefs);
   const unit = units === 'imperial' ? 'lb' : 'kg';
   // Steps: the phone's own day (PM ruling), Health Connect asked only once connected
   const stepsDay = useDeviceToday();
@@ -201,8 +205,9 @@ export function TodayScreen() {
       tint: t.accent,
       name: 'Trend weight',
       value: trendKg != null ? bare(trendKg) : '—',
-      spoken: trendKg != null ? formatWeight(trendKg, units) : '—',
-      sub: `${unit} trend`,
+      spoken: trendKg != null ? weightSpoken(trendKg, prefs) : '—',
+      // With Show both the value carries both units, so the caption doesn't repeat one
+      sub: showBoth ? 'trend' : `${unit} trend`,
       // A tap opens a quick weigh-in (UX deep dive #4: two taps from Today, not three on Progress)
       onPress: () => setWeighing(true),
       accessibilityHint: WEIGH_IN_HINT,
@@ -212,7 +217,7 @@ export function TodayScreen() {
       tint: t.gold,
       name: 'Next milestone',
       value: milestone != null ? bare(milestone) : '—',
-      spoken: milestone != null ? formatWeight(milestone, units) : '—',
+      spoken: milestone != null ? weightSpoken(milestone, prefs) : '—',
       sub: milestone != null && currentKg != null ? `${bare(Math.abs(currentKg - milestone))} to go` : 'milestone',
     },
   ];

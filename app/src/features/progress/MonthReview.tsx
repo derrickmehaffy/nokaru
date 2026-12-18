@@ -28,9 +28,9 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { useShowBothUnits } from '@/features/preferences/prefs';
 import { ShareMonthButton, ShareMonthSheet } from './ShareMonth';
 import { dismissLabel, hasReview, monthReview, reviewCopy, reviewLines, reviewTitle, topReviewMonth, type MonthReview } from './monthReview';
+import { useUnitPrefs } from '@/units/display';
 
 /** Months whose top card was dismissed on this phone. Account data: cleared with the account (auth/accountDeviceState.ts). */
 export const MONTH_REVIEW_DISMISSED_KEY = 'progress.monthReviewDismissed';
@@ -95,8 +95,8 @@ export function useMonthReview(db: Db, month: string, today: string, startDate: 
 
 /** The review's lines: one row each, words first, icon as decoration. */
 function Lines({ review, units }: { review: MonthReview; units: Units }) {
+  const showBoth = useUnitPrefs().showBoth;
   const { t } = useTheme();
-  const showBoth = useShowBothUnits();
   return (
     <View style={{ gap: 4 }}>
       {reviewLines(review, units, nameOf, showBoth).map((line) => (

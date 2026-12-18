@@ -9,7 +9,8 @@
  * A record, never a score: no streaks, no "best month", no comparison with other months, and no
  * most-logged meals (decided 2026-12-03). A part with nothing in it is left out, never "0 workouts".
  */
-import { formatMeasure, formatWeight, type Units } from '@nokaru/shared';
+import type { Units } from '@nokaru/shared';
+import { weightFigure, weightText } from '@/units/weight';
 
 /** The trend needs this many weigh-ins in the month before its change is shown (as Progress's hero). */
 export const REVIEW_MIN_WEIGH_INS = 3;
@@ -82,7 +83,7 @@ export const reviewCopy = {
   more: '{names} and {n} more',
   // Calm either way (PM 2026-12-18): a flat month reads "about the same"
   trendFlat: 'Trend: about the same',
-  trend: 'Trend: {dir} {amount}',
+  trend: 'Trend: {dir} {amount} {unit}',
 } as const;
 
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k]));
@@ -107,14 +108,14 @@ export function reviewLines(r: MonthReview, units: Units, nameOf: (id: string) =
     lines.push({ id: 'bests', icon: 'emoji_events', text: r.bests.count === 1 ? fill(reviewCopy.bestsOne, { names }) : fill(reviewCopy.bests, { n: r.bests.count, names }) });
   }
   if (r.trendChangeKg != null) {
-    // The change in the user's system, with the other in brackets under Show both (preferences.md §3):
-    // a change over the month, never a weigh-in or a body weight
-    const flat = Number(formatWeight(Math.abs(r.trendChangeKg), units).replace(/ (lb|kg)$/, '')) === 0;
-    const amount = formatMeasure('bodyWeight', Math.abs(r.trendChangeKg), { units, showBoth });
+    const amount = weightFigure(Math.abs(r.trendChangeKg), units);
+    const flat = Number(amount) === 0;
+    // With Show both the amount carries both units itself ("2.2 lb (1.0 kg)")
+    const both = showBoth ? { amount: weightText(Math.abs(r.trendChangeKg), { units, showBoth }), unit: '' } : { amount, unit: units === 'imperial' ? 'lb' : 'kg' };
     lines.push({
       id: 'trend',
       icon: flat ? 'trending_flat' : r.trendChangeKg < 0 ? 'trending_down' : 'trending_up',
-      text: flat ? reviewCopy.trendFlat : fill(reviewCopy.trend, { dir: r.trendChangeKg < 0 ? 'down' : 'up', amount }),
+      text: flat ? reviewCopy.trendFlat : fill(reviewCopy.trend, { dir: r.trendChangeKg < 0 ? 'down' : 'up', ...both }).trimEnd(),
     });
   }
   return lines;

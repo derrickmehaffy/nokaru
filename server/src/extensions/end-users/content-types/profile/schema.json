@@ -169,6 +169,12 @@
     "eatingDisorderSafe": {
       "type": "boolean",
       "default": false
+    },
+    "preferences": {
+      "type": "json"
+    },
+    "preferencesUpdatedAt": {
+      "type": "json"
     }
   }
 }

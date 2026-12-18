@@ -15,7 +15,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Units } from '@nokaru/shared';
 
 import { SwitchRow } from '@/features/gyms/ui';
-import { useShowBothUnits } from '@/features/preferences/prefs';
+import { useUnitPrefs } from '@/units/display';
 import { liftName } from '@/features/gym/library';
 import { shareCard } from '@/features/share/shareCard';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -82,7 +82,7 @@ export function ShareMonthSheet({ month, review, units, onClose }: { month: stri
   const { t } = useTheme();
   const card = useRef<ComponentRef<typeof View>>(null);
   // The trend's units follow the user's Show both, as on screen
-  const showBoth = useShowBothUnits();
+  const showBoth = useUnitPrefs().showBoth;
   // Off each time the sheet opens: never remembered
   const [withTrend, setWithTrend] = useState(false);
   const [busy, setBusy] = useState(false);
