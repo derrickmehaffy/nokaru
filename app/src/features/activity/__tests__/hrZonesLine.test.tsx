@@ -59,6 +59,8 @@ it('the user’s own maximum is used and named', async () => {
   // max 172: under 86 light, 86–120 moderate, 121 and over vigorous
   expect(screen.getByText('Light 10 min · Moderate 15 min · Vigorous 5 min')).toBeOnTheScreen();
   expect(screen.getByTestId('activity-zones-note')).toHaveTextContent('From your maximum heart rate, 172 bpm.');
+  // Said in words, never "bpm" (QA 2 on #929)
+  expect(screen.getByLabelText('From your maximum heart rate, 172 beats per minute.')).toBeOnTheScreen();
 });
 
 it('not for yoga, swim or other; nothing without dense samples or a maximum', async () => {
@@ -91,6 +93,7 @@ it('Settings: set a maximum, refuse one out of range, and go back to the age', a
   await fireEvent.press(screen.getByTestId('max-hr-save'));
   expect(ownMaxHr()).toBe(172);
   expect(screen.getByTestId('max-hr-row')).toHaveTextContent('172 bpm', { exact: false });
+  expect(screen.getByLabelText('Maximum heart rate, 172 beats per minute')).toBeOnTheScreen();
   await fireEvent.press(screen.getByTestId('max-hr-row'));
   await fireEvent.press(screen.getByTestId('max-hr-age'));
   expect(ownMaxHr()).toBeNull();

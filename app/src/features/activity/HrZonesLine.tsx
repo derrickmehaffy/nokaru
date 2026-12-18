@@ -23,6 +23,7 @@ export const hrZonesCopy = {
     `Heart rate: light ${z.light} ${z.light === 1 ? 'minute' : 'minutes'}, moderate ${z.moderate} ${z.moderate === 1 ? 'minute' : 'minutes'}, vigorous ${z.vigorous} ${z.vigorous === 1 ? 'minute' : 'minutes'}`,
   estimated: 'Estimated from your age. Zones can be off by about 10 beats a minute either way; set your own maximum in Settings if you know it.',
   own: (max: number) => `From your maximum heart rate, ${max} bpm.`,
+  ownSpoken: (max: number) => `From your maximum heart rate, ${max} beats per minute.`,
   medication: 'Some medicines change heart rate, so zones may not match effort. Your effort rating is the better guide.',
 } as const;
 
@@ -60,7 +61,11 @@ export function HrZonesLine({ type, startedAt, endedAt, localDate }: { type: Act
       <Text accessibilityLabel={hrZonesCopy.spoken(zones)} style={[body, { color: t.text }]}>
         {hrZonesCopy.line(zones)}
       </Text>
-      <Text testID="activity-zones-note" style={[caption, { color: t.muted }]}>
+      <Text
+        testID="activity-zones-note"
+        accessibilityLabel={own != null ? hrZonesCopy.ownSpoken(own) : hrZonesCopy.estimated}
+        style={[caption, { color: t.muted }]}
+      >
         {own != null ? hrZonesCopy.own(own) : hrZonesCopy.estimated}
       </Text>
     </View>
