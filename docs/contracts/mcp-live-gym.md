@@ -89,6 +89,54 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 - **Publishing goes through the outbox** as one coalesced update, so an offline phone sends only
   the newest snapshot. Coalescing never reorders, so the version check holds.
 
+### 2a. Each lift's own unit (preferences.md §5, PM option A, 2026-12-18)
+
+A spoken lift weight is in the lift's stored unit, what's on the bar, whatever the user's system.
+Today the snapshot has one `units`, and the app converts every planned weight into it, so a lift
+logged in lb reads as kg for a metric user. With this change, each lift can say its own unit.
+
+**The field.** `unit` (`lb` or `kg`), optional, on each `exercises[]` entry, on `current` and on
+`next`:
+- **It's the lift's card unit** (the draft exercise's `unit`, App 1). When present, **all of that
+  lift's weights are in it, unconverted**: its `exercises[].sets`, and `current` or `next` when they
+  are that lift. A lift's entries never disagree: `current.unit` and `next.unit` equal the `unit` of
+  their lift's `exercises[]` entry when both are sent (400 `invalid_snapshot` otherwise).
+- **Absent, the lift's weights are in `units`**, as today. An app sends it for every lift or none.
+- `units` stays the user's system, for everything that isn't a lift weight.
+
+**The gate.** The snapshot schema is strict, so an older server refuses a snapshot with `unit`.
+App-config announces `liveLiftUnit: true` (a literal), and the app sends `unit` only when the last
+app-config it read says so, as it gates `variant` on `liveVariant`.
+
+**What the tools say:**
+- Each lift's weights in its own `unit` ("8 at 45 pounds"), never both units, never converted.
+- **A spoken weight** (`log_set`'s or `set_next_weight`'s `weight`, with or without `unit`):
+  - **No `unit`** means the lift's unit (today: `units`).
+  - **The same unit as the lift's:** said and sent as today.
+  - **Another unit:** the command carries the weight and unit as said, and the phone converts and
+    snaps it to the lift's unit and its plates or steps, as the card does (`applySetDone`,
+    `snapToLift`), so a lift's sets stay in one unit (App 1). The answer says both figures once:
+    "20 kilograms, logged as about 44 pounds". The server's figure is the plain conversion, rounded
+    as the unit's step; "about" covers the phone's snap. The phone's echo rule is unchanged: a weight
+    equal to the shown one converted back is logged as shown.
+  - **The plausibility check** (25% or a tenfold slip) compares in the lift's unit, after
+    converting the spoken weight.
+- **Projection:** a pending `set_weight` is held in the unit it was sent; `workout_status` and a
+  later `log_set` with no weight convert it to the lift's unit for their answer, as the phone will.
+
+**Compatibility.** An older app sends no `unit`, so answers are as today. An older server never sees
+it (the gate). Nothing stored changes: the finished session's sets already carry their own `unit`.
+
+**Tests (server PR):**
+- A snapshot with `unit` on a lift: answers say that lift in its unit, another lift in `units`.
+- `current.unit` or `next.unit` disagreeing with its lift's entry: 400 `invalid_snapshot`.
+- No `unit` anywhere: every answer is unchanged (pinned against today's templates).
+- A spoken `log_set` in the other unit: the command carries it as said, and `say` has both figures
+  once; the same unit says one figure.
+- `set_next_weight` in the other unit: the same; the plausibility check runs in the lift's unit
+  (90 kg against a 45 lb lift is caught; 20 kg against 45 lb isn't).
+- app-config answers `liveLiftUnit: true`.
+
 ## 3. `live-command`: what the connector appends
 
 A new owner-scoped, append-only type in the `gym` area. **Only the connector creates one;** only the
