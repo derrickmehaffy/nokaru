@@ -906,7 +906,10 @@ async function addLift(strapi: Core.Strapi, grant: AccessGrant, input: { clientI
     const undone = undoneIn(view.rows);
     const adds = view.rows.filter((r) => r.kind === 'add_lift' && r.addExercise && !undone.has(r.clientId));
     const inSnapshot = new Set([...view.snapshot.exercises.map((e) => e.exerciseId), ...view.snapshot.queue.map((r) => r.exerciseId)]);
-    if (inSnapshot.has(id) || adds.some((r) => r.addExercise === id)) return answer(view, 'already_added', SAY.alreadyAdded);
+    // A lift a voice skip took out is still today's (mcp-voice-control.md §6), pending or applied, even
+    // once the phone's snapshot no longer lists it; a skip the phone refused or one undone took nothing out
+    const skipped = view.rows.some((r) => r.kind === 'skip_lift' && r.status !== 'refused' && r.expectedExercise === id && !undone.has(r.clientId));
+    if (inSnapshot.has(id) || skipped || adds.some((r) => r.addExercise === id)) return answer(view, 'already_added', SAY.alreadyAdded);
     // Pending adds count toward the cap (QA 3 on #778), and applied ones the phone hasn't published yet
     const published = view.snapshot.added ?? view.snapshot.exercises.filter((e) => e.added).length;
     const unpublished = adds.filter((r) => !inSnapshot.has(r.addExercise as string)).length;

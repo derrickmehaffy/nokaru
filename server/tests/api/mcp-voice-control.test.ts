@@ -565,6 +565,37 @@ describe('add_lift and find_lift (§7)', () => {
     expect(back.undid).toBe(set.clientId);
   });
 
+  it('a lift skipped by voice is already in the workout, even once the phone drops it from the snapshot (QA 2 via QA 3)', async () => {
+    const lift = ADDABLE[3];
+    const current = { exerciseId: lift, setIndex: 1, warmup: false, setNo: 1, setsInExercise: 3, reps: 5, weight: 95 };
+    const chest = snap().exercises[1];
+    const at = (u: McpUser, s: { sessionClientId: string; openedAt: string }, version: number) =>
+      put(u, snap({ sessionClientId: s.sessionClientId, openedAt: s.openedAt, version, current: { exerciseId: 'chest-press', setIndex: 4, warmup: false, setNo: 1, setsInExercise: 2, reps: 10, weight: 25 }, next: null, queue: [ref('chest-press', 4), ref('chest-press', 5)], exercises: [chest], added: 1 }));
+    const start = { current, next: null, queue: [ref(lift, 1), ref(lift, 2), ref(lift, 3), ref('chest-press', 4)], exercises: [undoneLift(lift, { added: true }), chest], added: 1 };
+
+    // Applied: the phone took the lift out and its snapshot no longer lists it
+    const a = await inWorkout('Sky Skipped', start);
+    expect((await said(a.g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [skip] = await commandsOf(a.u);
+    expect((await mark(a.u, skip.clientId, { status: 'applied' })).status).toBe(200);
+    expect((await at(a.u, a.s, 1)).status).toBe(200);
+    expect((await said(a.g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: lift })).status).toBe('already_added');
+    // Still pending counts too
+    const b = await inWorkout('Pip Pendingskip', start);
+    expect((await said(b.g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    expect((await at(b.u, b.s, 1)).status).toBe(200);
+    expect((await said(b.g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: lift })).status).toBe('already_added');
+    expect((await commandsOf(b.u)).map((c) => c.kind)).toEqual(['skip_lift']);
+
+    // A skip the phone refused took nothing out: the add goes ahead
+    const c = await inWorkout('Rex Refusedskip', start);
+    expect((await said(c.g.raw, 'skip_lift', { clientId: randomUUID(), confirm: true })).status).toBe('saved');
+    const [refused] = await commandsOf(c.u);
+    expect((await mark(c.u, refused.clientId, { status: 'refused', refusal: 'changed' })).status).toBe(200);
+    expect((await at(c.u, c.s, 1)).status).toBe(200);
+    expect((await said(c.g.raw, 'add_lift', { clientId: randomUUID(), exerciseId: lift })).status).toBe('saved');
+  });
+
   it('a plan slot that is also a catalogue lift is already in the workout (QA 3 on #780)', async () => {
     // Leg press isn't in this session, so only the plan-slot rule can refuse it
     const chest = snap().exercises[1];
