@@ -52,11 +52,12 @@ Built on demand at estimate time from the caller's **own** live rows (owner-scop
     portion and `quantity`/`unit`, never from its name;
   - **one key for a singular and its plural** (PM on #867), on both sides of the match. The key
     needn't be good English, only the same for both forms:
-    - no-touch words stay as they are: "hummus", "couscous", "asparagus", "swiss", "oats";
+    - no-touch words stay as they are: "hummus", "couscous", "asparagus", "swiss";
     - irregulars: "loaves" → "loaf", "leaves" → "leaf";
     - "-ies" → "-y" ("berries" → "berry"); "-oes", "-ches", "-shes", "-sses", "-xes" lose "-es"
       ("tomatoes" → "tomato", "peaches" → "peach");
-    - a plain "-s" is dropped, except after "ss", "us" or "is" ("glass" stays);
+    - a plain "-s" is dropped, except after "ss" or "us" ("glass" and "hummus" stay; "kiwis" →
+      "kiwi", QA 3 on #867);
     - the singular side of the same pairs: "-ie" → "-y" ("cookie" and "cookies" are both "cooky"),
       and "-che", "-she" lose the "-e" ("quiche" and "quiches" are both "quich");
   - then the **sorted token set**.
@@ -206,8 +207,8 @@ change.
 - the near-miss log line holds counts only;
 - vectors (QA 3, PM): each pair is one key: cookie(s), brownie(s), smoothie(s), veggie(s), quiche(s),
   brioche(s), loaf/loaves, leaf/leaves, peach(es), dish(es), berry/berries, tomato(es), egg(s),
-  pie(s); "Eggs" (quantity 2) and "Egg" (quantity 1) are one food and scale;
-  "hummus", "couscous", "asparagus", "swiss", "oats" and "glass" stay as they are; "7 grain bread"
+  pie(s), oat(s), kiwi(s), salami(s), panini(s), chili(s), sushi(s), pepperoni(s); "Eggs" (quantity 2) and "Egg" (quantity 1) are one food and scale;
+  "hummus", "couscous", "asparagus", "swiss" and "glass" stay as they are; "7 grain bread"
   doesn't match "grain bread"; "jalapeño" matches "jalapeno"; exactly 0.1× and 10× match, 10.01×
   doesn't; the tie-break (later `updatedAt`, then later index, then higher id) in both orders;
 - row identity: two rows reordered, one `corrected` and one with `memory`, each drops its value;

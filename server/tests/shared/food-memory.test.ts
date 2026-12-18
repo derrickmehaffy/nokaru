@@ -14,7 +14,7 @@ describe('foodKey (§3)', () => {
     expect(foodKey('Crème brûlée')).toBe('brulee creme');
     expect(foodKey('jalapeño')).toBe(foodKey('jalapeno'));
     expect(foodKey('boiled eggs')).toBe('boiled egg');
-    expect(foodKey('a cup of plain oats')).toBe('oats'); // "oats" is a no-touch word (PM on #867)
+    expect(foodKey('a cup of plain oats')).toBe('oat'); // "oats" and "oat" are one food (PM on #867)
     expect(foodKey('Original oat bars')).toBe('bar oat');
     expect(foodKey('berries')).toBe('berry');
     expect(foodKey('tomatoes')).toBe('tomato');
@@ -28,11 +28,12 @@ describe('foodKey (§3)', () => {
       ['cookie', 'cookies'], ['brownie', 'brownies'], ['smoothie', 'smoothies'], ['veggie', 'veggies'],
       ['quiche', 'quiches'], ['brioche', 'brioches'], ['loaf', 'loaves'], ['leaf', 'leaves'],
       ['peach', 'peaches'], ['dish', 'dishes'], ['berry', 'berries'], ['tomato', 'tomatoes'], ['egg', 'eggs'], ['pie', 'pies'],
+      ['oat', 'oats'], ['kiwi', 'kiwis'], ['salami', 'salamis'], ['panini', 'paninis'], ['chili', 'chilis'], ['sushi', 'sushis'], ['pepperoni', 'pepperonis'],
     ];
     for (const [one, many] of pairs) expect([one, foodKey(many)]).toEqual([one, foodKey(one)]);
     expect(foodKey('chocolate chip cookies')).toBe(foodKey('chocolate chip cookie'));
     // The exceptions still hold
-    for (const word of ['hummus', 'couscous', 'asparagus', 'swiss', 'oats']) expect(foodKey(word)).toBe(word);
+    for (const word of ['hummus', 'couscous', 'asparagus', 'swiss']) expect(foodKey(word)).toBe(word);
     expect(foodKey('glass')).toBe('glass');
   });
 

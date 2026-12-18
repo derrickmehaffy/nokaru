@@ -35,7 +35,7 @@ const UNIT_WORDS = new Set([
 /** Plurals the rules below can't pair with their singular. */
 const IRREGULAR: Record<string, string> = { loaves: 'loaf', leaves: 'leaf' };
 /** Words left exactly as they are (PM on #867). */
-const NO_TOUCH = new Set(['hummus', 'couscous', 'asparagus', 'swiss', 'oats']);
+const NO_TOUCH = new Set(['hummus', 'couscous', 'asparagus', 'swiss']);
 
 /**
  * One key for the singular and the plural; the key needn't be good English (QA 3 on #867):
@@ -47,7 +47,8 @@ const singular = (w: string): string => {
   if (IRREGULAR[w]) return IRREGULAR[w];
   if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
   if (w.length > 4 && /(oes|ches|shes|sses|xes)$/.test(w)) return w.slice(0, -2);
-  if (w.length > 3 && w.endsWith('s') && !/(ss|us|is)$/.test(w)) return w.slice(0, -1);
+  // Not "-is" (QA 3 on #867): it split kiwi(s), salami(s), panini(s) and the other "-i" foods
+  if (w.length > 3 && w.endsWith('s') && !/(ss|us)$/.test(w)) return w.slice(0, -1);
   // The singular side of the same pairs: "cookie" as "cookies" gives, "quiche" as "quiches" gives
   if (w.length > 3 && w.endsWith('ie')) return `${w.slice(0, -2)}y`;
   if (w.length > 4 && /(che|she)$/.test(w)) return w.slice(0, -1);
