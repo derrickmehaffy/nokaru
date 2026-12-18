@@ -1,3 +1,4 @@
+import type { MealAnswer } from '../lib/owned';
 import { z } from 'zod';
 
 import { ClientIdArg, LocalDateArg, TEXT_NOTE, ToolError, WRITE_SCOPE, type Ctx } from './common';
@@ -11,11 +12,18 @@ const MealOut = z.object({
   calories: z.number().nullable().optional(),
   proteinG: z.number().nullable().optional(),
   estimateStatus: z.string().nullable().optional(),
+  /**
+   * food-memory.md §6: the rows (1-based, in the meal's items) that used the user's own numbers
+   * instead of a fresh estimate: where from (My foods, a hand edit, a label, a usual, a "Fix this")
+   * and the source's date. Never another meal's text.
+   */
+  yourNumbers: z.array(z.object({ item: z.int().min(1), from: z.enum(['food', 'edit', 'label', 'usual', 'fix']), date: z.string() })).optional(),
 });
 
-const out = (done: { documentId: string; clientId: string; localDate: string; status: 'created' | 'existing' | 'updated' | 'deleted'; calories?: number | null; proteinG?: number | null; estimateStatus?: string | null }) => {
+const out = (done: MealAnswer) => {
   const answer: Record<string, unknown> = { documentId: done.documentId, clientId: done.clientId, date: done.localDate, status: done.status };
   if (done.status !== 'deleted') Object.assign(answer, { calories: done.calories ?? null, proteinG: done.proteinG ?? null, estimateStatus: done.estimateStatus ?? null });
+  if (done.yourNumbers && done.yourNumbers.length > 0) answer.yourNumbers = done.yourNumbers;
   return answer;
 };
 
@@ -28,7 +36,7 @@ export const mealWriteTools = () => [
   {
     name: 'log_meal',
     title: 'Log a meal',
-    description: `Logs a meal the user describes (\`text\`, as they'd type it in the app) and estimates its calories and protein, as the app does. \`localDate\` is the user’s own date, today by default; at most 30 days back, never in the future. \`slot\` defaults from the time. If the daily estimate limit is reached the meal is still saved, with \`estimateStatus: "failed"\`. Resending the same \`clientId\` returns the first result. ${TEXT_NOTE}`,
+    description: `Logs a meal the user describes (\`text\`, as they'd type it in the app) and estimates its calories and protein, as the app does. A food the user corrected before uses their own numbers instead (\`yourNumbers\` lists those rows), as in the app. \`localDate\` is the user’s own date, today by default; at most 30 days back, never in the future. \`slot\` defaults from the time. If the daily estimate limit is reached the meal is still saved, with \`estimateStatus: "failed"\`. Resending the same \`clientId\` returns the first result. ${TEXT_NOTE}`,
     scope: WRITE_SCOPE,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     inputSchema: z.object({ clientId: ClientIdArg, text: z.string().min(1).max(500), localDate: LocalDateArg.optional(), slot: SLOT.optional() }).strict(),

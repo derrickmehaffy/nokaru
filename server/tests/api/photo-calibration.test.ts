@@ -70,7 +70,10 @@ describe('the endpoints', () => {
     delete process.env.AI_PHOTO_MEAL_FACTOR;
     await teardownStrapi();
   });
-  beforeEach(() => {
+  beforeEach(async () => {
+    // A fresh user per test: an earlier test's "Fix this" would otherwise be this user's food memory
+    // (food-memory.md §2) and change a later save's numbers
+    member = await createUser({ role: 'Member' });
     answer = MEAL;
     delete process.env.AI_PHOTO_MEAL_FACTOR;
   });
@@ -130,7 +133,9 @@ describe('the endpoints', () => {
     expect(corrected.status).toBe(200);
     expect(corrected.body.data).toMatchObject({ estimateAdjustment: null, calories: 500 });
 
-    // A description that states an amount: no factor, nothing stored
+    // A description that states an amount: no factor, nothing stored. A fresh user: the "Fix this"
+    // above is this user's food memory now, and would set the pasta's numbers
+    member = await createUser({ role: 'Member' });
     expect((await save('2 slices of pizza')).body.data).toMatchObject({ calories: 605, estimateAdjustment: null });
   });
 
