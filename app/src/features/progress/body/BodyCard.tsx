@@ -30,6 +30,8 @@ import type { BodyMeasurementRow } from './schema';
 import { BODY_FIELDS, type BodyField } from './sites';
 import { bodyUnit, shown, toCm } from './units';
 import { shortDate } from '../logic';
+import { useUnitPrefs } from '@/units/display';
+import { lengthText } from '@/units/weight';
 
 /** How far back the trend reads. */
 const TREND_DAYS = 365;
@@ -150,6 +152,7 @@ export function PhotosSetupSheet({ onClose }: { onClose: () => void }) {
 
 function SiteTrend({ site, rows, units }: { site: BodyField; rows: readonly BodyMeasurementRow[]; units: Units }) {
   const { t } = useTheme();
+  const showBoth = useUnitPrefs().showBoth;
   const points = rows.filter((r) => r[site] != null).slice(-12);
   if (points.length === 0) return null;
   const vals = points.map((r) => r[site] as number);
@@ -157,9 +160,10 @@ function SiteTrend({ site, rows, units }: { site: BodyField; rows: readonly Body
   const hi = Math.max(...vals);
   const H = 32;
   const unit = unitOf(units);
+  const prefs = { units, showBoth };
   const summary = fmt(bodyCopy.spoken, { site: SITE_LABEL[site], count: vals.length, measurements: vals.length === 1 ? 'measurement' : 'measurements', value: shown(vals[vals.length - 1], units), first: shown(vals[0], units), unit });
   // Every measurement of the site, oldest first, under "Show as list" (ChartFrame)
-  const list: ChartRow[] = points.map((r) => ({ key: r.localDate, label: shortDate(r.localDate), value: `${shown(r[site] as number, units)} ${unit}` }));
+  const list: ChartRow[] = points.map((r) => ({ key: r.localDate, label: shortDate(r.localDate), value: lengthText(r[site] as number, prefs) }));
   return (
     <ChartFrame testID={`body-trend-${site}`} bare title={SITE_LABEL[site]} summary={summary} rows={list}>
       <View style={[styles.spark, { height: H }]}>

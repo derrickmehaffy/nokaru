@@ -200,10 +200,10 @@ export const nutritionTools = () => [
     description: 'The user’s daily targets: calories, the daily protein goal (`proteinGoalG`), the protein-day minimum (`proteinFloorG`), and steps, plus their units and time zone.',
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
-    outputSchema: z.object({ targets: Targets, units: z.enum(['imperial', 'metric']), timezone: z.string() }),
+    outputSchema: z.object({ targets: Targets, units: z.enum(['imperial', 'metric']), showBothUnits: z.boolean(), timezone: z.string() }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const setup = await userSetup(ctx);
-      return { targets: targetsOut(setup.targets), units: setup.units, timezone: setup.timezone };
+      return { targets: targetsOut(setup.targets), units: setup.units, showBothUnits: setup.showBothUnits, timezone: setup.timezone };
     },
   },
 ];

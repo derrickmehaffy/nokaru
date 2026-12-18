@@ -149,6 +149,8 @@ describe('the Nokaru tools', () => {
     expect(targets.structuredContent).toEqual({
       targets: { calories: expect.any(Number), proteinGoalG: 140, proteinFloorG: 115, proteinG: 140, proteinDayG: 115, stepsTarget: 9000 },
       units: 'metric',
+      // preferences.md §5: beside units, off until the user turns on Show both
+      showBothUnits: false,
       timezone: 'UTC',
     });
     for (const [name, args] of TOOLS) {

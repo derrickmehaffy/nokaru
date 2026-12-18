@@ -1,7 +1,7 @@
 {
- "version": "1.2",
- "date": "2026-12-07",
- "changes": "1.2: requirements for the lift library's catalogue (100 lifts, new families in the server's equipment change); 1.1: bands family, bodyweight-bands preset, additive swaps (B3); 1.1.1: labels map (cardio.fallback)",
+ "version": "1.3",
+ "date": "2026-12-18",
+ "changes": "1.3: families trap-bar, landmine, incline-chest-press, chest-supported-row, hip-thrust and ab-wheel, with the requirements of 11 new lifts; big-box gains the first four, home-dumbbells the ab wheel (never a slot candidate). 1.2: requirements for the lift library's catalogue (100 lifts, new families in the server's equipment change); 1.1: bands family, bodyweight-bands preset, additive swaps (B3); 1.1.1: labels map (cardio.fallback)",
  "families": {
   "leg-press": {
    "name": "Leg press machine",
@@ -137,6 +137,30 @@
   },
   "preacher-curl": {
    "name": "Preacher curl bench or machine",
+   "attrs": {}
+  },
+  "trap-bar": {
+   "name": "Trap bar (hex bar), plates from the gym's Plates section",
+   "attrs": {}
+  },
+  "landmine": {
+   "name": "Landmine holder (or a padded corner that anchors a bar end)",
+   "attrs": {}
+  },
+  "incline-chest-press": {
+   "name": "Incline chest press machine",
+   "attrs": {}
+  },
+  "chest-supported-row": {
+   "name": "Chest-supported row or T-bar row machine",
+   "attrs": {}
+  },
+  "hip-thrust": {
+   "name": "Hip thrust or glute drive machine",
+   "attrs": {}
+  },
+  "ab-wheel": {
+   "name": "Ab wheel",
    "attrs": {}
   }
  },
@@ -942,6 +966,93 @@
     "kettlebells",
     {}
    ]
+  ],
+  "barbell-front-squat": [
+   [
+    "barbell",
+    {}
+   ],
+   [
+    "rack",
+    {
+     "safeties": true
+    }
+   ]
+  ],
+  "close-grip-bench-press": [
+   [
+    "barbell",
+    {}
+   ],
+   [
+    "bench",
+    {}
+   ],
+   [
+    "rack",
+    {
+     "safeties": true
+    }
+   ]
+  ],
+  "trap-bar-deadlift": [
+   [
+    "trap-bar",
+    {}
+   ]
+  ],
+  "smith-incline-press": [
+   [
+    "smith",
+    {}
+   ],
+   [
+    "bench",
+    {
+     "adjustable": true
+    }
+   ]
+  ],
+  "incline-chest-press": [
+   [
+    "incline-chest-press",
+    {}
+   ]
+  ],
+  "chest-supported-row": [
+   [
+    "chest-supported-row",
+    {}
+   ]
+  ],
+  "hip-thrust-machine": [
+   [
+    "hip-thrust",
+    {}
+   ]
+  ],
+  "landmine-press": [
+   [
+    "barbell",
+    {}
+   ],
+   [
+    "landmine",
+    {}
+   ]
+  ],
+  "slider-leg-curl": [],
+  "hanging-leg-raise": [
+   [
+    "pullup-bar",
+    {}
+   ]
+  ],
+  "ab-wheel-rollout": [
+   [
+    "ab-wheel",
+    {}
+   ]
   ]
  },
  "cardioPreference": {
@@ -992,7 +1103,11 @@
    "elliptical": {},
    "treadmill": {
     "maxInclinePct": 15
-   }
+   },
+   "trap-bar": {},
+   "landmine": {},
+   "incline-chest-press": {},
+   "chest-supported-row": {}
   },
   "hotel": {
    "dumbbells": {
@@ -1012,7 +1127,8 @@
    },
    "bench": {
     "adjustable": true
-   }
+   },
+   "ab-wheel": {}
   },
   "bodyweight": {},
   "bodyweight-bands": {

@@ -48,6 +48,11 @@ there (§2).
   - **The answer is the truth:** the PATCH answers the whole profile, with the **merged**
     `preferences` and `preferencesUpdatedAt`. The app adopts that answer for every key, replacing its
     local copy, so a key another device changed in the meantime shows at once.
+- **The answer is read leniently** (App 2 and QA 3 on #894): the shared `Profile` schema reads
+  `preferences` as a loose object, unknown keys kept and a value off a list read as not set, and
+  `preferencesUpdatedAt` as any strings. So a key or value a later server adds never fails an older
+  app's parse of the whole profile (it parses the profile before every profile write). Input stays
+  strict: an unknown key or an off-list value in a write is still a 400.
 - **The app sends `preferences` only through `PATCH`, never in a `PUT`** (App 2 on #872: its offline
   flush is a GET, then a whole PUT, which would replace the object). **A `PUT` that leaves
   `preferences` out keeps it**, like `waterGoalMl`, so neither the app's PUT nor an older app ever
@@ -184,6 +189,9 @@ The unfolded screen ignores it as today.
   `units` stay as they are, so no tool's output shape changes. An answer that already has `units`
   gains **`showBothUnits`** (boolean) beside it, so Claude can phrase its own sentences the same way.
 - The live voice snapshot's `units` already follows the profile; it gains `showBothUnits` too.
+- **Tools read `showBothUnits` alone** (Security on #894): the connector's profile reader derives it
+  from the stored preferences. The `preferences` object itself is never readable through it, so a
+  later key can't reach a tool by accident.
 - Not readable or writable as a setting through the connector: no tool changes preferences.
 
 ## 6. Steps target and time zone in the app

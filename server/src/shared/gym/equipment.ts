@@ -64,6 +64,13 @@ export const EquipmentProfile = z
     'back-extension': Plain,
     'pec-deck': Plain,
     'preacher-curl': Plain,
+    // 1.9.x, the lift library additions for the plan tree (gym.md "Equipment families")
+    'trap-bar': Plain,
+    landmine: Plain,
+    'incline-chest-press': Plain,
+    'chest-supported-row': Plain,
+    'hip-thrust': Plain,
+    'ab-wheel': Plain,
   })
   .partial()
   .strict();

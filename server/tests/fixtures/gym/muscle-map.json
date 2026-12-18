@@ -978,6 +978,104 @@
       "secondary": [
         "front_shoulders"
       ]
+    },
+    "barbell-front-squat": {
+      "primary": [
+        "quads"
+      ],
+      "secondary": [
+        "glutes",
+        "back",
+        "core"
+      ]
+    },
+    "close-grip-bench-press": {
+      "primary": [
+        "triceps"
+      ],
+      "secondary": [
+        "chest",
+        "front_shoulders"
+      ]
+    },
+    "trap-bar-deadlift": {
+      "primary": [
+        "glutes",
+        "quads"
+      ],
+      "secondary": [
+        "hamstrings",
+        "lower_back",
+        "back"
+      ]
+    },
+    "smith-incline-press": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "incline-chest-press": {
+      "primary": [
+        "chest"
+      ],
+      "secondary": [
+        "front_shoulders",
+        "triceps"
+      ]
+    },
+    "chest-supported-row": {
+      "primary": [
+        "back"
+      ],
+      "secondary": [
+        "rear_shoulders",
+        "biceps"
+      ]
+    },
+    "hip-thrust-machine": {
+      "primary": [
+        "glutes"
+      ],
+      "secondary": [
+        "hamstrings"
+      ]
+    },
+    "landmine-press": {
+      "primary": [
+        "front_shoulders"
+      ],
+      "secondary": [
+        "chest",
+        "triceps",
+        "core"
+      ]
+    },
+    "slider-leg-curl": {
+      "primary": [
+        "hamstrings"
+      ],
+      "secondary": [
+        "glutes",
+        "core"
+      ]
+    },
+    "hanging-leg-raise": {
+      "primary": [
+        "core"
+      ],
+      "secondary": []
+    },
+    "ab-wheel-rollout": {
+      "primary": [
+        "core"
+      ],
+      "secondary": [
+        "back"
+      ]
     }
   }
 }

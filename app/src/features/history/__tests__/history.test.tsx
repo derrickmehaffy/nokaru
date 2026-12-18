@@ -285,12 +285,12 @@ describe('A past day', () => {
     expect(screen.getByText('Enter a weight like 150.2.')).toBeOnTheScreen();
     expect(db.select().from(weightEntries).all()).toEqual([]);
 
-    await fireEvent.changeText(screen.getByLabelText('Weight in pounds'), '151.8');
+    await fireEvent.changeText(screen.getByLabelText('Weight in pounds'), '118.6');
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     expect(live(db.select().from(weightEntries).all())).toEqual([
       expect.objectContaining({ localDate: WED, measuredAt: '2026-11-25T15:00:00.000Z', source: 'manual' }),
     ]);
-    expect(await screen.findByLabelText('Weigh-in: 151.8')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Weigh-in: 118.6 pounds')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Weigh-in: Add' })).toBeNull();
   });
 

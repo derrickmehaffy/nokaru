@@ -37,11 +37,11 @@ describe('the research data (gym-equipment.json v1.2)', () => {
 
   it('the labels are exported typed: the walk-or-march fallback', () => {
     expect(EQUIPMENT_LABELS['brisk-walk-or-march']).toEqual({ copyKey: 'cardio.fallback', text: 'Brisk walk, marching or seated marching' });
-    expect(fixture.version).toBe('1.2');
+    expect(fixture.version).toBe('1.3');
   });
 
-  it('has 29 families (14, plus 15 for the lift library), 5 presets and the 6 lift slots of the program', () => {
-    expect(EQUIPMENT_FAMILIES).toHaveLength(29);
+  it('has 35 families (14, plus 15 for the lift library and 6 for the plan tree), 5 presets and the 6 lift slots of the program', () => {
+    expect(EQUIPMENT_FAMILIES).toHaveLength(35);
     // Every family the data lists is one EquipmentProfile accepts, and no other
     expect(Object.keys(EquipmentProfile.shape).sort()).toEqual([...EQUIPMENT_FAMILIES].sort());
     expect(Object.keys(PRESETS)).toEqual(['big-box', 'hotel', 'home-dumbbells', 'bodyweight', 'bodyweight-bands']);
