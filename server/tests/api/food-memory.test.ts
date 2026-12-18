@@ -46,6 +46,13 @@ const setUpdatedAt = async (uid: string, id: number, at: Date) => {
 };
 const logTyped = (u: McpUser, description = 'Greek yogurt') =>
   request().post(MEALS).set(as(u.token)).send({ data: { clientId: randomUUID(), eatenAt: new Date().toISOString(), localDate: today(), slot: 'breakfast', description, calories: null, source: 'ai' } });
+/** `n` newer filler entries for `u`. Not `createMany`: it doesn't set the owner relation, so the rows
+ * would never count toward this user's cap. */
+const fillerMeals = async (u: McpUser, n: number) => {
+  const one = () => q(MEAL).create({ data: { owner: u.id, clientId: randomUUID(), eatenAt: new Date().toISOString(), localDate: today(), slot: 'snack', description: 'x', items: [item('Water', '1 cup', 0, 0)], calories: 0, proteinG: 0, source: 'manual' } });
+  for (let i = 0; i < n; i += 50) await Promise.all(Array.from({ length: Math.min(50, n - i) }, one));
+  expect(await q(MEAL).count({ where: { owner: { id: u.id } } })).toBeGreaterThanOrEqual(n);
+};
 const HAND_YOGURT = item('Greek yogurt', '150 g', 120, 15, { quantity: 150, unit: 'g', fixed: 'hand' });
 
 beforeEach(() => {
@@ -351,13 +358,21 @@ describe('the PM’s decisions on #857', () => {
     expect(row.items[0].memory).toBeUndefined();
   });
 
+  it('the cap counts entries only: My foods take none of the 2,000, so the oldest entry still counts', async () => {
+    const u = await seedUser('Cal Countsentries');
+    // A My food of another name: under a cap that counted it, the oldest entry below would fall out
+    await q(FOOD).create({ data: { owner: u.id, clientId: randomUUID(), name: 'Oat bar', servingSize: '1 bar', kcalPerServing: 180, proteinPerServing: 4, source: 'manual' } });
+    const oldest = await pastMeal(u, [HAND_YOGURT]);
+    await setUpdatedAt(MEAL, oldest.id, new Date(Date.now() - 100 * DAY));
+    await fillerMeals(u, 1999);
+    expect((await logTyped(u)).body.data.items[0]).toMatchObject({ memory: { from: 'edit' } });
+  }, 180_000);
+
   it('the cap: a My food older than 2,000 newer meal entries still wins (it’s read apart)', async () => {
     const u = await seedUser('Cap Capper');
-    await q(FOOD).create({ data: { owner: u.id, clientId: randomUUID(), name: 'Greek yogurt', servingSize: '200 g', kcalPerServing: 130, proteinPerServing: 20, source: 'manual' } });
-    const table = getStrapi().db.metadata.get(FOOD).tableName;
-    await getStrapi().db.connection(table).update({ updated_at: new Date(Date.now() - 170 * DAY) });
-    const rows = Array.from({ length: 2001 }, () => ({ owner: u.id, clientId: randomUUID(), eatenAt: new Date().toISOString(), localDate: today(), slot: 'snack', description: 'x', items: [item('Water', '1 cup', 0, 0)], calories: 0, proteinG: 0, source: 'manual' }));
-    for (let i = 0; i < rows.length; i += 200) await q(MEAL).createMany({ data: rows.slice(i, i + 200) });
+    const food = (await q(FOOD).create({ data: { owner: u.id, clientId: randomUUID(), name: 'Greek yogurt', servingSize: '200 g', kcalPerServing: 130, proteinPerServing: 20, source: 'manual' } })) as { id: number };
+    await setUpdatedAt(FOOD, food.id, new Date(Date.now() - 170 * DAY));
+    await fillerMeals(u, 2001);
     expect((await logTyped(u)).body.data.items[0]).toMatchObject({ calories: 130, proteinG: 20, memory: { from: 'food' } });
   }, 180_000);
 });
