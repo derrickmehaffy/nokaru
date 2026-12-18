@@ -196,7 +196,10 @@ The unfolded screen ignores it as today.
   `log_set` or `set_next_weight` weight is in a unit other than the lift's, the phone converts it to
   the lift's unit and snaps it to the lift's plates or steps, as the card does, so a lift's sets stay
   in one unit (App 1, PM). The answer says both figures once, so a mismatch is heard rather than
-  silent: "20 kilograms, logged as about 44 pounds". When the units match, it says the one figure.
+  silent: "20 kilograms, that's about 44 pounds". The exact stored figure follows in the next answer,
+  once the phone has applied it ("Logged as 45 pounds"); the server can't know it sooner, since the
+  phone snaps to the lift's plates. When the units match, it says the one figure. The full rule is
+  `mcp-live-gym.md` §2a.
   Today's answers say the snapshot's `units` only.
 - **Claude's own written sentences** may follow `showBothUnits`, since text on a screen is visual.
 - **The numbers in answers don't change.** Fields like `weightKg`, a set's `weight` and `unit`, and
