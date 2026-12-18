@@ -101,7 +101,8 @@ logged in lb reads as kg for a metric user. With this change, each lift can say 
   lift's weights are in it, unconverted**: its `exercises[].sets`, and `current` or `next` when they
   are that lift. A lift's entries never disagree: `current.unit` and `next.unit` equal the `unit` of
   their lift's `exercises[]` entry when both are sent (400 `invalid_snapshot` otherwise).
-- **Absent, the lift's weights are in `units`**, as today. An app sends it for every lift or none.
+- **Absent, the lift's weights are in `units`**, as today. A snapshot may mix: lifts with `unit`
+  and lifts without are both accepted, each read by its own rule (QA 3).
 - `units` stays the user's system, for everything that isn't a lift weight.
 
 **The gate.** The snapshot schema is strict, so an older server refuses a snapshot with `unit`.
@@ -116,8 +117,9 @@ app-config it read says so, as it gates `variant` on `liveVariant`.
   - **Another unit:** the command carries the weight and unit as said, and the phone converts and
     snaps it to the lift's unit and its plates or steps, as the card does (`applySetDone`,
     `snapToLift`), so a lift's sets stay in one unit (App 1). The answer says both figures once:
-    "20 kilograms, logged as about 44 pounds". The server's figure is the plain conversion, rounded
-    as the unit's step; "about" covers the phone's snap. The phone's echo rule is unchanged: a weight
+    "20 kilograms, logged as about 44 pounds". The server's figure is the plain conversion rounded to
+    a whole number (20 kg is 44.09 lb, so "about 44"), not to the lift's step; "about" covers the
+    phone's snap, and the exact figure follows once applied (below). The phone's echo rule is unchanged: a weight
     equal to the shown one converted back is logged as shown.
   - **The exact figure, once applied** (App 1, Security): a plate-loaded lift snaps to totals its
     plates can make, which no single step describes, so only the phone knows the saved weight. Once
@@ -127,7 +129,9 @@ app-config it read says so, as it gates `variant` on `liveVariant`.
   - **Bounds:** the spoken weight and its unit are checked as any set's are (the unit enum, weight
     0–2000), both in the tool's input and in the queued command (Security).
   - **The plausibility check** (25% or a tenfold slip) compares in the lift's unit, after
-    converting the spoken weight.
+    converting the spoken weight. **Its question says each figure in its own unit**, never
+    converting the plan into the spoken unit: "90 kilograms, not 45 pounds?" (today it says "90
+    kilograms, not 20.41 kilograms?"; QA 3). When the units match, it's as today: "90 pounds, not 9?".
 - **Projection:** a pending `set_weight` is held in the unit it was sent; `workout_status` and a
   later `log_set` with no weight convert it to the lift's unit for their answer, as the phone will.
 
@@ -142,6 +146,10 @@ it (the gate). Nothing stored changes: the finished session's sets already carry
   once; the same unit says one figure.
 - `set_next_weight` in the other unit: the same; the plausibility check runs in the lift's unit
   (90 kg against a 45 lb lift is caught; 20 kg against 45 lb isn't).
+- The other-unit plausibility question reads "90 kilograms, not 45 pounds?" for a spoken 90 kg on a
+  45 lb lift, for `log_set` and `set_next_weight`; a same-unit one is unchanged ("90 pounds, not 9?").
+- The read-back rounds to a whole number: 20 kg on a lb lift says "about 44 pounds".
+- A snapshot mixing lifts with and without `unit` is accepted.
 - After the phone applies an other-unit `log_set`, the next answer starts with "Logged as" and the
   stored figure, once; a later answer doesn't repeat it; a same-unit set never gets it.
 - A command or input with a unit outside the enum is refused.
