@@ -135,7 +135,18 @@ key**. Anything else (a moved, added or renamed row) has no stored row, so a sen
 | `corrected` | server, in a correction re-estimate | `true` only, on a row whose `calories` or `proteinG` that re-estimate changed. Source 5 of §2. |
 
 `from`: `food` is My foods, `edit` a hand-fixed item, `label` a label row, `usual` a usual's fixed
-item, and `fix` a "Fix this" row. `date` is the source row's `updatedAt` day (for My foods, its own).
+item, and `fix` a "Fix this" row. `date` is the day of the source row's `updatedAt` **in the owner's
+profile time zone** (UTC if the profile has none), for My foods their own (QA 2 on #877: a fix made in
+the evening west of UTC read as the next day). Not the meal's `localDate`, which is the meal's day,
+not the fix's. The photo preview and the save compute it the same way, so the signed `proof` holds.
+
+**How the note may change** (QA 2 on #883, PM): shipped apps parse `memory` with the shared strict
+schema, so its keys are **frozen** for them. Never a new key inside `memory`, a changed type or a
+renamed field. New information goes in a **new optional field beside `memory` on the item** (`MealItem`
+drops unknown item fields, so older apps ignore it), sent only to apps that announce they read it.
+Any change to the signed array (§4's `proof`) bumps its version (`1` → `2`). The server's input check
+stays strict (Security). App 1 (the food-memory app side) may read **received** notes with a lenient
+schema from now on, so a later release can widen them.
 
 ## 5. Where it runs
 
@@ -205,6 +216,8 @@ change.
   answer and the numbers are as if no My food existed; `update_meal` on a one-item entry sets
   `fixed: 'hand'`, and on a two-item entry doesn't;
 - the near-miss log line holds counts only;
+- the note's `date`: a source updated at 2026-12-18T02:52Z for an owner in `America/Chicago` reads
+  2026-12-17; with no profile zone, 2026-12-18 (UTC);
 - vectors (QA 3, PM): each pair is one key: cookie(s), brownie(s), smoothie(s), veggie(s), quiche(s),
   brioche(s), loaf/loaves, leaf/leaves, peach(es), dish(es), berry/berries, tomato(es), egg(s),
   pie(s), oat(s), kiwi(s), salami(s), panini(s), chili(s), sushi(s), pepperoni(s); "Eggs" (quantity 2) and "Egg" (quantity 1) are one food and scale;

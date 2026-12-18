@@ -48,6 +48,20 @@ const itemsOf = (v: unknown): MemoryItem[] => (Array.isArray(v) ? (v.filter((i) 
  *   whose numbers came from the memory isn't a source unless the user fixed it since;
  * - usuals' fixed items (live, kind usual) when `access.usuals`, from the last 180 days.
  */
+/** The owner's profile time zone, else UTC. */
+async function ownerZone(strapi: Core.Strapi, ownerId: number): Promise<string> {
+  const user = (await strapi.db.query('plugin::end-users.user').findOne({ where: { id: ownerId }, select: ['documentId'] })) as { documentId?: string } | null;
+  if (!user?.documentId) return 'UTC';
+  const profile = (await strapi.plugin('end-users').service('profile').findForUser(user.documentId, { fields: ['timezone'] })) as { timezone?: unknown } | null;
+  const zone = typeof profile?.timezone === 'string' ? profile.timezone : '';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone === '' ? 'UTC' : zone;
+  } catch {
+    return 'UTC';
+  }
+}
+
 export async function loadFoodMemory(strapi: Core.Strapi, ownerId: number, access: MemoryAccess, now = new Date()): Promise<FoodMemory> {
   const since = new Date(now.getTime() - FOOD_MEMORY_DAYS * DAY);
   const sources: MemorySource[] = [];
@@ -96,7 +110,8 @@ export async function loadFoodMemory(strapi: Core.Strapi, ownerId: number, acces
       });
     }
   }
-  return buildFoodMemory(sources);
+  // The note's date is the source's day in the owner's own zone (food-memory.md §4)
+  return buildFoodMemory(sources, await ownerZone(strapi, ownerId));
 }
 
 /**
