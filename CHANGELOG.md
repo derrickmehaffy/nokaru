@@ -17,7 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings › Appearance & units and Settings › Check-in & progress gather settings that were scattered around the app (#869)
 - Settings › Notifications holds your reminders and important notices; the water reminder is set there (#888)
 - Settings › Gym has a Voice logging status row, GPS distance per activity type, and a way to turn the rest-end notification back on after "Not now" (#865, #880)
-- Settings › Claude access has a My foods level, and Changes by Claude shows changes to usuals and My foods (#861)
 
 ### Changed
 
@@ -29,9 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The theme you pick on the phone now syncs with the web (#864)
 - The plan week buttons no longer jump on lighter weeks (#859)
 - The "Full body with dumbbells" summary now says twice a week, matching its card (#897)
-- Undo in Changes by Claude says why when a leftover has expired or a list is full (#891)
 - A photo estimate is never lost because of a note this version can't read (#893)
-- Adding a lift by voice after skipping one now saves (#873)
+- If you skip a lift by voice and then ask to add it back, Claude now says it's already in today's workout instead of wrongly saying it was added (#873)
 
 ## [1.9.2] - 2026-12-17
 
