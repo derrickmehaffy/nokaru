@@ -119,6 +119,13 @@ app-config it read says so, as it gates `variant` on `liveVariant`.
     "20 kilograms, logged as about 44 pounds". The server's figure is the plain conversion, rounded
     as the unit's step; "about" covers the phone's snap. The phone's echo rule is unchanged: a weight
     equal to the shown one converted back is logged as shown.
+  - **The exact figure, once applied** (App 1, Security): a plate-loaded lift snaps to totals its
+    plates can make, which no single step describes, so only the phone knows the saved weight. Once
+    the phone has applied the command (it shows in the next snapshot, in the lift's `unit`), the next
+    answer starts with the stored figure once: "Logged as 45 pounds." So what's heard last is what's
+    saved. A command the phone refuses is said as refused, as today.
+  - **Bounds:** the spoken weight and its unit are checked as any set's are (the unit enum, weight
+    0–2000), both in the tool's input and in the queued command (Security).
   - **The plausibility check** (25% or a tenfold slip) compares in the lift's unit, after
     converting the spoken weight.
 - **Projection:** a pending `set_weight` is held in the unit it was sent; `workout_status` and a
@@ -135,6 +142,9 @@ it (the gate). Nothing stored changes: the finished session's sets already carry
   once; the same unit says one figure.
 - `set_next_weight` in the other unit: the same; the plausibility check runs in the lift's unit
   (90 kg against a 45 lb lift is caught; 20 kg against 45 lb isn't).
+- After the phone applies an other-unit `log_set`, the next answer starts with "Logged as" and the
+  stored figure, once; a later answer doesn't repeat it; a same-unit set never gets it.
+- A command or input with a unit outside the enum is refused.
 - app-config answers `liveLiftUnit: true`.
 
 ## 3. `live-command`: what the connector appends
