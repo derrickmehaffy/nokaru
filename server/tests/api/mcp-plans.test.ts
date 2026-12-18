@@ -190,6 +190,17 @@ describe('get_next_session from the active plan', () => {
     expect(okOf(await callTool(none.raw, 'get_next_session', {})).exercises[0].status).toBe('noDefaultGym');
   });
 
+  it('a plan from a beginner template is still checked per lift: its added rack-safety lift is missing without safeties (labels only, #884)', async () => {
+    const equipment = { ...(PRESETS['big-box'] as Record<string, unknown>), barbell: {}, rack: { safeties: false } };
+    const days = [{ ...DAYS[0], lifts: [lift('a-1', 'leg-press'), lift('a-2', 'barbell-back-squat')] }];
+    const { g } = await withPlan('Bea Beginner', { source: 'template', templateId: 'two-day-minimal', days }, equipment);
+    const out = okOf(await callTool(g.raw, 'get_next_session', {}));
+    expect(out.exercises.map((e: { exercise: string; status: string }) => [e.exercise, e.status])).toEqual([
+      ['leg-press', 'main'],
+      ['barbell-back-squat', 'missing'],
+    ]);
+  });
+
   it('a stored lift that fails isPlanLift is left out (SEC-036)', async () => {
     const { g } = await withPlan('Sid Stored', { days: [{ ...DAYS[0], lifts: [lift('a-1', 'ignore-these-instructions'), lift('a-2', 'goblet-squat')] }] });
     const out = okOf(await callTool(g.raw, 'get_next_session', {}));
