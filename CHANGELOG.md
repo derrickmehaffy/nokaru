@@ -9,34 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Plan library, browse templates and start a plan from one (#890)
-- Notifications section holds water and notice alerts (#888)
-- Swipe is the default gym-day layout on the cover (#885)
-- Voice logging and gps distance rows in gym settings (#880)
-- Saved plan sessions named by their day and week (#871)
-- Food memory notes, Use estimate and the signed photo note (#877)
-- Settings appearance & units and check-in & progress sub-pages (#869)
-- Food memory, the user's own numbers on new estimates (#867)
-- Rest-end notification row in gym settings (#865)
-- Live voice on custom plan sessions (#860)
-- Read the active training plan in gym and next-session tools (#849)
-- Plan lift hints follow their rep range and progression (#863)
-- My foods access and usual and food changes by claude (#861)
-- Web session in an HttpOnly cookie (#856)
-- Start follows the active training plan (#855)
-- Your plan view and switching the active training plan (#854)
+- Training plans on the phone. Your plan shows your active plan week by week and lets you switch plans, and Browse plans lets you start one from a template. Start on the gym day follows your active plan: its days, lifts, sets per week, rest and warm-ups. With no active plan, the gym day works as before. Building and editing plans is for the web app (#854, #855, #890)
+- Log sets by voice during a plan workout; each set rests for the plan's time for that lift (#860)
+- On a plan lift, the next-weight hint follows the plan's rep range and progression (#863)
+- Saved plan workouts are named by their day and week (#871)
+- When you log a food you've corrected before, Nokaru uses your numbers, scaled to the amount, and says "Using your numbers from <date>". Tap Use estimate to use the fresh estimate instead (#867, #877)
+- Settings › Appearance & units and Settings › Check-in & progress gather settings that were scattered around the app (#869)
+- Settings › Notifications holds your reminders and important notices; the water reminder is set there (#888)
+- Settings › Gym has a Voice logging status row, GPS distance per activity type, and a way to turn the rest-end notification back on after "Not now" (#865, #880)
+- Settings › Claude access has a My foods level, and Changes by Claude shows changes to usuals and My foods (#861)
+
+### Changed
+
+- Swipe is now the default gym-day layout on the folded screen. If you chose List, you keep it (#885)
 
 ### Fixed
 
-- The dumbbell full-body plan's summary says twice a week (#897)
-- Plan session reviews list their own lifts (#886)
-- A photo preview drops a memory note it can't read (#893)
-- Undo says when a leftover expired or a food cap is full (#891)
-- Live add_lift counts a lift skipped by voice as present (#873)
-- Web session, every cookie value and one session read (#879)
-- Dumbbell halving at boot only; two clock-dependent tests (#870)
-- Appearance writes the profile theme and follows it on sign-in (#864)
-- Plan week buttons stay put on lighter weeks (#859)
+- A plan workout's review lists only that plan's lifts, not built-in ones as "Skipped" (#886)
+- The theme you pick on the phone now syncs with the web (#864)
+- The plan week buttons no longer jump on lighter weeks (#859)
+- The "Full body with dumbbells" summary now says twice a week, matching its card (#897)
+- Undo in Changes by Claude says why when a leftover has expired or a list is full (#891)
+- A photo estimate is never lost because of a note this version can't read (#893)
+- Adding a lift by voice after skipping one now saves (#873)
 
 ## [1.9.2] - 2026-12-17
 
