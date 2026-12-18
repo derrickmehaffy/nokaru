@@ -62,6 +62,24 @@ const VECTORS: Vector[] = [
   ['speed', 22.85, { units: 'metric' }, '22.9 km/h'],
   // Volume: whole, with thousands
   ['volume', 12450, { units: 'imperial', storedUnit: 'lb', showBoth: true }, '12,450 lb (5,647 kg)'],
+  // QA 3 on #896: the ml/L edge after rounding, and the half-up epsilon
+  ['water', 999.6, { units: 'metric' }, '1.0 L'],
+  ['distance', 1005, { units: 'metric' }, '1.01 km'],
+  // The plates' other figure, whole when whole (QA 3)
+  ['plates', 10, { units: 'metric', storedUnit: 'kg', showBoth: true }, '10 kg (22 lb)'],
+  // Thousands commas, as volume writes them (Site on #896)
+  ['food', 2260, { units: 'metric', storedUnit: 'g', showBoth: true }, '2,260 g (79.7 oz)'],
+  ['food', 1250.5, { units: 'metric', storedUnit: 'ml' }, '1,250.5 ml'],
+  ['calories', 2003, { units: 'metric' }, '2,003 kcal'],
+  ['water', 59147, { units: 'imperial' }, '2,000 fl oz'],
+  ['food', 999, { units: 'metric', storedUnit: 'g' }, '999 g'],
+  // No pace or speed to show (App 1 on #896): stopped or a GPS gap
+  ['pace', 0, { units: 'metric' }, '—'],
+  ['pace', Infinity, { units: 'imperial' }, '—'],
+  ['pace', NaN, { units: 'metric' }, '—'],
+  ['speed', 0, { units: 'metric' }, '0.0 km/h'],
+  ['speed', -1, { units: 'imperial' }, '—'],
+  ['speed', NaN, { units: 'imperial' }, '—'],
 ];
 
 describe('formatMeasure (§3)', () => {
@@ -80,6 +98,7 @@ describe('formatMeasure (§3)', () => {
     for (const [kind, value, opts] of VECTORS) {
       if (['height', 'water', 'pace', 'food', 'calories'].includes(kind) || opts.storedFirst || ['plates', 'equipment'].includes(kind)) continue;
       const main = measureParts(kind, value, opts).main;
+      if (main === '—') continue;
       expect([kind, Number(main.split(' ')[0].replace(/,/g, ''))]).toEqual([kind, toSystem(kind, value, opts.units, opts.storedUnit)]);
       expect([kind, main.endsWith(` ${unitLabel(kind, opts.units, opts.storedUnit)}`)]).toEqual([kind, true]);
     }
@@ -120,6 +139,10 @@ describe('measureSpoken (§3, App 1)', () => {
     ['speed', 22.85, { units: 'imperial' }, '14.2 miles per hour'],
     ['volume', 12450, { units: 'imperial', storedUnit: 'lb' }, '12450 pounds'],
     ['calories', 1, { units: 'metric' }, '1 calorie'],
+    // Below 1 is plural (QA 3 on #896)
+    ['protein', 0.5, { units: 'metric' }, '0.5 grams'],
+    ['calories', 2003, { units: 'metric' }, '2003 calories'],
+    ['pace', 0, { units: 'metric' }, 'not available'],
   ] as Array<[MeasureKind, number, MeasureOpts, string]>)('%s %d %j → %s', (kind, value, opts, want) => {
     expect(measureSpoken(kind, value, opts)).toBe(want);
   });

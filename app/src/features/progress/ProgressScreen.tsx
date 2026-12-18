@@ -32,7 +32,7 @@ import { BodyCard, MeasureSheet, PhotosSetupSheet } from './body/BodyCard';
 import { MuscleSets, TypicalSheet } from './MuscleSets';
 import { EffortWeeks } from '@/features/activity/EffortWeeks';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
-import { MonthReviewTop } from './MonthReview';
+import { MonthReviewTop, ShareMonthFor } from './MonthReview';
 import { HeldWeighIns } from '@/features/health/HeldWeighIns';
 import { healthCopy } from '@/features/health/copy';
 import { WaterProgress } from './WaterProgress';
@@ -115,6 +115,7 @@ export function ProgressScreen() {
   const [range, setRange] = useState<ChartRange>('30d');
   const [measuring, setMeasuring] = useState(false);
   const [photosSetup, setPhotosSetup] = useState(false);
+  const [sharingMonth, setSharingMonth] = useState<string | null>(null);
   const [typicalFrom, setTypicalFrom] = useState<ComponentProps<typeof TypicalSheet>['from'] | null>(null);
   const recent = useLive(() => lastWeighIns(db, 7), [db], ['weight_entries']);
   const summary = trendSummary(weights, profile?.startWeightKg ?? null, units, showBoth);
@@ -273,7 +274,7 @@ export function ProgressScreen() {
   );
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
-  const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} units={units} />;
+  const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} units={units} onShareMonth={setSharingMonth} />;
   const liftsEl = <LiftChart db={db} units={units} />;
   // Nutrition details (owner request): calories and protein by day, week and month
   const nutritionEl = (
@@ -341,7 +342,7 @@ export function ProgressScreen() {
       {wide ? null : <SectionTabs selected={tab} onPick={pick} />}
       <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {/* Last month in review, on days 1–7 of a new month (owner decision 2026-12-03) */}
-        <MonthReviewTop db={db} today={today} startDate={profile?.startDate ?? null} units={units} />
+        <MonthReviewTop db={db} today={today} startDate={profile?.startDate ?? null} units={units} onShare={setSharingMonth} />
         {wide ? (
           <View testID="progress-wide" style={styles.columns}>
             <View style={styles.column}>
@@ -420,6 +421,8 @@ export function ProgressScreen() {
       {photosSetup ? <PhotosSetupSheet onClose={() => setPhotosSetup(false)} /> : null}
       {/* P5: last in the screen, so it covers the screen, not the muscle-sets card (QA 2, #473) */}
       {typicalFrom ? <TypicalSheet from={typicalFrom} onClose={() => setTypicalFrom(null)} /> : null}
+      {/* The share card: last in the screen, so it covers the screen, not the review's card (QA 2 on #910) */}
+      {sharingMonth ? <ShareMonthFor db={db} month={sharingMonth} today={today} startDate={profile?.startDate ?? null} units={units} onClose={() => setSharingMonth(null)} /> : null}
     </View>
   );
 }
