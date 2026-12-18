@@ -59,14 +59,43 @@ export function zoneList(): readonly string[] {
   return BUNDLED_ZONES;
 }
 
-/** Up to MAX_SHOWN names matching the typed text, each one usable here, skipping those already offered. */
+/**
+ * Search only (PM 2026-12-18; QA 2 on #916): Node's IANA data still lists these zones under their
+ * old ids, so a search for the current name also matches the old id. What's shown and saved stays
+ * the id the runtime knows. Keys must be in the list searched (a test checks the bundled one).
+ */
+export const SEARCH_ALIASES: Readonly<Record<string, string>> = {
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'America/Godthab': 'America/Nuuk',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Africa/Asmera': 'Africa/Asmara',
+  'Pacific/Truk': 'Pacific/Chuuk',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'America/Coral_Harbour': 'America/Atikokan',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Mendoza': 'America/Argentina/Mendoza',
+};
+
+const matches = (zone: string, q: string) => zone.toLowerCase().includes(q) || (SEARCH_ALIASES[zone]?.toLowerCase().includes(q) ?? false);
+
+/** Up to MAX_SHOWN names matching the typed text (or a zone's current name), each one usable here, skipping those already offered. */
 export function searchZones(all: readonly string[], query: string, skip: readonly string[]): string[] {
   const q = query.trim().toLowerCase().replace(/\s+/g, '_');
   if (!q) return [];
   const found: string[] = [];
   for (const z of all) {
     if (found.length >= MAX_SHOWN) break;
-    if (z.toLowerCase().includes(q) && !skip.includes(z) && isZoneName(z)) found.push(z);
+    if (matches(z, q) && !skip.includes(z) && isZoneName(z)) found.push(z);
   }
   return found;
 }
