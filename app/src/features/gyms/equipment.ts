@@ -19,10 +19,14 @@ export const EQUIP_GROUPS: { machines: EquipmentFamily[]; free: EquipmentFamily[
   machines: [
     'leg-press', 'chest-press', 'seated-row', 'lat-pulldown', 'leg-curl', 'shoulder-press', 'assisted-pullup',
     'smith', 'hack-squat', 'leg-extension', 'calf-raise', 'hip-abductor', 'hip-adductor', 'pec-deck',
+    // The plan tree's (plan-tree.md, #902)
+    'incline-chest-press', 'chest-supported-row', 'hip-thrust',
   ],
   free: [
     'cable', 'dumbbells', 'bench', 'bands',
     'barbell', 'rack', 'ez-bar', 'kettlebells', 'pullup-bar', 'dip-station', 'back-extension', 'preacher-curl',
+    // The plan tree's (plan-tree.md, #902)
+    'trap-bar', 'landmine', 'ab-wheel',
   ],
   cardio: ['bike', 'elliptical', 'treadmill'],
 };
