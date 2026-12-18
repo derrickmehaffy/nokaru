@@ -193,10 +193,11 @@ The unfolded screen ignores it as today.
   in the snapshot is its own contract change (live gym, next), after which live gym speaks each lift's
   own unit too.
 - **With that live-gym change (not yet built): a weight said in another unit.** When a spoken
-  `log_set` or `set_next_weight` weight is in a unit other than the lift's, the answer says both
-  figures once, so a mismatch is heard rather than silent: "20 kilograms, about 44 pounds" (PM). How
-  that weight is stored is settled in the live-gym contract change. Today's answers say the snapshot's
-  `units` only.
+  `log_set` or `set_next_weight` weight is in a unit other than the lift's, the phone converts it to
+  the lift's unit and snaps it to the lift's plates or steps, as the card does, so a lift's sets stay
+  in one unit (App 1, PM). The answer says both figures once, so a mismatch is heard rather than
+  silent: "20 kilograms, logged as about 44 pounds". When the units match, it says the one figure.
+  Today's answers say the snapshot's `units` only.
 - **Claude's own written sentences** may follow `showBothUnits`, since text on a screen is visual.
 - **The numbers in answers don't change.** Fields like `weightKg`, a set's `weight` and `unit`, and
   `units` stay as they are, so no tool's output shape changes. An answer that already has `units`
