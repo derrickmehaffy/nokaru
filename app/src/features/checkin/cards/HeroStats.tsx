@@ -8,14 +8,18 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { formatWeight, type LossRateResult, type Units } from '@nokaru/shared';
 
+import { foodIdeasHidden } from '@/features/foods/foodIdeas';
 import { HERO_MAX_SCALE } from '@/features/today/logic';
+import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, display, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { cfmt, checkinCopy } from '../copy';
 import type { CheckInStats } from '../inputs';
-import { Card, groupThousands, MiniBars, signedWeight } from './ui';
+import { Card, groupThousands, MiniBars, signedWeight, signedWeightOther } from './ui';
+import { spokenText, useUnitPrefs } from '@/units/display';
+import { weightText } from '@/units/weight';
 
 /** Under this change (in the shown units) the hero says "about the same". */
 const SAME_UNDER = 0.1;
@@ -29,12 +33,12 @@ const pct = (x: number) => x.toFixed(1);
  * The rate line. `rebuilding`: a gap of a week or more ended in the last 3 weeks (today/comingBack.ts,
  * coming-back.md C1), so "not enough data" says the picture is rebuilding instead.
  */
-export function rateLine(rate: LossRateResult, units: Units, rebuilding = false): string {
+export function rateLine(rate: LossRateResult, units: Units, rebuilding = false, showBoth = false): string {
   if (rate.status === 'tooEarly') return checkinCopy['checkin.rate.tooEarly'];
   if (rate.status === 'notEnoughData') return checkinCopy[rebuilding ? 'checkin.rate.rebuilding' : 'checkin.rate.notEnough'];
   // Each sign comes from its rounded value: a rate that rounds to zero reads "0.0", never "−0.0"
   const p = pct(Math.abs(rate.lossPctPerWeek));
-  const w = formatWeight(Math.abs(rate.lossKgPerWeek), units);
+  const w = weightText(Math.abs(rate.lossKgPerWeek), { units, showBoth });
   const signed = (text: string, value: number) => (value < 0 && !/^0\.0\b/.test(text) ? `−${text}` : text);
   return cfmt('checkin.rate.value', { pct: signed(p, rate.lossPctPerWeek), w: signed(w, rate.lossKgPerWeek) });
 }
@@ -58,13 +62,14 @@ export function HeroCard({
   rebuilding?: boolean;
 }) {
   const { t } = useTheme();
+  const showBoth = useUnitPrefs().showBoth;
   const change = stats.trendChangeKg;
   const heroLine =
     change === null
       ? checkinCopy['checkin.stat.noData']
       : inUnits(change, units) < SAME_UNDER
         ? checkinCopy['checkin.hero.same']
-        : cfmt(change < 0 ? 'checkin.hero.down' : 'checkin.hero.up', { w: formatWeight(Math.abs(change), units) });
+        : cfmt(change < 0 ? 'checkin.hero.down' : 'checkin.hero.up', { w: weightText(Math.abs(change), { units, showBoth }) });
   return (
     <Card testID="card-hero" tone="surfaceHi" style={{ borderWidth: 1, borderColor: t.accentSoft }}>
       {change !== null ? (
@@ -79,11 +84,23 @@ export function HeroCard({
           {signedWeight(change, units)}
         </Text>
       ) : null}
-      <Text style={[styles.heroLine, { color: t.text }]}>{heroLine}</Text>
-      {stats.sinceStartKg !== null ? (
-        <Text style={[label, { color: t.muted }]}>{cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units) })}</Text>
+      {/* Show both: the other system on its own muted line, so the big figure never wraps mid-bracket (QA 2 on #904) */}
+      {change !== null && showBoth ? (
+        <Text testID="card-hero-other" accessible={false} importantForAccessibility="no" accessibilityElementsHidden style={[label, { color: t.muted }]}>
+          {signedWeightOther(change, units)}
+        </Text>
       ) : null}
-      <Text testID="checkin-rate-line" style={[label, { color: t.muted }]}>{rateLine(rate, units, rebuilding)}</Text>
+      <Text accessibilityLabel={spokenText(heroLine)} style={[styles.heroLine, { color: t.text }]}>
+        {heroLine}
+      </Text>
+      {stats.sinceStartKg !== null ? (
+        <Text accessibilityLabel={spokenText(cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) }))} style={[label, { color: t.muted }]}>
+          {cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) })}
+        </Text>
+      ) : null}
+      <Text testID="checkin-rate-line" accessibilityLabel={spokenText(rateLine(rate, units, rebuilding, showBoth))} style={[label, { color: t.muted }]}>
+        {rateLine(rate, units, rebuilding, showBoth)}
+      </Text>
       {rebuilding && rate.status === 'notEnoughData' ? (
         <Text testID="checkin-rate-breaks" style={[label, { color: t.muted }]}>
           {checkinCopy['checkin.rate.breaks']}
@@ -133,6 +150,8 @@ export function StatsCard({
   const { t } = useTheme();
   const none = checkinCopy['checkin.stat.noData'];
   const sessions = stats.strength + stats.bonus;
+  // E5's line, hidden with the other food suggestions while the eating-disorder setting is on
+  const foodHidden = useProfile((s) => foodIdeasHidden(s.profile));
   return (
     <Card testID="card-stats">
       <StatRow
@@ -184,6 +203,11 @@ export function StatsCard({
         color={t.muted}
         line={stats.loggedDays === 0 ? none : cfmt('checkin.stat.logged', { n: stats.loggedDays })}
       />
+      {foodHidden ? null : (
+        <Text testID="checkin-logged-info" style={[label, { color: t.muted, paddingLeft: 28 }]}>
+          {checkinCopy['checkin.stat.logged.info']}
+        </Text>
+      )}
     </Card>
   );
 }

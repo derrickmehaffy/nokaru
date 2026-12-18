@@ -1,7 +1,6 @@
 import { eq, or } from 'drizzle-orm';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
 import { handleForbidden, refreshAuth } from '@/auth/state';
@@ -26,6 +25,7 @@ import { breakableHost, relativeWhen, shortDay } from './copy';
 import { pastSetEntry } from './pastSet';
 import { errorKind } from '@/features/meal/logSafe';
 import { showBothUnits } from '@/features/preferences/prefs';
+import { weightText } from '@/units/weight';
 
 export const changesCopy = {
   title: 'Changes by Claude',
@@ -179,7 +179,7 @@ export function localEntry(
   if (c.type === 'weight') {
     const w = ids(weightEntries);
     const row = w ? db.select({ kg: weightEntries.weightKg, deletedAt: weightEntries.deletedAt }).from(weightEntries).where(w).get() : undefined;
-    return { detail: row?.kg != null ? formatWeight(row.kg, units) : null, state: state(row) };
+    return { detail: row?.kg != null ? weightText(row.kg, { units, showBoth: showBothUnits() }) : null, state: state(row) };
   }
   if (c.type === 'water') {
     const w = ids(waterEntries);

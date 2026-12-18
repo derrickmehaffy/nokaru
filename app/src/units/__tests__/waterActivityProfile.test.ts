@@ -3,7 +3,7 @@
  * off and on. Synthetic figures only.
  */
 import { distanceText } from '@/features/activity/gps/distance';
-import { heightText, weightText } from '@/features/profile/logic';
+import { heightSpoken, heightText, weightText } from '@/features/profile/logic';
 import { formatAmount, spokenAmount, systemFigure, systemUnit } from '@/features/water/units';
 
 describe('water', () => {
@@ -32,5 +32,7 @@ describe('profile', () => {
     expect(heightText(191, 'imperial')).toBe('6 ft 3 in');
     expect(heightText(191, 'imperial', true)).toBe('6 ft 3 in (191 cm)');
     expect(weightText(54, 'metric', true)).toBe('54.0 kg (119.0 lb)');
+    // QA 2 on #906: the rows' labels in words
+    expect(heightSpoken(191, 'imperial', true)).toBe('6 feet 3 inches, 191 centimeters');
   });
 });

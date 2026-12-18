@@ -223,16 +223,16 @@ describe('A past day', () => {
     await logWater(db, { ml: 1000, tz: TZ, at: Date.parse('2026-11-26T09:00:00-08:00') }); // another day
     await renderRouter(routes, { initialUrl: `/history/${WED}` });
     await screen.findByTestId('history-day');
-    expect(screen.getByRole('button', { name: 'Water: 24 fl oz' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Water: 24 fluid ounces' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('history-day-water'));
     expect(await screen.findByText('Water on Wed, Nov 25')).toBeOnTheScreen();
     expect(screen.getByText('9:00 AM · 16 fl oz')).toBeOnTheScreen();
     expect(screen.getByText('3:30 PM · 8 fl oz')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId(`water-day-remove-${second}`));
     expect(await screen.findByText('8 fl oz of water removed')).toBeOnTheScreen();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 16 fl oz' })).toBeOnTheScreen());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 16 fluid ounces' })).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 24 fl oz' })).toBeOnTheScreen());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Water: 24 fluid ounces' })).toBeOnTheScreen());
   });
 
   it('a day with no water shows "—", and its list says so', async () => {
@@ -285,12 +285,12 @@ describe('A past day', () => {
     expect(screen.getByText('Enter a weight like 150.2.')).toBeOnTheScreen();
     expect(db.select().from(weightEntries).all()).toEqual([]);
 
-    await fireEvent.changeText(screen.getByLabelText('Weight in pounds'), '151.8');
+    await fireEvent.changeText(screen.getByLabelText('Weight in pounds'), '118.6');
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     expect(live(db.select().from(weightEntries).all())).toEqual([
       expect.objectContaining({ localDate: WED, measuredAt: '2026-11-25T15:00:00.000Z', source: 'manual' }),
     ]);
-    expect(await screen.findByLabelText('Weigh-in: 151.8')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Weigh-in: 118.6 pounds')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Weigh-in: Add' })).toBeNull();
   });
 

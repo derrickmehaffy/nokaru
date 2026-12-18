@@ -23,8 +23,9 @@ import { body, caption, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
 import { PROFILE_COPY as C } from './copy';
-import { basisChange, heightText, parseGoal, parseHeight, weightText, joinNote } from './logic';
+import { basisChange, heightSpoken, heightText, parseGoal, parseHeight, weightText, joinNote } from './logic';
 import { useUnitPrefs } from '@/units/display';
+import { weightSpoken } from '@/units/weight';
 
 type Units = Profile['units'];
 type Open = null | 'height' | 'birth' | 'goal';
@@ -90,7 +91,7 @@ export function ProfileScreen() {
     >
       {/* Units moved to Settings › Appearance & units (settings audit 2026-12-17, G) */}
       <Section title={C.aboutYou}>
-        <Row testID="profile-height" title={C.height} value={heightText(profile.heightCm, units, showBoth)} onPress={() => setOpen('height')} accessibilityLabel={`${C.height}, ${heightText(profile.heightCm, units)}`} />
+        <Row testID="profile-height" title={C.height} value={heightText(profile.heightCm, units, showBoth)} onPress={() => setOpen('height')} accessibilityLabel={`${C.height}, ${heightSpoken(profile.heightCm, units, showBoth)}`} />
         <Row testID="profile-birth" title={C.birthDate} value={birth.short} onPress={() => setOpen('birth')} accessibilityLabel={`${C.birthDate}, ${birth.full}`} last />
       </Section>
 
@@ -142,7 +143,7 @@ export function ProfileScreen() {
           value={latest ? weightText(latest.weightKg, units, showBoth) : undefined}
           onPress={() => router.push('/progress?focus=weight' as Href)}
         />
-        <Row testID="profile-goal" title={C.goal} value={weightText(profile.goalWeightKg, units, showBoth)} onPress={() => setOpen('goal')} accessibilityLabel={`${C.goal}, ${weightText(profile.goalWeightKg, units)}`} />
+        <Row testID="profile-goal" title={C.goal} value={weightText(profile.goalWeightKg, units, showBoth)} onPress={() => setOpen('goal')} accessibilityLabel={`${C.goal}, ${weightSpoken(profile.goalWeightKg, { units, showBoth })}`} />
         <Row testID="profile-start" title={C.start} sub={C.startSub} value={weightText(profile.startWeightKg, units, showBoth)} last />
       </Section>
 

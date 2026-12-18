@@ -61,11 +61,12 @@ export const localTime = (instant: unknown, tz: string): string | null => {
   return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 };
 
-const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units', 'targetsVersion'];
+const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units', 'targetsVersion', 'showBothUnits'];
 
 export interface UserSetup {
   timezone: string;
   units: 'imperial' | 'metric';
+  showBothUnits: boolean;
   targets: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null };
 }
 
@@ -84,10 +85,10 @@ export async function granted<T>(read: () => Promise<T>): Promise<T | undefined>
 }
 
 /** The user's time zone and units: preferences every grant may read (no targets area needed). */
-export async function userPrefs(ctx: Ctx): Promise<{ timezone: string; units: 'imperial' | 'metric' }> {
-  const p = await ctx.read.profile(['timezone', 'units']);
+export async function userPrefs(ctx: Ctx): Promise<{ timezone: string; units: 'imperial' | 'metric'; showBothUnits: boolean }> {
+  const p = await ctx.read.profile(['timezone', 'units', 'showBothUnits']);
   if (!p || !p.timezone) throw new ToolError('This account has not finished setting up Nokaru yet. Finish setup in the app first.');
-  return { timezone: p.timezone as string, units: p.units === 'metric' ? 'metric' : 'imperial' };
+  return { timezone: p.timezone as string, units: p.units === 'metric' ? 'metric' : 'imperial', showBothUnits: p.showBothUnits === true };
 }
 
 /**
@@ -115,6 +116,7 @@ export async function userSetup(ctx: Ctx): Promise<UserSetup> {
   return {
     timezone: p.timezone as string,
     units: p.units === 'metric' ? 'metric' : 'imperial',
+    showBothUnits: p.showBothUnits === true,
     targets: {
       calories: Math.max(num(p.calorieTarget) ?? computed.calories, floor),
       proteinG,

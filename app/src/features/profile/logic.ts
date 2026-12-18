@@ -4,7 +4,7 @@
  * subset; no server change). Targets left on auto follow at once: the app computes them from the
  * profile with the shared formula, as setup does.
  */
-import { CALORIE_FLOOR, formatMeasure, type FormulaBasis, type Profile } from '@nokaru/shared';
+import { CALORIE_FLOOR, formatMeasure, measureSpoken, type FormulaBasis, type Profile } from '@nokaru/shared';
 
 import type { ProfilePatch } from '@/state/profilePatch';
 import { imperialToCm, metricToCm, weightTextToKg } from '@/state/setupDraft';
@@ -15,6 +15,9 @@ type Units = Profile['units'];
 export function heightText(cm: number, units: Units, showBoth = false): string {
   return formatMeasure('height', cm, { units, showBoth });
 }
+
+/** The same height in words, for a screen reader: "6 feet 3 inches", with Show both both systems. */
+export const heightSpoken = (cm: number, units: Units, showBoth = false): string => measureSpoken('height', cm, { units, showBoth });
 
 /** The typed height in `units` → cm, or null when it isn't a height setup would take. */
 export function parseHeight(units: Units, typed: { cm: string; ft: string; inches: string }): number | null {

@@ -4,7 +4,6 @@
  * No drops it for good (that record is never imported or asked about again). Nothing renders when
  * nothing is held. The held readings live in device kv only (healthState), never synced or logged.
  */
-import { formatWeight } from '@nokaru/shared';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/auth/ui/kit';
@@ -17,6 +16,8 @@ import { body, caption, fonts } from '@/theme/type';
 import { healthCopy, hfmt } from './copy';
 import { useHealthState } from './healthState';
 import { confirmHeldWeighIn, rejectHeldWeighIn } from './readWeights';
+import { useUnitPrefs } from '@/units/display';
+import { weightText } from '@/units/weight';
 
 const timeOf = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -25,6 +26,7 @@ export function HeldWeighIns() {
   const db = useDb();
   const held = useHealthState((s) => s.weightPending);
   const units = useProfile((p) => p.profile?.units) ?? 'imperial';
+  const showBoth = useUnitPrefs().showBoth;
   if (held.length === 0) return null;
   // Newest first
   const list = [...held].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
@@ -36,7 +38,7 @@ export function HeldWeighIns() {
       <Text style={[caption, { color: t.muted }]}>{healthCopy['health.weight.isYouBody']}</Text>
       {list.map((p) => (
         <View key={p.id} testID="held-weigh-in" style={{ gap: 8 }}>
-          <Text style={[body, { color: t.text }]}>{hfmt('health.weight.isYouRow', { weight: formatWeight(p.kg, units), time: timeOf(p.time) })}</Text>
+          <Text style={[body, { color: t.text }]}>{hfmt('health.weight.isYouRow', { weight: weightText(p.kg, { units, showBoth }), time: timeOf(p.time) })}</Text>
           <View style={styles.buttons}>
             <View style={{ flex: 1 }}>
               <Button variant="secondary" title={healthCopy['health.weight.no']} onPress={() => rejectHeldWeighIn(p.id)} />
