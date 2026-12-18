@@ -470,7 +470,7 @@ async function readBackNews(strapi: Core.Strapi, grant: AccessGrant, now: Date):
     limit: 100,
   })) as Array<{ id: number; exerciseId: string | null; setIndex: number | null; unit: 'lb' | 'kg' | null }>;
   const ids: number[] = [];
-  let said: string | null = null;
+  const figures: string[] = [];
   for (const r of rows) {
     const ex = view.snapshot.exercises.find((e) => e.exerciseId === r.exerciseId && e.sets.some((s) => s.setIndex === r.setIndex));
     const set = ex?.sets.find((s) => s.setIndex === r.setIndex);
@@ -479,11 +479,14 @@ async function readBackNews(strapi: Core.Strapi, grant: AccessGrant, now: Date):
     // Shown as done: marked whatever it says, so a session's same-unit sets never fill the window
     // and keep a later read-back from being reached (Security on #920)
     ids.push(r.id);
-    if (ex.unit && r.unit !== ex.unit) said = `Logged as ${num(set.weight)} ${unitWord(ex.unit, set.weight)}.`;
+    if (ex.unit && r.unit !== ex.unit) figures.push(`${num(set.weight)} ${unitWord(ex.unit, set.weight)}`);
   }
   if (ids.length === 0) return null;
   const marked = (await strapi.db.query(LIVE_COMMAND).updateMany({ where: { id: { $in: ids }, reportedAt: null }, data: { reportedAt: now } })) as { count: number };
-  return marked.count === 0 ? null : said;
+  if (marked.count === 0 || figures.length === 0) return null;
+  // Every one, oldest first: "Logged as 45 pounds and 50 pounds." (QA 3 on #920)
+  const list = figures.length === 1 ? figures[0] : `${figures.slice(0, -1).join(', ')} and ${figures.at(-1)}`;
+  return `Logged as ${list}.`;
 }
 
 /** "Goblet squat to a bench, set 2 of 3: 8 at 60 pounds." */
