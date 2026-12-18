@@ -1134,10 +1134,9 @@ function GymDay({
     draft,
     draftRef,
     update,
-    // Voice runs the built-in day and its added lifts only: a custom plan's lifts aren't slot keys to
-    // the snapshot until it learns `customPlan` (mcp-voice-control.md §2, a follow-up), so a plan
-    // session publishes nothing (QA 2 on #855: the snapshot read a plan lift as a missing added lift).
-    open: !saved && draft.plan === undefined,
+    // A custom plan's session too: the snapshot keys lifts by the draft's own (isSlotKey) and says
+    // `customPlan` (mcp-voice-control.md §2)
+    open: !saved,
     platesOf: platesSetupOf,
     onRest: restStarted,
     onRestEnded: restEnded,

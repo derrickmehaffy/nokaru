@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
-import { SESSION_UID, webSessionLive } from './web-session';
+import { notWebSessions, SESSION_UID, webSessionLive } from './web-session';
 
 /**
  * The web session's backstop (docs/contracts/web-session.md §2; Security on #856). Every consumer of
@@ -28,13 +28,19 @@ const guard = (strapi: Core.Strapi, engine: Engine): Engine => {
   engine.lookupSession = async (headers: Headers) => {
     const found = await lookup(headers);
     if (!found.session) return found;
+    const known = notWebSessions(strapi);
+    if (known?.has(`d:${found.session.id}`)) return found;
     const row = (await strapi.db.query(SESSION_UID).findOne({ where: { documentId: found.session.id }, select: ['kind', 'createdAt', 'lastActiveAt'] })) as {
       kind?: string | null;
       createdAt: string | Date;
       lastActiveAt?: string | Date | null;
     } | null;
-    if (row?.kind !== 'web') return found;
-    const refused = { ...found, session: null, credentials: true };
+    if (row?.kind !== 'web') {
+      if (row) known?.add(`d:${found.session.id}`);
+      return found;
+    }
+    // A refusal carries no cookies: the lookup may have just refreshed the web session's (QA 3 on #856)
+    const refused = { ...found, session: null, credentials: true, setCookies: [] };
     if (!webSessionLive(row)) {
       await engine.revokeSession(found.session.userId, found.session.id);
       return refused;
@@ -50,4 +56,6 @@ export function installWebSessionGuard(strapi: Core.Strapi): void {
   const service = strapi.plugin('end-users').service('engine') as { get(): Engine };
   const get = service.get.bind(service);
   service.get = () => guard(strapi, get());
+  // The engine is long-lived: guard it now, at startup, not on the first request (Security on #856)
+  service.get();
 }

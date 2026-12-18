@@ -42,6 +42,9 @@ import { cfmt, checkinCopy } from '@/features/checkin/copy';
 import { groupThousands } from '@/features/today/logic';
 import { settingsCopy } from './copy';
 import { RestAlertsRow } from './RestAlertsRow';
+import { UnitsSetting } from './UnitsSetting';
+import { CheckInProgressRows } from './CheckInProgressRows';
+import { RestNotifyRow } from './RestNotifyRow';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
 import { WorkoutLayoutRow } from '@/features/gym/WorkoutLayoutRow';
@@ -101,8 +104,11 @@ export function AppearancePicker() {
 
 type Me = MeResponse | 'offline' | null;
 
-const SECTIONS = ['targets', 'food', 'gym', 'reminders', 'account'] as const;
+// The order of the settings audit's §5 (2026-12-17)
+const SECTIONS = ['appearance', 'targets', 'food', 'gym', 'checkin', 'reminders', 'account'] as const;
 const SECTION_ICON: Record<(typeof SECTIONS)[number], string> = {
+  appearance: 'palette',
+  checkin: 'monitoring',
   targets: 'local_fire_department',
   food: 'restaurant',
   gym: 'fitness_center',
@@ -110,6 +116,8 @@ const SECTION_ICON: Record<(typeof SECTIONS)[number], string> = {
   account: 'manage_accounts',
 };
 const SECTION_SUB: Record<(typeof SECTIONS)[number], string> = {
+  appearance: settingsCopy['section.appearance.sub'],
+  checkin: settingsCopy['section.checkin.sub'],
   targets: 'Calories, protein and steps',
   food: 'Recipes, food profile and water',
   gym: 'Gyms, rest alerts and warm-ups',
@@ -137,9 +145,11 @@ export function newerProfile(fetched: unknown, cached: Profile | null): unknown 
  * connections, Appearance and About; each section is its own screen (`section`). One component, so
  * the targets' saving and the sign-out ask live in one place whichever screen shows them.
  */
-export type SettingsSection = 'targets' | 'food' | 'gym' | 'reminders' | 'account';
+export type SettingsSection = 'appearance' | 'targets' | 'food' | 'gym' | 'checkin' | 'reminders' | 'account';
 
 const SECTION_TITLE: Record<SettingsSection, string> = {
+  appearance: settingsCopy['section.appearance'],
+  checkin: settingsCopy['section.checkin'],
   targets: 'Targets',
   food: 'Food',
   gym: 'Gym',
@@ -465,6 +475,8 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         <TrainingPlansRow />
         {/* The lifts kept from "Add a lift" (lift library; only with app-config liftLibrary) */}
         <AddedLiftsRow />
+        {/* "Rest done": the way back after the gym day's "Not now" (settings audit 2026-12-17, C) */}
+        <RestNotifyRow />
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
         <WorkoutLayoutRow />
         <OnePageRow />
@@ -477,14 +489,21 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
       </Section>
       ) : null}
 
-      {section ? null : (
+      {/* Appearance & units (settings audit 2026-12-17, G): the theme moved here from the home, units from Profile */}
+      {section === 'appearance' ? (
+      <>
       <View style={{ gap: 8 }}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
-          APPEARANCE
+          {settingsCopy['appearance.theme'].toUpperCase()}
         </Text>
         <AppearancePicker />
       </View>
-      )}
+      <UnitsSetting />
+      </>
+      ) : null}
+
+      {/* Check-in & progress (settings audit 2026-12-17, A, B and I) */}
+      {section === 'checkin' ? <CheckInProgressRows /> : null}
 
       {section === 'reminders' ? <RemindersRows /> : null}
 

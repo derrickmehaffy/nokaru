@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useAppConfig } from '@/features/appConfig/appConfig';
 import { SwitchRow } from '@/features/gyms/ui';
 import { CHECKIN_UI_ENABLED } from '@/features/checkin/flags';
-import { photosSupported } from '@/features/progress/body/photos/data';
 import { useProfile } from '@/state/profile';
 import { deviceTimeZone } from '@/setup/profile';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -25,7 +23,6 @@ import { isQuiet, windowKinds } from './schedule';
 export function RemindersRows({ setup = false }: { setup?: boolean }) {
   const { t } = useTheme();
   const prefs = useReminderPrefs((s) => s.prefs);
-  const bodyOn = useAppConfig((s) => s.bodyMeasurements);
   const [denied, setDenied] = useState(false);
   const [picking, setPicking] = useState<{ title: string; value: string; choices: string[]; onPick: (v: string) => void } | null>(null);
   const profileTz = useProfile((s) => s.profile?.timezone ?? null);
@@ -39,14 +36,9 @@ export function RemindersRows({ setup = false }: { setup?: boolean }) {
     })
     .filter((x) => x.names !== '');
 
-  const toggle = async (key: PushKind | 'waist' | 'photos', on: boolean) => {
+  const toggle = async (key: PushKind, on: boolean) => {
     if (!on) {
       setReminderPref(key, { on: false });
-      return;
-    }
-    // The check-in cards never notify: no permission needed for them
-    if (key === 'waist' || key === 'photos') {
-      setReminderPref(key, { on: true });
       return;
     }
     const ok = await askReminderPermission();
@@ -108,8 +100,7 @@ export function RemindersRows({ setup = false }: { setup?: boolean }) {
               </>
             ) : null}
           </View>
-          {CHECKIN_UI_ENABLED && bodyOn ? <SwitchRow testID="reminder-waist" title={reminderCopy['waist.title']} sub={reminderCopy['waist.row']} on={prefs.waist.on} onChange={(on) => void toggle('waist', on)} /> : null}
-          {CHECKIN_UI_ENABLED && photosSupported() ? <SwitchRow testID="reminder-photos" title={reminderCopy['photos.title']} sub={reminderCopy['photos.row']} on={prefs.photos.on} onChange={(on) => void toggle('photos', on)} /> : null}
+          {/* The waist and photo check-in cards never notify: Settings › Check-in & progress (settings audit 2026-12-17, I) */}
         </>
       )}
       {denied ? (

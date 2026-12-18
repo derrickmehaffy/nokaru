@@ -13,7 +13,7 @@ import { Row, Section, SettingsScreen, Sheet, Toast } from '@/features/settings/
 import { ACTIVITY } from '@/setup/activity';
 import { BirthDateSheet, formatBirthDate } from '@/setup/BirthDateSheet';
 import { FORMULA_BASES, FORMULA_BASIS_COPY } from '@/setup/formulaBasis';
-import { FieldError, OptionRow, UnitsToggle } from '@/setup/ui';
+import { FieldError, OptionRow } from '@/setup/ui';
 import type { ProfilePatch } from '@/state/profilePatch';
 import { useProfile } from '@/state/profile';
 import { cmToFtIn, HEIGHT_CM, kgToWeightText } from '@/state/setupDraft';
@@ -31,7 +31,7 @@ type Open = null | 'height' | 'birth' | 'goal';
 const RESULT_NOTE: Record<SaveResult, string> = { sent: C.saved, pending: C.pending, invalid: C.invalid, failed: C.failed };
 
 /**
- * Settings › Profile (UI/UX deep dive #5), behind the name card: units, height, birth date, body
+ * Settings › Profile (UI/UX deep dive #5), behind the name card: height, birth date, body
  * basis, usual day, current and goal weight. Each change is saved on its own through the offline
  * profile patch; targets left on auto follow at once. The starting weight stays the setup baseline
  * (it's what progress and the computed target count from); current weight is a weigh-in.
@@ -86,12 +86,7 @@ export function ProfileScreen() {
         </>
       }
     >
-      <Section>
-        <View testID="profile-units" style={styles.pad}>
-          <UnitsToggle value={units} onChange={(u: Units) => (u === units ? undefined : void save({ units: u }))} />
-        </View>
-      </Section>
-
+      {/* Units moved to Settings › Appearance & units (settings audit 2026-12-17, G) */}
       <Section title={C.aboutYou}>
         <Row testID="profile-height" title={C.height} value={heightText(profile.heightCm, units)} onPress={() => setOpen('height')} accessibilityLabel={`${C.height}, ${heightText(profile.heightCm, units)}`} />
         <Row testID="profile-birth" title={C.birthDate} value={birth.short} onPress={() => setOpen('birth')} accessibilityLabel={`${C.birthDate}, ${birth.full}`} last />
