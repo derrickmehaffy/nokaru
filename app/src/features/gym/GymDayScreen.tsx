@@ -190,7 +190,8 @@ import { useWorkoutLayout } from './workoutLayout';
 import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
 import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
-import { setWarmupMode, useWarmupMode } from './warmupSetting';
+import { changePref } from '@/features/preferences/prefs';
+import { useWarmupMode } from './warmupSetting';
 import { MusicRow } from './MusicRow';
 import { useMusicButtons } from './musicButtons';
 import { setTickHaptic } from './haptics';
@@ -2273,7 +2274,7 @@ function GymDay({
   // turns the setting off (Settings › Gym › Warm-up sets), so later sessions start without them.
   const warmupsOff = (always: boolean) => {
     closeWarmupMenu();
-    if (always) setWarmupMode('off');
+    if (always) changePref('warmupSets', 'off');
     update(turnOffWarmups);
   };
   const warmupAction = (slot: SlotId, idx: number, action: 'working' | 'remove') => {

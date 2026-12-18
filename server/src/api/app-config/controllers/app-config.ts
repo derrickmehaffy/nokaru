@@ -110,6 +110,8 @@ export default {
       pastSetChanges: true,
       setsPrecondition: true,
       trainingPlans: true,
+      // mcp-food-tools.md §5: "Recent changes by Claude" lists usual and My food changes with include
+      claudeFoodChanges: true,
       // preferences.md §7: the synced preferences object on the profile
       preferences: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),

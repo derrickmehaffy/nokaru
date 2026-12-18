@@ -15,7 +15,7 @@ import { useProfilePatch } from '@/state/profilePatch';
 import { useSettings, type ThemePreference } from '@/state/settings';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, fonts, label, title as titleStyle } from '@/theme/type';
+import { body, caption, fonts, label, title as titleStyle } from '@/theme/type';
 import { Button } from '@/auth/ui/kit';
 import { PROFILE_COPY } from '@/features/profile/copy';
 import { Icon } from '@/ui/Icon';
@@ -46,6 +46,7 @@ import { VoiceLoggingRow } from './VoiceLoggingRow';
 import { GpsDistanceRows } from './GpsDistanceRows';
 import { UnitsSetting } from './UnitsSetting';
 import { CheckInProgressRows } from './CheckInProgressRows';
+import { errorKind } from '@/features/meal/logSafe';
 import { RestNotifyRow } from './RestNotifyRow';
 import { OnePageRow } from './OnePageRow';
 import { WarmupSetsRow } from './WarmupSetsRow';
@@ -56,8 +57,12 @@ import { HiddenRecipesRow } from '@/features/recipes/HiddenRecipesRow';
 import { FoodProfileRow, useFoodProfileRowShown } from '@/features/foodProfile/FoodProfileRow';
 import { FoodIdeasRow, useFoodIdeasRowShown } from '@/features/foods/FoodIdeasRow';
 import { RemindersRows } from '@/features/reminders/RemindersRows';
+import { NoticeAlertsRow } from '@/features/notices/NoticeAlertsRow';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
 import { Row, Section, SettingsScreen, Sheet } from './ui';
+import { StepsTargetSheet, stepsTargetCopy } from './StepsTargetSheet';
+import { TimeZoneSheet, timeZoneCopy } from './TimeZoneSheet';
+import { deviceTimeZone } from '@/setup/profile';
 
 const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: 'dark_mode' },
@@ -75,7 +80,7 @@ export function AppearancePicker() {
   const choose = (value: ThemePreference) => {
     setPref(value);
     if (!useProfile.getState().profile || useProfile.getState().profile?.theme === value) return;
-    saveProfileChange(db ?? null, { theme: value }).catch((e: unknown) => console.warn('settings: the theme change is kept for the next sync', e));
+    saveProfileChange(db ?? null, { theme: value }).catch((e: unknown) => console.warn('settings: the theme change is kept for the next sync', errorKind(e)));
   };
   return (
     <View accessibilityRole="radiogroup" style={[styles.segments, { backgroundColor: t.surface }]}>
@@ -123,7 +128,7 @@ const SECTION_SUB: Record<(typeof SECTIONS)[number], string> = {
   targets: 'Calories, protein and steps',
   food: 'Recipes, food profile and water',
   gym: 'Gyms, rest alerts and warm-ups',
-  reminders: 'What we remind you of, and when',
+  reminders: settingsCopy['section.notifications.sub'],
   account: 'Security, sign out, delete account',
 };
 
@@ -155,7 +160,7 @@ const SECTION_TITLE: Record<SettingsSection, string> = {
   targets: 'Targets',
   food: 'Food',
   gym: 'Gym',
-  reminders: 'Reminders',
+  reminders: settingsCopy['section.notifications'],
   account: 'Account',
 };
 
@@ -173,6 +178,12 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
   const [targetNote, setTargetNote] = useState<string | null>(null);
   // Step ceiling (Research #522 S3): offered only while the server stores it
   const stepCapOn = useAppConfig((c) => c.stepRampCap);
+  // Steps target and time zone in the app (preferences.md §6), with the synced preferences
+  const prefsOn = useAppConfig((c) => c.preferences);
+  const [editSteps, setEditSteps] = useState(false);
+  const [editZone, setEditZone] = useState(false);
+  const [savingProfileRow, setSavingProfileRow] = useState(false);
+  const [zoneNote, setZoneNote] = useState<string | null>(null);
   const foodIdeasRowShown = useFoodIdeasRowShown();
   const foodProfileRowShown = useFoodProfileRowShown();
   const [editStepCap, setEditStepCap] = useState(false);
@@ -259,6 +270,26 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
       setSavingStepCap(false);
     }
   };
+  const stepsStored = (source as { stepsTarget?: unknown } | null)?.stepsTarget;
+  const stepsTarget = typeof stepsStored === 'number' ? stepsStored : null;
+  const zoneStored = (source as { timezone?: unknown } | null)?.timezone;
+  const zone = typeof zoneStored === 'string' ? zoneStored : null;
+  /** A hand-set steps target or a time zone: one field through the offline profile patch, like the step ceiling. */
+  const saveProfileRow = async (patch: { stepsTarget: number } | { timezone: string }, close: () => void, note: (s: string) => void) => {
+    setSavingProfileRow(true);
+    try {
+      const r = await saveProfileChange(db, patch);
+      if (r === 'invalid' || r === 'failed') note(checkinCopy['checkin.saveFailed']);
+      else close();
+      if (r === 'sent') {
+        await getMe()
+          .then(setMe)
+          .catch(() => undefined);
+      }
+    } finally {
+      setSavingProfileRow(false);
+    }
+  };
   const initial = (user?.name ?? user?.email ?? '?').trim().charAt(0).toUpperCase() || '?';
 
   const askSignOut = () => setConfirm({ unsynced: db ? unsyncedCounts(db).total : 0, photos: bodyPhotoCount() });
@@ -327,6 +358,23 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         sheet ??
         caloriesSheet ??
         proteinSheet ??
+        (editSteps ? (
+          <StepsTargetSheet
+            current={stepsTarget}
+            busy={savingProfileRow}
+            onSave={(n) => void saveProfileRow({ stepsTarget: n }, () => setEditSteps(false), setTargetNote)}
+            onDismiss={() => setEditSteps(false)}
+          />
+        ) : null) ??
+        (editZone && zone ? (
+          <TimeZoneSheet
+            current={zone}
+            phone={deviceTimeZone()}
+            busy={savingProfileRow}
+            onPick={(z) => void saveProfileRow({ timezone: z }, () => setEditZone(false), setZoneNote)}
+            onDismiss={() => setEditZone(false)}
+          />
+        ) : null) ??
         (editStepCap ? <StepCapSheet current={stepCap} busy={savingStepCap} onPick={(n) => void saveStepCap(n)} onDismiss={() => setEditStepCap(false)} /> : null) ??
         (updatingTargets && targetsUpdate ? (
           <TargetsUpdateSheet
@@ -419,8 +467,19 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
           sub={targets ? targetSub('proteinTargetG', `${targets.proteinDay} counts as a protein day`) : 'Not available yet'}
           value={targets?.protein}
           onPress={targets ? () => setEditProtein(true) : undefined}
-          last={!stepCapOn && !targetsUpdate}
+          last={!prefsOn && !stepCapOn && !targetsUpdate}
         />
+        {prefsOn ? (
+          <Row
+            testID="steps-target-row"
+            icon="footprint"
+            title={stepsTargetCopy.row}
+            sub={pendingPatch && 'stepsTarget' in pendingPatch ? settingsCopy['settings.savePending'] : stepsTargetCopy.rowSub}
+            value={stepsTarget === null ? stepsTargetCopy.notSet : groupThousands(stepsTarget)}
+            onPress={source ? () => setEditSteps(true) : undefined}
+            last={!stepCapOn && !targetsUpdate}
+          />
+        ) : null}
         {stepCapOn ? (
           <Row
             testID="step-cap-row"
@@ -505,13 +564,47 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         <AppearancePicker />
       </View>
       <UnitsSetting />
+      {prefsOn && zone ? (
+        <View style={{ gap: 4 }}>
+          <Section>
+            <Row
+              testID="time-zone-row"
+              icon="schedule"
+              title={timeZoneCopy.row}
+              sub={pendingPatch && 'timezone' in pendingPatch ? settingsCopy['settings.savePending'] : undefined}
+              value={zone}
+              onPress={() => {
+                setZoneNote(null);
+                setEditZone(true);
+              }}
+              last
+            />
+          </Section>
+          {zoneNote ? (
+            <Text testID="time-zone-note" accessibilityLiveRegion="polite" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>
+              {zoneNote}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       </>
       ) : null}
 
       {/* Check-in & progress (settings audit 2026-12-17, A, B and I) */}
       {section === 'checkin' ? <CheckInProgressRows /> : null}
 
-      {section === 'reminders' ? <RemindersRows /> : null}
+      {/* Notifications (settings audit 2026-12-17, H and J): the reminders, with water's own switch, and the notice alerts from About */}
+      {section === 'reminders' ? (
+      <>
+      <RemindersRows />
+      <View style={{ gap: 8 }}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: t.muted }]}>
+          {settingsCopy['notifications.notices'].toUpperCase()}
+        </Text>
+        <NoticeAlertsRow />
+      </View>
+      </>
+      ) : null}
 
       {section ? null : (
       <Section title="Connections">

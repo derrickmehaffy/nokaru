@@ -233,7 +233,7 @@ describe('the setting (Settings › Gym)', () => {
     expect(tickVibrateOn()).toBe(true);
   });
 
-  it('is never sent: no outbox op, and no sync, profile or connector code names it', async () => {
+  it('never in the outbox or the profile PUT: only its own code and the preferences sync name it', async () => {
     await render(
       <ThemeProvider>
         <TickVibrateRow />
@@ -243,7 +243,8 @@ describe('the setting (Settings › Gym)', () => {
     expect(Storage.getItemSync(TICK_VIBRATE_KEY)).toBe('0');
     expect(listOps(db)).toHaveLength(0);
     // Only the preference's own module, its switch, the haptic wrapper, Settings' placement and the
-    // copy's keys (settings.tickVibrate) name it.
+    // copy's keys (settings.tickVibrate) name it, and the preferences sync (preferences.md §2: its own
+    // PATCH, behind app-config `preferences`).
     const src = path.resolve(__dirname, '../../..');
     const hits: string[] = [];
     const walk = (dir: string) => {
@@ -258,7 +259,7 @@ describe('the setting (Settings › Gym)', () => {
     };
     walk(src);
     expect(hits.sort()).toEqual(
-      ['features/gym/copy.ts', 'features/gym/haptics.ts', 'features/gym/tickVibrate.ts', 'features/gym/TickVibrateRow.tsx', 'features/settings/SettingsHome.tsx'].sort(),
+      ['features/gym/copy.ts', 'features/gym/haptics.ts', 'features/gym/tickVibrate.ts', 'features/gym/TickVibrateRow.tsx', 'features/settings/SettingsHome.tsx', 'features/preferences/prefs.ts'].sort(),
     );
   });
 });

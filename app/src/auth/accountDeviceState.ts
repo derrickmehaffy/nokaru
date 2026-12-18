@@ -24,6 +24,8 @@
  *   Sign-out clears it too (auth/state.ts clearLocalSession).
  * - the food profile's copy and pending answers (features/foodProfile/store.ts): private, and
  *   the next account's own.
+ * - which gap's welcome-back card was hidden (features/today/comingBack.ts, kv
+ *   `today.welcomeBackSeen`).
  * Device-level keys (notification asks, the sample-steps dev record handled by wipeLocal) stay.
  */
 import { clearActivityAccountState } from '../features/activity/accountState';
@@ -36,6 +38,7 @@ import { resetBrowse } from '../features/recipes/browse/store';
 import { clearMonthReviewDismissed } from '../features/progress/MonthReview';
 import { clearReminders } from '../features/reminders/notify';
 import { resetWidgetForSignOut } from '../features/widget/store';
+import { clearWelcomeBackSeen } from '../features/today/comingBack';
 
 export function clearAccountDeviceState(): void {
   clearGymAccountState();
@@ -46,6 +49,7 @@ export function clearAccountDeviceState(): void {
   resetWidgetForSignOut();
   resetBrowse();
   clearMonthReviewDismissed();
+  clearWelcomeBackSeen();
   clearBedtime();
   clearFoodProfileLocal();
 }

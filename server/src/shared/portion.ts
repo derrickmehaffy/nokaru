@@ -321,3 +321,13 @@ export function formatQuantity(quantity: number, unit: FoodUnitName): string {
   const word = typeof label === 'string' ? label : cmp(q, frac(1n)) <= 0 ? label[0] : label[1];
   return `${n} ${word}`;
 }
+
+/**
+ * A row's numbers times `servings`, rounded as {@link scalePortion} rounds (mcp-food-tools.md §2):
+ * calories half-up to a whole number, protein to 0.1 g, in exact fractions so the phone and the
+ * server agree to the last digit.
+ */
+export function scaleByServings(calories: number, proteinG: number, servings: number): { calories: number; proteinG: number } {
+  const s = fromNumber(servings);
+  return { calories: roundTo(mul(fromNumber(calories), s), 0), proteinG: roundTo(mul(fromNumber(proteinG), s), 1) };
+}

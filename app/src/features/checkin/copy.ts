@@ -39,6 +39,8 @@ export const checkinCopy = {
   'checkin.stat.active': '{n} of 150 active minutes',
   'checkin.stat.strength': 'Strength {n} of 3 · bonus {b}',
   'checkin.stat.logged': '{n} of 7 days logged',
+  // E5 (estimate-accuracy.md, Research #528), approved by the PM 2026-12-18
+  'checkin.stat.logged.info': 'Logging most meals, even roughly, matters more than exact numbers.',
   // Sleep (P7 PR 2, design 2026-12-02-sleep-app §4): worked out on the device, never stored in stats.
   // Plain numbers only: no score, colour, target or "debt" (Brief 2 §7; a copy test pins it)
   'checkin.sleep.title': 'Sleep',
@@ -83,6 +85,9 @@ export const checkinCopy = {
   'checkin.stat.name.logged': 'Days logged',
   'checkin.rate.tooEarly': 'Your weekly rate shows from week 4, once the early water weight has settled.',
   'checkin.rate.notEnough': 'Weigh in 4 or more days a week to see your rate. Any time of day works; mornings are steadiest.',
+  // App copy, new for sign-off: after a gap (coming-back.md C1), in place of rate.notEnough
+  'checkin.rate.rebuilding': 'Your weekly picture rebuilds over the next 2–3 weeks as you weigh in and log. Nothing changes until then.',
+  'checkin.rate.breaks': 'Weight often goes up a little during breaks; that’s normal and usually settles.',
   'checkin.rate.value': 'About {pct}% a week ({w} a week) over the last 3 weeks',
 
   // Safety (always first; also a Today banner)

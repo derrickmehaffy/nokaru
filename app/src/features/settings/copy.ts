@@ -33,6 +33,9 @@ export const settingsCopy = {
   'gym.activities.firstTime': 'Turn it on from Move the first time, so Android can ask for your location.',
   // App copy, new for sign-off (settings audit 2026-12-17, §5): the new sub-pages
   'section.appearance': 'Appearance & units',
+  // App copy, new for sign-off: Show both (preferences.md §3)
+  'units.showBoth': 'Show both',
+  'units.showBoth.sub': 'Adds the other system in brackets, like 45 lb (20.4 kg)',
   'section.appearance.sub': 'Theme and units',
   'section.checkin': 'Check-in & progress',
   'section.checkin.sub': 'Progress photos, bedtime and check-in cards',
@@ -46,4 +49,12 @@ export const settingsCopy = {
   'checkin.bedtime.none': 'Not set',
   'checkin.bedtime.clear': 'Remove the bedtime',
   'checkin.cards': 'In your check-in',
+  // App copy, new for sign-off (settings audit 2026-12-17, H and J): Reminders becomes Notifications
+  'section.notifications': 'Notifications',
+  'section.notifications.sub': 'Reminders and important notices',
+  'notifications.notices': 'Important notices',
+  'water.reminder.on': 'On',
+  'water.reminder.off': 'Off',
+  'water.reminder.where': 'Change it in Settings › Notifications',
+  'notices.where': 'Alerts for these are in Settings › Notifications',
 } as const;

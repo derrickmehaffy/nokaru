@@ -8,7 +8,9 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { formatWeight, type LossRateResult, type Units } from '@nokaru/shared';
 
+import { foodIdeasHidden } from '@/features/foods/foodIdeas';
 import { HERO_MAX_SCALE } from '@/features/today/logic';
+import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, display, fonts, label } from '@/theme/type';
@@ -25,9 +27,13 @@ const inUnits = (kg: number, units: Units) => Number(formatWeight(Math.abs(kg), 
 /** One decimal, always (QA): "1.7" from 1.667, "1.0" from 1. */
 const pct = (x: number) => x.toFixed(1);
 
-export function rateLine(rate: LossRateResult, units: Units): string {
+/**
+ * The rate line. `rebuilding`: a gap of a week or more ended in the last 3 weeks (today/comingBack.ts,
+ * coming-back.md C1), so "not enough data" says the picture is rebuilding instead.
+ */
+export function rateLine(rate: LossRateResult, units: Units, rebuilding = false): string {
   if (rate.status === 'tooEarly') return checkinCopy['checkin.rate.tooEarly'];
-  if (rate.status === 'notEnoughData') return checkinCopy['checkin.rate.notEnough'];
+  if (rate.status === 'notEnoughData') return checkinCopy[rebuilding ? 'checkin.rate.rebuilding' : 'checkin.rate.notEnough'];
   // Each sign comes from its rounded value: a rate that rounds to zero reads "0.0", never "−0.0"
   const p = pct(Math.abs(rate.lossPctPerWeek));
   const w = formatWeight(Math.abs(rate.lossKgPerWeek), units);
@@ -41,6 +47,7 @@ export function HeroCard({
   units,
   onTrack,
   atGoal,
+  rebuilding = false,
 }: {
   stats: CheckInStats;
   rate: LossRateResult;
@@ -49,6 +56,8 @@ export function HeroCard({
   onTrack: boolean;
   /** The trend is at or below the goal (`offer.atGoal`, Research #525): no change is suggested. */
   atGoal?: boolean;
+  /** Back after a gap (coming-back.md C1): the rate line explains the rebuild, with the breaks line. */
+  rebuilding?: boolean;
 }) {
   const { t } = useTheme();
   const change = stats.trendChangeKg;
@@ -76,7 +85,12 @@ export function HeroCard({
       {stats.sinceStartKg !== null ? (
         <Text style={[label, { color: t.muted }]}>{cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units) })}</Text>
       ) : null}
-      <Text style={[label, { color: t.muted }]}>{rateLine(rate, units)}</Text>
+      <Text testID="checkin-rate-line" style={[label, { color: t.muted }]}>{rateLine(rate, units, rebuilding)}</Text>
+      {rebuilding && rate.status === 'notEnoughData' ? (
+        <Text testID="checkin-rate-breaks" style={[label, { color: t.muted }]}>
+          {checkinCopy['checkin.rate.breaks']}
+        </Text>
+      ) : null}
       {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
       {atGoal ? (
         <Text testID="checkin-at-goal" style={[label, { color: t.muted }]}>
@@ -121,6 +135,8 @@ export function StatsCard({
   const { t } = useTheme();
   const none = checkinCopy['checkin.stat.noData'];
   const sessions = stats.strength + stats.bonus;
+  // E5's line, hidden with the other food suggestions while the eating-disorder setting is on
+  const foodHidden = useProfile((s) => foodIdeasHidden(s.profile));
   return (
     <Card testID="card-stats">
       <StatRow
@@ -172,6 +188,11 @@ export function StatsCard({
         color={t.muted}
         line={stats.loggedDays === 0 ? none : cfmt('checkin.stat.logged', { n: stats.loggedDays })}
       />
+      {foodHidden ? null : (
+        <Text testID="checkin-logged-info" style={[label, { color: t.muted, paddingLeft: 28 }]}>
+          {checkinCopy['checkin.stat.logged.info']}
+        </Text>
+      )}
     </Card>
   );
 }
