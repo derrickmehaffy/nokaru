@@ -16,7 +16,7 @@ builds the web. Security and QA 3 review.
 | Measurement system | profile **`units`** (exists) | `imperial` \| `metric` | `imperial` | The one system for everything shown (§3). Not renamed: every app and the web already read it |
 | Show both | `preferences.showBothUnits` | boolean | `false` | Adds the other system in brackets (§3) |
 | Theme | profile **`theme`** (exists) | `dark` \| `light` \| `system` | `dark` | Unchanged. #864 made the app write it; this contract only records that it's the synced value |
-| Gym-day layout | `preferences.gymDayLayout` | `list` \| `one-at-a-time` \| `swipe` | not set (§2) | Replaces the device's Workout layout and One exercise at a time (§4) |
+| Gym-day layout | `preferences.gymDayLayout` | `list` \| `one-at-a-time` \| `swipe` | not set (§2); shown as **`swipe`** (§4) | Replaces the device's Workout layout and One exercise at a time (§4) |
 | Warm-up sets | `preferences.warmupSets` | `auto` \| `off` | not set (§2) | Device `gym.warmupSets` |
 | Vibrate on a ticked set | `preferences.tickVibrate` | boolean | not set (§2) | Device `gym.tickVibrate` |
 | Music buttons | `preferences.musicButtons` | boolean | not set (§2) | Device `gym.musicButtons` |
@@ -161,7 +161,17 @@ to the stored unit on save, as today.
 | List | On | `one-at-a-time` |
 | List | Off | `list` |
 
-Today's device defaults (List, On) map to **`one-at-a-time`**, so an untouched phone looks the same.
+**The default is `swipe`** (owner decision, 2026-12-17): with `gymDayLayout` not set, the app shows
+Swipe. Explicit choices are kept:
+- **`gymDayLayout` is touched when either old key is stored** (App 2 on #882), not when the values
+  differ from a default: the device writes `gym.workoutLayout` only when the user picks a layout in
+  Settings, and `gym.onePage` only when they change it. So an explicit List with One at a time on
+  (the old defaults' values) still counts as the user's choice;
+- a touched phone maps its values by the table above, an unstored key at its old default (List, On),
+  and uploads the result once (§2's first upload): a stored `list` uploads `one-at-a-time`, or `list`
+  with `gym.onePage` off. The user keeps their layout;
+- a phone with neither key stored is untouched: it uploads nothing and shows Swipe, the new default.
+
 The app maps its device values once (§2's first upload), then shows one row with three choices.
 The unfolded screen ignores it as today.
 
