@@ -160,3 +160,34 @@ it('a repeat lists only the lifts it repeats: the plan’s other slots are not "
   expect(plan.items.filter((i) => i.kind === 'skipped')).toHaveLength(SLOTS.length - 1);
   expect(plan.totals.exercisesTotal).toBe(SLOTS.length);
 });
+
+describe('a custom plan session (QA 2 on #871)', () => {
+  const LEG = 'barbell-squat';
+  const ROW = 'dumbbell-row';
+  const ADDED = 'cable-crunch';
+  it('lists its own lifts in plan order, a skipped plan lift as Skipped, never the built-in six', () => {
+    const r = buildReview(
+      row([set(ROW, 1), set(LEG, 1), set(LEG, 2)], {
+        planId: 'plan1',
+        slots: [
+          { exerciseId: LEG, outcome: 'done', order: 1 },
+          { exerciseId: 'bench-press', outcome: 'skipped', reason: 'other' },
+          { exerciseId: ROW, outcome: 'done', order: 3 },
+          { exerciseId: ADDED, outcome: 'skipped', added: true },
+        ],
+      }),
+    );
+    const lifts = r.items.filter((i) => i.kind !== 'cardio');
+    expect(lifts.map((i) => [i.kind, i.slot])).toEqual([
+      ['exercise', LEG],
+      ['skipped', 'bench-press'],
+      ['exercise', ROW],
+    ]);
+    for (const slot of SLOTS) expect(lifts.some((i) => i.slot === slot)).toBe(false);
+  });
+
+  it('with no saved outcomes, the lifts it has sets for', () => {
+    const r = buildReview(row([set(LEG, 1)], { planId: 'plan1', slots: null }));
+    expect(r.items.filter((i) => i.kind !== 'cardio').map((i) => i.slot)).toEqual([LEG]);
+  });
+});
