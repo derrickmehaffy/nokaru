@@ -45,7 +45,7 @@ It talks to a local Nokaru server through the same API the app uses, and writes 
 - Plain, short, active. A button says what it does ("Log meal", "Save sets", "End workout"); the
   toast uses the same verb ("Meal logged").
 - Health wording follows `docs/reference/health-copy.md` in the main checkout
-  (`/home/dmehaffy/Documents/Lifestyle/docs/reference/health-copy.md`): describe, don't judge;
+  (`docs/reference/health-copy.md`): describe, don't judge;
   compare only with the user's own past; no red/amber/green or target gauges for health numbers.
 - Reuse the app's own strings where a screen exists in the app (`app/src/features/**/copy.ts`), so
   the web and the phone say the same thing.

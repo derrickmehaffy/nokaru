@@ -132,8 +132,8 @@ The marketing pages are at `http://<this machine's LAN IP>:5182/`, and the app a
 | `node scripts/check-pages.mjs <routes…>` | signs in, opens each route at 390, 820 and 1440 px: axe, overflow, console and `/api` errors, screenshots |
 | `node scripts/build-pages.mjs` | the one-site build and its checks |
 
-On this machine, browser checks run one at a time under
-`flock /home/dmehaffy/Documents/Lifestyle/.scratch/web-checks.lock`, and builds under `heavy.lock`.
+When several sessions share one machine, run browser checks one at a time and builds under the
+shared heavy lock (see `docs/superpowers/sessions/COMMON.md`).
 
 ## What's mocked or missing
 
@@ -154,5 +154,5 @@ web/
   src/ui/       shell, kit (panel, fields, toasts), command palette, charts, icons
   src/pages/    today, food, recipes, move, plans, history, progress, settings (each owns its routes)
   scripts/      seed-local, check-pages, check-bundle, build-pages
-  docs/         server-proposal.md (Pages, auth, CORS, plans API), web-design.md, builder-brief.md
+  docs/         server-proposal.md (Pages, auth, CORS, plans API), web-design.md
 ```
