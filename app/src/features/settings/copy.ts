@@ -24,6 +24,8 @@ export const settingsCopy = {
   // App copy, new for sign-off (settings audit 2026-12-17, D and E): Settings › Gym
   'gym.voice': 'Voice logging',
   'gym.voice.on': 'On with {app}',
+  // A gym connector that's closing (QA 2 on #880)
+  'gym.voice.until': 'On with {app} until {date}',
   'gym.voice.off': 'Off · give a connected app Gym write in Claude access',
   'gym.voice.unknown': 'See Claude access',
   'gym.activities': 'GPS distance',

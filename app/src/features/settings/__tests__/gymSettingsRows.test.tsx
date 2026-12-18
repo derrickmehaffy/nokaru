@@ -3,7 +3,8 @@
  * each outdoor type's GPS switch (D), which turns on here only with the location permission held.
  */
 import { Text } from 'react-native';
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { router } from 'expo-router';
 import Storage from 'expo-sqlite/kv-store';
 import * as SecureStore from 'expo-secure-store';
 
@@ -68,6 +69,25 @@ describe('Voice logging (E)', () => {
     await waitFor(() => expect(screen.getByTestId('voice-logging-row')).toHaveTextContent(/On with claude\.ai/));
     await fireEvent.press(screen.getByTestId('voice-logging-row'));
     expect(await screen.findByText('Claude access screen')).toBeOnTheScreen();
+  });
+
+  it('reads again on return from Claude access, so a new Gym write shows at once (QA 2 on #880)', async () => {
+    useAppConfig.setState({ liveCommands: true });
+    apps = [app('claude.ai', 'read')];
+    await renderRouter(voiceRoutes, { initialUrl: '/settings/gym' });
+    await waitFor(() => expect(screen.getByTestId('voice-logging-row')).toHaveTextContent(/^.*Off/));
+    await fireEvent.press(screen.getByTestId('voice-logging-row'));
+    expect(await screen.findByText('Claude access screen')).toBeOnTheScreen();
+    apps = [app('claude.ai', 'write')];
+    await act(async () => router.back());
+    await waitFor(() => expect(screen.getByTestId('voice-logging-row')).toHaveTextContent(/On with claude\.ai/));
+  });
+
+  it('a gym connector that is closing says until when; a $ in a host is shown as is', async () => {
+    useAppConfig.setState({ liveCommands: true });
+    apps = [{ ...app('gym$&.example', 'write'), connector: 'gym', stopsAt: '2026-12-31T12:00:00.000Z' }];
+    await renderRouter(voiceRoutes, { initialUrl: '/settings/gym' });
+    await waitFor(() => expect(screen.getByTestId('voice-logging-row')).toHaveTextContent(/On with gym\$&\.example until Dec 31/));
   });
 
   it('off without Gym write, and says where to turn it on', async () => {
