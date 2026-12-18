@@ -33,7 +33,7 @@ const MARK_ICON: Record<Mark, string> = {
 
 const TABLES = ['workout_sessions', 'activity_sessions', 'meal_entries', 'check_ins', 'day_offs'] as const;
 
-export function ConsistencyCard({ db, today, startDate, units }: { db: Db; today: string; startDate: string | null; units: Units }) {
+export function ConsistencyCard({ db, today, startDate, units, onShareMonth }: { db: Db; today: string; startDate: string | null; units: Units; onShareMonth?: (month: string) => void }) {
   const { t } = useTheme();
   const router = useRouter();
   const first = monthOf(startDate && startDate <= today ? startDate : today);
@@ -133,7 +133,7 @@ export function ConsistencyCard({ db, today, startDate, units }: { db: Db; today
         </Text>
       ) : null}
       {/* Month in review (owner decision 2026-12-03): the shown month's workouts, bests and trend */}
-      <MonthReviewRow key={month} db={db} month={month} today={today} startDate={startDate} units={units} />
+      <MonthReviewRow key={month} db={db} month={month} today={today} startDate={startDate} units={units} onShare={onShareMonth} />
     </View>
   );
 }
