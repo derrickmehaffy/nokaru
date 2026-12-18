@@ -7,7 +7,7 @@ import { ChartFrame, type ChartRow } from '@/ui/ChartFrame';
 import { chartGeometry, type ChartInput, type ChartRange } from './chart';
 import { shortDate } from './logic';
 import { useUnitPrefs } from '@/units/display';
-import { weightText } from '@/units/weight';
+import { weightSpoken, weightText } from '@/units/weight';
 
 const RANGES: { key: ChartRange; label: string; title: string }[] = [
   { key: '30d', label: '30d', title: 'Last 30 days' },
@@ -43,7 +43,9 @@ export function WeightChart({
   const prefs = { units: input.units, showBoth: useUnitPrefs().showBoth };
   const rows: ChartRow[] = input.weighIns.map((w) => {
     const tr = trendOn.get(w.localDate);
-    return { key: w.localDate, label: shortDate(w.localDate), value: tr != null ? `${weightText(w.weightKg, prefs)} · trend ${weightText(tr, prefs)}` : weightText(w.weightKg, prefs) };
+    return { key: w.localDate, label: shortDate(w.localDate), value: tr != null ? `${weightText(w.weightKg, prefs)} · trend ${weightText(tr, prefs)}` : weightText(w.weightKg, prefs),
+      spoken: tr != null ? `${weightSpoken(w.weightKg, prefs)}, trend ${weightSpoken(tr, prefs)}` : weightSpoken(w.weightKg, prefs),
+    };
   });
 
   return (

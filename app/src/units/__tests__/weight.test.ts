@@ -3,9 +3,10 @@
  * before; with it on, the other system follows in brackets wherever a weight is written, and a bare
  * figure beside its own unit label becomes the full text. Synthetic figures only.
  */
-import { signedWeight } from '@/features/checkin/cards/ui';
+import { signedWeight, signedWeightOther } from '@/features/checkin/cards/ui';
 import { trendSummary } from '@/features/progress/logic';
 import { reviewLines } from '@/features/progress/monthReview';
+import { spokenText } from '../display';
 import { lengthText, weightFigure, weightFigureOrBoth, weightOther, weightSpoken, weightText } from '../weight';
 
 const KG = 54.885; // 121.0 lb (synthetic, #497)
@@ -44,5 +45,18 @@ describe('body measurements', () => {
   it('one decimal in the system; Show both adds the other', () => {
     expect(lengthText(82.55, OFF)).toBe('32.5 in');
     expect(lengthText(82.55, ON)).toBe('32.5 in (82.6 cm)');
+  });
+});
+
+describe('spoken (QA 2 on #904)', () => {
+  it('a bracket is never read: the other unit follows a comma', () => {
+    expect(spokenText('121.0 lb (54.9 kg)')).toBe('121.0 lb, 54.9 kg');
+    expect(spokenText('Down 2.2 lb (1.0 kg) since Nov 1')).toBe('Down 2.2 lb, 1.0 kg since Nov 1');
+    expect(spokenText('8,200 steps')).toBe('8,200 steps');
+  });
+
+  it('the check-in hero keeps its big figure in the system; the other goes on its own line', () => {
+    expect(signedWeight(-1, 'imperial')).toBe('−2.2 lb');
+    expect(signedWeightOther(-1, 'imperial')).toBe('−1.0 kg');
   });
 });

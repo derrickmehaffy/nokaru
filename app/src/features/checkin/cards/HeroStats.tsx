@@ -15,8 +15,8 @@ import { body, display, fonts, label } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { cfmt, checkinCopy } from '../copy';
 import type { CheckInStats } from '../inputs';
-import { Card, groupThousands, MiniBars, signedWeight } from './ui';
-import { useUnitPrefs } from '@/units/display';
+import { Card, groupThousands, MiniBars, signedWeight, signedWeightOther } from './ui';
+import { spokenText, useUnitPrefs } from '@/units/display';
 import { weightText } from '@/units/weight';
 
 /** Under this change (in the shown units) the hero says "about the same". */
@@ -72,14 +72,26 @@ export function HeroCard({
           maxFontSizeMultiplier={HERO_MAX_SCALE}
           style={[display, { color: t.accent }]}
         >
-          {signedWeight(change, units, showBoth)}
+          {signedWeight(change, units)}
         </Text>
       ) : null}
-      <Text style={[styles.heroLine, { color: t.text }]}>{heroLine}</Text>
-      {stats.sinceStartKg !== null ? (
-        <Text style={[label, { color: t.muted }]}>{cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) })}</Text>
+      {/* Show both: the other system on its own muted line, so the big figure never wraps mid-bracket (QA 2 on #904) */}
+      {change !== null && showBoth ? (
+        <Text testID="card-hero-other" accessible={false} importantForAccessibility="no" accessibilityElementsHidden style={[label, { color: t.muted }]}>
+          {signedWeightOther(change, units)}
+        </Text>
       ) : null}
-      <Text style={[label, { color: t.muted }]}>{rateLine(rate, units, showBoth)}</Text>
+      <Text accessibilityLabel={spokenText(heroLine)} style={[styles.heroLine, { color: t.text }]}>
+        {heroLine}
+      </Text>
+      {stats.sinceStartKg !== null ? (
+        <Text accessibilityLabel={spokenText(cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) }))} style={[label, { color: t.muted }]}>
+          {cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) })}
+        </Text>
+      ) : null}
+      <Text accessibilityLabel={spokenText(rateLine(rate, units, showBoth))} style={[label, { color: t.muted }]}>
+        {rateLine(rate, units, showBoth)}
+      </Text>
       {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
       {atGoal ? (
         <Text testID="checkin-at-goal" style={[label, { color: t.muted }]}>

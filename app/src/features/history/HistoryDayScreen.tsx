@@ -42,8 +42,8 @@ import { backfillMealAt, backfillWeighInAt } from './backfill';
 import { hfmt, historyCopy } from './copy';
 import { canBackfill, longDay, weekdayName } from './logic';
 import { stepsBetween, weighInOn } from './queries';
-import { useUnitPrefs } from '@/units/display';
-import { weightFigureOrBoth } from '@/units/weight';
+import { spokenText, useUnitPrefs } from '@/units/display';
+import { weightFigureOrBoth, weightSpoken } from '@/units/weight';
 
 /**
  * A past day (HistoryDay mockups): what was eaten against that day's target, protein, steps and
@@ -192,6 +192,7 @@ export function HistoryDayScreen({
               tint={t.accent}
               name={historyCopy['day.weighIn']}
               value={weighIn != null ? weightFigureOrBoth(weighIn, { units, showBoth }) : editable ? historyCopy['day.weighIn.add'] : '—'}
+              spoken={weighIn != null ? weightSpoken(weighIn, { units, showBoth }) : undefined}
               onPress={weighIn == null && editable ? () => setWeighing(true) : undefined}
             />
             {/* The day's water: a tap lists its drinks (owner request) */}
@@ -303,6 +304,7 @@ function Chip({
   tint,
   name,
   value,
+  spoken,
   onPress,
 }: {
   testID?: string;
@@ -310,8 +312,11 @@ function Chip({
   tint: string;
   name: string;
   value: string;
+  /** What a screen reader says for `value` (units in words); else the text, brackets never read. */
+  spoken?: string;
   onPress?: () => void;
 }) {
+  const said = `${name}: ${spoken ?? spokenText(value)}`;
   const { t } = useTheme();
   const inner = (
     <>
@@ -324,14 +329,14 @@ function Chip({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${name}: ${value}`}
+      accessibilityLabel={said}
       onPress={onPress}
       style={[styles.chip, { backgroundColor: t.surface2 }]}
     >
       {inner}
     </Pressable>
   ) : (
-    <View testID={testID} accessible accessibilityLabel={`${name}: ${value}`} style={[styles.chip, { backgroundColor: t.surface2 }]}>
+    <View testID={testID} accessible accessibilityLabel={said} style={[styles.chip, { backgroundColor: t.surface2 }]}>
       {inner}
     </View>
   );

@@ -16,6 +16,11 @@ import { weightText } from '@/units/weight';
 export { groupThousands } from '@/features/today/logic';
 
 /** A signed weight change in the user's units: "−0.9 lb", "+0.4 lb", "0.0 lb". */
+/** The other system's figure, signed as the big one ("−0.8 kg"), for Show both's muted line. */
+export function signedWeightOther(kg: number, units: Units): string {
+  return signedWeight(kg, units === 'imperial' ? 'metric' : 'imperial');
+}
+
 export function signedWeight(kg: number, units: Units, showBoth = false): string {
   const text = weightText(Math.abs(kg), { units, showBoth });
   if (text.startsWith('0.0 ')) return text;

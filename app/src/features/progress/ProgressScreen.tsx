@@ -315,7 +315,7 @@ export function ProgressScreen() {
             key={w.clientId}
             testID="weigh-in"
             accessible
-            accessibilityLabel={`${shortDate(w.localDate)}: ${value}${w.source === 'health_connect' ? `, ${healthCopy['health.weight.via']}` : ''}${queued ? ', not synced yet' : ''}`}
+            accessibilityLabel={`${shortDate(w.localDate)}: ${weightSpoken(w.weightKg, prefs)}${w.source === 'health_connect' ? `, ${healthCopy['health.weight.via']}` : ''}${queued ? ', not synced yet' : ''}`}
             style={styles.row}
           >
             <View style={{ flex: 1, gap: 2 }}>

@@ -205,7 +205,8 @@ export function TodayScreen() {
       name: 'Trend weight',
       value: trendKg != null ? bare(trendKg) : '—',
       spoken: trendKg != null ? weightSpoken(trendKg, prefs) : '—',
-      sub: `${unit} trend`,
+      // With Show both the value carries both units, so the caption doesn't repeat one
+      sub: showBoth ? 'trend' : `${unit} trend`,
       // A tap opens a quick weigh-in (UX deep dive #4: two taps from Today, not three on Progress)
       onPress: () => setWeighing(true),
       accessibilityHint: WEIGH_IN_HINT,
