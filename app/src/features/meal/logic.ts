@@ -43,6 +43,13 @@ export interface ItemDraft {
    * so the server clears it).
    */
   amountGuess?: true | null;
+  /**
+   * Food memory (food-memory.md §4): the stored note, echoed as is while the row keeps the
+   * remembered numbers; a hand edit (`fixed` set) drops it on save.
+   */
+  memory?: MealItem['memory'];
+  /** "Use estimate" was chosen for this row: sent as `true` so no re-estimate brings the memory back. */
+  memoryDeclined?: true | null;
 }
 
 export interface MealDraft {
@@ -79,6 +86,9 @@ export function draftFrom(m: Pick<MealRow, 'slot' | 'items' | 'calories' | 'prot
       perServing: it.perServing ?? null,
       // A fixed row never carries the mark (§1)
       ...(it.amountGuess === true && !it.fixed ? { amountGuess: true as const } : {}),
+      // A fixed row never keeps the memory note (§4)
+      ...(it.memory && !it.fixed ? { memory: it.memory } : {}),
+      ...(it.memoryDeclined === true ? { memoryDeclined: true as const } : {}),
     })),
     calories: m.calories == null ? '' : String(m.calories),
     proteinG: proteinText(m.proteinG),
@@ -184,6 +194,9 @@ export function parseDraft(d: MealDraft): ParsedDraft {
         ...(it.fixed ? { fixed: it.fixed } : {}),
         ...myFoodsFields(it),
         ...(it.amountGuess !== undefined ? { amountGuess: it.amountGuess } : {}),
+        // The stored note rides along unchanged; a hand edit drops it (food-memory.md §4)
+        ...(it.memory && !it.fixed ? { memory: it.memory } : {}),
+        ...(it.memoryDeclined === true ? { memoryDeclined: true as const } : {}),
       });
     }
     const calories = items.reduce((a, it) => a + it.calories, 0);
@@ -228,7 +241,7 @@ export function buildUpdate(
   parsedIn: Extract<ParsedDraft, { ok: true }>,
 ): Record<string, unknown> {
   // Label rows as the server will judge them (a rescale keeps the label and scales its nutrients)
-  const parsed = parsedIn.items ? { ...parsedIn, items: relabelRows(parsedIn.items, m.servings ?? 1) } : parsedIn;
+  const parsed = parsedIn.items ? { ...parsedIn, items: memoryRows(relabelRows(parsedIn.items, m.servings ?? 1), m.items) } : parsedIn;
   const out: Record<string, unknown> = {};
   if (d.slot !== m.slot) out.slot = d.slot;
   if (parsed.items && parsed.items.length === 0) {
@@ -249,6 +262,25 @@ export function buildUpdate(
     out.proteinG = parsed.proteinG;
   }
   return out;
+}
+
+const nameOf = (s: string) => s.trim().toLowerCase();
+
+/**
+ * The memory fields as the server will keep them (food-memory.md §4): a sent row is the stored row
+ * at the same index with the same name. A moved, added or renamed row loses its note, and
+ * `memoryDeclined` goes only on a row that had a note (or already says it).
+ */
+export function memoryRows(items: MealItem[], stored: MealItem[] | null | undefined): MealItem[] {
+  return items.map((row, i) => {
+    if (row.memory == null && row.memoryDeclined == null) return row;
+    const was = stored?.[i];
+    const same = was != null && nameOf(was.name) === nameOf(row.name);
+    const keepNote = same && row.memory != null && JSON.stringify(was.memory) === JSON.stringify(row.memory);
+    const keepDeclined = same && row.memoryDeclined === true && (was.memory != null || was.memoryDeclined === true);
+    const { memory, memoryDeclined: _d, ...rest } = row;
+    return { ...rest, ...(keepNote ? { memory } : {}), ...(keepDeclined ? { memoryDeclined: true as const } : {}) };
+  });
 }
 
 export async function saveMealEdit(db: Db, clientId: string, update: Record<string, unknown>): Promise<void> {
@@ -695,14 +727,18 @@ export function answerItem(it: ItemDraft, size: AmountSize): ItemDraft {
     size,
   );
   if (size === 'medium') return { ...it, amountGuess: null };
+  // New numbers are no longer the remembered ones: the note goes, as on a hand edit (food-memory.md §4).
+  // On a memory row the server makes it a hand fix too (Server on #857): the phone shows the same now
+  const { memory, ...rest } = it;
   return {
-    ...it,
+    ...rest,
     portion: out.portion,
     calories: String(out.calories),
     proteinG: proteinText(out.proteinG),
     quantity: out.quantity ?? null,
     unit: out.unit ?? null,
     amountGuess: null,
+    ...(memory ? { fixed: 'hand' as const } : {}),
   };
 }
 
@@ -715,3 +751,20 @@ export function noGuess<T extends { amountGuess?: true | null }>(items: T[] | nu
 
 /** How many of a meal's items are still asking "About how much?" (for the quiet hint on Today). */
 export const guessCount = (items: MealItem[] | null | undefined): number => (items ?? []).filter((it) => it.amountGuess === true && !it.fixed).length;
+/** Items whose numbers came from the user's own earlier ones (food-memory.md §4). */
+export const memoryCount = (items: MealItem[] | null | undefined): number => (items ?? []).filter((it) => it.memory != null && !it.fixed).length;
+
+/**
+ * "Use estimate" on a row whose numbers came from the user's own (food-memory.md §4): the model's
+ * numbers from the note, `memoryDeclined`, no note and not fixed, so the server neither marks it a
+ * hand correction nor brings the memory back. Returns null when the row has no note.
+ */
+export function takeEstimateRow(d: MealDraft, i: number): MealDraft | null {
+  const it = d.items[i];
+  const est = it?.memory?.estimate;
+  if (!it || !est || it.fixed) return null;
+  const { memory: _m, ...rest } = it;
+  const items = d.items.slice();
+  items[i] = { ...rest, calories: String(est.calories), proteinG: proteinText(est.proteinG), fixed: null, memoryDeclined: true };
+  return { ...d, items };
+}
