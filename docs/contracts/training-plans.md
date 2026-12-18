@@ -264,6 +264,22 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 
 ## 7. The phone, an open session, and shipped apps
 
+- **The phone's plan library** (PM, 2026-12-17): the phone **offers** starting a plan from a
+  template, unedited (`source: 'template'`, the template's `plan` as bundled), activating a plan and
+  deleting one. Building and editing plans stay on the web. That's product scope, set by each
+  client's screens, **not a server rule**: the server accepts any valid create or `PUT` from any
+  first-party client, since every write already passes the same whole-plan checks and owner scoping
+  (§3), so a phone write can't make anything a web write couldn't (PM and Security on #884).
+- **`templateId` and the template's metadata are labels only** (Security on #884): `templateId`
+  (a known id, §2) and its template's `level`, `notFor` and `next` (`plan-tree.md`). Nothing may use
+  them to skip or relax a check on the plan's content: every lift is still checked on its own
+  (`isPlanLift`, and `canDo` and rack safeties per gym), and `planIssues` runs on every write.
+  Move-up signals that read a level from `templateId` are suggestions only, never a gate.
+- **Tests (the plan-tree server PR):** a create from each template, unedited (the built-in
+  `beginner-fatloss-machines` included), is stored with `revision: 1`, from the app's session as from
+  the web's; a plan whose `templateId` names a beginner template but whose content holds a lift a
+  beginner template can't (a rack-safety lift) is still checked per lift exactly as any plan.
+
 - **Shipped apps (1.9 and older)** ignore plans. They run the built-in plan and show custom-plan
   sessions in History as ordinary sessions; the numbering caveat is in §5.
 - **The app that supports plans:**
