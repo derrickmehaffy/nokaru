@@ -1,6 +1,7 @@
 /** Settings › Gym › Check-in reminder: the device preference's switch (checkInReminder.ts). */
 import { gymsCopy } from './copy';
-import { setCheckInReminder, useCheckInReminder } from './checkInReminder';
+import { changePref } from '@/features/preferences/prefs';
+import { useCheckInReminder } from './checkInReminder';
 import { SwitchRow } from './ui';
 
 export function CheckInReminderRow() {
@@ -11,7 +12,7 @@ export function CheckInReminderRow() {
       title={gymsCopy['gyms.checkIn.reminder.setting']}
       sub={gymsCopy['gyms.checkIn.reminder.sub']}
       on={on}
-      onChange={setCheckInReminder}
+      onChange={(on) => changePref('checkInLine', on)}
     />
   );
 }
