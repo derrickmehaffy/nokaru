@@ -53,7 +53,8 @@ describe('the templates (§3)', () => {
       expect([t.id, SPLITS.includes(t.branch.split), FOCUS.includes(t.branch.focus), GEAR.includes(t.branch.gear)]).toEqual([t.id, true, true, true]);
       expect([t.id, t.branch.minutes === undefined || t.branch.minutes === 30]).toEqual([t.id, true]);
       if (t.notFor !== undefined) expect([t.id, t.notFor.length <= 80]).toEqual([t.id, true]);
-      if (t.level === 'advanced') expect([t.id, typeof t.notFor]).toEqual([t.id, 'string']);
+      // Advanced plans have the line, and only they do in v1 (QA 3's R1 on #901)
+      expect([t.id, typeof t.notFor]).toEqual([t.id, t.level === 'advanced' ? 'string' : 'undefined']);
     }
     expect(PLAN_TEMPLATES.filter((t) => t.branch.minutes === 30).map((t) => t.id)).toEqual(['full-body-30-3', 'upper-lower-30-4']);
     expect(PLAN_TEMPLATES.filter((t) => t.level === 'any').map((t) => t.id)).toEqual(['maintain-2']);

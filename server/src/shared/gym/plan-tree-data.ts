@@ -1,7 +1,8 @@
 /**
- * The plan tree's 16 new templates (docs/contracts/plan-tree.md §3): Research's plans as drafted
- * (docs/superpowers/specs/2026-12-17-plan-tree.json), library lifts only. Generated data: change the
- * plans there and regenerate rather than editing by hand. Their tree metadata is plan-templates.ts's.
+ * The plan tree's 16 new templates (docs/contracts/plan-tree.md §3): Research's plans as drafted on
+ * 2026-12-17, library lifts only, copied in once. Maintained by hand from here: there's no fixture or
+ * generator in the repo, so edit the plans here, and tests/shared/plan-tree.test.ts checks every one
+ * (QA 3 on #901). Their tree metadata is plan-templates.ts's.
  */
 import type { PlanTemplate } from './plan-templates';
 
