@@ -114,6 +114,8 @@ export default {
       claudeFoodChanges: true,
       // preferences.md §7: the synced preferences object on the profile
       preferences: true,
+      // mcp-live-gym.md §2a: the live snapshot may carry each lift's own unit
+      liveLiftUnit: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
