@@ -83,6 +83,9 @@ export const checkinCopy = {
   'checkin.stat.name.logged': 'Days logged',
   'checkin.rate.tooEarly': 'Your weekly rate shows from week 4, once the early water weight has settled.',
   'checkin.rate.notEnough': 'Weigh in 4 or more days a week to see your rate. Any time of day works; mornings are steadiest.',
+  // App copy, new for sign-off: after a gap (coming-back.md C1), in place of rate.notEnough
+  'checkin.rate.rebuilding': 'Your weekly picture rebuilds over the next 2–3 weeks as you weigh in and log. Nothing changes until then.',
+  'checkin.rate.breaks': 'Weight often goes up a little during breaks; that’s normal and usually settles.',
   'checkin.rate.value': 'About {pct}% a week ({w} a week) over the last 3 weeks',
 
   // Safety (always first; also a Today banner)

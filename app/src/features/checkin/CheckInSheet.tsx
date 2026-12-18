@@ -39,6 +39,7 @@ import { HeroCard, StatsCard } from './cards/HeroStats';
 import { SleepCard } from './cards/SleepCard';
 import { BodyLine } from './cards/BodyLine';
 import { CheckInNudges } from './cards/Nudges';
+import { LOGGED_TABLES, loggedDaysForRebuild, rebuildingAfterGap } from '@/features/today/comingBack';
 import { IfThenCard, type Suggestion } from './cards/IfThenCard';
 import { OfferCard } from './cards/OfferCard';
 import { StepsCard } from './cards/StepsCard';
@@ -87,6 +88,9 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const waterGoal = useWaterSettings(waterUnit).goalMl;
   const waterDates = reviewWeekDates(profile.startDate, week.weekOf);
   const waterWeek = useLive(() => weekWater(db, waterDates), [db, waterDates.join()], ['water_entries']);
+  // Back after a gap (coming-back.md C1): judged on the check-in's own day, the review week's end + 1
+  const checkDay = waterDates.length > 0 ? new Date(Date.parse(`${waterDates[waterDates.length - 1]}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : null;
+  const rebuilding = useLive(() => (checkDay ? rebuildingAfterGap(checkDay, loggedDaysForRebuild(db, checkDay)) : false), [db, checkDay], LOGGED_TABLES);
   // The steps ramp's live decision (the shared slow offer already sees the ramp, A33)
   const liveSteps = applyStepsAtCheckIn({ inputs: week.inputs.steps });
   const keys = decision.messages.map((m) => m.key);
@@ -286,6 +290,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       units={profile.units}
       onTrack={decision.noOfferReason === 'onTrack'}
       atGoal={decision.noOfferReason === 'atGoal'}
+      rebuilding={rebuilding}
     />
   );
   const stats = (
