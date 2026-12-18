@@ -211,6 +211,60 @@ describe('a weight said in another unit (§2a)', () => {
   });
 });
 
+describe('QA 3’s survivors on #920', () => {
+  it('L3: the next lift with its own unit is answered in it, unconverted', async () => {
+    const { u, g } = await user('Nxt Nextunit');
+    const s = snap(45);
+    s.next = { exerciseId: 'chest-press', sets: 2, reps: 10, weight: 55, unit: 'lb' } as never;
+    (s.exercises[1] as Record<string, unknown>).unit = 'lb';
+    for (const set of s.exercises[1].sets) set.weight = 55;
+    expect((await put(u, s)).status).toBe(200);
+    expect((await said(g.raw, 'workout_status')).next).toMatchObject({ exerciseId: 'chest-press', weight: 55, unit: 'lb' });
+  });
+
+  it('L10: an older app’s set_next_weight in another unit never says "about"', async () => {
+    const u = await seedUser('Old Oldweight');
+    const main = await issueGrant(u, { gym: 'write' }, BOTH);
+    const old = snap(45, { units: 'lb', current: { exerciseId: 'leg-press', setIndex: 1, warmup: false, setNo: 1, setsInExercise: 2, reps: 8, weight: 45 } });
+    delete (old.exercises[0] as Record<string, unknown>).unit;
+    expect((await put(u, old)).status).toBe(200);
+    const res = await rpcAt(MCP, main.raw, 'tools/call', { name: 'set_next_weight', arguments: { clientId: randomUUID(), weight: 20, unit: 'kg' } }, 'set_next_weight');
+    const out = res.result.structuredContent as { say: string; status: string };
+    expect(out.status).toBe('saved');
+    expect(out.say).toContain('is now 20 kilograms for the sets left');
+    expect(out.say).not.toMatch(/about/);
+  });
+
+  it('L12b: applied but not yet shown as done, nothing is said or marked; once shown, it is', async () => {
+    const { u, g } = await user('Wai Waiting');
+    const session = randomUUID();
+    await put(u, snap(45, {}, session, 0));
+    const clientId = randomUUID();
+    await said(g.raw, 'log_set', { clientId, reps: 8, weight: 20, unit: 'kg' });
+    await request().post(`/api/me/live-commands/${clientId}/result`).set(as(u.token)).send({ status: 'applied' });
+    // The phone hasn't published the done set yet
+    expect((await said(g.raw, 'workout_status')).say).not.toMatch(/Logged as/);
+    expect(await q('api::live-command.live-command').findOne({ where: { clientId } })).toMatchObject({ reportedAt: null });
+    await put(u, snap(45, {}, session, 1, true));
+    expect((await said(g.raw, 'workout_status')).say).toMatch(/^Logged as 45 pounds\. /);
+  });
+
+  it('two read-backs at once say both figures, oldest first', async () => {
+    const { u, g } = await user('Two Twoback');
+    const session = randomUUID();
+    await put(u, snap(45, {}, session, 0));
+    const a = randomUUID();
+    const b = randomUUID();
+    await said(g.raw, 'log_set', { clientId: a, reps: 8, weight: 20, unit: 'kg' });
+    await said(g.raw, 'log_set', { clientId: b, reps: 8, weight: 23, unit: 'kg', confirm: true });
+    for (const id of [a, b]) await request().post(`/api/me/live-commands/${id}/result`).set(as(u.token)).send({ status: 'applied' });
+    const both = snap(45, { current: null, queue: [ref('chest-press', 4), ref('chest-press', 5)] }, session, 1, true);
+    both.exercises[0].sets[1] = { ...both.exercises[0].sets[1], weight: 50, done: true };
+    expect((await put(u, both)).status).toBe(200);
+    expect((await said(g.raw, 'workout_status')).say).toMatch(/^Logged as 45 pounds and 50 pounds\. /);
+  });
+});
+
 describe('app-config (§2a)', () => {
   it('answers liveLiftUnit: true', async () => {
     expect((await request().get('/api/app-config')).body.liveLiftUnit).toBe(true);
