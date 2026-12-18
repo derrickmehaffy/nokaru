@@ -309,13 +309,14 @@ function detailOf(snapshot: LiveSnapshot, ref: LiveSetRef, weights: Weights = ne
       setNo: same.findIndex((s) => s.setIndex === set.setIndex) + 1,
       setsInExercise: same.length,
       reps: set.reps,
-      weight: changed ? toUnit(changed.weight, changed.unit, snapshot.units) : set.weight,
-      unit: snapshot.units,
+      weight: changed ? toUnit(changed.weight, changed.unit, ex.unit ?? snapshot.units) : set.weight,
+      // mcp-live-gym.md §2a: the lift's own unit when the phone sends it, else the snapshot's
+      unit: ex.unit ?? snapshot.units,
     };
   }
   const c = snapshot.current;
   if (c && c.exerciseId === ref.exerciseId && c.setIndex === ref.setIndex) {
-    return { exerciseId: c.exerciseId, ...named(c.exerciseId, c.variant), setIndex: c.setIndex, warmup: c.warmup, setNo: c.setNo, setsInExercise: c.setsInExercise, reps: c.reps, weight: c.weight, unit: snapshot.units };
+    return { exerciseId: c.exerciseId, ...named(c.exerciseId, c.variant), setIndex: c.setIndex, warmup: c.warmup, setNo: c.setNo, setsInExercise: c.setsInExercise, reps: c.reps, weight: c.weight, unit: c.unit ?? snapshot.units };
   }
   return { exerciseId: ref.exerciseId, exercise: libraryName(ref.exerciseId), setIndex: ref.setIndex, warmup: false, setNo: null, setsInExercise: null, reps: null, weight: null, unit: snapshot.units };
 }
@@ -336,7 +337,7 @@ function nextOf(snapshot: LiveSnapshot, queue: LiveSetRef[], weights: Weights = 
   const working = rest.filter((d) => !d.warmup);
   const head = working[0] ?? rest[0];
   const variant = snapshot.exercises[groupOf(snapshot, first)]?.variant ?? (snapshot.next?.exerciseId === first.exerciseId ? snapshot.next.variant : undefined);
-  return { exerciseId: first.exerciseId, ...named(first.exerciseId, variant), sets: Math.max(1, working.length), reps: head.reps, weight: head.weight, unit: snapshot.units };
+  return { exerciseId: first.exerciseId, ...named(first.exerciseId, variant), sets: Math.max(1, working.length), reps: head.reps, weight: head.weight, unit: head.unit };
 }
 
 interface View {
@@ -434,6 +435,55 @@ async function refusalNews(strapi: Core.Strapi, userId: number, grantId: number,
   return null;
 }
 
+/** mcp-live-gym.md §2a: the lift's own unit when the phone sends one (an older app sends none). */
+const ownUnitOf = (snapshot: LiveSnapshot, ref: { exerciseId: string; setIndex?: number }): 'lb' | 'kg' | undefined =>
+  snapshot.exercises.find((e) => e.exerciseId === ref.exerciseId && (ref.setIndex === undefined || e.sets.some((s) => s.setIndex === ref.setIndex)))?.unit ??
+  (snapshot.current?.exerciseId === ref.exerciseId ? snapshot.current.unit : undefined);
+
+/** "20 kilograms, that's about 44 pounds": the plain conversion as a whole number (§2a). */
+const aboutIn = (weight: number, from: 'lb' | 'kg', to: 'lb' | 'kg') => {
+  const n = Math.round(toUnit(weight, from, to));
+  return `that’s about ${n} ${unitWord(to, n)}`;
+};
+
+/**
+ * The plausibility question across units (§2a, PM): the spoken figure once with its conversion, and
+ * the plan in the lift's unit, never converted into the spoken one.
+ */
+const crossUnitAsk = (weight: number, unit: 'lb' | 'kg', planned: number, liftUnit: 'lb' | 'kg', ask: string) => {
+  const inLift = Math.round(toUnit(weight, unit, liftUnit));
+  return `You said ${num(weight)} ${unitWord(unit, weight)}, about ${inLift} ${unitWord(liftUnit, inLift)}. That’s well ${inLift >= planned ? 'above' : 'below'} the planned ${num(planned)} ${unitWord(liftUnit, planned)}. ${ask}`;
+};
+
+/**
+ * mcp-live-gym.md §2a: once the phone has applied a set spoken in another unit than its lift's, the
+ * next answer says the stored figure once ("Logged as 45 pounds."), read from the applied set in the
+ * phone's snapshot, never worked out here. Only for lifts that carry their own unit.
+ */
+async function readBackNews(strapi: Core.Strapi, grant: AccessGrant, now: Date): Promise<string | null> {
+  const view = await viewOf(strapi, grant.userId, now);
+  if (!view) return null;
+  const rows = (await strapi.db.query(LIVE_COMMAND).findMany({
+    where: { ownerId: grant.userId, grantId: grant.grantId, sessionClientId: view.row.sessionClientId, kind: 'set_done', status: 'applied', reportedAt: null },
+    select: ['id', 'exerciseId', 'setIndex', 'unit'],
+    orderBy: [{ id: 'asc' }],
+    limit: 100,
+  })) as Array<{ id: number; exerciseId: string | null; setIndex: number | null; unit: 'lb' | 'kg' | null }>;
+  const ids: number[] = [];
+  let said: string | null = null;
+  for (const r of rows) {
+    const ex = view.snapshot.exercises.find((e) => e.exerciseId === r.exerciseId && e.sets.some((s) => s.setIndex === r.setIndex));
+    if (!ex?.unit || r.unit === ex.unit) continue;
+    const set = ex.sets.find((s) => s.setIndex === r.setIndex);
+    if (!set?.done) continue;
+    ids.push(r.id);
+    said = `Logged as ${num(set.weight)} ${unitWord(ex.unit, set.weight)}.`;
+  }
+  if (ids.length === 0) return null;
+  const marked = (await strapi.db.query(LIVE_COMMAND).updateMany({ where: { id: { $in: ids }, reportedAt: null }, data: { reportedAt: now } })) as { count: number };
+  return marked.count === 0 ? null : said;
+}
+
 /** "Goblet squat to a bench, set 2 of 3: 8 at 60 pounds." */
 const currentSentence = (c: LiveCurrent) => `${Subject(spoken(c))}, ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit)}.`;
 
@@ -445,7 +495,7 @@ function answer(view: View | null, status: LiveStatus, say: string, extra: Parti
 
 /** `workout_status` (§6): what's now and what's next, from the projection. */
 async function status(strapi: Core.Strapi, grant: AccessGrant, now: Date): Promise<LiveAnswer> {
-  const news = await refusalNews(strapi, grant.userId, grant.grantId, now);
+  const news = join(await readBackNews(strapi, grant, now), await refusalNews(strapi, grant.userId, grant.grantId, now)) || null;
   const view = await viewOf(strapi, grant.userId, now);
   if (!view) return answer(null, 'no_session', join(news, SAY.noSession));
   if (view.closed) return answer(view, 'ended', join(news, SAY.ended));
@@ -639,7 +689,7 @@ async function command(
 ): Promise<LiveAnswer> {
   mustAllow(grant, 'write');
   const at = now();
-  const news = await refusalNews(strapi, grant.userId, grant.grantId, at);
+  const news = join(await readBackNews(strapi, grant, at), await refusalNews(strapi, grant.userId, grant.grantId, at)) || null;
   const out = await withLiveLock(strapi, grant.userId, async () => {
     const seen = await repeated(strapi, grant, clientId);
     const view = await viewOf(strapi, grant.userId, at);
@@ -658,9 +708,12 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
   return command(strapi, grant, input.clientId, now, async (view, at) => {
     const current = view.current;
     if (!current) return answer(view, 'all_done', allDoneSay(view));
-    const planUnit = view.snapshot.units;
+    // mcp-live-gym.md §2a: the lift's unit (its own, or the snapshot's from an older app)
+    const planUnit = current.unit;
+    const own = ownUnitOf(view.snapshot, current) !== undefined;
     const unit = input.weight === undefined ? planUnit : (input.unit ?? planUnit);
     const weight = input.weight === undefined ? (current.weight ?? 0) : input.weight;
+    const across = own && unit !== planUnit;
     const reps = input.reps;
     if (input.confirm !== true) {
       // A voice client may retry with a fresh id: the same numbers as this grant's last set, within
@@ -676,6 +729,7 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
       if (odd === 'reps_range') return answer(view, 'needs_confirmation', `${reps} ${reps === 1 ? 'rep' : 'reps'}? Tell me to log it, or say the right number.`);
       if (odd) {
         const planned = current.weight ?? 0;
+        if (across) return answer(view, 'needs_confirmation', crossUnitAsk(weight, unit, planned, planUnit, 'Log it?'));
         return answer(view, 'needs_confirmation', `${num(weight)} ${unitWord(unit, weight)}, not ${num(toUnit(planned, planUnit, unit))}? Tell me to log it, or say the right weight.`);
       }
     }
@@ -684,7 +738,8 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
     const from = input.weight === undefined && !current.warmup ? view.weights.get(current.exerciseId)?.clientId : undefined;
     await append(strapi, grant, view, input.clientId, { kind: 'set_done', expectedSet: { exerciseId: current.exerciseId, setIndex: current.setIndex }, reps, weight, unit, ...(from ? { weightOf: from } : {}) }, at);
     const after = (await viewOf(strapi, grant.userId, at)) as View;
-    return answer(after, 'saved', join(`Saved ${setPhrase(reps, weight, unit)}; ${SAY.phoneBehind}.`, afterSentence(after, current)));
+    const about = across ? `, ${aboutIn(weight, unit, planUnit)}` : '';
+    return answer(after, 'saved', join(`Saved ${setPhrase(reps, weight, unit)}${about}; ${SAY.phoneBehind}.`, afterSentence(after, current)));
   });
 }
 
@@ -874,17 +929,21 @@ async function setNextWeight(strapi: Core.Strapi, grant: AccessGrant, input: Set
     const current = view.current;
     if (!current) return answer(view, 'all_done', allDoneSay(view));
     if (current.exerciseId === 'user') return answer(view, 'on_phone', 'Change this exercise’s weight on your phone.');
-    const planUnit = view.snapshot.units;
-    const unit = input.unit ?? planUnit;
     // The working weight: the current set's when it's a working set, else the lift's first undone one
     const working = current.warmup ? view.queue.map((r) => detailOf(view.snapshot, r, view.weights)).find((d) => d.exerciseId === current.exerciseId && !d.warmup) : current;
+    // mcp-live-gym.md §2a: the lift's unit (its own, or the snapshot's from an older app)
+    const planUnit = (working ?? current).unit;
+    const unit = input.unit ?? planUnit;
+    const across = ownUnitOf(view.snapshot, { exerciseId: current.exerciseId }) !== undefined && unit !== planUnit;
     const planned = working?.weight ?? 0;
     if (input.confirm !== true && implausibleSet({ reps: 10, weight: toUnit(input.weight, unit, planUnit), plannedWeight: planned })) {
+      if (across) return answer(view, 'needs_confirmation', crossUnitAsk(input.weight, unit, planned, planUnit, 'Change it?'));
       return answer(view, 'needs_confirmation', `${num(input.weight)} ${unitWord(unit, input.weight)}, not ${num(toUnit(planned, planUnit, unit))}? Tell me to change it, or say the right weight.`);
     }
     await append(strapi, grant, view, input.clientId, { kind: 'set_weight', expectedExercise: current.exerciseId, weight: input.weight, unit }, at);
     const after = (await viewOf(strapi, grant.userId, at)) as View;
-    return answer(after, 'saved', `${Subject(spoken(current))} is now ${num(input.weight)} ${unitWord(unit, input.weight)} for the sets left; ${SAY.phoneBehind}.`);
+    const about = across ? `, ${aboutIn(input.weight, unit, planUnit)}` : '';
+    return answer(after, 'saved', `${Subject(spoken(current))} is now ${num(input.weight)} ${unitWord(unit, input.weight)}${about} for the sets left; ${SAY.phoneBehind}.`);
   });
 }
 

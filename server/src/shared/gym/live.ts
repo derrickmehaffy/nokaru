@@ -71,9 +71,13 @@ export const LiveSnapshot = z.strictObject({
       setsInExercise: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE),
       reps: Reps,
       weight: Weight,
+      /** mcp-live-gym.md §2a: the lift's own unit; its weight is in it. Absent: in `units`. */
+      unit: Unit.optional(),
     })
     .nullable(),
-  next: z.strictObject({ exerciseId: LiveExerciseId, variant: LiveVariant.optional(), sets: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE), reps: Reps, weight: Weight }).nullable(),
+  next: z
+    .strictObject({ exerciseId: LiveExerciseId, variant: LiveVariant.optional(), sets: z.int().min(1).max(LIVE_MAX_SETS_PER_EXERCISE), reps: Reps, weight: Weight, unit: Unit.optional() })
+    .nullable(),
   restEndsAt: IsoDateTime.nullable(),
   /** The remaining undone sets in the order the phone will offer them (warm-ups included). */
   queue: z.array(LiveSetRef).max(LIVE_MAX_QUEUE),
@@ -83,6 +87,12 @@ export const LiveSnapshot = z.strictObject({
         exerciseId: LiveExerciseId,
         variant: LiveVariant.optional(),
         sets: z.array(z.strictObject({ setIndex: SetIndex, warmup: z.boolean(), reps: Reps, weight: Weight, done: z.boolean() })).max(LIVE_MAX_SETS_PER_EXERCISE),
+        /**
+         * mcp-live-gym.md §2a: the lift's card unit. All its weights here, and `current` or `next` when
+         * they are this lift, are in it, unconverted. Absent: in `units`, as before. Sent only when
+         * app-config says `liveLiftUnit`.
+         */
+        unit: Unit.optional(),
         /** mcp-voice-control.md §2: an added lift, skipped today, or a kept lift this gym can't do. */
         added: z.literal(true).optional(),
         skipped: z.literal(true).optional(),
@@ -99,6 +109,22 @@ export const LiveSnapshot = z.strictObject({
    * built-in slots). Sent only by an app that saw `trainingPlans`; absent is the built-in plan.
    */
   customPlan: z.literal(true).optional(),
+}).superRefine((snap, ctx) => {
+  // mcp-live-gym.md §2a: a lift's entries never disagree on its unit
+  const unitOf = (exerciseId: string, setIndex?: number) => {
+    const ex = snap.exercises.find((e) => e.exerciseId === exerciseId && (setIndex === undefined || e.sets.some((s) => s.setIndex === setIndex)));
+    return ex?.unit;
+  };
+  const c = snap.current;
+  if (c?.unit !== undefined) {
+    const own = unitOf(c.exerciseId, c.setIndex);
+    if (own !== undefined && own !== c.unit) ctx.addIssue({ code: 'custom', path: ['current', 'unit'], message: 'current.unit differs from its lift’s unit' });
+  }
+  const n = snap.next;
+  if (n?.unit !== undefined) {
+    const own = unitOf(n.exerciseId);
+    if (own !== undefined && own !== n.unit) ctx.addIssue({ code: 'custom', path: ['next', 'unit'], message: 'next.unit differs from its lift’s unit' });
+  }
 });
 export type LiveSnapshot = z.infer<typeof LiveSnapshot>;
 
