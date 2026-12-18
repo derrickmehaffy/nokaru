@@ -5,6 +5,39 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.3] - 2026-12-18
+
+### Added
+
+- Plan library, browse templates and start a plan from one (#890)
+- Notifications section holds water and notice alerts (#888)
+- Swipe is the default gym-day layout on the cover (#885)
+- Voice logging and gps distance rows in gym settings (#880)
+- Saved plan sessions named by their day and week (#871)
+- Food memory notes, Use estimate and the signed photo note (#877)
+- Settings appearance & units and check-in & progress sub-pages (#869)
+- Food memory, the user's own numbers on new estimates (#867)
+- Rest-end notification row in gym settings (#865)
+- Live voice on custom plan sessions (#860)
+- Read the active training plan in gym and next-session tools (#849)
+- Plan lift hints follow their rep range and progression (#863)
+- My foods access and usual and food changes by claude (#861)
+- Web session in an HttpOnly cookie (#856)
+- Start follows the active training plan (#855)
+- Your plan view and switching the active training plan (#854)
+
+### Fixed
+
+- The dumbbell full-body plan's summary says twice a week (#897)
+- Plan session reviews list their own lifts (#886)
+- A photo preview drops a memory note it can't read (#893)
+- Undo says when a leftover expired or a food cap is full (#891)
+- Live add_lift counts a lift skipped by voice as present (#873)
+- Web session, every cookie value and one session read (#879)
+- Dumbbell halving at boot only; two clock-dependent tests (#870)
+- Appearance writes the profile theme and follows it on sign-in (#864)
+- Plan week buttons stay put on lighter weeks (#859)
+
 ## [1.9.2] - 2026-12-17
 
 ### Added
@@ -375,6 +408,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.3]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.8.0...v1.9.0
