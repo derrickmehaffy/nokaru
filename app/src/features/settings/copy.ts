@@ -35,7 +35,7 @@ export const settingsCopy = {
   'section.appearance': 'Appearance & units',
   // App copy, new for sign-off: Show both (preferences.md §3)
   'units.showBoth': 'Show both',
-  'units.showBoth.sub': 'Adds the other system in brackets, like 10.0 lb (4.5 kg)',
+  'units.showBoth.sub': 'Adds the other system in brackets, like 45 lb (20.4 kg)',
   'section.appearance.sub': 'Theme and units',
   'section.checkin': 'Check-in & progress',
   'section.checkin.sub': 'Progress photos, bedtime and check-in cards',

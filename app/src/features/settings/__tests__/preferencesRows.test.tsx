@@ -84,7 +84,7 @@ describe('with synced preferences', () => {
   it('Show both sits under Units and switches', async () => {
     setProfile({ ...PROFILE });
     await render(wrap(<UnitsSetting />));
-    expect(screen.getByTestId('settings-show-both').props.accessibilityLabel).toBe('Show both, Adds the other system in brackets, like 10.0 lb (4.5 kg)');
+    expect(screen.getByTestId('settings-show-both').props.accessibilityLabel).toBe('Show both, Adds the other system in brackets, like 45 lb (20.4 kg)');
     expect(checked('settings-show-both')).toBe(false);
     await fireEvent.press(screen.getByTestId('settings-show-both'));
     expect(checked('settings-show-both')).toBe(true);
