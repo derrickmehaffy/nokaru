@@ -21,6 +21,16 @@ export const settingsCopy = {
   'settings.protein.save': 'Save',
   'settings.protein.auto': "Use Nokaru's target",
   'settings.protein.saved': 'Protein target saved: {n} g.',
+  // App copy, new for sign-off (settings audit 2026-12-17, D and E): Settings › Gym
+  'gym.voice': 'Voice logging',
+  'gym.voice.on': 'On with {app}',
+  // A gym connector that's closing (QA 2 on #880)
+  'gym.voice.until': 'On with {app} until {date}',
+  'gym.voice.off': 'Off · give a connected app Gym write in Claude access',
+  'gym.voice.unknown': 'See Claude access',
+  'gym.activities': 'GPS distance',
+  'gym.activities.sub': 'Remembered for each kind of workout',
+  'gym.activities.firstTime': 'Turn it on from Move the first time, so Android can ask for your location.',
   // App copy, new for sign-off (settings audit 2026-12-17, §5): the new sub-pages
   'section.appearance': 'Appearance & units',
   'section.appearance.sub': 'Theme and units',
@@ -36,4 +46,12 @@ export const settingsCopy = {
   'checkin.bedtime.none': 'Not set',
   'checkin.bedtime.clear': 'Remove the bedtime',
   'checkin.cards': 'In your check-in',
+  // App copy, new for sign-off (settings audit 2026-12-17, H and J): Reminders becomes Notifications
+  'section.notifications': 'Notifications',
+  'section.notifications.sub': 'Reminders and important notices',
+  'notifications.notices': 'Important notices',
+  'water.reminder.on': 'On',
+  'water.reminder.off': 'Off',
+  'water.reminder.where': 'Change it in Settings › Notifications',
+  'notices.where': 'Alerts for these are in Settings › Notifications',
 } as const;

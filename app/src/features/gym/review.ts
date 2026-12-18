@@ -147,7 +147,7 @@ export function sessionMinutes(startedAt: string, endedAt: string | null): numbe
 }
 
 export function buildReview(
-  row: Pick<WorkoutSessionRow, 'clientId' | 'localDate' | 'sequenceNo' | 'startedAt' | 'endedAt' | 'sets' | 'cardio'> & Partial<Pick<WorkoutSessionRow, 'effort' | 'repeatOf' | 'routineId'>>,
+  row: Pick<WorkoutSessionRow, 'clientId' | 'localDate' | 'sequenceNo' | 'startedAt' | 'endedAt' | 'sets' | 'cardio'> & Partial<Pick<WorkoutSessionRow, 'effort' | 'repeatOf' | 'routineId' | 'planId'>>,
 ): SessionReview {
   const sets = row.sets ?? [];
   const cardio = row.cardio ?? [];
@@ -168,10 +168,18 @@ export function buildReview(
   let setsTotal = 0;
   let warmupsDone = 0;
   const known = new Set<string>(SLOTS);
+  const saved = [...new Set(sets.map((s) => s.exerciseId))];
   // Program order, then any slot this app doesn't know (a newer library), in saved order.
-  const all = [...SLOTS, ...[...new Set(sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))] as SlotId[];
-  // A repeat (gym-repeats.md) copies only the lifts it repeats: the plan's other slots weren't skipped
-  const slots = sessionKind(row) === 'repeat' ? all.filter((slot) => sets.some((s) => s.exerciseId === slot)) : all;
+  const all = [...SLOTS, ...saved.filter((id) => !known.has(id))] as SlotId[];
+  const slots: SlotId[] =
+    (row.planId ?? null) !== null
+      ? // A custom plan's session (training-plans.md §5) lists its own lifts, never the built-in six:
+        // the save writes them in plan-day order (draft.ts toSessionInput), so saved order is plan order
+        (saved as SlotId[])
+      : // A repeat (gym-repeats.md) copies only the lifts it repeats: the plan's other slots weren't skipped
+        sessionKind(row) === 'repeat'
+        ? all.filter((slot) => sets.some((s) => s.exerciseId === slot))
+        : all;
   if (!walkOnly) {
     for (const slot of slots) {
       const mine = sets.filter((s) => s.exerciseId === slot).sort((a, b) => a.setIndex - b.setIndex);

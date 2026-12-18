@@ -7,7 +7,7 @@
  * when the server announces `receiptPhoto: true`.
  */
 import { localDateOf, MealItem } from '@nokaru/shared';
-import { echoMemory } from './previewMemory';
+import { echoMemory, withoutUnreadableNotes } from './previewMemory';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
@@ -81,7 +81,8 @@ function receiptForm(note: string, jpeg: Uint8Array): FormData {
 export async function readReceiptPhoto(jpeg: Uint8Array, note: string, signal?: AbortSignal): Promise<ReceiptReadResult> {
   try {
     const raw = await apiFetch('/api/estimate/photo', { method: 'POST', body: receiptForm(note, jpeg), signal, timeoutMs: LABEL_READ_TIMEOUT_MS });
-    const parsed = ReceiptResponse.safeParse(raw);
+    // A note this build can't read is dropped, never the estimate (previewMemory.ts)
+    const parsed = ReceiptResponse.safeParse(withoutUnreadableNotes(raw));
     if (!parsed.success) return { ok: false, message: mealPhotoMessage(null) };
     const est = parsed.data.data;
     // Not a receipt: `{ kind: "unknown", wanted: "receipt" }`. Any other kind reads the same here
