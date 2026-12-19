@@ -49,6 +49,9 @@ const UNIT_WORDS: Record<string, [string, string]> = {
   'fl oz': ['fluid ounce', 'fluid ounces'],
   ml: ['milliliter', 'milliliters'],
   L: ['liter', 'liters'],
+  // Cardio (QA 2 on #929): never "bpm" or "min" read aloud
+  bpm: ['beat per minute', 'beats per minute'],
+  min: ['minute', 'minutes'],
   mi: ['mile', 'miles'],
   km: ['kilometer', 'kilometers'],
 };
@@ -64,7 +67,7 @@ const spokenFigure = (n: string): string => (n.includes('.') ? n.replace(/\.?0+$
 export const spokenText = (text: string): string =>
   text
     .replace(/ \(([^()]+)\)/g, ', $1')
-    .replace(/([−-]?[\d,]+(?:\.\d+)?) (fl oz|lb|kg|cm|ml|L|mi|km)(?![A-Za-z])/g, (_m, n: string, u: string) => {
+    .replace(/([−-]?[\d,]+(?:\.\d+)?) (fl oz|lb|kg|cm|ml|L|mi|km|bpm|min)(?![A-Za-z])/g, (_m, n: string, u: string) => {
       const f = spokenFigure(n);
       const [one, many] = UNIT_WORDS[u]!;
       return `${f} ${f.replace(/^[−-]/, '') === '1' ? one : many}`;

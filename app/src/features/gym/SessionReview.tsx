@@ -44,6 +44,7 @@ import { SessionMusclesCard } from './SessionMuscles';
 import { StaleEditCard } from './StaleEditCard';
 import { GymButton } from './ui';
 import { bestSetOf, SharePbButton, SharePbSheet } from '@/features/share/SharePb';
+import { spokenText } from '@/units/display';
 
 /**
  * The gym session review: shown after Finish, and from a gym day in History. Built from the saved
@@ -185,12 +186,14 @@ function Item({ item, n, pb, next, onSharePb }: { item: ReviewItem; n: number; p
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={[label, { color: t.text }]}>{item.name}</Text>
           {item.enrichment && hasNumbers(item.enrichment) ? (
-            <Text testID={`review-cardio-hr-${item.cardio}`} style={[caption, { color: t.muted }]}>
+            <Text testID={`review-cardio-hr-${item.cardio}`} accessibilityLabel={spokenText(cardioNumbers(item.enrichment, ', '))} style={[caption, { color: t.muted }]}>
               {cardioNumbers(item.enrichment)}
             </Text>
           ) : null}
         </View>
-        <Text style={[label, { color: t.text, fontFamily: fonts.numeral600 }]}>{rfmt('cardio.minutes', { min: item.minutes })}</Text>
+        <Text accessibilityLabel={spokenText(rfmt('cardio.minutes', { min: item.minutes }))} style={[label, { color: t.text, fontFamily: fonts.numeral600 }]}>
+          {rfmt('cardio.minutes', { min: item.minutes })}
+        </Text>
       </View>
     );
   }
@@ -337,12 +340,12 @@ function localEnrichment(e: SharedEnrichment): ActivityEnrichment {
 }
 
 /** A cardio block's numbers: "Avg 131 bpm · max 150 · 96 kcal". */
-function cardioNumbers(e: SharedEnrichment): string {
+function cardioNumbers(e: SharedEnrichment, sep = ' · '): string {
   const parts: string[] = [];
   if (e.avgHr != null) parts.push(activityCopy.avgHr(e.avgHr));
   if (e.maxHr != null) parts.push(activityCopy.maxHr(e.maxHr));
   if (e.activeKcal != null) parts.push(activityCopy.kcal(Math.round(e.activeKcal)));
   else if (e.totalKcal != null) parts.push(activityCopy.totalKcal(Math.round(e.totalKcal)));
-  return parts.join(' · ');
+  return parts.join(sep);
 }
 
