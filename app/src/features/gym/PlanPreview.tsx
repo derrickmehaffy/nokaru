@@ -42,6 +42,7 @@ import { draftOpen, estimateMinutes, previewPlan, previewRows, type PreviewRow }
 import { lastLine } from './progress';
 import { isCleared, useReadiness } from './readiness';
 import { GYM_TARGET, GymButton, Muted } from './ui';
+import { spokenText } from '@/units/display';
 
 /** The list pane at 600 dp and up (the gym day's LIST_PANE_DP). */
 const LIST_PANE = 300;
@@ -131,7 +132,9 @@ export function PlanPreview({ db, onStart, onBack, onUnavailable, onAddGym }: Pl
   const warmupSets = warmupSetsLine(draft);
   const list = (
     <>
-      <Muted testID="plan-header-sub">{sub}</Muted>
+      <Muted testID="plan-header-sub" accessibilityLabel={spokenText(sub)}>
+        {sub}
+      </Muted>
       <GymChip testID="plan-gym-chip" text={chipText} onPress={() => setPicker(true)} onAnchor={setAnchor} />
       <PlainRow
         testID="plan-warmup"
