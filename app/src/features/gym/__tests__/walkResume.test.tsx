@@ -413,7 +413,7 @@ describe('Move: the walk in progress', () => {
     strength(12);
     await renderMove();
     expect(screen.queryByTestId('move-walk-resume')).toBeNull();
-    expect(label('move-bonus')).toBe('Optional: incline walk · ~25 minutes');
+    expect(label('move-bonus')).toBe('Optional: incline walk · about 25 minutes');
   });
 });
 

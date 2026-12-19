@@ -36,7 +36,7 @@ export const healthCopy = {
   'health.recovery.title': 'Recovery hint',
   'health.recovery.why': 'On gym days, a quiet line when your overnight heart rate is above your usual or your HRV is below it. Read from Health Connect when the app is open; it stays on this phone.',
   'health.recovery.learning': 'Learning your usual: {n} of 14 nights.',
-  'health.recovery.noData': 'No resting heart rate or HRV from your apps yet. The hint starts when one arrives.',
+  'health.recovery.noData': "No resting heart rate or HRV from your apps yet. Samsung Health doesn't share them with Health Connect; a Zepp, Garmin, WHOOP or Oura app can. The hint starts when one arrives.",
   'health.recovery.ready': 'Comparing each night with your usual from {app}.',
   'health.recovery.denied': "Nokaru can't read your resting heart rate or HRV yet. Allow either one in Health Connect.",
   'health.recovery.revoked': 'Resting heart rate and HRV access were turned off in Health Connect, so the recovery hint is off.',
