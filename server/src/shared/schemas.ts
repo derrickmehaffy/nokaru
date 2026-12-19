@@ -491,16 +491,13 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
 
-/** No day tag is dated before this (day-tags.md §2). */
-export const DAY_TAG_EARLIEST = '2010-01-01';
-
 /**
  * A synced day tag (day-tags.md §2): a preset key on a date, never free text. `period` is not a
  * key here: it never leaves the phone (§1).
  */
 export const DayTagInput = z.object({
   clientId: ClientId,
-  localDate: LocalDate.refine((d) => d >= DAY_TAG_EARLIEST, 'Too early'),
+  localDate: LocalDate,
   tag: z.enum(SYNCED_DAY_TAGS),
 });
 export type DayTagInput = z.infer<typeof DayTagInput>;

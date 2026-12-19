@@ -49,13 +49,12 @@ describe('day tags (day-tags.md §1, §3)', () => {
     expect(Object.keys(WATER_SHIFT_TAGS).sort()).toEqual(['creatine', 'newMedicine', 'period', 'saltyMeal', 'travel']);
   });
 
-  it('DayTagInput takes a synced key only: period, a free-text tag and an early date are refused', () => {
+  it('DayTagInput takes a synced key only: period and a free-text tag are refused', () => {
     const ok = { clientId: '0b8f3c1e-6a2d-4c3b-9f1e-2d5a7b9c0e11', localDate: '2026-12-01' };
     expect(DayTagInput.safeParse({ ...ok, tag: 'creatine' }).success).toBe(true);
     expect(DayTagInput.safeParse({ ...ok, tag: 'newMedicine' }).success).toBe(true);
     expect(DayTagInput.safeParse({ ...ok, tag: 'period' }).success).toBe(false);
     expect(DayTagInput.safeParse({ ...ok, tag: 'Creatine' }).success).toBe(false);
-    expect(DayTagInput.safeParse({ ...ok, tag: 'creatine', localDate: '2009-12-31' }).success).toBe(false);
     // Unknown keys are dropped, as on every per-user type (sync.md): a note never reaches the row
     expect(DayTagInput.parse({ ...ok, tag: 'travel', note: 'x' })).toEqual({ ...ok, tag: 'travel' });
   });
