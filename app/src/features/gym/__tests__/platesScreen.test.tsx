@@ -19,6 +19,7 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { createGym } from '@/features/gyms/data';
+import { resetShowBothCache, SHOW_BOTH_KEY } from '@/features/preferences/prefs';
 import { gyms } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -198,6 +199,21 @@ describe('the real tap path', () => {
     expect(screen.queryByText(/Lightest/)).toBeNull();
     await fireEvent.press(screen.getByText('Use 90'));
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('90');
+  });
+
+  it('Show both: "For" gives the other unit after the plates\' own, in words for TalkBack (preferences.md §3)', async () => {
+    Storage.setItemSync(SHOW_BOTH_KEY, '1');
+    resetShowBothCache();
+    try {
+      await openGymDay();
+      await setWeight('61.5');
+      await fireEvent.press(screen.getByTestId('plates-leg-press'));
+      expect(textOf(screen.getByTestId('plates-for'))).toBe('For 61.5 lb (27.9 kg)');
+      expect(screen.getByTestId('plates-for').props.accessibilityLabel).toBe('For 61.5 pounds, 27.9 kilograms');
+    } finally {
+      Storage.removeItemSync(SHOW_BOTH_KEY);
+      resetShowBothCache();
+    }
   });
 });
 
