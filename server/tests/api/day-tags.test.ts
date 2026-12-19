@@ -5,12 +5,13 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { AREA_TABLE, HEALTH_AREAS, NOT_IN_LEGACY, effectiveAreas, legacyAreas, planAreaChange, startingLevels } from '../../src/lib/mcp-areas';
+import { AREA_TABLE, DAY_TAG_WRITES_LIVE, HEALTH_AREAS, areaTableOn, NOT_IN_LEGACY, effectiveAreas, legacyAreas, planAreaChange, startingLevels } from '../../src/lib/mcp-areas';
 import { offRead, offWrite } from '../../src/lib/mcp-tool-areas';
 import { localDateOf } from '../../src/shared/dates';
 import { DayTag } from '../../src/shared/schemas';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
+import { dayTagWrites } from '../helpers/day-tag-writes';
 import { callTool, errorOf, issueGrant, listTools, okOf, q, seedUser, shift, type McpUser } from '../helpers/mcp';
 
 const UID = 'api::day-tag.day-tag';
@@ -94,11 +95,12 @@ describe('the day-tags type (§2)', () => {
 });
 
 describe('the two areas (§4)', () => {
-  it('day_tags is writable and not health; sensitive_tags is a read-only health area; neither is legacy', () => {
-    expect(AREA_TABLE.find((r) => r.id === 'day_tags')).toMatchObject({ health: false, label: 'Day tags' });
+  afterEach(() => dayTagWrites(false));
+
+  it('both are health areas; sensitive_tags is read only; neither is legacy', () => {
+    expect(AREA_TABLE.find((r) => r.id === 'day_tags')).toMatchObject({ health: true, label: 'Day tags' });
     expect(AREA_TABLE.find((r) => r.id === 'sensitive_tags')).toMatchObject({ health: true, writeLine: null });
-    expect(HEALTH_AREAS).toContain('sensitive_tags');
-    expect(HEALTH_AREAS).not.toContain('day_tags');
+    expect(HEALTH_AREAS).toEqual(expect.arrayContaining(['day_tags', 'sensitive_tags']));
     expect(NOT_IN_LEGACY).toEqual(expect.arrayContaining(['day_tags', 'sensitive_tags']));
     const legacy = legacyAreas(true);
     expect(legacy.day_tags).toBeUndefined();
@@ -107,24 +109,38 @@ describe('the two areas (§4)', () => {
     expect(effectiveAreas({ day_tags: 'write' }, false, 'gym').day_tags).toBeUndefined();
   });
 
-  it('a new connection reads day_tags and not sensitive_tags; presets never raise sensitive_tags; it never takes write', () => {
-    expect(startingLevels()).toMatchObject({ day_tags: 'read', sensitive_tags: 'none' });
+  it('a new connection has neither; presets never raise either; sensitive_tags never takes write', () => {
+    dayTagWrites(true);
+    expect(startingLevels()).toMatchObject({ day_tags: 'none', sensitive_tags: 'none' });
     for (const preset of ['read_only', 'read_write_all'] as const) {
       const plan = planAreaChange({ current: {}, requested: {}, preset });
-      expect(plan.ok && plan.next.sensitive_tags).toBe('none');
+      expect(plan.ok && [plan.next.day_tags, plan.next.sensitive_tags]).toEqual(['none', 'none']);
     }
-    const all = planAreaChange({ current: {}, requested: {}, preset: 'read_write_all' });
-    expect(all.ok && all.next.day_tags).toBe('write');
     expect(planAreaChange({ current: {}, requested: { sensitive_tags: 'write' } })).toEqual({ ok: false, code: 'invalid_areas' });
-    const own = planAreaChange({ current: {}, requested: { sensitive_tags: 'read' } });
-    expect(own.ok && own.next.sensitive_tags).toBe('read');
+    for (const [area, level] of [['sensitive_tags', 'read'], ['day_tags', 'write']] as const) {
+      const own = planAreaChange({ current: {}, requested: { [area]: level } });
+      expect(own.ok && own.next[area]).toBe(level);
+    }
+  });
+
+  it('condition 5: with writes off (the shipped default) day_tags tops out at read everywhere', () => {
+    expect(planAreaChange({ current: {}, requested: { day_tags: 'write' } })).toEqual({ ok: false, code: 'invalid_areas' });
+    expect(effectiveAreas({ day_tags: 'write' }, false).day_tags).toBe('read');
+    expect(areaTableOn('main').find((r) => r.id === 'day_tags')).toMatchObject({ highest: 'read', writeLine: null });
+    dayTagWrites(true);
+    expect(areaTableOn('main').find((r) => r.id === 'day_tags')).toMatchObject({ highest: 'write', writeLine: expect.any(String) });
   });
 });
 
 describe('the connector', () => {
   let u: McpUser;
   const date = () => today();
+  afterEach(() => dayTagWrites(true));
+  afterAll(() => dayTagWrites(false));
   beforeAll(async () => {
+    // Condition 5: off in the shipped code; these tests switch it on (both module copies)
+    expect(DAY_TAG_WRITES_LIVE).toBe(false);
+    dayTagWrites(true);
     u = await seedUser('Tag Uma');
     for (const tag of ['travel', 'newMedicine', 'alcohol', 'shortNight']) await q(UID).create({ data: { owner: u.id, clientId: randomUUID(), localDate: date(), tag } });
     // A tombstone never shows
@@ -155,13 +171,41 @@ describe('the connector', () => {
     expect(okOf(await callTool(raw, 'get_today', {}))).not.toHaveProperty('dayTags');
   });
 
-  it.each(['newMedicine', 'alcohol', 'period', 'Travel'])('tag_day and untag_day refuse %s as a bad argument; nothing is written', async (tag) => {
-    const { raw } = await issueGrant(u, { day_tags: 'write', sensitive_tags: 'read' });
-    const before = await q(UID).count({ where: { owner: { id: u.id } } });
-    expect(errorOf(await callTool(raw, 'tag_day', { clientId: randomUUID(), tag }))).toMatch(/tag/i);
-    expect(errorOf(await callTool(raw, 'untag_day', { tag, localDate: date() }))).toMatch(/tag/i);
-    expect(await q(UID).count({ where: { owner: { id: u.id } } })).toBe(before);
-    expect(await q(UID).count({ where: { owner: { id: u.id }, tag, deletedAt: null } })).toBe(tag === 'newMedicine' || tag === 'alcohol' ? 1 : 0);
+  const COMBOS = (['none', 'read', 'write'] as const).flatMap((d) => (['none', 'read'] as const).map((s) => ({ day_tags: d, sensitive_tags: s })));
+  it.each(['newMedicine', 'alcohol', 'period', 'Travel'])('condition 2: under every grant combination, Claude never adds, removes or changes %s', async (tag) => {
+    const snapshot = async () => JSON.stringify(await q(UID).findMany({ where: { owner: { id: u.id } }, select: ['documentId', 'tag', 'localDate', 'deletedAt', 'lastEditedBy', 'updatedAt'], orderBy: { id: 'asc' } }));
+    const before = await snapshot();
+    for (const areas of COMBOS) {
+      const { raw } = await issueGrant(u, areas);
+      for (const answer of [await callTool(raw, 'tag_day', { clientId: randomUUID(), tag }), await callTool(raw, 'untag_day', { tag, localDate: date() })]) {
+        expect(answer.error ?? answer.result?.isError).toBeTruthy();
+      }
+    }
+    expect(await snapshot()).toBe(before);
+    expect(await q(CHANGE).count({ where: { owner: { id: u.id } } })).toBe(0);
+  });
+
+  it('condition 5: with writes off, both writes are area_off even on a stored write grant', async () => {
+    dayTagWrites(false);
+    const { raw } = await issueGrant(u, { day_tags: 'write' });
+    expect(errorOf(await callTool(raw, 'tag_day', { clientId: randomUUID(), tag: 'sore' }))).toBe(offWrite('day_tags'));
+    expect(errorOf(await callTool(raw, 'untag_day', { tag: 'travel', localDate: date() }))).toBe(offWrite('day_tags'));
+    expect(await q(UID).count({ where: { owner: { id: u.id }, tag: 'travel', deletedAt: null } })).toBe(1);
+  });
+
+  it('condition 3: tag writes count toward the daily write limit', async () => {
+    const w = await seedUser('Tag Capa');
+    const { raw } = await issueGrant(w, { day_tags: 'write' });
+    const caps = getStrapi().config.get('plugin::end-users-mcp.writeCaps');
+    getStrapi().config.set('plugin::end-users-mcp.writeCaps', { perGrantPerDay: 2, perUserPerDay: 100 });
+    try {
+      okOf(await callTool(raw, 'tag_day', { clientId: randomUUID(), tag: 'sore' }));
+      okOf(await callTool(raw, 'untag_day', { tag: 'sore', localDate: today() }));
+      expect(errorOf(await callTool(raw, 'tag_day', { clientId: randomUUID(), tag: 'travel' }))).toMatch(/daily limit/);
+    } finally {
+      getStrapi().config.set('plugin::end-users-mcp.writeCaps', caps);
+    }
+    expect(await q(UID).count({ where: { owner: { id: w.id }, deletedAt: null } })).toBe(0);
   });
 
   it('day_tags at read: both writes are area_off and write nothing', async () => {
@@ -192,13 +236,17 @@ describe('the connector', () => {
 
   it("untag_day: a tombstone marked as Claude's; absent when there's none; both undo from the app", async () => {
     const w = await seedUser('Tag Vera');
-    const { raw } = await issueGrant(w, { day_tags: 'write' });
+    const { raw, grantId } = await issueGrant(w, { day_tags: 'write' });
     const yesterday = shift(today(), -1);
     const own = await q(UID).create({ data: { owner: w.id, clientId: randomUUID(), localDate: yesterday, tag: 'lateMeal' } });
     const removed = okOf(await callTool(raw, 'untag_day', { tag: 'lateMeal', localDate: yesterday }));
     expect(removed).toEqual({ date: yesterday, tag: 'lateMeal', status: 'removed' });
     expect(await q(UID).findOne({ where: { id: own.id } })).toMatchObject({ deletedAt: expect.anything(), lastEditedBy: 'mcp' });
     expect(okOf(await callTool(raw, 'untag_day', { tag: 'lateMeal', localDate: yesterday }))).toEqual({ date: yesterday, tag: 'lateMeal', status: 'absent' });
+    // Condition 4: the change snapshot holds the tombstone and markers only, and audit rows ids only
+    const change = await q(CHANGE).findOne({ where: { grantId, tool: 'untag_day' } });
+    expect(Object.keys(change.snapshot).sort()).toEqual(['byClient', 'deletedAt', 'lastEditedBy']);
+    expect(JSON.stringify(await q('plugin::end-users-mcp.mcp-audit').findMany({ where: { grantId } }))).not.toContain('lateMeal');
 
     // Listed only with include=day_tags (older apps parse only the entry types)
     const plain = await request().get('/api/me/claude-changes').set(as(w.token));
