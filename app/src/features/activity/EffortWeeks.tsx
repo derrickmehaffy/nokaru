@@ -19,6 +19,7 @@ import { caption, fonts, label } from '@/theme/type';
 import { ChartFrame, type ChartRow } from '@/ui/ChartFrame';
 import { effortCopy, effortWeeks, lastWeekVsUsual, mondayOf, type EffortWeek, type SessionKind } from './effort';
 import { effortSessions } from './effortData';
+import { spokenText } from '@/units/display';
 
 const BAR_HEIGHT = 96;
 const KINDS: readonly SessionKind[] = ['strength', 'cardio', 'easy'];
@@ -53,7 +54,7 @@ export function EffortWeeks({ db, today }: { db: Db; today: string }) {
   const vs = lastWeekVsUsual(weeks);
 
   const summary = vs ? effortCopy[vs] : EFFORT_SUMMARY_NO_COMPARISON;
-  const rows: ChartRow[] = weeks.map((w) => ({ key: w.weekOf, label: `Week of ${shortDate(w.weekOf)}`, value: weekValue(w) }));
+  const rows: ChartRow[] = weeks.map((w) => ({ key: w.weekOf, label: `Week of ${shortDate(w.weekOf)}`, value: weekValue(w), spoken: spokenText(weekValue(w)) }));
 
   // In the shared ChartFrame (accessible-charts.md): the bars are one image whose label is the
   // summary; each week's numbers are under "Show as list". The legend names the colours, and the
