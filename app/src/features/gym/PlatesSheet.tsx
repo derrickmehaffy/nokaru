@@ -20,8 +20,6 @@ import { copy, fmt } from './copy';
 import { formatWeight, spokenUnit, spokenWeight } from './plan';
 import { diffText, loadLine, loadLineSpoken, platesPerSide, type PlateSetup } from './plates';
 import { GymButton, Muted } from './ui';
-import { useUnitPrefs } from '@/units/display';
-import { liftSpoken, liftText } from '@/units/lift';
 
 export interface PlatesSheetProps {
   /** The exercise shown (a swap's name when swapped). */
@@ -40,9 +38,6 @@ export interface PlatesSheetProps {
 export function PlatesSheet({ machine, total, setup, onClose, onUse, onEditPlates, returnFocusRef }: PlatesSheetProps) {
   const { t } = useTheme();
   const { base, available, unit } = setup;
-  // The plates' own unit first; the other only with Show both (preferences.md §3: plates and equipment)
-  const { showBoth } = useUnitPrefs();
-  const forOpts = { storedFirst: true, prefs: { units: unit === 'lb' ? ('imperial' as const) : ('metric' as const), showBoth } };
   const r = platesPerSide({ total, base, available });
   const sizes = [...new Set(r.perSide)].sort((a, b) => b - a);
   const diff = diffText(r.loadable, total);
@@ -83,8 +78,8 @@ export function PlatesSheet({ machine, total, setup, onClose, onUse, onEditPlate
         </View>
       ) : (
         <View testID="plates-sheet" style={{ gap: 12 }}>
-          <Muted testID="plates-for" accessibilityLabel={fmt('plates.for', { weight: liftSpoken(total, unit, forOpts) })}>
-            {fmt('plates.for', { weight: liftText(total, unit, forOpts) })}
+          <Muted testID="plates-for" accessibilityLabel={fmt('plates.for', { weight: formatWeight(total), unit: spokenUnit(unit, total) })}>
+            {fmt('plates.for', { weight: formatWeight(total), unit })}
           </Muted>
           <Text testID="plates-load" accessibilityLabel={loadLineSpoken(r, base, unit)} style={[headline, { color: t.text }]}>
             {loadLine(r, base)}

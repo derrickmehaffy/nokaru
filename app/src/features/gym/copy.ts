@@ -613,7 +613,7 @@ export const copy = {
   'plates.button.a11y': 'Plates for {machine}',
   'plates.button.a11y.hint': 'Shows what to load on each side',
   'plates.title': 'Plates for {machine}',
-  'plates.for': 'For {weight}',
+  'plates.for': 'For {weight} {unit}',
   'plates.sled': 'Sled {base} + {plates} per side',
   'plates.only': 'Plates only: {plates} per side',
   'plates.justSled': 'Just the sled: {base}',
