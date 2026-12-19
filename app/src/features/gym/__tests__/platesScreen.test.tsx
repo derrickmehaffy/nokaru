@@ -206,10 +206,10 @@ describe('the real tap path', () => {
     resetShowBothCache();
     try {
       await openGymDay();
-      await setWeight('192.5');
+      await setWeight('61.5');
       await fireEvent.press(screen.getByTestId('plates-leg-press'));
-      expect(textOf(screen.getByTestId('plates-for'))).toBe('For 192.5 lb (87.3 kg)');
-      expect(screen.getByTestId('plates-for').props.accessibilityLabel).toBe('For 192.5 pounds, 87.3 kilograms');
+      expect(textOf(screen.getByTestId('plates-for'))).toBe('For 61.5 lb (27.9 kg)');
+      expect(screen.getByTestId('plates-for').props.accessibilityLabel).toBe('For 61.5 pounds, 27.9 kilograms');
     } finally {
       Storage.removeItemSync(SHOW_BOTH_KEY);
       resetShowBothCache();
