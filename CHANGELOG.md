@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Your units, everywhere: body weight, measurements, water, distances and gym lift weights follow your chosen system, and a new "Show both" setting adds the other unit alongside (#896, #904, #906, #926)
 - Your preferences (units, Show both, gym-day layout and more) are saved to your account, so they follow you to a new phone (#894, #895)
-- Settings has a steps target and a time zone row, with search that finds zones by city or current name (#898)
+- Settings has a steps target and a time zone row (#898)
 - Share a month in review or a personal best as an image, without body weight or meals in it (#910, #923)
 - Heart-rate zones after a cardio workout, when your watch recorded heart rate often enough (#929)
 - 20 training plan templates with move-up rules, and 11 more lifts to choose from (#901, #902)
@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Screen readers say "beats per minute", "minutes" and weights in words instead of reading out abbreviations and brackets (#917, #926, #930)
+- Screen readers read cardio screens and weights in words ("beats per minute", "20 pounds") instead of reading out abbreviations and brackets (#917, #926, #930)
 - One bad saved time in your preferences no longer drops your other preferences (#922)
 - Time zone search works on the phone and finds zones by their current names (#916, #921)
 - Food memory note dates use your own time zone (#892)
