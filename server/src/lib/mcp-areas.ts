@@ -46,6 +46,10 @@ export const AREAS = {
   // Recipes (owner decision on #575, mcp-recipes.md): the user's own recipes and the shared library.
   // Write (mcp-recipes.md §4): create, update and delete the user's own recipes, never the library
   recipes: 'write',
+  // day-tags.md §4: the neutral day tags (travel, a short night…): tag and untag a day
+  day_tags: 'write',
+  // day-tags.md §4: the sensitive day tags (new medicine, alcohol): health, read only (Security on #572)
+  sensitive_tags: 'read',
 } as const satisfies Record<string, Level>;
 export type Area = keyof typeof AREAS;
 
@@ -65,7 +69,7 @@ export const connectorOf = (value: unknown): Connector => (value === 'gym' ? 'gy
 export const highestOn = (connector: Connector, area: Area): Level | null => CONNECTOR_AREAS[connector][area] ?? null;
 
 /** Health-sensitive areas: `none` by default and never in a preset (mcp-one-connector.md §3). */
-export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body'];
+export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body', 'sensitive_tags'];
 
 /**
  * The area of every per-user type. A type with no entry is `none` for every grant (an unmapped type
@@ -98,6 +102,9 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   [LIVE_SESSION]: 'gym',
   [LIVE_COMMAND]: 'gym',
   [LIVE_START]: 'gym',
+  // day-tags.md §4: readable with day_tags **or** sensitive_tags; lib/owned.ts filters each row's
+  // key to the areas the grant reads (readableDayTags)
+  'api::day-tag.day-tag': 'day_tags',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
@@ -120,7 +127,7 @@ const isLevel = (value: unknown): value is Level => typeof value === 'string' &&
  * foods (security, on #273), body measurements (body-measurements.md §3), and recipes (security on
  * #598: find_recipes).
  */
-export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body', 'recipes'];
+export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags'];
 
 /**
  * The legacy grant (from before areas, or consented on the read-only screen): every non-health
@@ -310,6 +317,8 @@ export const AREA_TABLE: ReadonlyArray<{ id: Area; label: string; readLine: stri
   { id: 'water', label: 'Water', readLine: 'See your water log and goal.', writeLine: 'Log water for you.', health: false },
   { id: 'targets', label: 'Targets and settings', readLine: 'See your targets, units and time zone.', writeLine: null, health: false },
   { id: 'recipes', label: 'Recipes', readLine: 'See your own recipes and the recipe library.', writeLine: 'Create, change and delete your own recipes.', health: false },
+  // day-tags.md §4: the neutral tags; the sensitive ones are their own health row below
+  { id: 'day_tags', label: 'Day tags', readLine: 'See your day tags, like travel or a short night.', writeLine: 'Tag or untag a day for you (not medicine or alcohol).', health: false },
   // mcp-food-tools.md §1: opt-in, listed only with `?include=foods`
   { id: 'foods', label: 'My foods', readLine: 'See your My foods.', writeLine: 'Add, change and delete your My foods, and log one as a meal.', health: false },
   {
@@ -319,6 +328,7 @@ export const AREA_TABLE: ReadonlyArray<{ id: Area; label: string; readLine: stri
     writeLine: null,
     health: true,
   },
+  { id: 'sensitive_tags', label: 'Medicine and alcohol tags', readLine: 'See your New medicine and Alcohol day tags.', writeLine: null, health: true },
   { id: 'hurt_reports', label: '“Something hurt” notes', readLine: 'See whether something hurt during a workout, where, and your short note.', writeLine: null, health: true },
 ];
 
