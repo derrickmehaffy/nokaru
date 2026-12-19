@@ -9,33 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Gym lift weights follow the user's system and Show both (#926)
-- The live snapshot names each lift's unit (#928)
-- Heart-rate bands after a cardio workout (#929)
-- Live gym speaks each lift in its own unit (#920)
-- Share a personal best as an image (#923)
-- Water, activity distance and the profile follow Show both (#906)
-- Share a month in review as an image (#910)
-- 11 lifts and 6 equipment families for the plan tree (#902)
-- The training plan tree, 20 templates with move-up rules (#901)
-- Body weight and body measurements follow Show both (#904)
-- Synced preferences on the profile, merged by key (#894)
-- Check-in says logging most meals roughly matters most (#907)
-- Welcome back after a gap and check-in rebuild wording (#903)
-- One units module for every measure shown (#896)
-- Steps target and time zone rows in settings (#898)
-- Usuals and My foods on the connector (#887)
-- Synced preferences, one gym-day layout row and show both (#895)
+- Your units, everywhere: body weight, measurements, water, distances and gym lift weights follow your chosen system, and a new "Show both" setting adds the other unit alongside (#896, #904, #906, #926)
+- Your preferences (units, Show both, gym-day layout and more) are saved to your account, so they follow you to a new phone (#894, #895)
+- Settings has a steps target and a time zone row, with search that finds zones by city or current name (#898)
+- Share a month in review or a personal best as an image, without body weight or meals in it (#910, #923)
+- Heart-rate zones after a cardio workout, when your watch recorded heart rate often enough (#929)
+- 20 training plan templates with move-up rules, and 11 more lifts to choose from (#901, #902)
+- Claude says each lift's weight in that lift's own unit during a live workout (#920, #928)
+- Claude can read and change your usual meals and My foods (#887)
+- A "Welcome back" after a break, and the check-in now says that logging most meals roughly matters most (#903, #907)
 
 ### Fixed
 
-- Cardio screens say bpm and minutes in words (#930)
-- One bad preference time drops only that key's time (#922)
-- Month in review is heard without brackets (#917)
-- Time zone search finds zones by their current names (#921)
-- Time zone search works on the phone with a bundled zone list (#916)
-- Review follow-ups for units, food tools and note dates (#905)
-- Food memory note dates in the owner's own zone (#892)
+- Screen readers say "beats per minute", "minutes" and weights in words instead of reading out abbreviations and brackets (#917, #926, #930)
+- One bad saved time in your preferences no longer drops your other preferences (#922)
+- Time zone search works on the phone and finds zones by their current names (#916, #921)
+- Food memory note dates use your own time zone (#892)
+- Smaller follow-ups for units, food tools and note dates (#905)
 
 ## [1.9.3] - 2026-12-18
 
