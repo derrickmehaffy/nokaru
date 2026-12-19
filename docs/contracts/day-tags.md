@@ -6,7 +6,8 @@ App 2's; the privacy line is Site's. The design and its sources are in
 (P15), option A as the owner decided on 2026-12-03 (#572): preset tags, the offer hold for
 water-shift tags, and one fixed check-in line. Nothing statistical (option B stays out).
 Security's positions on #572 are kept: the tags are split on the connector, the Period tag is
-phone-only, and a tag never suppresses a safety message.
+phone-only, and a tag never suppresses a safety message. Security's ruling of 2026-12-19 (via the
+PM) allows neutral writes under five conditions, each mapped in §4 ("Security's conditions").
 
 This PR is the contract, the shared keys and schemas, and the check-in rule with its vectors. The
 server type and the connector tools (§2, §4) follow as their own PR against it.
@@ -49,7 +50,7 @@ every rule in [`sync.md`](sync.md): owner-scoped, idempotent by `clientId`, tomb
 | Field | Who sets it | Rules |
 |---|---|---|
 | `clientId` | client | UUID v4, fixed at create |
-| `localDate` | client | `YYYY-MM-DD`, the user's own date the tag is on. From 2010-01-01 to a day after today |
+| `localDate` | client | `YYYY-MM-DD`, the user's own date the tag is on, inside sync.md's "Dates are bounded" window when set (400 `date_out_of_range` otherwise) |
 | `tag` | client | one of `SYNCED_DAY_TAGS` |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
 | `addedBy`, `lastEditedBy`, `byClient` | server | the connector markers ([`mcp-write.md`](mcp-write.md) "Marked rows") |
@@ -63,18 +64,23 @@ every rule in [`sync.md`](sync.md): owner-scoped, idempotent by `clientId`, tomb
   **400 `day_tag_fixed`**. Untagging is a tombstone (`deletedAt`), and re-tagging after it is a new
   row or the same row brought back (`deletedAt: null`, checked like a create).
 - **Bad shape:** 400 `ValidationError` with `error.details.issues[]`. Messages name the field, never
-  the value. A date out of range is **400 `day_tag_date_out_of_range`**.
+  the value.
 - **Shared schemas:** `DayTagInput` and `DayTag` in `shared/schemas.ts`.
 
 ### Privacy (all tags)
 - **Never logged**, in any field, by the app or the server. Validation messages name the field only.
-- **Export:** included, as every per-user type. **Account deletion:** hard-deleted, tombstones
-  included.
+- **Export:** included, as every per-user type. **Account deletion:** hard-deleted at once,
+  tombstones included.
+- **How long an untagged row is kept:** an untag is a tombstone (`deletedAt`, the key and date
+  kept so other devices learn of it on sync). The daily purge (`purgeTombstones`,
+  config/cron-tasks.ts) **hard-deletes it 90 days after the untag**, as for every per-user type.
+  A "Changes by Claude" row (ids only, never the key) is kept **30 days** (`purgeClaudeChanges`).
 - **Never in check-in `stats`**: not the tags, not the held reason. The hold is worked out on the
   phone when the check-in is shown (§3).
 - **Site** adds a "Day tags" line to the privacy page under "What the app stores", and to the
-  Claude section (the two areas; the sensitive one is off unless its own toggle is turned on). It's live before
-  the app build that collects tags (health-copy.md checklist).
+  Claude section (both areas off unless their own toggle is turned on; Claude can add or remove
+  only the neutral tags, never medicine, alcohol or period). It's live before the app build that
+  collects tags (health-copy.md checklist), and before the server's writes go on (§4, condition 5).
 
 ## 3. The check-in hold (`contextTag`)
 
@@ -124,12 +130,15 @@ isn't suggesting a change this week." Plus a "How this works" sheet. No statisti
 
 ## 4. The connector
 
-Two new areas in `lib/mcp-areas.ts` (Security on #572, Q2: split the tags):
+Two new areas in `lib/mcp-areas.ts` (Security on #572, Q2: split the tags). **Both are health
+areas** (Security, 2026-12-19): none by default, never in a preset, set only by their own switch in
+the app's Settings › Claude access, and never offered or granted at consent (the plain consent
+screen grants no areas, mcp-one-connector.md §2).
 
 | Area | Keys | Highest | Health | Default for a new connection | Presets |
 |---|---|---|---|---|---|
-| `day_tags` | the 6 neutral keys | write | no | read | yes, like every non-health area |
-| `sensitive_tags` | `newMedicine`, `alcohol` | **read** | **yes** | none | **never** (its own toggle) |
+| `day_tags` | the 6 neutral keys | write (read until writes go on, condition 5) | **yes** | none | **never** |
+| `sensitive_tags` | `newMedicine`, `alcohol` | **read** | **yes** | none | **never** |
 
 - Both are in **`NOT_IN_LEGACY`**: a legacy grant never reads a tag.
 - Both start at `none` on every existing grant (mcp-one-connector.md §4, "A new area"). The app
@@ -140,6 +149,24 @@ Two new areas in `lib/mcp-areas.ts` (Security on #572, Q2: split the tags):
     for you (not medicine or alcohol)."
   - `sensitive_tags`: "Medicine and alcohol tags", "See your New medicine and Alcohol day tags.",
     no write line.
+
+### Security's conditions (2026-12-19) and where each is met
+1. **A health area, off by default, its own switch only:** the table above (`HEALTH_AREAS`,
+   `startingLevels`, `presetHighestOn`); no consent screen registers it.
+2. **A closed server-side list of writable keys:** `NEUTRAL_DAY_TAGS` (creatine, travel, saltyMeal,
+   lateMeal, shortNight, sore), checked by the tool's input enum **and again in the writer**.
+   `newMedicine` and `alcohol` are refused at every level and grant combination: Claude can't add,
+   remove or change them (a test runs every combination). `period` has no server field at all.
+3. **Bounded writes:** the last 30 days, never the future (the `mark_day_off` rule); each write
+   counts toward the connector's daily write limit like every write tool; every write is in
+   "Changes by Claude" with Undo.
+4. **Stored keys only:** answers carry the stored keys, never an inferred label; no tag value in
+   logs, crash reports, audit rows (ids only) or change snapshots (`deletedAt` and markers only).
+5. **Writes stay off until Site's reworded privacy line is live.** A code switch, not an env
+   flag: `DAY_TAG_WRITES_LIVE` in `lib/mcp-areas.ts`, `false` in the server PR. While off,
+   `day_tags`' highest level is `read` (a stored `write` reads as `read`, the app shows no write
+   option, and `tag_day`/`untag_day` answer `area_off`). A one-line follow-up PR turns it on once
+   Site's line is live; tests switch it on in both module copies, as `inProcessLocks` does.
 
 ### The row filter (one place: `lib/owned.ts`)
 The `day-tag` type is readable with **either** area at `read`. Every read adds a filter on `tag`
@@ -170,7 +197,8 @@ to the keys of the areas the grant reads, so no tool can forget it:
 - **Changes and undo:** both writes show in the app's "Changes by Claude" list with type `day_tag`
   and can be undone there, as for a day off ([`mcp-write.md`](mcp-write.md) "Changes"):
   - undoing a `tag_day` tombstones the row;
-  - undoing an `untag_day` brings it back, unless the pair is live again (then a no-op).
+  - undoing an `untag_day` brings it back; while the pair is live again (re-tagged since), the
+    undo is refused by the live-key rule (409 `already_exists`), and nothing changes.
 - **Descriptions** name the keys in plain words, say "Needs Day tags: write in Nokaru", and say the
   tags are the user's own notes, not a diagnosis. Answers use the stored keys only, never an
   inferred label (health-copy.md).
@@ -178,8 +206,9 @@ to the keys of the areas the grant reads, so no tool can forget it:
 
 ## 5. Compatibility and gating
 
-- **Announced:** `GET /api/app-config` answers **`dayTags: true`** on a server that has §2 and §4
-  (a literal `true`, COMMON §3). Without it the app keeps every tag on the phone, holds the offer
+- **Announced:** `GET /api/app-config` answers **`dayTags: true`** on a server that has §2 and §4's
+  reads (a literal `true`, COMMON §3). Writes going on later (condition 5) need no app change: the
+  area table's `highest` and `writeLine` change with it. Without it the app keeps every tag on the phone, holds the offer
   from them as usual, and syncs nothing. No env flag.
 - **Additive:** a new type, two new areas, one optional decision input and one new reason. Apps
   that don't know `contextTag` never pass it, so never see the reason.
@@ -191,12 +220,15 @@ to the keys of the areas the grant reads, so no tool can forget it:
 1. The type: create, the two-field live key (409 with details; a tombstone frees it; another user
    or another tag on the same date is fine), `localDate`/`tag` fixed (400), `period` refused (400),
    out-of-range dates, no value in any error message.
-2. The areas: the area table, `NOT_IN_LEGACY`, presets never raise `sensitive_tags`, `startingLevels`
-   (`day_tags` read, `sensitive_tags` none), `sensitive_tags` can't be set to write (`invalid_areas`).
+2. The areas: the area table (both health), `NOT_IN_LEGACY`, presets never raise either,
+   `startingLevels` (both none), `sensitive_tags` can't be set to write (`invalid_areas`), and with
+   writes off `day_tags` can't either.
 3. The row filter: each of the four grant combinations through `listOwned` and `getOwned`, and
    `get_day_tags` / `get_today` answers with no trace of a filtered tag.
-4. `tag_day` / `untag_day`: each sensitive key and `period` refused before any read; `existing` and
-   `absent`; the date window; the markers; undo both ways; `area_off` with the write off.
+4. `tag_day` / `untag_day`: each sensitive key and `period` refused before any read, under every
+   grant combination, with no row added, removed or changed; `existing` and `absent`; the date
+   window; the markers; the daily write limit; undo both ways; `area_off` with the write off and
+   with `DAY_TAG_WRITES_LIVE` off.
 5. App-config pins `dayTags: true` (and the notices tests' pin).
 
 ## 7. Design review
