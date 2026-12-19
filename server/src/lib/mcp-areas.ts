@@ -342,10 +342,10 @@ export const AREA_TABLE: ReadonlyArray<{ id: Area; label: string; readLine: stri
     writeLine: null,
     health: true,
   },
+  { id: 'hurt_reports', label: '“Something hurt” notes', readLine: 'See whether something hurt during a workout, where, and your short note.', writeLine: null, health: true },
   // day-tags.md §4 (Security, 2026-12-19): both tag areas are health areas, each its own switch
   { id: 'day_tags', label: 'Day tags', readLine: 'See your day tags, like travel or a short night.', writeLine: 'Tag or untag a day for you (not medicine or alcohol).', health: true },
   { id: 'sensitive_tags', label: 'Medicine and alcohol tags', readLine: 'See your New medicine and Alcohol day tags.', writeLine: null, health: true },
-  { id: 'hurt_reports', label: '“Something hurt” notes', readLine: 'See whether something hurt during a workout, where, and your short note.', writeLine: null, health: true },
 ];
 
 /** Whether the app has a toggle for an area on a connector: the area table's rows on the main one. */

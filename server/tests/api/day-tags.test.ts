@@ -113,7 +113,7 @@ describe('the two areas (§4)', () => {
     dayTagWrites(true);
     expect(startingLevels()).toMatchObject({ day_tags: 'none', sensitive_tags: 'none' });
     for (const preset of ['read_only', 'read_write_all'] as const) {
-      const plan = planAreaChange({ current: {}, requested: {}, preset });
+      const plan = planAreaChange({ current: {}, requested: {}, preset, gymLineShown: true });
       expect(plan.ok && [plan.next.day_tags, plan.next.sensitive_tags]).toEqual(['none', 'none']);
     }
     expect(planAreaChange({ current: {}, requested: { sensitive_tags: 'write' } })).toEqual({ ok: false, code: 'invalid_areas' });
