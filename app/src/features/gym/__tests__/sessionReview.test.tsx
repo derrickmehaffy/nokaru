@@ -199,7 +199,7 @@ it('shows each set’s heart rate and the session’s numbers once Health Connec
   await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
   await screen.findByTestId('session-review-totals');
   expect(screen.getByText('128 avg · 151 max · −24 in 1 min')).toBeOnTheScreen();
-  expect(screen.getByLabelText('Set 1: 90 lb × 10. Heart rate 128 average, 151 highest, fell 24 in the minute after')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Set 1: 90 pounds, 10 reps. Heart rate 128 average, 151 highest, fell 24 in the minute after')).toBeOnTheScreen();
   expect(screen.getAllByTestId(/^review-hr-/)).toHaveLength(1);
   expect(screen.getByText('Avg 131 bpm · max 162 · 310 kcal')).toBeOnTheScreen();
   expect(screen.getByText('from Zepp')).toBeOnTheScreen();

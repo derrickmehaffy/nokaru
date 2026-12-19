@@ -18,13 +18,13 @@ import { lastUsedBySlot } from './lastUsed';
 import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { liveKeptLifts } from './keptLifts';
 import { serverHasLiftLibrary } from '@/features/appConfig/appConfig';
-import { formatWeight, spokenWeight } from './plan';
 import { profileToday } from './profileDate';
 import { firstTimeLine, todayHint } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
 import { recoveryDayFor } from './recoveryDay';
 import { dayExercise, draftPlanOf, planHintOpts } from './planDraft';
 import { activePlan, planPosition } from './trainingPlans';
+import { liftSpoken, liftText } from '@/units/lift';
 
 /** What a new session is built from: initDraft and the preview both read these, the same way. */
 export interface StartInputs {
@@ -133,7 +133,7 @@ export function rowWeight(x: Pick<SlotDraft, 'weightText' | 'unit'>, variantId: 
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
   const n = parseWeight(x.weightText);
-  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
+  const w = spoken ? liftSpoken(n, x.unit, { storedFirst: true }) : liftText(n, x.unit, { storedFirst: true });
   // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
   if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
   return w;
@@ -289,7 +289,7 @@ function sameAsLast(x: Pick<SlotDraft, 'weightText' | 'unit'>, variantId: string
   if (load === 'band') return copy['plan.today.same.band'];
   if (x.weightText.trim() === '') return firstTimeLine(variantId, repRange, spoken);
   const n = parseWeight(x.weightText);
-  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
+  const w = spoken ? liftSpoken(n, x.unit, { storedFirst: true }) : liftText(n, x.unit, { storedFirst: true });
   if (load === 'assisted') return n === 0 ? copy['plan.today.same.noHelp'] : fmt('plan.today.same.assist', { help: w });
   return fmt('plan.today.same', { weight: w });
 }

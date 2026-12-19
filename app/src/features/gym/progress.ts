@@ -8,7 +8,8 @@ import { DEFAULT_REP_RANGE, exerciseLoad, progressionHint, type ProgressionHint,
 import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
 import { fitsWhole } from './lineFit';
-import { formatWeight, MAX_WEIGHT, spokenWeight, stepWeight, weightStep } from './plan';
+import { formatWeight, MAX_WEIGHT, stepWeight, weightStep } from './plan';
+import { liftSpoken, liftText } from '@/units/lift';
 
 const EPS = 1e-9;
 
@@ -169,7 +170,7 @@ export function lastLine(last: LastWeight, variantId: string, atGym: string | nu
   }
   // `spoken`: the screen reader's words, "90 pounds" for "90 lb".
   const weightOf = (n: number, unit: WeightUnit) => {
-    const w = spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`;
+    const w = spoken ? liftSpoken(n, unit, { storedFirst: true }) : liftText(n, unit, { storedFirst: true });
     return load === 'assisted' ? (n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w })) : w;
   };
   const groups = lastGroups(last);
@@ -232,7 +233,7 @@ export function todayHint(a: {
   const hint = hintFor(last, variantId, a.plan);
   const range = a.plan?.repRange ?? DEFAULT_REP_RANGE;
   const r = { reps: range.max, min: range.min };
-  const weight = (n: number, unit: WeightUnit) => (spoken ? spokenWeight(n, unit) : `${formatWeight(n)} ${unit}`);
+  const weight = (n: number, unit: WeightUnit) => (spoken ? liftSpoken(n, unit, { storedFirst: true }) : liftText(n, unit, { storedFirst: true }));
   const assisted = exerciseLoad(variantId) === 'assisted';
   // The weight field started at last time's weight instead of this increase: say so, in its place.
   if (a.holdIncrease && raisesWeight(hint)) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
@@ -284,7 +285,7 @@ export function firstTimeLine(variantId: string, repRange: readonly [number, num
  * unit for a screen reader ("95 pounds"), else "95 lb".
  */
 export function nextTimeText(hint: ProgressionHint, variantId: string, spoken = false): string {
-  const w = 'nextWeight' in hint ? (spoken ? spokenWeight(hint.nextWeight, hint.unit) : `${formatWeight(hint.nextWeight)} ${hint.unit}`) : '';
+  const w = 'nextWeight' in hint ? (spoken ? liftSpoken(hint.nextWeight, hint.unit, { storedFirst: true }) : liftText(hint.nextWeight, hint.unit, { storedFirst: true })) : '';
   // {reps}: the hint's own target (the range's top, or top + 3 for repsTo15)
   const reps = 'targetReps' in hint ? hint.targetReps : DEFAULT_REP_RANGE.max;
   return fmt(hintCopyKey(hint, variantId), { nextWeight: w, prevWeight: w, reps });
