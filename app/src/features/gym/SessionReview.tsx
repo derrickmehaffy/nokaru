@@ -240,7 +240,7 @@ function Item({ item, n, pb, next, onSharePb }: { item: ReviewItem; n: number; p
       {item.sets.map((s, i) => {
         const hr = setHrText(s.hr);
         return (
-          <View key={i} accessible accessibilityLabel={`${s.label}: ${s.text}${hr ? `. ${hr.spoken}` : ''}`} style={{ gap: 2 }}>
+          <View key={i} accessible accessibilityLabel={`${s.label}: ${s.spoken}${hr ? `. ${hr.spoken}` : ''}`} style={{ gap: 2 }}>
             <View style={[styles.row, { paddingLeft: 22 }]}>
               {/* A minimum, not a fixed width: at large text the word stays whole ("Warm‑up") and the value wraps under it */}
               <Text style={[body, { color: t.muted, minWidth: 84, flexShrink: 0 }]}>{s.label}</Text>

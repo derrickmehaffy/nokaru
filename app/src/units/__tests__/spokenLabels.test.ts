@@ -18,6 +18,8 @@ const DISPLAY_HELPERS = [
   'weightText', 'weightFigureOrBoth', 'lengthText', 'signedWeight', 'formatMeasure', 'weightOther', 'signedWeightOther',
   // Units PR 2 (#906): water, distance, the profile's height
   'formatAmount', 'distanceText', 'heightText', 'systemFigure',
+  // Units PR 3: gym lift weights
+  'liftText',
   // HR zones (#929): the display copy that writes "bpm"
   'hrZonesCopy.own', 'maxHrCopy.value',
 ];
@@ -59,7 +61,10 @@ export const readsDisplayText = (expr: string): boolean =>
  * `x.value` passes shown text straight through (QA 2 on #904: Month in review's trend line).
  */
 const SHOWS_MEASURES = /from '@\/units\//;
-export const passesShownText = (expr: string, src: string): boolean => SHOWS_MEASURES.test(src) && /^\s*[A-Za-z_$][\w$]*\.(text|value)\s*$/.test(expr);
+export const passesShownText = (expr: string, src: string): boolean =>
+  (SHOWS_MEASURES.test(src) && /^\s*[A-Za-z_$][\w$]*\.(text|value)\s*$/.test(expr)) ||
+  // Anywhere: a label never interpolates shown text (QA 2 on #926: the review's "${s.label}: ${s.text}"); carry a `.spoken`
+  (!expr.includes('spokenText(') && /\$\{\s*[A-Za-z_$][\w$.]*\.text\s*\}/.test(expr));
 
 describe('screen-reader labels say measures in words', () => {
   it('the check finds a display helper in a label, and lets the spoken forms through', () => {
@@ -71,6 +76,8 @@ describe('screen-reader labels say measures in words', () => {
     expect(passesShownText('line.text', shows)).toBe(true);
     expect(passesShownText('spokenText(line.text)', shows)).toBe(false);
     expect(passesShownText('o.text', "import { x } from './y';")).toBe(false);
+    expect(passesShownText('`${s.label}: ${s.text}`', "import { x } from './y';")).toBe(true);
+    expect(passesShownText('`${s.label}: ${s.spoken}`', "import { x } from './y';")).toBe(false);
     expect(readsDisplayText('`Max ${n} bpm`')).toBe(true);
     expect(readsDisplayText('hrZonesCopy.own(own)')).toBe(true);
     expect(readsDisplayText('hrZonesCopy.ownSpoken(own)')).toBe(false);
