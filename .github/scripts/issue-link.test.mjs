@@ -35,6 +35,15 @@ describe('linkedIssues', () => {
   }
 });
 
+describe('linkedIssues on long input', () => {
+  it('a keyword followed by 100,000 spaces is read in linear time', () => {
+    const body = `Closes${' '.repeat(100_000)}x\nFixes:${' '.repeat(100_000)}#7`;
+    const t = process.hrtime.bigint();
+    assert.deepEqual(linkedIssues(body), [7]);
+    assert.ok(Number(process.hrtime.bigint() - t) / 1e6 < 500, 'took over 500 ms');
+  });
+});
+
 describe('needsLink', () => {
   const base = { title: 'fix(app): keep the draft', body: 'Closes #12', createdAt: '2026-12-21T10:00:00Z', cutoff: '2026-12-20T00:00:00Z', author: 'someone' };
   it('ok: a fix PR that closes an issue', () => assert.equal(needsLink(base), 'ok'));

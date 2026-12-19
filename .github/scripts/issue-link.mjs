@@ -15,9 +15,10 @@ import { parseTitle } from './pr-title.mjs';
 export const LINK_TYPES = ['feat', 'fix'];
 export const EXEMPT_AUTHORS = ['dependabot[bot]'];
 
-// A keyword, an optional colon, then `#N`, `owner/repo#N` or an issue URL. The keyword must start
-// a word, so "prefixes #3" doesn't count; a bare `#N` in prose doesn't either.
-const LINK = /(?<![\w-])(close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*:?\s+(?:(?:[\w.-]+\/[\w.-]+)?#(\d+)|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/(\d+))\b/gi;
+// A keyword, then a colon or spaces, then `#N`, `owner/repo#N` or an issue URL. The keyword must
+// start a word, so "prefixes #3" doesn't count; a bare `#N` in prose doesn't either. The colon and
+// the spaces are one alternation, so a long run of spaces can't backtrack quadratically (#934).
+const LINK = /(?<![\w-])(close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)(?::\s*|\s+)(?:(?:[\w.-]+\/[\w.-]+)?#(\d+)|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/(\d+))\b/gi;
 
 /** The issue numbers the body links, in order, each once. */
 export function linkedIssues(body) {
