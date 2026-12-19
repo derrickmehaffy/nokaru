@@ -32,6 +32,7 @@ import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
 import { errorKind } from '@/features/meal/logSafe';
+import { clearOwnMaxHr } from '../features/activity/hrZones';
 
 export type AuthStatus =
   | 'loading'
@@ -311,6 +312,8 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   clearReminders();
   // The bedtime the user aims for is this account's too (review-share-sleep-media.md §3: cleared on sign-out)
   clearBedtime();
+  // The user's own maximum heart rate (heart-rate-zones.md Z1): health data kept on this phone, every sign-out
+  clearOwnMaxHr();
   // The gym's pending "Rest done" and its "Log as planned" nonce: no button on a signed-out phone.
   void cancelRestNotificationForSignOut();
   // "Update my targets?" was asked of this account: the next one is asked afresh (targets-v2.md §3)

@@ -72,6 +72,7 @@ import { ReadinessFlow, WalkingCard } from './ReadinessGate';
 import { repeatSourceOf, type RepeatSourceRef } from './repeat';
 import { sessionsOn } from './reviewData';
 import { Card, GYM_TARGET, GymButton, Muted, SectionLabel, UrgentLine } from './ui';
+import { spokenText } from '@/units/display';
 
 // Done working sets, as the review and History count them (setCount.ts): warm-ups don't count
 const done = (s: { sets: readonly CountedSet[] }) => doneWorkingSets(s.sets);
@@ -580,7 +581,7 @@ function RecentWorkoutRow({ testID, icon, text, sub, onPress }: { testID: string
     </>
   );
   const style = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, minHeight: GYM_TARGET, paddingHorizontal: 16, paddingVertical: 10, borderRadius: radii.lg, backgroundColor: t.surface };
-  const spoken = sub ? `${text}, ${sub}` : text;
+  const spoken = spokenText(sub ? `${text}, ${sub}` : text);
   return onPress ? (
     <Pressable
       testID={testID}
@@ -647,7 +648,7 @@ function WalkCard({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? text}
+      accessibilityLabel={accessibilityLabel ?? spokenText(text)}
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: GYM_TARGET,

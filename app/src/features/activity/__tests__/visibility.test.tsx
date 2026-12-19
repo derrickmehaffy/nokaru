@@ -109,7 +109,7 @@ describe("History's day rows", () => {
       </ThemeProvider>,
     );
     expect(screen.getAllByTestId(/^history-activity-/).map((n) => n.props.testID)).toEqual(['history-activity-early', 'history-activity-late']);
-    expect(screen.getByLabelText('Run · 9:41 AM · 32 min, from Zepp')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Run · 9:41 AM · 32 minutes, from Zepp')).toBeOnTheScreen();
     expect(screen.getByText('Walk · 3:05 PM · 32 min')).toBeOnTheScreen();
   });
 

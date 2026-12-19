@@ -10,6 +10,7 @@ import { activityCopy } from './copy';
 import { enrichmentEmpty, sourceNames } from './enrichment';
 import type { ActivityEnrichment } from './schema';
 import { distanceText } from './gps/distance';
+import { spokenText } from '@/units/display';
 
 /** "Avg 128 bpm · max 151 · 220 kcal" and "from Zepp", or "Waiting for strap data" while it's empty. */
 export function EnrichmentLine({ e, units }: { e: ActivityEnrichment; units: 'imperial' | 'metric' }) {
@@ -30,7 +31,9 @@ export function EnrichmentLine({ e, units }: { e: ActivityEnrichment; units: 'im
   const from = sourceNames(e.from);
   return (
     <View testID="activity-enrichment" style={{ gap: 2 }}>
-      <Text style={[body, { color: t.text }]}>{parts.join(' · ')}</Text>
+      <Text accessibilityLabel={spokenText(parts.join(', '))} style={[body, { color: t.text }]}>
+        {parts.join(' · ')}
+      </Text>
       {from ? <Text style={[caption, { color: t.muted }]}>{activityCopy.fromApp(from)}</Text> : null}
     </View>
   );

@@ -211,10 +211,10 @@ describe('Move: the walk in progress', () => {
     const { onWalk } = await renderMove();
     expect(screen.queryByTestId('move-bonus')).toBeNull();
     const card = screen.getByTestId('move-walk-resume');
-    expect(card.props.accessibilityLabel).toBe('Resume walk · 18 min left');
+    expect(card.props.accessibilityLabel).toBe('Resume walk · 18 minutes left');
     expect(card.props.accessibilityRole).toBe('button');
     await advance(WALK_CARD_TICK_MS * 4);
-    expect(label('move-walk-resume')).toBe('Resume walk · 17 min left');
+    expect(label('move-walk-resume')).toBe('Resume walk · 17 minutes left');
     await fireEvent.press(screen.getByTestId('move-walk-resume'));
     expect(onWalk).toHaveBeenCalled();
     // The walk screen picks up the same draft, running.
@@ -227,16 +227,16 @@ describe('Move: the walk in progress', () => {
     strength(12);
     saveWalkDraft(pauseWalk(walkAt(T0 - 7 * MIN), T0 - 2 * MIN));
     await renderMove();
-    expect(label('move-walk-resume')).toBe('Resume walk · paused · 20 min left');
+    expect(label('move-walk-resume')).toBe('Resume walk · paused · 20 minutes left');
     await advance(5 * MIN);
-    expect(label('move-walk-resume')).toBe('Resume walk · paused · 20 min left');
+    expect(label('move-walk-resume')).toBe('Resume walk · paused · 20 minutes left');
   });
 
   it('ended but unrated: Rate your walk, and the walk screen opens on the rating', async () => {
     strength(12);
     saveWalkDraft(endWalk(walkAt(T0 - 20 * MIN), T0 - 7 * MIN));
     await renderMove();
-    expect(label('move-walk-resume')).toBe('Rate your walk · 13 min');
+    expect(label('move-walk-resume')).toBe('Rate your walk · 13 minutes');
     await openWalk();
     expect(screen.getByTestId('walk-rate')).toBeTruthy();
   });
@@ -404,7 +404,7 @@ describe('Move: the walk in progress', () => {
     saveWalkDraft(walkAt(T0 - 7 * MIN));
     await renderMove();
     expect(screen.getByTestId('move-start')).toHaveTextContent('Resume workout');
-    expect(label('move-walk-resume')).toBe('Resume walk · 18 min left');
+    expect(label('move-walk-resume')).toBe('Resume walk · 18 minutes left');
     // Nothing scheduled for the walk.
     expect(notif.scheduleNotificationAsync).not.toHaveBeenCalled();
   });
@@ -413,7 +413,7 @@ describe('Move: the walk in progress', () => {
     strength(12);
     await renderMove();
     expect(screen.queryByTestId('move-walk-resume')).toBeNull();
-    expect(label('move-bonus')).toBe('Optional: incline walk · ~25 min');
+    expect(label('move-bonus')).toBe('Optional: incline walk · ~25 minutes');
   });
 });
 
