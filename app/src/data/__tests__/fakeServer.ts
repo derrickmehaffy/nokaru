@@ -350,7 +350,8 @@ export function createFakeServer() {
       // Server #84 (opt-in): one live row per owner and natural key → 409 already_exists.
       const key = server.enforceNaturalKeys ? NATURAL_KEYS[type] : undefined;
       const fields: readonly string[] = key === undefined ? [] : typeof key === 'string' ? [key] : key;
-      const field = fields.join(',');
+      // A composite key reports its last field (day-tags.md: 'tag'; the date is implied by the scope)
+      const field = fields[fields.length - 1];
       if (fields.length > 0 && fields.every((f) => data[f] != null)) {
         const taken = rows.find((r) => r.owner === server.user && !r.deletedAt && fields.every((f) => r[f] === data[f]));
         if (taken) {
