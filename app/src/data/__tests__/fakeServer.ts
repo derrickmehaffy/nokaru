@@ -134,7 +134,7 @@ function makeDocumentId(n: number): string {
 }
 
 /** Server #84's per-owner natural keys (live rows only; a null key never clashes). */
-const NATURAL_KEYS: Record<string, string> = {
+const NATURAL_KEYS: Record<string, string | readonly string[]> = {
   'day-offs': 'localDate',
   'weight-entries': 'externalId',
   'check-ins': 'weekOf',
@@ -148,6 +148,8 @@ const NATURAL_KEYS: Record<string, string> = {
   'body-measurements': 'localDate',
   // gym.md "Kept lifts": one live row per owner and exerciseId
   'kept-lifts': 'exerciseId',
+  // day-tags.md §1: one live row per owner, localDate and tag
+  'day-tags': ['localDate', 'tag'],
 };
 
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
@@ -346,9 +348,11 @@ export function createFakeServer() {
       }
       if (rows.some((r) => r.clientId === data.clientId)) throw new ApiError('conflict', { status: 409 });
       // Server #84 (opt-in): one live row per owner and natural key → 409 already_exists.
-      const field = server.enforceNaturalKeys ? NATURAL_KEYS[type] : undefined;
-      if (field && data[field] != null) {
-        const taken = rows.find((r) => r.owner === server.user && !r.deletedAt && r[field] === data[field]);
+      const key = server.enforceNaturalKeys ? NATURAL_KEYS[type] : undefined;
+      const fields: readonly string[] = key === undefined ? [] : typeof key === 'string' ? [key] : key;
+      const field = fields.join(',');
+      if (fields.length > 0 && fields.every((f) => data[f] != null)) {
+        const taken = rows.find((r) => r.owner === server.user && !r.deletedAt && fields.every((f) => r[f] === data[f]));
         if (taken) {
           const details = { code: 'already_exists', field, documentId: taken.documentId, clientId: taken.clientId };
           throw new ApiError('conflict', {

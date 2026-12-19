@@ -40,6 +40,7 @@ describe('local database', () => {
         'check_ins',
         'daily_steps',
         'day_offs',
+        'day_tags',
         'gyms',
         'incline_feedback',
         'kept_lifts',
