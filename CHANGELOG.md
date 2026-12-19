@@ -5,6 +5,38 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.4] - 2026-12-19
+
+### Added
+
+- Gym lift weights follow the user's system and Show both (#926)
+- The live snapshot names each lift's unit (#928)
+- Heart-rate bands after a cardio workout (#929)
+- Live gym speaks each lift in its own unit (#920)
+- Share a personal best as an image (#923)
+- Water, activity distance and the profile follow Show both (#906)
+- Share a month in review as an image (#910)
+- 11 lifts and 6 equipment families for the plan tree (#902)
+- The training plan tree, 20 templates with move-up rules (#901)
+- Body weight and body measurements follow Show both (#904)
+- Synced preferences on the profile, merged by key (#894)
+- Check-in says logging most meals roughly matters most (#907)
+- Welcome back after a gap and check-in rebuild wording (#903)
+- One units module for every measure shown (#896)
+- Steps target and time zone rows in settings (#898)
+- Usuals and My foods on the connector (#887)
+- Synced preferences, one gym-day layout row and show both (#895)
+
+### Fixed
+
+- Cardio screens say bpm and minutes in words (#930)
+- One bad preference time drops only that key's time (#922)
+- Month in review is heard without brackets (#917)
+- Time zone search finds zones by their current names (#921)
+- Time zone search works on the phone with a bundled zone list (#916)
+- Review follow-ups for units, food tools and note dates (#905)
+- Food memory note dates in the owner's own zone (#892)
+
 ## [1.9.3] - 2026-12-18
 
 ### Added
@@ -401,6 +433,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.4]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.3...v1.9.4
 [1.9.3]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.0...v1.9.1
