@@ -18,6 +18,8 @@ const DISPLAY_HELPERS = [
   'weightText', 'weightFigureOrBoth', 'lengthText', 'signedWeight', 'formatMeasure', 'weightOther', 'signedWeightOther',
   // Units PR 2 (#906): water, distance, the profile's height
   'formatAmount', 'distanceText', 'heightText', 'systemFigure',
+  // HR zones (#929): the display copy that writes "bpm"
+  'hrZonesCopy.own', 'maxHrCopy.value',
 ];
 
 function sourceFiles(dir: string): string[] {
@@ -46,8 +48,11 @@ export function labelExpressions(src: string): string[] {
   return out;
 }
 
+/** "bpm" written into a label's text (QA 2 on #929): said as "beats per minute". A `bpm` variable is fine. */
+export const writesBpm = (expr: string): boolean => /[\s}]bpm\b/.test(expr);
+
 export const readsDisplayText = (expr: string): boolean =>
-  !expr.includes('spokenText(') && DISPLAY_HELPERS.some((h) => new RegExp(`\\b${h}\\(`).test(expr));
+  writesBpm(expr) || (!expr.includes('spokenText(') && DISPLAY_HELPERS.some((h) => new RegExp(`\\b${h.replace('.', '\\.')}\\(`).test(expr)));
 
 /**
  * In a file that shows measures (it imports the units layer), a label that is a bare `x.text` or
@@ -66,6 +71,10 @@ describe('screen-reader labels say measures in words', () => {
     expect(passesShownText('line.text', shows)).toBe(true);
     expect(passesShownText('spokenText(line.text)', shows)).toBe(false);
     expect(passesShownText('o.text', "import { x } from './y';")).toBe(false);
+    expect(readsDisplayText('`Max ${n} bpm`')).toBe(true);
+    expect(readsDisplayText('hrZonesCopy.own(own)')).toBe(true);
+    expect(readsDisplayText('hrZonesCopy.ownSpoken(own)')).toBe(false);
+    expect(readsDisplayText('`${bpm} beats per minute`')).toBe(false);
   });
 
   it('no label in the app is built from a measure’s display text', () => {

@@ -23,6 +23,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { activityCopy, typeName } from './copy';
 import { effortCopy } from './effort';
 import { EnrichmentLine } from './EnrichmentLine';
+import { HrZonesLine } from './HrZonesLine';
 import { enrichmentEmpty, sourceNames } from './enrichment';
 import { movingMinutes } from './minutes';
 import { activitySessions, type ActivitySessionRow } from './schema';
@@ -112,6 +113,7 @@ export function ActivitySummary({ db, clientId }: { db: Db; clientId: string }) 
             </Text>
           ) : null}
           {row.enrichment && !enrichmentEmpty(row.enrichment) ? <EnrichmentLine e={row.enrichment} units={units} /> : null}
+          <HrZonesLine type={row.type} startedAt={row.startedAt} endedAt={row.endedAt} localDate={row.localDate} />
           {from ? (
             <Text testID="activity-review-from" style={[caption, { color: t.muted }]}>
               {from}
