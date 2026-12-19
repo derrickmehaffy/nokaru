@@ -12,6 +12,7 @@ import { Icon } from '@/ui/Icon';
 import { activityCopy, TYPE_ICON, typeName } from './copy';
 import { activitiesBetween } from './minutes';
 import { loadActivityDraft } from './timer';
+import { spokenText } from '@/units/display';
 
 /**
  * "Start a workout" on Today and Move (1.4.0): only once the server announces `activities`
@@ -44,7 +45,7 @@ export function StartWorkoutRow({ refreshKey }: { refreshKey?: unknown }) {
     <Pressable
       testID="start-workout"
       accessibilityRole="button"
-      accessibilityLabel={`${title}. ${sub}`}
+      accessibilityLabel={`${title}. ${spokenText(sub)}`}
       onPress={() => router.push('/activity' as Href)}
       style={[styles.row, { backgroundColor: t.surface }]}
     >

@@ -213,10 +213,10 @@ describe('the walk screen', () => {
     expect(screen.queryByTestId('walk-pain')).toBeNull();
     expect(screen.queryByTestId('walk-capped')).toBeNull();
     expect(screen.getAllByTestId(/^walk-block-\d$/).map((b) => b.props.accessibilityLabel)).toEqual([
-      'Warm-up, 5 min, 1 %',
-      'Climb 1, 10 min, 3 %',
-      'Climb 2, 5 min, 4 %',
-      'Cool-down, 5 min, 0 %',
+      'Warm-up, 5 minutes, 1 %',
+      'Climb 1, 10 minutes, 3 %',
+      'Climb 2, 5 minutes, 4 %',
+      'Cool-down, 5 minutes, 0 %',
     ]);
     expect(screen.getByText(copy['cardio.rail'])).toBeTruthy();
     expect(screen.getByTestId('walk-start')).toHaveTextContent('Start 25:00');

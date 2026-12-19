@@ -64,6 +64,7 @@ import { formatClock, shortDate } from './plan';
 import { ReadinessGate } from './ReadinessGate';
 import { Card, GymButton, Muted, StopSignsIconButton } from './ui';
 import { MusicRow } from './MusicRow';
+import { spokenText } from '@/units/display';
 
 const TICK_MS = 250;
 const CHANGE_VIBRATION = [0, 400, 200, 400];
@@ -304,7 +305,9 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
           <Text testID="walk-saved" accessibilityRole="header" style={[headline, { color: t.text }]}>
             {copy['cardio.saved']}
           </Text>
-          <Text style={[title, { color: t.text }]}>{fmt('cardio.doneLabel', { min: saved.minutes })}</Text>
+          <Text accessibilityLabel={spokenText(fmt('cardio.doneLabel', { min: saved.minutes }))} style={[title, { color: t.text }]}>
+            {fmt('cardio.doneLabel', { min: saved.minutes })}
+          </Text>
           {saved.next ? (
             <Text testID="walk-next-time" style={[body, { color: t.text }]}>
               {saved.next}
@@ -449,7 +452,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
         ) : null}
         {next ? (
           <View style={{ gap: 2 }}>
-            <Text testID="walk-next" style={[title, { color: t.text }]}>
+            <Text testID="walk-next" accessibilityLabel={spokenText(fmt('cardio.next.block', { block: next.label, min: next.minutes }))} style={[title, { color: t.text }]}>
               {fmt('cardio.next.block', { block: next.label, min: next.minutes })}
             </Text>
             {next.inclinePct !== null && next.speed !== null ? (
@@ -544,7 +547,7 @@ function Walk({ db, onDone, keepAwake }: { db: Db; onDone?: () => void; keepAwak
     const preview = createWalkDraft({ clientId: 'preview', sequenceNo, gymClientId: null, plan, now: 0 });
     content = (
       <Card active>
-        <Text testID="walk-plan" style={[title, { color: t.text }]}>
+        <Text testID="walk-plan" accessibilityLabel={spokenText(fmt('cardio.walk.plan', { min: at.durationMin, pct: at.inclinePct }))} style={[title, { color: t.text }]}>
           {fmt('cardio.walk.plan', { min: at.durationMin, pct: at.inclinePct })}
         </Text>
         {at.capped ? (
@@ -608,7 +611,7 @@ function BlocksStrip({ blocks, current }: { blocks: WalkBlock[]; current: number
             key={`${b.kind}${i}`}
             testID={`walk-block-${i}`}
             accessible
-            accessibilityLabel={b.inclinePct !== null ? `${b.label}, ${b.minutes} min, ${b.inclinePct} %` : `${b.label}, ${b.minutes} min`}
+            accessibilityLabel={spokenText(b.inclinePct !== null ? `${b.label}, ${b.minutes} min, ${b.inclinePct} %` : `${b.label}, ${b.minutes} min`)}
             accessibilityState={{ selected: isNow }}
             style={{ flexGrow: b.minutes, flexShrink: 0, flexBasis: 'auto', gap: 4 }}
           >

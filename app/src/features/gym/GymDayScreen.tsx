@@ -56,6 +56,7 @@ import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
+import { spokenText } from '@/units/display';
 import { EXTRA_MINUTES } from './extra';
 import { copy, fmt, liftWord, plural, withWarmups } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
@@ -2556,6 +2557,7 @@ function GymDay({
         <View testID="gym-now-bar" style={[{ paddingHorizontal: 16, paddingBottom: 4, minHeight: 22 }, wide ? null : column]}>
           <Text
             testID="gym-now"
+            accessibilityLabel={spokenText(nowText)}
             accessible
             numberOfLines={1}
             maxFontSizeMultiplier={1.6}
@@ -3347,7 +3349,7 @@ function CardioRow({
         <Pressable
           testID={`${testID}-toggle`}
           accessibilityRole="button"
-          accessibilityLabel={text}
+          accessibilityLabel={spokenText(text)}
           accessibilityState={{ expanded: open }}
           onPress={() => setOpen((o) => !o)}
           // At large text the words take the whole line, so a word never breaks ("Warm-up" did at 200%

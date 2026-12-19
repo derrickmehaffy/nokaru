@@ -21,6 +21,7 @@ import type { ActivitySessionRow } from './schema';
 import { effortCopy } from './effort';
 import { appName } from './sources';
 import { distanceText } from './gps/distance';
+import { spokenText } from '@/units/display';
 
 const FEEL: Record<NonNullable<ActivitySessionRow['feel']>, string> = { easy: 'Felt easy', ok: 'Felt OK', hard: 'Felt hard' };
 
@@ -54,7 +55,7 @@ export function ActivityRows({ db, date, tz }: { db: Db; date: string; tz: strin
             key={r.clientId}
             testID={`history-activity-${r.clientId}`}
             accessibilityRole="button"
-            accessibilityLabel={note ? `${text}, ${note}` : text}
+            accessibilityLabel={spokenText(note ? `${text}, ${note}` : text)}
             accessibilityHint={activityCopy.summaryOpenHint}
             onPress={() => router.push(`/history/activity/${r.clientId}` as Href)}
             style={({ pressed }) => [styles.row, { backgroundColor: t.surface, opacity: pressed ? 0.8 : 1 }]}

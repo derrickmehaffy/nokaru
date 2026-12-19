@@ -29,6 +29,7 @@ import { movingMinutes } from './minutes';
 import { activitySessions, type ActivitySessionRow } from './schema';
 import { appName } from './sources';
 import { distanceText } from './gps/distance';
+import { spokenText } from '@/units/display';
 
 /** A live (not deleted) workout by its clientId, or null. */
 export function activityById(db: Db, clientId: string): ActivitySessionRow | null {
@@ -104,7 +105,7 @@ export function ActivitySummary({ db, clientId }: { db: Db; clientId: string }) 
           <Text testID="activity-review-time" style={[title, { color: t.text, fontFamily: fonts.numeral600 }]}>
             {time}
           </Text>
-          <Text testID="activity-review-totals" style={[body, { color: t.text }]}>
+          <Text testID="activity-review-totals" accessibilityLabel={spokenText(summaryTotals(row, units))} style={[body, { color: t.text }]}>
             {summaryTotals(row, units)}
           </Text>
           {feel ? (
