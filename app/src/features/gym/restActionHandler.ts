@@ -28,7 +28,7 @@ import {
   restActionPlan,
   TOKEN_KEY,
 } from './restAction';
-import { showRestCountdown } from './restCountdown';
+import { showRestCard } from './restAlerts';
 
 export type RestActionOutcome = 'ignored' | 'refused' | 'ticked';
 
@@ -82,7 +82,8 @@ export async function handleRestActionResponse(raw: unknown): Promise<RestAction
       const next = fmt('rest.notif.next', { exercise: rest.nextLabel });
       // Awaited: the background task's process may go once the task resolves.
       await setRestNotification(rest.endAt, copy['rest.notif.title'], next, restActionPlan(ticked, rest));
-      if (AppState.currentState !== 'active') showRestCountdown(rest.endAt, copy['rest.title'], next);
+      // The session card for the next rest, under its "Rest done"'s tag (Research 38, item 2)
+      if (AppState.currentState !== 'active') showRestCard(rest, ticked);
     }
   } catch {
     console.warn('gym: "Log as planned" could not be handled');

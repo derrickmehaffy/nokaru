@@ -192,6 +192,12 @@ export const copy = {
   'lift.row.done': '{machine} · {n} of {sets} · {weight}',
   'lift.row.partial': '{machine} · {n} of {sets} · {weight}',
   'lift.row.current': '{machine} · set {n} of {sets}',
+  // The session card (Research 38, item 2; PM 2026-12-19): the lock and cover screens' one notification
+  'card.warmup': '{machine} · warm-up',
+  'card.rest': 'Rest',
+  'card.upNext': 'Up next',
+  'card.public.rest': 'Gym session · resting',
+  'card.public': 'Gym session',
   'lift.row.later': '{machine} · later',
   'lift.row.a11y': '{machine}, {status}. Tap to open.',
   // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).

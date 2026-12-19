@@ -1,8 +1,9 @@
 /**
  * The rest timer's alerts outside the screen, in one place:
  * - the "Rest done" notification (notify.ts), on time when Alarms & reminders is allowed;
- * - the live countdown notification (restCountdown.ts), only while the app is backgrounded
- *   during rest, cleared on return, at the rest end, on skip, on session end and on unmount;
+ * - the session card (sessionCard.ts, Research 38 item 2): while the app is backgrounded with a
+ *   session open, a countdown during rest (under "Rest done"'s tag, which replaces it at the end)
+ *   or "Up next" between sets; cleared on return, at the rest end, on skip, on session end and on unmount;
  * The asks (notifications, then Alarms & reminders) are at the gym day's Start, never on a rest
  * (QA 2's audit; the device pass on the first rest's sheet): a rest never opens a prompt.
  *
@@ -10,18 +11,34 @@
  *   background during rest → show            active (return)        → clear
  *   rest end, foreground   → clear (ended)   rest end, background   → setTimeoutAfter (native)
  *   "Rest done" delivered  → clear           skip / finish / discard → clear (ended)
- *   unmount                → clear           background outside rest → nothing
+ *   unmount                → clear           background outside rest → "Up next" (a session open)
  */
 import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { copy, fmt } from './copy';
-import { loadDraft, type RestState } from './draft';
-import { installForegroundHandler, onRestNotificationReceived, setRestNotification } from './notify';
+import { loadDraft, type GymDraft, type RestState } from './draft';
+import { installForegroundHandler, onRestNotificationReceived, pendingRestNotifId, restNotifTag, setRestNotification } from './notify';
 import type { RestActionPlan } from './restAction';
 import { clearRestCountdown, showRestCountdown } from './restCountdown';
+import { cardTitle, showUpNextCard } from './sessionCard';
 
 const doneTitle = () => copy['rest.notif.title'];
+
+/** The card for a rest: the set it's for, "Rest", and a countdown under "Rest done"'s tag. */
+export function showRestCard(r: RestState, d: GymDraft | null = loadDraft()): void {
+  const title = (d && cardTitle(d, r)) ?? copy['rest.title'];
+  showRestCountdown(r.endAt, title, copy['card.rest'], { publicTitle: copy['card.public.rest'], tag: restNotifTag(r.endAt) });
+}
+
+/**
+ * The tag a card may be under, so a clear takes it too: the pending "Rest done"'s (read before its
+ * cancel runs), else the draft's rest's.
+ */
+const pendingTag = (): string | null => {
+  const r = loadDraft()?.rest;
+  return pendingRestNotifId() ?? (r ? restNotifTag(r.endAt) : null);
+};
 const nextLine = (r: RestState) => fmt('rest.notif.next', { exercise: r.nextLabel });
 
 /**
@@ -35,7 +52,7 @@ export function clearStaleRestCountdown(
   now = Date.now(),
 ): boolean {
   if (state === 'background' && rest && rest.endAt > now) return false;
-  clearRestCountdown();
+  clearRestCountdown(rest ? restNotifTag(rest.endAt) : null);
   return true;
 }
 
@@ -74,19 +91,23 @@ export function useRestAlerts(
       const r = getRestRef.current();
       if (state === 'active') {
         onActiveRef.current?.();
-        clearRestCountdown();
+        clearRestCountdown(pendingTag());
         // The screen shows the timer: drop the pending notification.
         void setRestNotification(null);
       } else if (state === 'background' && r && r.endAt > Date.now()) {
         void setRestNotification(r.endAt, doneTitle(), nextLine(r), getActionRef.current?.(r) ?? null);
-        showRestCountdown(r.endAt, copy['rest.title'], nextLine(r));
+        showRestCard(r);
+      } else if (state === 'background') {
+        // Between sets with a session open: "Up next" (nothing after the session is saved or discarded)
+        const d = loadDraft();
+        if (d) showUpNextCard(d);
       }
     });
     const offReceived = onRestNotificationReceived(() => clearRestCountdown());
     return () => {
       sub.remove();
       offReceived();
-      clearRestCountdown();
+      clearRestCountdown(pendingTag());
     };
   }, []);
 
@@ -102,7 +123,7 @@ export function useRestAlerts(
 
   const ended = useCallback(() => {
     void setRestNotification(null);
-    clearRestCountdown();
+    clearRestCountdown(pendingTag());
   }, []);
 
   return { started, changed, ended };

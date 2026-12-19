@@ -144,7 +144,10 @@ export const BLOCKED_PERMISSIONS = [
  *   log box's mic. On-device recognition only: the audio never leaves the phone;
  * - GPS distance (1.6): fine and coarse location (the user picks precise or approximate, while in
  *   use only), and a foreground service of type location (modules/nokaru-rest-countdown declares
- *   the same; pinned here so a release can't gain or lose one quietly).
+ *   the same; pinned here so a release can't gain or lose one quietly);
+ * - POST_PROMOTED_NOTIFICATIONS: the gym session card's Android 16 Live Update (Research 38 item 2,
+ *   modules/nokaru-rest-countdown): an install-time permission that only lets the ongoing card ask
+ *   to be promoted (the status-bar chip, the always-on display). No new data, no new action.
  */
 export const ANDROID_PERMISSIONS = [
   'android.permission.SCHEDULE_EXACT_ALARM',
@@ -153,6 +156,7 @@ export const ANDROID_PERMISSIONS = [
   'android.permission.ACCESS_COARSE_LOCATION',
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_LOCATION',
+  'android.permission.POST_PROMOTED_NOTIFICATIONS',
 ] as const;
 
 

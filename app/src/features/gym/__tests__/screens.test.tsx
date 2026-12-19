@@ -61,6 +61,9 @@ const notif = jest.requireMock<{
 }>('expo-notifications');
 jest.mock('../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
 const countdown = jest.requireMock<{ showRestCountdown: jest.Mock; clearRestCountdown: jest.Mock }>('../restCountdown');
+// The session card's "Up next" (Research 38, item 2): the real title, the post spied
+jest.mock('../sessionCard', () => ({ ...jest.requireActual('../sessionCard'), showUpNextCard: jest.fn() }));
+const sessionCard = jest.requireMock<{ showUpNextCard: jest.Mock }>('../sessionCard');
 
 const T0 = Date.parse('2026-11-29T18:00:00.000Z');
 
@@ -815,16 +818,30 @@ describe('rest countdown notification (background only)', () => {
     return view;
   }
 
-  it('background during rest shows it, counting to the rest end, with no digits in the text', async () => {
+  it('background during rest shows the session card: the set next, counting to the rest end, under "Rest done"\'s tag', async () => {
     await startRestOnGymDay();
     expect(countdown.showRestCountdown).not.toHaveBeenCalled();
     await act(async () => appStateHandler?.('background'));
     expect(countdown.showRestCountdown).toHaveBeenCalledTimes(1);
-    const [endAt, title, body] = countdown.showRestCountdown.mock.calls[0];
+    const [endAt, title, body, card] = countdown.showRestCountdown.mock.calls[0];
     expect(endAt).toBe(T0 + 90_000);
-    expect(title).toBe(copy['rest.title']);
-    expect(body).toBe('Next: Chest press');
+    // Set 1 was ticked before its warm-up: the next set offered (as Log as planned's) is the warm-up
+    expect(title).toBe('Chest press · warm-up');
+    expect(body).toBe('Rest');
     expect(`${title} ${body}`).not.toMatch(/\d:\d\d/);
+    // The lock screen's public version names no lift; "Rest done" (same tag) replaces it at the end
+    expect(card).toEqual({ publicTitle: 'Gym session · resting', tag: `gym-rest-${T0 + 90_000}` });
+    expect(sessionCard.showUpNextCard).not.toHaveBeenCalled();
+  });
+
+  it('background between sets shows "Up next" (no countdown)', async () => {
+    await startRestOnGymDay();
+    await advance(90_250);
+    countdown.showRestCountdown.mockClear();
+    sessionCard.showUpNextCard.mockClear();
+    await act(async () => appStateHandler?.('background'));
+    expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+    expect(sessionCard.showUpNextCard).toHaveBeenCalledTimes(1);
   });
 
   it('return to the app (active) clears it', async () => {
@@ -871,8 +888,10 @@ describe('rest countdown notification (background only)', () => {
     await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     expect(screen.getByTestId('gym-summary')).toBeTruthy();
     expect(countdown.clearRestCountdown).toHaveBeenCalled();
+    sessionCard.showUpNextCard.mockClear();
     await act(async () => appStateHandler?.('background'));
     expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+    expect(sessionCard.showUpNextCard).not.toHaveBeenCalled();
   });
 
   it('discard clears it', async () => {
