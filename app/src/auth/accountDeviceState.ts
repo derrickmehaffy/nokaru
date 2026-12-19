@@ -26,6 +26,8 @@
  *   the next account's own.
  * - which gap's welcome-back card was hidden (features/today/comingBack.ts, kv
  *   `today.welcomeBackSeen`).
+ * - the Period day tag's days (features/daytags/periodStore.ts, kv `daytags.period`): phone-only
+ *   health data. Sign-out clears it too (auth/state.ts clearLocalSession).
  * Device-level keys (notification asks, the sample-steps dev record handled by wipeLocal) stay.
  */
 import { clearActivityAccountState } from '../features/activity/accountState';
@@ -40,6 +42,7 @@ import { clearReminders } from '../features/reminders/notify';
 import { resetWidgetForSignOut } from '../features/widget/store';
 import { clearWelcomeBackSeen } from '../features/today/comingBack';
 import { clearOwnMaxHr } from '../features/activity/hrZones';
+import { clearPeriodDays } from '../features/daytags/periodStore';
 
 export function clearAccountDeviceState(): void {
   clearGymAccountState();
@@ -54,4 +57,5 @@ export function clearAccountDeviceState(): void {
   clearBedtime();
   clearOwnMaxHr();
   clearFoodProfileLocal();
+  clearPeriodDays();
 }

@@ -15,6 +15,8 @@ import { DayOffLine } from '@/features/dayoff/DayOffLine';
 import { ActivityRows } from '@/features/activity/ActivityRows';
 import { SessionRows } from '@/features/gym/SessionRows';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
+import { useDayTags } from '@/features/daytags/data';
+import { taggedLine } from '@/features/daytags/DayTagsRow';
 import { logWeight } from '@/features/progress/logic';
 import { WeighInSheet } from '@/features/progress/WeighInSheet';
 import { dailyTargets, deleteMeal, groupThousands, heroState, logTextMeal, nextSlot, SLOT_LABEL, totals } from '@/features/today/logic';
@@ -74,6 +76,8 @@ export function HistoryDayScreen({
 
   const allMeals = useLive(() => mealsForDay(db, date), [db, date], ['meal_entries']);
   const isDayOff = useIsDayOff(db, date);
+  // Day tags (P15): one muted "Tagged: …" line; tagging a past day from here comes later
+  const tagged = taggedLine(useDayTags(db, date));
   const steps = useLive(() => stepsBetween(db, date, date).get(date) ?? null, [db, date], ['daily_steps']);
   const weighIn = useLive(() => weighInOn(db, date), [db, date], ['weight_entries']);
   const waterMl = useLive(() => totalMl(waterOn(db, date)), [db, date], ['water_entries']);
@@ -170,6 +174,11 @@ export function HistoryDayScreen({
       <ScreenHeader title={longDay(date)} eyebrow={historyCopy['day.eyebrow']} back={!embedded} right={menu} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {isDayOff ? <DayOffLine onUndo={() => setDayOff(false)} /> : null}
+        {tagged ? (
+          <Text testID="history-day-tags" style={[label, { color: t.muted, paddingHorizontal: 4 }]} maxFontSizeMultiplier={1.6}>
+            {tagged}
+          </Text>
+        ) : null}
 
         <View style={[styles.card, { backgroundColor: t.surface }]}>
           <DayHero eaten={eaten} target={targets?.calories ?? null} known={meals.every((m) => m.calories != null)} />

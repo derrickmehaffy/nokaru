@@ -28,6 +28,7 @@ const ENTITY_LABEL: Record<EntityName, string> = {
   body_measurements: 'Body measurements',
   kept_lifts: 'Kept lifts',
   training_plans: 'Training plan',
+  day_tags: 'Day tag',
 };
 
 /** What the op is about, in words: the meal's description when it is a meal. */

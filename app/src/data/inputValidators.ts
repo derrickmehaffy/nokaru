@@ -56,6 +56,7 @@ import {
 } from '@nokaru/shared';
 import { z } from 'zod';
 
+import { SYNCED_DAY_TAGS, type DayTag } from '../features/daytags/tags';
 import { now } from './clock';
 import type { OutboxValidator, PushEntity } from './outbox';
 
@@ -74,6 +75,9 @@ const MealCreate = MealEntryInput.extend({ photoFile: z.string().min(1).max(1000
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
+/** day-tags.md: a preset synced tag on a day; never Period (phone only), never free text. */
+const DayTagCreate = z.object({ clientId: DayOffInput.shape.clientId, localDate: DayOffInput.shape.localDate, tag: z.enum(SYNCED_DAY_TAGS as [DayTag, ...DayTag[]]) }).strict();
+const DayTagUpdate = z.object({}).strict();
 /** sleep.md §1, with its cross-field rules (sleepIssues) checked at enqueue as the server will. */
 const sleepRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
   for (const i of sleepIssues(v)) ctx.addIssue({ code: 'custom', path: i.path, message: i.message });
@@ -221,6 +225,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   body_measurements: { create: BodyCreate, update: BodyUpdate },
   kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
   training_plans: { create: TrainingPlanCreate, update: TrainingPlanUpdate },
+  day_tags: { create: DayTagCreate, update: DayTagUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */
