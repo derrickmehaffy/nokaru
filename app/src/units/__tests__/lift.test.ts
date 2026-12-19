@@ -31,4 +31,9 @@ describe('read-only (the system first)', () => {
     expect(liftText(45, 'lb', { prefs: BOTH })).toBe('45 lb (20.4 kg)');
     expect(liftSpoken(45, 'lb', { prefs: MET })).toBe('20.4 kilograms, 45 pounds');
   });
+  it('zero is the stored figure alone, either way', () => {
+    expect(liftText(0, 'lb', { prefs: MET })).toBe('0 lb');
+    expect(liftText(0, 'kg', { storedFirst: true, prefs: BOTH })).toBe('0 kg');
+    expect(liftSpoken(0, 'lb', { prefs: MET })).toBe('0 pounds');
+  });
 });

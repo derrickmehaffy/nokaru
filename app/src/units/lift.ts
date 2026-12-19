@@ -34,6 +34,8 @@ function liftParts(weight: number, unit: WeightUnit, o: LiftOpts = {}): Part[] {
   // The part in the stored unit is the stored figure, written exactly; the other is the conversion
   const isStored = (t: string) => t.endsWith(` ${unit}`);
   const part = (t: string): Part => (isStored(t) ? stored : { text: t, spoken: spokenText(t) });
+  // Nothing on it reads the same in either unit: the stored figure alone (QA 2 on #926: never "0 lb (0 kg)")
+  if (weight === 0) return [stored];
   return other === null ? [part(main)] : [part(main), part(other)];
 }
 

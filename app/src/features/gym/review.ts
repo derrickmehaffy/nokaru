@@ -17,7 +17,7 @@ import { doneWorkingSets } from './setCount';
 import { liftName, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
-import { liftText } from '@/units/lift';
+import { liftSpoken, liftText } from '@/units/lift';
 
 export const reviewCopy = {
   title: 'Gym session',
@@ -43,6 +43,13 @@ export const reviewCopy = {
   'set.band': 'Band × {reps}',
   'set.help': '{weight} of help × {reps}',
   'set.noHelp': 'No help × {reps}',
+  // What a screen reader says for each (QA 2 on #926: never "9.1 kg (20 lb) × 10")
+  'set.text.spoken': '{weight}, {reps}',
+  'set.bodyweight.spoken': 'Bodyweight, {reps}',
+  'set.bodyweightPlus.spoken': 'Bodyweight plus {weight}, {reps}',
+  'set.band.spoken': 'Band, {reps}',
+  'set.help.spoken': '{weight} of help, {reps}',
+  'set.noHelp.spoken': 'No help, {reps}',
   'head.count': '{done} of {total}',
   'head.a11y': '{n}. {name}, {done} of {total} sets done',
   swapped: 'Swapped from {name}',
@@ -71,6 +78,8 @@ export interface ReviewSet {
   label: string;
   /** "90 lb × 10", "BW × 12", "Band × 12", "40 lb of help × 8", "No help × 8", or "not done". */
   text: string;
+  /** The same for a screen reader, in words: "90 pounds, 10 reps", "Bodyweight, 12 reps". */
+  spoken: string;
   done: boolean;
   warmup: boolean;
   /** Its heart rate (activity.md §2), once Health Connect has it; null otherwise. */
@@ -121,23 +130,23 @@ const nameOf = liftName;
  * real bodyweight move, Band for a band one, help for an assisted machine, and otherwise the
  * weight as entered, 0 included ("0 lb × 10": a machine ticked with no weight, never "BW").
  */
-function setText(s: WorkoutSet, exerciseId: string): string {
-  if (!s.done || s.reps == null) return reviewCopy['set.notDone'];
+function setText(s: WorkoutSet, exerciseId: string): { text: string; spoken: string } {
+  if (!s.done || s.reps == null) return { text: reviewCopy['set.notDone'], spoken: reviewCopy['set.notDone'] };
+  const reps = s.reps;
+  const said = `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
+  const both = (key: SetKey, weighted: boolean) => ({
+    text: rfmt(key, weighted ? { weight: liftText(s.weight, s.unit), reps } : { reps }),
+    spoken: rfmt(`${key}.spoken` as ReviewCopyKey, weighted ? { weight: liftSpoken(s.weight, s.unit), reps: said } : { reps: said }),
+  });
   const load = exerciseLoad(exerciseId);
   // Added weight on a bodyweight move (a vest, a dumbbell held): say it, never drop it (QA)
-  if (load === 'bodyweight') {
-    return s.weight > 0
-      ? rfmt('set.bodyweightPlus', { weight: liftText(s.weight, s.unit), reps: s.reps })
-      : rfmt('set.bodyweight', { reps: s.reps });
-  }
-  if (load === 'band') return rfmt('set.band', { reps: s.reps });
-  if (load === 'assisted') {
-    return s.weight === 0
-      ? rfmt('set.noHelp', { reps: s.reps })
-      : rfmt('set.help', { weight: liftText(s.weight, s.unit), reps: s.reps });
-  }
-  return rfmt('set.text', { weight: liftText(s.weight, s.unit), reps: s.reps });
+  if (load === 'bodyweight') return s.weight > 0 ? both('set.bodyweightPlus', true) : both('set.bodyweight', false);
+  if (load === 'band') return both('set.band', false);
+  if (load === 'assisted') return s.weight === 0 ? both('set.noHelp', false) : both('set.help', true);
+  return both('set.text', true);
 }
+
+type SetKey = 'set.text' | 'set.bodyweight' | 'set.bodyweightPlus' | 'set.band' | 'set.help' | 'set.noHelp';
 
 /** Whole minutes between two instants, at least 1 (as the "Session saved" card counts). */
 export function sessionMinutes(startedAt: string, endedAt: string | null): number | null {
@@ -196,7 +205,7 @@ export function buildReview(
       let n = 0;
       const rows: ReviewSet[] = mine.map((s) => ({
         label: s.warmup ? reviewCopy['set.warmup'] : mixed ? `${rfmt('set.n', { n: ++n })} · ${nameOf(s.swapId ?? slot)}` : rfmt('set.n', { n: ++n }),
-        text: setText(s, s.swapId ?? swapId ?? slot),
+        ...setText(s, s.swapId ?? swapId ?? slot),
         done: s.done && s.reps != null,
         warmup: s.warmup,
         hr: s.done ? (s.hr ?? null) : null,

@@ -126,6 +126,19 @@ it('BW only for a real bodyweight move; Band for a band move; help for the assis
   expect(text('leg-press', undefined, { weight: 92.5, unit: 'kg', reps: 10 })).toBe('203.9 lb (92.5 kg) × 10');
 });
 
+it('each set is said in words for a screen reader (QA 2 on #926: never "9.1 kg (20 lb) × 10")', () => {
+  const said = (slot: string, swapId: string | undefined, o: Partial<WorkoutSet>) => {
+    const r = buildReview(row([set(slot, 1, { ...(swapId ? { swapId } : {}), ...o })]));
+    const e = r.items.find((i) => i.kind === 'exercise');
+    return e?.kind === 'exercise' ? e.sets[0].spoken : null;
+  };
+  expect(said('leg-press', undefined, { weight: 92.5, unit: 'kg', reps: 10 })).toBe('203.9 pounds, 92.5 kilograms, 10 reps');
+  expect(said('leg-press', undefined, { weight: 0, reps: 1 })).toBe('0 pounds, 1 rep');
+  expect(said('leg-press', 'box-squat-bw', { weight: 0, reps: 12 })).toBe('Bodyweight, 12 reps');
+  expect(said('lat-pulldown', 'assisted-pullup', { weight: 40, reps: 8 })).toBe('40 pounds of help, 8 reps');
+  expect(said('seated-row', 'band-row', { weight: 0, reps: 15 })).toBe('Band, 15 reps');
+});
+
 it('a bodyweight move with added weight says it ("BW + 10 lb × 10"); "Warm‑up" never breaks (QA)', () => {
   const r = buildReview(row([set('chest-press', 1, { swapId: 'incline-pushup', weight: 10, reps: 10 }), set('chest-press', 2, { swapId: 'incline-pushup', weight: 0, reps: 8 })]));
   const e = r.items.find((i) => i.kind === 'exercise');
