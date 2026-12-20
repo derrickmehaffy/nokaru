@@ -25,8 +25,13 @@ asks the user first, and records each change in "Changes by Claude", with Undo.
   `get_today`, `get_weights`' band), as today.
 - **Settings wording** (the app's, with Security): "Weight goal: switch between losing and keeping
   your weight steady, and set your goal weight. Claude asks you first every time."
-- **Announced:** app-config `goalConnector: true`, so the app offers the row only then. The app
-  asks for the row with `?include=goal`.
+- **A code switch** (Security on #1090): `GOAL_CONNECTOR`, a constant in `mcp-areas.ts`, never an
+  env flag. The build ships it **off**. While it's off, `goal` tops out at `none`: a stored level
+  reads as `none`, the app offers no row, and app-config doesn't announce `goalConnector`. It goes
+  on in its own PR, with Security's stamp, only after **Site's privacy line** for the Weight goal
+  area is live.
+- **Announced:** with the switch on, app-config answers `goalConnector: true`, so the app offers
+  the row only then. The app asks for the row with `?include=goal`.
 
 ## 2. The eating-disorder setting
 
@@ -100,7 +105,7 @@ are unchanged.
 
 ## 5. Tests (the server PR)
 
-- **The area:** never in a preset or a legacy grant; hidden at `none`; only with `?include=goal`;
+- **The area:** `GOAL_CONNECTOR` off reads as `none` with no app-config flag (the tests switch it on in both module copies); never in a preset or a legacy grant; hidden at `none`; only with `?include=goal`;
   and the app-config flag and its line in the flag list.
 - **The setting:**
   - with it on, `set_goal` is absent and every path (a call, each token error, a changed field,
