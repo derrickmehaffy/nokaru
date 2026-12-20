@@ -37,6 +37,9 @@ with `error.details.code: "invalid_query"`. Any other method is refused, as toda
     4. **CORS is unchanged:** no new origin or header is allowed for this route.
     5. **Headers:** `Vary: Authorization` with `private, no-store` (below).
     6. **The limits count both methods together** (above).
+  - **Announced:** app-config `exportStream: true` (one line in the flag list), sent once the GET is
+    served. The app uses the GET only then, and the POST otherwise, so an app on the new path never
+    calls a server without it (App 2).
 
 - **The app's end-user JWT only.** Every other credential is refused, each with a test:
   - an MCP access token: 401 or 403 (the end-users auth layer's answer; nothing is recorded);
@@ -209,6 +212,7 @@ Each entry has a key and a plain reason:
      - the web-session guard refuses the GET (`web-session.test`);
      - the CORS answer for the route is unchanged;
      - another method (`PUT`, `DELETE`) is still refused.
+     - app-config answers `exportStream: true`.
 5. **The zip:**
    - it opens with a standard unzip (CRC and sizes right);
    - entry names are fixed names and documentIds only;
