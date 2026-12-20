@@ -13,7 +13,7 @@ export const goalTools = () => [
     title: 'Change the weight goal',
     description: [
       'Switches the user’s weight goal between losing weight (`lose`) and keeping it steady (`maintain`), or changes the goal weight in lose mode (`goalWeightKg`, in kg; convert pounds first: 1 lb = 0.45359237 kg).',
-      'Use it only when the user asks to change their goal. Never suggest a goal change, a goal weight, or eating less.',
+      'Use it only when the user asks to change their goal. Never suggest a goal change, a goal weight or a lower calorie target.',
       'Keeping steady uses the user’s current weight; there’s no weight to send.',
       'Every change is confirmed: the first call answers `needs_confirmation` with `say` (what changes, and the daily calorie target before and after) and a `confirmToken`, and changes nothing. Read `say` to the user, then call again with the same goal and goal weight and the token, only after their yes.',
       'The user can see and undo it in the app.',
