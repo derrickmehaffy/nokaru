@@ -57,8 +57,10 @@ const LEFT_WIDGET = {
   maxResizeHeight: '220dp',
   resizeMode: 'horizontal|vertical',
   widgetFeatures: 'reconfigurable',
-  // The app redraws it when Today's numbers change; no periodic update
-  updatePeriodMillis: 0,
+  // The app redraws it when the numbers change. Also every 30 minutes (Android's shortest period),
+  // so a day's number never stays up overnight: each draw checks the snapshot's date and shows
+  // "Open Nokaru" once it isn't today (QA 2 on #1022). The draw reads only kv.
+  updatePeriodMillis: 1800000,
 };
 
 /** The library's receiver name for a widget (relative to the package), as its plugin writes it. */

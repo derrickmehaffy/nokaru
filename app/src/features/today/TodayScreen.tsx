@@ -12,8 +12,6 @@ import { dayOffCopy } from '@/features/dayoff/copy';
 import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
 import { DayMenu } from '@/features/dayoff/DayMenu';
 import { DayOffLine } from '@/features/dayoff/DayOffLine';
-import { foodIdeasHidden } from '@/features/foods/foodIdeas';
-import { useLeftTodaySnapshot } from '@/features/widget/useLeftTodaySnapshot';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
 import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { historyCopy } from '@/features/history/copy';
@@ -154,8 +152,6 @@ export function TodayScreen() {
   const targets = profile ? dailyTargets(profile, localDate) : null;
   const sum = totals(meals);
   const eaten = Math.round(sum.calories);
-  // The "left today" widget's numbers (#951): device only, none with the eating-disorder setting on
-  useLeftTodaySnapshot({ localDate, eaten: sum, targets, hidden: foodIdeasHidden(profile) });
   const hero = targets ? heroState(eaten, targets.calories) : null;
   const segments = meals.map((m) => m.calories ?? 0).filter((n) => n > 0);
 

@@ -33,7 +33,8 @@ it('throws when the library did not add the left-today receiver', () => {
   expect(() => applyReceiver(m, 'app.nokaru')).toThrow(/LeftToday/);
 });
 
-it('the left-today widget is reconfigurable, never updated on a timer, and the quick-log one unchanged', () => {
-  expect(LEFT_WIDGET).toMatchObject({ name: 'LeftToday', widgetFeatures: 'reconfigurable', updatePeriodMillis: 0 });
+it('the left-today widget is reconfigurable and redrawn every 30 minutes (a stale day clears), the quick-log one unchanged', () => {
+  expect(LEFT_WIDGET).toMatchObject({ name: 'LeftToday', widgetFeatures: 'reconfigurable', updatePeriodMillis: 1800000 });
+  expect(WIDGET.updatePeriodMillis).toBe(0);
   expect(WIDGET.widgetFeatures).toBeUndefined();
 });

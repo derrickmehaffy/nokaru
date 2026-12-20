@@ -9,6 +9,10 @@ import Storage from 'expo-sqlite/kv-store';
 import { buildWidgetTree, type WidgetTree } from 'react-native-android-widget/src/api/build-widget-tree';
 
 import { setClock } from '@/data/clock';
+import { createDb, type Db } from '@/data/db';
+import { memoryChangeSource } from '@/data/db.memory';
+import { setDbChangeSource } from '@/data/live';
+import { mealEntries } from '@/data/schema';
 import { useProfile } from '@/state/profile';
 
 import { leftCopy } from '../leftCopy';
@@ -16,6 +20,7 @@ import { LeftTodayConfig } from '../LeftTodayConfig';
 import { leftViewNow } from '../leftTodayDraw';
 import { LEFT_TODAY_WIDGET, leftLines, leftView, renderLeftToday } from '../LeftTodayWidget';
 import { LEFT_CHOICE_PREFIX, LEFT_KEY, leftFor, leftForToday, readLeftChoice, readLeftSnapshot, writeLeftChoice, writeLeftSnapshot } from '../leftToday';
+import { installLeftTodaySync, refreshLeftToday } from '../leftTodaySync';
 import { resetWidgetForSignOut, WIDGET_MODE_KEY } from '../store';
 import { quickLogTaskHandler } from '../task';
 
@@ -146,3 +151,70 @@ describe('the draw task and the configuration screen', () => {
     expect(readLeftChoice(5)).toBeNull();
   });
 });
+
+describe('kept current from anywhere, and never overnight (QA 2 on #1022)', () => {
+  // Synthetic profile: targets 1,560 kcal and 125 g protein
+  const PROFILE = {
+    documentId: 'p1',
+    updatedAt: `${TODAY}T08:00:00.000Z`,
+    heightCm: 180,
+    birthDate: '1990-01-01',
+    formulaBasis: 'average',
+    activityLevel: 'sedentary',
+    startWeightKg: 80,
+    goalWeightKg: 70,
+    startDate: '2031-05-01',
+    calorieTarget: 1560,
+    proteinTargetG: 125,
+    stepsTarget: null,
+    units: 'metric',
+    timezone: 'UTC',
+    theme: 'dark',
+  } as never;
+  let db: Db;
+  let n = 0;
+  const meal = (localDate: string, calories: number, proteinG: number) =>
+    db
+      .insert(mealEntries)
+      .values({ clientId: `m${n++}`, updatedAt: `${localDate}T12:00:00.000Z`, eatenAt: `${localDate}T12:00:00.000Z`, localDate, slot: 'lunch', description: 'a sample meal', calories, proteinG, source: 'manual' } as never)
+      .run();
+  beforeEach(() => {
+    db = createDb('memory');
+    setDbChangeSource(memoryChangeSource(db));
+    useProfile.setState({ profile: PROFILE });
+    Storage.setItemSync(WIDGET_MODE_KEY, 'ready');
+    writeLeftChoice(5, 'kcal');
+  });
+  afterAll(() => setDbChangeSource(null));
+
+  it('a meal logged on any screen updates the snapshot (no Today needed)', async () => {
+    const off = installLeftTodaySync(db);
+    expect(readLeftSnapshot()).toEqual({ date: TODAY, proteinLeftG: 125, kcalLeft: 1560 });
+    meal(TODAY, 500, 40);
+    meal('2031-05-13', 900, 10); // another day: not counted
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(readLeftSnapshot()).toEqual({ date: TODAY, proteinLeftG: 85, kcalLeft: 1060 });
+    off();
+  });
+
+  it('the eating-disorder setting clears it, wherever the profile changed', () => {
+    refreshLeftToday(db);
+    expect(readLeftSnapshot()).not.toBeNull();
+    useProfile.setState({ profile: { ...(PROFILE as object), eatingDisorderSafe: true } as never });
+    refreshLeftToday(db);
+    expect(readLeftSnapshot()).toBeNull();
+  });
+
+  it('after midnight the periodic redraw shows "Open Nokaru", not yesterday’s number', async () => {
+    refreshLeftToday(db);
+    const info = { widgetName: LEFT_TODAY_WIDGET, widgetId: 5, width: 156, height: 84, screenInfo: {} as never };
+    const renderWidget = jest.fn();
+    await quickLogTaskHandler({ widgetInfo: info, widgetAction: 'WIDGET_UPDATE', renderWidget });
+    expect(texts(buildWidgetTree(renderWidget.mock.calls[0][0].dark))).toEqual(['1,560', 'kcal left']);
+    setClock(() => Date.parse('2031-05-15T00:20:00.000Z'));
+    await quickLogTaskHandler({ widgetInfo: info, widgetAction: 'WIDGET_UPDATE', renderWidget });
+    expect(texts(buildWidgetTree(renderWidget.mock.calls[1][0].dark))).toEqual(['Open Nokaru']);
+  });
+});
+
