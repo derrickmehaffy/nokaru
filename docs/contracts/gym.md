@@ -90,6 +90,58 @@ tools, another phone), since the last write wins. So a `PUT` that sends `sets` m
 | `doneAt` | ISO datetime with offset, or null/absent | v1.4.0: when it was ticked done ([`activity.md`](activity.md) §2) |
 | `eased` | boolean, or absent | 1.7: a lighter set the user chose on a sore day ([`eased-sets.md`](eased-sets.md)). Progression, "last time", records and e1RM ignore it. Cleared on a warm-up. A `PUT` that omits it keeps it |
 
+### Set effort and tags (#950, additive)
+
+App 1's plan (`app1-set-effort-plan.md`, the PM's go): an optional rating per set, and two set tags.
+
+- **The fields** on `WorkoutSet` (`@nokaru/shared`):
+  - `effort`: `'easy' | 'ok' | 'hard'` (`SET_EFFORTS`), or null or absent: how the set felt. These
+    are three words, not RIR. They map to RIR only for Health Connect and for the hint: easy ≈ 3+ reps
+    left, ok ≈ 1–2 left, hard ≈ 0 left.
+  - `tag`: `'drop' | 'failure'` (`SET_TAGS`), or null or absent. A warm-up stays `warmup: true`,
+    never a third tag.
+- **Server rules,** cleared rather than refused, because older apps echo sets back unchanged:
+  - a warm-up carries neither field;
+  - a set that isn't done carries no `effort`.
+  - Omitted on a PUT, each keeps its stored value, whether or not the set is done, as `eased` does.
+    `null` clears it.
+  - Anything off the lists is a 400 `ValidationError`.
+- **Announced:** `GET /api/app-config` answers **`setEffort: true`**. The app sends the fields only
+  then.
+  - The "Rate each set" setting (`rateSets`, a synced preference) lands with the app's PR. It needs
+    the app's preference table to grow at the same time.
+- **The progression hint** (`progressionHint`, `shared/gym/rules.ts`):
+  - **Drop sets** are left out of the working sets, like eased ones. That covers the decision, the
+    top weight the app prefills (`topWorkingWeight`) and "last time".
+  - **Every working set at the top of the range, but the last one `hard` or tagged `failure`:** hold
+    at the same weight (or the same help, for an assisted lift), `copyKey: 'hint.holdHard'`. It
+    replaces "add weight", "reps to 15", "less help" and "unassisted".
+  - **Effort never speeds progression.** Easy sets under the top still hold. Easy sets at the top
+    raise the weight, exactly as before.
+  - **No effort on any set:** the rule as before.
+  - **Bodyweight and band moves:** unchanged. No weight is suggested, so `effort` doesn't change their
+    hint.
+  - The vectors are in `server/tests/fixtures/gym/set-effort-vectors.json` (v1.0, 12 cases). The
+    existing gym-logic vectors are unchanged.
+- **The connector** (gym area):
+  - `list_workouts` answers `effort` and `tag` on every set (null when none);
+  - `get_next_session`'s hints read them;
+  - `add_past_set` takes `effort` and `tag`;
+  - `update_past_set` sets them, or clears them with null. On a warm-up it refuses both, and on a
+    set that isn't done it refuses `effort`.
+  - **The live gym is a follow-up:** `log_set` and voice "that was hard". The phone parses live
+    commands strictly (mcp-live-gym.md §3), so a rating has to be a new command kind (`rate_set`),
+    sent only when the snapshot's `accepts` lists it. That's its own contract change in
+    mcp-live-gym.md and its own app work.
+- **Design review:**
+  - **What the server can't tell apart:** an unrated set from one the user left unrated on purpose.
+    Both read as "no effort", and that's today's rule.
+  - **Older apps:** they never send the fields, and their PUTs keep them.
+  - **Offline:** a rating syncs with the session.
+  - **Abuse:** three words and two tags, nothing free.
+  - **Privacy:** how a set felt is training data, kept like the sets themselves (in export and
+    deletion), and on the connector at gym read.
+
 ### `CardioBlock`
 
 | Field | Type | Rules |

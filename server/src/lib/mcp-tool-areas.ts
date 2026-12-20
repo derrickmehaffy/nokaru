@@ -19,6 +19,8 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   list_meals: { all: ['meals'] },
   get_targets: { all: ['targets'] },
   get_weights: { all: ['weights'] },
+  // #961: workouts and bests from gym, the trend from weights; a part that's off is left out
+  get_month_review: { any: ['gym', 'weights'] },
   list_workouts: { all: ['gym'] },
   get_next_session: { all: ['gym'] },
   get_gym: { all: ['gym'] },
@@ -56,6 +58,9 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   // profile.md `pushupRung`
   get_pushup_rung: { all: ['gym'] },
   set_pushup_rung: { write: ['gym'] },
+  // #960
+  set_recipe_favorite: { write: ['recipes'] },
+  set_recipe_hidden: { write: ['recipes'] },
   // gym.md "Setup notes"
   set_setup_note: { write: ['gym'] },
   // mcp-past-sets.md: editing a finished session's sets

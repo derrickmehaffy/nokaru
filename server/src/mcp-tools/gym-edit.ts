@@ -1,10 +1,14 @@
 import { z } from 'zod';
 
 import type { PastSetAnswer } from '../lib/owned';
+import { SET_EFFORTS, SET_TAGS } from '../shared/schemas';
 import { ClientIdArg, LocalDateArg, ToolError, WRITE_SCOPE, type Ctx } from './common';
 import { ExerciseSummary, exerciseSummary } from './workouts';
 
 const Unit = z.enum(['lb', 'kg']);
+/** #950 (gym.md "Set effort and tags"): only when the user said how the set felt. */
+const Effort = z.enum(SET_EFFORTS).describe('How the set felt, when the user said: easy, ok or hard.');
+const Tag = z.enum(SET_TAGS).describe('drop (a drop set) or failure (taken to failure), when the user said.');
 
 const PastSetOut = z.object({
   say: z.string(),
@@ -63,6 +67,8 @@ export const gymEditTools = () => [
         reps: z.int().min(0).max(50).describe('The reps done.'),
         weight: z.number().min(0).max(2000).optional().describe('The weight, as described.'),
         unit: Unit.optional(),
+        effort: Effort.optional(),
+        tag: Tag.optional(),
       })
       .strict(),
     outputSchema: PastSetOut,
@@ -71,7 +77,7 @@ export const gymEditTools = () => [
   {
     name: 'update_past_set',
     title: 'Fix a set in a past workout',
-    description: `Changes one set’s \`reps\` and/or \`weight\` in a finished workout; everything else about the set stays. Reps on a set that wasn’t done mark it done. ${WEIGHT_NOTE} ${TARGET_NOTE} If the numbers look unlikely it answers \`needs_confirmation\`. ${CONFIRM_NOTE}`,
+    description: `Changes one set’s \`reps\`, \`weight\`, \`effort\` (how it felt) and/or \`tag\` in a finished workout; everything else about the set stays. Reps on a set that wasn’t done mark it done. ${WEIGHT_NOTE} ${TARGET_NOTE} If the numbers look unlikely it answers \`needs_confirmation\`. ${CONFIRM_NOTE}`,
     scope: WRITE_SCOPE,
     audit,
     annotations: ANNOTATIONS,
@@ -82,6 +88,8 @@ export const gymEditTools = () => [
         reps: z.int().min(0).max(50).optional().describe('The reps done.'),
         weight: z.number().min(0).max(2000).optional().describe('The weight, as described.'),
         unit: Unit.optional(),
+        effort: Effort.nullable().optional().describe('How the set felt: easy, ok or hard; null clears it. A done working set only.'),
+        tag: Tag.nullable().optional().describe('drop (a drop set) or failure (taken to failure); null clears it. Not on a warm-up.'),
       })
       .strict(),
     outputSchema: PastSetOut,

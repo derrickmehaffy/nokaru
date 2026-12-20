@@ -134,7 +134,7 @@ describe('update_past_set', () => {
   it('reps outside 1–30 ask first; with neither reps nor weight it is refused', async () => {
     const s = await session(alice.id);
     expect(okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1, reps: 45 })).status).toBe('needs_confirmation');
-    expect(errorOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1 }))).toBe('Send reps, weight or both. Nothing was saved.');
+    expect(errorOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'db-row', set: 1 }))).toBe('Send reps, weight, effort or a tag. Nothing was saved.');
     expect((await stored(s.id)).sets[3].reps).toBe(11);
   });
 });

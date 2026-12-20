@@ -4,6 +4,7 @@ import { allows, connectorOf, effectiveAreas, type Area } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { PUSHUP_RUNG_CHANGE, SETUP_NOTE_CHANGE, pushupRungLock } from './mcp-write';
 import { isLiftId } from '../shared/gym/lift-ids';
+import { RECIPE_LIST_CHANGE, recipeListItem, recipeListState, recipeListUndoable, undoRecipeListed, withRecipeListLock } from './mcp-recipe-lists';
 import { PUSHUP_RUNGS } from '../shared/schemas';
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
 import { pastSetUserLock, setsFingerprint, type PastSetTouched } from './mcp-past-sets';
@@ -70,7 +71,7 @@ type ChangeRow = {
   id: number;
   createdAt: string | Date;
   tool: string;
-  type: ChangeType | 'gym' | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE;
+  type: ChangeType | 'gym' | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE | typeof RECIPE_LIST_CHANGE;
   entryDocumentId: string;
   entryClientId: string | null;
   byClient: string | null;
@@ -88,7 +89,7 @@ export interface ChangeItem {
   id: number;
   at: string;
   tool: string;
-  type: ChangeType | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE;
+  type: ChangeType | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE | typeof RECIPE_LIST_CHANGE;
   documentId: string;
   clientId: string | null;
   byClient: string | null;
@@ -109,6 +110,8 @@ export interface ChangeItem {
    * Leg press". Never the note's text.
    */
   setupNote?: { exerciseId: string };
+  /** `recipe_list` items only (#960): which list, which recipe, and whether Claude put it in. Ids only. */
+  recipeList?: { list: 'favorite' | 'hidden'; recipeId: string; on: boolean };
 }
 
 /**
@@ -269,7 +272,7 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; dayTags?: boolean; setupNotes?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; dayTags?: boolean; setupNotes?: boolean; recipeLists?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -300,6 +303,8 @@ export async function listChanges(
               ...(opts.dayTags === true ? ['day_tag'] : []),
               // gym.md "Setup notes": only with `include=setup_notes`
               ...(opts.setupNotes === true ? [SETUP_NOTE_CHANGE] : []),
+              // #960: only with `include=recipe_lists`
+              ...(opts.recipeLists === true ? [RECIPE_LIST_CHANGE] : []),
             ],
           },
         },
@@ -307,7 +312,7 @@ export async function listChanges(
       ],
     },
     // The rung's and the past set's items read their snapshot (ids only); others never select it
-    select: opts.pushupRung === true || opts.workoutSets === true || opts.setupNotes === true ? RUNG_SELECT : SELECT,
+    select: opts.pushupRung === true || opts.workoutSets === true || opts.setupNotes === true || opts.recipeLists === true ? RUNG_SELECT : SELECT,
     orderBy: [{ id: 'desc' }],
     limit: limit + 1,
   })) as ChangeRow[];
@@ -315,6 +320,7 @@ export async function listChanges(
   const entries = await entriesOf(strapi, userId, page);
   const pastSetSessions = await pastSetSessionsOf(strapi, userId, page);
   const notes = page.some((r) => r.type === SETUP_NOTE_CHANGE) ? await setupNoteStateOf(strapi, userId, page) : null;
+  const lists = page.some((r) => r.type === RECIPE_LIST_CHANGE) ? await recipeListState(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   const rungs = page.some((r) => r.type === PUSHUP_RUNG_CHANGE) ? await rungStateOf(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   return {
     changes: page.map((r) =>
@@ -324,6 +330,8 @@ export async function listChanges(
           ? rungItemOf(r, rungUndoable(r, rungs?.profile ?? null, rungs?.newest ?? null))
           : r.type === SETUP_NOTE_CHANGE
             ? setupNoteItemOf(r, setupNoteUndoable(r, notes))
+          : r.type === RECIPE_LIST_CHANGE
+            ? recipeListItemOf(r, !!lists && recipeListUndoable(r, lists))
           : r.type === PAST_SET_CHANGE
             ? pastSetItemOf(r, pastSetUndoable(r, entries.get(`${r.type}:${r.entryDocumentId}`), pastSetSessions.get(r.entryDocumentId)))
             : itemOf(r, entries.get(`${r.type}:${r.entryDocumentId}`))
@@ -391,6 +399,7 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
   if (first && LEVELED[first.type] && !((await grantsReading(strapi, userId))[first.type] ?? []).includes(first.grantId ?? -1)) throw new UndoRefused('not_found');
   if (first?.type === PUSHUP_RUNG_CHANGE) return undoRung(strapi, userId, where, now);
   if (first?.type === SETUP_NOTE_CHANGE) return undoSetupNote(strapi, userId, where, now);
+  if (first?.type === RECIPE_LIST_CHANGE) return undoRecipeList(strapi, userId, where, now);
   if (first?.type === PAST_SET_CHANGE) return undoPastSet(strapi, userId, where, now);
   const uid = first ? UID_OF[first.type] : undefined;
   if (!uid || !(MARKED_UIDS as readonly string[]).includes(uid)) throw new UndoRefused('not_found');
@@ -665,4 +674,36 @@ async function undoSetupNote(strapi: Core.Strapi, userId: number, where: Record<
     release();
     throw error;
   }
+}
+
+const recipeListItemOf = (row: ChangeRow, undoable: boolean): ChangeItem => ({
+  id: row.id,
+  at: iso(row.createdAt) as string,
+  tool: row.tool,
+  type: RECIPE_LIST_CHANGE,
+  documentId: row.entryDocumentId,
+  clientId: null,
+  byClient: row.byClient,
+  undoable,
+  undoneAt: iso(row.undoneAt),
+  ...(recipeListItem(row) ? { recipeList: recipeListItem(row)! } : {}),
+});
+
+/**
+ * Undoes a `recipe_list` change (#960) under the recipe-list lock (the app's profile writes of the
+ * lists take it too): stale (recipeListUndoable) is changed_since; otherwise the membership before is
+ * restored.
+ */
+async function undoRecipeList(strapi: Core.Strapi, userId: number, where: Record<string, unknown>, now: Date): Promise<ChangeItem> {
+  const documentId = await userDocumentIdOf(strapi, userId);
+  if (!documentId) throw new UndoRefused('not_found');
+  return withRecipeListLock(strapi, documentId, async () => {
+    const row = (await strapi.db.query(CHANGE).findOne({ where, select: RUNG_SELECT })) as ChangeRow | null;
+    if (!row) throw new UndoRefused('not_found');
+    if (row.undoneAt) throw new UndoRefused('already_undone');
+    if (!(await undoRecipeListed(strapi, userId, documentId, row))) throw new UndoRefused('changed_since');
+    await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
+    await strapi.plugin('end-users-mcp').service('audit').record({ userId, grantId: row.grantId, tool: 'undo', status: 'ok', entryDocumentId: row.entryDocumentId });
+    return recipeListItemOf({ ...row, undoneAt: now }, false);
+  });
 }

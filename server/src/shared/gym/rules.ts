@@ -106,12 +106,18 @@ export interface LoggedSet {
   warmup: boolean;
   /** eased-sets.md: a lighter set on a sore day; left out of progression like a warm-up. */
   eased?: boolean;
+  /** #950: how the set felt; a hard last working set holds the weight (never speeds it up). */
+  effort?: 'easy' | 'ok' | 'hard' | null;
+  /** #950: a drop set is left out of progression like an eased one; `failure` holds like `hard`. */
+  tag?: 'drop' | 'failure' | null;
 }
 
 export type ProgressionHint =
   | { type: 'firstTime'; copyKey: 'lift.firstTime' }
   | { type: 'hold'; reason: 'noCompletedWorkingSets'; copyKey: 'hint.none' }
   | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.holdWeight' }
+  /** #950: every set reached the top, but the last working set was hard or taken to failure. */
+  | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.holdHard' }
   | { type: 'backOff'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.backOff' }
   | { type: 'repsTo15'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.repsTo15' }
   | { type: 'addWeight'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.addWeight' }
@@ -124,8 +130,8 @@ export type ProgressionHint =
   /** Bodyweight or band: 12 on every set, so make the move a little harder. */
   | { type: 'harder'; copyKey: 'hint.harder' };
 
-/** The completed working sets: not warm-ups, and not eased (eased-sets.md §3). */
-const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup && s.eased !== true);
+/** The completed working sets: not warm-ups, not eased (eased-sets.md §3), and not drop sets (#950). */
+const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup && s.eased !== true && s.tag !== 'drop');
 
 /**
  * eased-sets.md §3: an exercise's past sessions (newest first, each that session's sets for it)
@@ -209,6 +215,10 @@ export function progressionHint({
   }
 
   if (reps.every((r) => r >= max)) {
+    // #950: a hard (or to-failure) last working set holds the weight or the help: effort only ever
+    // slows progression, never speeds it, and a session without effort follows the rule as before
+    const last = done[done.length - 1];
+    if (last.effort === 'hard' || last.tag === 'failure') return { type: 'hold', nextWeight: at(topKg), unit, targetReps: max, copyKey: 'hint.holdHard' };
     const incrementKg = toKg(increment.value, increment.unit);
     if (assisted) {
       const nextKg = topKg - incrementKg;

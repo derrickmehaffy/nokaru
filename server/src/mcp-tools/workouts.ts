@@ -5,7 +5,7 @@ import { activePlanOf, planPositionOf } from './plans';
 import { kgToLb, lbToKg } from '../shared/units';
 
 const convertWeight = (weight: number, from: WeightUnit, to: WeightUnit): number => (from === to ? weight : to === 'lb' ? kgToLb(weight) : lbToKg(weight));
-import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SessionEffort, WorkoutSet } from '../shared/schemas';
+import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SET_EFFORTS, SET_TAGS, SessionEffort, WorkoutSet } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
@@ -26,7 +26,7 @@ export const SESSION_FIELDS = ['documentId', 'planId', 'localDate', 'sequenceNo'
 export const latestSessionFirst = (a: Record<string, unknown>, b: Record<string, unknown>): number =>
   Number(b.sequenceNo) - Number(a.sequenceNo) || (Date.parse(String(b.startedAt)) || 0) - (Date.parse(String(a.startedAt)) || 0);
 
-type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; eased?: boolean; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
+type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; eased?: boolean; effort?: unknown; tag?: unknown; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
 /**
  * SEC-035: stored JSON is re-parsed on read. A set that isn't a valid WorkoutSet with library
  * exercise ids (written past the API, say) is left out, never returned raw.
@@ -136,7 +136,7 @@ export const ExerciseSummary = z.object({
   /** SEC-036: an id that isn't in the library, returned only as user data. */
   userExercise: z.string().nullable(),
   slot: z.string().nullable(),
-  sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), eased: z.boolean().describe('A lighter set the user chose; not a drop in strength.'), hr: SetHrSummary })),
+  sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), eased: z.boolean().describe('A lighter set the user chose; not a drop in strength.'), effort: z.enum(SET_EFFORTS).nullable().describe('How the set felt, when the user rated it (#950).'), tag: z.enum(SET_TAGS).nullable().describe('A drop set, or a set taken to failure (#950).'), hr: SetHrSummary })),
 });
 
 /**
@@ -149,7 +149,7 @@ export function exerciseSummary(id: string, sets: unknown[]): z.infer<typeof Exe
     exercise: inLibrary(id) ? id : null,
     userExercise: inLibrary(id) ? null : id,
     slot: parsed[0] ? slotOfSet(parsed[0]) : null,
-    sets: parsed.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true, hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
+    sets: parsed.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true, effort: setEffortOf(s.effort), tag: tagOf(s.tag), hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
   };
 }
 
@@ -220,8 +220,12 @@ const labelOf = (row: Record<string, unknown>, sources: ReadonlyMap<string, numb
   };
 };
 
-/** A stored set as the shared progression rules read it, `eased` included (eased-sets.md §3). */
-const logged = (s: StoredSet): LoggedSet => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true });
+/** #950: a stored set's effort and tag, re-read (anything off the lists is null). */
+const setEffortOf = (v: unknown) => ((SET_EFFORTS as readonly unknown[]).includes(v) ? (v as (typeof SET_EFFORTS)[number]) : null);
+const tagOf = (v: unknown) => ((SET_TAGS as readonly unknown[]).includes(v) ? (v as (typeof SET_TAGS)[number]) : null);
+
+/** A stored set as the shared progression rules read it, `eased`, `effort` and `tag` included (eased-sets.md §3, #950). */
+const logged = (s: StoredSet): LoggedSet => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true, effort: setEffortOf(s.effort), tag: tagOf(s.tag) });
 
 export const workoutTools = () => [
   {

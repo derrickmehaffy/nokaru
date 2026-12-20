@@ -6,6 +6,7 @@ import { liveReader, type LiveAnswer, type LogSetInput, type SetWeightInput } fr
 import { isPerUser, type PerUserUid } from './per-user';
 import { NEUTRAL_DAY_TAGS, SENSITIVE_DAY_TAGS, type NeutralDayTag, type SyncedDayTag } from '../shared/day-tags';
 import type { RecipeWriters } from './mcp-recipe-write';
+import type { RecipeListAnswer } from './mcp-recipe-lists';
 import type { FoodWriters } from './mcp-food-write';
 import type { PastSetWriters } from './mcp-past-sets';
 export type { PastSetAnswer } from './mcp-past-sets';
@@ -200,10 +201,10 @@ export const PROFILE_PREFERENCES = ['timezone', 'units', 'showBothUnits'];
 
 /**
  * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
- * compute the targets as the app does (mcp-tools/common.ts `userSetup`), and the water goal (`list_water`'s
- * `goalMl`).
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`), the water goal (`list_water`'s
+ * `goalMl`), and the start date `get_month_review` counts from (#961: used as a filter, never answered).
  */
-export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl'];
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl', 'startDate'];
 
 /**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
@@ -234,7 +235,7 @@ export const MAX_LIBRARY_READ = 2000;
  * The shared recipe library (`api::recipe.recipe`, not per-user): for a grant with `recipes` at
  * read only (mcp-recipes.md §1), and only the listed fields.
  */
-async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
+export async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
   if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
   if (!Array.isArray(fields) || fields.length === 0 || fields.some((f) => !LIBRARY_RECIPE_FIELDS.includes(f))) throw new Error('owned: not a library recipe field');
   return (await strapi.db.query('api::recipe.recipe').findMany({
@@ -333,6 +334,9 @@ export interface OwnedWriters {
   removePastSet?: PastSetWriters['removePastSet'];
   /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
   setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
+  /** #960: one recipe in or out of the favourites, or of "Not for me" (the profile's two lists). */
+  setRecipeFavorite?(input: { recipeId: string; favorite: boolean }): Promise<RecipeListAnswer>;
+  setRecipeHidden?(input: { recipeId: string; hidden: boolean }): Promise<RecipeListAnswer>;
   /** gym.md "Setup notes": one lift's note on the default gym; null clears it. */
   setSetupNote?(input: { exerciseId: string; note: string | null }): Promise<SetupNoteAnswer>;
 }

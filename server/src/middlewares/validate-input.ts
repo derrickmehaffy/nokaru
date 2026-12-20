@@ -65,15 +65,19 @@ const checkBody = (row: Record<string, unknown>) => {
 };
 const SESSION = 'api::workout-session.workout-session';
 /**
- * eased-sets.md §1: a warm-up is never eased. `eased` is cleared on one, never refused, because older
- * apps send it back unchanged and their user may mark that set as a warm-up.
+ * A set's marks the server keeps consistent, clearing (never refusing), because older apps send a
+ * set back unchanged and their user may make it a warm-up or untick it:
+ * - eased-sets.md §1: a warm-up is never eased;
+ * - gym.md "Set effort and tags" (#950): a warm-up carries no `effort` or `tag`, and a set that isn't
+ *   done carries no `effort`.
  */
 const clearEasedWarmups = (row: Record<string, unknown>) => {
   if (!Array.isArray(row.sets)) return;
   row.sets = (row.sets as Array<Record<string, unknown>>).map((set) => {
-    if (set?.warmup !== true || !('eased' in set)) return set;
-    const { eased: _eased, ...rest } = set;
-    return rest;
+    if (!set || typeof set !== 'object') return set;
+    const drop = set.warmup === true ? ['eased', 'effort', 'tag'] : set.done !== true ? ['effort'] : [];
+    if (!drop.some((k) => k in set)) return set;
+    return Object.fromEntries(Object.entries(set).filter(([k]) => !drop.includes(k)));
   });
 };
 /** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
@@ -259,8 +263,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
     const needCardio = !!blocks?.some((b, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt') || mayKeepTotal(b.enrichment));
     const SET_KEPT = ['doneAt', 'hr'];
-    // eased-sets.md §2: `eased` is kept whether or not the set is done
-    const needSets = !!sets?.some((set, i) => (set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key))) || omits(raw.sets, i, 'eased'));
+    // eased-sets.md §2 and #950: `eased`, `effort` and `tag` are kept whether or not the set is done
+    // (the warm-up and not-done rules clear them after)
+    const MARKS = ['eased', 'effort', 'tag'];
+    const needSets = !!sets?.some((set, i) => (set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key))) || MARKS.some((key) => omits(raw.sets, i, key)));
     if (!needCardio && !needSets) return;
     const row = await ownRow(ctx, ['cardio', 'sets']);
     if (!row) return;
@@ -283,6 +289,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const out = { ...set };
         if (set.done === true) for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
         if (omits(raw.sets, i, 'eased') && typeof before.eased === 'boolean') out.eased = before.eased;
+        for (const key of ['effort', 'tag']) if (omits(raw.sets, i, key) && typeof before[key] === 'string') out[key] = before[key];
         return out;
       });
     }
