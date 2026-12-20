@@ -1,0 +1,673 @@
+{
+  "version": "1.0",
+  "note": "pauses.md §3a (#981): the check-in hold `paused` and the window rules. Synthetic figures. `decision` is maintenance-vectors.json’s base with each of its cases’ overrides plus paused: true; `window` decides `paused` (overlapsPause over the 21-day rate window); `due` decides a week’s due (not due when insidePause). App 2’s tests may read the same file.",
+  "base": {
+    "completeWeeks": 12,
+    "asOfDay": 100,
+    "windowFromDay": 79,
+    "formulaBasis": "female",
+    "target": 1900,
+    "tdee": 1903,
+    "stepsTarget": null,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+      6,
+      6,
+      6
+    ],
+    "last7AvgKcal": 1850,
+    "prev7AvgKcal": 1880,
+    "rate": {
+      "status": "ok",
+      "lossPctPerWeek": 0,
+      "lossKgPerWeek": 0
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "goal": "maintain",
+    "maintainWeightKg": 63,
+    "trendKg": 63.4,
+    "prevTrendKg": 63.1,
+    "maintainSinceDay": 40
+  },
+  "olderTypes": {
+    "over": {
+      "goal": null,
+      "paused": true
+    },
+    "expected": {
+      "messages": [],
+      "offer": null,
+      "noOfferReason": "noOptionLeft"
+    }
+  },
+  "decision": [
+    {
+      "name": "paused: maintain: in the band is steady",
+      "over": {
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: above the band on one check-in only is steady",
+      "over": {
+        "trendKg": 64.8,
+        "prevTrendKg": 64.2,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: above on 2 in a row offers 100 kcal less",
+      "over": {
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: 3 kg above also offers going back to losing",
+      "over": {
+        "trendKg": 66.1,
+        "prevTrendKg": 65,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: exactly 3 kg above offers it too",
+      "over": {
+        "trendKg": 66,
+        "prevTrendKg": 65,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: exactly at the band's edge is steady",
+      "over": {
+        "trendKg": 64.5,
+        "prevTrendKg": 64.5,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: below on 2 in a row offers 100 kcal more",
+      "over": {
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: an increase stops at TDEE + 300",
+      "over": {
+        "target": 2150,
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: at TDEE + 300 there's no option left",
+      "over": {
+        "target": 2200,
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: at the floor, above and under 3 kg, no option left",
+      "over": {
+        "target": 1200,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: a change 25 days ago waits (28-day spacing), though the window is clear",
+      "over": {
+        "lastTargetChangeDay": 75,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: a change exactly 28 days ago no longer waits",
+      "over": {
+        "lastTargetChangeDay": 72,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: a switch to maintain 20 days ago waits too",
+      "over": {
+        "maintainSinceDay": 80,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: the later of the two counts",
+      "over": {
+        "lastTargetChangeDay": 50,
+        "maintainSinceDay": 85,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: medication mode offers no calorie or goal option",
+      "over": {
+        "medicationMode": true,
+        "trendKg": 66.1,
+        "prevTrendKg": 65,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: no previous trend is never 2 in a row",
+      "over": {
+        "trendKg": 64.9,
+        "prevTrendKg": null,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: a water-shift tag holds the offer",
+      "over": {
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "contextTag": {
+          "tag": "saltyMeal",
+          "day": 98
+        },
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: maintain: a fast loss offers a real +200, capped at TDEE + 200",
+      "over": {
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 1.2,
+          "lossKgPerWeek": 0.75
+        },
+        "paused": true
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.fast",
+            "offer": {
+              "kind": "increaseKcal",
+              "newTarget": 2100
+            }
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "safetyFirst"
+      }
+    },
+    {
+      "name": "paused: maintain: medication mode's fast loss is the med line, no offer",
+      "over": {
+        "medicationMode": true,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 1.2,
+          "lossKgPerWeek": 0.75
+        },
+        "paused": true
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.fast.med"
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "safetyFirst"
+      }
+    },
+    {
+      "name": "paused: maintain: a declined offer waits 14 days",
+      "over": {
+        "lastDeclineDay": 90,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: lose: at goal on 2 check-ins in a row offers maintaining",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: lose: at goal on one check-in only stays atGoal",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "trendKg": 62.8,
+        "prevTrendKg": 63.4,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: lose: at goal twice in medication mode stays atGoal",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "medicationMode": true,
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: lose: still losing on track at goal is onTrack, as before",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.4,
+          "lossKgPerWeek": 0.25
+        },
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: #1049 lose: a slow week makes no offer.slow with the setting on, steps-only included",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "eatingDisorderSafe": true,
+        "trendKg": 66,
+        "prevTrendKg": 66.2,
+        "stepsTarget": 6000,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 7000,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: #1049 lose: at goal twice still offers maintaining (a raise) with the setting on",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "eatingDisorderSafe": true,
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: #1049 maintain: above the band, no decrease and no restart with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "trendKg": 66.1,
+        "prevTrendKg": 65,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: #1049 maintain: below the band still offers 100 kcal more with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4,
+        "paused": true
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "paused"
+      }
+    },
+    {
+      "name": "paused: #1049 maintain: the fast-loss +200 is unchanged with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 1.2,
+          "lossKgPerWeek": 0.75
+        },
+        "paused": true
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.fast",
+            "offer": {
+              "kind": "increaseKcal",
+              "newTarget": 2100
+            }
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "safetyFirst"
+      }
+    }
+  ],
+  "window": [
+    {
+      "name": "a break in the last week of the window is held",
+      "pauses": [
+        {
+          "fromDate": "2026-03-23",
+          "toDate": "2026-03-29"
+        }
+      ],
+      "from": "2026-03-09",
+      "to": "2026-03-29",
+      "expected": {
+        "overlapsPause": true
+      }
+    },
+    {
+      "name": "a break 2 weeks back is held",
+      "pauses": [
+        {
+          "fromDate": "2026-03-16",
+          "toDate": "2026-03-22"
+        }
+      ],
+      "from": "2026-03-09",
+      "to": "2026-03-29",
+      "expected": {
+        "overlapsPause": true
+      }
+    },
+    {
+      "name": "a break 3 weeks back is held",
+      "pauses": [
+        {
+          "fromDate": "2026-03-09",
+          "toDate": "2026-03-15"
+        }
+      ],
+      "from": "2026-03-09",
+      "to": "2026-03-29",
+      "expected": {
+        "overlapsPause": true
+      }
+    },
+    {
+      "name": "a break 4 weeks back is out of the window, not held",
+      "pauses": [
+        {
+          "fromDate": "2026-03-02",
+          "toDate": "2026-03-08"
+        }
+      ],
+      "from": "2026-03-09",
+      "to": "2026-03-29",
+      "expected": {
+        "overlapsPause": false
+      }
+    },
+    {
+      "name": "a tombstoned break never holds",
+      "pauses": [
+        {
+          "fromDate": "2026-03-23",
+          "toDate": "2026-03-29",
+          "deletedAt": "2026-03-30T00:00:00.000Z"
+        }
+      ],
+      "from": "2026-03-09",
+      "to": "2026-03-29",
+      "expected": {
+        "overlapsPause": false
+      }
+    }
+  ],
+  "due": [
+    {
+      "name": "a week fully inside a break is not due",
+      "pauses": [
+        {
+          "fromDate": "2026-03-16",
+          "toDate": "2026-03-29"
+        }
+      ],
+      "from": "2026-03-16",
+      "to": "2026-03-22",
+      "expected": {
+        "insidePause": true,
+        "pausedDays": 7
+      }
+    },
+    {
+      "name": "the first week after the break is due",
+      "pauses": [
+        {
+          "fromDate": "2026-03-16",
+          "toDate": "2026-03-22"
+        }
+      ],
+      "from": "2026-03-23",
+      "to": "2026-03-29",
+      "expected": {
+        "insidePause": false,
+        "pausedDays": 0
+      }
+    },
+    {
+      "name": "a week only partly inside is due",
+      "pauses": [
+        {
+          "fromDate": "2026-03-16",
+          "toDate": "2026-03-19"
+        }
+      ],
+      "from": "2026-03-16",
+      "to": "2026-03-22",
+      "expected": {
+        "insidePause": false,
+        "pausedDays": 4
+      }
+    },
+    {
+      "name": "back-to-back breaks covering the week: not due",
+      "pauses": [
+        {
+          "fromDate": "2026-03-10",
+          "toDate": "2026-03-18"
+        },
+        {
+          "fromDate": "2026-03-19",
+          "toDate": "2026-03-25"
+        }
+      ],
+      "from": "2026-03-16",
+      "to": "2026-03-22",
+      "expected": {
+        "insidePause": true,
+        "pausedDays": 7
+      }
+    }
+  ]
+}

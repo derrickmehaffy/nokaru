@@ -7,10 +7,10 @@
 import { PixelRatio, StyleSheet } from 'react-native';
 import { Stack } from 'expo-router';
 import { render } from '@testing-library/react-native';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import type { Profile } from '@nokaru/shared';
+import { PRESETS, type Profile } from '@nokaru/shared';
 
 import GymDayRoute from '@/app/gym/day';
 import SessionReviewRoute from '@/app/history/session/[clientId]';
@@ -23,6 +23,7 @@ import { setDbChangeSource } from '@/data/live';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { resetSyncRuntime } from '@/data/sync';
 import { useGymChoice } from '@/state/gymChoice';
+import { createGym, listGyms } from '@/features/gyms/data';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
@@ -256,6 +257,39 @@ describe('the review’s Do this again', () => {
     expect(d.repeat?.fill).toBe('same');
     expect(d.exercises['leg-press' as SlotId].weightText).toBe('125');
     expect(d.exercises['chest-press' as SlotId].weightText).toBe('30');
+  });
+});
+
+describe('#1004: a bench swap at a gym whose rack isn\'t known to catch the bar', () => {
+  // A gym with a barbell and a rack whose safeties are "Not sure" (stored as false)
+  const gymNotSure = () =>
+    createGym(db, {
+      name: 'Downtown',
+      preset: null,
+      isDefault: true,
+      equipment: { ...(JSON.parse(JSON.stringify(PRESETS['big-box'])) as Record<string, unknown>), barbell: {}, rack: { safeties: false } } as never,
+    });
+  const benchSession = () => saveSession(db, session(5, [set('chest-press', 1, { swapId: 'barbell-bench-press', weight: 95 })], { clientId: UUID(5) }));
+
+  it.each([
+    ['Yes', 'repeat-rack-yes', 'barbell-bench-press', true],
+    ['No', 'repeat-rack-no', 'chest-press', false],
+    ['Not sure', 'repeat-rack-notSure', 'chest-press', false],
+  ])('the repeat offers the bench at the start; %s', async (_label, button, lift, marked) => {
+    gymNotSure();
+    benchSession();
+    await openReview(UUID(5));
+    await fireEvent.press(screen.getByTestId('repeat-open'));
+    await fireEvent.press(screen.getByTestId('repeat-fill-next'));
+    expect(await screen.findByTestId('repeat-rack-body')).toHaveTextContent(/^Bench press \(barbell\) needs a rack whose safeties catch the bar\./);
+    // The slot's own lift until a Yes (QA 2 on #1110)
+    expect(loadDraft()!.exercises['chest-press' as SlotId].exercise).toBe('chest-press');
+    await fireEvent.press(screen.getByTestId(button));
+    await waitFor(() => expect(screen.queryByTestId('repeat-rack-body')).toBeNull());
+    const d = loadDraft()!;
+    expect(d.exercises['chest-press' as SlotId].exercise).toBe(lift);
+    expect(d.rackAsk).toBeUndefined();
+    expect((listGyms(db)[0]!.equipment as Record<string, { safeties?: boolean }>).rack?.safeties === true).toBe(marked);
   });
 });
 

@@ -53,7 +53,7 @@ export const IanaTimeZone = z
   .pipe(TimeZone);
 
 export const SlotSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
-const WeightKg = z.number().gt(20).lt(400);
+export const WeightKg = z.number().gt(20).lt(400);
 const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
 
 /** Server-owned fields on every per-user entity. */
