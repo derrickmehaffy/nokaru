@@ -302,15 +302,20 @@ describe('GET /api/me/export (export.md §1, #1039)', () => {
     for (let i = 0; i < 3; i++) expect((await getExport(u)).status).toBe(200);
   });
 
-  it('a credential in the query never authenticates and is refused; a cookie alone is 401; an MCP token is refused', async () => {
+  it('a credential in the query never authenticates: the same answer as no credential at all; a cookie alone likewise; an MCP token is refused', async () => {
     const u = await seedUser('Get Quinn');
+    // The baseline: a GET with no credential (the end-users policy's refusal, AUTHENTICATION_REQUIRED)
+    const shape = (res: { status: number; body: { error?: { name?: string; details?: { code?: string } } } }) => [res.status, res.body.error?.name, res.body.error?.details?.code];
+    const none = shape(await request().get('/api/me/export'));
+    expect(none[0]).not.toBe(200);
     for (const key of ['access_token', 'token', 'jwt']) {
       const withHeader = await request().get(`/api/me/export?${key}=${encodeURIComponent(u.token)}`).set(as(u.token));
       expect([key, withHeader.status, withHeader.body.error?.details?.code]).toEqual([key, 400, 'invalid_query']);
+      // QA 3 on #1103: alone, exactly the no-credential answer, so the query token authenticated nothing
       const alone = await request().get(`/api/me/export?${key}=${encodeURIComponent(u.token)}`);
-      expect([key, alone.status]).toEqual([key, 401]);
+      expect([key, ...shape(alone)]).toEqual([key, ...none]);
     }
-    expect((await request().get('/api/me/export').set('Cookie', `jwt=${u.token}`)).status).toBe(401);
+    expect(shape(await request().get('/api/me/export').set('Cookie', `jwt=${u.token}`))).toEqual(none);
     const { raw } = await issueGrant(u, { meals: 'read' });
     expect([401, 403]).toContain((await request().get('/api/me/export').set({ Authorization: `Bearer ${raw}` })).status);
     expect(await rowsOf(u)).toBe(0);
