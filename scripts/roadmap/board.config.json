@@ -1,0 +1,59 @@
+{
+  "owner": "derrickmehaffy",
+  "repo": "derrickmehaffy/nokaru",
+  "number": 5,
+  "projectId": "PVT_kwHOAIMhCc4Bwel_",
+  "url": "https://github.com/users/derrickmehaffy/projects/5",
+  "fields": {
+    "Status": {
+      "id": "PVTSSF_lAHOAIMhCc4Bwel_zhuauHM",
+      "options": {
+        "Triage": "75b062b1",
+        "Ready": "13a28957",
+        "In progress": "47fc9ee4",
+        "In review": "364a86c0",
+        "Done": "98236657"
+      }
+    },
+    "Horizon": {
+      "id": "PVTSSF_lAHOAIMhCc4Bwel_zhuauJs",
+      "options": {
+        "Now": "404ee94a",
+        "Next": "7947b5b8",
+        "Later": "56a2c2e1",
+        "Someday": "55309f5b"
+      }
+    },
+    "Area": {
+      "id": "PVTSSF_lAHOAIMhCc4Bwel_zhuauJw",
+      "options": {
+        "Android app": "90df8c99",
+        "Server": "c590142d",
+        "Website": "7261c9d0",
+        "Claude connector (MCP)": "579f93ff",
+        "Shared code": "e0947e7c",
+        "CI and releases": "fc76a2ab",
+        "Not sure": "383697b3"
+      }
+    },
+    "Size": {
+      "id": "PVTSSF_lAHOAIMhCc4Bwel_zhuauLk",
+      "options": {
+        "S": "2b040fdf",
+        "M": "f8eca021",
+        "L": "de4f45af"
+      }
+    },
+    "Priority": {
+      "id": "PVTSSF_lAHOAIMhCc4Bwel_zhuauMg",
+      "options": {
+        "P1": "f75b4100",
+        "P2": "241dc4a8",
+        "P3": "ff17372a"
+      }
+    },
+    "Release": {
+      "id": "PVTF_lAHOAIMhCc4Bwel_zhuauMk"
+    }
+  }
+}

@@ -67,6 +67,8 @@ const spokenFigure = (n: string): string => (n.includes('.') ? n.replace(/\.?0+$
 export const spokenText = (text: string): string =>
   text
     .replace(/ \(([^()]+)\)/g, ', $1')
+    // An estimate's "~" is said as a word (QA 2 on #930: "~70 min")
+    .replace(/~(?=\d)/g, 'about ')
     .replace(/([−-]?[\d,]+(?:\.\d+)?) (fl oz|lb|kg|cm|ml|L|mi|km|bpm|min)(?![A-Za-z])/g, (_m, n: string, u: string) => {
       const f = spokenFigure(n);
       const [one, many] = UNIT_WORDS[u]!;

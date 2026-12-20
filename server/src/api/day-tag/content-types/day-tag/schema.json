@@ -1,0 +1,88 @@
+{
+  "kind": "collectionType",
+  "collectionName": "day_tags",
+  "info": {
+    "singularName": "day-tag",
+    "pluralName": "day-tags",
+    "displayName": "Day tag",
+    "description": "A preset tag on a day (day-tags.md). Never free text; period never reaches the server."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "localDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "tag": {
+      "type": "enumeration",
+      "required": true,
+      "enum": [
+        "creatine",
+        "travel",
+        "saltyMeal",
+        "newMedicine",
+        "lateMeal",
+        "alcohol",
+        "shortNight",
+        "sore"
+      ]
+    },
+    "deletedAt": {
+      "type": "datetime"
+    },
+    "addedBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "lastEditedBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "byClient": {
+      "type": "string",
+      "maxLength": 255
+    }
+  },
+  "indexes": [
+    {
+      "name": "day_tags_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "day_tags_local_date_idx",
+      "columns": [
+        "local_date"
+      ]
+    }
+  ]
+}

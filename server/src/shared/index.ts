@@ -1,5 +1,6 @@
 export * from './checkin';
 export * from './dates';
+export * from './day-tags';
 export * from './food-memory';
 export * from './food-profile';
 export * from './gym';

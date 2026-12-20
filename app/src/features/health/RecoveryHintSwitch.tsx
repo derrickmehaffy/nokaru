@@ -3,7 +3,8 @@
  * pattern: turning it on asks Health Connect for resting heart rate and HRV (read only), there and
  * then, never at connect time; either alone is enough. Denied, it stays off with a way to Health
  * Connect's settings and no re-ask loop; access revoked later turns it off and says why. While on,
- * it says where it stands: learning (N of 14 nights), no data yet (after 7 days), or comparing.
+ * it says where it stands: learning (N of 14 nights), no data yet (after a read that found nothing, or
+ * 7 days), or comparing.
  * Not behind a server flag: nothing is stored or sent off the phone.
  */
 import { useEffect, useState } from 'react';
@@ -34,6 +35,7 @@ export function RecoveryHintSwitch() {
   const on = useRecoveryState((s) => s.on);
   const nights = useRecoveryState((s) => s.nights);
   const onSince = useRecoveryState((s) => s.onSince);
+  const lastReadAt = useRecoveryState((s) => s.lastReadAt);
   const origin = useRecoveryState((s) => s.restingOrigin ?? s.hrvOrigin);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
@@ -85,9 +87,12 @@ export function RecoveryHintSwitch() {
 
   const learned = learnedNights(nights, today);
   const sinceMs = onSince ? Date.parse(onSince) : NaN;
+  // The first read looks back 35 nights: nothing at all then means no app shares these types (Samsung
+  // Health shares neither, Research 2026-12), so say so now rather than "learning" for a week
+  const nothingRead = lastReadAt != null && nights.length === 0;
   const status =
     learned === 0
-      ? Number.isFinite(sinceMs) && now() - sinceMs >= NO_DATA_AFTER_MS
+      ? nothingRead || (Number.isFinite(sinceMs) && now() - sinceMs >= NO_DATA_AFTER_MS)
         ? healthCopy['health.recovery.noData']
         : hfmt('health.recovery.learning', { n: 0 })
       : learned < MIN_BASELINE_NIGHTS
