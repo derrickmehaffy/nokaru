@@ -19,7 +19,10 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
   - any later token kind (a home-screen widget's, if one is added): 401;
   - a web session (web-session.md already lists "Data export, once it exists" as refused).
 - **Limits:**
-  - 3 exports a day per user (UTC). Over the limit it's 429 with `error.details.code:
+  - 3 exports a day per user (UTC), counting those that finished or are running: a failed or
+    cut-off export doesn't use one up, so "Try again" is true (App 2 on #1032). Every attempt,
+    whatever its outcome, counts toward a cap of 10 a day, so failures can't be repeated without
+    end. Over either limit it's 429 with `error.details.code:
     "export_rate_limited"` and `error.details.retryAfter` in seconds (also the `Retry-After`
     header).
   - One at a time per user (a per-user lock). A second export while one is running is 409 with
@@ -50,8 +53,8 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
 - **The audit row:** one `data-export` row per export (owner-only, in `OWNED_UIDS` so it goes with
   the account, never in the Content API), holding the time, `status` (`running`, `done`, `failed`,
   `too_large`), `photos`, the bytes, the row count of each file and `finishedAt`. It never holds
-  contents, and nothing about an export is logged besides counts. The daily limit counts these rows
-  (UTC day). "One at a time" is a `running` row under 15 minutes old, checked under a per-user
+  contents, and nothing about an export is logged besides counts. The daily limits count these rows
+  (UTC day): `done` and `running` for the 3, all of them for the 10. "One at a time" is a `running` row under 15 minutes old, checked under a per-user
   shared lock, so it holds across server instances.
 - **The caps in tests:** `api.export.maxBytes` and `api.export.maxRows` (Strapi config) lower them.
   Unset, they're the contract's.

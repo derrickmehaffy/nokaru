@@ -11,6 +11,8 @@ import { withSharedLock } from '../../../lib/owner-lock';
 const UID = 'api::data-export.data-export';
 /** export.md §1: at most this many a day (UTC) per user. */
 export const EXPORTS_PER_DAY = 3;
+/** export.md §1: attempts of any outcome a day (UTC), so a failed export can be retried but not without end. */
+export const EXPORT_ATTEMPTS_PER_DAY = 10;
 /** A `running` row older than this is a crashed export, not one in progress. */
 const RUNNING_STALE_MS = 15 * 60 * 1000;
 /** An export still running after this is cut and marked failed (export.md §1: the worst case is under 120 s). */
@@ -63,8 +65,12 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         conflict.name = 'ConflictError';
         throw conflict;
       }
-      const today = await strapi.db.query(UID).count({ where: { owner: { id: row.id }, createdAt: { $gte: startOfUtcDay(now) } } });
-      if (today >= EXPORTS_PER_DAY) {
+      // Only finished (or running) exports use up the daily 3, so a dropped download can be retried (App 2 on #1032);
+      // every attempt counts toward the daily attempt cap
+      const since = { $gte: startOfUtcDay(now) };
+      const used = await strapi.db.query(UID).count({ where: { owner: { id: row.id }, createdAt: since, status: { $in: ['done', 'running'] } } });
+      const attempts = await strapi.db.query(UID).count({ where: { owner: { id: row.id }, createdAt: since } });
+      if (used >= EXPORTS_PER_DAY || attempts >= EXPORT_ATTEMPTS_PER_DAY) {
         const retryAfter = Math.ceil((startOfUtcDay(now).getTime() + 86_400_000 - now.getTime()) / 1000);
         ctx.set('Retry-After', String(retryAfter));
         throw refuse(errors.RateLimitError as never, 'Too many exports today', { code: 'export_rate_limited', retryAfter });

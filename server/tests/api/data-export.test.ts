@@ -151,6 +151,17 @@ describe('the limits and credentials (export.md §1)', () => {
     expect(Object.keys(rows[0].counts)).toContain('json/meal-entries.json');
   });
 
+  it('failed and too-large exports don’t use up the 3, but every attempt counts toward 10 a day', async () => {
+    const u = await seedUser('Export Retry');
+    for (let i = 0; i < 6; i++) await q(UID).create({ data: { owner: u.id, status: i % 2 ? 'failed' : 'too_large', photos: false, finishedAt: new Date() } });
+    for (let i = 0; i < 3; i++) expect((await exportOf(u)).status).toBe(200);
+    expect((await request().post('/api/me/export').set(as(u.token))).status).toBe(429);
+    const v = await seedUser('Export Flaky');
+    for (let i = 0; i < 10; i++) await q(UID).create({ data: { owner: v.id, status: 'failed', photos: false, finishedAt: new Date() } });
+    const capped = await request().post('/api/me/export').set(as(v.token));
+    expect([capped.status, capped.body.error?.details?.code]).toEqual([429, 'export_rate_limited']);
+  });
+
   it('a client that hangs up mid-download stops the build: the row is failed, never left running', async () => {
     const u = await seedUser('Export Quit');
     for (let i = 0; i < 40; i++) await meal(u, { description: `Meal ${i} ${'y'.repeat(2000)}` });
