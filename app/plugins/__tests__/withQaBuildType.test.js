@@ -265,10 +265,16 @@ describe('5. release hardening', () => {
     expect(apkChecks).toContain('def blocked = perms.findAll { p -> nokaruQaBlockedPermissions.contains(p) }');
   });
 
-  it('refuses every Health Connect write but WRITE_EXERCISE: the others are debug-only (Security on P3; gym.md #168)', () => {
-    expect(apkChecks).toContain("def healthWrites = perms.findAll { p -> p.startsWith('android.permission.health.WRITE_') && p != 'android.permission.health.WRITE_EXERCISE' }");
-    // Exactly one exception, by its full name: never a prefix or a pattern
-    expect(apkChecks.match(/p != 'android\.permission\.health\.WRITE_[A-Z_]+'/g)).toEqual(["p != 'android.permission.health.WRITE_EXERCISE'"]);
+  it('refuses every Health Connect write but exercise, weight and hydration: the others are debug-only (Security on P3; gym.md #168; #957)', () => {
+    expect(apkChecks).toContain(
+      "def healthWrites = perms.findAll { p -> p.startsWith('android.permission.health.WRITE_') && p != 'android.permission.health.WRITE_EXERCISE' && p != 'android.permission.health.WRITE_WEIGHT' && p != 'android.permission.health.WRITE_HYDRATION' }",
+    );
+    // Exactly these exceptions, each by its full name: never a prefix or a pattern
+    expect(apkChecks.match(/p != 'android\.permission\.health\.WRITE_[A-Z_]+'/g)).toEqual([
+      "p != 'android.permission.health.WRITE_EXERCISE'",
+      "p != 'android.permission.health.WRITE_WEIGHT'",
+      "p != 'android.permission.health.WRITE_HYDRATION'",
+    ]);
     expect(apkChecks).toContain('Health Connect write permissions');
   });
 

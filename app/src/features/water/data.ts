@@ -4,7 +4,9 @@ import { localDateOf, MAX_WATER_ENTRIES_PER_DAY } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { newClientId } from '@/data/ids';
+import { now } from '@/data/clock';
 import { enqueue } from '@/data/outbox';
+import { waterWrite } from '@/features/health/recordWrite/store';
 import { waterEntries, type WaterEntryRow } from './schema';
 import { roundMl } from './units';
 
@@ -28,6 +30,8 @@ export async function logWater(db: Db, p: { ml: number; tz: string; at: number }
     op: 'create',
     payload: { loggedAt: at.toISOString(), localDate: localDateOf(at, p.tz), amountMl: roundMl(p.ml), source: 'manual', timeZone: p.tz },
   });
+  // "Save water to Health Connect" (#957): logged on this phone while on
+  waterWrite.markMine(clientId, new Date(now()).toISOString());
   return clientId;
 }
 
@@ -46,6 +50,7 @@ export async function relogWater(db: Db, row: Pick<WaterEntryRow, 'amountMl' | '
     op: 'create',
     payload: { loggedAt: row.loggedAt, localDate: row.localDate, amountMl: row.amountMl, source: 'manual', timeZone: row.timeZone ?? null },
   });
+  waterWrite.markMine(clientId, new Date(now()).toISOString());
   return clientId;
 }
 

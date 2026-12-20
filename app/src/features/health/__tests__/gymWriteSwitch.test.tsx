@@ -153,7 +153,7 @@ describe('account delete screen', () => {
     setGymWriteOn(true);
     await del();
     expect(screen.getByTestId('delete-hc-line')).toHaveTextContent(DELETE_HC_LINE);
-    expect(DELETE_HC_LINE).toMatch(/^Nokaru tries to remove the gym sessions this phone added/);
+    expect(DELETE_HC_LINE).toMatch(/^Nokaru tries to remove the gym sessions, weigh-ins and drinks this phone added/);
     expect(DELETE_HC_LINE).toMatch(/you can delete it in Health Connect/);
     expect(DELETE_HC_LINE).not.toMatch(/are removed/);
     // Off, with only marked ids never written: nothing was added, so no line (QA 1's M21 on #730)

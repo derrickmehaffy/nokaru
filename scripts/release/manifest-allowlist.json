@@ -11,6 +11,7 @@
     "Sleep nights (P7): android.permission.health.READ_SLEEP, read only, asked from the Sleep from your watch switch. Ships only with Site's sleep privacy line live (release gate).",
     "The recovery hint (P11): android.permission.health.READ_RESTING_HEART_RATE and READ_HEART_RATE_VARIABILITY, read only, asked from the Recovery hint switch; either alone is enough. Ships only with Site's recovery privacy line live (release gate).",
     "Gym sessions to Health Connect (#168, gym.md): android.permission.health.WRITE_EXERCISE, the release's one Health Connect write, asked only from the Save gym sessions to Health Connect switch (off by default). Ships only with Site's privacy line live and the owner's Play declaration (release gates).",
+    "Weigh-ins and water to Health Connect (#957): android.permission.health.WRITE_WEIGHT and WRITE_HYDRATION, each asked only from its own switch (Save weigh-ins / Save water to Health Connect, off by default). Ships only with Site's privacy line live and the owner's Play declaration (release gates).",
     "1.9.5: android.permission.POST_PROMOTED_NOTIFICATIONS, the gym session card's Live Update (#943), install-time, no data."
   ],
   "permissions": [
@@ -41,7 +42,9 @@
     "android.permission.health.READ_STEPS",
     "android.permission.health.READ_TOTAL_CALORIES_BURNED",
     "android.permission.health.READ_WEIGHT",
-    "android.permission.health.WRITE_EXERCISE"
+    "android.permission.health.WRITE_EXERCISE",
+    "android.permission.health.WRITE_HYDRATION",
+    "android.permission.health.WRITE_WEIGHT"
   ],
   "declaredPermissions": [
     "${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION protectionLevel=signature"

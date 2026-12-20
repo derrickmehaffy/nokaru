@@ -47,6 +47,17 @@ export const healthCopy = {
   'health.gymWrite.why': "Each gym session you start on this phone after turning this on is added as strength training: when it started and ended, nothing else. Apps you allow in Health Connect can see it.",
   'health.gymWrite.off': 'Turning this off stops adding sessions. Ones already added stay in Health Connect.',
   'health.gymWrite.denied': "Nokaru can't add workouts to Health Connect yet. Allow it in Health Connect.",
+  // #957: weigh-ins and water to Health Connect, each with its own switch, off by default
+  'health.weightWrite.title': 'Save weigh-ins to Health Connect',
+  'health.weightWrite.why': "Each weigh-in you log on this phone after turning this on is added: its weight and time, nothing else. A scale's own weigh-ins aren't added again. Apps you allow in Health Connect can see them.",
+  'health.weightWrite.off': 'Turning this off stops adding weigh-ins. Ones already added stay in Health Connect.',
+  'health.weightWrite.denied': "Nokaru can't add weigh-ins to Health Connect yet. Allow it in Health Connect.",
+  'health.weightWrite.revoked': 'Adding weigh-ins was turned off in Health Connect, so this is off. Ones already added stay there.',
+  'health.waterWrite.title': 'Save water to Health Connect',
+  'health.waterWrite.why': 'Each drink you log on this phone after turning this on is added: its amount and time, nothing else. Apps you allow in Health Connect can see them.',
+  'health.waterWrite.off': 'Turning this off stops adding drinks. Ones already added stay in Health Connect.',
+  'health.waterWrite.denied': "Nokaru can't add water to Health Connect yet. Allow it in Health Connect.",
+  'health.waterWrite.revoked': 'Adding water was turned off in Health Connect, so this is off. Ones already added stay there.',
   'health.gymWrite.revoked': 'Adding workouts was turned off in Health Connect, so this is off. Sessions already added stay there.',
   // Connect: Nokaru writes only with the setting above on
   'health.connect.write': 'Nokaru adds nothing to Health Connect unless you turn on Save gym sessions in Settings › Health Connect.',

@@ -4,7 +4,7 @@ const path = require('path');
 
 const withHealthConnect = require('react-native-health-connect/app.plugin');
 const withHealthPrivacyRationale = require('../withHealthPrivacyRationale');
-const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_PERMISSIONS, HEALTH_READS, HEALTH_WRITES, PRIVACY_POLICY_URL, WRITE_EXERCISE, WRITE_RESTING_HEART_RATE, WRITE_SLEEP, WRITE_STEPS, WRITE_WEIGHT } =
+const { allowDevWrite, applyDebugManifest, buildActivitySource, HEALTH_PERMISSIONS, HEALTH_READS, HEALTH_WRITES, PRIVACY_POLICY_URL, WRITE_EXERCISE, WRITE_HYDRATION, WRITE_RESTING_HEART_RATE, WRITE_SLEEP, WRITE_STEPS, WRITE_WEIGHT } =
   withHealthPrivacyRationale;
 
 const RATIONALE = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
@@ -140,11 +140,13 @@ describe('withHealthPrivacyRationale', () => {
     expect(PRIVACY_POLICY_URL).toBe('https://nokaru.app/privacy/#health-connect');
   });
 
-  it('declares exactly one Health Connect write in the main manifest: WRITE_EXERCISE (gym.md, #168)', () => {
+  it('declares exactly three Health Connect writes in the main manifest: exercise (gym.md, #168), weight and hydration (#957)', () => {
     expect(WRITE_EXERCISE).toBe('android.permission.health.WRITE_EXERCISE');
-    expect(HEALTH_WRITES).toEqual([WRITE_EXERCISE]);
-    expect(HEALTH_PERMISSIONS).toEqual([...HEALTH_READS, WRITE_EXERCISE]);
-    // The dev-only sample writers never include it, and the reads never include a write
+    expect(WRITE_WEIGHT).toBe('android.permission.health.WRITE_WEIGHT');
+    expect(WRITE_HYDRATION).toBe('android.permission.health.WRITE_HYDRATION');
+    expect(HEALTH_WRITES).toEqual([WRITE_EXERCISE, WRITE_WEIGHT, WRITE_HYDRATION]);
+    expect(HEALTH_PERMISSIONS).toEqual([...HEALTH_READS, WRITE_EXERCISE, WRITE_WEIGHT, WRITE_HYDRATION]);
+    // The dev-only sample writers never include exercise, and the reads never include a write
     expect([WRITE_STEPS, WRITE_WEIGHT, WRITE_SLEEP, WRITE_RESTING_HEART_RATE]).not.toContain(WRITE_EXERCISE);
     expect(HEALTH_READS.some((p) => p.includes('.WRITE_'))).toBe(false);
   });
@@ -211,8 +213,8 @@ describe('withHealthPrivacyRationale', () => {
       expect(debugManifest()).not.toContain(WRITE_WEIGHT);
       expect(debugManifest()).not.toContain(WRITE_SLEEP);
       expect(debugManifest()).not.toContain(WRITE_RESTING_HEART_RATE);
-      // The main manifest's one health write is WRITE_EXERCISE (gym.md, #168); no other (Security on P3)
-      expect(perms(out).filter((p) => p.startsWith('android.permission.health.WRITE_'))).toEqual([WRITE_EXERCISE]);
+      // The main manifest's health writes: exercise (gym.md, #168), weight and hydration (#957); no other
+      expect(perms(out).filter((p) => p.startsWith('android.permission.health.WRITE_'))).toEqual([WRITE_EXERCISE, WRITE_WEIGHT, WRITE_HYDRATION]);
     });
 
     it('with NOKARU_HC_DEV_WRITE=1: WRITE_STEPS goes into the debug manifest only', async () => {
@@ -226,7 +228,7 @@ describe('withHealthPrivacyRationale', () => {
       expect(debugManifest().match(new RegExp(WRITE_SLEEP.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
       // The sample resting heart rates (P11): the same opt-in, the debug manifest only, exactly once
       expect(debugManifest().match(new RegExp(WRITE_RESTING_HEART_RATE.replace(/\./g, '\\.'), 'g'))).toHaveLength(1);
-      expect(perms(out).filter((p) => p.startsWith('android.permission.health.WRITE_'))).toEqual([WRITE_EXERCISE]);
+      expect(perms(out).filter((p) => p.startsWith('android.permission.health.WRITE_'))).toEqual([WRITE_EXERCISE, WRITE_WEIGHT, WRITE_HYDRATION]);
       expect(debugManifest()).toContain('android.permission.SYSTEM_ALERT_WINDOW');
     });
 
