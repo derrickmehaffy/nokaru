@@ -180,13 +180,23 @@ describe('Progress: weight', () => {
     expect(screen.getByText(/Scale today/)).toBeOnTheScreen();
   });
 
-  it('two weigh-ins today: the hero and "Scale today" show the shared pick, the earlier, as the chart (#1036)', async () => {
+  it('two weigh-ins today: the hero (no trend yet) shows the shared pick, the earlier, as the chart (#1036)', async () => {
     await weighIn(141.0, '2026-11-27');
     await logWeight(db, { weightKg: lbToKg(139.2), tz: TZ, at: at('07:00') });
     await logWeight(db, { weightKg: lbToKg(138.4), tz: TZ, at: at('19:00') });
     await renderProgress();
     expect(screen.getByTestId('weight-hero')).toHaveTextContent('139.2');
+  });
+
+  it('two weigh-ins today, with a trend: "Scale today" shows the shared pick, the earlier (#1036)', async () => {
+    await weighIn(141.0, '2026-11-25');
+    await weighIn(140.6, '2026-11-26');
+    await weighIn(140.2, '2026-11-27');
+    await logWeight(db, { weightKg: lbToKg(139.2), tz: TZ, at: at('07:00') });
+    await logWeight(db, { weightKg: lbToKg(138.4), tz: TZ, at: at('19:00') });
+    await renderProgress();
     expect(screen.getByText(/Scale today 139\.2/)).toBeOnTheScreen();
+    expect(screen.queryByText(/Scale today 138\.4/)).toBeNull();
   });
 
   it('three weigh-ins show the trend and "Down X lb since <start>"', async () => {
