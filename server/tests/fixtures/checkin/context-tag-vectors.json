@@ -1,5 +1,5 @@
 {
-  "version": "1.0",
+  "version": "1.1",
   "date": "2026-12-19",
   "source": "docs/contracts/day-tags.md \u00a73",
   "constants": {
@@ -333,6 +333,46 @@
         "completeWeeks": 4
       },
       "expected": null
+    },
+    {
+      "name": "on one day, the display order wins with the winner listed first (period, then travel)",
+      "input": {
+        "tags": [
+          {
+            "tag": "period",
+            "day": 24
+          },
+          {
+            "tag": "travel",
+            "day": 24
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "period",
+        "day": 24
+      }
+    },
+    {
+      "name": "the latest holding tag wins when listed before an earlier one",
+      "input": {
+        "tags": [
+          {
+            "tag": "travel",
+            "day": 24
+          },
+          {
+            "tag": "creatine",
+            "day": 10
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "travel",
+        "day": 24
+      }
     }
   ],
   "checkIn": [
@@ -775,6 +815,80 @@
         "messages": [],
         "offer": null,
         "noOfferReason": "tooEarly"
+      }
+    },
+    {
+      "name": "not enough data wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "notEnoughData"
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "notEnoughData"
+      }
+    },
+    {
+      "name": "a change too recent wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": 10,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "changeTooRecent"
       }
     }
   ]

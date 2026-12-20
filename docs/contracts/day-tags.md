@@ -116,9 +116,9 @@ the offer would be made.
   nudge.
 
 ### Vectors
-`server/tests/fixtures/checkin/context-tag-vectors.json` (v1.0): 20 `contextTagFor` cases (every
+`server/tests/fixtures/checkin/context-tag-vectors.json` (v1.1): 22 `contextTagFor` cases (every
 boundary: day 0, 27 and 28 after; the window's last day; the check-in day; 3 and 4 complete
-weeks; ties; non-water-shift keys) and 11 `checkInDecision` cases (the hold, and each reason and
+weeks; ties, with the winner listed first and second; non-water-shift keys) and 13 `checkInDecision` cases (the hold, and each reason and
 safety message that wins over it). The server runs them in `tests/shared/context-tag.test.ts`; the
 app runs the same file. `checkin-vectors.json` is unchanged (v1.6).
 
