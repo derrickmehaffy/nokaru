@@ -91,7 +91,7 @@ describe('the connector', () => {
     ['a lift outside the library', { exerciseId: 'my-own-machine', note: 'x' }, /library/],
     ['__proto__', { exerciseId: '__proto__', note: 'x' }, /library/],
     ['a note over 80', { exerciseId: 'leg-press', note: 'x'.repeat(81) }, /80/],
-    ['two lines', { exerciseId: 'leg-press', note: 'a\nb' }, /one line/],
+    ['two lines', { exerciseId: 'leg-press', note: 'a\nb' }, /plain line/],
   ])('set_setup_note refuses %s and writes nothing', async (_n, args, said) => {
     const u = await seedUser(`Notes bad ${_n}`);
     const gym = await makeGym(u);

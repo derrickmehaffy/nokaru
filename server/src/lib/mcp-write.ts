@@ -512,7 +512,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
     let note: string | null = null;
     if (input.note !== null && input.note !== undefined) {
       const parsed = SetupNote.safeParse(input.note);
-      if (!parsed.success) throw new ToolError(`A setup note is one line of 1 to ${SETUP_NOTE_MAX} characters. Nothing was saved.`);
+      if (!parsed.success) throw new ToolError(`A setup note is one plain line of 1 to ${SETUP_NOTE_MAX} characters. Nothing was saved.`);
       note = parsed.data;
     }
     const gym = (await listOwned(strapi, GYM, { userId: grant.userId, areas }, { fields: ['documentId'], where: { isDefault: true }, limit: 1 })).rows[0] as { documentId: string } | undefined;

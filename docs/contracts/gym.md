@@ -674,7 +674,8 @@ lift per gym (App 1's plan, option A: on the gym, synced).
   - **Keys** are a closed set (`isLiftId`): a library exercise's id, one of its swaps', or a
     catalogue lift's (`isLiftId`, shared/gym/lift-ids.ts). A key outside it is 400; `__proto__` is
     dropped by the parser, never stored.
-  - **Values:** trimmed, 1–80 characters (`SETUP_NOTE_MAX`), one line: no `\r`, `\n`, U+2028 or U+2029.
+  - **Values:** trimmed, 1–80 characters (`SETUP_NOTE_MAX`), one plain line: no `UNSAFE_TEXT`
+    character (control, zero-width, bidi, line separators: the routine-name set).
   - At most 150 entries (`SETUP_NOTES_MAX`), above today's 135 lift ids, so a guard for later.
   - A PUT without the field leaves it as is; the app writes the whole map, as for `plates`. `null`
     clears every note.

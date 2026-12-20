@@ -1233,14 +1233,15 @@ export const SETUP_NOTES_MAX = 150;
 /**
  * gym.md "Setup notes": how the user sets up each lift's machine at this gym ("Seat 4 · pin 7").
  * Keys are a closed set (a library exercise, a swap or a catalogue lift: never `__proto__` or a
- * free key); each note is trimmed, 1–80 characters, one line.
+ * free key); each note is trimmed, 1–80 characters, one plain line (no UNSAFE_TEXT character).
  */
 export const SetupNote = z
   .string()
   .trim()
   .min(1)
   .max(SETUP_NOTE_MAX)
-  .refine((s) => !/[\r\n\u2028\u2029]/.test(s), 'One line');
+  // Control, zero-width and bidi characters and line separators (the RoutineName set): one plain line
+  .refine((s) => !UNSAFE_TEXT.test(s), 'One plain line');
 export const SetupNotes = z
   .record(
     z.string().refine((id) => isLiftId(id), 'Not a library lift'),
