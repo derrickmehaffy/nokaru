@@ -49,16 +49,25 @@ export function fieldsOf(strapi: Core.Strapi, uid: string): string[] {
   return ['documentId', ...Object.entries(attributes).filter(([, a]) => a.type !== 'relation' && a.private !== true).map(([k]) => k), 'createdAt', 'updatedAt'].filter((k, i, all) => all.indexOf(k) === i && k !== 'deletedAt');
 }
 
-/** Every live row of a type the user owns, oldest first, without the internal id. */
-async function ownRows(strapi: Core.Strapi, uid: string, userId: number, select: string[], where: Record<string, unknown> = { deletedAt: null }): Promise<Record<string, unknown>[]> {
-  const out: Record<string, unknown>[] = [];
+/** A zip without ZIP64 holds at most 65,535 entries; the export keeps one for the manifest (QA 3 on #1032). */
+export const EXPORT_MAX_ENTRIES = 65_534;
+
+/** The user's rows of a type, a page at a time, oldest first, without the internal id. */
+async function* ownPages(strapi: Core.Strapi, uid: string, userId: number, select: string[], where: Record<string, unknown>): AsyncGenerator<Record<string, unknown>[]> {
   let after = 0;
   for (;;) {
     const page = (await strapi.db.query(uid).findMany({ select: ['id', ...select], where: { $and: [{ owner: { id: userId } }, where, { id: { $gt: after } }] }, orderBy: [{ id: 'asc' }], limit: PAGE })) as Array<Record<string, unknown> & { id: number }>;
-    for (const { id: _id, ...row } of page) out.push(row);
-    if (page.length < PAGE) return out;
+    yield page.map(({ id: _id, ...row }) => row);
+    if (page.length < PAGE) return;
     after = page[page.length - 1].id;
   }
+}
+
+/** Every live row of a type the user owns, oldest first, without the internal id. */
+async function ownRows(strapi: Core.Strapi, uid: string, userId: number, select: string[], where: Record<string, unknown> = { deletedAt: null }): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  for await (const page of ownPages(strapi, uid, userId, select, where)) out.push(...page);
+  return out;
 }
 
 /** export.md §2: a text cell that a spreadsheet would read as a formula gets a leading quote; numbers stay numbers. */
@@ -109,7 +118,7 @@ export async function buildExport(strapi: Core.Strapi, user: { id: number; docum
   let bytes = 0;
   const put = async (name: string, data: Buffer | string, rows: number) => {
     const size = typeof data === 'string' ? Buffer.byteLength(data) : data.length;
-    if (bytes + size > maxBytes) throw new ExportTooLarge();
+    if (bytes + size > maxBytes || files.length >= EXPORT_MAX_ENTRIES) throw new ExportTooLarge();
     bytes += size;
     await zip.add(name, data);
     files.push({ name, rows });
@@ -159,10 +168,12 @@ export async function buildExport(strapi: Core.Strapi, user: { id: number; docum
 
   // Meal photos, only when asked for: the owner's own thumbnails, named by their meal's documentId
   if (opts.photos) {
-    const photos = await ownRows(strapi, MEAL_PHOTO, user.id, ['mealEntry', 'data', 'mime'], {});
-    for (const p of photos) {
-      if (typeof p.mealEntry !== 'string' || !/^[a-z0-9]{1,64}$/.test(p.mealEntry) || typeof p.data !== 'string') continue;
-      await put(`photos/meals/${p.mealEntry}.jpg`, Buffer.from(p.data, 'base64'), 1);
+    // A page at a time: photos are the bulk of an export, so they're never all in memory at once
+    for await (const page of ownPages(strapi, MEAL_PHOTO, user.id, ['mealEntry', 'data', 'mime'], {})) {
+      for (const p of page) {
+        if (typeof p.mealEntry !== 'string' || !/^[a-z0-9]{1,64}$/.test(p.mealEntry) || typeof p.data !== 'string') continue;
+        await put(`photos/meals/${p.mealEntry}.jpg`, Buffer.from(p.data, 'base64'), 1);
+      }
     }
   }
 

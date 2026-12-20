@@ -103,6 +103,15 @@ describe('POST /api/me/export', () => {
     expect([...files.keys()].some((n) => /live/.test(n))).toBe(false);
   });
 
+  it('each file has the sync GET’s keys (less the internal id and the tombstone field)', async () => {
+    for (const [plural] of [['meal-entries'], ['weight-entries']]) {
+      const got = await request().get(`/api/${plural}`).set(as(u.token));
+      expect(got.status).toBe(200);
+      const apiKeys = Object.keys(got.body.data[0]).filter((k) => k !== 'id' && k !== 'deletedAt').sort();
+      expect([plural, Object.keys(json(files, `json/${plural}.json`)[0]).sort()]).toEqual([plural, apiKeys]);
+    }
+  });
+
   it('profile.json is exactly PROFILE_READ_FIELDS, the setting under its neutral key; food-profile.json equals GET', async () => {
     const profile = json(files, 'json/profile.json');
     expect(Object.keys(profile).sort()).toEqual(PROFILE_READ_FIELDS.map((k) => (k === 'eatingDisorderSafe' ? 'hideSomeFoodFeatures' : k)).sort());

@@ -60,6 +60,10 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
   Unset, they're the contract's.
 - **The zip writer:** the server's own, on Node's `zlib` (deflate-raw, CRC-32). There is no new
   dependency, and it has its own tests (§5).
+  - **No ZIP64:** at most 65,535 entries and 4 GB, well past the 100 MB cap. An export with more
+    entries (tens of thousands of photos) is `too_large` the same way.
+  - **Memory:** the per-user rows are read 500 at a time but held until the CSVs are written, which
+    the 100 MB cap bounds. Photos, the bulk, are written a page at a time and never all held.
   - **Entry names** are only fixed names plus documentIds (`json/meal-entries.json`,
     `photos/meals/<documentId>.jpg`). No user text is ever part of a path.
 
@@ -69,7 +73,7 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
 |---|---|
 | `manifest.json` | `exportVersion`, `createdAt`, the server version, each file with its row count, and `excluded` (§3) |
 | `README.txt` | Plain words: what each file is, the units, what's left out and where it lives, and that **the file holds your health data, so share it with care** |
-| `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers). Strapi-private attributes, server bookkeeping the API never returns, are left out (Security on #1032) |
+| `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers). Strapi-private attributes, server bookkeeping the API never returns, are left out (Security and QA 3 on #1032), as are the internal `id` and `deletedAt` (only live rows are in it): a test pins each file's keys to the sync GET's |
 | `json/profile.json` | Exactly `PROFILE_READ_FIELDS` (lib/profile.ts), described below; a test pins the key list |
 | `json/food-profile.json` | Exactly what `GET /api/me/food-profile` answers, or `null` when there's none |
 | `json/claude.json` | The connections and Claude's changes, described below |
