@@ -39,10 +39,13 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
 
 - **Null or absent everywhere is today's rule:** a lighter week changes sets only.
 - **Only on a scheduled lighter week** (`week` in `lighterWeeks`). There, each working set's
-  planned weight is the hint's weight × pct ÷ 100, rounded **down** to the lift's increment. The
-  sets are reduced as `setsInWeek` §2a step 3 does.
+  planned weight is the working weight × pct ÷ 100, **rounded down to the next real step** of the
+  lift's equipment (a plate pair, the next dumbbell, a machine pin; Research 39, note 1). It's never
+  rounded up to the working weight. **If it would round back to the working weight** (a light
+  dumbbell, a coarse machine), the lighter weight is **one step below** it instead. The sets are
+  reduced as `setsInWeek` §2a step 3 does.
 - **A lighter session the user picks** on the phone gets **no automatic drop** (the PM). It stays
-  sets-only, as today.
+  sets-only, as today. Research 39 suggests 90% there too; the PM kept v1's rule.
 - **Body-weight lifts** (`progression: 'reps'`) and `progression: 'none'`: no weight to drop.
   Only the sets change.
 - **`lighterLoadOf(plan, lift)`** (shared): the lift's value, else the plan's, else null.
@@ -53,15 +56,24 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   `{ type: 'lighter', nextWeight, unit, targetReps }`: the reduced weight, with the week's
   `repMax`. It **never** says `addWeight` on a lighter week. Without it, today's hint, unchanged
   (the existing vectors pin this).
-- **The phone saves a lighter week's reduced working sets as `eased`** (eased-sets.md). So
-  progression, "last time" and the next hint skip them, exactly as a sore day's sets. The week
-  after resumes from the last full session. **No new session field.**
+- **Lighter weeks never count for move-up checks** (Research 39, note 3). The phone saves a lighter
+  week's reduced working sets as `eased` (eased-sets.md), so progression, "last time" and the next
+  hint skip them, exactly as a sore day's sets. The next normal week uses **the working weight from
+  before the lighter week**: reps done at 85–90% are never read as progress. **No new session
+  field.**
+- **At a block change** (Research 39, note 2): the first session of a week whose `repsInWeek` range
+  is lower than the last full session's. There, the hint adds **one weight step** only if that
+  session's top set reached the **top of its old range**. Otherwise it keeps the weight, and the
+  user rebuilds reps in the new range. The lighter week between blocks doesn't count; the last
+  *full* session decides. `progressionHint` gains an optional `previousRange` for this; without it,
+  today's rule.
 - The hint copy for `type: 'lighter'` is the app's (App 1), for example "Lighter week: 8 at 50 kg".
 
 ## 3. Older apps, the flag and revision
 
 - **Older apps** parse plans with these fields stripped (`z.object`), so they run the base reps
-  and today's lighter rule. That's a valid, slightly different workout.
+  and today's lighter rule (the set cut only). Research 39, note 4, checked that this is safe for
+  every template.
 - **Announced:** app-config **`planWeekReps: true`**.
   - The web sends the new fields only with it. An older server's schema strips them silently, so
     the flag guards against the data being lost.
@@ -70,8 +82,12 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   other fields. `null` clears it. The lift fields travel inside `days`, which is written whole.
 - **Revision:** the plan's `lighterLoadPct` joins `PLAN_CONTENT_FIELDS`. `repsByWeek` and the
   lift's `lighterLoadPct` are content through `days`. An edit to either bumps `revision`.
-- **Templates:** unchanged in this build (the PM: fields first). Research proposes per-template
-  values for a later small PR, and its template tests will pin them.
+- **Templates:** unchanged in this build (the PM: fields first). The values are in Research 39
+  (`docs/research/library/39-plan-week-reps-and-lighter-loads.md`), for a later small PR once these
+  fields land. Its template tests will pin them:
+  - per-week reps on the 6 block plans' main lifts (patterns B and C);
+  - a 90% lighter-week load, and 85% for the heavy main lifts in the block plans;
+  - body-weight and band plans unchanged.
 
 ## 4. The connector
 
@@ -94,8 +110,10 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
 - **`lighterLoadOf`:** a lift's own value overrides the plan's; null everywhere means none.
 - **`progressionHint`:**
   - the existing gym-logic vectors pass unchanged without `lighterPct`;
-  - on a lighter week, the weight is rounded down to the increment, `type: 'lighter'`, and never
-    `addWeight`;
+  - on a lighter week, the weight is rounded down to a real step, and one step below when it would
+    round back to the working weight; `type: 'lighter'`, never `addWeight`;
+  - at a block change: one step up when the last full session topped the old range, otherwise the
+    same weight; the lighter week between doesn't decide;
   - a body-weight lift gets no weight;
   - with the lighter week's sets saved `eased`, the next week's hint comes from the last full
     session.
