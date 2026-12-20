@@ -130,6 +130,8 @@ export default {
       setEffort: true,
       // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
       setupNotes: true,
+      // package-photos.md (#952): mode=package and the barcode lookup's myFoods check
+      packagePhoto: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
