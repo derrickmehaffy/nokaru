@@ -18,6 +18,10 @@ import { PLUGIN_PATH } from '../plugins/end-users-mcp/server/config';
 
 type Plain = Record<string, unknown>;
 
+/** Whether a request's state carries either of the web-session middleware's web marks (the one check, everywhere). */
+export const isWebState = (state: { nokaruWeb?: unknown; nokaruWebSession?: unknown } | undefined | null): boolean =>
+  state?.nokaruWeb === true || state?.nokaruWebSession === true;
+
 export const SESSION_UID = 'plugin::end-users.session';
 export type SessionKind = 'app' | 'connector' | 'web';
 

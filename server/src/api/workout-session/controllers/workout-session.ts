@@ -3,6 +3,7 @@ import { errors } from '@strapi/utils';
 import createError from 'http-errors';
 
 import { ImportBody, ImportRefused, importSessions, parseBatch } from '../../../lib/workout-import';
+import { isWebState } from '../../../auth/web-session';
 
 type Ctx = {
   state: { user?: { documentId?: string }; nokaruWeb?: boolean; nokaruWebSession?: boolean };
@@ -21,7 +22,7 @@ export default factories.createCoreController('api::workout-session.workout-sess
     // A web session never imports (the guard's own refusal; /api/me is deny-by-default, this route isn't
     // under it). Both of the middleware's marks, as auth/web-session-guard.ts reads them: a content route
     // carries `nokaruWebSession` (QA 3 on #1042)
-    if (ctx.state.nokaruWeb === true || ctx.state.nokaruWebSession === true) {
+    if (isWebState(ctx.state)) {
       const err = createError(403, 'This is done in the Nokaru app.', { details: { code: 'WEB_NOT_ALLOWED' } });
       err.name = 'ForbiddenError';
       throw err;

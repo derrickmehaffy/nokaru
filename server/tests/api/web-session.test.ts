@@ -6,6 +6,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { isWebState } from '../../src/auth/web-session';
 import { installWebSessionGuard } from '../../src/auth/web-session-guard';
 import { ME_ROUTES_ALLOWED, sessionTokenCookies, WEB_COOKIE, WEB_CHALLENGE_COOKIE } from '../../src/middlewares/web-session';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
@@ -326,6 +327,10 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     // export.md §1
     ['POST', '/api/me/export'],
   ];
+
+  it('isWebState reads both of the middleware’s marks (the auth and the content-route one)', () => {
+    expect([isWebState({ nokaruWeb: true }), isWebState({ nokaruWebSession: true }), isWebState({}), isWebState(undefined)]).toEqual([true, true, false, false]);
+  });
 
   it('the lift-history import (gym.md "Imported sessions") answers 403 WEB_NOT_ALLOWED, outside /api/me', async () => {
     const { user, cookie } = await webUser();
