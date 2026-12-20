@@ -23,7 +23,7 @@ each saved answer in "Changes by Claude", with Undo.
 | Tools at `none` | hidden from the tool list (`HIDDEN_AT_NONE`) |
 
 - **Two switches,** both needed before the area is offered:
-  - app-config `foodProfile` (the feature, `NOKARU_FOOD_PROFILE`);
+  - app-config `foodProfile` (the feature, the code switch `FOOD_PROFILE_LIVE`, #1068);
   - **`FOOD_PROFILE_CONNECTOR`**, a code constant in `mcp-areas.ts`, never an env flag. While it's
     off, `food_profile` tops out at `none`: a stored level reads as `none`, the app offers no row,
     and app-config doesn't announce `foodProfileConnector`. With it on, app-config answers
@@ -47,8 +47,12 @@ Rules:
   name or wording. The setting is sensitive in itself, so Claude can't learn that it's on.
 - **Read on every call** from the user's profile, never cached, so turning it on takes effect on
   the next call.
-- **Checked again at the confirm step** (Security (c)): turned on between a preview and its
-  confirm, the confirm answers exactly as at `none`, and nothing is saved.
+- **Checked first, on every call and at the confirm step** (Security (c); QA 3 and Security on
+  #1067). Turned on between a preview and its confirm, the confirm answers exactly as at `none`,
+  and nothing is saved.
+- **While it's on, every refusal is the identical `none` answer, byte for byte:** a lowered level,
+  any token error (`confirm_invalid`, `confirm_mismatch`, `too_many_pending`), a changed field
+  (`changed_since`) and a validation error alike. A different refusal would reveal the setting.
 - **The stored answers stay** untouched, as in the app (food-profile.md §1).
 
 ## 3. `get_food_profile` (read)
@@ -102,13 +106,14 @@ The values above are a made-up example.
 
 ## 4. `update_food_profile` (write)
 
-**Input:** `{ clientId, question, answer, finished?, confirmToken? }`, strict.
+**Input:** `{ clientId, question?, answer?, finished?, confirmToken? }`, strict. `question` and
+`answer` come together, and are optional only on a call with `finished: true` alone (QA 3).
 
 | Field | Rules |
 |---|---|
 | `question` | one of the eleven keys (§3) |
 | `answer` | that field's value under food-profile.md §2 (closed sets, caps, plain text; a control character is a 400), or `null` to clear it back to skipped |
-| `finished` | optional, the literal `true`: sets `answeredAt` from the server's clock (Security (e): it never fills a field) |
+| `finished` | optional, the literal `true`: sets `answeredAt` from the server's clock (Security (e): it never fills a field). On an overwrite that needs confirming, it's set only when the confirmed save lands, never at the preview (QA 3) |
 
 - **One field per call,** never several. A call with `finished: true` and no `question` is valid
   (it only sets `answeredAt`). It's the last step of the interview.
@@ -128,12 +133,15 @@ The values above are a made-up example.
     the owner, the grant, the tool, the **question key**, a fingerprint of the **exact new value**
     (the canonical arguments, as `argsHash` does), and the field's stored value at the preview. A
     token for one field or value can't confirm another.
-  - **At the confirm** the server re-checks, in this order:
-    1. the area level is still `write` (Security (d)): lowered to `read` or `none`, it's refused
+  - **At the confirm** the server re-checks, in this order (QA 3 and Security on #1067):
+    1. **`eatingDisorderSafe` first** (Security (c), §2). While it's on, the answer is the identical
+       `none` answer, whatever else would have been refused;
+    2. the area level is still `write` (Security (d)): lowered to `read` or `none`, it's refused
        as at that level;
-    2. `eatingDisorderSafe` (Security (c), §2);
     3. the token;
     4. the field unchanged since the preview (`changed_since`).
+  - **The same value again** saves nothing, makes no change row, needs no confirm, and answers
+    `saved` with "No change" (QA 3).
 - **"Changes by Claude" and Undo** (condition 3):
   - **one change row per saved field** (Security (f)): `type: "food_profile"`, the question key,
     and a snapshot of that field's value before;
@@ -171,6 +179,8 @@ The values above are a made-up example.
 - **The eating-disorder setting:**
   - with it on, both tools are absent from the list, and a call's answer equals the `none` answer
     exactly;
+  - with it on, each refusal path (a level lowered to `read`, each token error, a changed field, a
+    validation error) gives **the same bytes** as the `none` answer (Security on #1067);
   - it takes effect on the next call;
   - turned on between preview and confirm, the confirm equals the `none` answer and nothing is
     saved;
@@ -184,7 +194,8 @@ The values above are a made-up example.
 - **The write:**
   - one field per call, with other keys refused;
   - every food-profile.md §2 rule at its path;
-  - `finished` alone only sets `answeredAt`;
+  - `finished` alone only sets `answeredAt`, and on an overwrite only at the confirmed save;
+  - the same value again saves nothing and makes no change row;
   - a first answer saved at once;
   - an overwrite needing the confirm round, including from `[]`, an `avoid` edit and a clear to
     `null`;
