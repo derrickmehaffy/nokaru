@@ -212,8 +212,14 @@ describe('changes and Undo (§4)', () => {
     const [add, end] = await changesOf(u);
     expect((await undo(u, end.id)).status).toBe(200);
     expect((await stored(id)).toDate).toBe(day(u, 8));
-    expect((await undo(u, add.id)).status).toBe(200);
-    expect((await stored(id)).deletedAt).toBeTruthy();
+    // §4 as written: the end's Undo changed the pause, so the add's Undo is now changed_since (QA 3 on #1108)
+    const stale = await undo(u, add.id);
+    expect([stale.status, stale.body.error?.details?.code]).toEqual([409, 'changed_since']);
+    expect((await stored(id)).deletedAt ?? null).toBeNull();
+    // An add's own Undo, on a pause nothing changed since, tombstones it
+    const fresh = okOf(await plan(raw, { action: 'add', fromDate: day(u, 40), toDate: day(u, 41) })).id;
+    expect((await undo(u, (await changesOf(u)).at(-1)!.id)).status).toBe(200);
+    expect((await stored(fresh)).deletedAt).toBeTruthy();
     const f = okOf(await plan(raw, { action: 'add', fromDate: day(u, 20), toDate: day(u, 21) })).id;
     okOf(await plan(raw, { action: 'cancel', id: f }));
     const cancel = (await changesOf(u)).at(-1)!;
