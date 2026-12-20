@@ -505,13 +505,13 @@ describe('Recovery hint (P11)', () => {
     expect(await screen.findByText(healthCopy['health.recovery.noData'])).toBeOnTheScreen();
   });
 
-  it('a read that found nothing in 35 nights says so at once, naming Samsung Health', async () => {
+  it('a read that found nothing in 35 nights says so at once, with Samsung Health as an example', async () => {
     connected();
     setRecoveryState({ on: true, granted: true, onSince: new Date(now()).toISOString(), lastReadAt: new Date(now()).toISOString(), nights: [] });
     recoveryFake({ restingHr: true, hrv: true });
     await renderRouter(routes, { initialUrl: '/settings/health' });
     expect(await screen.findByText(healthCopy['health.recovery.noData'])).toBeOnTheScreen();
-    expect(healthCopy['health.recovery.noData']).toMatch(/Samsung Health doesn't share them/);
+    expect(healthCopy['health.recovery.noData']).toMatch(/Samsung Health, for one/);
   });
 
   it('not read yet: still learning, not "no data"', async () => {

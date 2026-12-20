@@ -12,7 +12,8 @@ Security problems: don't open a PR, report privately (see SECURITY.md).
 
 ## Linked issue
 
-<!-- "Closes #123", or "None". -->
+<!-- feat and fix PRs: "Closes #123" (or "Refs #123" for partial work). docs, test, ci and chore
+     PRs may say "None". -->
 
 ## Testing done
 

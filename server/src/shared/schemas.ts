@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 
+import { SYNCED_DAY_TAGS } from './day-tags';
 import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
 import { isCatalogLift } from './gym/library';
 import { isLiftId } from './gym/lift-ids';
@@ -490,6 +491,20 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
+
+/**
+ * A synced day tag (day-tags.md §2): a preset key on a date, never free text. `period` is not a
+ * key here: it never leaves the phone (§1).
+ */
+export const DayTagInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  tag: z.enum(SYNCED_DAY_TAGS),
+});
+export type DayTagInput = z.infer<typeof DayTagInput>;
+
+export const DayTag = DayTagInput.extend(Synced);
+export type DayTag = z.infer<typeof DayTag>;
 
 /** No sleep night is dated before this (sleep.md §1). */
 export const SLEEP_EARLIEST = '2010-01-01';

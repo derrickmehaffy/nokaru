@@ -44,6 +44,26 @@
   color: f9d0c4
   description: The release pipeline and release tooling.
 
+# Issue types, set by the issue forms. Priority is a field on the roadmap board, not a label.
+- name: type:bug
+  color: d73a4a
+  description: Something doesn't work as it should.
+- name: type:feature
+  color: a2eeef
+  description: A new feature.
+- name: type:enhancement
+  color: 84b6eb
+  description: A change to something that already exists.
+- name: type:research
+  color: c5def5
+  description: A question to answer before building, such as a competitor study.
+- name: type:chore
+  color: d4c5f9
+  description: Upkeep with no change for users, such as tooling or dependencies.
+- name: triage
+  color: fbca04
+  description: New, not yet triaged by the PM.
+
 # Everything else.
 - name: security
   color: d93f0b
