@@ -133,10 +133,13 @@ export async function importSessions(strapi: Core.Strapi, userId: number, sessio
         }
         const data = { ...p.s, gymId: null, repeatOf: null, routineId: null, routineName: null, planId: null, planDay: null, planRevision: null, planWeekNo: null, importedAt: now };
         if (p.action === 'restore') {
-          const doc = (await strapi.documents(SESSION as never).update({ documentId: p.row.documentId, data: { ...data, deletedAt: null } as never })) as { documentId: string };
+          const doc = (await strapi.documents(SESSION as never).update({ documentId: p.row.documentId, data: { ...data, deletedAt: null } as never })) as unknown as { documentId: string } | null;
+          // Never reported restored unless it was: a missing row fails the batch (the transaction rolls back)
+          if (!doc?.documentId) throw new Error('import: restore found no row');
           results.push({ clientId: p.s.clientId, status: 'restored', documentId: doc.documentId });
         } else {
-          const doc = (await strapi.documents(SESSION as never).create({ data: { ...data, owner: userId, setsRev: 0 } as never })) as { documentId: string };
+          const doc = (await strapi.documents(SESSION as never).create({ data: { ...data, owner: userId, setsRev: 0 } as never })) as unknown as { documentId: string } | null;
+          if (!doc?.documentId) throw new Error('import: create returned no row');
           results.push({ clientId: p.s.clientId, status: 'created', documentId: doc.documentId });
         }
       }
