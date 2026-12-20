@@ -68,7 +68,8 @@ export type EntityName =
   | 'sleep_nights'
   | 'body_measurements'
   | 'kept_lifts'
-  | 'training_plans';
+  | 'training_plans'
+  | 'pauses';
 
 export interface MealItem {
   name: string;

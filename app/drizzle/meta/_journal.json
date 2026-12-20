@@ -225,6 +225,13 @@
       "when": 1797527602862,
       "tag": "0031_training_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797770760052,
+      "tag": "0032_pauses",
+      "breakpoints": true
     }
   ]
 }
