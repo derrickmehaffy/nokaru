@@ -102,5 +102,10 @@ describe('create_recipe and update_recipe (§2)', () => {
     okOf(await callTool(g.raw, 'update_recipe', { ...change, confirmToken: preview.confirmToken }));
     expect(await q(MINE).findOne({ where: { documentId: made.documentId } })).toMatchObject({ equipment: ['slowCooker', 'stovetop'], keepsDays: 4, freezes: null });
     expect(errorOf(await callTool(g.raw, 'create_recipe', { ...args, clientId: randomUUID(), equipment: ['sousVide'] }))).toBeTruthy();
+    // Undo puts the fields back (they're in RECIPE_EDITABLE and RESTORED: QA 3 on #1046)
+    const listed = (await request().get('/api/me/claude-changes?include=recipes').set(as(u.token))).body.changes as Array<{ id: number; tool: string }>;
+    const edit = listed.find((c) => c.tool === 'update_recipe')!;
+    expect((await request().post(`/api/me/claude-changes/${edit.id}/undo`).set(as(u.token)).send({})).status).toBe(200);
+    expect(await q(MINE).findOne({ where: { documentId: made.documentId } })).toMatchObject({ equipment: ['slowCooker'], keepsDays: 4, freezes: true });
   });
 });
