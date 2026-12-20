@@ -5,7 +5,9 @@ import { accessAllowed, type AccessGrant } from '../plugins/end-users-mcp/server
 import { EXERCISE_LIBRARY } from '../shared/gym/library';
 import { SLOTS } from '../shared/gym/equipment';
 import { isCatalogLift } from '../shared/gym/library';
-import { MAX_SETS } from '../shared/schemas';
+import { randomUUID } from 'node:crypto';
+
+import { MAX_SETS, type SET_EFFORTS, type SET_TAGS } from '../shared/schemas';
 import { LIVE_MAX_ADDED, LIVE_MAX_SETS_PER_EXERCISE, LIVE_STALE_MS, LiveCommand, LiveSnapshot, implausibleSet, projectLive, voiceAddGated, type LiveAccept, type LiveSetRef, type ProjectedCommand } from '../shared/gym/live';
 import { LIVE_COMMAND, LIVE_SESSION, LIVE_START, allows, connectorOf, effectiveAreas, levelNeededFor, type Level } from './mcp-areas';
 import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
@@ -42,6 +44,8 @@ export const LIVE_OPENED_AHEAD_MS = 5 * MINUTE;
 export const LIVE_START_TTL_MS = 30 * MINUTE;
 
 type Knex = Core.Strapi['db']['connection'];
+type Effort = (typeof SET_EFFORTS)[number];
+type Tag = (typeof SET_TAGS)[number];
 
 /** The voice answers' statuses (§6). */
 export type LiveStatus =
@@ -63,7 +67,10 @@ export type LiveStatus =
   | 'already_added'
   | 'too_many_added'
   | 'already_in_workout'
-  | 'requested';
+  | 'requested'
+  // mcp-voice-control.md §13: rating is off in the user's settings
+  | 'rating_off'
+  | 'nothing_to_rate';
 
 export interface LiveCurrent {
   exerciseId: string;
@@ -147,6 +154,11 @@ export const SAY = {
   phoneBehind: 'your phone will show it when you open Nokaru',
   ended: 'You’ve ended the workout. Your phone will save it when you open Nokaru.',
   updateApp: 'Update Nokaru to do that by voice.',
+  // mcp-voice-control.md §13
+  rateUpdate: 'Update Nokaru to rate sets.',
+  rateOff: 'Rating sets is off in Nokaru.',
+  rateWarmup: 'Warm-up sets aren’t rated.',
+  noSetToRate: 'No set to rate yet.',
   addOnPhone: 'Add that one on your phone. It has a check to go through first.',
   alreadyAdded: 'That’s already in today’s workout.',
   tooManyAdded: 'That’s the most lifts you can add.',
@@ -174,6 +186,11 @@ type CommandRow = {
   expectedExercise: string | null;
   addExercise: string | null;
   weightOf: string | null;
+  /** mcp-voice-control.md §13, `rate_set` only: the rating, and whether a null clears it (else it's absent). */
+  effort?: Effort | null;
+  effortCleared?: boolean | null;
+  tag?: Tag | null;
+  tagCleared?: boolean | null;
   /** mcp-voice-control.md §4: a `skip_lift`'s undone working sets when it was appended. Server-only. */
   skippedSets?: unknown;
   at: string | Date;
@@ -194,12 +211,13 @@ const ms = (v: string | Date) => (v instanceof Date ? v : new Date(v)).getTime()
  */
 export const commandOf = (r: CommandRow): LiveCommand => {
   const set = r.kind === 'set_done';
+  const rate = r.kind === 'rate_set';
   const weighted = set || r.kind === 'set_weight';
   return {
     clientId: r.clientId,
     sessionClientId: r.sessionClientId,
     kind: r.kind,
-    expectedSet: set && r.exerciseId !== null && r.setIndex !== null ? { exerciseId: r.exerciseId, setIndex: Number(r.setIndex) } : null,
+    expectedSet: (set || rate) && r.exerciseId !== null && r.setIndex !== null ? { exerciseId: r.exerciseId, setIndex: Number(r.setIndex) } : null,
     reps: set && r.reps !== null ? Number(r.reps) : null,
     weight: weighted && r.weight !== null ? Number(r.weight) : null,
     unit: weighted ? r.unit : null,
@@ -208,6 +226,9 @@ export const commandOf = (r: CommandRow): LiveCommand => {
     ...((r.kind === 'skip_lift' || r.kind === 'set_weight') && r.expectedExercise ? { expectedExercise: r.expectedExercise } : {}),
     ...(r.kind === 'add_lift' && r.addExercise ? { addExercise: r.addExercise } : {}),
     ...(set && r.weightOf ? { weightOf: r.weightOf } : {}),
+    // §13: present only when sent (a value, or null to clear it)
+    ...(rate && (r.effort != null || r.effortCleared) ? { effort: r.effort ?? null } : {}),
+    ...(rate && (r.tag != null || r.tagCleared) ? { tag: r.tag ?? null } : {}),
   };
 };
 
@@ -481,12 +502,42 @@ async function readBackNews(strapi: Core.Strapi, grant: AccessGrant, now: Date):
     ids.push(r.id);
     if (ex.unit && r.unit !== ex.unit) figures.push(`${num(set.weight)} ${unitWord(ex.unit, set.weight)}`);
   }
-  if (ids.length === 0) return null;
+  const rated = await ratingReadBack(strapi, grant, view, now);
+  if (ids.length === 0) return rated;
   const marked = (await strapi.db.query(LIVE_COMMAND).updateMany({ where: { id: { $in: ids }, reportedAt: null }, data: { reportedAt: now } })) as { count: number };
-  if (marked.count === 0 || figures.length === 0) return null;
+  if (marked.count === 0 || figures.length === 0) return rated;
   // Every one, oldest first: "Logged as 45 pounds and 50 pounds." (QA 3 on #920)
   const list = figures.length === 1 ? figures[0] : `${figures.slice(0, -1).join(', ')} and ${figures.at(-1)}`;
-  return `Logged as ${list}.`;
+  return join(`Logged as ${list}.`, rated);
+}
+
+/**
+ * mcp-voice-control.md §13: a `rate_set` the phone applied is read back from its next snapshot, at
+ * the rated set's `exercises[].sets` entry. Marked reported once that set shows done; it says
+ * something only when the phone shows another rating than the one sent (as weights, §6).
+ */
+async function ratingReadBack(strapi: Core.Strapi, grant: AccessGrant, view: View, now: Date): Promise<string | null> {
+  const rows = (await strapi.db.query(LIVE_COMMAND).findMany({
+    where: { ownerId: grant.userId, grantId: grant.grantId, sessionClientId: view.row.sessionClientId, kind: 'rate_set', status: 'applied', reportedAt: null },
+    select: ['id', 'exerciseId', 'setIndex', 'effort', 'effortCleared', 'tag', 'tagCleared'],
+    orderBy: [{ id: 'asc' }],
+    limit: 100,
+  })) as Array<Pick<CommandRow, 'id' | 'exerciseId' | 'setIndex' | 'effort' | 'effortCleared' | 'tag' | 'tagCleared'>>;
+  const ids: number[] = [];
+  let differs: { effort?: Effort; tag?: Tag } | null = null;
+  for (const r of rows) {
+    const ex = view.snapshot.exercises.find((e) => e.exerciseId === r.exerciseId && e.sets.some((s) => s.setIndex === Number(r.setIndex)));
+    const set = ex?.sets.find((s) => s.setIndex === Number(r.setIndex));
+    if (!set?.done) continue;
+    ids.push(r.id);
+    const sentEffort = r.effort != null || r.effortCleared;
+    const sentTag = r.tag != null || r.tagCleared;
+    if ((sentEffort && (set.effort ?? null) !== (r.effort ?? null)) || (sentTag && (set.tag ?? null) !== (r.tag ?? null))) differs = { effort: set.effort, tag: set.tag };
+  }
+  if (ids.length === 0) return null;
+  const marked = (await strapi.db.query(LIVE_COMMAND).updateMany({ where: { id: { $in: ids }, reportedAt: null }, data: { reportedAt: now } })) as { count: number };
+  if (marked.count === 0 || !differs) return null;
+  return `The app shows that set as ${ratingWords(differs.effort ?? null, differs.tag ?? null)}.`;
 }
 
 /** "Goblet squat to a bench, set 2 of 3: 8 at 60 pounds." */
@@ -560,6 +611,9 @@ type NewCommand = {
   weightOf?: string;
   /** `skip_lift` only: the lift's undone working sets now, kept on the row (never sent to the phone). */
   skippedSets?: number[];
+  /** `rate_set` only (§13): absent keeps, null clears. */
+  effort?: Effort | null;
+  tag?: Tag | null;
 };
 
 /** Which tool appended each kind of command: the change row's `tool` (§8a; mcp-voice-control.md §8). */
@@ -571,6 +625,7 @@ const TOOL_OF: Record<LiveCommand['kind'], string> = {
   skip_lift: 'skip_lift',
   set_weight: 'set_next_weight',
   add_lift: 'add_lift',
+  rate_set: 'rate_set',
 };
 
 /**
@@ -593,6 +648,8 @@ async function append(strapi: Core.Strapi, grant: AccessGrant, view: View, clien
     ...(cmd.expectedExercise !== undefined ? { expectedExercise: cmd.expectedExercise } : {}),
     ...(cmd.addExercise !== undefined ? { addExercise: cmd.addExercise } : {}),
     ...(cmd.weightOf !== undefined ? { weightOf: cmd.weightOf } : {}),
+    ...(cmd.effort !== undefined ? { effort: cmd.effort } : {}),
+    ...(cmd.tag !== undefined ? { tag: cmd.tag } : {}),
   });
   if (!parsed.success) throw new ToolError('That isn’t a set I can log. Nothing was saved.');
   const c = parsed.data;
@@ -613,6 +670,7 @@ async function append(strapi: Core.Strapi, grant: AccessGrant, view: View, clien
       expectedExercise: c.expectedExercise ?? null,
       addExercise: c.addExercise ?? null,
       weightOf: c.weightOf ?? null,
+      ...(c.kind === 'rate_set' ? { effort: c.effort ?? null, effortCleared: c.effort === null, tag: c.tag ?? null, tagCleared: c.tag === null } : {}),
       ...(cmd.skippedSets ? { skippedSets: cmd.skippedSets } : {}),
       at: now,
       status: 'pending',
@@ -678,6 +736,38 @@ export interface LogSetInput {
   weight?: number;
   unit?: 'lb' | 'kg';
   confirm?: boolean;
+  /** mcp-voice-control.md §13: a rating for this set, appended as `rate_set` when the gates allow. */
+  effort?: Effort;
+  tag?: Tag;
+}
+
+export interface RateSetInput {
+  clientId: string;
+  /** Absent keeps the set's value; null clears it. At least one is sent. */
+  effort?: Effort | null;
+  tag?: Tag | null;
+}
+
+/**
+ * mcp-voice-control.md §13: rating goes to the phone only when its build applies `rate_set`
+ * (`accepts`, fixed per build) and the user's synced `rateSets` preference is on.
+ */
+async function ratingGate(strapi: Core.Strapi, userId: number, view: View): Promise<{ ok: true } | { ok: false; status: LiveStatus; say: string }> {
+  if (!view.accepts.has('rate_set')) return { ok: false, status: 'update_app', say: SAY.rateUpdate };
+  const user = (await strapi.db.query('plugin::end-users.user').findOne({ where: { id: userId }, select: ['documentId'] })) as { documentId?: string } | null;
+  const profile = user?.documentId
+    ? ((await strapi.plugin('end-users').service('profile').findForUser(user.documentId, { fields: ['preferences'] })) as { preferences?: { rateSets?: unknown } | null } | null)
+    : null;
+  if (profile?.preferences?.rateSets !== true) return { ok: false, status: 'rating_off', say: SAY.rateOff };
+  return { ok: true };
+}
+
+/** "hard", "hard, a drop set", "no effort", "not tagged". */
+function ratingWords(effort: Effort | null | undefined, tag: Tag | null | undefined): string {
+  const parts: string[] = [];
+  if (effort !== undefined) parts.push(effort === null ? 'no effort' : effort === 'ok' ? 'OK' : effort);
+  if (tag !== undefined) parts.push(tag === null ? 'not tagged' : tag === 'drop' ? 'a drop set' : 'to failure');
+  return parts.join(', ');
 }
 
 /**
@@ -741,10 +831,21 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
     // mcp-voice-control.md §6: a weight taken from a pending set_weight names it, so the phone refuses
     // this set too if it refused that weight
     const from = input.weight === undefined && !current.warmup ? view.weights.get(current.exerciseId)?.clientId : undefined;
-    await append(strapi, grant, view, input.clientId, { kind: 'set_done', expectedSet: { exerciseId: current.exerciseId, setIndex: current.setIndex }, reps, weight, unit, ...(from ? { weightOf: from } : {}) }, at);
+    const expectedSet = { exerciseId: current.exerciseId, setIndex: current.setIndex };
+    await append(strapi, grant, view, input.clientId, { kind: 'set_done', expectedSet, reps, weight, unit, ...(from ? { weightOf: from } : {}) }, at);
+    // §13: the rating rides in the same call and lock, as rate_set right after set_done; a gate that
+    // fails logs the set as before and says why the rating wasn't kept (nothing about it is stored)
+    let rated: string | null = null;
+    if (input.effort !== undefined || input.tag !== undefined) {
+      const gate = current.warmup ? { ok: false as const, status: 'saved' as const, say: SAY.rateWarmup } : await ratingGate(strapi, grant.userId, view);
+      if (gate.ok) {
+        await append(strapi, grant, view, randomUUID(), { kind: 'rate_set', expectedSet, ...(input.effort !== undefined ? { effort: input.effort } : {}), ...(input.tag !== undefined ? { tag: input.tag } : {}) }, at);
+        rated = `Rated ${ratingWords(input.effort, input.tag)}.`;
+      } else rated = gate.say;
+    }
     const after = (await viewOf(strapi, grant.userId, at)) as View;
     const about = across ? `, ${aboutIn(weight, unit, planUnit)}` : '';
-    return answer(after, 'saved', join(`Saved ${setPhrase(reps, weight, unit)}${about}; ${SAY.phoneBehind}.`, afterSentence(after, current)));
+    return answer(after, 'saved', join(`Saved ${setPhrase(reps, weight, unit)}${about}; ${SAY.phoneBehind}.`, rated, afterSentence(after, current)));
   });
 }
 
@@ -790,6 +891,33 @@ async function undoLast(strapi: Core.Strapi, grant: AccessGrant, input: { client
     if (target.kind === 'add_lift') return answer(after, 'saved', `Took ${object(target.addExercise ?? 'user')} out of today’s workout; ${SAY.phoneBehind}.`, { undid: target.clientId });
     const set = detailOf(after.snapshot, { exerciseId: target.exerciseId as string, setIndex: Number(target.setIndex) }, after.weights);
     return answer(after, 'saved', `Took back ${object(spoken(set))}, ${setLabel(set)}; it’s to do again, and ${SAY.phoneBehind}.`, { undid: target.clientId });
+  });
+}
+
+/**
+ * `rate_set` (mcp-voice-control.md §13): "that was hard". Rates this grant's newest logged set in the
+ * open session (pending or applied, not undone, within the undo window: `undo_last`'s target among
+ * sets), never a warm-up. Gated as `log_set`'s rating is.
+ */
+async function rateSet(strapi: Core.Strapi, grant: AccessGrant, input: RateSetInput, now: () => Date): Promise<LiveAnswer> {
+  return command(strapi, grant, input.clientId, now, async (view, at) => {
+    if (input.effort === undefined && input.tag === undefined) throw new ToolError('Say how the set felt, or tag it. Nothing was saved.');
+    const gate = await ratingGate(strapi, grant.userId, view);
+    if (!gate.ok) return answer(view, gate.status, gate.say);
+    const mine = (await strapi.db.query(LIVE_COMMAND).findMany({
+      where: { ownerId: grant.userId, grantId: grant.grantId, sessionClientId: view.row.sessionClientId, at: { $gte: new Date(at.getTime() - LIVE_UNDO_WINDOW_MS) } },
+      orderBy: [{ id: 'desc' }],
+      limit: 200,
+    })) as CommandRow[];
+    const undone = undoneIn(mine);
+    const target = mine.find((r) => r.kind === 'set_done' && (r.status === 'pending' || r.status === 'applied') && !undone.has(r.clientId) && r.exerciseId !== null && r.setIndex !== null);
+    if (!target) return answer(view, 'nothing_to_rate', SAY.noSetToRate);
+    const ref = { exerciseId: target.exerciseId as string, setIndex: Number(target.setIndex) };
+    const set = detailOf(view.snapshot, ref, view.weights);
+    if (set.warmup) return answer(view, 'nothing_to_rate', SAY.rateWarmup);
+    await append(strapi, grant, view, input.clientId, { kind: 'rate_set', expectedSet: ref, ...(input.effort !== undefined ? { effort: input.effort } : {}), ...(input.tag !== undefined ? { tag: input.tag } : {}) }, at);
+    const after = (await viewOf(strapi, grant.userId, at)) as View;
+    return answer(after, 'saved', `Rated ${object(spoken(set))}, ${setLabel(set)}: ${ratingWords(input.effort, input.tag)}; ${SAY.phoneBehind}.`);
   });
 }
 
@@ -1024,6 +1152,7 @@ export interface LiveOps {
   setNextWeight?(input: SetWeightInput): Promise<LiveAnswer>;
   addLift?(input: { clientId: string; exerciseId: string }): Promise<LiveAnswer>;
   startWorkout?(input: { clientId: string; repeat?: boolean }): Promise<LiveAnswer>;
+  rateSet?(input: RateSetInput): Promise<LiveAnswer>;
 }
 
 export const liveReader = (strapi: Core.Strapi, grant: AccessGrant, now: () => Date = () => new Date()) => async (): Promise<LiveAnswer> => {
@@ -1041,6 +1170,7 @@ export const LIVE_TOOL_WRITERS = {
   set_next_weight: 'setNextWeight',
   add_lift: 'addLift',
   start_workout: 'startWorkout',
+  rate_set: 'rateSet',
 } as const;
 
 export const liveWriters =
@@ -1055,6 +1185,7 @@ export const liveWriters =
       setNextWeight: (input) => setNextWeight(strapi, grant, input, now),
       addLift: (input) => addLift(strapi, grant, input, now),
       startWorkout: (input) => startWorkout(strapi, grant, input, now),
+      rateSet: (input) => rateSet(strapi, grant, input, now),
     };
     if (!Object.prototype.hasOwnProperty.call(LIVE_TOOL_WRITERS, tool)) return Object.freeze({});
     const method = LIVE_TOOL_WRITERS[tool as keyof typeof LIVE_TOOL_WRITERS];
