@@ -16,8 +16,8 @@ change is in "Changes by Claude", with Undo.
   with the same area-off answer as `mark_day_off`. There's no new area, and it's not a health area
   (pauses.md §4).
 - **A code switch:** `BREAK_WRITES_LIVE`, a constant in `mcp-areas.ts`, never an env flag. The build
-  ships it **off**. While it's off, `plan_break` isn't listed and a call gets the area-off answer;
-  `list_breaks` works. It goes on in its own PR, with Security's stamp, only after **Site's privacy
+  ships it **off**. While it's off, `plan_break` isn't listed, so it isn't served (a call is an
+  unknown tool, as for a tool hidden at `none`); `list_breaks` works. It goes on in its own PR, with Security's stamp, only after **Site's privacy
   line** is live: today's text says Claude "can't add or change a planned break", so it changes to
   say Claude can add, end or cancel one when days off are shared at write.
 - **Announced:** with the switch on, app-config answers `breakWrites: true` (in the flag list's
@@ -93,6 +93,9 @@ first.
   - an `add` is tombstoned;
   - an `end` gets its `toDate` back;
   - a `cancel` is un-tombstoned.
+  - **Undoing a Claude add that has already started** is the user's own action in the app, so the
+    "never un-pause a lived day" rule (§3, Claude's) doesn't apply: it's tombstoned as any add's
+    Undo (QA 3 on #1104).
 
   Each goes through the Document Service, so the rules re-check, and a refusal changes nothing. It's
   a 409 with the rule's code in `error.details.code` (App 2), beside the usual `changed_since`,
@@ -113,7 +116,7 @@ first.
 ## 6. Tests (the server PR)
 
 - **The switch:**
-  - off: `plan_break` unlisted and refused with the area-off answer, and `list_breaks` works;
+  - off: `plan_break` unlisted (not served), and `list_breaks` works;
   - on: listed at `days_off: write`;
   - `read` refuses every action.
 - **`list_breaks`:**

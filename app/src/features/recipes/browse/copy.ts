@@ -42,7 +42,13 @@ export const BROWSE_COPY = {
     leaveOut: 'Leave out',
     goodFor: 'Good for',
     mine: 'Mine',
+    // recipe-equipment.md (#959): app copy, new for sign-off
+    equipment: 'Equipment I have',
+    keeps: 'Keeps',
+    freezer: 'Freezer',
   },
+  equipmentHint: 'Only recipes that need nothing else. Recipes we don’t know about yet are left out.',
+  keepsHint: 'For cooking once and eating twice. Recipes we don’t know about yet are left out.',
   any: 'Any',
   highProteinHint: '8 g or more per 100 kcal',
   includesPlaceholder: 'Add an ingredient',

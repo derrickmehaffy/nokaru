@@ -198,6 +198,12 @@ export async function authorizedImage(path: string): Promise<{ uri: string; head
   return { uri: `${base}${path.startsWith('/') ? path : `/${path}`}`, headers: { Authorization: `Bearer ${token}` } };
 }
 
+/**
+ * The same URL and Bearer header for a native download from the server (the data export streamed
+ * to a file, #1039): the token in the header only, never in the URL (Security on #1100).
+ */
+export const authorizedUrl = authorizedImage;
+
 async function parseBody(res: Response): Promise<unknown> {
   const text = await res.text();
   if (!text) return undefined;
@@ -252,6 +258,11 @@ export async function apiFetch<T = unknown>(
     handleAuthErrors?: boolean;
     /** Default REQUEST_TIMEOUT_MS. Longer for a call that waits on a model (a photo read). */
     timeoutMs?: number;
+    /**
+     * Default 'json'. 'bytes': a 2xx body is returned as a Uint8Array (the data export's zip,
+     * export.md); an error answer is still parsed as JSON, so its ApiError is the usual one.
+     */
+    responseAs?: 'json' | 'bytes';
   } = {},
   /** Internal: this is the one resend after a token swap race (see the 401 handling). */
   retried = false,
@@ -263,6 +274,7 @@ export async function apiFetch<T = unknown>(
     headers: initHeaders,
     signal: callerSignal,
     timeoutMs = REQUEST_TIMEOUT_MS,
+    responseAs = 'json',
     ...rest
   } = init;
   const base = baseUrl();
@@ -271,7 +283,7 @@ export async function apiFetch<T = unknown>(
   }
 
   const headers = new Headers(initHeaders);
-  headers.set('Accept', 'application/json');
+  headers.set('Accept', responseAs === 'bytes' ? 'application/zip, application/json' : 'application/json');
   headers.set('User-Agent', userAgent());
   // A FormData body (a photo upload) sets its own multipart Content-Type with the boundary.
   if (rest.body != null && !(rest.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -332,6 +344,14 @@ export async function apiFetch<T = unknown>(
   // Never parse the body of such a response.
   if (isRedirectedAway(res, base)) {
     throw new ApiError('server', { status: res.status, message: 'Unexpected redirect' });
+  }
+  if (res.ok && responseAs === 'bytes') {
+    try {
+      return new Uint8Array(await res.arrayBuffer()) as T;
+    } catch {
+      // The body was cut partway (export.md §1: a failure mid-stream aborts the connection)
+      throw new ApiError('offline');
+    }
   }
   try {
     body = await parseBody(res);
