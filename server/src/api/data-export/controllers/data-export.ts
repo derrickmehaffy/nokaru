@@ -1,0 +1,101 @@
+import { PassThrough } from 'node:stream';
+
+import type { Core } from '@strapi/strapi';
+import { errors } from '@strapi/utils';
+import createError from 'http-errors';
+
+import { EXPORT_MAX_BYTES, EXPORT_MAX_ROWS, ExportTooLarge, buildExport, countRows } from '../../../lib/export/build';
+import { ZipWriter } from '../../../lib/export/zip';
+import { withSharedLock } from '../../../lib/owner-lock';
+
+const UID = 'api::data-export.data-export';
+/** export.md §1: at most this many a day (UTC) per user. */
+export const EXPORTS_PER_DAY = 3;
+/** A `running` row older than this is a crashed export, not one in progress. */
+const RUNNING_STALE_MS = 15 * 60 * 1000;
+
+type Ctx = {
+  state: { user?: { id?: number; documentId?: string } };
+  query: Record<string, unknown>;
+  status: number;
+  body: unknown;
+  set(name: string, value: string): void;
+};
+
+const refuse = (Err: new (m: string, d?: object) => Error, message: string, details: Record<string, unknown>) => new Err(message, details);
+
+const startOfUtcDay = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
+
+/**
+ * POST /api/me/export[?photos=1] (docs/contracts/export.md): the signed-in user's export as a streamed
+ * zip. One at a time and EXPORTS_PER_DAY a day, read from this type's rows under a per-user lock; a
+ * row per export holds its status, bytes and counts, never contents. A failure after the first byte
+ * aborts the stream (no central directory), and the app treats that as a failed export.
+ */
+export default ({ strapi }: { strapi: Core.Strapi }) => {
+  /** The caps (export.md §1), from `api.export` config when set (tests lower them), else the contract's. */
+  const limit = (key: 'maxBytes' | 'maxRows', fallback: number): number => {
+    const v = strapi.config.get(`api.export.${key}`) as unknown;
+    return typeof v === 'number' && v > 0 ? v : fallback;
+  };
+  return {
+  async create(ctx: Ctx) {
+    const user = ctx.state.user;
+    if (!user?.documentId) throw new errors.UnauthorizedError('Sign in first');
+    const row = (await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId }, select: ['id', 'documentId'] })) as { id: number; documentId: string } | null;
+    if (!row) throw new errors.UnauthorizedError('Sign in first');
+
+    // export.md §1: POST, or POST with ?photos=1; nothing else
+    const keys = Object.keys(ctx.query ?? {});
+    if (keys.some((k) => k !== 'photos') || (keys.includes('photos') && ctx.query.photos !== '1')) {
+      throw refuse(errors.ValidationError as never, 'Only ?photos=1', { code: 'invalid_query' });
+    }
+    const photos = ctx.query.photos === '1';
+    const now = new Date();
+
+    // The limits and the size check, and the running row, under one per-user lock
+    const started = await withSharedLock(strapi, `data-export:${row.id}`, async () => {
+      const running = await strapi.db.query(UID).count({ where: { owner: { id: row.id }, status: 'running', createdAt: { $gt: new Date(now.getTime() - RUNNING_STALE_MS) } } });
+      if (running > 0) {
+        const conflict = createError(409, 'An export is already running', { details: { code: 'export_in_progress' } });
+        conflict.name = 'ConflictError';
+        throw conflict;
+      }
+      const today = await strapi.db.query(UID).count({ where: { owner: { id: row.id }, createdAt: { $gte: startOfUtcDay(now) } } });
+      if (today >= EXPORTS_PER_DAY) {
+        const retryAfter = Math.ceil((startOfUtcDay(now).getTime() + 86_400_000 - now.getTime()) / 1000);
+        ctx.set('Retry-After', String(retryAfter));
+        throw refuse(errors.RateLimitError as never, 'Too many exports today', { code: 'export_rate_limited', retryAfter });
+      }
+      if ((await countRows(strapi, row.id, photos)) > limit('maxRows', EXPORT_MAX_ROWS)) {
+        await strapi.db.query(UID).create({ data: { owner: row.id, status: 'too_large', photos, finishedAt: now } });
+        throw refuse(errors.PayloadTooLargeError as never, 'Too large to export', { code: 'export_too_large' });
+      }
+      return (await strapi.db.query(UID).create({ data: { owner: row.id, status: 'running', photos } })) as { id: number };
+    });
+
+    const out = new PassThrough();
+    ctx.status = 200;
+    ctx.set('Content-Type', 'application/zip');
+    ctx.set('Content-Disposition', `attachment; filename="nokaru-export-${now.toISOString().slice(0, 10)}.zip"`);
+    ctx.set('Cache-Control', 'private, no-store');
+    ctx.body = out;
+
+    const write = (chunk: Buffer) => new Promise<void>((resolve) => (out.write(chunk) ? resolve() : out.once('drain', resolve)));
+    const zip = new ZipWriter(write, now);
+    void (async () => {
+      try {
+        const result = await buildExport(strapi, row, zip, { photos, now, maxBytes: limit('maxBytes', EXPORT_MAX_BYTES) });
+        await zip.finish();
+        out.end();
+        await strapi.db.query(UID).update({ where: { id: started.id }, data: { status: 'done', bytes: zip.bytesWritten, counts: Object.fromEntries(result.files.map((f) => [f.name, f.rows])), finishedAt: new Date() } });
+      } catch (error) {
+        // Bytes may be out already: no status can follow, so the stream is cut (no central directory)
+        out.destroy(error instanceof Error ? error : new Error('export failed'));
+        await strapi.db.query(UID).update({ where: { id: started.id }, data: { status: error instanceof ExportTooLarge ? 'too_large' : 'failed', finishedAt: new Date() } }).catch(() => undefined);
+        strapi.log.warn(`data-export: ${error instanceof ExportTooLarge ? 'too large' : 'failed'} (row ${started.id})`);
+      }
+    })();
+  },
+};
+};
