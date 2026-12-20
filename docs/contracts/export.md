@@ -15,11 +15,14 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
 400 `ValidationError` with `error.details.code: "invalid_query"`.
 
 - **The app's end-user JWT only.** Every other credential is refused, each with a test:
-  - an MCP access token: 401;
+  - an MCP access token: 401 or 403 (the end-users auth layer's answer; nothing is recorded);
   - any later token kind (a home-screen widget's, if one is added): 401;
   - a web session (web-session.md already lists "Data export, once it exists" as refused).
 - **Limits:**
-  - 3 exports a day per user (UTC). Over the limit it's 429 with `error.details.code:
+  - 3 exports a day per user (UTC), counting those that finished or are running: a failed or
+    cut-off export doesn't use one up, so "Try again" is true (App 2 on #1032). Every attempt,
+    whatever its outcome, counts toward a cap of 10 a day, so failures can't be repeated without
+    end. Over either limit it's 429 with `error.details.code:
     "export_rate_limited"` and `error.details.retryAfter` in seconds (also the `Retry-After`
     header).
   - One at a time per user (a per-user lock). A second export while one is running is 409 with
@@ -32,8 +35,9 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
   - It's built in one pass, streamed, reading 500 rows at a time. The server writes it to no disk
     and keeps no copy.
 - **Size limit:** 100 MB uncompressed.
-  - **Before the first byte:** the server counts each type's rows and estimates the size. An export
-    already over the limit is 413 with `error.details.code: "export_too_large"`.
+  - **Before the first byte:** the server counts the live rows it will read (and the photos, with
+    `?photos=1`). Past 250,000 rows (`EXPORT_MAX_ROWS`, an estimate of the byte cap) it's 413 with
+    `error.details.code: "export_too_large"`.
   - **While streaming:** no status can follow bytes already sent. A write that would pass the limit,
     or any failure partway through (a database error, the lock lost), **aborts the connection**
     without the zip's central directory.
@@ -41,14 +45,25 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
     it before sharing), and says "The export didn't finish. Try again."
   - Real accounts are far below the limit: several years of meals with items is about 10–30 MB
     before compression.
+- **A client that goes away** stops the build at its next write, and the row is marked `failed`. An
+  export still running after 5 minutes is cut the same way, so no export holds rows or the lock.
 - **How long it takes:** a typical account is under 10 s. The worst case allowed (100 MB, photos
   on) should be under 120 s. The app sets its own timeout for this call to 180 s, not its 20 s
   default, and shows progress as an indeterminate spinner.
-- **The audit row:** one per export, holding the user, the time, the row count of each file, the
-  total bytes and the status. It never holds contents, and nothing about an export is logged
-  besides counts.
+- **The audit row:** one `data-export` row per export (owner-only, in `OWNED_UIDS` so it goes with
+  the account, never in the Content API), holding the time, `status` (`running`, `done`, `failed`,
+  `too_large`), `photos`, the bytes, the row count of each file and `finishedAt`. It never holds
+  contents, and nothing about an export is logged besides counts. The daily limits count these rows
+  (UTC day): `done` and `running` for the 3, all of them for the 10. "One at a time" is a `running` row under 15 minutes old, checked under a per-user
+  shared lock, so it holds across server instances.
+- **The caps in tests:** `api.export.maxBytes` and `api.export.maxRows` (Strapi config) lower them.
+  Unset, they're the contract's.
 - **The zip writer:** the server's own, on Node's `zlib` (deflate-raw, CRC-32). There is no new
   dependency, and it has its own tests (§5).
+  - **No ZIP64:** at most 65,535 entries and 4 GB, well past the 100 MB cap. An export with more
+    entries (tens of thousands of photos) is `too_large` the same way.
+  - **Memory:** the per-user rows are read 500 at a time but held until the CSVs are written, which
+    the 100 MB cap bounds. Photos, the bulk, are written a page at a time and never all held.
   - **Entry names** are only fixed names plus documentIds (`json/meal-entries.json`,
     `photos/meals/<documentId>.jpg`). No user text is ever part of a path.
 
@@ -58,7 +73,7 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
 |---|---|
 | `manifest.json` | `exportVersion`, `createdAt`, the server version, each file with its row count, and `excluded` (§3) |
 | `README.txt` | Plain words: what each file is, the units, what's left out and where it lives, and that **the file holds your health data, so share it with care** |
-| `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers) |
+| `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers). Strapi-private attributes, server bookkeeping the API never returns, are left out (Security and QA 3 on #1032), as are the internal `id` and `deletedAt` (only live rows are in it): a test pins each file's keys to the sync GET's |
 | `json/profile.json` | Exactly `PROFILE_READ_FIELDS` (lib/profile.ts), described below; a test pins the key list |
 | `json/food-profile.json` | Exactly what `GET /api/me/food-profile` answers, or `null` when there's none |
 | `json/claude.json` | The connections and Claude's changes, described below |
