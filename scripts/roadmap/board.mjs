@@ -17,7 +17,9 @@
  * (text). The API can't set a view's grouping or filter, or the built-in workflows: those are
  * steps in the web UI (listed in the PR that added this script).
  *
- * Every write goes through scripts/gh-safe.sh --lane normal; reads call gh directly.
+ * Every write goes through scripts/gh-safe.sh, in the lane GH_SAFE_LANE names: normal (the default)
+ * or bulk, which needs GH_SAFE_RUN=<run name> like gh-safe itself. Use bulk for many adds at once (a
+ * migration): each add is one write plus one per field. Reads call gh directly.
  * NOKARU_REPO overrides the repository (default derrickmehaffy/nokaru).
  * Tested by scripts/roadmap-board.test.mjs.
  */
@@ -199,10 +201,21 @@ export async function add({ gql, config, issue, values }) {
 
 // ── The real GraphQL runner: reads with gh, writes through gh-safe ──
 
+/** The gh-safe lane for writes, from GH_SAFE_LANE: normal (default) or bulk (needs GH_SAFE_RUN). */
+export function laneFor(env) {
+  const lane = env.GH_SAFE_LANE || 'normal';
+  if (lane !== 'normal' && lane !== 'bulk') throw new Error(`GH_SAFE_LANE must be normal or bulk, not "${lane}".`);
+  if (lane === 'bulk' && !env.GH_SAFE_RUN) throw new Error('GH_SAFE_LANE=bulk needs GH_SAFE_RUN=<run name>, which counts the run\'s writes.');
+  return lane;
+}
+
+/** The command a write runs: gh-safe in `lane`. */
+export const writeCommand = (lane) => [join(HERE, '..', 'gh-safe.sh'), '--lane', lane, '--'];
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONFIG = join(HERE, 'board.config.json');
 
-function realGql() {
+function realGql(lane) {
   const call = (cmd, query, variables) => {
     // Variables can hold arrays of objects, which -f can't express: send the whole body as a file
     const dir = mkdtempSync(join(tmpdir(), 'nokaru-board-'));
@@ -220,13 +233,14 @@ function realGql() {
   };
   return {
     read: async (q, v) => call(['gh'], q, v),
-    write: async (q, v) => call([join(HERE, '..', 'gh-safe.sh'), '--lane', 'normal', '--'], q, v),
+    write: async (q, v) => call(writeCommand(lane), q, v),
   };
 }
 
 async function main(argv) {
   const repo = process.env.NOKARU_REPO ?? 'derrickmehaffy/nokaru';
-  const gql = realGql();
+  // Checked before anything is read or written
+  const gql = realGql(laneFor(process.env));
   if (argv[0] === 'init') {
     const login = repo.split('/')[0];
     const config = await init({ gql, login, repo });
