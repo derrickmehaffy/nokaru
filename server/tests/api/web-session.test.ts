@@ -326,6 +326,8 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     ['DELETE', '/api/me/live-start-request'],
     // export.md §1
     ['POST', '/api/me/export'],
+    // export.md §1 (#1039)
+    ['GET', '/api/me/export'],
   ];
 
   it('isWebState reads both of the middleware’s marks (the auth and the content-route one)', () => {

@@ -137,6 +137,8 @@ export default {
       supersets: true,
       // package-photos.md (#952): mode=package and the barcode lookup's myFoods check
       packagePhoto: true,
+      // export.md §1 (#1039): GET /api/me/export, for the app's native file download
+      exportStream: true,
       // pauses.md §1 (#981): the synced pauses type, and the check-in and ramp holds
       pauses: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),

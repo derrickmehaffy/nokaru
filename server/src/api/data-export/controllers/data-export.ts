@@ -19,11 +19,14 @@ const RUNNING_STALE_MS = 15 * 60 * 1000;
 export const EXPORT_DEADLINE_MS = 5 * 60 * 1000;
 
 type Ctx = {
+  method?: string;
   state: { user?: { id?: number; documentId?: string } };
   query: Record<string, unknown>;
   status: number;
   body: unknown;
   set(name: string, value: string): void;
+  /** Koa's: appends to Vary, so the CORS middleware's `Origin` stays. */
+  vary(field: string): void;
 };
 
 const refuse = (Err: new (m: string, d?: object) => Error, message: string, details: Record<string, unknown>) => new Err(message, details);
@@ -44,12 +47,20 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   };
   return {
   async create(ctx: Ctx) {
+    // #1039 (Security): the router answers HEAD for the GET route; it must never build an export,
+    // write a row or use up a daily slot
+    if (ctx.method === 'HEAD') {
+      const refused = createError(405, 'Use GET or POST', { details: { code: 'method_not_allowed' } });
+      refused.name = 'MethodNotAllowedError';
+      throw refused;
+    }
     const user = ctx.state.user;
     if (!user?.documentId) throw new errors.UnauthorizedError('Sign in first');
     const row = (await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId }, select: ['id', 'documentId'] })) as { id: number; documentId: string } | null;
     if (!row) throw new errors.UnauthorizedError('Sign in first');
 
-    // export.md §1: POST, or POST with ?photos=1; nothing else
+    // export.md §1: POST or GET, with or without ?photos=1; nothing else (a credential in the query,
+    // ?access_token, ?token or ?jwt, is refused here like any other key: only the header authenticates)
     const keys = Object.keys(ctx.query ?? {});
     if (keys.some((k) => k !== 'photos') || (keys.includes('photos') && ctx.query.photos !== '1')) {
       throw refuse(errors.ValidationError as never, 'Only ?photos=1', { code: 'invalid_query' });
@@ -87,6 +98,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     ctx.set('Content-Type', 'application/zip');
     ctx.set('Content-Disposition', `attachment; filename="nokaru-export-${now.toISOString().slice(0, 10)}.zip"`);
     ctx.set('Cache-Control', 'private, no-store');
+    // #1039: a GET is now possible; no shared cache may store or serve it. Appended, never set, so
+    // the CORS middleware's Vary: Origin stays
+    ctx.vary('Authorization');
     ctx.body = out;
 
     // A client that goes away must stop the build (no hung task holding rows): a write settles on

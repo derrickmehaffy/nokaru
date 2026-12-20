@@ -22,7 +22,8 @@ with `error.details.code: "invalid_query"`. Any other method is refused, as toda
     caps, the abort, the 5-minute cut and the audit row.
   - **The limits count both methods together:** 2 POSTs and 1 GET are the day's 3.
   - **Auth is the `Authorization: Bearer` header only,** as for every call. There's no token in a URL
-    and no cookie, so a link, a prefetch or a crawler gets 401 and nothing is recorded. That's why a
+    and no cookie, so a link, a prefetch or a crawler is refused as unauthenticated and nothing is
+    recorded. That's why a
     GET with side effects (an audit row, and counting toward the limits) is safe here (Security on
     #1039).
   - **No `Content-Length`:** the zip is built in one streamed pass and the server keeps no copy, so
@@ -33,7 +34,9 @@ with `error.details.code: "invalid_query"`. Any other method is refused, as toda
        route refuses it: 404 or 405, with no export row and no limit counted.
     2. **No credential in the query string:** `?access_token`, `?token` or `?jwt` is a 400
        `invalid_query`, as any other key is. It never authenticates (only the header does) and
-       leaves no export row. A GET with only a cookie is 401.
+       leaves no export row. Without the header, a query credential gets exactly the answer a
+       request with no credential gets (the end-users policy's refusal, `AUTHENTICATION_REQUIRED`),
+       and so does a GET with only a cookie (QA 3 on #1103).
     3. **The web-session guard** refuses `GET /api/me/export` too (pinned in `web-session.test`).
     4. **CORS is unchanged:** no new origin, method or header is allowed for this route.
     5. **Headers:** `Vary: Authorization` with `private, no-store` (below).
@@ -213,9 +216,11 @@ Each entry has a key and a plain reason:
      - each case above holds for the GET too: the auth refusals, `invalid_query`, 409, 413, a valid
        zip, and the headers;
      - the limits are shared (2 POSTs and 1 GET, then either method is 429);
-     - a GET with only a cookie, and no Bearer header, is 401 with no audit row;
-     - `?access_token=`, `?token=` and `?jwt=` are 400 `invalid_query`, never authenticate (with no
-       header, 401), and leave no export row;
+     - a GET with only a cookie, and no Bearer header, gets the no-credential answer, with no audit
+       row;
+     - `?access_token=`, `?token=` and `?jwt=` are 400 `invalid_query` with the header; without it,
+       each gets the same status, error name and code as a request with no credential; and none
+       leaves an export row;
      - **HEAD** is 404 or 405, with no export row and no limit counted;
      - the web-session guard refuses the GET (`web-session.test`);
      - the CORS answer for the route is unchanged;
