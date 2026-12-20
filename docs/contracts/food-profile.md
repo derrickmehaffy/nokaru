@@ -256,6 +256,9 @@ call.
 ## 7. The Claude connector
 
 - **v1: not on the connector at all.** No area includes the type, and no tool reads or writes it.
+- **The connector area is specified in [`mcp-food-profile.md`](mcp-food-profile.md)** (#984):
+  `food_profile`, a health area, with Security's conditions (a)–(f). It stays off until Site's line
+  below is live.
 - **Later (§9):** a new `food_profile` area, outside every preset, ticked on its own.
   - `get_food_profile` at read;
   - `update_food_profile` at write: a partial patch with the same rules as §4 and the mcp-write
