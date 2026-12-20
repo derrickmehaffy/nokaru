@@ -63,6 +63,16 @@ const notFound = () => new ToolError('There’s no break with that id (see list_
 /** Claude's own break: added through Claude, and not edited by the user since (§3). */
 export const isClaudesOwn = (row: Pick<PauseRow, 'addedBy' | 'lastEditedBy'>): boolean => row.addedBy === 'mcp' && row.lastEditedBy === 'mcp';
 
+/** §3: an end only shortens, and never before today. */
+const endRule = (p: Pick<PauseRow, 'fromDate' | 'toDate'>, onDate: string, today: string): void => {
+  const earliest = p.fromDate > today ? p.fromDate : today;
+  if (onDate < earliest || onDate >= p.toDate) throw new ToolError(`A break can end only from ${day(earliest)} and before ${day(p.toDate)}; past days are changed in the app. Nothing was changed.`);
+};
+/** §3: a cancel only before the break starts. */
+const cancelRule = (p: Pick<PauseRow, 'fromDate'>, today: string): void => {
+  if (p.fromDate <= today) throw new ToolError('That break has started: end it today instead, or change past days in the app. Nothing was changed.');
+};
+
 export function breakWriters(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): BreakWriters {
   const scope = { userId: grant.userId, grantId: grant.grantId, tool: 'plan_break' };
   const todayOf = async (): Promise<string> => {
@@ -93,7 +103,8 @@ export function breakWriters(strapi: Core.Strapi, grant: AccessGrant, areas: Are
         const clientId = typeof input.clientId === 'string' ? input.clientId : '';
         // A retry: the stored pause as it is, whatever dates came with it (QA 3 on #1104)
         const held = clientId ? ((await strapi.db.query(PAUSE).findOne({ where: { clientId, owner: { id: grant.userId } }, select: SELECT })) as PauseRow | null) : null;
-        if (held) return { status: 'existing', action, id: held.documentId, fromDate: held.fromDate, toDate: held.toDate, say: 'That break is already saved.' };
+        // A tombstoned one says so (QA 3 on #1108): the retry never brings it back
+        if (held) return { status: 'existing', action, id: held.documentId, fromDate: held.fromDate, toDate: held.toDate, say: held.deletedAt ? 'That break was removed since; nothing was changed. Use a new clientId to plan another.' : 'That break is already saved.' };
         let made: { documentId: string };
         try {
           made = await inChange(strapi, grant, 'plan_break', PAUSE, async () => {
@@ -116,12 +127,11 @@ export function breakWriters(strapi: Core.Strapi, grant: AccessGrant, areas: Are
       if (action === 'end') {
         const onDate = input.onDate === undefined ? today : date(input.onDate, 'onDate');
         // Never un-pauses a lived day, and only shortens (§3)
-        const earliest = row.fromDate > today ? row.fromDate : today;
-        if (onDate < earliest || onDate >= row.toDate) throw new ToolError(`A break can end only from ${day(earliest)} and before ${day(row.toDate)}; past days are changed in the app. Nothing was changed.`);
+        endRule(row, onDate, today);
         change = { toDate: onDate };
         ask = `End the break on ${day(onDate)} instead of ${day(row.toDate)}?`;
       } else {
-        if (row.fromDate <= today) throw new ToolError('That break has started: end it today instead, or change past days in the app. Nothing was changed.');
+        cancelRule(row, today);
         change = { deletedAt: now().toISOString() };
         ask = `Cancel the break from ${day(row.fromDate)} to ${day(row.toDate)}?`;
       }
@@ -141,6 +151,13 @@ export function breakWriters(strapi: Core.Strapi, grant: AccessGrant, areas: Are
           const fresh = (await strapi.db.query(PAUSE).findOne({ where: { documentId: row.documentId, owner: { id: grant.userId } }, select: SELECT })) as PauseRow | null;
           if (!fresh || fresh.deletedAt) throw notFound();
           if (claim) assertUnchanged(claim, fresh);
+          // Security on #1108: without a token, the break must still be exactly the one checked above (Claude's
+          // own, unchanged), else an app edit in between would skip the user's yes
+          else if (!isClaudesOwn(fresh) || new Date(fresh.updatedAt).getTime() !== new Date(row.updatedAt).getTime())
+            throw new ToolError('That break was changed since. Nothing was changed: call list_breaks and try again.', 'changed_since');
+          // The date rules again, on the break as it is now
+          if (action === 'end') endRule(fresh, change.toDate as string, today);
+          else cancelRule(fresh, today);
           const entry = (await strapi.documents(PAUSE as never).update({
             documentId: row.documentId,
             data: { ...change, lastEditedBy: 'mcp', byClient: grant.clientHost || null } as never,

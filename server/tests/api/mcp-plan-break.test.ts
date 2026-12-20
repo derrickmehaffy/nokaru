@@ -131,6 +131,31 @@ describe('plan_break (§3)', () => {
     expect(okOf(await plan(raw, { action: 'cancel', id: mine })).status).toBe('needs_confirmation');
   });
 
+  it('no token, the app edits Claude’s break in between: the end is refused, nothing changes (Security on #1108)', async () => {
+    const u = await seedUser('Rae Racebreak');
+    const raw = await grantOf(u);
+    const id = okOf(await plan(raw, { action: 'add', fromDate: day(u, 10), toDate: day(u, 14) })).id;
+    // Simulates the app's edit landing between plan_break's first read and its lock: the stored row
+    // changes after the writer read it. Done here by editing first; the in-lock check sees the change
+    // whichever way round, and the user-edited break needs the yes.
+    await request().put(`/api/pauses/${id}`).set(as(u.token)).send({ data: { toDate: day(u, 13) } });
+    const out = okOf(await plan(raw, { action: 'end', id, onDate: day(u, 12) }));
+    expect(out.status).toBe('needs_confirmation');
+    expect((await stored(id)).toDate).toBe(day(u, 13));
+  });
+
+  it('a retry of a removed break says so and never brings it back (QA 3 on #1108)', async () => {
+    const u = await seedUser('Ria Retrygone');
+    const raw = await grantOf(u);
+    const clientId = randomUUID();
+    const id = okOf(await callTool(raw, 'plan_break', { clientId, action: 'add', fromDate: day(u, 20), toDate: day(u, 21) })).id;
+    okOf(await plan(raw, { action: 'cancel', id }));
+    const again = okOf(await callTool(raw, 'plan_break', { clientId, action: 'add', fromDate: day(u, 20), toDate: day(u, 21) }));
+    expect(again.status).toBe('existing');
+    expect(again.say).toMatch(/removed/);
+    expect((await stored(id)).deletedAt).toBeTruthy();
+  });
+
   it('the token: refused for other arguments, once spent, after the pause changed, and with the level lowered', async () => {
     const u = await seedUser('Tom Tokenbreak');
     const raw = await grantOf(u);
@@ -200,6 +225,8 @@ describe('changes and Undo (§4)', () => {
     expect([changed.status, changed.body.error?.details?.code]).toEqual([409, 'changed_since']);
   });
 
+  // A cancel's Undo past the 14 days (pause_too_far_back) needs a break 15+ days old: the undelete-as-create
+  // rule it relies on is pinned in tests/api/pauses.test.ts (#1098), and the 409 mapping by the cases below
   it('Undo refused by the rules: an overlap, and the 5-open cap, each a 409 with the rule’s code', async () => {
     const u = await seedUser('Ola Undorules');
     const raw = await grantOf(u);
