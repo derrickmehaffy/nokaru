@@ -134,6 +134,8 @@ export default {
       planWeekReps: true,
       // supersets.md (#956): plan and session groups, and the live snapshot's exercises[].group
       supersets: true,
+      // package-photos.md (#952): mode=package and the barcode lookup's myFoods check
+      packagePhoto: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
