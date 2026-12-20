@@ -84,11 +84,11 @@ export const setDayTagWrites = (on: boolean): void => {
 };
 
 /**
- * mcp-food-profile.md §1: Claude's food-profile area stays off until its build is reviewed and
- * Site's line is live. A code switch, never an env flag. Off (or with the food profile itself off),
- * `food_profile` is offered nowhere and a stored level reads as `none`.
+ * mcp-food-profile.md §1: Claude's food-profile area. On since Site's privacy line went live (#1076,
+ * 2026-12-20) after the build's review (#1077). A code switch, never an env flag. Off (or with the
+ * food profile itself off), `food_profile` is offered nowhere and a stored level reads as `none`.
  */
-export const FOOD_PROFILE_CONNECTOR = false;
+export const FOOD_PROFILE_CONNECTOR = true;
 let foodProfileConnector: boolean = FOOD_PROFILE_CONNECTOR;
 /** Tests only: switch the food-profile area on in this module copy (tests/helpers/food-profile-connector.ts does both copies). */
 export const setFoodProfileConnector = (on: boolean): void => {
