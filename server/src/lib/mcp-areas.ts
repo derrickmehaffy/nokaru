@@ -157,6 +157,8 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   // day-tags.md §4: readable with day_tags **or** sensitive_tags; lib/owned.ts filters each row's
   // key to the areas the grant reads (readableDayTags)
   'api::day-tag.day-tag': 'day_tags',
+  // pauses.md §4: planned breaks read with days off (dates only, not a health area)
+  'api::pause.pause': 'days_off',
 };
 
 export type Areas = Partial<Record<Area, Level>>;

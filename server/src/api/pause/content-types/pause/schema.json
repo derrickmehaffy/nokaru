@@ -1,0 +1,70 @@
+{
+  "kind": "collectionType",
+  "collectionName": "pauses",
+  "info": {
+    "singularName": "pause",
+    "pluralName": "pauses",
+    "displayName": "Pause",
+    "description": "A planned break (pauses.md): dates only, never a reason or free text."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "fromDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "toDate": {
+      "type": "string",
+      "required": true,
+      "regex": "^\\d{4}-\\d{2}-\\d{2}$",
+      "maxLength": 10
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "pauses_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    },
+    {
+      "name": "pauses_from_date_idx",
+      "columns": [
+        "from_date"
+      ]
+    },
+    {
+      "name": "pauses_to_date_idx",
+      "columns": [
+        "to_date"
+      ]
+    }
+  ]
+}
