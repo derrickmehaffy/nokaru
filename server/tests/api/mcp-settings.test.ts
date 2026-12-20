@@ -51,7 +51,7 @@ describe('GET /api/me/connected-apps', () => {
     const u = await member();
     const body = (await request().get('/api/me/connected-apps').set(as(u.token))).body;
     const ids = (body.areaTable as Array<{ id: string }>).map((r) => r.id);
-    expect(ids).toEqual(['meals', 'weights', 'days_off', 'gym', 'checkins', 'steps', 'water', 'targets', 'recipes', 'health_connect', 'hurt_reports']);
+    expect(ids).toEqual(['meals', 'weights', 'days_off', 'gym', 'checkins', 'steps', 'water', 'targets', 'recipes', 'health_connect', 'hurt_reports', 'day_tags', 'sensitive_tags']);
     const row = (id: string) => (body.areaTable as Array<Record<string, unknown>>).find((r) => r.id === id)!;
     expect(row('meals')).toMatchObject({ label: 'Meals', highest: 'write', presetHighest: 'write', health: false, writeLine: expect.any(String) });
     expect(row('gym')).toMatchObject({ highest: 'write', presetHighest: 'read' });

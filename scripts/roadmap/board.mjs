@@ -21,7 +21,7 @@
  * or bulk, which needs GH_SAFE_RUN=<run name> like gh-safe itself. Use bulk for many adds at once (a
  * migration): each add is one write plus one per field. Reads call gh directly.
  * NOKARU_REPO overrides the repository (default derrickmehaffy/nokaru).
- * Tested by scripts/roadmap/board.test.mjs.
+ * Tested by scripts/roadmap-board.test.mjs.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

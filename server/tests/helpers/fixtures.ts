@@ -55,6 +55,13 @@ export const TYPES: TypeCase[] = [
     update: { note: 'Travel day, airport food' },
   },
   {
+    // day-tags.md §2: the date and key are fixed at create, so the only update is the untag
+    name: 'day-tag',
+    path: '/api/day-tags',
+    input: () => ({ clientId: uuid(), localDate: '2026-11-28', tag: 'travel' }),
+    update: { deletedAt: '2026-11-29T10:00:00.000Z' },
+  },
+  {
     name: 'sleep-night',
     path: '/api/sleep-nights',
     input: () => ({ clientId: uuid(), localDate: '2026-11-28', minutesAsleep: 410, minutesInBed: 455, sleepStart: '2026-11-27T23:05:00.000-05:00', staged: true, source: 'health_connect', timeZone: 'America/New_York' }),
@@ -182,6 +189,8 @@ export const freshKey = (name: string): Record<string, unknown> => {
   // Inside the record-date window around the pinned test today (NOKARU_TEST_TODAY, 2026-12-01),
   // and clear of the fixed test dates. 2026-01-05 is a Monday.
   if (name === 'day-off') return { localDate: plusDays('2026-01-05', keySeq) };
+  // day-tags.md §2: one live row per date and tag
+  if (name === 'day-tag') return { localDate: plusDays('2026-01-05', keySeq) };
   if (name === 'check-in') return { weekOf: plusDays('2026-01-05', 7 * keySeq) };
   if (name === 'weight-entry') return { externalId: `hc-fresh-${keySeq}-${uuid()}` };
   if (name === 'activity-session') return { hcRecordId: `hc-fresh-${keySeq}-${uuid()}` };

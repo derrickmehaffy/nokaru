@@ -340,6 +340,8 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     'check-ins',
     'daily-steps',
     'day-offs',
+    // day-tags.md §2: a per-user type like day-offs
+    'day-tags',
     'estimate',
     'foods',
     'gyms',

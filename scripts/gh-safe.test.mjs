@@ -219,6 +219,20 @@ describe('runSafe', () => {
     assert.equal(calls.exec, 0);
   });
 
+  it('a normal gap longer than 3 s (a log line from a clock running ahead) yields the lock', async () => {
+    const { deps, calls } = fakeDeps({ log: `${NOW + 10_000} normal` });
+    assert.equal(await runSafe({ lane: 'normal', args: ['x'], deps }), EXIT_YIELD);
+    assert.equal(calls.yieldMs, 13_000);
+    assert.deepEqual(calls.sleeps, []);
+  });
+
+  it('a low GraphQL budget alone also holds a normal write', async () => {
+    const { deps, calls } = fakeDeps({ budget: { rest: 4000, graphql: 499, resetMs: NOW + 30_000 } });
+    assert.equal(await runSafe({ lane: 'normal', args: ['x'], deps }), EXIT_YIELD);
+    assert.equal(calls.yieldMs, 30_000);
+    assert.equal(calls.exec, 0);
+  });
+
   it('a low budget holds normal and bulk until the reset, never release', async () => {
     const budget = { rest: 499, graphql: 4000, resetMs: NOW + 120_000 };
     for (const lane of ['normal', 'bulk']) {
@@ -362,12 +376,34 @@ describe('gh-safe.sh', () => {
     assert.deepEqual(calls(dir).map((c) => c.args), ['bulk-write']);
   });
 
-  it('a stale release mark (dead pid) is ignored', async () => {
+  it('a stale release mark (dead pid) is ignored', { timeout: 30_000 }, async () => {
     const { dir, env } = fresh();
     mkdirSync(env.GH_SAFE_DIR, { recursive: true });
-    writeFileSync(join(env.GH_SAFE_DIR, 'gh-release-waiting.999999999'), '');
+    // A pid that has exited: a child run to completion
+    const dead = spawnSync('true').pid;
+    writeFileSync(join(env.GH_SAFE_DIR, `gh-release-waiting.${dead}`), '');
+    const started = Date.now();
     const r = await startSh({ ...env, GH_SAFE_RUN: 'test' }, ['--lane', 'bulk', '--', 'bulk-write']);
     assert.equal(r.code, 0, r.out);
+    assert.equal(calls(dir).length, 1);
+    assert.ok(Date.now() - started < 4000, `took ${Date.now() - started} ms: it waited on a dead mark`);
+    assert.doesNotMatch(r.out, /release-waiting/);
+  });
+
+  it('a long wait is slept a minute at a time, with the lock released', { timeout: 30_000 }, () => {
+    const { dir, env } = fresh();
+    mkdirSync(env.GH_SAFE_DIR, { recursive: true });
+    // 120 normal writes in the last hour: the next normal write waits about 59 min. A fake sleep
+    // records how long it was asked to wait, then empties the log so the retry can go.
+    const log = join(env.GH_SAFE_DIR, 'gh-write.log');
+    const now = Date.now();
+    writeFileSync(log, Array.from({ length: 120 }, (_, i) => `${now - 60_000 - i * 1000} normal`).join('\n') + '\n');
+    const sbin = mkdtempSync(join(base, 'sleep-'));
+    writeFileSync(join(sbin, 'sleep'), `#!/usr/bin/env bash\necho "$1" >> ${JSON.stringify(join(dir, 'slept'))}\n: > ${JSON.stringify(log)}\n`);
+    chmodSync(join(sbin, 'sleep'), 0o755);
+    const r = runSh({ ...env, PATH: `${sbin}:${env.PATH}` }, ['--', 'issue', 'create', 'x']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(join(dir, 'slept'), 'utf8'), '60\n');
     assert.equal(calls(dir).length, 1);
   });
 
