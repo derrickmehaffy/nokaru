@@ -28,6 +28,15 @@ with `error.details.code: "invalid_query"`. Any other method is refused, as toda
   - **No `Content-Length`:** the zip is built in one streamed pass and the server keeps no copy, so
     the answer is chunked. The native download reports an unknown total, and the app's
     indeterminate spinner stays.
+  - **Security's conditions (#1039),** each tested:
+    1. **HEAD never runs the handler.** koa-router answers HEAD for a GET route by default, so the
+       route refuses it: 404 or 405, with no export row and no limit counted.
+    2. **No credential in the query string:** `?access_token`, `?token` or `?jwt` is a 400
+       `invalid_query`, as any other key is. A GET with only a cookie is 401.
+    3. **The web-session guard** refuses `GET /api/me/export` too (pinned in `web-session.test`).
+    4. **CORS is unchanged:** no new origin or header is allowed for this route.
+    5. **Headers:** `Vary: Authorization` with `private, no-store` (below).
+    6. **The limits count both methods together** (above).
 
 - **The app's end-user JWT only.** Every other credential is refused, each with a test:
   - an MCP access token: 401 or 403 (the end-users auth layer's answer; nothing is recorded);
@@ -195,6 +204,10 @@ Each entry has a key and a plain reason:
        zip, and the headers;
      - the limits are shared (2 POSTs and 1 GET, then either method is 429);
      - a GET with only a cookie, and no Bearer header, is 401 with no audit row;
+     - `?access_token=`, `?token=` and `?jwt=` are 400 `invalid_query`;
+     - **HEAD** is 404 or 405, with no export row and no limit counted;
+     - the web-session guard refuses the GET (`web-session.test`);
+     - the CORS answer for the route is unchanged;
      - another method (`PUT`, `DELETE`) is still refused.
 5. **The zip:**
    - it opens with a standard unzip (CRC and sizes right);
