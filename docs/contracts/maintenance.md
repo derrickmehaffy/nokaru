@@ -12,7 +12,7 @@ nudges 4 weeks apart. They're named constants, easy to change.
 |---|---|---|
 | `goal` | `'lose' \| 'maintain'`, or absent | the user's goal. Absent or null reads as `'lose'`, so every existing row and older app is unchanged |
 | `maintainWeightKg` | a weight in kg, or null | the steady band's centre. Set whenever `goal` becomes `'maintain'` |
-| `maintainSince` | LocalDate, or null | **server-set** on each switch to `'maintain'`: today in the profile's `timezone` (UTC when unset), as the day-boundary rules use. Cleared on a switch back. A client value is ignored |
+| `maintainSince` | LocalDate, or null | **server-set** on each switch to `'maintain'`: today in the profile's `timezone` (UTC when unset), as the day-boundary rules use. Cleared on a switch back. Not writable: a PATCH that sends it is 400, as any unknown key is |
 
 - **The centre** is the **current weight trend** when the user switches: at setup ("Keep my weight
   steady") or from the check-in's offer. It's not the start weight, which can be stale (PM). With
@@ -40,9 +40,16 @@ nudges 4 weeks apart. They're named constants, easy to change.
 - **Switching:** the app recomputes the starting target on a switch unless the user has a manual
   `calorieTarget`, the same rule as targets-v2.md §3.
 
-## 3. The check-in (`checkInDecision`, shared)
+## 3. The check-in (shared)
 
-New optional inputs; left out, the check-in is exactly as today:
+- **`goalCheckInDecision`** has these rules. **`checkInDecision`** stays exactly as it is, types
+  included: its offers, options and reasons are unchanged, so a screen that reads it never meets a
+  new kind.
+- The app calls `goalCheckInDecision` only with `maintenanceGoal`, and with `goal: 'lose'` it
+  decides as `checkInDecision` does (a test runs every existing check-in vector both ways). Its
+  types are `GoalCheckInInput`, `GoalOfferOption`, `GoalNoOfferReason` and `GoalCheckInDecision`.
+
+New inputs (`goal` is required in `GoalCheckInInput`; the rest are optional):
 
 | Input | Meaning |
 |---|---|
@@ -104,7 +111,9 @@ Not in v1 (Research): a 150 kcal option, and scaling the band by body weight.
   an `OfferOption` kind.
 - **Medication mode:** no calorie or goal option (as today's `decreaseKcal`). Outside the band,
   that leaves none: `noOptionLeft`. The safety messages still show.
-- **`eatingDisorderSafe`:** no change to what it already hides. Maintain needs no extra gate.
+- **`eatingDisorderSafe`:** today it gates food ideas, not the check-in, and maintain changes
+  nothing there. The vectors run every case with it on, and each decides the same (Security on
+  #1048).
 - `contextTag` (a water-shift tag) holds an `offer.steady` as it holds `offer.slow`.
 
 ### 3c. Vectors

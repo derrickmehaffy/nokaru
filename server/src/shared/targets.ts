@@ -15,6 +15,10 @@ export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active';
  * `targetsVersion`; null or absent is 1, so an existing user keeps their numbers until they accept.
  */
 export type TargetsVersion = 1 | 2;
+/** maintenance.md §1 (#958): the user's goal. Absent or null reads as `'lose'`. */
+export const GOALS = ['lose', 'maintain'] as const;
+export type Goal = (typeof GOALS)[number];
+export const goalOf = (p: { goal?: Goal | null }): Goal => (p.goal === 'maintain' ? 'maintain' : 'lose');
 
 type TargetFields = {
   /** YYYY-MM-DD */
@@ -25,6 +29,8 @@ type TargetFields = {
   goalWeightKg: number;
   /** The formula version (targets-v2.md). Absent or null: version 1. */
   targetsVersion?: TargetsVersion | null;
+  /** maintenance.md §2: `'maintain'` drops the deficit. Absent or null: `'lose'`, as before. */
+  goal?: Goal | null;
 };
 
 /** The profile fields the targets use. `sex` is the deprecated name of `formulaBasis` (one release). */
@@ -35,7 +41,7 @@ export type Targets = {
   bmr: number;
   /** bmr × the version's activity factor (1.2 or 1.4), unrounded */
   tdee: number;
-  /** tdee − 500, floored by formula basis, rounded to the nearest 10 */
+  /** tdee − 500 (no deficit with `goal: 'maintain'`), floored by formula basis, rounded to the nearest 10 */
   calories: number;
   /** Version 1: 0.8 g per lb of goal weight. Version 2: 2.0 g per kg of goal weight. Rounded to 5 */
   proteinG: number;
@@ -106,7 +112,9 @@ export function computeTargets(p: TargetInput, asOf?: string): Targets {
   const version = targetsVersionOf(p);
   // The starting target ignores the activity answer (see ACTIVITY_FACTOR)
   const tdee = bmr * (version === 2 ? ACTIVITY_FACTOR[2] : ACTIVITY_FACTOR[1]);
-  const calories = roundTo(Math.max(tdee - DEFICIT_KCAL, CALORIE_FLOOR[basis]), 10);
+  // maintenance.md §2: no deficit in maintain; the floor always holds
+  const deficit = goalOf(p) === 'maintain' ? 0 : DEFICIT_KCAL;
+  const calories = roundTo(Math.max(tdee - deficit, CALORIE_FLOOR[basis]), 10);
   const proteinG = version === 2 ? roundTo(PROTEIN_G_PER_KG_GOAL * p.goalWeightKg, 5) : roundTo(PROTEIN_G_PER_LB_GOAL * kgToLb(p.goalWeightKg), 5);
   const proteinDayG = proteinDayFor(proteinG);
   return { bmr, tdee, calories, proteinG, proteinDayG };

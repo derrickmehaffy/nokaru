@@ -9,7 +9,7 @@ import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
 import { isCatalogLift } from './gym/library';
 import { isLiftId } from './gym/lift-ids';
 import { FOOD_UNITS, MAX_QUANTITY } from './portion';
-import { CALORIE_FLOOR } from './targets';
+import { CALORIE_FLOOR, GOALS } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
 export const FormulaBasisSchema = z.enum(['male', 'female', 'average']);
@@ -1505,6 +1505,12 @@ const ProfileBase = z.object({
    * `pushupRung` flag.
    */
   pushupRung: Nullable(PushupRungSchema),
+  /**
+   * maintenance.md §1 (#958): the goal (absent or null reads as `'lose'`) and the steady band's
+   * centre. Left out of a PUT: unchanged. The app sends them only with `maintenanceGoal`.
+   */
+  goal: Nullable(z.enum(GOALS)),
+  maintainWeightKg: Nullable(WeightKg),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */
@@ -1658,6 +1664,10 @@ export const Profile = ProfileFields.extend({
    */
   preferences: PreferencesAnswer.optional().catch(undefined),
   preferencesUpdatedAt: PreferencesUpdatedAtAnswer.optional().catch(undefined),
+  /** maintenance.md §1: lenient, so a later goal never fails an older app's parse (it reads as lose). */
+  goal: z.enum(GOALS).nullable().optional().catch(null),
+  /** maintenance.md §1: server-set on each switch to maintain; not writable. */
+  maintainSince: LocalDate.nullable().optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);

@@ -6,7 +6,7 @@ import { createAttemptLimiter } from '../../../lib/attempt-limiter';
 import { createSharedLimiter } from '../../../lib/shared-attempts';
 import { acquireLocalLock, sharedLockInTransaction } from '../../../lib/owner-lock';
 import { withRecipeListLock } from '../../../lib/mcp-recipe-lists';
-import { PROFILE_FIELDS, PROFILE_READ_FIELDS, mergePreferences, stepsChangeOf, toProfile } from '../../../lib/profile';
+import { PROFILE_FIELDS, PROFILE_READ_FIELDS, goalWrite, mergePreferences, stepsChangeOf, toProfile } from '../../../lib/profile';
 import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
 import { CALORIE_FLOOR } from '../../../shared/targets';
 
@@ -141,6 +141,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if ('favoriteRecipes' in patch) data.favoriteRecipes = patch.favoriteRecipes ?? [];
       if ('hiddenRecipes' in patch) data.hiddenRecipes = [...new Set((patch.hiddenRecipes as string[] | null | undefined) ?? [])];
       Object.assign(data, stepsChangeOf(current, patch));
+      // maintenance.md §1: the goal's rules, against the stored profile
+      const goal = goalWrite(current as Record<string, unknown>, patch);
+      if (!goal.ok) throw new errors.ValidationError('Invalid profile', { code: goal.code, issues: [{ path: ['maintainWeightKg'], message: 'Keeping steady needs a weight to keep', code: 'custom' }] });
+      Object.assign(data, goal.data);
       // The app's write of the rung is now the latest: Claude's marker goes
       if ('pushupRung' in patch) data.pushupRungBy = null;
       // #960: a PATCH of either recipe list takes the lists' lock, as Claude's changes and their undo do
@@ -199,7 +203,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // eatingDisorderSafe (profile.md): the same; an older app's PUT never turns it off
       // pushupRung (profile.md): the same, so an older app's PUT keeps the rung; a PUT that sends it
       // (null included) is the app's write, so Claude's marker goes
-      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe', 'pushupRung'] as const) {
+      // goal and maintainWeightKg (maintenance.md §1): the same, so an older app's PUT keeps them
+      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe', 'pushupRung', 'goal', 'maintainWeightKg'] as const) {
         if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
       }
       if ('pushupRung' in data) data.pushupRungBy = null;
@@ -214,11 +219,18 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         data.preferencesUpdatedAt = Object.fromEntries(Object.keys(parsed.data.preferences).map((k) => [k, now]));
       }
       // The week of a change to an existing steps target (two devices, one automatic change)
-      const stored = (await profiles().findForUser(user.documentId, { fields: ['stepsTarget', 'timezone'] })) as {
+      const stored = (await profiles().findForUser(user.documentId, { fields: ['stepsTarget', 'timezone', 'goal', 'maintainWeightKg'] })) as {
         stepsTarget?: number | null;
         timezone?: string | null;
+        goal?: string | null;
+        maintainWeightKg?: number | string | null;
       } | null;
       Object.assign(data, stepsChangeOf(stored, { stepsTarget: parsed.data.stepsTarget ?? null, timezone: parsed.data.timezone }));
+      // maintenance.md §1: the goal's rules, on the fields this PUT sends (left out keeps them)
+      const sentGoal = Object.fromEntries((['goal', 'maintainWeightKg', 'timezone'] as const).filter((f) => f in (parsed.data as Record<string, unknown>)).map((f) => [f, (parsed.data as Record<string, unknown>)[f] ?? null]));
+      const goal = goalWrite(stored, sentGoal);
+      if (!goal.ok) throw new errors.ValidationError('Invalid profile', { code: goal.code, issues: [{ path: ['maintainWeightKg'], message: 'Keeping steady needs a weight to keep', code: 'custom' }] });
+      Object.assign(data, goal.data);
 
       // #960: a PUT writes the favourites (and "Not for me" when sent), so it takes the lists' lock,
       // as Claude's one-recipe changes and their undo do

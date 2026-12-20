@@ -37,9 +37,15 @@ const Targets = z.object({
   proteinG: z.number().describe('Deprecated: the same as `proteinGoalG`. Removed in the next release.'),
   proteinDayG: z.number().describe('Deprecated: the same as `proteinFloorG`. Removed in the next release.'),
   stepsTarget: z.number().nullable().describe('The daily step target, or null when none is set.'),
+  goal: z.enum(['lose', 'maintain']).describe('The user’s goal: lose weight, or keep it steady (`maintain`).'),
+  maintainWeightKg: z.number().nullable().describe('In maintain: the weight the user keeps steady around (kg); else null.'),
+  maintainSince: z.string().nullable().describe('In maintain: since when (YYYY-MM-DD); else null.'),
+  maintainBandKg: z.number().nullable().describe('In maintain: the steady band, plus or minus this many kg around `maintainWeightKg`; else null.'),
 });
 
-const targetsOut = (t: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null }) => ({
+type GoalOut = { goal: 'lose' | 'maintain'; maintainWeightKg: number | null; maintainSince: string | null; maintainBandKg: number | null };
+const targetsOut = (t: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null }, g: GoalOut) => ({
+  ...g,
   calories: t.calories,
   proteinGoalG: t.proteinG,
   proteinFloorG: t.proteinDayG,
@@ -120,7 +126,7 @@ export const nutritionTools = () => [
       // day-tags.md §4: today's tags, filtered to the keys the grant reads (lib/owned.ts)
       const tags = await granted(() => ctx.read.listAll(DAY_TAG, { fields: ['tag'], where: { localDate: today }, max: 20 }));
       const out: Record<string, unknown> = { date: today };
-      if (setup) out.targets = targetsOut(setup.targets);
+      if (setup) out.targets = targetsOut(setup.targets, setup.goal);
       if (meals) {
         const eaten = totals(meals);
         out.eaten = eaten;
@@ -181,7 +187,7 @@ export const nutritionTools = () => [
         if (offs) day.dayOff = offs.has(date);
         return day;
       });
-      return setup ? { targets: targetsOut(setup.targets), days } : { days };
+      return setup ? { targets: targetsOut(setup.targets, setup.goal), days } : { days };
     },
   },
   {
@@ -209,7 +215,7 @@ export const nutritionTools = () => [
     outputSchema: z.object({ targets: Targets, units: z.enum(['imperial', 'metric']), showBothUnits: z.boolean(), timezone: z.string() }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const setup = await userSetup(ctx);
-      return { targets: targetsOut(setup.targets), units: setup.units, showBothUnits: setup.showBothUnits, timezone: setup.timezone };
+      return { targets: targetsOut(setup.targets, setup.goal), units: setup.units, showBothUnits: setup.showBothUnits, timezone: setup.timezone };
     },
   },
 ];
