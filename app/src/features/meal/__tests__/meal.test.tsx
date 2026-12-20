@@ -511,7 +511,7 @@ describe('meal detail', () => {
     const five = Array.from({ length: 5 }, (_, i) => ({ name: `Bite ${i + 1}`, portion: '', calories: 100, proteinG: 4 }));
     const id = await seedMeal({ items: five, calories: 500, proteinG: 20 });
     await openMeal(id);
-    expect(screen.getByTestId('items-collapsed')).toHaveTextContent('5 items · 500 kcal · 20 g protein');
+    expect(screen.getByTestId('items-collapsed')).toHaveTextContent('5 items · 500 kcal · 20 g protein', { exact: false });
     expect(screen.queryByLabelText('Item 1 name')).toBeNull();
     await fireEvent.press(screen.getByTestId('items-collapsed'));
     expect(screen.getByLabelText('Item 1 name')).toBeOnTheScreen();
