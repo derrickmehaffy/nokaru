@@ -53,7 +53,7 @@
     },
     "kind": {
       "type": "enumeration",
-      "enum": ["set_done", "do_later", "undo", "finish", "skip_lift", "set_weight", "add_lift"],
+      "enum": ["set_done", "do_later", "undo", "finish", "skip_lift", "set_weight", "add_lift", "rate_set"],
       "required": true
     },
     "exerciseId": {
@@ -91,6 +91,20 @@
     "weightOf": {
       "type": "string",
       "maxLength": 36
+    },
+    "effort": {
+      "type": "enumeration",
+      "enum": ["easy", "ok", "hard"]
+    },
+    "effortCleared": {
+      "type": "boolean"
+    },
+    "tag": {
+      "type": "enumeration",
+      "enum": ["drop", "failure"]
+    },
+    "tagCleared": {
+      "type": "boolean"
     },
     "skippedSets": {
       "type": "json"
