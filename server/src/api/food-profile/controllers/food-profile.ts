@@ -23,7 +23,7 @@ const bodyOf = (raw: unknown): unknown => {
 
 /**
  * The food profile (docs/contracts/food-profile.md §4): the caller's own row only. While
- * NOKARU_FOOD_PROFILE is unset the endpoints answer 404, as on a server without the type (§6).
+ * FOOD_PROFILE_LIVE is off the endpoints answer 404, as on a server without the type (§6).
  */
 export default ({ strapi }: { strapi: Core.Strapi }) => {
   const signedIn = async (ctx: Ctx) => {

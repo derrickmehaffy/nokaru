@@ -1,12 +1,14 @@
 /**
  * The food profile's endpoints (docs/contracts/food-profile.md §4, §6): one row per user, owner-only,
- * behind NOKARU_FOOD_PROFILE (off until the privacy line is live).
+ * behind FOOD_PROFILE_LIVE (a code switch, off until the privacy line is live).
  */
 import path from 'node:path';
 
 import { DIST_DIR } from '../helpers/env';
 import { as, createUser } from '../helpers/users';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
+import { foodProfileLive } from '../helpers/food-profile-live';
+import { FOOD_PROFILE_LIVE } from '../../src/lib/food-profile';
 
 const FOOD_PROFILE = 'api::food-profile.food-profile';
 const URL = '/api/me/food-profile';
@@ -17,12 +19,8 @@ const { setInProcessLocks } = require(path.join(DIST_DIR, 'src/lib/owner-lock'))
 
 type U = { token: string; documentId: string };
 
-const on = () => {
-  process.env.NOKARU_FOOD_PROFILE = '1';
-};
-const off = () => {
-  delete process.env.NOKARU_FOOD_PROFILE;
-};
+const on = () => foodProfileLive(true);
+const off = () => foodProfileLive(false);
 
 beforeAll(async () => {
   await setupStrapi();
@@ -73,7 +71,11 @@ const EMPTY = {
   answeredAt: null,
 };
 
-describe('off (NOKARU_FOOD_PROFILE unset): not announced, and the endpoints answer 404', () => {
+it('ships off: FOOD_PROFILE_LIVE is false until the privacy line is live (§8.5)', () => {
+  expect(FOOD_PROFILE_LIVE).toBe(false);
+});
+
+describe('off (FOOD_PROFILE_LIVE false): not announced, and the endpoints answer 404', () => {
   beforeAll(off);
 
   it('app-config has no foodProfile, and GET, PATCH and DELETE are 404 with nothing stored', async () => {
