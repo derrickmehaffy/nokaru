@@ -330,10 +330,12 @@ command, and only a phone that applies it is ever sent one. App 1 agreed the sha
     as `invalid_command`, as `set_done` mismatches are today.
   - Effort and tag each replace the set's own value. This is the same rule the sync type keeps
     (gym.md), so the server's set rules see a consistent set when the session syncs.
-- **The answer** (option B, as for weights, mcp-live-gym.md §6): the next projection's set, with its
-  `effort` and `tag`, read back from the phone's snapshot through the command's `reportedAt`. The
-  snapshot's `current` and `queue` entries for done sets carry `effort` and `tag`, optional and
-  absent on older apps.
+- **The answer** (option B, as for weights, mcp-live-gym.md §6): the rated set's `effort` and `tag`,
+  read back from the phone's next snapshot through the command's `reportedAt`.
+  - `current` and `queue` hold only sets that aren't done, so the read-back uses
+    **`exercises[].sets`**, where done sets live: the entry at `expectedSet`'s exercise and index
+    (App 1 on #1030).
+  - Those entries gain `effort` and `tag`, optional, absent when unrated, and absent on older apps.
 - **Changes by Claude:** listed as a live command, as `set_done` is (mcp-live-gym.md §8a), with kind
   `rate_set`: ids and the enum only, never a value. Undo: the phone's untick of a rating is its own
   tap. `undo_last` undoes the newest `set_done` as today, not a rating.
