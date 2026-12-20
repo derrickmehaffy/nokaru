@@ -39,6 +39,14 @@ export interface NokaruWidgetLinkModule {
    * (src/features/widget/launchOnce.ts). Missing in dev clients built before it.
    */
   launchUri?(): string | null;
+  /**
+   * The system's dynamic colours (Android 12+, Material You) for the widgets, as #RRGGBB per theme
+   * and role (#1020), or null: below Android 12, or unreadable. Missing in dev clients built before it.
+   */
+  systemPalette?(): SystemPalette | null;
 }
+
+export type PaletteRoles = { surface: string; surface2: string; accent: string; text: string };
+export type SystemPalette = { light: PaletteRoles; dark: PaletteRoles };
 
 export default requireOptionalNativeModule<NokaruWidgetLinkModule>('NokaruWidgetLink');
