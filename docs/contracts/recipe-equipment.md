@@ -65,8 +65,9 @@ twice.
     with `[]` only when no step heats or blends anything;
   - **keepsDays / freezes:** from the `meal-prep` tag and the dish type (soups, stews, curries,
     chilli, grains). Anything doubtful stays `null`.
-- **The review:** the PR lists every recipe's derived values (`data/recipes.keeping.md`) for a
-  human read before merge. `recipes.sources.md` stays the attribution record; no source text is
+- **The review:** the PR lists every recipe's derived values (`data/recipes.keeping.md`). Research
+  reads it before merge, checking fridge and freezer days against public food-safety guidance and
+  erring short (PM). The PR merges only after Research's review comment, QA 3 and Security. `recipes.sources.md` stays the attribution record; no source text is
   copied.
 - **Seeding:** a new recipe is created with the fields. Rows seeded before them are filled once
   by `backfillRecipeKeeping`, by title and only while all three are still null, so an
@@ -79,7 +80,8 @@ twice.
   - Recipes browse gets "Equipment I have" (the food profile's equipment preselected when
     answered), "Keeps 3+ days" and "Freezes well";
   - the recipe form gets the three fields;
-  - the detail page shows them.
+  - the detail page shows them. **Fridge days read as a guide, never a guarantee** (PM): "Keeps
+    about N days in the fridge", and for 7 "about a week or more".
 - **"Meal prep" overlap:** the `meal-prep` tag stays a tag (what the recipe is for). `keepsDays`
   and `freezes` are facts about the dish. The seed sets `keepsDays` on meal-prep recipes where
   it's known, and the chips sit side by side.
