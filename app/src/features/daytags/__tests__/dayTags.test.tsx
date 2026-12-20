@@ -1,7 +1,7 @@
 /**
  * Day tags (P15, option A; owner decision 2026-12-03, #572): preset tags on a day, synced like
  * days off except Period, which stays on this phone only; water-shift tags hold the slow offer
- * (creatine and new medicine 28 days, the others 7); the sheet's chips say "selected" with a ✓.
+ * (the shared contextTagFor, run with Server's vectors in checkin/__tests__); the sheet's chips say "selected" with a ✓.
  * Synthetic dates only.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -17,13 +17,13 @@ import { setDbChangeSource } from '@/data/live';
 import { outbox } from '@/data/schema';
 import { tagHoldText } from '@/features/checkin/cards/TagHoldLine';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { dayTagsCopy } from '../copy';
+import { dayTagsCopy, holdWhy } from '../copy';
 import { setDayTag, tagsBetween, tagsOn } from '../data';
 import { DayTagSheet } from '../DayTagSheet';
 import { DayTagsRow, taggedLine } from '../DayTagsRow';
 import { PERIOD_KEY, resetPeriodDaysForTests, usePeriodDays } from '../periodStore';
 import { dayTags } from '../schema';
-import { holdingTag, SYNCED_DAY_TAGS } from '../tags';
+import { DAY_TAGS, OTHER_TAGS, SYNCED_DAY_TAGS, WATER_SHIFT_TAGS } from '../tags';
 
 let db: Db;
 const TODAY = '2031-03-20';
@@ -48,30 +48,17 @@ const Wrap = ({ children }: { children: ReactNode }) => (
 
 const ops = () => db.select().from(outbox).all().filter((o) => o.entity === 'day_tags');
 
-describe('the hold rule', () => {
-  it('creatine and new medicine hold for 28 days from the tag, the day itself included', () => {
-    expect(holdingTag([{ localDate: '2031-02-21', tag: 'creatine' }], TODAY)).toEqual({ localDate: '2031-02-21', tag: 'creatine' }); // 27 days ago
-    expect(holdingTag([{ localDate: '2031-02-20', tag: 'creatine' }], TODAY)).toBeNull(); // 28
-    expect(holdingTag([{ localDate: '2031-02-21', tag: 'newMedicine' }], TODAY)?.tag).toBe('newMedicine');
-  });
-
-  it('period, travel and salty meal hold when tagged in the last 7 days', () => {
-    for (const tag of ['period', 'travel', 'saltyMeal'] as const) {
-      expect(holdingTag([{ localDate: '2031-03-14', tag }], TODAY)?.tag).toBe(tag); // 6 days ago
-      expect(holdingTag([{ localDate: '2031-03-13', tag }], TODAY)).toBeNull(); // 7
-    }
-  });
-
-  it('other tags never hold; a tag after today never holds; the latest holding tag wins', () => {
-    for (const tag of ['lateMeal', 'alcohol', 'shortNight', 'sore'] as const) expect(holdingTag([{ localDate: TODAY, tag }], TODAY)).toBeNull();
-    expect(holdingTag([{ localDate: '2031-03-21', tag: 'travel' }], TODAY)).toBeNull();
-    expect(holdingTag([{ localDate: '2031-03-01', tag: 'creatine' }, { localDate: '2031-03-18', tag: 'travel' }], TODAY)).toEqual({ localDate: '2031-03-18', tag: 'travel' });
-  });
-
-  it('the check-in line names the tag and its date, and claims nothing about the user', () => {
+describe('the check-in line', () => {
+  it('names the tag and its date, and claims nothing about the user', () => {
     expect(tagHoldText({ localDate: '2031-03-12', tag: 'creatine' })).toBe(
       'You tagged Creatine started on Mar 12. Creatine often adds some water weight for a few weeks, so Nokaru isn’t suggesting a change this week.',
     );
+  });
+
+  it('every water-shift tag has a reason, and the sheet groups follow the shared keys', () => {
+    for (const tag of WATER_SHIFT_TAGS) expect(holdWhy[tag]).toBeTruthy();
+    expect([...WATER_SHIFT_TAGS, ...OTHER_TAGS].sort()).toEqual([...DAY_TAGS].sort());
+    expect(OTHER_TAGS).toEqual(['lateMeal', 'alcohol', 'shortNight', 'sore']);
   });
 });
 

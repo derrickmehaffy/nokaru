@@ -28,6 +28,7 @@ import {
 
 import type { Db } from '@/data/db';
 import { subscribeTableChanges, type TableName } from '@/data/live';
+import { usePeriodDays } from '@/features/daytags/periodStore';
 import { useProfileToday } from '@/features/gym/profileDate';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
@@ -242,6 +243,8 @@ export const CHECKIN_TABLES: readonly TableName[] = [
   'workout_sessions',
   'gyms',
   'daily_steps',
+  // Day tags (P15): a water-shift tag can hold the slow offer; Period is the kv store, watched below
+  'day_tags',
   // A completed pull makes the automatic steps change ready (stepsAutoReady)
   'sync_state',
 ];
@@ -262,8 +265,8 @@ let scheduled = false;
 
 function subscribeVersion(listener: () => void): () => void {
   versionListeners.add(listener);
-  detach ??= subscribeTableChanges((table) => {
-    if (scheduled || !CHECKIN_TABLES.includes(table as TableName)) return;
+  const bump = () => {
+    if (scheduled) return;
     scheduled = true;
     // Coalesced: the writes of one synchronous run (a transaction, a sync page of many rows) are
     // one new version, announced once they are done
@@ -272,7 +275,18 @@ function subscribeVersion(listener: () => void): () => void {
       version += 1;
       for (const l of [...versionListeners]) l();
     });
-  });
+  };
+  if (!detach) {
+    const offTables = subscribeTableChanges((table) => {
+      if (CHECKIN_TABLES.includes(table as TableName)) bump();
+    });
+    // The Period day tag lives in a kv store on this phone, not a table (daytags/periodStore.ts)
+    const offPeriod = usePeriodDays.subscribe(bump);
+    detach = () => {
+      offTables();
+      offPeriod();
+    };
+  }
   return () => {
     versionListeners.delete(listener);
     if (versionListeners.size === 0 && detach) {

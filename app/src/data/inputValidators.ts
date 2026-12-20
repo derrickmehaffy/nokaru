@@ -36,6 +36,7 @@ import {
   ActivitySessionInput,
   activityIssues,
   DayOffInput,
+  DayTagInput,
   EquipmentProfile,
   GymInput,
   MealEntryInput,
@@ -56,7 +57,6 @@ import {
 } from '@nokaru/shared';
 import { z } from 'zod';
 
-import { SYNCED_DAY_TAGS, type DayTag } from '../features/daytags/tags';
 import { now } from './clock';
 import type { OutboxValidator, PushEntity } from './outbox';
 
@@ -75,8 +75,8 @@ const MealCreate = MealEntryInput.extend({ photoFile: z.string().min(1).max(1000
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
-/** day-tags.md: a preset synced tag on a day; never Period (phone only), never free text. */
-const DayTagCreate = z.object({ clientId: DayOffInput.shape.clientId, localDate: DayOffInput.shape.localDate, tag: z.enum(SYNCED_DAY_TAGS as [DayTag, ...DayTag[]]) }).strict();
+/** day-tags.md §2: a preset synced tag on a day; never Period (phone only), never free text. localDate and tag are fixed after create. */
+const DayTagCreate = DayTagInput.strict();
 const DayTagUpdate = z.object({}).strict();
 /** sleep.md §1, with its cross-field rules (sleepIssues) checked at enqueue as the server will. */
 const sleepRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {

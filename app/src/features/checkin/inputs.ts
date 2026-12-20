@@ -18,6 +18,8 @@
 import { and, between, isNull } from 'drizzle-orm';
 import {
   completeWeeksAt,
+  contextTagFor,
+  DAY_TAG_SINCE_DAYS,
   dateOfTrackingDay,
   emaTrend,
   ifThenReduce,
@@ -44,6 +46,7 @@ import type { Db } from '@/data/db';
 import * as queries from '@/data/queries';
 import { dayOffs, mealEntries } from '@/data/schema';
 import { activitiesBetween } from '@/features/activity/minutes';
+import { tagsBetween } from '@/features/daytags/data';
 import { workoutSessions } from '@/features/gym/schema';
 import { addDays, mondayOf } from './week';
 
@@ -457,6 +460,12 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       // Research #525 A1: at or below the goal, a slow or gaining week never offers a cut or more steps
       goalWeightKg: profile.goalWeightKg,
       trendKg: current,
+      // Day tags (day-tags.md §3): a water-shift tag holds the slow offer. Worked out here on the
+      // phone from synced tags and the phone-only Period days, so Period never leaves the device.
+      contextTag: contextTagFor({
+        tags: tagsBetween(db, date(7 * n - (DAY_TAG_SINCE_DAYS - 1)), statsTo).map((x) => ({ tag: x.tag, day: trackingDay(start, x.localDate) })),
+        completeWeeks: n,
+      }),
     },
     steps: { baseline, ramp },
     stats: {

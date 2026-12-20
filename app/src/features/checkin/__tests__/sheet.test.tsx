@@ -25,6 +25,8 @@ import { setDbChangeSource } from '@/data/live';
 import { dayOffs, mealEntries, outbox, weightEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
+import { setDayTag } from '@/features/daytags/data';
+import { clearPeriodDays, setPeriod } from '@/features/daytags/periodStore';
 import { flushProfileNow } from '@/features/checkin/profileSync';
 import { logWater } from '@/features/water/data';
 import { resetWaterSettingsForTests } from '@/features/water/settings';
@@ -1563,3 +1565,47 @@ describe('body (P10): the 4-week waist line, worked out on the device, never sto
     for (const v of lines) expect(v).not.toMatch(/great|good|bad|target|goal|keep it up|well done|should/);
   });
 });
+
+describe('day tags (P15, day-tags.md §3)', () => {
+  afterEach(() => clearPeriodDays());
+
+  it('a slow week with Period tagged in the window’s last 7 days: no offer, one line under the hero; Period stays off the outbox', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    setPeriod(day(26), true);
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.getByTestId('checkin-tag-hold')).toHaveTextContent(/^You tagged Period on Nov 27\. Weight often runs a little higher around a period, so Nokaru isn’t suggesting a change this week\.$/);
+    const order = ['card-hero', 'card-tag-hold', 'card-stats'].map(at);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(weekOps().some((o) => JSON.stringify(o).includes('period'))).toBe(false);
+    expect(db.select().from(outbox).all().filter((o) => o.entity === 'day_tags')).toEqual([]);
+  });
+
+  it('creatine 3 weeks back holds too; "How this works" opens in place', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await setDayTag(db, day(8), 'creatine', true);
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.getByTestId('checkin-tag-hold')).toHaveTextContent(/^You tagged Creatine started on Nov 9\./);
+    await fireEvent.press(screen.getByTestId('checkin-tag-how'));
+    expect(screen.getByText('Day tags and your check-in')).toBeOnTheScreen();
+  });
+
+  it('a tag that isn’t a water shift, or Period before the last 7 days, leaves the slow offer as it was', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await setDayTag(db, day(27), 'lateMeal', true);
+    setPeriod(day(21), true);
+    await openSheet();
+    expect(screen.getByTestId('card-offer')).toBeOnTheScreen();
+    expect(screen.queryByTestId('card-tag-hold')).toBeNull();
+  });
+
+  it('an on-track week says on track, never the tag line', async () => {
+    seedWeeks({ kgPerWeek: 0.5 });
+    setPeriod(day(27), true);
+    await openSheet();
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: SAM })?.decision.noOfferReason).toBe('onTrack');
+    expect(screen.queryByTestId('card-tag-hold')).toBeNull();
+  });
+});
+
