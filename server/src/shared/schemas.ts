@@ -1085,6 +1085,69 @@ export const RoutineName = z
   .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
 
 /**
+ * supersets.md §3 (#956): the lifts done paired in a session, by each set's `exerciseId` (never a
+ * `swapId`, so a swap keeps the group). At most 11 groups (22 live exercises, paired); each 2–3
+ * distinct ids, each id in one group. Every id of a **sent** group needs a done working set in the
+ * session (`supersetLiftsNotDone`); stored groups a write doesn't send are pruned instead
+ * (`pruneSupersets`), never refused.
+ */
+export const SESSION_SUPERSETS_MAX = 11;
+export const SessionSuperset = z.object({
+  exerciseIds: z
+    .array(ExerciseId)
+    .min(2)
+    .max(3)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'Each lift once in a group' }),
+});
+export type SessionSuperset = z.infer<typeof SessionSuperset>;
+export const SessionSupersets = z
+  .array(SessionSuperset)
+  .max(SESSION_SUPERSETS_MAX)
+  .superRefine((groups, ctx) => {
+    const seen = new Set<string>();
+    groups.forEach((g, i) => {
+      for (const id of g.exerciseIds) {
+        if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [i, 'exerciseIds'], message: 'A lift in one group only' });
+        seen.add(id);
+      }
+    });
+  });
+
+type SetLike = { exerciseId?: unknown; warmup?: unknown; done?: unknown } | null | undefined;
+/** The `exerciseId`s that have a done working set. */
+const doneLifts = (sets: readonly SetLike[]): Set<string> =>
+  new Set(sets.filter((x): x is NonNullable<SetLike> => !!x && x.done === true && x.warmup !== true && typeof x.exerciseId === 'string').map((x) => x.exerciseId as string));
+
+/** supersets.md §3: the index of each sent group with an id that has no done working set (400 `superset_lift_not_done`). */
+export function supersetLiftsNotDone(groups: readonly SessionSuperset[], sets: readonly SetLike[]): number[] {
+  const done = doneLifts(sets);
+  return groups.flatMap((g, i) => (g.exerciseIds.every((id) => done.has(id)) ? [] : [i]));
+}
+
+/**
+ * supersets.md §3: stored groups against the sets a write leaves: each id with no done working set
+ * is dropped, then each group under 2. Anything that isn't a valid group is dropped. Never refuses.
+ */
+export function pruneSupersets(groups: unknown, sets: readonly SetLike[]): SessionSuperset[] {
+  if (!Array.isArray(groups)) return [];
+  const done = doneLifts(sets);
+  const seen = new Set<string>();
+  const out: SessionSuperset[] = [];
+  for (const g of groups) {
+    const ids = g && typeof g === 'object' && Array.isArray((g as { exerciseIds?: unknown }).exerciseIds) ? ((g as { exerciseIds: unknown[] }).exerciseIds as unknown[]) : [];
+    const kept = ids.filter((id): id is string => typeof id === 'string' && ExerciseId.safeParse(id).success && done.has(id) && !seen.has(id)).slice(0, 3);
+    if (kept.length < 2 || out.length >= SESSION_SUPERSETS_MAX) continue;
+    kept.forEach((id) => seen.add(id));
+    out.push({ exerciseIds: kept });
+  }
+  return out;
+}
+
+/** supersets.md §5: each grouped `exerciseId`'s 1-based group number, from groups already pruned. */
+export const supersetGroupOf = (groups: readonly SessionSuperset[]): Map<string, number> =>
+  new Map(groups.slice(0, SESSION_SUPERSETS_MAX).flatMap((g, i) => g.exerciseIds.map((id) => [id, i + 1] as const)));
+
+/**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
  * as a whole.
@@ -1128,6 +1191,8 @@ export const WorkoutSessionInput = z.object({
    * only POST /api/workout-sessions/import sets it; a PUT that leaves it out keeps it.
    */
   importedFrom: Nullable(z.enum(['strong', 'hevy'])),
+  /** supersets.md §3 (#956), additive: the lifts done paired. A PUT that leaves it out keeps it (pruned); null clears it. */
+  supersets: Nullable(SessionSupersets),
 });
 
 /** gym.md "Imported sessions": the apps a session may be imported from. */

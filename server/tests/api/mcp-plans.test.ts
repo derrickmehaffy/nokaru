@@ -64,8 +64,8 @@ describe('get_gym.activePlan', () => {
       nextDay: {
         userDayName: 'Do as I say',
         lifts: [
-          { exercise: 'leg-press', sets: 3, optionalSets: 1, repMin: 6, repMax: 10 },
-          { exercise: 'goblet-squat', sets: 3, optionalSets: 1, repMin: 6, repMax: 10 },
+          { exercise: 'leg-press', sets: 3, optionalSets: 1, repMin: 6, repMax: 10, group: null },
+          { exercise: 'goblet-squat', sets: 3, optionalSets: 1, repMin: 6, repMax: 10, group: null },
         ],
       },
     });

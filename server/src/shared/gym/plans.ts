@@ -96,6 +96,40 @@ export const PlanLift = z
   });
 export type PlanLift = z.infer<typeof PlanLift>;
 
+/**
+ * supersets.md §1 (#956): lifts done in alternating rounds. 2–3 of the day's lift keys, adjacent in
+ * `lifts` and listed in that order; `restBetweenSec` between them in a round, `restAfterSec` after
+ * each round. The cross-field rules are `planIssues`, each at `days[i].supersets[j].keys`.
+ */
+export const PLAN_SUPERSETS_MAX = Math.floor(MAX_DAY_LIFTS / 2);
+export const PlanSuperset = z.object({
+  keys: z.array(PlanKey).min(2).max(3),
+  restBetweenSec: z.int().min(0).max(120),
+  restAfterSec: z.int().min(15).max(600),
+});
+export type PlanSuperset = z.infer<typeof PlanSuperset>;
+
+/**
+ * supersets.md §5: each grouped lift key's 1-based group number, for reads. Only groups that pass
+ * §1's rules on this day (keys distinct, the day's own, one group per lift, adjacent, in order)
+ * count, so a stored plan read after its lifts were filtered never names a lift outside its day.
+ */
+export function planGroupOf(day: { lifts: ReadonlyArray<{ key: string }>; supersets?: ReadonlyArray<{ keys: readonly string[] }> }): Map<string, number> {
+  const at = new Map(day.lifts.map((lift, l) => [lift.key, l]));
+  const out = new Map<string, number>();
+  let n = 0;
+  for (const group of (day.supersets ?? []).slice(0, PLAN_SUPERSETS_MAX)) {
+    const keys = group.keys;
+    if (keys.length < 2 || keys.length > 3 || new Set(keys).size !== keys.length) continue;
+    if (keys.some((k) => !at.has(k) || out.has(k))) continue;
+    const first = at.get(keys[0])!;
+    if (keys.some((k, i) => at.get(k) !== first + i)) continue;
+    n += 1;
+    keys.forEach((k) => out.set(k, n));
+  }
+  return out;
+}
+
 export const PlanDay = z
   .object({
     key: PlanKey,
@@ -103,6 +137,8 @@ export const PlanDay = z
     lifts: z.array(PlanLift).min(1).max(MAX_DAY_LIFTS),
     warmupMin: z.int().min(0).max(30),
     finisherMin: z.int().min(0).max(60),
+    /** supersets.md §1, additive: absent or [] is no groups. Plan content through `days`. */
+    supersets: z.array(PlanSuperset).max(PLAN_SUPERSETS_MAX).optional(),
   })
   .superRefine((day, ctx) => {
     const seen = new Set<string>();
@@ -160,6 +196,20 @@ export function planIssues(plan: PlanShape, templateIds: ReadonlySet<string> = P
     day.lifts.forEach((lift, l) => {
       if (liftKeys.has(lift.key)) out.push({ path: ['days', d, 'lifts', l, 'key'], message: 'Each lift key once in the plan' });
       liftKeys.add(lift.key);
+    });
+  });
+  // supersets.md §1: each group's keys distinct, the day's own, one group per lift, adjacent and in order
+  plan.days.forEach((day, d) => {
+    const at = new Map(day.lifts.map((lift, l) => [lift.key, l]));
+    const grouped = new Set<string>();
+    (day.supersets ?? []).forEach((group, j) => {
+      const path = ['days', d, 'supersets', j, 'keys'];
+      if (new Set(group.keys).size !== group.keys.length) return void out.push({ path, message: 'Each lift once in a group' });
+      if (group.keys.some((k) => !at.has(k))) return void out.push({ path, message: 'A lift of this day' });
+      if (group.keys.some((k) => grouped.has(k))) out.push({ path, message: 'A lift in one group only' });
+      group.keys.forEach((k) => grouped.add(k));
+      const first = at.get(group.keys[0])!;
+      if (group.keys.some((k, n) => at.get(k) !== first + n)) out.push({ path, message: 'Adjacent lifts, in the day’s order' });
     });
   });
   if (plan.weekdays != null && plan.weekdays.length !== plan.days.length) out.push({ path: ['weekdays'], message: 'One per day' });

@@ -130,6 +130,8 @@ export default {
       setEffort: true,
       // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
       setupNotes: true,
+      // supersets.md (#956): plan and session groups, and the live snapshot's exercises[].group
+      supersets: true,
       // package-photos.md (#952): mode=package and the barcode lookup's myFoods check
       packagePhoto: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
