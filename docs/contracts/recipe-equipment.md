@@ -18,13 +18,31 @@ twice.
 - **One list:** `equipment` uses the food profile's `EQUIPMENT`, so "what you cook with" (the food
   profile) and "what this needs" (the recipe) match without a mapping.
 - **Reads are tolerant:** the shared read schema takes any string in `equipment`, as the food
-  profile's read does (food-profile.md §2), so a newer value never fails an older app's parse. The
-  app ignores values it doesn't know. Writes take the enum only (400 otherwise).
+  profile's read does (food-profile.md §2), so a newer value never fails an older app's parse. All
+  three fields are `.nullish()` in the read schema, so a library row cached before them still
+  parses (App 2 on #1046).
+  - "Ignore what it doesn't know" is for **showing** only. An unknown need still counts in the
+    filter (§2): a recipe needing something the app can't name never fits (App 2).
+  - The app's form sends an unknown value back **unchanged**. The server that sent it knows it, so
+    the round trip is accepted.
+- **Writes** take the server's enum only (400 otherwise).
+- **Connector answers echo only `EQUIPMENT` values** (Security on #1046, the closed-set rule from
+  #1021): `find_recipes` and `get_recipe` drop any stored value off the list, and the array is
+  capped at `EQUIPMENT.length`. Tested both ways.
 - **No estimate change:** the fields never reach the model, the estimate or `estimateKey`.
 
 ## 2. The connector
 
-- **`find_recipes`** gains three `RecipeFilter` keys, the same code as the app's filters:
+- **One rule, shared** (App 2 on #1046): `@nokaru/shared` exports **`equipmentFits(needs, have)`**,
+  **`keepsAtLeast(recipe, days)`** and **`freezesWell(recipe)`**. `RecipeFilter`'s matcher and
+  the app's browse filters both call them, and a test pins them with vectors.
+  - `equipmentFits`: `needs` is null → false; every need is in `have` → true, so `[]` (no cooking)
+    always fits. Strings are compared as they are, so an unknown need fits only if `have` has the
+    same string.
+  - **An empty `have` turns the filter off** (App 2 and Server agree): picking nothing in "Equipment
+    I have" shows every recipe, and `find_recipes` with `equipment: []` is the same as leaving it
+    out. "Only no-cook recipes" isn't a filter in v1.
+- **`find_recipes`** gains three `RecipeFilter` keys:
 
   | Key | Meaning |
   |---|---|
@@ -59,6 +77,9 @@ twice.
     answered), "Keeps 3+ days" and "Freezes well";
   - the recipe form gets the three fields;
   - the detail page shows them.
+- **"Meal prep" overlap:** the `meal-prep` tag stays a tag (what the recipe is for). `keepsDays`
+  and `freezes` are facts about the dish. The seed sets `keepsDays` on meal-prep recipes where
+  it's known, and the chips sit side by side.
 - **Ranking:** a later item may rank recipes the user can't make (needs equipment they don't have)
   lower when the food profile has equipment. It's not part of this.
 
@@ -67,8 +88,10 @@ twice.
 - the fields on both types: optional, `null` clears, the enum on writes, distinct, the 0–7 bound;
   omit keeps;
 - the read schema tolerates an unknown equipment value;
-- `RecipeFilter`: the subset rule (a null never passes), `minKeepsDays`, `freezes`, through
-  `find_recipes` for both sources;
+- the shared helpers' vectors: the subset rule (a null never fits, `[]` always fits, an unknown
+  need fits only by the same string, an empty `have` is off), `keepsAtLeast` and `freezesWell`;
+  `RecipeFilter` through `find_recipes` for both sources;
+- the answers echo only `EQUIPMENT` values, capped (a stored off-list value dropped);
 - `get_recipe`, `create_recipe` and `update_recipe` with the fields, and their undo;
 - the seed: every row has the three keys, `equipment` values are on the list, and a row with
   `keepsDays` or `freezes` is one the review list names;
