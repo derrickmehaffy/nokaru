@@ -1,7 +1,12 @@
 /**
  * Planned breaks (pauses.md, #981). App copy, new for sign-off: neutral, never "missed", never why.
  */
+import { MAX_OPEN_PAUSES, PAUSE_BACKDATE_DAYS, PAUSE_MAX_DAYS } from '@nokaru/shared';
+
 import type { PauseProblem } from './data';
+
+/** "4 weeks" from 28 days, "10 days" otherwise. */
+const daysWords = (n: number) => (n % 7 === 0 ? `${n / 7} ${n === 7 ? 'week' : 'weeks'}` : `${n} days`);
 
 export const PAUSES_COPY = {
   title: 'Planned breaks',
@@ -37,9 +42,10 @@ export const PAUSES_COPY = {
 
 export const PROBLEM_COPY: Record<PauseProblem, string> = {
   endsBefore: 'The last day comes before the first.',
-  tooLong: 'A break can be up to 4 weeks.',
-  tooFarBack: 'A break can start up to 2 weeks back.',
+  // From the shared limits (pauses.md §1), so the words follow them (QA 2 on #1113)
+  tooLong: `A break can be up to ${daysWords(PAUSE_MAX_DAYS)}.`,
+  tooFarBack: `A break can start up to ${daysWords(PAUSE_BACKDATE_DAYS)} back.`,
   tooFarAhead: 'A break can start up to a year ahead.',
   overlap: 'That overlaps another break.',
-  tooMany: 'You have 5 breaks planned. Remove one to add another.',
+  tooMany: `You have ${MAX_OPEN_PAUSES} breaks planned. Remove one to add another.`,
 };

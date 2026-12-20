@@ -67,6 +67,14 @@ describe('the rules (§1)', () => {
   });
 });
 
+describe('the words', () => {
+  it('the limits read from the shared constants (pauses.md §1)', () => {
+    expect(PROBLEM_COPY.tooLong).toBe('A break can be up to 4 weeks.');
+    expect(PROBLEM_COPY.tooFarBack).toBe('A break can start up to 2 weeks back.');
+    expect(PROBLEM_COPY.tooMany).toBe('You have 5 breaks planned. Remove one to add another.');
+  });
+});
+
 describe('the writes', () => {
   it('add, end early and remove go through the outbox; a refused one writes nothing', async () => {
     const id = await addPause(db, { fromDate: '2026-03-12', toDate: '2026-03-18' }, TODAY);
