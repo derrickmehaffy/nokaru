@@ -603,6 +603,27 @@ describe('the adaptive offer', () => {
     expect(screen.queryByTestId('checkin-at-goal')).toBeNull();
   });
 
+  it('with the eating-disorder setting on, a slow week offers nothing and says so calmly, with no eat-less wording (#1049)', async () => {
+    useProfile.setState({ profile: { ...SAM, eatingDisorderSafe: true } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.getByTestId('checkin-ed-held')).toHaveTextContent(checkinCopy['offer.edSafe']);
+    expect(screen.queryByText(/less a day|eat less|eating less/i)).toBeNull();
+    const week = buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile });
+    expect(week?.inputs.decision.eatingDisorderSafe).toBe(true);
+    expect(week?.decision).toMatchObject({ offer: null, noOfferReason: 'noOptionLeft' });
+    expect(week?.edHeld).toBe(true);
+  });
+
+  it('with the setting off the same week still offers (and no calm line)', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    expect(screen.getByTestId('card-offer')).toBeOnTheScreen();
+    expect(screen.queryByTestId('checkin-ed-held')).toBeNull();
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })?.inputs.decision.eatingDisorderSafe).toBe(false);
+  });
+
   it('the slow offer shows "Eat 150 less a day (1,410 kcal)"; Accept changes the profile, never silently', async () => {
     seedWeeks({ kgPerWeek: 0.1 });
     await openSheet();
