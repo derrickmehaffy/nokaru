@@ -88,6 +88,14 @@ describe('release-apk.yml (SEC-039, SEC-077)', () => {
     assert.equal((v.match(/persist-credentials: false/g) ?? []).length, (v.match(/actions\/checkout@/g) ?? []).length);
   });
 
+  it('verify-manifest requires the built commit to be a full sha and, in a release, inputs.ref, before reading its list', () => {
+    const v = J['verify-manifest'];
+    assert.match(v, /COMMIT: \$\{\{ needs\.build\.outputs\.commit \}\}\n\s+REF: \$\{\{ inputs\.ref \}\}/);
+    assert.match(v, /if ! \[\[ "\$COMMIT" =~ \^\[0-9a-f\]\{40\}\$ \]\]; then/);
+    assert.match(v, /if \[ -n "\$REF" \] && \[ "\$COMMIT" != "\$REF" \]; then\n\s+echo "::error::[^"]*"\n\s+exit 1/);
+    assert.ok(v.indexOf('"$COMMIT" != "$REF"') < v.indexOf('path: .release-list'), 'checked before the checkout');
+  });
+
   it('sign stays the only job with a secret or the release environment', () => {
     for (const [name, job] of Object.entries(J)) {
       if (name === 'sign') continue;
