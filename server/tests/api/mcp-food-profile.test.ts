@@ -296,6 +296,27 @@ describe('changes and Undo (§4)', () => {
   const changes = (u: McpUser, include = 'food_profile') => request().get(`/api/me/claude-changes?include=${include}`).set(as(u.token));
   const undo = (u: McpUser, id: number) => request().post(`/api/me/claude-changes/${id}/undo`).set(as(u.token));
 
+  it('“Clear my answers” removes the change rows too: no earlier answer survives, and nothing can be undone', async () => {
+    const u = await seedUser('Cleo Cleared');
+    const other = await seedUser('Otto Otheruser');
+    const raw = await grantAt(u, 'write');
+    okOf(await update(raw, { question: 'notes', answer: 'no cilantro please' }));
+    const token = await previewOf(raw, 'spice', 'mild', 'hot');
+    okOf(await update(raw, { question: 'spice', answer: 'hot', confirmToken: token }));
+    okOf(await update(await grantAt(other, 'write'), { question: 'spice', answer: 'mild' }));
+    const before = await changesOf(u);
+    expect(before).toHaveLength(3);
+    expect((await request().delete('/api/me/food-profile').set(as(u.token))).status).toBe(204);
+    expect(await stored(u)).toBeNull();
+    expect(await changesOf(u)).toHaveLength(0);
+    expect(JSON.stringify(await q(CHANGE).findMany({ where: { owner: { id: u.id } } }))).not.toMatch(/cilantro|"mild"|"hot"/);
+    for (const row of before) expect((await undo(u, row.id)).status).toBe(404);
+    expect(await stored(u)).toBeNull();
+    expect((await changes(u)).body.changes.filter((c: { type: string }) => c.type === 'food_profile')).toEqual([]);
+    // Another user's rows stay
+    expect(await changesOf(other)).toHaveLength(1);
+  });
+
   it('one change row per saved field, listed only with include=food_profile, by key only; the audit row holds no answer', async () => {
     const u = await seedUser('Lia Listed');
     const raw = await grantAt(u, 'write');

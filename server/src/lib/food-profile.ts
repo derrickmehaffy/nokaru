@@ -36,6 +36,9 @@ const profileOf = (row: Row): FoodProfile => {
   return { ...(out as FoodProfileAnswers), answeredAt: row.answeredAt ? iso(row.answeredAt) : null, updatedAt: iso(row.updatedAt) };
 };
 
+/** Claude's change rows (mcp-changes.ts); the profile's are `type: 'food_profile'`. */
+const FOOD_PROFILE_CHANGES = 'api::mcp-change.mcp-change';
+
 const read = async (strapi: Core.Strapi, userId: number): Promise<Row | null> =>
   (await strapi.db.query(FOOD_PROFILE).findOne({ where: { ownerId: userId }, select: SELECT })) as Row | null;
 
@@ -127,9 +130,15 @@ export async function patchFoodProfile(strapi: Core.Strapi, userId: number, patc
   }
 }
 
-/** `DELETE` (§4): a hard delete of the owner's row, not a tombstone. Nothing there is fine. */
+/**
+ * `DELETE` (§4): a hard delete of the owner's row, not a tombstone. Nothing there is fine. With it,
+ * in the same transaction, the owner's Claude change rows for the profile (mcp-food-profile.md §4,
+ * QA 3 and Security on #1077): their snapshots hold earlier answers, so none survives a clear, and
+ * there's nothing left to undo.
+ */
 export async function deleteFoodProfile(strapi: Core.Strapi, userId: number): Promise<void> {
   await withProfileLock(strapi, userId, async () => {
     await strapi.db.query(FOOD_PROFILE).deleteMany({ where: { ownerId: userId } });
+    await strapi.db.query(FOOD_PROFILE_CHANGES).deleteMany({ where: { owner: { id: userId }, type: 'food_profile' } });
   });
 }
