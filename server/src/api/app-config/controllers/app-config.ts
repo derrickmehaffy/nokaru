@@ -52,7 +52,7 @@ import { offContact } from '../../../services/off';
  * - `eatingDisorderSafe`: the profile stores the eating-disorder setting with omit-keeps on PUT
  *   (profile.md), so the app may offer it;
  * - `foodProfile`: this server keeps the food profile (food-profile.md §4), so the app may show the
- *   food questions. Only while NOKARU_FOOD_PROFILE is set (on once the privacy line is live); absent
+ *   food questions. Only while FOOD_PROFILE_LIVE is on (on once the privacy line is live); absent
  *   otherwise, and the endpoints answer 404;
  * - `mcpRecipesArea`: this server has the connector's `recipes` area (mcp-recipes.md §1), so the app
  *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key);
