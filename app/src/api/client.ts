@@ -198,6 +198,12 @@ export async function authorizedImage(path: string): Promise<{ uri: string; head
   return { uri: `${base}${path.startsWith('/') ? path : `/${path}`}`, headers: { Authorization: `Bearer ${token}` } };
 }
 
+/**
+ * The same URL and Bearer header for a native download from the server (the data export streamed
+ * to a file, #1039): the token in the header only, never in the URL (Security on #1100).
+ */
+export const authorizedUrl = authorizedImage;
+
 async function parseBody(res: Response): Promise<unknown> {
   const text = await res.text();
   if (!text) return undefined;

@@ -21,4 +21,6 @@ export const exportCopy = {
   tooLargePhotos: 'Your data is too large to export in one file. Try without meal photos.',
   rateLimitedOne: 'You can export again in about an hour.',
   rateLimited: 'You can export again in about {n} hours.',
+  // #1039: a refused streamed export carries no wait time
+  rateLimitedLater: 'You’ve made today’s exports. You can export again later.',
 } as const;

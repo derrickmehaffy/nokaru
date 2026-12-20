@@ -13,10 +13,12 @@ import { useNetwork } from '@/state/network';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 import { exportCopy } from '../copy';
-import { EXPORT_TIMEOUT_MS, exportErrorOf, exportMyData, isCompleteZip } from '../exportData';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+
+import { EXPORT_TIMEOUT_MS, exportErrorOf, exportMyData, isCompleteZip, isCompleteZipParts, streamErrorOf } from '../exportData';
 import { exportLine, ExportScreen } from '../ExportScreen';
 
-const mockFs = { files: new Map<string, Uint8Array>(), deleted: [] as string[] };
+const mockFs = { files: new Map<string, Uint8Array>(), deleted: [] as string[], download: jest.fn() };
 jest.mock('expo-file-system', () => {
   class MockFile {
     uri: string;
@@ -36,6 +38,31 @@ jest.mock('expo-file-system', () => {
       mockFs.files.delete(this.uri);
       mockFs.deleted.push(this.uri);
     }
+    /** A FileHandle over the stored bytes: size, offset and readBytes, as the stream check uses. */
+    open() {
+      const bytes = mockFs.files.get(this.uri) ?? new Uint8Array();
+      const h = {
+        size: bytes.length as number | null,
+        offset: 0 as number | null,
+        readBytes: async (n: number) => {
+          const at = h.offset ?? 0;
+          const out = bytes.slice(at, at + n);
+          h.offset = at + out.length;
+          return out;
+        },
+        close: () => {
+          h.size = null;
+          h.offset = null;
+        },
+      };
+      return h;
+    }
+    /** The native download: what the test's `download` mock answers is written, or it rejects. */
+    static async downloadFileAsync(url: string, dest: MockFile, options: unknown) {
+      const body = (await mockFs.download(url, options)) as Uint8Array;
+      mockFs.files.set(dest.uri, body);
+      return dest;
+    }
   }
   class MockDirectory {
     uri: string;
@@ -54,9 +81,9 @@ jest.mock('expo-file-system', () => {
 });
 jest.mock('react-native-view-shot', () => ({ captureRef: jest.fn() }));
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
-jest.mock('@/api/client', () => ({ ...jest.requireActual<object>('@/api/client'), apiFetch: jest.fn() }));
+jest.mock('@/api/client', () => ({ ...jest.requireActual<object>('@/api/client'), apiFetch: jest.fn(), authorizedUrl: jest.fn() }));
 const sharing = jest.requireMock<{ shareAsync: jest.Mock }>('expo-sharing');
-const client = jest.requireMock<{ apiFetch: jest.Mock }>('@/api/client');
+const client = jest.requireMock<{ apiFetch: jest.Mock; authorizedUrl: jest.Mock }>('@/api/client');
 
 /** A real, minimal zip: one stored file, its central directory and the end record. */
 function zipOf(name: string, data: string): Uint8Array {
@@ -78,6 +105,8 @@ beforeEach(() => {
   mockFs.deleted.length = 0;
   sharing.shareAsync.mockReset();
   client.apiFetch.mockReset();
+  client.authorizedUrl.mockReset();
+  mockFs.download.mockReset();
   useNetwork.setState({ online: true });
 });
 
@@ -86,6 +115,70 @@ describe('the zip check', () => {
     expect(isCompleteZip(ZIP)).toBe(true);
     for (const cut of [ZIP.length - 1, ZIP.length - 22, 40, 4]) expect(isCompleteZip(ZIP.slice(0, cut))).toBe(false);
     expect(isCompleteZip(new TextEncoder().encode('{"error":{}}'))).toBe(false);
+  });
+
+  it('the same answer from the first 2 bytes, the tail and the size (#1039)', () => {
+    expect(isCompleteZipParts(ZIP.subarray(0, 2), ZIP, ZIP.length)).toBe(true);
+    expect(isCompleteZipParts(ZIP.subarray(0, 2), ZIP.subarray(ZIP.length - 30), ZIP.length)).toBe(true);
+    const cut = ZIP.slice(0, ZIP.length - 1);
+    expect(isCompleteZipParts(cut.subarray(0, 2), cut, cut.length)).toBe(false);
+    // A tail that doesn't belong to a file of that size
+    expect(isCompleteZipParts(ZIP.subarray(0, 2), ZIP, ZIP.length + 5)).toBe(false);
+  });
+});
+
+describe('the streamed export (#1039, app-config exportStream)', () => {
+  const TARGET = { uri: 'https://api.example.test/api/me/export', headers: { Authorization: 'Bearer test-token' } };
+  beforeEach(() => useAppConfig.setState({ exportStream: true }));
+  afterEach(() => useAppConfig.setState({ exportStream: false }));
+
+  it('one native GET with the token in the header, never in the URL; the zip is shared and deleted; no POST', async () => {
+    client.authorizedUrl.mockImplementation(async (path: string) => ({ ...TARGET, uri: `https://api.example.test${path}` }));
+    mockFs.download.mockResolvedValue(ZIP);
+    sharing.shareAsync.mockResolvedValue(undefined);
+    await expect(exportMyData({ photos: true, dialogTitle: 'Nokaru export' })).resolves.toEqual({ kind: 'shared' });
+    expect(client.authorizedUrl).toHaveBeenCalledWith('/api/me/export?photos=1');
+    expect(mockFs.download).toHaveBeenCalledTimes(1);
+    const [url, opts] = mockFs.download.mock.calls[0] as [string, { headers: Record<string, string>; signal: AbortSignal }];
+    expect(url).toBe('https://api.example.test/api/me/export?photos=1');
+    expect(url).not.toMatch(/token/i);
+    expect(opts.headers.Authorization).toBe('Bearer test-token');
+    expect(opts.signal).toBeInstanceOf(AbortSignal);
+    expect(sharing.shareAsync).toHaveBeenCalledTimes(1);
+    expect(mockFs.files.size).toBe(0);
+    expect(client.apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('a refusal is the user\'s answer, tried once: 429 without a wait time, 409, 413, anything else failed', async () => {
+    client.authorizedUrl.mockResolvedValue(TARGET);
+    for (const [status, kind] of [[429, 'rateLimited'], [409, 'inProgress'], [413, 'tooLarge'], [500, 'failed']] as const) {
+      mockFs.download.mockReset();
+      mockFs.download.mockRejectedValue(new Error(`UnableToDownload: status code ${status}`));
+      const r = await exportMyData({ photos: false, dialogTitle: 'Nokaru export' });
+      expect(r.kind).toBe(kind);
+      if (r.kind === 'rateLimited') expect(r.hours).toBeNull();
+      expect(mockFs.download).toHaveBeenCalledTimes(1);
+    }
+    expect(streamErrorOf(new Error('network lost'))).toEqual({ kind: 'failed' });
+    expect(exportLine({ kind: 'rateLimited', hours: null }, false)).toBe(exportCopy.rateLimitedLater);
+    expect(sharing.shareAsync).not.toHaveBeenCalled();
+    expect(mockFs.files.size).toBe(0);
+    expect(client.apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('a file that isn\'t a whole zip is deleted and never shared', async () => {
+    client.authorizedUrl.mockResolvedValue(TARGET);
+    mockFs.download.mockResolvedValue(ZIP.slice(0, ZIP.length - 10));
+    await expect(exportMyData({ photos: false, dialogTitle: 'Nokaru export' })).resolves.toEqual({ kind: 'failed' });
+    expect(sharing.shareAsync).not.toHaveBeenCalled();
+    expect(mockFs.files.size).toBe(0);
+    expect(mockFs.download).toHaveBeenCalledTimes(1);
+  });
+
+  it('no token or no allowed server: nothing is requested', async () => {
+    client.authorizedUrl.mockResolvedValue(null);
+    await expect(exportMyData({ photos: false, dialogTitle: 'Nokaru export' })).resolves.toEqual({ kind: 'failed' });
+    expect(mockFs.download).not.toHaveBeenCalled();
   });
 });
 

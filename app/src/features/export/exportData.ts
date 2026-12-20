@@ -10,11 +10,18 @@
  * - Written to the cache's `share/` folder, the only folder the share provider serves (read-only
  *   grant), and deleted when the sheet closes, cancel included; the start-up sweep catches a crash.
  * - Logs only an error's name: never the path, the size or anything in the file.
+ *
+ * #1039: with app-config `exportStream`, the same export comes from `GET /api/me/export` straight
+ * into the file on the native side (`File.downloadFileAsync`, the JWT in the header, never in the
+ * URL), so the zip never sits in JS memory; only its first 2 and last 64 KB are read for the check.
+ * A refused GET writes no file and rejects with its status. Never retried by the app: each try is a
+ * new export, and a finished one counts against the day's 3 (export.md §1, QA 3).
  */
 import { File } from 'expo-file-system';
 import { shareAsync } from 'expo-sharing';
 
-import { ApiError, apiFetch } from '@/api/client';
+import { ApiError, apiFetch, authorizedUrl } from '@/api/client';
+import { serverHasExportStream } from '@/features/appConfig/appConfig';
 import { now } from '@/data/clock';
 import { shareDirectory } from '@/features/share/shareCard';
 
@@ -23,7 +30,8 @@ export const EXPORT_TIMEOUT_MS = 180_000;
 
 export type ExportResult =
   | { kind: 'shared' }
-  | { kind: 'rateLimited'; hours: number }
+  /** `hours` null: the streamed path can't read Retry-After (a refused download has no body). */
+  | { kind: 'rateLimited'; hours: number | null }
   | { kind: 'inProgress' }
   | { kind: 'tooLarge' }
   | { kind: 'failed' };
@@ -38,15 +46,27 @@ const EOCD_SPAN = EOCD_MIN + 0xffff;
  * points at lies inside the file: a stream cut before the end has neither.
  */
 export function isCompleteZip(bytes: Uint8Array): boolean {
-  if (bytes.length < EOCD_MIN || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return false;
-  const stop = Math.max(0, bytes.length - EOCD_SPAN);
-  for (let i = bytes.length - EOCD_MIN; i >= stop; i--) {
-    if (bytes[i] !== EOCD[0] || bytes[i + 1] !== EOCD[1] || bytes[i + 2] !== EOCD[2] || bytes[i + 3] !== EOCD[3]) continue;
-    const u32 = (o: number) => (bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16)) + bytes[o + 3] * 0x1000000;
-    const comment = bytes[i + 20] | (bytes[i + 21] << 8);
-    const size = u32(i + 12);
-    const offset = u32(i + 16);
-    return i + EOCD_MIN + comment === bytes.length && offset + size <= i;
+  return isCompleteZipParts(bytes.subarray(0, 2), bytes.subarray(Math.max(0, bytes.length - EOCD_SPAN)), bytes.length);
+}
+
+/** The bytes of a file's end that the check reads: the record plus its longest comment. */
+export const ZIP_TAIL_BYTES = EOCD_SPAN;
+
+/**
+ * The same check from a file's first 2 bytes, its last `tail.length` bytes (up to ZIP_TAIL_BYTES),
+ * and its size, so a streamed export is checked without reading it all.
+ */
+export function isCompleteZipParts(head: Uint8Array, tail: Uint8Array, total: number): boolean {
+  if (total < EOCD_MIN || head.length < 2 || head[0] !== 0x50 || head[1] !== 0x4b || tail.length > total) return false;
+  const at = total - tail.length; // the tail's first byte, in the file
+  for (let j = tail.length - EOCD_MIN; j >= 0; j--) {
+    if (tail[j] !== EOCD[0] || tail[j + 1] !== EOCD[1] || tail[j + 2] !== EOCD[2] || tail[j + 3] !== EOCD[3]) continue;
+    const u32 = (o: number) => (tail[o] | (tail[o + 1] << 8) | (tail[o + 2] << 16)) + tail[o + 3] * 0x1000000;
+    const comment = tail[j + 20] | (tail[j + 21] << 8);
+    const size = u32(j + 12);
+    const offset = u32(j + 16);
+    const i = at + j;
+    return i + EOCD_MIN + comment === total && offset + size <= i;
   }
   return false;
 }
@@ -70,8 +90,87 @@ export function exportErrorOf(e: unknown): ExportResult {
   return { kind: 'failed' };
 }
 
-/** Makes the export and opens the share sheet; resolves once the sheet closes. */
+/** A refused streamed download: its status, from the native error's message (no body is kept). */
+export function streamErrorOf(e: unknown): ExportResult {
+  const status = Number(/\b([45]\d\d)\b/.exec(e instanceof Error ? e.message : '')?.[1] ?? NaN);
+  if (status === 429) return { kind: 'rateLimited', hours: null };
+  if (status === 409) return { kind: 'inProgress' };
+  if (status === 413) return { kind: 'tooLarge' };
+  return { kind: 'failed' };
+}
+
+const fileName = () => `nokaru-export-${new Date(now()).toISOString().slice(0, 10)}.zip`;
+
+/** Shares `file` and deletes it when the sheet closes (cancel included). */
+async function shareAndDelete(file: File, dialogTitle: string): Promise<ExportResult> {
+  try {
+    await shareAsync(file.uri, { mimeType: 'application/zip', dialogTitle });
+    return { kind: 'shared' };
+  } catch (e) {
+    console.warn('export: the file could not be shared', e instanceof Error ? e.name : 'error');
+    return { kind: 'failed' };
+  } finally {
+    deleteQuietly(file);
+  }
+}
+
+function deleteQuietly(file: File | null): void {
+  try {
+    if (file?.exists) file.delete();
+  } catch {
+    // The start-up sweep deletes it
+  }
+}
+
+/** Whether the file on disk is a whole zip, reading only its first 2 and last ZIP_TAIL_BYTES bytes. */
+async function fileIsCompleteZip(file: File): Promise<boolean> {
+  const h = file.open();
+  try {
+    const total = h.size ?? 0;
+    const head = await h.readBytes(2);
+    h.offset = Math.max(0, total - ZIP_TAIL_BYTES);
+    const tail = await h.readBytes(Math.min(total, ZIP_TAIL_BYTES));
+    return isCompleteZipParts(head, tail, total);
+  } finally {
+    h.close();
+  }
+}
+
+/** #1039: the export streamed to the file natively (`GET`), checked, shared and deleted. */
+async function exportStreamed(a: { photos: boolean; dialogTitle: string }): Promise<ExportResult> {
+  const target = await authorizedUrl(`/api/me/export${a.photos ? '?photos=1' : ''}`);
+  if (!target) return { kind: 'failed' };
+  const dir = shareDirectory();
+  dir.create({ idempotent: true, intermediates: true });
+  const file = new File(dir, fileName());
+  deleteQuietly(file);
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), EXPORT_TIMEOUT_MS);
+  try {
+    await File.downloadFileAsync(target.uri, file, { headers: { ...target.headers, Accept: 'application/zip, application/json' }, signal: abort.signal });
+  } catch (e) {
+    console.warn('export: the export could not be made', e instanceof Error ? e.name : 'error');
+    deleteQuietly(file);
+    return streamErrorOf(e);
+  } finally {
+    clearTimeout(timer);
+  }
+  try {
+    if (!(await fileIsCompleteZip(file))) {
+      deleteQuietly(file);
+      return { kind: 'failed' };
+    }
+  } catch (e) {
+    console.warn('export: the file could not be checked', e instanceof Error ? e.name : 'error');
+    deleteQuietly(file);
+    return { kind: 'failed' };
+  }
+  return shareAndDelete(file, a.dialogTitle);
+}
+
+/** Makes the export and opens the share sheet; resolves once the sheet closes. Tried once, never again by itself. */
 export async function exportMyData(a: { photos: boolean; dialogTitle: string }): Promise<ExportResult> {
+  if (serverHasExportStream()) return exportStreamed(a);
   let bytes: Uint8Array;
   try {
     bytes = await apiFetch<Uint8Array>(`/api/me/export${a.photos ? '?photos=1' : ''}`, { method: 'POST', responseAs: 'bytes', timeoutMs: EXPORT_TIMEOUT_MS });
@@ -84,7 +183,7 @@ export async function exportMyData(a: { photos: boolean; dialogTitle: string }):
   try {
     const dir = shareDirectory();
     dir.create({ idempotent: true, intermediates: true });
-    file = new File(dir, `nokaru-export-${new Date(now()).toISOString().slice(0, 10)}.zip`);
+    file = new File(dir, fileName());
     if (file.exists) file.delete();
     file.create();
     file.write(bytes);

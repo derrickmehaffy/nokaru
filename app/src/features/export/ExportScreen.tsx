@@ -22,6 +22,7 @@ export function exportLine(r: ExportResult, photos: boolean): string | null {
     case 'shared':
       return null;
     case 'rateLimited':
+      if (r.hours === null) return exportCopy.rateLimitedLater;
       return r.hours <= 1 ? exportCopy.rateLimitedOne : exportCopy.rateLimited.replace('{n}', String(r.hours));
     case 'inProgress':
       return exportCopy.inProgress;
