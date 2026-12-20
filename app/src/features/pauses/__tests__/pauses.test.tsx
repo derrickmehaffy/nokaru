@@ -107,7 +107,7 @@ describe('the screen', () => {
     expect(sheet.getByTestId('pause-summary')).toHaveTextContent('Tue, Mar 10 – Mon, Mar 16 · 7 days');
     expect(sheet.getByRole('radio', { name: '1 week' })).toBeChecked();
     await fireEvent.press(sheet.getByRole('radio', { name: '2 weeks' }));
-    expect(sheet.getByTestId('pause-summary')).toHaveTextContent('· 14 days');
+    expect(sheet.getByTestId('pause-summary')).toHaveTextContent('Tue, Mar 10 – Mon, Mar 23 · 14 days');
     await fireEvent.press(sheet.getByRole('button', { name: 'Starts: A day later' }));
     expect(sheet.getByTestId('pause-from')).toHaveTextContent('Wed, Mar 11');
     await fireEvent.press(sheet.getByRole('button', { name: 'Starts: A day earlier' }));
