@@ -51,7 +51,8 @@
         "my_food",
         "day_tag",
         "setup_note",
-        "recipe_list"
+        "recipe_list",
+        "food_profile"
       ],
       "required": true
     },

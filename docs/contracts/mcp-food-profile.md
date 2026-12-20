@@ -153,6 +153,9 @@ The values above are a made-up example.
 - **Limits:** the existing per-grant write rate limit. No model call, so no cost to Nokaru.
 - **Not on the connector:** clearing the whole profile ("Clear my answers", `DELETE`) stays in the
   app.
+- **A clear removes the change rows too** (QA 3 and Security on #1077): the app's `DELETE` also
+  deletes the owner's `food_profile` change rows, in the same transaction under the owner's lock.
+  Their snapshots hold earlier answers, so no answer survives a clear, and nothing is left to undo.
 - **Answers:** `{ status: "saved" | "needs_confirmation", say, question, answered }`. `say` never
   repeats the user's free text: it's "Saved your avoid list (3 items)", not the items.
 

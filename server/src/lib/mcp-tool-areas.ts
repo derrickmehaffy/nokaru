@@ -80,6 +80,9 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   update_food: { write: ['foods'] },
   delete_food: { write: ['foods'] },
   log_food: { write: ['meals'], all: ['foods'] },
+  // mcp-food-profile.md §3–§4: a health area, opt-in, masked while the eating-disorder setting is on
+  get_food_profile: { all: ['food_profile'] },
+  update_food_profile: { write: ['food_profile'] },
 };
 
 /**
@@ -87,7 +90,15 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
  * My foods sees, a tool list or an off sentence, says they exist. Every other tool is listed whatever
  * the levels (mcp-one-connector.md §4).
  */
-export const HIDDEN_AT_NONE: Record<string, Area> = { list_foods: 'foods', create_food: 'foods', update_food: 'foods', delete_food: 'foods', log_food: 'foods' };
+export const HIDDEN_AT_NONE: Record<string, Area> = {
+  list_foods: 'foods',
+  create_food: 'foods',
+  update_food: 'foods',
+  delete_food: 'foods',
+  log_food: 'foods',
+  get_food_profile: 'food_profile',
+  update_food_profile: 'food_profile',
+};
 
 /** Whether a grant's tool list shows a tool (registry.setListCheck). */
 export function toolListed(tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown; connector?: string }): boolean {
