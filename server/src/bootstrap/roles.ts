@@ -95,6 +95,8 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::food-profile.food-profile.remove'),
   // export.md §1: the user's own export (the app's end-user JWT only; a web session is refused by its guard)
   route('api::data-export.data-export.create'),
+  // gym.md "Imported sessions" (#955): the bulk import of the user's own sessions
+  route('api::workout-session.workout-session.importSessions'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
   ),
