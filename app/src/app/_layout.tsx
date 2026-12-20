@@ -29,6 +29,7 @@ import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
 import { installWidgetSync } from '@/features/widget/store';
 import { sweepShareDir } from '@/features/share/shareCard';
+import { sweepPickedCopy } from '@/features/gym/import/pickFile';
 // Registers the gyms feature's first-pull step with core sync (side effect).
 import '@/features/gyms/syncHooks';
 import { DevServerFrame } from '@/features/settings/ui';
@@ -118,6 +119,8 @@ export default function RootLayout() {
   useEffect(() => installWorkoutNotification(), []);
   // A share card left behind by a crash mid-share (features/share/shareCard.ts): deleted at start
   useEffect(() => sweepShareDir(), []);
+  // #955: a picked export's cache copy a crash left behind (Security: never kept)
+  useEffect(() => sweepPickedCopy(), []);
   // Workouts saved before the band synced get their Health Connect numbers on a later foreground.
   useEffect(() => {
     if (!dbReady) return undefined;
