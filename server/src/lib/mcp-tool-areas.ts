@@ -83,6 +83,8 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   // mcp-food-profile.md §3–§4: a health area, opt-in, masked while the eating-disorder setting is on
   get_food_profile: { all: ['food_profile'] },
   update_food_profile: { write: ['food_profile'] },
+  // mcp-set-goal.md §3: its own opt-in health area; reading the goal stays on targets
+  set_goal: { write: ['goal'] },
 };
 
 /**
@@ -98,6 +100,7 @@ export const HIDDEN_AT_NONE: Record<string, Area> = {
   log_food: 'foods',
   get_food_profile: 'food_profile',
   update_food_profile: 'food_profile',
+  set_goal: 'goal',
 };
 
 /** Whether a grant's tool list shows a tool (registry.setListCheck). */

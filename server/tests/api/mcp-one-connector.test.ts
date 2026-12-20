@@ -155,6 +155,8 @@ describe('consent: a plain connect (§2)', () => {
       sensitive_tags: 'none',
       // mcp-food-profile.md §1: a health area, opt-in, none until the user turns it on
       food_profile: 'none',
+      // mcp-set-goal.md §1: a health area, opt-in, none until the user turns it on
+      goal: 'none',
     });
   });
 
