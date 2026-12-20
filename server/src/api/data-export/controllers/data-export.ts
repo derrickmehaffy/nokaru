@@ -13,6 +13,8 @@ const UID = 'api::data-export.data-export';
 export const EXPORTS_PER_DAY = 3;
 /** A `running` row older than this is a crashed export, not one in progress. */
 const RUNNING_STALE_MS = 15 * 60 * 1000;
+/** An export still running after this is cut and marked failed (export.md §1: the worst case is under 120 s). */
+export const EXPORT_DEADLINE_MS = 5 * 60 * 1000;
 
 type Ctx = {
   state: { user?: { id?: number; documentId?: string } };
@@ -81,7 +83,30 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     ctx.set('Cache-Control', 'private, no-store');
     ctx.body = out;
 
-    const write = (chunk: Buffer) => new Promise<void>((resolve) => (out.write(chunk) ? resolve() : out.once('drain', resolve)));
+    // A client that goes away must stop the build (no hung task holding rows): a write settles on
+    // drain, and fails on close or error; a destroyed stream fails at once
+    const gone = () => new Error('export stream closed');
+    const write = (chunk: Buffer) =>
+      new Promise<void>((resolve, reject) => {
+        if (out.destroyed || out.writableEnded) return reject(gone());
+        if (out.write(chunk)) return resolve();
+        const done = (err?: Error) => {
+          out.off('drain', onDrain);
+          out.off('close', onClose);
+          out.off('error', onError);
+          if (err) reject(err);
+          else resolve();
+        };
+        const onDrain = () => done();
+        const onClose = () => done(gone());
+        const onError = (err: Error) => done(err);
+        out.once('drain', onDrain);
+        out.once('close', onClose);
+        out.once('error', onError);
+      });
+    // export.md §1: the worst case is under 120 s; past EXPORT_DEADLINE_MS the export is cut and marked failed
+    const deadline = setTimeout(() => out.destroy(new Error('export deadline')), EXPORT_DEADLINE_MS);
+    deadline.unref?.();
     const zip = new ZipWriter(write, now);
     void (async () => {
       try {
@@ -94,6 +119,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         out.destroy(error instanceof Error ? error : new Error('export failed'));
         await strapi.db.query(UID).update({ where: { id: started.id }, data: { status: error instanceof ExportTooLarge ? 'too_large' : 'failed', finishedAt: new Date() } }).catch(() => undefined);
         strapi.log.warn(`data-export: ${error instanceof ExportTooLarge ? 'too large' : 'failed'} (row ${started.id})`);
+      } finally {
+        clearTimeout(deadline);
       }
     })();
   },

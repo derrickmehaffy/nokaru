@@ -42,6 +42,8 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
     it before sharing), and says "The export didn't finish. Try again."
   - Real accounts are far below the limit: several years of meals with items is about 10–30 MB
     before compression.
+- **A client that goes away** stops the build at its next write, and the row is marked `failed`. An
+  export still running after 5 minutes is cut the same way, so no export holds rows or the lock.
 - **How long it takes:** a typical account is under 10 s. The worst case allowed (100 MB, photos
   on) should be under 120 s. The app sets its own timeout for this call to 180 s, not its 20 s
   default, and shows progress as an indeterminate spinner.

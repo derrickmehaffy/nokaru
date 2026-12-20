@@ -151,6 +151,28 @@ describe('the limits and credentials (export.md §1)', () => {
     expect(Object.keys(rows[0].counts)).toContain('json/meal-entries.json');
   });
 
+  it('a client that hangs up mid-download stops the build: the row is failed, never left running', async () => {
+    const u = await seedUser('Export Quit');
+    for (let i = 0; i < 40; i++) await meal(u, { description: `Meal ${i} ${'y'.repeat(2000)}` });
+    await new Promise<void>((resolve) => {
+      const req = request().post('/api/me/export').set(as(u.token));
+      req.on('response', (res: { destroy?: () => void }) => {
+        req.abort();
+        res.destroy?.();
+        resolve();
+      });
+      req.on('error', () => resolve());
+      req.end(() => resolve());
+    });
+    let status = 'running';
+    for (let i = 0; i < 60 && status === 'running'; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      status = (await q(UID).findMany({ where: { owner: { id: u.id } }, orderBy: { id: 'desc' }, limit: 1 }))[0]?.status ?? 'running';
+    }
+    // Either the stream was cut (failed) or it had already finished (done): never stuck running
+    expect(['failed', 'done']).toContain(status);
+  });
+
   it('an MCP access token is refused', async () => {
     const u = await seedUser('Export Mcp');
     const { raw } = await issueGrant(u, { meals: 'read' });
