@@ -772,8 +772,11 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
   - Older apps never send it, and their PUTs keep it.
 - **The endpoint:** `POST /api/workout-sessions/import` (role Member, the app's end-user JWT; a web
   session and an MCP token are refused), body `{ "sessions": [...] }`, 1–100 sessions a call.
-  - **Each session** is a `WorkoutSessionInput`, validated exactly as an ordinary create (every set
-    rule, the repeat-field rules), with:
+  - **Each session** is a `WorkoutSessionInput`, validated as an ordinary create (every set rule,
+    the repeat-field rules), except for the date window, with:
+    - **its own date window** (QA 3 on #1041): sync.md's one-year bound would refuse any older
+      history. An import's `localDate` must be from **2010-01-01** to the server's UTC today plus 2
+      days, and `startedAt` and `endedAt` likewise. Outside is `invalid_import` with the index;
     - `importedFrom` required and non-null;
     - `gymId`, `repeatOf`, `routineId` and the plan fields null (an import is none of these);
     - **`sequenceNo: 1` and `planWeek: 1`**, inert placeholders (App 1 on #1041); any other value is
@@ -787,16 +790,21 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
     `ValidationError`, `error.details.code: "invalid_import"`, and the first bad session's index and
     issues (field paths and codes, never values). Two sessions with the same `clientId` in one batch
     are invalid. Nothing is stored.
-  - **Idempotent on `clientId`:** a session whose `clientId` the owner already has (live or
-    tombstoned) answers `exists` and changes nothing. A `clientId` held by another account refuses
+  - **Idempotent on `clientId`:** a live session whose `clientId` the owner already has answers
+    `exists` and changes nothing.
+  - **A tombstoned one is restored** (QA 3 on #1041): "Remove imported sessions" and then a
+    re-import of the same file brings them back. The tombstone is cleared and the row takes the
+    batch's content, `importedFrom` included. It answers `restored` and counts toward the daily
+    cap. Only a tombstoned session that was itself an import is restored. A Nokaru session the user
+    deleted, with a colliding id, refuses the batch as `client_id_taken`. A `clientId` held by another account refuses
     the batch with 409 `client_id_taken` and the index. Deterministic ids that include the account
     make that practically impossible.
-  - **The answer:** `200 { "results": [{ "clientId", "status": "created" | "exists", "documentId" }] }`,
+  - **The answer:** `200 { "results": [{ "clientId", "status": "created" | "exists" | "restored", "documentId" }] }`,
     in the batch's order, so the app can resume from where it stopped.
   - **Atomic:** the batch's creates run in one transaction under the owner's gym lock, so a crash
     or a second import at the same time never leaves half a batch.
 - **Limits:**
-  - **3,000 created sessions a day per owner** (UTC; `exists` answers don't count). A batch that
+  - **3,000 created or restored sessions a day per owner** (UTC; `exists` answers don't count). A batch that
     would pass it is refused whole: 429 with `error.details.code: "import_daily_limit"` and
     `retryAfter` in seconds (also the `Retry-After` header). That's years of history in a day.
   - The route's shared rate limit, like every other route.
@@ -810,9 +818,10 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
   - **No change rows:** the import is the app's own write, never Claude's.
 - **The plan and "last time"** (App 1 on #1041): `sequenceNo` drives the built-in plan (the next
   session follows the highest done one) and "last time" sorts by it. So imports never count:
-  - **Everything that picks "latest" or "next" by sequence ignores `importedFrom` sessions:**
-    `get_next_session`, the plan's next slot and week, and the progression hint. An import never
-    moves them (a test).
+  - **Everything that picks "next" by sequence ignores `importedFrom` sessions:** `get_next_session`
+    and the plan's next session, slot and week. An import never moves them (a test).
+  - **The progression hint's numbers come from "last time"** (below), with its fallback: an import
+    can give a lift its first hint, but never decides which session is next.
   - **"Last time" for a lift** is the latest Nokaru session with it, by `startedAt`. Only when no
     Nokaru session has that lift does it fall back to the latest import, so an import never
     overrides a recent Nokaru session (a test) but still gives a new user their history.
@@ -834,6 +843,9 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
   - the daily cap (refused whole, `retryAfter`, `exists` not counted);
   - credentials: the end-user JWT only;
   - the placeholders (`sequenceNo` and `planWeek` other than 1 refused);
+  - the date window: a session from 3 years ago imported, one before 2010 or in the future refused;
+  - remove and then re-import: `restored`, the tombstone cleared, counted toward the cap; a deleted
+    Nokaru session's id refused;
   - a set whose `exerciseId` or `swapId` isn't a lift id refused as `invalid_import`, with its index;
   - an import never moves `get_next_session` or the hint; "last time" prefers a Nokaru session and
     falls back to an import; no live-gym rows from an import;
