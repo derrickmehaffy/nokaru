@@ -136,6 +136,12 @@ export interface CheckInInputs {
   /** For `lossRate` / `lossRateExact` (pass the exact one to the decision). */
   lossRate: LossRateInput;
   decision: Omit<CheckInDecisionInput, 'rate'>;
+  /**
+   * maintenance.md §3 (#958): the goal check-in's extra facts. `prevTrendKg` is the trend at
+   * `statsTo − 7` from the same series as `trendKg`; `maintainSinceDay` is the tracking day of the
+   * profile's `maintainSince`. Null when not known.
+   */
+  goalFacts: { prevTrendKg: number | null; maintainSinceDay: number | null };
   /** Both null without a steps source (never connected, no stored day): no steps lines, no steps offer. */
   steps: { baseline: Parameters<typeof stepsBaseline>[0] | null; ramp: StepRampInput | null };
   stats: CheckInStats;
@@ -457,6 +463,10 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       // Research #525 A1: at or below the goal, a slow or gaining week never offers a cut or more steps
       goalWeightKg: profile.goalWeightKg,
       trendKg: current,
+    },
+    goalFacts: {
+      prevTrendKg: previous,
+      maintainSinceDay: typeof profile.maintainSince === 'string' ? trackingDay(profile.startDate, profile.maintainSince) : null,
     },
     steps: { baseline, ramp },
     stats: {
