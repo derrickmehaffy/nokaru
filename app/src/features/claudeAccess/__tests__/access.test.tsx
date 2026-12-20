@@ -355,6 +355,31 @@ describe('Settings › Claude access, one connector', () => {
     useAppConfig.setState({ foodProfileConnector: false });
   });
 
+  it('Weight goal (mcp-set-goal.md §1): asked for only with goalConnector, a health area no preset touches', async () => {
+    const GOAL: AreaRow = { id: 'goal', label: 'Weight goal', highest: 'write', presetHighest: 'none', health: true, readLine: 'Change your weight goal, after asking you.', writeLine: 'Change your weight goal, after asking you.' };
+    useAppConfig.setState({ goalConnector: true });
+    server.table = [...TABLE, GOAL];
+    server.apps = [app('g1', START)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-area-goal')).toBeOnTheScreen();
+    expect(server.calls[0]).toMatchObject({ method: 'GET', path: '/api/me/connected-apps', search: '?include=foods,goal' });
+    expect(checked('claude-area-goal-none')).toBe(true);
+    // None or write only (§1): no Read choice
+    expect(screen.queryByTestId('claude-area-goal-read')).toBeNull();
+    await fireEvent.press(screen.getByTestId('claude-option-read_write_all'));
+    const confirm = await screen.findByTestId('claude-raise-confirm');
+    expect(within(confirm).queryByTestId('claude-raise-goal')).toBeNull();
+    await fireEvent.press(screen.getByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]!.areas).not.toHaveProperty('goal');
+    await fireEvent.press(screen.getByTestId('claude-area-goal-write'));
+    expect(screen.getByTestId('claude-raise-goal')).toHaveTextContent('Change your weight goal, after asking you.', { exact: false });
+    await fireEvent.press(await screen.findByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches().at(-1)).toEqual({ areas: { goal: 'write' } }));
+    expect(server.calls.filter((c) => c.method === 'PATCH').every((c) => c.search === '?include=foods,goal')).toBe(true);
+    useAppConfig.setState({ goalConnector: false });
+  });
+
   it('a new area in the server table gets its toggle, off, with no app release', async () => {
     server.table = [...TABLE, { id: 'sleep', label: 'Sleep', highest: 'read', presetHighest: 'read', health: false, readLine: 'See your sleep.', writeLine: null }];
     server.apps = [app('g1', START)];

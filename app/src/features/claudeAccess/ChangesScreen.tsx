@@ -62,6 +62,8 @@ export const changesCopy = {
   log_food: 'Logged a food from My foods',
   // App copy, new for sign-off: a food-question answer changed by Claude (mcp-food-profile.md §5)
   update_food_profile: 'Changed a food preferences answer',
+  // App copy, new for sign-off: the weight goal changed by Claude (mcp-set-goal.md §4)
+  set_goal: 'Changed your weight goal',
   pastSetN: 'set {n}',
   pastSetWarmup: 'warm-up',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
@@ -116,6 +118,7 @@ export const changesCopy = {
   confirm_delete_food: 'Bring back the food Claude deleted?',
   confirm_log_food: 'Remove the meal Claude logged?',
   confirm_update_food_profile: 'Put your answer back as it was?',
+  confirm_set_goal: 'Put your weight goal back as it was?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -154,6 +157,7 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   delete_food: 'delete_food',
   log_food: 'log_food',
   update_food_profile: 'update_food_profile',
+  set_goal: 'set_goal',
 };
 
 /**
@@ -186,6 +190,8 @@ export function localEntry(
   units: 'imperial' | 'metric',
 ): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
   // One food profile per account, kept on the server: the row names the question, never the answer
+  // The goal lives on the profile: the row names nothing more than "Changed your weight goal"
+  if (c.type === 'goal') return { detail: null, state: 'live' };
   if (c.type === 'food_profile') {
     const key = c.foodProfile?.question;
     // Own keys only: a key like "toString" never reads an inherited property (QA 2)
@@ -315,7 +321,8 @@ export function ChangesScreen() {
       // (QA 2 on #662)
       // The rung lives on the profile, not in a synced table: read /api/me again, which puts the
       // server's rung back on the phone (rungSync.applyServerRung), then name it in the row
-      if (r === 'undone' && c.type === 'pushup_rung') {
+      if (r === 'undone' && (c.type === 'pushup_rung' || c.type === 'goal')) {
+        // Both live on the profile: read it again (the goal: mcp-set-goal.md §4)
         refreshAuth()
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
           .catch((e: unknown) => console.warn('changes: refresh after undo failed', errorKind(e)));

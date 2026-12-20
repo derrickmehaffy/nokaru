@@ -494,6 +494,34 @@ describe('food preferences (mcp-food-profile.md §4, §5)', () => {
   });
 });
 
+describe('the weight goal (mcp-set-goal.md §4)', () => {
+  beforeEach(() => mockRefreshAuth.mockClear());
+  afterEach(() => useAppConfig.setState({ goalConnector: false, foodProfileConnector: false }));
+
+  it('asks for goal changes only while the server offers the area', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ goalConnector: true, foodProfileConnector: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=food_profile%2Cgoal'));
+  });
+
+  it('reads "Changed your weight goal", asks in its own words, and reads the profile again after Undo', async () => {
+    useAppConfig.setState({ goalConnector: true });
+    list = [change('g1', { tool: 'set_goal', type: 'goal', documentId: null, clientId: null } as never)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-g1')).toHaveTextContent(/^Changed your weight goal/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-g1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Put your weight goal back as it was\?/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await undoIt('g1');
+    expect(await screen.findByTestId('claude-change-note-g1')).toHaveTextContent('Undone');
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalled());
+    expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+});
+
 describe('the push-up surface (profile.md, pushupRung)', () => {
   beforeEach(() => {
     mockRefreshAuth.mockClear();

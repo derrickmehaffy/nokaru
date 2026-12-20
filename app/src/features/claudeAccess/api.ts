@@ -8,7 +8,7 @@ import { PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
-import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasClaudeFoodChanges, serverHasFoodProfileConnector, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasClaudeFoodChanges, serverHasFoodProfileConnector, serverHasGoalConnector, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
 import { parseAreaTable, parseLevels, type AreaRow, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
@@ -41,10 +41,12 @@ export type ConnectedApp = Omit<ConnectedAppWire, 'areas' | 'connector' | 'stops
 };
 
 /**
- * The opt-in areas this app asks for: My foods always, and Food preferences (a health area, never in
- * a preset) only while the server announces `foodProfileConnector` (mcp-food-profile.md §1, §5).
+ * The opt-in areas this app asks for: My foods always; Food preferences and Weight goal (health
+ * areas, never in a preset) only while the server announces them (`foodProfileConnector`,
+ * mcp-food-profile.md §1; `goalConnector`, mcp-set-goal.md §1).
  */
-export const optInAreas = (): string => (serverHasFoodProfileConnector() ? 'foods,food_profile' : 'foods');
+export const optInAreas = (): string =>
+  ['foods', ...(serverHasFoodProfileConnector() ? ['food_profile'] : []), ...(serverHasGoalConnector() ? ['goal'] : [])].join(',');
 
 const ListSchema = z.object({ sharing: z.boolean(), apps: z.array(z.unknown()), areaTable: z.unknown().optional() });
 
@@ -172,7 +174,8 @@ const ChangeSchema = z.object({
   // 'workout_set': a past session's set added, changed or removed (mcp-past-sets.md §4), only with ?include=workout_sets
   // 'saved_meal' / 'my_food': a usual or leftover, or a My food, changed by Claude (mcp-food-tools.md §5), only with ?include=saved_meals,my_foods
   // 'food_profile': one food-question answer changed by Claude (mcp-food-profile.md §4), only with ?include=food_profile
-  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set', 'saved_meal', 'my_food', 'food_profile']),
+  // 'goal': the weight goal changed by Claude (mcp-set-goal.md §4), only with ?include=goal
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set', 'saved_meal', 'my_food', 'food_profile', 'goal']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
@@ -231,6 +234,8 @@ export async function fetchClaudeChanges(before?: string): Promise<{ changes: Cl
     ...(serverHasClaudeFoodChanges() ? ['saved_meals', 'my_foods'] : []),
     // Food-question answers Claude changed (mcp-food-profile.md §4): only while the server offers the area
     ...(serverHasFoodProfileConnector() ? ['food_profile'] : []),
+    // Weight-goal changes Claude made (mcp-set-goal.md §4): only while the server offers the area
+    ...(serverHasGoalConnector() ? ['goal'] : []),
   ].join(',');
   const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
