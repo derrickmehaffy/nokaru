@@ -13,6 +13,7 @@ import { getFoodProfile } from './food-profile';
 import type { FoodProfile } from '../shared/food-profile';
 import type { FoodProfileWriters } from './mcp-food-profile';
 import type { GoalWriters } from './mcp-goal';
+import type { BreakWriters } from './mcp-breaks';
 export type { PastSetAnswer } from './mcp-past-sets';
 
 /**
@@ -345,6 +346,8 @@ export interface OwnedWriters {
   updateFoodProfile?: FoodProfileWriters['updateFoodProfile'];
   // mcp-set-goal.md §3
   setGoal?: GoalWriters['setGoal'];
+  // mcp-plan-break.md §3
+  planBreak?: BreakWriters['planBreak'];
   removePastSet?: PastSetWriters['removePastSet'];
   /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
   setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;

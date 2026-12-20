@@ -5,7 +5,7 @@
     "singularName": "pause",
     "pluralName": "pauses",
     "displayName": "Pause",
-    "description": "A planned break (pauses.md): dates only, never a reason or free text."
+    "description": "A planned break (pauses.md): dates only, never a reason or free text. Marks per mcp-plan-break.md \u00a74."
   },
   "options": {
     "draftAndPublish": false
@@ -44,6 +44,22 @@
     },
     "deletedAt": {
       "type": "datetime"
+    },
+    "addedBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "lastEditedBy": {
+      "type": "enumeration",
+      "enum": [
+        "mcp"
+      ]
+    },
+    "byClient": {
+      "type": "string",
+      "maxLength": 255
     }
   },
   "indexes": [
