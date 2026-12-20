@@ -808,6 +808,11 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
     would pass it is refused whole: 429 with `error.details.code: "import_daily_limit"` and
     `retryAfter` in seconds (also the `Retry-After` header). That's years of history in a day.
   - The route's shared rate limit, like every other route.
+  - **How it's counted:** a private `importedAt` (never in the API or the export) is stamped on a
+    create or restore. The cap counts it, so an ordinary edit of an imported session never does.
+    `api.import.perDay` (Strapi config) lowers the cap in tests.
+  - **A web session** is refused with the guard's 403 `WEB_NOT_ALLOWED` (the route isn't under
+    `/api/me`, so the controller refuses it itself).
 - **What imported sessions don't do:**
   - **No live gym:** an import never touches the live snapshot, its commands or the projection.
   - **No Health Connect:** the server writes nothing to Health Connect for any session. The app's
