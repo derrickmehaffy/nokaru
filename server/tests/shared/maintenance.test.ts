@@ -1,7 +1,7 @@
 /**
  * Maintenance mode (docs/contracts/maintenance.md, #958): goalCheckInDecision by its vectors (the
  * app's tests read the same file), the constants, lose mode matching today's checkInDecision on every
- * existing case, the eating-disorder setting changing nothing (Security on #1048), and
+ * existing case, the eating-disorder setting holding back cuts (#1049), and
  * computeTargets without the deficit in maintain.
  */
 import fs from 'node:fs';
@@ -21,9 +21,27 @@ describe('goalCheckInDecision (vectors)', () => {
   it.each((V.cases as Case[]).map((c) => [c.name, c] as [string, Case]))('%s', (_n, c) => {
     expect(goalCheckInDecision(inputOf(c.over))).toEqual(c.expected);
   });
-  it('the eating-disorder setting changes nothing: every case, with it on, decides the same (Security on #1048)', () => {
-    for (const c of V.cases as Array<{ over: object; expected: unknown }>) {
-      expect(goalCheckInDecision({ ...inputOf(c.over), eatingDisorderSafe: true } as GoalCheckInInput)).toEqual(c.expected);
+  it('#1049: with the eating-disorder setting on, no case ever offers eating less or losing again; everything else is the same', () => {
+    const cuts = (o: { kind: string }) => o.kind === 'decreaseKcal' || o.kind === 'restartLoss';
+    type D = { offer: { key: string; options: Array<{ kind: string }> } | null; noOfferReason: string | null };
+    for (const c of V.cases as Array<{ name: string; over: object; expected: D }>) {
+      const got = goalCheckInDecision({ ...inputOf(c.over), eatingDisorderSafe: true } as GoalCheckInInput) as D;
+      expect([c.name, got.offer?.key === 'offer.slow' || (got.offer?.options ?? []).some(cuts)]).toEqual([c.name, false]);
+      const held = c.expected.offer?.key === 'offer.slow' || (c.expected.offer?.options ?? []).some(cuts);
+      if (held) expect([c.name, got.offer, got.noOfferReason]).toEqual([c.name, null, 'eatingDisorderSafe']);
+      // Where there was no offer anyway (above the band at the floor, in medication mode, or held by a
+      // tag), the setting may name itself as the reason; nothing else may change
+      else if (got.noOfferReason === 'eatingDisorderSafe' && c.expected.noOfferReason !== 'eatingDisorderSafe') expect([c.name, c.expected.offer, ['noOptionLeft', 'contextTag'].includes(c.expected.noOfferReason ?? '')]).toEqual([c.name, null, true]);
+      else expect([c.name, got]).toEqual([c.name, c.expected]);
+    }
+  });
+
+  it('#1049: today’s checkInDecision with the setting on never makes offer.slow, and reports noOptionLeft in its place', () => {
+    for (const c of old.checkIn as Array<{ name: string; input: object; expected: { offer: unknown; noOfferReason: string | null } }>) {
+      const got = checkInDecision({ ...(c.input as object), eatingDisorderSafe: true } as never);
+      expect([c.name, got.offer]).toEqual([c.name, null]);
+      if (c.expected.offer) expect([c.name, got.noOfferReason]).toEqual([c.name, 'noOptionLeft']);
+      else expect([c.name, got.noOfferReason]).toEqual([c.name, c.expected.noOfferReason]);
     }
   });
 });

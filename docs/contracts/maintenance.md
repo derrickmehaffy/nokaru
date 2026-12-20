@@ -111,9 +111,20 @@ Not in v1 (Research): a 150 kcal option, and scaling the band by body weight.
   an `OfferOption` kind.
 - **Medication mode:** no calorie or goal option (as today's `decreaseKcal`). Outside the band,
   that leaves none: `noOptionLeft`. The safety messages still show.
-- **`eatingDisorderSafe`:** today it gates food ideas, not the check-in, and maintain changes
-  nothing there. The vectors run every case with it on, and each decides the same (Security on
-  #1048).
+- **`eatingDisorderSafe`** (#1049, the PM's decision, 2026-12-20): a new optional input on both
+  check-in functions (left out, it's off). With it on, the check-in **never offers eating less,
+  moving more to lose, or going back to losing**:
+  - **Lose mode:** a slow week makes no `offer.slow` at all, a steps-only one included. Pushing
+    more movement to make up for a stalled weight is the same risk. `atGoal`, `onTrack` and
+    `offer.maintain` (a raise) are unchanged.
+  - **Maintain mode:** above the band, no `decreaseKcal` and no `restartLoss`. Below the band,
+    `increaseKcal` is unchanged.
+  - **The reason** is `eatingDisorderSafe` in `goalCheckInDecision`, so the app can show a calm
+    line. `checkInDecision`'s older types report `noOptionLeft` there, which today's app shows as
+    no offer card.
+  - **The safety messages**, the fast-loss +200 included, are unchanged.
+  - Vectors v1.1 add the cases. A test runs every case with the setting on and proves nothing else
+    changes.
 - `contextTag` (a water-shift tag) holds an `offer.steady` as it holds `offer.slow`.
 
 ### 3c. Vectors

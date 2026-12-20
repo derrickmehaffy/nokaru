@@ -1,6 +1,6 @@
 {
-  "version": "1.0",
-  "note": "maintenance.md \u00a73 (#958): goalCheckInDecision, both modes. Synthetic figures (#497). The app's tests read the same file. Each case is `base` with its overrides.",
+  "version": "1.1",
+  "note": "maintenance.md \u00a73 (#958): goalCheckInDecision, both modes. Synthetic figures (#497). The app's tests read the same file. Each case is `base` with its overrides. v1.1 (#1049): the eating-disorder setting holds back offer.slow, decreaseKcal and restartLoss.",
   "constants": {
     "bandKg": 1.5,
     "stepKcal": 100,
@@ -468,6 +468,123 @@
         "messages": [],
         "offer": null,
         "noOfferReason": "onTrack"
+      }
+    },
+    {
+      "name": "#1049 lose: a slow week makes no offer.slow with the setting on, steps-only included",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "eatingDisorderSafe": true,
+        "trendKg": 66.0,
+        "prevTrendKg": 66.2,
+        "stepsTarget": 6000,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 7000
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "eatingDisorderSafe"
+      }
+    },
+    {
+      "name": "#1049 lose: at goal twice still offers maintaining (a raise) with the setting on",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "eatingDisorderSafe": true,
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.maintain",
+          "options": [
+            {
+              "kind": "startMaintenance",
+              "newTarget": 1900,
+              "centreKg": 62.8
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "#1049 maintain: above the band, no decrease and no restart with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "trendKg": 66.1,
+        "prevTrendKg": 65.0
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "eatingDisorderSafe"
+      }
+    },
+    {
+      "name": "#1049 maintain: below the band still offers 100 kcal more with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.steady",
+          "options": [
+            {
+              "kind": "increaseKcal",
+              "newTarget": 2000,
+              "delta": 100
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "#1049 maintain: the fast-loss +200 is unchanged with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 1.2,
+          "lossKgPerWeek": 0.75
+        }
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.fast",
+            "offer": {
+              "kind": "increaseKcal",
+              "newTarget": 2100
+            }
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "safetyFirst"
       }
     }
   ]
