@@ -38,16 +38,37 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
 ```
 
 - **Null or absent everywhere is today's rule:** a lighter week changes sets only.
-- **Only on a scheduled lighter week** (`week` in `lighterWeeks`). There, each working set's
-  planned weight is the working weight × pct ÷ 100, **rounded down to the next real step** of the
-  lift's equipment (a plate pair, the next dumbbell, a machine pin; Research 39, note 1). It's never
-  rounded up to the working weight. **If it would round back to the working weight** (a light
-  dumbbell, a coarse machine), the lighter weight is **one step below** it instead. The sets are
-  reduced as `setsInWeek` §2a step 3 does.
+- **Only on a scheduled lighter week** (`week` in `lighterWeeks`), and only on an external-load
+  lift. There, each working set's planned weight steps **down from the working weight `W` in
+  whole increments** (the hint's one `increment` for the lift; Research 39, note 1):
+  ```
+  lighterWeight(W, pct, inc) = W − k × inc,   k = max(1, ceil(W × (1 − pct/100) / inc))
+  ```
+  The step count is computed on the quotient rounded to 9 decimals first, so floating-point noise
+  (4.0000001) never adds a step. So it's the fewest whole steps that reach `W × pct/100` or below, and **always at least one step**
+  below `W` (Research's "one step below if it would round back"). It works from `W` itself, so a
+  working weight that isn't a multiple of the increment stays on its own steps.
+  - **The floor:** when `W ≤ inc` (or the result would be 0 or less), there's no weight drop, and
+    the week is sets-only.
+  - **Vectors** (the build PR pins them):
+
+    | `W` | `inc` | pct | result | why |
+    |---|---|---|---|---|
+    | 100 | 2.5 | 90 | 90 | 4 steps |
+    | 102.5 | 5 | 90 | 87.5 | 10.25 needs 3 steps; a working weight that's not a multiple |
+    | 37.5 | 5 | 90 | 32.5 | 3.75 needs 1 step |
+    | 4 | 2 | 90 | 2 | 0.4 still needs 1 step |
+    | 2 | 2 | 90 | 2 | `W ≤ inc`: no drop |
+  - The sets are reduced as `setsInWeek` §2a step 3 does.
+- **Assisted lifts are left out** (QA 3): their weight is the help, so a smaller number would make
+  the week harder. An assisted lift's lighter week is sets-only, as today, and its sets aren't
+  `eased`.
 - **A lighter session the user picks** on the phone gets **no automatic drop** (the PM). It stays
   sets-only, as today. Research 39 suggests 90% there too; the PM kept v1's rule.
 - **Body-weight lifts** (`progression: 'reps'`) and `progression: 'none'`: no weight to drop.
   Only the sets change.
+- **A lighter week with no `lighterLoadPct`** (null on the lift and the plan) is today's, unchanged:
+  sets-only, its sets **not** `eased`, and they count for progression as they do now (QA 3).
 - **`lighterLoadOf(plan, lift)`** (shared): the lift's value, else the plan's, else null.
 
 ### 2a. The hint and progression
@@ -57,12 +78,16 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   `repMax`. It **never** says `addWeight` on a lighter week. Without it, today's hint, unchanged
   (the existing vectors pin this).
 - **Lighter weeks never count for move-up checks** (Research 39, note 3). The phone saves a lighter
-  week's reduced working sets as `eased` (eased-sets.md), so progression, "last time" and the next
+  week's reduced working sets as `eased` (eased-sets.md, whose definition this widens: a lighter set
+  the user chose, **or** one of a scheduled lighter week with a weight drop), so progression, "last time" and the next
   hint skip them, exactly as a sore day's sets. The next normal week uses **the working weight from
   before the lighter week**: reps done at 85–90% are never read as progress. **No new session
   field.**
 - **At a block change** (Research 39, note 2): the first session of a week whose `repsInWeek` range
-  is lower than the last full session's. There, the hint adds **one weight step** only if that
+  is **lower** than the last full session's. "Lower" means this week's `repMax` is below the
+  `repMax` of the range that session was done under (`repsInWeek` at that session's
+  `planWeekNo`). Only a drop in `repMax` is a block change; a range that rises or stays the same
+  isn't (QA 3). There, the hint adds **one weight step** only if that
   session's top set reached the **top of its old range**. Otherwise it keeps the weight, and the
   user rebuilds reps in the new range. The lighter week between blocks doesn't count; the last
   *full* session decides. `progressionHint` gains an optional `previousRange` for this; without it,
@@ -91,6 +116,10 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
 
 ## 4. The connector
 
+- **`eased`'s description** on `list_workouts` and `get_today` changes from "A lighter set the user
+  chose" to "A lighter set (the user's choice or a scheduled lighter week); not a drop in strength"
+  (QA 3).
+
 - `get_gym`'s `activePlan.nextDay.lifts` and `get_next_session`'s `exercises` report the
   **week's** `repMin` and `repMax`, from `repsInWeek`.
 - On a scheduled lighter week, `get_next_session`'s exercises carry `lighter: true`, and the hint
@@ -110,8 +139,11 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
 - **`lighterLoadOf`:** a lift's own value overrides the plan's; null everywhere means none.
 - **`progressionHint`:**
   - the existing gym-logic vectors pass unchanged without `lighterPct`;
-  - on a lighter week, the weight is rounded down to a real step, and one step below when it would
-    round back to the working weight; `type: 'lighter'`, never `addWeight`;
+  - `lighterWeight` against §2's vectors, the floor included;
+  - on a lighter week, `type: 'lighter'`, never `addWeight`;
+  - an assisted lift's lighter week has no weight drop;
+  - a lighter week with no pct is unchanged, and its sets still count;
+  - a block change only on a `repMax` drop;
   - at a block change: one step up when the last full session topped the old range, otherwise the
     same weight; the lighter week between doesn't decide;
   - a body-weight lift gets no weight;
