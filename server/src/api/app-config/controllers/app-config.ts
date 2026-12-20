@@ -1,7 +1,7 @@
 import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/config';
 import { connectorUrl } from '../../../lib/connector-url';
 import { foodProfileOn } from '../../../lib/food-profile';
-import { foodProfileConnectorOn } from '../../../lib/mcp-areas';
+import { foodProfileConnectorOn, goalConnectorOn } from '../../../lib/mcp-areas';
 import { offFakeOn } from '../../../lib/off-fake';
 import { offContact } from '../../../services/off';
 
@@ -143,6 +143,8 @@ export default {
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       // mcp-food-profile.md §1: the Settings row for Claude's food-profile area, only with both switches on
       ...(foodProfileConnectorOn() ? { foodProfileConnector: true as const } : {}),
+      // mcp-set-goal.md §1: the Claude access row for the weight goal, only with GOAL_CONNECTOR on
+      ...(goalConnectorOn() ? { goalConnector: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },
