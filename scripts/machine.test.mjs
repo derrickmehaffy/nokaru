@@ -31,12 +31,17 @@ const lockPath = () => join(base, `heavy-${++n}.lock`);
 
 /** Holds `lock` from an unrelated process (not an ancestor of the scripts under test) until released. */
 async function holdLock(lock) {
-  const child = spawn('flock', [lock, 'sleep', '30'], { stdio: 'ignore' });
+  // Its own process group: release kills flock and the sleep holding the lock with it, so the lock
+  // is free at once rather than when the sleep ends
+  const child = spawn('flock', [lock, 'sleep', '30'], { stdio: 'ignore', detached: true });
   for (let i = 0; i < 100; i++) {
     if (spawnSync('flock', ['-n', lock, 'true']).status !== 0) break;
     await new Promise((r) => setTimeout(r, 20));
   }
-  return () => new Promise((r) => { child.once('exit', r); child.kill(); });
+  return () => new Promise((r) => {
+    child.once('exit', r);
+    try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); }
+  });
 }
 
 /** A script that takes the heavy lock the way ready-for-qa.sh and build-qa.sh do. */
@@ -74,6 +79,20 @@ describe('nokaru_heavy_lock', () => {
     } finally { await release(); }
   });
 
+  it('a holder that exits while it is being looked up (ps fails) is waited on, not fatal', async () => {
+    const lock = lockPath();
+    const release = await holdLock(lock);
+    try {
+      const bin = mkdtempSync(join(base, 'ps-'));
+      writeFileSync(join(bin, 'ps'), '#!/usr/bin/env bash\nexit 1\n');
+      spawnSync('chmod', ['+x', join(bin, 'ps')]);
+      const script = lockedScript(lock, 'echo "ran"');
+      const r = spawnSync('bash', [script], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, NOKARU_HEAVY_LOCK_WAIT: '1' } });
+      assert.equal(r.status, 75, r.stderr);
+      assert.match(r.stderr, /gave up after 1s waiting/);
+    } finally { await release(); }
+  });
+
   it('runs once the other holder lets go', async () => {
     const lock = lockPath();
     const release = await holdLock(lock);
@@ -83,13 +102,22 @@ describe('nokaru_heavy_lock', () => {
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
-    await new Promise((r) => setTimeout(r, 300));
+    // Release only once the script has said it's waiting: no fixed sleep, so a slow start under
+    // load can't find the lock already free (QA 3 on #949)
+    const exited = new Promise((r) => child.once('exit', r));
+    const deadline = Date.now() + 15_000;
+    while (!/waiting for it/.test(err)) {
+      if (Date.now() > deadline || child.exitCode !== null) {
+        await release();
+        assert.fail(`the script never said it was waiting (exit ${child.exitCode}): ${err}`);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
     assert.equal(out, '', 'still waiting while held');
     await release();
-    const status = await new Promise((r) => child.once('exit', r));
+    const status = await exited;
     assert.equal(status, 0, err);
     assert.equal(out, 'ran\n');
-    assert.match(err, /waiting for it/);
   });
 
   it('goes straight on under a caller\'s `flock <lock> <cmd>`, however deep', () => {

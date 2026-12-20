@@ -113,6 +113,20 @@ describe('init', () => {
     assert.equal(gh.state.writes.filter((w) => w.op === 'createProjectV2View').length, VIEWS.length - 1, 'Bugs already exists');
   });
 
+  it('an existing board\'s Status that differs only in capitals is renamed, keeping its id', async () => {
+    const options = SELECT_FIELDS.Status.map(([n], i) => ({ id: `o${i}`, name: n === 'In progress' ? 'In Progress' : n }));
+    const gh = fakeGithub({ projects: [{ id: 'PVT_cap', number: 3, title: TITLE, public: true, linked: true, views: [], fields: [{ id: 'F_s', name: 'Status', dataType: 'SINGLE_SELECT', options }] }] });
+    const config = await init({ gql: gh.gql, login: 'example-owner', repo: REPO });
+    assert.equal(config.fields.Status.options['In progress'], 'o2');
+    assert.ok(!('In Progress' in config.fields.Status.options));
+    assert.equal(gh.state.writes.filter((w) => w.op === 'updateProjectV2Field').length, 1);
+  });
+
+  it('refuses a Release field that is not text', async () => {
+    const gh = fakeGithub({ projects: [{ id: 'PVT_r', number: 4, title: TITLE, public: true, linked: true, views: [], fields: [{ id: 'F_r', name: 'Release', dataType: 'SINGLE_SELECT', options: [] }] }] });
+    await assert.rejects(init({ gql: gh.gql, login: 'example-owner', repo: REPO }), /Release field isn't text/);
+  });
+
   it('refuses two boards with the same title, and a field of the wrong type', async () => {
     const twin = () => ({ id: id('PVT'), number: 1, title: TITLE, public: true, linked: true, views: [], fields: [] });
     await assert.rejects(init({ gql: fakeGithub({ projects: [twin(), twin()] }).gql, login: 'example-owner', repo: REPO }), /2 projects are titled/);
@@ -162,6 +176,9 @@ describe('add', () => {
     assert.throws(() => parseAdd(['12', '--size'], config), /needs a value/);
     assert.throws(() => parseAdd(['12', '--size', 'S', '--size', 'M'], config), /given twice/);
     assert.throws(() => parseAdd(['12', '--release', 'a\nb'], config), /one line/);
+    assert.throws(() => parseAdd(['12', '--release', 'x'.repeat(101)], config), /at most 100 characters/);
+    assert.doesNotThrow(() => parseAdd(['12', '--release', 'x'.repeat(100)], config));
+    assert.throws(() => parseAdd(['12', '--release', ''], config), /needs a value/);
     assert.throws(() => parseAdd(['#12'], config), /Usage/);
     await assert.rejects(add({ gql: gh.gql, config, issue: 999, values: [] }), /#999 isn't an issue or PR/);
     assert.equal(gh.state.writes.length, 0);

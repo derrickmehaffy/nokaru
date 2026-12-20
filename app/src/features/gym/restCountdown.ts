@@ -10,20 +10,33 @@ import RestCountdown from '../../../modules/nokaru-rest-countdown';
 
 const native = Platform.OS === 'android' && process.env.NODE_ENV !== 'test' ? RestCountdown : null;
 
-export function showRestCountdown(endAt: number, title: string, body: string): void {
+/**
+ * The session card (Research 38, item 2): the countdown posted under "Rest done"'s tag (notify.ts
+ * restNotifTag), so "Rest done" replaces it in place at the end, with a public version naming no
+ * lift. Null tag: our own id (cardio).
+ */
+export interface CardOpts {
+  publicTitle: string;
+  tag: string | null;
+}
+
+export function showRestCountdown(endAt: number, title: string, body: string, card?: CardOpts): void {
   if (!native || endAt <= Date.now()) return;
   try {
-    native.show(endAt, title, body);
+    if (card) native.showCard(endAt, title, body, card.publicTitle, card.tag);
+    else native.show(endAt, title, body);
   } catch {
     // ignore
   }
 }
 
-export function clearRestCountdown(): void {
+/** Clears the countdown or card: our own id, and the one under `tag` when given. */
+export function clearRestCountdown(tag: string | null = null): void {
   if (!native) return;
   try {
-    native.clear();
+    native.clearCard(tag);
   } catch {
     // ignore
   }
 }
+
