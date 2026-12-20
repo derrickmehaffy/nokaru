@@ -67,11 +67,11 @@ const CONNECTOR_AREAS: Record<Connector, Partial<Record<Area, Level>>> = { main:
 /** The connector a grant is for: its stored key, and the main one for anything else (every grant from before). */
 export const connectorOf = (value: unknown): Connector => (value === 'gym' ? 'gym' : 'main');
 /**
- * day-tags.md §4, Security's condition 5: Claude's day-tag writes stay off until Site's reworded
- * privacy line is live. A code switch, never an env flag: a one-line PR turns it on. While off,
+ * day-tags.md §4, Security's condition 5: Claude's day-tag writes stayed off until Site's reworded
+ * privacy line was live (#938, 2026-12-19); on since. A code switch, never an env flag. When off,
  * `day_tags` tops out at `read` (a stored `write` reads as `read`, and the app offers no write).
  */
-export const DAY_TAG_WRITES_LIVE = false;
+export const DAY_TAG_WRITES_LIVE = true;
 let dayTagWrites: boolean = DAY_TAG_WRITES_LIVE;
 /** Tests only: switch the day-tag writes on in this module copy (tests/helpers/day-tag-writes.ts does both copies). */
 export const setDayTagWrites = (on: boolean): void => {
