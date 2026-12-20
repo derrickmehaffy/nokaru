@@ -187,13 +187,12 @@ describe('the tracking week', () => {
 });
 
 describe('the rate inputs', () => {
-  it('weigh-ins in lb are converted with lbToKg before the slope (A6); the later entry wins a duplicate date (A1)', () => {
+  it('weigh-ins in lb are converted with lbToKg before the slope (A6); the earlier entry wins a duplicate date (A2, #1036)', () => {
     const lbs = Array.from({ length: 21 }, (_, i) => 150 - i * 0.3);
     lbs.forEach((lb, i) => addWeight(day(8 + i), lbToKg(lb))); // stored as entered: lbToKg (3 dp)
-    // day 10 twice: the later one (19:00) wins, though it was written first
+    // day 10 twice, both manual: the earlier one (07:00) wins, though it was written last (A2, #1036)
     addWeight(day(10), lbToKg(160), '19:00');
     addWeight(day(10), lbToKg(lbs[2]), '07:00');
-    lbs[2] = 160;
 
     const a = assemble(day(29));
     expect(a.lossRate.weighIns).toEqual(lbs.map((lb, i) => ({ localDate: day(8 + i), weightKg: lbToKg(lb) })));
