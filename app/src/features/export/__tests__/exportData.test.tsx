@@ -237,13 +237,14 @@ describe('the export', () => {
 });
 
 describe('the screen', () => {
-  // A memory database the screen's live reads follow (#1028: whether there are progress photos)
-  const screenDb = () => {
-    const db = createMemoryDb();
+  // A memory database the screen's live reads follow (#1028: whether there are progress photos). Set
+  // before each render and left in place: resetting it re-subscribes a mounted screen to the real one.
+  let db: ReturnType<typeof createMemoryDb>;
+  beforeEach(() => {
+    db = createMemoryDb();
     setDbChangeSource(memoryChangeSource(db));
-    return db;
-  };
-  afterEach(() => setDbChangeSource(null));
+  });
+  const screenDb = () => db;
 
   const draw = () =>
     render(
