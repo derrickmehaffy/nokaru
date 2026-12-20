@@ -4,6 +4,7 @@ import type { AccessGrant } from '../plugins/end-users-mcp/server/services/token
 import { allows, areaOfUid, connectorOf, effectiveAreas, levelNeededFor, type Area, type Areas, type Connector } from './mcp-areas';
 import { liveReader, type LiveAnswer, type LogSetInput, type SetWeightInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
+import { NEUTRAL_DAY_TAGS, SENSITIVE_DAY_TAGS, type NeutralDayTag, type SyncedDayTag } from '../shared/day-tags';
 import type { RecipeWriters } from './mcp-recipe-write';
 import type { FoodWriters } from './mcp-food-write';
 import type { PastSetWriters } from './mcp-past-sets';
@@ -45,6 +46,11 @@ export class AreaDenied extends Error {
  * wording is checked: every type follows its area (mcp-one-connector.md §3).
  */
 const assertArea = (uid: string, reader: Reader) => {
+  // day-tags.md §4: either tag area reads the type; dayTagFilter narrows the rows to its keys
+  if (uid === DAY_TAG) {
+    if (readableDayTags(reader.areas).length === 0) throw new AreaDenied('day_tags');
+    return;
+  }
   const area = areaOfUid(uid);
   if (!area || !allows(reader.areas, area, levelNeededFor(uid, reader.connector ?? 'main'))) throw new AreaDenied(area);
 };
@@ -91,6 +97,23 @@ const healthConnect = (strapi: Core.Strapi, uid: string, reader: Reader): Where 
   const source = (strapi.contentType(uid as never) as unknown as { attributes?: Record<string, unknown> } | undefined)?.attributes?.source as { enum?: string[] } | undefined;
   return source?.enum?.includes('health_connect') ? { source: { $ne: 'health_connect' } } : {};
 };
+
+const DAY_TAG = 'api::day-tag.day-tag';
+
+/**
+ * The day-tag keys a grant reads (day-tags.md §4): the neutral ones with `day_tags`, the sensitive
+ * ones with `sensitive_tags`. Period is never on the server, so never here.
+ */
+export const readableDayTags = (areas: Areas): SyncedDayTag[] => [
+  ...(allows(areas, 'day_tags', 'read') ? NEUTRAL_DAY_TAGS : []),
+  ...(allows(areas, 'sensitive_tags', 'read') ? SENSITIVE_DAY_TAGS : []),
+];
+
+/**
+ * Day-tag rows are narrowed to the keys the grant reads, on every read here, so no tool can forget
+ * it: a filtered-out tag is absent, never hinted at (day-tags.md §4).
+ */
+const dayTagFilter = (uid: string, reader: Reader): Where => (uid === DAY_TAG ? { tag: { $in: readableDayTags(reader.areas) } } : {});
 
 export interface ListOptions {
   fields: string[];
@@ -140,7 +163,7 @@ export async function listOwned<T extends Record<string, unknown>>(strapi: Core.
     : {};
   const rows = (await strapi.db.query(uid).findMany({
     select: fieldsOf(opts.fields, orderBy),
-    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), opts.where ?? {}, after] },
+    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), dayTagFilter(uid, reader), opts.where ?? {}, after] },
     orderBy: orderBy === 'id' ? [{ id: dir }] : [{ [orderBy]: dir }, { id: dir }],
     limit: limit + 1,
   })) as T[];
@@ -155,7 +178,7 @@ export async function getOwned<T extends Record<string, unknown>>(strapi: Core.S
   assertArea(uid, reader);
   const row = (await strapi.db.query(uid).findOne({
     select: fieldsOf(fields, 'id'),
-    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), { documentId }] },
+    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), dayTagFilter(uid, reader), { documentId }] },
   })) as T | null;
   return row ? redact(uid, reader, row) : null;
 }
@@ -277,6 +300,10 @@ export interface OwnedWriters {
   deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
   /** One drink, in ml (food-ideas.md, MCP parity): insert-only, as a weigh-in. */
   logWater?(input: { clientId: string; amountMl: number; localDate?: string }): Promise<WaterAnswer>;
+  /** day-tags.md §4: a neutral tag on a date; `existing` when the date already has it live. */
+  tagDay?(input: { clientId: string; localDate?: string; tag: NeutralDayTag }): Promise<DayTagAnswer>;
+  /** day-tags.md §4: tombstones the live neutral tag on a date; `absent` when there is none. */
+  untagDay?(input: { localDate: string; tag: NeutralDayTag }): Promise<DayTagAnswer>;
   /** The user's own recipes (mcp-recipes.md §4): update and delete answer a preview without `confirmToken`. */
   createRecipe?: RecipeWriters['createRecipe'];
   /** Usuals and My foods (mcp-food-tools.md §2–§3): deletes answer a preview without `confirmToken`. */
@@ -315,6 +342,15 @@ export interface PushupRungAnswer {
   of: number;
   /** set_pushup_rung only: `unchanged` when it was already that rung (nothing written, no change row). */
   status?: 'updated' | 'unchanged';
+}
+
+/** What `tag_day` and `untag_day` answer (day-tags.md §4): the row (null when absent), the date and key. */
+export interface DayTagAnswer {
+  documentId: string | null;
+  clientId: string | null;
+  localDate: string;
+  tag: NeutralDayTag;
+  status: 'created' | 'existing' | 'removed' | 'absent';
 }
 
 /** What `log_water` answers: the entry, and the amount stored (null on a retry, which never re-reads it). */

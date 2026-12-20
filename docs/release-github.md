@@ -305,15 +305,22 @@ key signed the file, and the build already runs it.
 - **No PR builds of the release:** no workflow here runs on `pull_request` or `pull_request_target`.
   The signing secrets reach only the `sign` job, which runs from main (or a `v*` tag, for a
   rebuild) inside the `release` environment.
-- **The key never shares a job with third-party code (SEC-039).** release-apk has two jobs:
+- **The key never shares a job with third-party code (SEC-039).** release-apk has three jobs:
   - **`build`** runs `npm ci` (with install scripts), Expo prebuild and Gradle, on the release
     branch's commit. It builds an **unsigned** APK (`-PNOKARU_UNSIGNED_RELEASE=true`, the "CI signs
     afterwards" mode of `app/plugins/withReleaseSigning.js`) and has no secret and no environment.
     The release guard allows that mode only under CI, and refuses it if any `NOKARU_UPLOAD_*`
     property is present.
-  - **`sign`** downloads the unsigned APK, then runs `zipalign` and `apksigner` from the runner's
-    Android SDK. It has no checkout and runs no repository code. It alone gets the keystore and the
-    passwords, then verifies the signer against `NOKARU_SIGNER_SHA256` and attests the signed APK.
+  - **`verify-manifest`** (SEC-077) checks the APK's manifest against the allow-list on its own
+    runner, so nothing `build` ran shares it. It has no secret, no environment and a read-only
+    token. It verifies the artifact's sha256 against `build`'s output, then runs main's
+    `manifest-check.mjs` and allow-list (from the workflow's commit). It matches the APK against
+    the built commit's own allow-list, checked out as that one file and kept within main's.
+    `build` still runs the same check as an early signal.
+  - **`sign`** runs only after `build` and `verify-manifest`. It downloads the unsigned APK, then
+    runs `zipalign` and `apksigner` from the runner's Android SDK. It has no checkout and runs no
+    repository code. It alone gets the keystore and the passwords, then verifies the signer against
+    `NOKARU_SIGNER_SHA256` and attests the signed APK.
   - Local release builds are unchanged: signed by Gradle from `~/.gradle/gradle.properties`.
 - **What the build trusts:** `build` checks out the release branch's commit, while the `release`
   environment's deployment rule sees `main` (the ref the workflow was started from). The guard on
