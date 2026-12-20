@@ -75,9 +75,21 @@ export type PatchOutcome = { ok: true; profile: FoodProfile | null } | { ok: fal
  * merged answers, write, in one transaction under the owner's lock. `finished` sets `answeredAt` from
  * the server's clock. `{}` changes nothing, and with no profile creates nothing (answers null).
  */
-async function applyOnce(strapi: Core.Strapi, userId: number, patch: FoodProfilePatch, now: Date): Promise<PatchOutcome> {
+/**
+ * mcp-food-profile.md §4: a connector write's checks and its change row, inside the same lock and
+ * transaction as the write. `guard` sees the stored profile first (it may throw, or answer `skip`
+ * to write nothing); `after` runs once the row is written.
+ */
+export interface PatchHooks {
+  guard?(held: FoodProfile | null): Promise<'skip' | void> | 'skip' | void;
+  after?(before: FoodProfile | null, saved: FoodProfile | null): Promise<void>;
+}
+
+async function applyOnce(strapi: Core.Strapi, userId: number, patch: FoodProfilePatch, now: Date, hooks: PatchHooks = {}): Promise<PatchOutcome> {
   return withProfileLock(strapi, userId, async () => {
     const held = await read(strapi, userId);
+    const before = held ? profileOf(held) : null;
+    if (hooks.guard && (await hooks.guard(before)) === 'skip') return { ok: true, profile: before };
     const { finished, ...fields } = patch;
     const changed = Object.keys(fields).length > 0 || finished === true;
     if (!changed) return { ok: true, profile: held ? profileOf(held) : null };
@@ -95,7 +107,9 @@ async function applyOnce(strapi: Core.Strapi, userId: number, patch: FoodProfile
       await strapi.db.query(FOOD_PROFILE).create({ data: { ...data, owner: userId, ownerId: userId } });
     }
     const saved = await read(strapi, userId);
-    return { ok: true, profile: saved ? profileOf(saved) : null };
+    const profile = saved ? profileOf(saved) : null;
+    if (hooks.after) await hooks.after(before, profile);
+    return { ok: true, profile };
   });
 }
 
@@ -104,12 +118,12 @@ async function applyOnce(strapi: Core.Strapi, userId: number, patch: FoodProfile
  * row (the unique `ownerId`), the loser re-reads and applies its patch to the winner's row. The lock
  * makes that rare; the unique index makes a second row impossible.
  */
-export async function patchFoodProfile(strapi: Core.Strapi, userId: number, patch: FoodProfilePatch, now = new Date()): Promise<PatchOutcome> {
+export async function patchFoodProfile(strapi: Core.Strapi, userId: number, patch: FoodProfilePatch, now = new Date(), hooks: PatchHooks = {}): Promise<PatchOutcome> {
   try {
-    return await applyOnce(strapi, userId, patch, now);
+    return await applyOnce(strapi, userId, patch, now, hooks);
   } catch (error) {
     if (!isOwnerConflict(error)) throw error;
-    return applyOnce(strapi, userId, patch, now);
+    return applyOnce(strapi, userId, patch, now, hooks);
   }
 }
 

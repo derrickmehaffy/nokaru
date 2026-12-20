@@ -153,6 +153,8 @@ describe('consent: a plain connect (§2)', () => {
       // day-tags.md §4: health areas, none until their own switch
       day_tags: 'none',
       sensitive_tags: 'none',
+      // mcp-food-profile.md §1: a health area, opt-in, none until the user turns it on
+      food_profile: 'none',
     });
   });
 

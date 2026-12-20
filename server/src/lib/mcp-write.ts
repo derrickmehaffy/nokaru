@@ -266,7 +266,7 @@ const notAllowed = () => new ToolError('Not allowed: this connection can’t mak
 const invalid = (what: string) => new ToolError(`That ${what} isn't valid. Nothing was saved.`);
 
 /** The M7b writers (the live gym commands are lib/mcp-live.ts's). */
-type M7Writers = Required<Omit<OwnedWriters, 'logSet' | 'doLater' | 'undoLast' | 'startWorkout' | 'endWorkout' | 'skipLift' | 'setNextWeight' | 'addLift' | 'rateSet' | 'addPastSet' | 'updatePastSet' | 'removePastSet'>>;
+type M7Writers = Required<Omit<OwnedWriters, 'logSet' | 'doLater' | 'undoLast' | 'startWorkout' | 'endWorkout' | 'skipLift' | 'setNextWeight' | 'addLift' | 'rateSet' | 'addPastSet' | 'updatePastSet' | 'removePastSet' | 'updateFoodProfile'>>;
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): M7Writers {
   const must = (area: Area) => {
