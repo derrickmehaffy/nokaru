@@ -167,9 +167,15 @@ export async function runSafe({ lane, args, deps }) {
 
   let backoff = null;
   for (;;) {
-    deps.appendLog(`${deps.now()} ${lane}`);
     if (bulk) deps.bumpBulk();
-    const r = deps.exec(args);
+    let r;
+    try {
+      r = deps.exec(args);
+    } finally {
+      // Logged when gh finishes, not before it starts: the next writer's gap then counts from the
+      // end of this call, so a slow spawn can't shorten it (#1070)
+      deps.appendLog(`${deps.now()} ${lane}`);
+    }
     if (r.code === 0) return 0;
     const { rateLimited, retryAfterMs } = classifyFailure({ stderr: r.stderr, headers: parseHeaders(r.stdout) });
     if (!rateLimited) return r.code;

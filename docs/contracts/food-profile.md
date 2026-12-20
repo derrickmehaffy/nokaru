@@ -244,8 +244,8 @@ call.
 ## 6. App-config and older apps
 
 - `GET /api/app-config` answers **`foodProfile: true`** (literal `true`) on a server with the
-  type **and the feature switched on** (`NOKARU_FOOD_PROFILE`, `server/.env.example`). It stays
-  off until Site's privacy line is live (§8.5); while it's off, the flag is absent and the three
+  type **and the feature switched on** (`FOOD_PROFILE_LIVE`, a code constant in `server/src/lib/food-profile.ts`, never an env flag: owner rule, 2026-12-06). It's
+  **on since 2026-12-20**, when Site's privacy line (#674) went live (§8.5). While it's off, the flag is absent and the three
   endpoints answer 404, as on a server without the type. Without the flag, the app shows no entry
   point and never calls the endpoints. On a self-hosted or
   older server, nothing changes. The pinned app-config tests (notices, admin notices) are updated
