@@ -9,6 +9,9 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { setDbChangeSource } from '@/data/live';
+import { DbProvider } from '@/data/DbProvider';
 import { useNetwork } from '@/state/network';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
@@ -226,15 +229,30 @@ describe('the export', () => {
     expect(exportLine({ kind: 'tooLarge' }, false)).toBe('Your data is too large to export in one file.');
     expect(exportLine({ kind: 'failed' }, false)).toBe('The export didn’t finish. Try again.');
     expect(exportLine({ kind: 'shared' }, false)).toBeNull();
+    // #1028: the phone-only part, said only when it isn't simply in the file
+    expect(exportLine({ kind: 'shared', phoneOnly: 'added' }, false)).toBeNull();
+    expect(exportLine({ kind: 'shared', phoneOnly: 'sibling' }, false)).toBe(exportCopy.phoneOnlySibling);
+    expect(exportLine({ kind: 'shared', phoneOnly: 'skipped' }, false)).toBe(exportCopy.phoneOnlySkipped);
   });
 });
 
 describe('the screen', () => {
+  // A memory database the screen's live reads follow (#1028: whether there are progress photos). Set
+  // before each render and left in place: resetting it re-subscribes a mounted screen to the real one.
+  let db: ReturnType<typeof createMemoryDb>;
+  beforeEach(() => {
+    db = createMemoryDb();
+    setDbChangeSource(memoryChangeSource(db));
+  });
+  const screenDb = () => db;
+
   const draw = () =>
     render(
       <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
         <ThemeProvider>
-          <ExportScreen />
+          <DbProvider db={screenDb()}>
+            <ExportScreen />
+          </DbProvider>
         </ThemeProvider>
       </SafeAreaProvider>,
     );
@@ -243,7 +261,9 @@ describe('the screen', () => {
     client.apiFetch.mockRejectedValue(apiError(409, { code: 'export_in_progress' }));
     await draw();
     expect(screen.getByText(exportCopy.included)).toBeOnTheScreen();
-    expect(screen.getByTestId('export-not-included')).toHaveTextContent(/Period day tag, progress photos/);
+    expect(screen.getByTestId('export-not-included')).toHaveTextContent(/added here, never sent to Nokaru: recovery nights and this phone’s settings/);
+    // #1028: no progress photos on this phone, so no switch for them
+    expect(screen.queryByTestId('export-progress-photos')).toBeNull();
     expect(screen.getByRole('switch', { name: `${exportCopy.photos}, ${exportCopy.photosSub}` }).props.accessibilityState).toMatchObject({ checked: false });
     expect(screen.getByText(exportCopy.caution)).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: 'Export' }));
