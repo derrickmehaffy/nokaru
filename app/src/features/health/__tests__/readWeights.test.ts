@@ -14,7 +14,7 @@ import { logWeight } from '@/features/progress/logic';
 import { useSession } from '@/state/session';
 import { setHcForTests, type HcWeight, type WeightChanges } from '../hc';
 import { clearHealthConnection, HC_STATE_KEY, readHealthState, resetHealthStateForTests, setHealthState } from '../healthState';
-import { chooseOrigin, chooseWeightOrigin, confirmHeldWeighIn, isOdd, localDateOfWeight, planWeights, readWeights, rejectHeldWeighIn, type WeightRowLite } from '../readWeights';
+import { chooseOrigin, chooseWeightOrigin, confirmHeldWeighIn, isOdd, localDateOfWeight, planWeights, readWeights, rejectHeldWeighIn, trendNow, type WeightRowLite } from '../readWeights';
 
 const NOW = new Date('2026-12-02T15:00:00.000Z');
 const SCALE = 'com.withings.wiscale2';
@@ -81,6 +81,13 @@ describe('Is this you? (PR 2: the PM, 3 kg or 5%, whichever is smaller)', () => 
     expect(isOdd(67.9, 65)).toBe(false);
     expect(isOdd(52.6, 50)).toBe(true); // 2.6 kg > min(3, 2.5)
     expect(isOdd(70, null)).toBe(false); // no trend yet: nothing is held
+  });
+
+  it('the trend the odd check uses picks each day by the shared rule (A2, #1036): manual first, then the earliest', () => {
+    const row = (id: string, at: string, kg: number, source = 'manual'): WeightRowLite => ({ clientId: id, externalId: null, source, measuredAt: at, weightKg: kg, deletedAt: null });
+    // One day: an earlier import, a manual entry, a later manual. The manual 09:00 is the day's.
+    const rows = [row('c', '2027-01-03T21:00:00.000Z', 61), row('a', '2027-01-03T06:00:00.000Z', 70, 'health_connect'), row('b', '2027-01-03T09:00:00.000Z', 64)];
+    expect(trendNow(rows, 'UTC')).toBe(64);
   });
 
   it('held instead of saved; a held or rejected record is never imported; a deletion unholds it', () => {
