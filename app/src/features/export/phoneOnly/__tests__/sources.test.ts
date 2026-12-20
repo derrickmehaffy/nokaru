@@ -75,6 +75,8 @@ describe('progress photos (opt-in)', () => {
       { localDate: '2026-03-02', pose: 'front', file: file(1) },
       { localDate: '2026-03-02', pose: 'front', file: file(2) },
       { localDate: '2026-03-01', pose: 'side', file: file(3) },
+      // An odd row: skipped on its own, the rest still go (QA 2 on #1121)
+      { localDate: '2026-03-03', pose: 'up side down' as never, file: file(4) },
     ]).run();
     expect(hasProgressPhotos(db)).toBe(true);
     const names = (o: { photos: boolean }) => phoneOnlyEntries(db, o).map((e) => e.name);

@@ -20,7 +20,7 @@ import Storage from 'expo-sqlite/kv-store';
 import type { Db } from '@/data/db';
 import { readRecoveryState } from '@/features/health/recovery/store';
 import { photoUri } from '@/features/progress/body/photos/data';
-import { bodyPhotos } from '@/features/progress/body/photos/schema';
+import { BODY_POSES, bodyPhotos } from '@/features/progress/body/photos/schema';
 
 import type { Entry, Handle } from './zipWrite';
 
@@ -100,7 +100,9 @@ export function photoEntries(db: Db, open: (uri: string) => Handle = (uri) => ne
   const list: { name: string; localDate: string; pose: string; uri: string }[] = [];
   for (const r of rows) {
     const uri = photoUri(r.file);
-    if (!uri || !/^\d{4}-\d{2}-\d{2}$/.test(r.localDate)) continue;
+    // One odd row (an unknown pose, a malformed date, a bad name) skips only that photo, never the
+    // whole phone-only part (QA 2 on #1121): the pose is part of the entry name
+    if (!uri || !/^\d{4}-\d{2}-\d{2}$/.test(r.localDate) || !(BODY_POSES as readonly string[]).includes(r.pose)) continue;
     const base = `${r.localDate}-${r.pose}`;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
