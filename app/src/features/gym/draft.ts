@@ -35,6 +35,7 @@ import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
 import { startWeightText, type HintOpts } from './progress';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
+import type { SetEffort, SetTag } from './setEffort';
 
 export const DRAFT_KEY = 'gym.draft';
 /**
@@ -91,6 +92,13 @@ export interface DraftSet {
    * its own). Device-only: toSessionInput never sends it.
    */
   liveKey?: number;
+  /**
+   * #950: how the set felt, one optional tap after ticking it (setEffort.ts), only with the
+   * feature on. Absent: not rated (today's rule). Cleared when the set is unticked.
+   */
+  effort?: SetEffort;
+  /** #950: a drop set or a set to failure, from the set's own sheet. Never on a warm-up. */
+  tag?: SetTag;
 }
 
 /**
@@ -231,7 +239,8 @@ export function toggleSetDone(sets: DraftSet[], index: number, at: number): Draf
   return sets.map((s, i) => {
     if (i !== index) return s;
     if (!s.done) return { ...s, done: true, doneAt: at };
-    const { doneAt: _dropped, ...rest } = s;
+    // Unticked: no longer done, so no longer rated (#950: effort is only on a done set)
+    const { doneAt: _dropped, effort: _effort, ...rest } = s;
     return { ...rest, done: false };
   });
 }

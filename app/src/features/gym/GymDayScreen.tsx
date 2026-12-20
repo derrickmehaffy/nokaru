@@ -206,6 +206,8 @@ import { changedByVoice, undoVoiceSkips } from './live/apply';
 import { useLiveVoice } from './live/useLiveVoice';
 import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
+import { EffortChips } from './EffortChips';
+import { effortRow, withSetEffort, type SetEffort } from './setEffort';
 
 const TICK_MS = 250;
 
@@ -979,6 +981,8 @@ function GymDay({
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
   const gymPlatesOn = useAppConfig((s) => s.gymPlates);
+  // #950: rate each set, while the server stores it (the synced "Rate each set" preference joins later)
+  const effortOn = useAppConfig((s) => s.setEffort);
   const gymPlates = useMemo(() => (gymPlatesOn ? gymPlatesOf(gym) : null), [gymPlatesOn, gym]);
   const [platesFor, setPlatesFor] = useState<SlotId | null>(null);
   const platesButton = useRef<ComponentRef<typeof View>>(null);
@@ -1961,6 +1965,7 @@ function GymDay({
         cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         onBusyLater={() => laterAndMove(cardEx.slot)}
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
+        onEffort={effortOn ? (row, eff) => patchExercise(cardEx.slot, (x) => ({ ...x, sets: withSetEffort(x.sets, row, eff) })) : undefined}
         basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         platesRef={platesButton}
@@ -4081,6 +4086,7 @@ function MachineCard({
   onBusyLater,
   cardWidth,
   onOpenPlates,
+  onEffort,
   platesRef,
   warmupWeights,
   onAdjustWarmup,
@@ -4145,6 +4151,8 @@ function MachineCard({
   warmupRef?: RefObject<ComponentRef<typeof View> | null>;
   /** Plate math applies (app-config `gymPlates`, the gym's `plates`, a plate-loaded machine): "Plates" beside the weight label. */
   onOpenPlates?: () => void;
+  /** #950: rate a ticked working set (Easy · OK · Hard), only with the feature on. Absent: no chips. */
+  onEffort?: (row: number, effort: SetEffort) => void;
   /** The Plates button, for the screen reader's focus to come back to. */
   platesRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The card's inner width (the cover's column, or the right pane): whether the name fits beside Busy and ⋯. */
@@ -4248,6 +4256,8 @@ function MachineCard({
   // lines beside them (about 12 dp a character at 22 sp; Busy, ⋯ and the gaps take about 170 dp),
   // so a long name is cut only past two full-width lines (QA/PM).
   const titleOwnLine = stacked || name.length * 12 > 2 * (cardWidth - 170);
+  // #950: the chips go under the lift's last ticked working set (setEffort.ts effortRow)
+  const effortRowIndex = onEffort ? effortRow(draft.sets) : -1;
   const title = (
     <Text
       ref={titleRef}
@@ -4666,6 +4676,10 @@ function MachineCard({
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />
+            {/* #950: how it felt, under the last ticked working set only; optional, never asked */}
+            {onEffort && i === effortRowIndex ? (
+              <EffortChips testID={`effort-${e.id}-${i}`} setName={`${name} ${baseName}`} value={s.effort} onPick={(eff) => onEffort(i, eff)} />
+            ) : null}
             {(() => {
               // Mixed variants: a set done as another of the slot's variants says which (owner feedback 2026-12-16)
               if (s.warmup || !variants || variants.length < 2 || !variantOf) return null;
