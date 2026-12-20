@@ -3,6 +3,7 @@
  * columns the screen shows. Never a whole table.
  */
 import { and, asc, between, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { isManualWeighIn } from '@nokaru/shared';
 
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import type { Db } from './db';
@@ -155,6 +156,21 @@ export function weighInsSince(db: Db, from: string, to: string): { localDate: st
   const byDate = new Map<string, number>();
   for (const r of rows) byDate.set(r.localDate, r.weightKg);
   return [...byDate].map(([localDate, weightKg]) => ({ localDate, weightKg }));
+}
+
+/**
+ * Every live weigh-in from `from` to `to` (inclusive), as the shared trend reads them: the trend
+ * picks one per day itself (weight-trend.md A2: a manual entry, then the earliest), so the month
+ * review matches the connector's get_month_review (#961). No per-day pick here.
+ */
+export function weighInsRaw(db: Db, from: string, to: string): { localDate: string; weightKg: number; measuredAt: string; manual: boolean }[] {
+  return db
+    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg, measuredAt: weightEntries.measuredAt, source: weightEntries.source })
+    .from(weightEntries)
+    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, from, to)))
+    .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
+    .all()
+    .map((r) => ({ localDate: r.localDate, weightKg: r.weightKg, measuredAt: r.measuredAt, manual: isManualWeighIn(r.source) }));
 }
 
 /** The last `limit` live weigh-ins, newest first, for the Progress list. documentId null = not synced yet. */

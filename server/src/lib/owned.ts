@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { allows, areaOfUid, connectorOf, effectiveAreas, levelNeededFor, type Area, type Areas, type Connector } from './mcp-areas';
-import { liveReader, type LiveAnswer, type LogSetInput, type SetWeightInput } from './mcp-live';
+import { liveReader, type LiveAnswer, type LogSetInput, type RateSetInput, type SetWeightInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 import { NEUTRAL_DAY_TAGS, SENSITIVE_DAY_TAGS, type NeutralDayTag, type SyncedDayTag } from '../shared/day-tags';
 import type { RecipeWriters } from './mcp-recipe-write';
@@ -328,6 +328,7 @@ export interface OwnedWriters {
   skipLift?(input: { clientId: string; confirm?: boolean }): Promise<LiveAnswer>;
   setNextWeight?(input: SetWeightInput): Promise<LiveAnswer>;
   addLift?(input: { clientId: string; exerciseId: string }): Promise<LiveAnswer>;
+  rateSet?(input: RateSetInput): Promise<LiveAnswer>;
   /** Past-session set edits (mcp-past-sets.md): one set of one finished session per call. */
   addPastSet?: PastSetWriters['addPastSet'];
   updatePastSet?: PastSetWriters['updatePastSet'];

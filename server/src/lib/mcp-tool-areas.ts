@@ -47,6 +47,7 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   workout_status: { write: ['gym'], onGym: { all: ['gym'] } },
   log_set: { write: ['gym'] },
   do_later: { write: ['gym'] },
+  rate_set: { write: ['gym'] },
   undo_last: { write: ['gym'] },
   // mcp-voice-control.md: more voice control, at gym write; find_lift reads only the public library
   start_workout: { write: ['gym'] },

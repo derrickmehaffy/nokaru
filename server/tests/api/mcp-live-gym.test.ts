@@ -7,7 +7,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { OWNED_UIDS, deleteAccountData } from '../../src/lib/account-data';
-import { AREAS, LIVE_COMMAND, LIVE_SESSION, NOT_IN_LEGACY, effectiveAreas, legacyAreas, planAreaChange } from '../../src/lib/mcp-areas';
+import { EXCLUDED } from '../../src/lib/export/build';
+import { readZip } from '../../src/lib/export/zip';
+import { AREAS, LIVE_COMMAND, LIVE_SESSION, LIVE_UIDS, NOT_IN_LEGACY, effectiveAreas, legacyAreas, planAreaChange } from '../../src/lib/mcp-areas';
 import { LIVE_MAX_PENDING, liveWriters, purgeLive } from '../../src/lib/mcp-live';
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
@@ -715,7 +717,7 @@ describe('retention, the account and export (§3, §9)', () => {
     expect(await q(LIVE_SESSION).findOne({ where: { ownerId: u.id } })).toBeNull();
   });
 
-  it('both types go with the account, have no Content API, and there is no export to put them in', async () => {
+  it('both types go with the account, have no Content API, and the export leaves them out (export.md §3)', async () => {
     expect(OWNED_UIDS).toEqual(expect.arrayContaining([LIVE_SESSION, LIVE_COMMAND]));
     const u = await seedUser('Del Deleted');
     const g = await issueGym(u);
@@ -725,8 +727,23 @@ describe('retention, the account and export (§3, §9)', () => {
     expect(await q(LIVE_SESSION).count({ where: { ownerId: u.id } })).toBe(0);
     expect(await q(LIVE_COMMAND).count({ where: { ownerId: u.id } })).toBe(0);
     for (const path of ['/api/live-sessions', '/api/live-commands']) expect([403, 404]).toContain((await request().get(path).set(as(u.token))).status);
-    const layers = (getStrapi().server as unknown as { listRoutes(): Array<{ path: string }> }).listRoutes();
-    expect(layers.filter((l) => /export/i.test(l.path) && l.path.startsWith('/api/'))).toEqual([]);
+    // §9: not exported (transient). The export lists them under excluded.live_gym and writes no file for them
+    expect([...EXCLUDED.live_gym.uids].sort()).toEqual([...LIVE_UIDS].sort());
+    const v = await seedUser('Exa Exported');
+    await put(v, snap());
+    const res = await request()
+      .post('/api/me/export')
+      .set(as(v.token))
+      .buffer(true)
+      .parse(((r: { on(e: string, cb: (c?: Buffer) => void): void }, cb: (err: Error | null, body: Buffer) => void) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c) => chunks.push(c as Buffer));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      }) as never);
+    expect(res.status).toBe(200);
+    const files = readZip(res.body as Buffer);
+    expect([...files.keys()].filter((n) => /live/.test(n))).toEqual([]);
+    expect(JSON.parse(files.get('manifest.json')!.toString()).excluded).toHaveProperty('live_gym');
   });
 
   it('one snapshot per owner, enforced by the database', async () => {

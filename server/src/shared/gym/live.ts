@@ -6,7 +6,7 @@
  */
 import { z } from 'zod';
 
-import { ClientId, IsoDateTime, MAX_SETS } from '../schemas';
+import { ClientId, IsoDateTime, MAX_SETS, SET_EFFORTS, SET_TAGS } from '../schemas';
 import { EQUIPMENT_DATA } from './equipment-data';
 import { EXERCISE_LIBRARY, catalogEntry, isCatalogLift } from './library';
 import { isLiftId } from './lift-ids';
@@ -34,12 +34,21 @@ export const LiveCatalogId = z.string().max(64).refine((id) => isCatalogLift(id)
 
 /** The command kinds an app applies beyond the three every app applies (mcp-voice-control.md §2). */
 export const LIVE_ACCEPTS = ['finish', 'skip_lift', 'set_weight', 'add_lift'] as const;
-export type LiveAccept = (typeof LIVE_ACCEPTS)[number];
+/**
+ * Every kind a snapshot's `accepts` may list: LIVE_ACCEPTS, and `rate_set` (mcp-voice-control.md §13),
+ * which a build lists only once it applies it, and sends only with app-config `liveRateSet`. Kept out
+ * of LIVE_ACCEPTS so a build that spreads that list never claims it early.
+ */
+export const LIVE_ACCEPT_KINDS = [...LIVE_ACCEPTS, 'rate_set'] as const;
+export type LiveAccept = (typeof LIVE_ACCEPT_KINDS)[number];
 
 const Reps = z.int().min(0).max(50);
 const Weight = z.number().min(0).max(2000);
 const Unit = z.enum(['lb', 'kg']);
 const SetIndex = z.int().min(0).max(MAX_SETS - 1);
+/** mcp-voice-control.md §13: a set's rating (gym.md "Set effort and tags"). */
+const Effort = z.enum(SET_EFFORTS);
+const Tag = z.enum(SET_TAGS);
 
 /**
  * mcp-live-gym.md §2: the variant of the slot's lift the user is actually doing (e.g. lying rather
@@ -83,7 +92,20 @@ export const LiveSnapshot = z.strictObject({
       z.strictObject({
         exerciseId: LiveExerciseId,
         variant: LiveVariant.optional(),
-        sets: z.array(z.strictObject({ setIndex: SetIndex, warmup: z.boolean(), reps: Reps, weight: Weight, done: z.boolean() })).max(LIVE_MAX_SETS_PER_EXERCISE),
+        sets: z
+          .array(
+            z.strictObject({
+              setIndex: SetIndex,
+              warmup: z.boolean(),
+              reps: Reps,
+              weight: Weight,
+              done: z.boolean(),
+              /** mcp-voice-control.md §13: a done set's rating, for the read-back. Absent: unrated. Sent only with `liveRateSet`. */
+              effort: Effort.optional(),
+              tag: Tag.optional(),
+            })
+          )
+          .max(LIVE_MAX_SETS_PER_EXERCISE),
         /**
          * mcp-live-gym.md §2a: the lift's card unit. All its weights here, and `current` or `next` when
          * they are this lift, are in it, unconverted. Absent: in `units`, as before. Sent only when
@@ -98,7 +120,7 @@ export const LiveSnapshot = z.strictObject({
     )
     .max(LIVE_MAX_EXERCISES),
   /** mcp-voice-control.md §2: the kinds this app build applies beyond the first three. Missing means none. */
-  accepts: z.array(z.enum(LIVE_ACCEPTS)).max(LIVE_ACCEPTS.length).optional(),
+  accepts: z.array(z.enum(LIVE_ACCEPT_KINDS)).max(LIVE_ACCEPT_KINDS.length).optional(),
   /** How many lifts were added this session. */
   added: z.int().min(0).max(LIVE_MAX_ADDED).optional(),
   /**
@@ -125,7 +147,7 @@ export const LiveSnapshot = z.strictObject({
 });
 export type LiveSnapshot = z.infer<typeof LiveSnapshot>;
 
-export const LIVE_COMMAND_KINDS = ['set_done', 'do_later', 'undo', ...LIVE_ACCEPTS] as const;
+export const LIVE_COMMAND_KINDS = ['set_done', 'do_later', 'undo', ...LIVE_ACCEPT_KINDS] as const;
 export type LiveCommandKindName = (typeof LIVE_COMMAND_KINDS)[number];
 export const LiveCommandKind = z.enum(LIVE_COMMAND_KINDS);
 export const LIVE_REFUSALS = ['already_done', 'changed', 'session_closed', 'not_this_session', 'invalid'] as const;
@@ -154,13 +176,21 @@ export const LiveCommand = z
     expectedExercise: LiveExerciseId.optional(),
     addExercise: LiveCatalogId.optional(),
     weightOf: ClientId.optional(),
+    /** mcp-voice-control.md §13: `rate_set` only. Absent keeps the set's value; null clears it. */
+    effort: Effort.nullable().optional(),
+    tag: Tag.nullable().optional(),
   })
   .superRefine((c, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
     if (c.kind === 'set_done') {
       if (c.expectedSet === null || c.reps === null || c.weight === null || c.unit === null) issue('expectedSet', 'set_done carries the set, reps, weight and unit');
+    } else if (c.kind === 'rate_set') {
+      if (c.expectedSet === null) issue('expectedSet', 'rate_set carries the set');
+      if (c.reps !== null) issue('reps', 'rate_set carries no reps');
+      if (c.effort === undefined && c.tag === undefined) issue('effort', 'rate_set carries effort, tag or both');
+      if (c.weightOf !== undefined) issue('weightOf', 'weightOf goes with set_done only');
     } else {
-      if (c.expectedSet !== null || c.reps !== null) issue('expectedSet', 'Only set_done carries a set');
+      if (c.expectedSet !== null || c.reps !== null) issue('expectedSet', 'Only set_done and rate_set carry a set');
       if (c.weightOf !== undefined) issue('weightOf', 'weightOf goes with set_done only');
     }
     if (c.kind === 'set_weight') {
@@ -169,6 +199,7 @@ export const LiveCommand = z
     if ((c.kind === 'skip_lift' || c.kind === 'set_weight') !== (c.expectedExercise !== undefined)) issue('expectedExercise', 'expectedExercise goes with skip_lift and set_weight only');
     if ((c.kind === 'add_lift') !== (c.addExercise !== undefined)) issue('addExercise', 'addExercise goes with add_lift only');
     if ((c.kind === 'undo') !== (c.undoes !== null)) issue('undoes', 'undoes goes with undo only');
+    if (c.kind !== 'rate_set' && (c.effort !== undefined || c.tag !== undefined)) issue('effort', 'effort and tag go with rate_set only');
   });
 export type LiveCommand = z.infer<typeof LiveCommand>;
 
