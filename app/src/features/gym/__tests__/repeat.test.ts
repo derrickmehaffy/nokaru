@@ -42,7 +42,7 @@ import { syncWarmups } from '../warmupSync';
 import { buildRepeatDraft, canRepeat, repeatHeader, repeatHref, repeatRequestOf, repeatSourceOf, savedRepeatTitle } from '../repeat';
 import { recentRow } from '../MoveSummary';
 import { sessionById } from '../reviewData';
-import { answerRackAsk, rackAskSlots } from '../repeatRack';
+import { answerRackAsk, rackAskOffers } from '../repeatRack';
 import type { SlotId } from '../library';
 import type { WorkoutSet } from '../schema';
 
@@ -218,30 +218,42 @@ describe('building the repeat draft', () => {
       ]);
     });
 
-    it('#1004: behind the safeties gate on a rack this gym has, it stays, and the rack question waits at the start', () => {
+    it('#1004: behind the safeties gate on a rack this gym has, the slot starts as its own lift and the bench is offered', () => {
       for (const rack of [{ safeties: false }, {}]) {
         const d = build({ source: libSource, gym: gymWith(rack) });
-        expect(d.exercises['chest-press' as SlotId]).toMatchObject({ exercise: 'barbell-bench-press', status: 'swap' });
-        expect(d.rackAsk).toEqual(['chest-press']);
-        expect(rackAskSlots(d)).toEqual(['chest-press']);
+        // Never the bench without a Yes (QA 2 on #1110)
+        expect(d.exercises['chest-press' as SlotId]).toMatchObject({ exercise: 'chest-press', status: 'main' });
+        expect(d.rackAsk).toEqual([{ slot: 'chest-press', lift: 'barbell-bench-press' }]);
+        expect(rackAskOffers(d)).toEqual([{ slot: 'chest-press', lift: 'barbell-bench-press' }]);
         // The row needs no rack: it comes back, not asked about
         expect(d.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
         // Kept across a reload, until answered
         saveDraft(d);
-        expect(loadDraft()?.rackAsk).toEqual(['chest-press']);
+        expect(loadDraft()?.rackAsk).toEqual([{ slot: 'chest-press', lift: 'barbell-bench-press' }]);
       }
     });
 
-    it('#1004: Yes keeps the bench and marks the session\'s rack; No or Not sure goes back to the slot\'s own lift', () => {
+    it('#1004: Yes swaps in the bench and marks the session\'s rack; No or Not sure keeps the chest press', () => {
       const d = build({ source: libSource, gym: gymWith({ safeties: false }) });
       const yes = answerRackAsk(d, true);
       expect(yes.rackAsk).toBeUndefined();
-      expect(yes.exercises['chest-press' as SlotId].exercise).toBe('barbell-bench-press');
+      expect(yes.exercises['chest-press' as SlotId]).toMatchObject({ exercise: 'barbell-bench-press', status: 'swap' });
       expect((yes.equipment as Record<string, { safeties?: boolean }>).rack?.safeties).toBe(true);
       const no = answerRackAsk(d, false);
       expect(no.rackAsk).toBeUndefined();
       expect(no.exercises['chest-press' as SlotId]).toMatchObject({ exercise: 'chest-press', status: 'main' });
       expect(no.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+    });
+
+    it('#1004 (QA 2 on #1110): a set ticked while the question is up is the chest press, and a later Yes never swaps it', () => {
+      const d = build({ source: libSource, gym: gymWith({ safeties: false }) });
+      const sets = d.exercises['chest-press' as SlotId].sets;
+      const row = sets.findIndex((s) => !s.warmup);
+      const ticked = { ...d, exercises: { ...d.exercises, ['chest-press']: { ...d.exercises['chest-press' as SlotId], sets: toggleSetDone(sets, row, NOW) } } } as GymDraft;
+      expect(toSessionInput(ticked, NOW).sets.find((s) => s.exerciseId === 'chest-press' && s.done)).not.toHaveProperty('swapId');
+      expect(rackAskOffers(ticked)).toEqual([]);
+      const yes = answerRackAsk(ticked, true);
+      expect(yes.exercises['chest-press' as SlotId].exercise).toBe('chest-press');
     });
 
     it('#1004: a gym with no rack gets the usual pick, never asked', () => {

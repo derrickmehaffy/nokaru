@@ -373,11 +373,13 @@ export interface GymDraft {
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
   /**
-   * #1004: a repeat's slots kept as their library swap pending the rack question (the gym's rack
-   * isn't known to catch the bar). The gym day asks at the start; Yes marks the rack, No or Not sure
-   * goes back to the slot's own lift (repeatRack.ts). Device-only: never saved on the session.
+   * #1004: a repeat's library swaps offered behind the rack question (the gym's rack isn't known to
+   * catch the bar). The slot starts as its own lift, so nothing is done as the swap without an
+   * explicit Yes (QA 2 on #1110: a voice log_set could tick it while the question was up). Yes marks
+   * the rack and swaps the slot while it has no done set; No or Not sure keeps its own lift
+   * (repeatRack.ts). Device-only: never saved on the session.
    */
-  rackAsk?: SlotId[];
+  rackAsk?: { slot: SlotId; lift: string }[];
   /**
    * A custom training plan's day (training-plans.md §5, §7; planDraft.ts): copied from the active
    * plan at Start and never re-read, so an edit or a switch applies from the next Start. With it,
@@ -1181,7 +1183,7 @@ export function createRepeatDraft(args: {
   const { plan, order } = repeatPlanOf(args.source, args.fill);
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const ex = {} as Record<SlotId, SlotDraft>;
-  const rackAsk: SlotId[] = [];
+  const rackAsk: { slot: SlotId; lift: string }[] = [];
   for (const slot of SLOTS as readonly SlotId[]) {
     const pick = plan.picks[slot];
     if (pick === undefined) {
@@ -1189,9 +1191,9 @@ export function createRepeatDraft(args: {
       continue;
     }
     // A lift-library swap (barbell bench for chest press; QA 2 on 1.9.2) comes back while today's gym
-    // can do it, or once the rack question says its rack catches the bar (#1004)
-    const { askRack, ...sel } = pickFor(equipment, slot, [], pick, { askRack: true });
-    if (askRack) rackAsk.push(slot);
+    // can do it; behind the rack question, the slot's own lift until the question says Yes (#1004)
+    const { offer, ...sel } = pickFor(equipment, slot, [], pick, { askRack: true });
+    if (offer) rackAsk.push({ slot, lift: offer });
     ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, plan);
   }
   // The slots it did, in program order relative to each other: no order of its own (as a plan
@@ -1292,7 +1294,7 @@ function withRepeatVariants(d: GymDraft, plan: RepeatPlan, last: Record<string, 
  * needs the rack marked as catching the bar (the rack question's Yes is kept on the gym). Anything
  * else: selectExercise, as before.
  */
-function pickFor(equipment: EquipmentProfileValue, slot: SlotId, busy: readonly string[], lastUsed: string | null, opts: { askRack?: boolean } = {}): Selection & { askRack?: true } {
+function pickFor(equipment: EquipmentProfileValue, slot: SlotId, busy: readonly string[], lastUsed: string | null, opts: { askRack?: boolean } = {}): Selection & { offer?: string } {
   const library =
     lastUsed !== null &&
     lastUsed !== slot &&
@@ -1302,8 +1304,8 @@ function pickFor(equipment: EquipmentProfileValue, slot: SlotId, busy: readonly 
   if (library && canDo(equipment, lastUsed)) return { exercise: lastUsed, status: 'swap' };
   // #1004: a repeat keeps a swap whose only gap is safeties on a rack this gym has (the rack question
   // at the repeat's start decides, as the swap sheet asks); no rack or no barbell still falls back.
-  if (library && opts.askRack && rackSafetiesOnly(equipment, lastUsed)) return { exercise: lastUsed, status: 'swap', askRack: true };
-  return selectExercise({ equipment, slot, busy: [...busy], lastUsed });
+  const own = selectExercise({ equipment, slot, busy: [...busy], lastUsed });
+  return library && opts.askRack && rackSafetiesOnly(equipment, lastUsed) ? { ...own, offer: lastUsed } : own;
 }
 
 /** `id` needs only the rack's safeties at this gym: it has a rack, and with safeties on it could do `id`. */
@@ -1945,7 +1947,12 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
       // #1004: only on a repeat, only slots it has
       ...(() => {
-        const ask = Array.isArray(storedRackAsk) && typeof repeatOf === 'string' ? storedRackAsk.filter((s): s is SlotId => typeof s === 'string' && keys.includes(s)) : [];
+        const ask =
+          Array.isArray(storedRackAsk) && typeof repeatOf === 'string'
+            ? (storedRackAsk as unknown[]).filter(
+                (a): a is { slot: SlotId; lift: string } => isObj(a) && typeof a.slot === 'string' && keys.includes(a.slot) && typeof a.lift === 'string' && isCatalogLift(a.lift),
+              ).map((a) => ({ slot: a.slot, lift: a.lift }))
+            : [];
         return ask.length > 0 ? { rackAsk: ask } : {};
       })(),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],

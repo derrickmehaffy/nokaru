@@ -1,31 +1,27 @@
 /**
- * #1004: the rack question at a repeat's start. A repeat keeps a library swap (barbell bench for the
- * chest press) when its only gap is safeties on this gym's rack (draft.ts rackSafetiesOnly). Yes: the
- * session's equipment says the rack catches the bar (the gym is marked by the screen, as the swap
- * sheet does). No or Not sure: each such slot goes back to its own lift, as a repeat did before.
+ * #1004: the rack question at a repeat's start. A repeat whose source did a lift-library swap
+ * (barbell bench for the chest press) that this gym can do only if its rack catches the bar starts
+ * on the slot's own lift, and offers the swap behind the question (draft.ts rackAsk). Only an explicit
+ * Yes swaps it in, and marks the session's equipment (the screen marks the gym, as the swap sheet
+ * does). No or Not sure keeps the slot's own lift. Nothing ticked meanwhile is ever the swap (QA 2 on
+ * #1110): a slot with a done set keeps what was done, and its offer lapses.
  */
-import { selectExercise } from '@nokaru/shared';
-
 import type { LastWeight } from './data';
 import { hasDoneSet, type GymDraft } from './draft';
-import type { SlotId } from './library';
 import { withRackSafeties } from './liftPicker';
-import { swapTo } from './swap';
+import { swapToCatalogue } from './swap';
 
-/** The slots waiting on the question; none once any of them has a done set (it's been answered by doing it). */
-export function rackAskSlots(d: GymDraft): SlotId[] {
-  return (d.rackAsk ?? []).filter((s) => !hasDoneSet(d.exercises[s]));
+/** The offers still open: a slot with a done set keeps its lift. */
+export function rackAskOffers(d: GymDraft): NonNullable<GymDraft['rackAsk']> {
+  return (d.rackAsk ?? []).filter((a) => !hasDoneSet(d.exercises[a.slot]));
 }
 
 /** The draft after the user's answer; the question isn't asked again this session. */
 export function answerRackAsk(d: GymDraft, yes: boolean, last: Record<string, LastWeight> = {}): GymDraft {
-  const slots = rackAskSlots(d);
+  const offers = rackAskOffers(d);
   const { rackAsk: _asked, ...rest } = d;
-  let out: GymDraft = rest;
-  if (yes) return { ...out, equipment: withRackSafeties(out.equipment, null) };
-  for (const slot of slots) {
-    const own = selectExercise({ equipment: out.equipment, slot, busy: [...out.busy], lastUsed: null });
-    out = swapTo(out, slot, own.exercise ?? slot, last);
-  }
+  if (!yes) return rest;
+  let out: GymDraft = { ...rest, equipment: withRackSafeties(rest.equipment, null) };
+  for (const a of offers) out = swapToCatalogue(out, a.slot, a.lift, false, last);
   return out;
 }

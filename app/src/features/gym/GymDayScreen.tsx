@@ -153,7 +153,7 @@ import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './sw
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
-import { answerRackAsk, rackAskSlots } from './repeatRack';
+import { answerRackAsk, rackAskOffers } from './repeatRack';
 import { keepLift, keptRowFor, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
@@ -2671,9 +2671,9 @@ function GymDay({
       ) : null}
       {/* #1004: a repeat kept its library swap pending the rack question; asked once, at the start */}
       {(() => {
-        const asking = rackAskSlots(draft);
+        const asking = rackAskOffers(draft);
         if (asking.length === 0) return null;
-        const lift = liftAsExercise(draft.exercises[asking[0]!].exercise ?? asking[0]!)?.name ?? '';
+        const lift = liftAsExercise(asking[0]!.lift)?.name ?? '';
         const answer = (yes: boolean) => {
           if (yes) {
             const live = findGym(db, draftRef.current.gymClientId);
